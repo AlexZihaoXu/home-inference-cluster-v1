@@ -1,0 +1,11 @@
+{
+  "listen": { "host": "0.0.0.0", "port": 8480 },
+  "allowed_hosts": ["127.0.0.1:8480"],
+  "node": { "url": "http://<node address>:<port>", "key_file": "/run/secrets/node_key" },
+  "data_dir": "/data",
+  "ui_dir": "/app/public",
+  "product_name": "Placeholder",
+  "user_name": "Default User",
+  "incognito_ttl_s": 600,
+  "max_upload_mib": 10
+}

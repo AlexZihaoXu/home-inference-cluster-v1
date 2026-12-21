@@ -1,0 +1,51 @@
+# syntax=docker/dockerfile:1
+# Web UI + API (INF-1). Multi-stage: build the UI with Vite, bundle the server with `bun build`
+# (only reachable code: pi-ai, pi-agent-core, openai, … — no provider SDKs), run on a slim stage.
+# Base image pinned by digest: oven/bun 1.4.5 (checked against the official release, INF-1 log).
+ARG BUN_IMAGE=oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+
+FROM ${BUN_IMAGE} AS ui
+WORKDIR /src/ui
+COPY ui/package.json ui/bun.lock ui/bunfig.toml ./
+RUN bun install --frozen-lockfile --ignore-scripts
+COPY ui/ ./
+RUN bunx tsc --noEmit -p . && bunx --bun vite build
+
+FROM ${BUN_IMAGE} AS server
+WORKDIR /src/server
+COPY server/package.json server/bun.lock server/bunfig.toml ./
+RUN bun install --frozen-lockfile --ignore-scripts
+COPY server/ ./
+COPY dev/ /src/dev/
+RUN bunx tsc --noEmit -p . \
+ && bun build src/index.ts --target=bun --splitting --outdir dist --minify-syntax --minify-whitespace
+# --splitting is required: without it Bun's bundler wraps pi-ai's lazily imported API module so that
+# pi-ai's telemetry runs before its module state exists ("instrumentCache.get" on undefined). The
+# bundle smoke test in the test stage guards this.
+
+# `docker build --target test .` runs the unit and end-to-end tests (against the mock node),
+# then the bundled server itself against the mock.
+FROM server AS test
+RUN bun test && bun test/bundle-smoke.ts dist/index.js
+
+FROM ${BUN_IMAGE} AS base
+ARG APP_UID=1000
+ARG APP_GID=1000
+RUN mkdir -p /data /config && chown ${APP_UID}:${APP_GID} /data
+WORKDIR /app
+USER ${APP_UID}:${APP_GID}
+
+# The mock node for UI work without a GPU (dev only; not in the runtime image).
+FROM base AS mock
+COPY dev/mock-node.ts /app/mock-node.ts
+EXPOSE 8491
+CMD ["bun", "/app/mock-node.ts", "--host", "0.0.0.0", "--port", "8491"]
+
+FROM base AS runtime
+COPY --from=server /src/server/dist/ /app/
+COPY --from=ui /src/ui/dist/ /app/public/
+ENV WEB_CONFIG=/config/config.json NODE_ENV=production
+EXPOSE 8480
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD ["bun", "-e", "fetch('http://127.0.0.1:8480/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+CMD ["bun", "/app/index.js"]

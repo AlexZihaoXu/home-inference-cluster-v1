@@ -1,0 +1,29 @@
+# Prod (not in use yet): loopback only (127.0.0.1:8480), behind the tunnel later.
+name: inference-v1-web-prod
+
+services:
+  web:
+    build:
+      context: ../..
+      target: runtime
+      args: { APP_UID: "${WEB_UID:-1000}", APP_GID: "${WEB_GID:-1000}" }
+    image: inference-v1-web:prod
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8480:8480"
+    volumes:
+      - web-prod-data:/data
+      - ./config.json:/config/config.json:ro
+      - ../../secrets/prod-node.key:/run/secrets/node_key:ro
+    mem_limit: 1g
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  web-prod-data:

@@ -4,7 +4,7 @@
 // POST /v1/chat/completions with SSE (reasoning_content, then content), reasoning_effort, stop on
 // client disconnect, a usage chunk with stream_options.include_usage, and the error shape.
 //
-// Run: MOCK_NODE_KEY=... bun web/dev/mock-node.ts [--host 127.0.0.1] [--port 8491]
+// Run: MOCK_NODE_KEY=... (or MOCK_NODE_KEY_FILE=path) bun web/dev/mock-node.ts [--host 127.0.0.1] [--port 8491]
 // Speed: MOCK_TOKENS_PER_S (default 40), MOCK_THINK_WORDS (scales thinking length).
 
 const args = new Map<string, string>();
@@ -12,7 +12,8 @@ for (let i = 2; i < Bun.argv.length; i += 2) args.set(Bun.argv[i]!.replace(/^--/
 
 const host = args.get("host") ?? process.env.MOCK_HOST ?? "127.0.0.1";
 const port = Number(args.get("port") ?? process.env.MOCK_PORT ?? 8491);
-const key = process.env.MOCK_NODE_KEY ?? "";
+const keyFile = process.env.MOCK_NODE_KEY_FILE;
+const key = (keyFile ? await Bun.file(keyFile).text() : (process.env.MOCK_NODE_KEY ?? "")).trim();
 const tokensPerS = Number(process.env.MOCK_TOKENS_PER_S ?? 40);
 const thinkScale = Number(process.env.MOCK_THINK_WORDS ?? 1);
 

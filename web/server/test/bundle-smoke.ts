@@ -1,0 +1,99 @@
+// Smoke test for the *bundled* server (dist/index.js), against the mock node.
+// `bun test` covers the source; this catches bundler-only breakage (module init order and the like).
+// Usage: bun test/bundle-smoke.ts [path/to/index.js]   (exits non-zero on failure)
+
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import type { Subprocess } from "bun";
+
+const bundle = resolve(process.argv[2] ?? join(import.meta.dir, "../dist/index.js"));
+const KEY = "bundle-smoke-key-0123456789";
+const procs: Subprocess[] = [];
+const dir = mkdtempSync(join(tmpdir(), "web-bundle-"));
+
+async function waitFor(proc: Subprocess, re: RegExp): Promise<RegExpExecArray> {
+  const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
+  let out = "";
+  for (;;) {
+    const m = re.exec(out);
+    if (m) {
+      reader.releaseLock();
+      return m;
+    }
+    const { value, done } = await reader.read();
+    if (done) throw new Error(`process exited before printing ${re}: ${out}`);
+    out += new TextDecoder().decode(value);
+  }
+}
+
+function freePort(): number {
+  const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+  const port = s.port!;
+  s.stop(true);
+  return port;
+}
+
+async function main() {
+  const mock = Bun.spawn(["bun", resolve(import.meta.dir, "../../dev/mock-node.ts"), "--host", "127.0.0.1", "--port", "0"], {
+    env: { ...process.env, MOCK_NODE_KEY: KEY, MOCK_TOKENS_PER_S: "2000" },
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  procs.push(mock);
+  const nodeUrl = (await waitFor(mock, /listening on (http:\/\/\S+)/))[1]!;
+
+  const port = freePort();
+  writeFileSync(join(dir, "key"), KEY, { mode: 0o600 });
+  mkdirSync(join(dir, "ui"));
+  writeFileSync(join(dir, "ui/index.html"), "<!doctype html><title>t</title>");
+  writeFileSync(
+    join(dir, "config.json"),
+    JSON.stringify({
+      listen: { host: "127.0.0.1", port },
+      allowed_hosts: [`127.0.0.1:${port}`],
+      node: { url: nodeUrl, key_file: join(dir, "key") },
+      data_dir: join(dir, "data"),
+      ui_dir: join(dir, "ui"),
+    }),
+  );
+  const web = Bun.spawn(["bun", bundle], { env: { ...process.env, WEB_CONFIG: join(dir, "config.json") }, stdout: "pipe", stderr: "inherit" });
+  procs.push(web);
+  await waitFor(web, /listening on/);
+
+  const base = `http://127.0.0.1:${port}`;
+  const post = async (path: string, body: unknown) => {
+    const res = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
+    return res.json() as Promise<any>;
+  };
+  const { chat } = await post("/api/chats", {});
+  const sent = await post(`/api/chats/${chat.id}/messages`, { text: "Show me a table", parentId: null, attachments: [], effort: "low" });
+
+  const deadline = Date.now() + 20_000;
+  for (;;) {
+    const data = (await (await fetch(`${base}/api/chats/${chat.id}`)).json()) as any;
+    const reply = data.messages.find((m: any) => m.id === sent.messageId);
+    if (reply && reply.status !== "streaming" && data.chat.title) {
+      if (reply.status !== "done") throw new Error(`reply ended with ${reply.status}: ${reply.error}`);
+      if (!reply.content.includes("|") || !reply.thinking) throw new Error("reply is missing the table or the thinking");
+      console.log(`bundle smoke: ok (title "${data.chat.title}", ${reply.content.length} chars)`);
+      return;
+    }
+    if (reply?.status === "error") throw new Error(`reply ended with error: ${reply.error}`);
+    if (Date.now() > deadline) throw new Error(`timed out: ${JSON.stringify(reply)} title=${data.chat.title}`);
+    await Bun.sleep(100);
+  }
+}
+
+let code = 0;
+try {
+  await main();
+} catch (err) {
+  console.error("bundle smoke: FAILED:", err instanceof Error ? err.message : err);
+  code = 1;
+} finally {
+  for (const p of procs) p.kill();
+  rmSync(dir, { recursive: true, force: true });
+}
+process.exit(code);

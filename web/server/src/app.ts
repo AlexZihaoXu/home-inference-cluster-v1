@@ -236,6 +236,18 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
     }
   }
 
+  /** Copy a message's images (files too) to another message. Returns the new file names. */
+  function copyAttachments(fromMessageId: string, toChatId: string, toMessageId: string): string[] {
+    const files: string[] = [];
+    for (const a of store.attachmentsOfMessage(fromMessageId)) {
+      const file = `${newId()}.${a.file.split(".").pop()}`;
+      copyFileSync(join(filesDir, a.file), join(filesDir, file));
+      files.push(file);
+      store.insertAttachment({ ...a, id: newId(), chat_id: toChatId, message_id: toMessageId, file, created_at: Date.now() });
+    }
+    return files;
+  }
+
   function assertIdle(chatId: string) {
     if (runs.isBusy(chatId)) throw new HttpError(409, "a reply is still being written");
   }
@@ -266,6 +278,9 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
       status: "done", error: null, effort: null, usage: null,
     });
     if (attIds.length) store.attachToMessage(attIds, user.id, chat.id, u.id);
+    // Editing a message keeps its images.
+    const from = typeof body.copyAttachmentsFrom === "string" ? store.getMessage(body.copyAttachmentsFrom) : null;
+    if (from && from.chat_id === chat.id && from.role === "user") copyAttachments(from.id, chat.id, u.id);
     const a = store.insertMessage({
       chat_id: chat.id, parent_id: u.id, role: "assistant", content: "", thinking: "", thinking_ms: null,
       status: "streaming", error: null, effort, usage: null,
@@ -309,7 +324,6 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
     if (!m || m.chat_id !== chat.id) throw new HttpError(400, "unknown message");
     if (m.status === "streaming") throw new HttpError(409, "that reply is still being written");
     const path = new Tree(store.messagesOf(chat.id)).pathTo(id);
-    const atts = store.attachmentsOf(chat.id);
     const copy = store.createChat(user.id, chat.incognito === 1, ttl);
     const copied: string[] = [];
     try {
@@ -320,12 +334,7 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
             chat_id: copy.id, parent_id: parent, role: src.role, content: src.content, thinking: src.thinking,
             thinking_ms: src.thinking_ms, status: src.status, error: src.error, effort: src.effort, usage: src.usage,
           });
-          for (const a of atts.filter((x) => x.message_id === src.id)) {
-            const file = `${newId()}.${a.file.split(".").pop()}`;
-            copyFileSync(join(filesDir, a.file), join(filesDir, file));
-            copied.push(file);
-            store.insertAttachment({ ...a, id: newId(), chat_id: copy.id, message_id: row.id, file, created_at: Date.now() });
-          }
+          copied.push(...copyAttachments(src.id, copy.id, row.id));
           parent = row.id;
         }
         if (parent) showLeaf(copy.id, parent);
@@ -566,6 +575,8 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
     runs,
     node,
     async fetch(req, server) {
+      // The container health check calls /healthz on 127.0.0.1, which isn't an allowed host.
+      if (new URL(req.url).pathname === "/healthz") return json({ status: "up" });
       const blocked = guard(req);
       if (blocked) return withSecurityHeaders(blocked);
       try {

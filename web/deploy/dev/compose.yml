@@ -1,0 +1,49 @@
+# Dev: plain HTTP on the Tailscale address only (100.100.1.3:8490). Started by scripts/web.sh.
+name: inference-v1-web-dev
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  web:
+    <<: *hardening
+    build:
+      context: ../..
+      target: runtime
+      args: { APP_UID: "${WEB_UID:-1000}", APP_GID: "${WEB_GID:-1000}" }
+    image: inference-v1-web:dev
+    ports:
+      - "100.100.1.3:8490:8480"
+    volumes:
+      - web-dev-data:/data
+      - ./${WEB_CONFIG_FILE:-config.mock.json}:/config/config.json:ro
+      - ../../secrets/${WEB_NODE_KEY:-dev-mock-node.key}:/run/secrets/node_key:ro
+    mem_limit: 1g
+    pids_limit: 256
+
+  mock-node:
+    <<: *hardening
+    profiles: [mock]
+    build:
+      context: ../..
+      target: mock
+      args: { APP_UID: "${WEB_UID:-1000}", APP_GID: "${WEB_GID:-1000}" }
+    image: inference-v1-web-mock-node:dev
+    environment:
+      MOCK_NODE_KEY_FILE: /run/secrets/node_key
+      MOCK_TOKENS_PER_S: "40"
+    volumes:
+      - ../../secrets/dev-mock-node.key:/run/secrets/node_key:ro
+    # No published ports: only the web container reaches it, on the compose network.
+    mem_limit: 256m
+    pids_limit: 64
+
+volumes:
+  web-dev-data:

@@ -6,8 +6,9 @@
     "dev": "bun --watch src/index.ts",
     "start": "bun src/index.ts",
     "test": "bun test",
+    "smoke:bundle": "bun run build && bun test/bundle-smoke.ts dist/index.js",
     "typecheck": "tsc --noEmit -p .",
-    "build": "bun build src/index.ts --target=bun --outdir dist --minify-syntax --minify-whitespace --sourcemap=linked"
+    "build": "bun build src/index.ts --target=bun --splitting --outdir dist --minify-syntax --minify-whitespace --sourcemap=linked"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.10.0",
