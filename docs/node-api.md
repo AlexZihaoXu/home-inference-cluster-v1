@@ -1,0 +1,426 @@
+# Node API (v1)
+
+The compute node runs one inference engine on a GPU machine and serves this HTTP API. The web UI (on another
+machine) calls the node; the node never calls out. The machine-readable contract is
+[`spec/node.openapi.yaml`](../spec/node.openapi.yaml); this page explains it.
+
+**In short**
+
+- OpenAI-compatible chat (`POST /v1/chat/completions`), JSON or streaming (SSE).
+- Two bearer keys per node: an inference key and an admin key.
+- Node model IDs are short machine names (`nemochonk-nano-95b-a7b_mxfp4`). The web UI maps them to display names.
+- Thinking effort uses OpenAI's levels: `none` < `minimal` < `low` < `medium` < `high` < `xhigh`. Each model lists
+  the levels it really supports; other levels map to the nearest one.
+- Stats (CPU, RAM, GPU, temperatures, disk), engine control, settings with rollback, logs and an audit trail.
+
+## Contents
+
+1. [Keys and access](#1-keys-and-access)
+2. [Common rules](#2-common-rules)
+3. [Endpoints](#3-endpoints)
+4. [Chat completions](#4-chat-completions)
+5. [Thinking effort](#5-thinking-effort)
+6. [Models](#6-models)
+7. [Node info, load and stats](#7-node-info-load-and-stats)
+8. [Admin](#8-admin)
+9. [Watchdog](#9-watchdog)
+10. [Configuration](#10-configuration)
+11. [Notes for the web UI](#11-notes-for-the-web-ui)
+
+## 1. Keys and access
+
+| Key | Prefix | Allows |
+|---|---|---|
+| inference | `nk_inf_` | chat, models, node info, load and stats |
+| admin | `nk_adm_` | everything above, plus `/v1/admin/*` |
+
+- Send as `Authorization: Bearer <key>`.
+- `node keygen` makes both keys: 32 random bytes, base64url, after the prefix. It prints each key once, and the
+  config entries. The config file stores only SHA-256 hashes.
+- A key you choose yourself: `node hash-key -role admin -name my-admin < keyfile` (at least 32 printable
+  characters).
+- Several keys per role are allowed (rotation: add the new one, switch the web UI, remove the old one).
+- Keys are compared in constant time. Keys and prompt text are never logged.
+- `GET /healthz` needs no key and says only `up` or `down`.
+- `allowed_sources` (optional) limits client addresses (IPs or CIDRs) for every endpoint, `/healthz` included.
+
+Status codes: no or wrong key → `401` with `WWW-Authenticate: Bearer`; a valid key with too little rights → `403`;
+an address not in `allowed_sources` → `403 source_not_allowed`.
+
+## 2. Common rules
+
+- **Errors** always look like this, with the right HTTP status:
+
+  ```json
+  {"error": {"code": "queue_full", "type": "rate_limit_error", "message": "…", "param": null, "request_id": "req_…"}}
+  ```
+
+  `type` follows OpenAI's names so OpenAI clients show the message. `details` is added for settings validation.
+
+  | Status | code | When |
+  |---|---|---|
+  | 400 | `invalid_json`, `invalid_request`, `context_length_exceeded`, `invalid_settings` | bad body or values; `param` names the field |
+  | 401 | `unauthorized` | missing or wrong key |
+  | 403 | `forbidden`, `source_not_allowed` | inference key on admin; address not allowed |
+  | 404 | `not_found`, `model_not_found` | |
+  | 405 | `method_not_allowed` | |
+  | 409 | `conflict`, `operation_in_progress` | engine already running/stopped, or another start/stop/restart is running |
+  | 412 | `precondition_failed` | `If-Match` does not match the settings version |
+  | 413 | `payload_too_large` | body over `limits.max_body_mib` |
+  | 415 | `unsupported_media_type` | body is not `application/json` |
+  | 429 | `queue_full` | all slots busy and the queue is full; `Retry-After` |
+  | 502 | `engine_error` | the engine failed |
+  | 503 | `engine_unavailable`, `queue_timeout` | engine starting, draining, stopped or tripped; `Retry-After` |
+  | 504 | `timeout` | request ran longer than `limits.request_timeout_s` |
+
+- **Request IDs**: every response has `X-Request-Id`. Send your own (`[A-Za-z0-9._:-]{1,64}`) to correlate logs
+  across the web UI and the node; otherwise the node makes one.
+- **No CORS headers.** Browsers cannot call the node directly; the web UI's server does.
+- **Limits**: body size (`max_body_mib`, default 32), 60 s to send the body, 10 s for headers, request time
+  (`request_timeout_s`, default 1 h), queue wait (`queue_timeout_s`, default 300 s).
+- **Streams** (`text/event-stream`) send a `: keep-alive` comment when nothing else was sent for `keepalive_s`
+  (default 5 s), from the very start. Proxies such as Cloudflare close connections idle for about 100 s; a long
+  prompt can take longer than that to read.
+
+## 3. Endpoints
+
+| Method and path | Key | What |
+|---|---|---|
+| `GET /healthz` | none | `{"status":"up"}` (200) when the engine is ready, else `{"status":"down"}` (503) |
+| `POST /v1/chat/completions` | inference | chat, JSON or SSE |
+| `GET /v1/models` | inference | node models with context, slots, capabilities, thinking levels, defaults, fingerprint |
+| `GET /v1/models/{id}` | inference | one model |
+| `GET /v1/node/info` | inference | node version, adapter, engine name and version, uptime |
+| `GET /v1/node/load` | inference | slots busy, queue, recent prompt and write speed |
+| `GET /v1/node/stats` | inference | machine stats, engine state, watchdog limits and events |
+| `GET /v1/node/stats/stream?interval=2` | inference | the same as SSE, every 1–10 s |
+| `GET /v1/admin/engine` | admin | engine state |
+| `POST /v1/admin/engine/{start,stop,restart}` | admin | `?drain_timeout_s=` (0–3600); answers 202 |
+| `GET /v1/admin/settings` | admin | active, pending, last good and last failed settings, schema; `ETag` |
+| `PUT /v1/admin/settings` | admin | save pending settings (applied on restart); `If-Match` |
+| `GET /v1/admin/logs` | admin | `?source=engine|node&tail=200`; JSON, or SSE with `?follow=true` / `Accept: text/event-stream` |
+| `GET /v1/admin/audit?limit=100` | admin | who changed what, when |
+
+## 4. Chat completions
+
+`POST /v1/chat/completions` follows OpenAI Chat Completions.
+
+**Request fields**
+
+| Field | Notes |
+|---|---|
+| `model` | a node model ID from `/v1/models` |
+| `messages` | roles `system`, `developer`, `user`, `assistant`, `tool`; content a string or parts (`text`; `image_url` only on models with `images`). An assistant message may carry `reasoning_content` and `tool_calls` |
+| `stream` | `true`: SSE; otherwise one JSON object |
+| `stream_options.include_usage` | stream only: a last chunk with `usage` and empty `choices` |
+| `max_completion_tokens` (or `max_tokens`) | **counts thinking and answer together** (OpenAI `max_completion_tokens` meaning). 1 … the model's `max_context`. Default: the model's `defaults.max_tokens` |
+| `temperature` 0–2, `top_p` (0,1], `min_p` 0–1, `top_k` 0–1000, `seed` ≥ 0 | defaults from the model |
+| `stop` | a string or up to 4 strings of 1–256 bytes |
+| `tools`, `tool_choice` | models with `tools` only |
+| `response_format` | passed to the engine; strata accepts only `{"type":"text"}` |
+| `reasoning_effort` and friends | see [Thinking effort](#5-thinking-effort) |
+| `n` | must be 1 |
+| `logprobs` | not supported (400 if true) |
+
+Other OpenAI fields (`user`, `metadata`, …) are ignored.
+
+**JSON response**
+
+```json
+{
+  "id": "chatcmpl-…", "object": "chat.completion", "created": 1766300000,
+  "model": "nemochonk-nano-95b-a7b_mxfp4", "system_fingerprint": "fp_3f9a…",
+  "choices": [{
+    "index": 0,
+    "message": {"role": "assistant", "content": "…", "reasoning_content": "…", "tool_calls": [ … ]},
+    "finish_reason": "stop"
+  }],
+  "usage": {"prompt_tokens": 1200, "completion_tokens": 340, "total_tokens": 1540,
+            "prompt_tokens_details": {"cached_tokens": 1100}},
+  "reasoning_effort": "high",
+  "warnings": [{"code": "reasoning_effort_adjusted", "message": "reasoning_effort \"medium\" is not supported by this model; used \"high\""}],
+  "timings": {"queue_ms": 0, "prompt_n": 100, "prompt_ms": 512.3, "predicted_n": 339, "predicted_ms": 9100.4}
+}
+```
+
+- Thinking text is in `reasoning_content`, never mixed into `content`. It is left out when there is none.
+- `content` is `null` when the reply is only tool calls.
+- `finish_reason`: `stop`, `length`, or `tool_calls`.
+- If the reply hit the token limit while still thinking (`finish_reason: "length"`, empty `content`, some
+  thinking), the choice also has `"truncated_in_thinking": true`. Raise `max_completion_tokens` or lower the effort.
+- `usage.completion_tokens_details.reasoning_tokens` appears when the engine reports it (strata does not yet).
+- `cached_tokens`: prompt tokens the engine reused from its cache or checkpoints.
+- `system_fingerprint` is the model fingerprint (see [Models](#6-models)).
+- Response header `X-Reasoning-Effort` repeats the applied level.
+
+**Streaming** (`"stream": true`): `Content-Type: text/event-stream`, one `data:` line per chunk, ending with
+`data: [DONE]`.
+
+1. Right away: a chunk with `delta: {"role":"assistant","content":""}`, plus `reasoning_effort` and any `warnings`.
+2. Comments `: keep-alive` while the engine reads the prompt (and whenever nothing was sent for `keepalive_s`).
+3. Chunks with `delta.reasoning_content`, `delta.content` or `delta.tool_calls` (OpenAI's streaming tool call form).
+4. A chunk with empty `delta` and `finish_reason` (and `truncated_in_thinking` when it applies).
+5. With `stream_options.include_usage`: a chunk with `"choices": []`, `usage`, `timings`, `reasoning_effort`.
+6. `data: [DONE]`.
+
+If something fails after the stream began, the node sends `data: {"error": {…}}` and closes the stream without
+`[DONE]`.
+
+**Queueing**: each engine has a fixed number of slots (`slots` in `/v1/models`). Requests beyond that wait in a
+queue (`limits.max_queue`, `limits.queue_timeout_s`); a streaming request already gets its headers and keep-alives
+while it waits. A full queue answers `429 queue_full`.
+
+**Cancelling**: when the client disconnects, the node cancels the engine request. Strata notices at its next
+write, so a request cancelled during a long prompt still finishes reading the prompt (its slot stays busy
+until then); writing stops at once.
+
+## 5. Thinking effort
+
+### Levels
+
+The node contract uses OpenAI's `reasoning_effort` vocabulary, in order:
+
+`none` < `minimal` < `low` < `medium` < `high` < `xhigh`
+
+`max` is accepted as another name for `xhigh` (Anthropic and some chat templates use it).
+
+### Per model
+
+Each node model lists, in its config, the canonical levels it supports and the engine value for each
+(`thinking_levels`), and a default (`defaults.reasoning_effort`). `/v1/models` shows `thinking.levels`,
+`thinking.default` and `thinking.can_disable`. Only levels the model's chat template really accepts are listed.
+
+**NemoChonk Nano 95B (strata)**, read from the GGUF chat template and the engine source:
+
+| Canonical | Engine value | Chat template | What the model sees |
+|---|---|---|---|
+| `none` | `none` | not in the template | the engine leaves out `[MODEL_SETTINGS]` and ends the prompt with an empty `[THINK][/THINK]`, so the answer starts without thinking |
+| `minimal` | → `low` | | nearest supported (tie between `none` and `low`: never turns thinking off) |
+| `low` | `low` | yes | `[MODEL_SETTINGS]{"reasoning_effort": "low"}` |
+| `medium` | → `high` | | nearest supported (tie between `low` and `high`: the higher one) |
+| `high` | `high` | yes (template default) | `{"reasoning_effort": "high"}` |
+| `xhigh` | `max` | yes | `{"reasoning_effort": "max"}` |
+
+The template raises an error for anything but `low`, `high` and `max`; the strata engine does not check and would
+pass `medium` through as text the model was not trained on. The node's mapping prevents that.
+
+### How a request names a level
+
+The first of these that is present wins:
+
+1. `reasoning_effort` — OpenAI Chat Completions
+2. `reasoning.effort`, then `reasoning.enabled` — OpenRouter / OpenAI Responses style
+3. `chat_template_kwargs.reasoning_effort` — vLLM / llama.cpp
+4. `chat_template_kwargs.enable_thinking` — vLLM / llama.cpp (Qwen style)
+5. `enable_thinking` — top level, some clients
+
+`enable_thinking: false` or `reasoning.enabled: false` means `none`. `true` without a level means the model's
+default, or its lowest thinking level when the default is `none`. Nothing at all means the model's default. An
+unknown value is `400 invalid_request` with `param: "reasoning_effort"`.
+
+### Mapping rules
+
+1. A supported level is used as is.
+2. `none` on a model that cannot turn thinking off → its lowest level.
+3. Any other unsupported level → the nearest supported **thinking** level; on a tie, the higher one (quality first).
+   A request that asks for thinking never gets it turned off.
+4. A model without thinking ignores the level (applied: `none`).
+
+When the level was changed, the response has a `reasoning_effort_adjusted` warning. The applied level is always in
+`reasoning_effort` (response body, first stream chunk, usage chunk) and in the `X-Reasoning-Effort` header.
+
+### Token limits
+
+`max_completion_tokens` covers thinking and answer. Higher efforts think longer: give them room. A reply that ran
+out while thinking has `truncated_in_thinking: true` (see above).
+
+## 6. Models
+
+```json
+{"object": "list", "data": [{
+  "id": "nemochonk-nano-95b-a7b_mxfp4", "object": "model", "created": 1765000000, "owned_by": "gpu-node-1",
+  "status": "ready", "max_context": 307200, "slots": 2,
+  "capabilities": {"thinking": true, "tools": true, "images": false},
+  "thinking": {"levels": ["none", "low", "high", "xhigh"], "default": "low", "can_disable": true},
+  "defaults": {"max_tokens": 16384, "reasoning_effort": "low", "temperature": 1.0},
+  "fingerprint": "fp_3f9a0c1d2e4b5a69"
+}]}
+```
+
+- **ID rule**: 1–64 characters of `a-z`, `0-9`, `.`, `_`, `-`, starting and ending with a letter or digit
+  (e.g. `qwen-3-8-flash-next_iq4_xxs`). Display names belong to the web UI.
+- `max_context` and `slots` come from the engine's active settings (`ctx`, `slots`), so they always match what runs.
+- `status` is `ready` or `unavailable` (engine not ready).
+- **Fingerprint**: a short hash of the weights (size, mtime, first and last MiB of every shard), the adapter, and
+  what changes the numbers: KV type, layer bits, MXFP4-only path, and the engine binary. It does not change with
+  context length, slots or speed settings. Two nodes with the same fingerprint should give the same output for the
+  same request and seed. It is also each reply's `system_fingerprint`.
+- The weights path is never sent.
+
+## 7. Node info, load and stats
+
+**`GET /v1/node/info`**: `name`, `version`, `api_version`, `go_version`, `started_at`, `uptime_s`, `adapter`,
+`engine: {name, version, state}`.
+
+**`GET /v1/node/load`** (for picking a node):
+
+```json
+{"object": "node.load", "state": "ready", "accepting": true, "slots": 2, "slots_busy": 1, "queued": 0, "max_queue": 16,
+ "recent": {"requests": 20, "prompt_tok_s": 1450.2, "write_tok_s": 31.4, "requests_total": 812, "failed_total": 3}}
+```
+
+`recent` is token-weighted over the last 20 finished requests; speeds are `null` until there is data.
+
+**`GET /v1/node/stats`**: `cpu` (`usage_pct`, `per_core_pct`, `cores`, `temp_c`, `load`), `memory` (bytes: total,
+available, used, swap total, swap used), `gpus` (per AMD GPU: `pci`, `vram_used_bytes`, `vram_total_bytes`,
+`busy_pct`, `temp_edge_c`, `temp_hotspot_c`, `temp_mem_c`, `power_w`, `power_limit_w`, `fan_rpm`, `fan_pct`,
+`sclk_mhz`, `mclk_mhz`; `null` when a card does not report a value), `disks` (by role: `root`, `state`,
+`checkpoints`; free and total bytes, no paths), `checkpoints` (`enabled`, `bytes`, `files`), `engine` (state,
+since, slots busy, queue, last error, last exit), `watchdog` (limits and the last events).
+
+Power limit and fan are **read-only**. No endpoint or setting changes them.
+
+**`GET /v1/node/stats/stream?interval=2`**: the same object as `event: stats` every `interval` seconds (1–10).
+
+## 8. Admin
+
+### Engine
+
+`GET /v1/admin/engine`:
+
+```json
+{"state": "ready", "since": "…", "adapter": "strata", "engine": {"name": "strata-nemochonk", "version": "0.1.83"},
+ "slots": 2, "max_context": 307200, "slots_busy": 0, "queued": 0, "operation": "", "last_error": "",
+ "last_exit": {"time": "…", "code": -1, "signal": "terminated", "reason": "restarted by admin"},
+ "restart_required": false, "started_at": "…"}
+```
+
+States: `stopped`, `starting`, `ready`, `draining`, `stopping`, `failed` (did not start, or exited on its own),
+`tripped` (stopped by the watchdog).
+
+`POST /v1/admin/engine/start|stop|restart[?drain_timeout_s=N]` answers **202** at once with the state; poll
+`GET /v1/admin/engine` (or the stats stream). Stop and restart **drain** first: new requests get
+`503 engine_unavailable` with `Retry-After`, running ones may finish for up to `drain_timeout_s` (default
+`limits.drain_timeout_s`), then they are cancelled and the engine gets SIGTERM (SIGKILL after
+`engine.stop_timeout_s`). Only one operation runs at a time (`409 operation_in_progress`). Start is refused while a
+watchdog limit is still exceeded (state `failed`, `last_error` says why).
+
+### Settings
+
+The adapter defines typed settings with ranges or fixed lists; there is no free-text argument. Paths (engine
+binary, model, checkpoint folder) are only in the config file, never in the API.
+
+`GET /v1/admin/settings` returns `version` (also the `ETag`), `active`, `pending`, `last_good`, `last_failed`,
+`restart_required`, `updated_at`, and `schema` (JSON Schema 2020-12, ready to draw a form).
+
+`PUT /v1/admin/settings` with `{"settings": {…every field…}}` and optionally `If-Match: "<version>"`:
+
+- invalid → `400 invalid_settings` with `details: [{field, message}]`; unknown fields are refused too;
+- valid → saved as `pending` (or cleared, if equal to the active settings); applied at the next start/restart;
+- `If-Match` mismatch → `412`.
+
+On start, the node uses `pending` if present. If the engine does not become healthy, the node records
+`last_failed` and starts again with `last_good` (rollback); `last_error` says so.
+
+**Strata settings**
+
+| Setting | Type | Range | Default | Engine |
+|---|---|---|---|---|
+| `ctx` | integer | 4096–1048576 | 307200 | `--ctx` |
+| `slots` | integer | 1–8 | 2 | `--slots` |
+| `kv` | string | `bf16`, `q8_0`, `q4_0` | `q8_0` | `--kv` |
+| `chunk` | integer | 0–65536 (0 auto) | 12288 | `--chunk` |
+| `cpu_threads` | integer | 0–256 (0 auto) | 8 | `--cpu-threads` |
+| `lookup` | integer | 0–16 (0 off) | 6 | `--lookup` |
+| `vram_reserve_gb` | number | 0–16 | 1.0 | `--vram-reserve-gb` |
+| `promote` | integer | 0–64 (0 off) | 0 | `--promote` |
+| `expert_profile` | string | `auto`, `off` | `off` | `--expert-profile` |
+| `ckpt` | boolean | | true | `--ckpt-dir <config engine.ckpt_dir>` |
+| `ckpt_pool_gb` | integer | 1–4096 | 64 | `--ckpt-pool-gb` |
+| `ckpt_min_free_gb` | integer | 0–4096, above the watchdog disk limit | 20 | `--ckpt-min-free-gb` |
+| `ckpt_chunk` | integer | 256–65536 | 2048 | `--ckpt-chunk` |
+| `layer_bits` | integer | 6 or 8 | 6 | `STRATA_LAYER_BITS=all:N` |
+| `pcie_cold_prefill` | string | `auto`, `off`, `on` | `on` | `STRATA_PCIE_COLD_PREFILL` |
+| `mxfp4_only` | boolean | | true | `STRATA_MXFP4_ONLY` |
+| `adapt` | boolean | | true | `STRATA_ADAPT` |
+| `slot_plan` | string | `block:count,…` or empty | `4:45,5:60,7:95,8:60,9:70,10:30` | `STRATA_SLOT_PLAN` |
+
+The engine always listens on 127.0.0.1 at `engine.internal_port`. `ckpt_min_free_gb` must be above the watchdog's
+disk limit, so the engine stops writing checkpoints before the watchdog has to stop the engine.
+
+### Logs and audit
+
+`GET /v1/admin/logs`: the last lines (up to 2000 kept) of the engine's output and the node's own JSON log, each
+`{seq, time, source, text}`. With `?follow=true` or `Accept: text/event-stream`, an SSE stream of `event: log`.
+
+`GET /v1/admin/audit`: engine actions and settings changes, newest last:
+`{time, request_id, actor (key name), source (client address), action, old, new, result}`. Kept in
+`audit.jsonl` in the state folder.
+
+## 9. Watchdog
+
+A port of the experiments' `guard.py`, with the same limits. Every `interval_ms` (500) while the engine runs:
+
+| Check | Limit (default) | Stops with |
+|---|---|---|
+| RAM available | below `floor_ram_gib` 1.2 GiB: **at once** | SIGKILL |
+| RAM available | below `min_ram_gib` 2.5 GiB | SIGKILL |
+| Swap growth since the engine started | over `max_swap_growth_gib` 2 GiB | SIGTERM |
+| GPU edge | over `max_edge_c` 95 °C | SIGTERM |
+| GPU hotspot (junction) | over `max_hotspot_c` 108 °C | SIGTERM |
+| GPU memory | warning at `warn_vram_c` 94 °C, stop at `max_vram_c` 99 °C | SIGTERM |
+| Free disk (root, state and checkpoint filesystems), every 10th check | below `min_disk_gib` 15 GiB | SIGTERM |
+
+Two readings in a row past a limit stop the engine (the RAM floor: one). The GPU is the AMD card with the most
+VRAM, or `watchdog.gpu_pci`. A stop sets the state to `tripped`, records the reason in `last_exit` and the
+watchdog events, and the engine stays off until an admin starts it. Limits are read-only from the API.
+
+## 10. Configuration
+
+A JSON file, by default `~/.config/inference-node/config.json`, mode 0600 (the node refuses files writable by
+others). See [`node/config.example.json`](../node/config.example.json). Unknown fields are errors.
+
+- `node.name`, `listen` (address, port, optional `tls_cert`/`tls_key`), `allowed_sources`, `keys`.
+- `limits`: body size, queue, timeouts, keep-alive, drain.
+- `engine`: `adapter`, `binary`, `env` (fixed environment, e.g. `LD_LIBRARY_PATH`; `STRATA_*` are settings),
+  `internal_port`, `ckpt_dir` (`auto` = `~/.cache/nemochonk-ckpt`, a path, or empty for none), `autostart`,
+  timeouts, and the initial `settings`.
+- `models`: one per engine for strata: `id`, `weights`, `capabilities`, `defaults`, `thinking_levels`.
+- `watchdog`: limits above.
+- `state_dir`: where `settings.json` (admin changes) and `audit.jsonl` live; default: the config file's folder.
+  `settings.json` wins over `engine.settings` once it exists; delete it to start again from the config.
+
+Commands: `node serve [-config FILE]`, `node keygen`, `node hash-key`, `node version`.
+
+When a node is reachable from the internet, put it behind TLS (`listen.tls_cert`/`tls_key`, or a TLS proxy) and
+set `allowed_sources` where you can.
+
+## 11. Notes for the web UI
+
+Not built yet; this is what it needs from the node.
+
+- **Display models** map to a list of node model IDs. A display model offers only the thinking levels that **all**
+  its node models support (`thinking.levels` intersection), and its default is the most common node default that
+  is in that set.
+- **Picking a node**: `GET /v1/node/load` (`accepting`, free slots, queue, recent speeds); `/v1/node/stats` for
+  temperatures if wanted. Prefer the same node for a session: the engine reuses cached prompt prefixes
+  (`cached_tokens`).
+- **Translating other APIs to the node**:
+
+  | Client sends | Send to the node |
+  |---|---|
+  | OpenAI `reasoning_effort` | as is |
+  | OpenAI Responses / OpenRouter `reasoning: {effort}` | `reasoning_effort` = effort |
+  | Anthropic `thinking: {type: "disabled"}` | `reasoning_effort: "none"` |
+  | Anthropic `thinking: {type: "enabled", budget_tokens: N}` | by N: 0 → `none`, ≤1024 → `minimal`, ≤4096 → `low`, ≤16384 → `medium`, ≤32768 → `high`, more → `xhigh` |
+  | Anthropic effort setting (`low`, `medium`, `high`, `max`) | same name; `max` → `xhigh` (check the field name against Anthropic's current docs when building the translation) |
+  | Gemini `thinkingConfig.thinkingBudget` | the same thresholds; `-1` (dynamic) → leave unset (model default) |
+  | Qwen / vLLM `enable_thinking: false` | `reasoning_effort: "none"` |
+
+  The node also understands most of these itself (section 5), but sending `reasoning_effort` keeps it explicit.
+  The node then maps to the nearest supported level and reports the applied level and any warning.
+- **Anthropic-style output**: `reasoning_content` → a `thinking` block; `content` → a `text` block.
+- **Token limits**: Anthropic `max_tokens` with thinking includes the budget too, so pass it as
+  `max_completion_tokens`.
+- Use streaming for long prompts: a non-streaming request sends no bytes until the reply is done, and proxies may
+  cut it.

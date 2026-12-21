@@ -1,0 +1,799 @@
+openapi: 3.1.0
+info:
+  title: Inference node API
+  version: "1.0.0"
+  summary: Compute node of the inference platform. The web UI calls it; it never calls out.
+  description: |
+    OpenAI-compatible chat plus node stats and admin. Human-readable version: docs/node-api.md.
+    Every response has an X-Request-Id header. Errors use the Error schema. No CORS headers are sent.
+servers:
+  - url: http://127.0.0.1:8090
+security:
+  - inferenceKey: []
+tags:
+  - name: inference
+  - name: node
+  - name: admin
+
+paths:
+  /healthz:
+    get:
+      tags: [node]
+      summary: Up when the engine is ready, else down. No key.
+      security: []
+      responses:
+        "200":
+          description: Up
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "503":
+          description: Down
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+
+  /v1/chat/completions:
+    post:
+      tags: [inference]
+      summary: Chat completion, JSON or SSE stream (by "stream").
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatRequest" }
+      responses:
+        "200":
+          description: 'A completion, or an SSE stream of chunks ending with "data: [DONE]".'
+          headers:
+            X-Reasoning-Effort:
+              description: The applied canonical level.
+              schema: { $ref: "#/components/schemas/ReasoningEffort" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatCompletion" }
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  Lines "data: <ChatCompletionChunk JSON>", comments ": keep-alive", and finally "data: [DONE]".
+                  After a failure mid-stream: "data: {"error": {...}}" and the stream closes without [DONE].
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Retry" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Retry" }
+        "504": { $ref: "#/components/responses/Error" }
+
+  /v1/models:
+    get:
+      tags: [inference]
+      summary: Models served by this node.
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [object, data]
+                properties:
+                  object: { const: list }
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Model" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/models/{id}:
+    get:
+      tags: [inference]
+      summary: One model.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/ModelID" }
+      responses:
+        "200":
+          description: Model
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Model" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /v1/node/info:
+    get:
+      tags: [node]
+      summary: Node and engine identity.
+      responses:
+        "200":
+          description: Info
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NodeInfo" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/node/load:
+    get:
+      tags: [node]
+      summary: Slots, queue and recent speed, for picking a node.
+      responses:
+        "200":
+          description: Load
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NodeLoad" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/node/stats:
+    get:
+      tags: [node]
+      summary: Machine stats, engine state, watchdog limits and events.
+      responses:
+        "200":
+          description: Stats
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NodeStats" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/node/stats/stream:
+    get:
+      tags: [node]
+      summary: 'NodeStats as SSE ("event: stats") every interval seconds.'
+      parameters:
+        - name: interval
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10, default: 2 }
+      responses:
+        "200":
+          description: 'SSE stream of "event: stats" with NodeStats data.'
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/admin/engine:
+    get:
+      tags: [admin]
+      summary: Engine state.
+      security: [{ adminKey: [] }]
+      responses:
+        "200":
+          description: State
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EngineStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /v1/admin/engine/{action}:
+    post:
+      tags: [admin]
+      summary: Start, stop or restart. Stop and restart drain first. Answers at once; poll GET /v1/admin/engine.
+      security: [{ adminKey: [] }]
+      parameters:
+        - name: action
+          in: path
+          required: true
+          schema: { enum: [start, stop, restart] }
+        - name: drain_timeout_s
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 3600 }
+      responses:
+        "202":
+          description: Accepted
+          headers:
+            Location: { schema: { type: string, const: /v1/admin/engine } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EngineStatus" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /v1/admin/settings:
+    get:
+      tags: [admin]
+      summary: Engine settings with schema. ETag is the version.
+      security: [{ adminKey: [] }]
+      responses:
+        "200":
+          description: Settings
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [admin]
+      summary: Save complete pending settings; applied at the next start or restart, rolled back if they fail.
+      security: [{ adminKey: [] }]
+      parameters:
+        - name: If-Match
+          in: header
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [settings]
+              properties:
+                settings:
+                  type: object
+                  description: Every field of the adapter's schema.
+      responses:
+        "200":
+          description: Saved
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+        "412": { $ref: "#/components/responses/Error" }
+
+  /v1/admin/logs:
+    get:
+      tags: [admin]
+      summary: Engine and node log lines; JSON, or SSE with follow=true or Accept text/event-stream.
+      security: [{ adminKey: [] }]
+      parameters:
+        - name: source
+          in: query
+          schema: { enum: [engine, node] }
+        - name: tail
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 2000, default: 200 }
+        - name: follow
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: 'Lines, or an SSE stream of "event: log" with LogLine data.'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object: { const: list }
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/LogLine" }
+            text/event-stream:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /v1/admin/audit:
+    get:
+      tags: [admin]
+      summary: Admin changes, newest last.
+      security: [{ adminKey: [] }]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 100 }
+      responses:
+        "200":
+          description: Entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object: { const: list }
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuditEntry" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    inferenceKey:
+      type: http
+      scheme: bearer
+      description: nk_inf_... (inference endpoints) or nk_adm_... (everything)
+    adminKey:
+      type: http
+      scheme: bearer
+      description: nk_adm_...
+
+  headers:
+    RequestID:
+      schema: { type: string, pattern: "^[A-Za-z0-9._:-]{1,64}$" }
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing or wrong key
+      headers:
+        WWW-Authenticate: { schema: { type: string } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Retry:
+      description: Busy or unavailable; try again later
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, type, message, request_id]
+          properties:
+            code:
+              type: string
+              examples: [invalid_request, invalid_json, context_length_exceeded, invalid_settings, unauthorized, forbidden,
+                source_not_allowed, not_found, model_not_found, method_not_allowed, conflict, operation_in_progress,
+                precondition_failed, payload_too_large, unsupported_media_type, queue_full, queue_timeout,
+                engine_unavailable, engine_error, timeout, internal_error]
+            type:
+              type: string
+              description: OpenAI-style class, for OpenAI clients.
+              enum: [invalid_request_error, authentication_error, permission_error, rate_limit_error, service_unavailable, server_error]
+            message: { type: string }
+            param: { type: string }
+            request_id: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  message: { type: string }
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { enum: [up, down] }
+
+    ModelID:
+      type: string
+      maxLength: 64
+      pattern: "^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$"
+      examples: [nemochonk-nano-95b-a7b_mxfp4, qwen-3-8-flash-next_iq4_xxs]
+
+    ReasoningEffort:
+      type: string
+      description: Canonical levels, in order. "max" is accepted in requests as xhigh.
+      enum: [none, minimal, low, medium, high, xhigh]
+
+    Message:
+      type: object
+      required: [role]
+      properties:
+        role: { enum: [system, developer, user, assistant, tool] }
+        content:
+          oneOf:
+            - type: string
+            - type: "null"
+            - type: array
+              items:
+                type: object
+                required: [type]
+                properties:
+                  type: { enum: [text, input_text, image_url, input_image, image] }
+                  text: { type: string }
+                  image_url: {}
+        reasoning_content: { type: string, description: Earlier thinking of an assistant turn. }
+        tool_calls: { type: array, items: { $ref: "#/components/schemas/ToolCall" } }
+        tool_call_id: { type: string }
+      additionalProperties: true
+
+    ToolCall:
+      type: object
+      properties:
+        index: { type: integer, description: Stream chunks only. }
+        id: { type: string }
+        type: { const: function }
+        function:
+          type: object
+          properties:
+            name: { type: string }
+            arguments: { type: string }
+
+    ChatRequest:
+      type: object
+      required: [model, messages]
+      properties:
+        model: { $ref: "#/components/schemas/ModelID" }
+        messages:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/Message" }
+        stream: { type: boolean, default: false }
+        stream_options:
+          type: object
+          properties:
+            include_usage: { type: boolean }
+        max_completion_tokens:
+          type: integer
+          minimum: 1
+          description: Thinking plus answer. Up to the model's max_context. Default the model's defaults.max_tokens.
+        max_tokens: { type: integer, minimum: 1, description: Same as max_completion_tokens; that one wins. }
+        temperature: { type: number, minimum: 0, maximum: 2 }
+        top_p: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        min_p: { type: number, minimum: 0, maximum: 1 }
+        top_k: { type: integer, minimum: 0, maximum: 1000 }
+        seed: { type: integer, minimum: 0 }
+        stop:
+          oneOf:
+            - { type: string, minLength: 1, maxLength: 256 }
+            - { type: array, maxItems: 4, items: { type: string, minLength: 1, maxLength: 256 } }
+        tools: { type: array, items: { type: object } }
+        tool_choice: {}
+        response_format: { type: object }
+        n: { const: 1 }
+        logprobs: { const: false }
+        reasoning_effort:
+          description: First of the thinking fields to be present wins (this one first).
+          oneOf:
+            - { $ref: "#/components/schemas/ReasoningEffort" }
+            - { const: max }
+        reasoning:
+          type: object
+          properties:
+            effort: { type: string }
+            enabled: { type: boolean }
+        chat_template_kwargs:
+          type: object
+          properties:
+            reasoning_effort: { type: string }
+            enable_thinking: { type: boolean }
+        enable_thinking: { type: boolean }
+      additionalProperties: true
+
+    Warning:
+      type: object
+      properties:
+        code: { const: reasoning_effort_adjusted }
+        message: { type: string }
+
+    Usage:
+      type: object
+      properties:
+        prompt_tokens: { type: integer }
+        completion_tokens: { type: integer, description: Thinking plus answer. }
+        total_tokens: { type: integer }
+        prompt_tokens_details:
+          type: object
+          properties:
+            cached_tokens: { type: integer }
+        completion_tokens_details:
+          type: object
+          description: Only when the engine reports it.
+          properties:
+            reasoning_tokens: { type: integer }
+
+    Timings:
+      type: object
+      properties:
+        queue_ms: { type: integer }
+        prompt_n: { type: integer, description: Prompt tokens actually read (not from cache). }
+        prompt_ms: { type: number }
+        predicted_n: { type: integer }
+        predicted_ms: { type: number }
+
+    ChatCompletion:
+      type: object
+      required: [id, object, created, model, choices, usage, reasoning_effort]
+      properties:
+        id: { type: string }
+        object: { const: chat.completion }
+        created: { type: integer }
+        model: { $ref: "#/components/schemas/ModelID" }
+        system_fingerprint: { type: string, description: The model fingerprint. }
+        choices:
+          type: array
+          items:
+            type: object
+            properties:
+              index: { type: integer }
+              message:
+                type: object
+                properties:
+                  role: { const: assistant }
+                  content: { type: [string, "null"] }
+                  reasoning_content: { type: string, description: Thinking text; absent when none. }
+                  tool_calls: { type: array, items: { $ref: "#/components/schemas/ToolCall" } }
+              finish_reason: { enum: [stop, length, tool_calls] }
+              truncated_in_thinking:
+                const: true
+                description: Present when the limit was hit while thinking and content is empty.
+        usage: { $ref: "#/components/schemas/Usage" }
+        timings: { $ref: "#/components/schemas/Timings" }
+        reasoning_effort: { $ref: "#/components/schemas/ReasoningEffort" }
+        warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }
+
+    ChatCompletionChunk:
+      type: object
+      properties:
+        id: { type: string }
+        object: { const: chat.completion.chunk }
+        created: { type: integer }
+        model: { type: string }
+        system_fingerprint: { type: string }
+        choices:
+          type: array
+          description: Empty in the usage chunk.
+          items:
+            type: object
+            properties:
+              index: { type: integer }
+              delta:
+                type: object
+                properties:
+                  role: { const: assistant }
+                  content: { type: string }
+                  reasoning_content: { type: string }
+                  tool_calls: { type: array, items: { $ref: "#/components/schemas/ToolCall" } }
+              finish_reason: { enum: [stop, length, tool_calls, null] }
+              truncated_in_thinking: { const: true }
+        reasoning_effort: { $ref: "#/components/schemas/ReasoningEffort", description: First and usage chunks. }
+        warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }
+        usage: { $ref: "#/components/schemas/Usage" }
+        timings: { $ref: "#/components/schemas/Timings" }
+
+    Model:
+      type: object
+      required: [id, object, max_context, slots, capabilities, thinking, defaults, fingerprint, status]
+      properties:
+        id: { $ref: "#/components/schemas/ModelID" }
+        object: { const: model }
+        created: { type: integer, description: Weights file time, Unix seconds. }
+        owned_by: { type: string, description: The node name. }
+        status: { enum: [ready, unavailable] }
+        max_context: { type: integer }
+        slots: { type: integer }
+        capabilities:
+          type: object
+          properties:
+            thinking: { type: boolean }
+            tools: { type: boolean }
+            images: { type: boolean }
+        thinking:
+          type: object
+          properties:
+            levels: { type: array, items: { $ref: "#/components/schemas/ReasoningEffort" } }
+            default: { $ref: "#/components/schemas/ReasoningEffort" }
+            can_disable: { type: boolean }
+        defaults:
+          type: object
+          properties:
+            max_tokens: { type: integer }
+            reasoning_effort: { $ref: "#/components/schemas/ReasoningEffort" }
+            temperature: { type: number }
+            top_p: { type: number }
+            min_p: { type: number }
+            top_k: { type: integer }
+        fingerprint:
+          type: string
+          pattern: "^fp_[0-9a-f]{16}$"
+          description: Changes with the weights, the adapter, KV type, layer bits and the engine build.
+
+    NodeInfo:
+      type: object
+      properties:
+        object: { const: node.info }
+        name: { type: string }
+        version: { type: string }
+        api_version: { const: v1 }
+        go_version: { type: string }
+        started_at: { type: string, format: date-time }
+        uptime_s: { type: integer }
+        adapter: { type: string }
+        engine:
+          type: object
+          properties:
+            name: { type: string }
+            version: { type: string }
+            state: { $ref: "#/components/schemas/EngineState" }
+
+    NodeLoad:
+      type: object
+      properties:
+        object: { const: node.load }
+        state: { $ref: "#/components/schemas/EngineState" }
+        accepting: { type: boolean }
+        slots: { type: integer }
+        slots_busy: { type: integer }
+        queued: { type: integer }
+        max_queue: { type: integer }
+        recent:
+          type: object
+          description: Token-weighted over the last 20 finished requests.
+          properties:
+            requests: { type: integer }
+            prompt_tok_s: { type: [number, "null"] }
+            write_tok_s: { type: [number, "null"] }
+            requests_total: { type: integer }
+            failed_total: { type: integer }
+
+    GPU:
+      type: object
+      description: Values a card does not report are null. Power limit and fan are read-only.
+      properties:
+        pci: { type: string }
+        vram_used_bytes: { type: [integer, "null"] }
+        vram_total_bytes: { type: [integer, "null"] }
+        busy_pct: { type: [integer, "null"] }
+        temp_edge_c: { type: [number, "null"] }
+        temp_hotspot_c: { type: [number, "null"] }
+        temp_mem_c: { type: [number, "null"] }
+        power_w: { type: [number, "null"] }
+        power_limit_w: { type: [number, "null"] }
+        fan_rpm: { type: [integer, "null"] }
+        fan_pct: { type: [number, "null"] }
+        sclk_mhz: { type: [number, "null"] }
+        mclk_mhz: { type: [number, "null"] }
+
+    WatchdogEvent:
+      type: object
+      properties:
+        time: { type: string, format: date-time }
+        level: { enum: [warning, trip] }
+        reason: { type: string }
+        hard: { type: boolean }
+
+    NodeStats:
+      type: object
+      properties:
+        object: { const: node.stats }
+        time: { type: string, format: date-time }
+        cpu:
+          type: object
+          properties:
+            usage_pct: { type: number }
+            per_core_pct: { type: array, items: { type: number } }
+            cores: { type: integer }
+            temp_c: { type: [number, "null"] }
+            load: { type: array, items: { type: number } }
+        memory:
+          type: object
+          properties:
+            total_bytes: { type: integer }
+            available_bytes: { type: integer }
+            used_bytes: { type: integer }
+            swap_total_bytes: { type: integer }
+            swap_used_bytes: { type: integer }
+        gpus: { type: array, items: { $ref: "#/components/schemas/GPU" } }
+        disks:
+          type: array
+          items:
+            type: object
+            properties:
+              role: { enum: [root, state, checkpoints] }
+              free_bytes: { type: integer }
+              total_bytes: { type: integer }
+        checkpoints:
+          type: object
+          properties:
+            enabled: { type: boolean }
+            bytes: { type: integer }
+            files: { type: integer }
+        engine:
+          type: object
+          properties:
+            state: { $ref: "#/components/schemas/EngineState" }
+            since: { type: string, format: date-time }
+            slots_busy: { type: integer }
+            queued: { type: integer }
+            last_error: { type: string }
+            last_exit: { $ref: "#/components/schemas/ExitInfo" }
+        watchdog:
+          type: object
+          properties:
+            limits:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                min_ram_gib: { type: number }
+                floor_ram_gib: { type: number }
+                max_swap_growth_gib: { type: number }
+                max_edge_c: { type: number }
+                max_hotspot_c: { type: number }
+                warn_vram_c: { type: number }
+                max_vram_c: { type: number }
+                min_disk_gib: { type: number }
+            events: { type: array, items: { $ref: "#/components/schemas/WatchdogEvent" } }
+
+    EngineState:
+      enum: [stopped, starting, ready, draining, stopping, failed, tripped]
+
+    ExitInfo:
+      type: [object, "null"]
+      properties:
+        time: { type: string, format: date-time }
+        code: { type: integer, description: -1 when ended by a signal. }
+        signal: { type: string }
+        reason: { type: string }
+
+    EngineStatus:
+      type: object
+      properties:
+        state: { $ref: "#/components/schemas/EngineState" }
+        since: { type: string, format: date-time }
+        adapter: { type: string }
+        engine:
+          type: object
+          properties:
+            name: { type: string }
+            version: { type: string }
+        slots: { type: integer }
+        max_context: { type: integer }
+        slots_busy: { type: integer }
+        queued: { type: integer }
+        operation: { enum: [start, stop, restart, shutdown] }
+        last_error: { type: string }
+        last_exit: { $ref: "#/components/schemas/ExitInfo" }
+        restart_required: { type: boolean }
+        started_at: { type: string, format: date-time }
+
+    Settings:
+      type: object
+      properties:
+        adapter: { type: string }
+        version: { type: integer }
+        active: { type: object }
+        pending: { type: [object, "null"] }
+        last_good: { type: [object, "null"] }
+        last_failed:
+          type: [object, "null"]
+          properties:
+            settings: { type: object }
+            error: { type: string }
+            time: { type: string, format: date-time }
+        restart_required: { type: boolean }
+        updated_at: { type: string, format: date-time }
+        schema:
+          type: object
+          description: JSON Schema (2020-12) of the adapter's settings.
+
+    LogLine:
+      type: object
+      properties:
+        seq: { type: integer }
+        time: { type: string, format: date-time }
+        source: { enum: [engine, node] }
+        text: { type: string }
+
+    AuditEntry:
+      type: object
+      properties:
+        time: { type: string, format: date-time }
+        request_id: { type: string }
+        actor: { type: string, description: Key name from the config; never the key. }
+        source: { type: string }
+        action: { type: string, examples: [engine.start, engine.stop, engine.restart, settings.update] }
+        old: {}
+        new: {}
+        result: { type: string }
