@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -59,6 +60,7 @@ type opts struct {
 	env       map[string]string
 	noStart   bool
 	keepAlive int
+	mmproj    bool // run the engine with a vision projector
 }
 
 func newHarness(t *testing.T, o opts) *harness {
@@ -96,6 +98,10 @@ func newHarness(t *testing.T, o opts) *harness {
 		Defaults:       config.ModelDefaults{Temperature: &temp, TopP: &top, MaxTokens: 1024, ReasoningEffort: "low"},
 		ThinkingLevels: map[string]string{"none": "none", "low": "low", "high": "high", "xhigh": "max"},
 	}}
+	if o.mmproj {
+		cfg.Models[0].Mmproj = filepath.Join(dir, "mmproj.gguf")
+		os.WriteFile(cfg.Models[0].Mmproj, []byte("GGUF fake projector"), 0o600)
+	}
 	cfg.StateDir = filepath.Join(dir, "state")
 	cfg.Limits.KeepAliveS = 5
 	if o.keepAlive > 0 {
@@ -293,9 +299,109 @@ func TestModelsAndThinkingLevels(t *testing.T) {
 	if resp, m := h.do("POST", "/v1/chat/completions", h.inf, map[string]any{"model": "other", "messages": []any{map[string]any{"role": "user", "content": "x"}}}); resp.StatusCode != 404 || errCode(m) != "model_not_found" {
 		t.Fatalf("unknown model: %d %v", resp.StatusCode, m)
 	}
-	img := []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:,"}}}}}
-	if resp, _ := h.do("POST", "/v1/chat/completions", h.inf, map[string]any{"model": "nemochonk-nano-95b-a7b_mxfp4", "messages": img}); resp.StatusCode != 400 {
-		t.Fatalf("images on a text model: %d", resp.StatusCode)
+	if md["capabilities"].(map[string]any)["images"] != false {
+		t.Fatalf("no projector, no images: %v", md["capabilities"])
+	}
+	img := []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "image_url", "image_url": map[string]any{"url": pngURL}}}}}
+	if resp, m := h.do("POST", "/v1/chat/completions", h.inf, map[string]any{"model": "nemochonk-nano-95b-a7b_mxfp4", "messages": img}); resp.StatusCode != 400 || errCode(m) != "images_not_supported" {
+		t.Fatalf("images on a text model: %d %v", resp.StatusCode, m)
+	}
+	if argv, _ := os.ReadFile(filepath.Join(h.rec, "argv.json")); strings.Contains(string(argv), "--mmproj") {
+		t.Fatalf("no projector configured, but --mmproj passed: %s", argv)
+	}
+}
+
+var (
+	pngBytes = "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+	pngURL   = "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte(pngBytes))
+	jpegURL  = "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString([]byte("\xff\xd8\xff\xe0\x00\x10JFIF\x00"))
+)
+
+func TestImages(t *testing.T) {
+	h := newHarness(t, opts{mmproj: true, limits: func(l *config.LimitsConfig) { l.MaxBodyMiB = 1 }})
+	_, m := h.do("GET", "/v1/models", h.inf, nil)
+	md := m["data"].([]any)[0].(map[string]any)
+	if md["capabilities"].(map[string]any)["images"] != true {
+		t.Fatalf("projector configured: images must be true: %v", md["capabilities"])
+	}
+	if _, ok := md["mmproj"]; ok {
+		t.Fatal("projector path must never be sent")
+	}
+	argv, _ := os.ReadFile(filepath.Join(h.rec, "argv.json"))
+	if !strings.Contains(string(argv), `"--mmproj",`+strconv.Quote(h.cfg.Models[0].Mmproj)) {
+		t.Fatalf("argv lacks --mmproj: %s", argv)
+	}
+	post := func(msgs ...any) (*http.Response, map[string]any) {
+		return h.do("POST", "/v1/chat/completions", h.inf, map[string]any{"model": "nemochonk-nano-95b-a7b_mxfp4", "messages": msgs})
+	}
+	user := func(parts ...any) any { return map[string]any{"role": "user", "content": parts} }
+	text := func(s string) any { return map[string]any{"type": "text", "text": s} }
+	image := func(url string) any {
+		return map[string]any{"type": "image_url", "image_url": map[string]any{"url": url, "detail": "high"}}
+	}
+
+	// Accepted: both image_url forms, mixed with text; a PNG labelled image/jpeg is fine (the engine reads the bytes).
+	mislabelled := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString([]byte(pngBytes))
+	resp, m := post(
+		map[string]any{"role": "system", "content": "be brief"},
+		user(text("first"), image(pngURL), text("then"), map[string]any{"type": "image_url", "image_url": jpegURL}),
+		map[string]any{"role": "assistant", "content": "ok"},
+		user(image(mislabelled), text("and this?")))
+	if resp.StatusCode != 200 {
+		t.Fatalf("images: %d %v", resp.StatusCode, m)
+	}
+	if c := m["choices"].([]any)[0].(map[string]any)["message"].(map[string]any)["content"]; c != "effort=low images=3" {
+		t.Fatalf("engine reply: %v", c)
+	}
+	reqs := h.requests()
+	got, _ := json.Marshal(reqs[len(reqs)-1]["images"])
+	want, _ := json.Marshal([]string{pngURL, jpegURL, mislabelled})
+	if string(got) != string(want) {
+		t.Fatalf("images must reach the engine unchanged and in order:\n got %s\nwant %s", got, want)
+	}
+
+	b64 := func(b string) string { return base64.StdEncoding.EncodeToString([]byte(b)) }
+	webp := b64("RIFF\x10\x00\x00\x00WEBPVP8 ")
+	refused := []struct {
+		name string
+		msgs []any
+		code string
+	}{
+		{"https link", []any{user(image("https://example.com/cat.png"))}, "remote_image_not_allowed"},
+		{"http link", []any{user(map[string]any{"type": "image_url", "image_url": "http://example.com/cat.png"})}, "remote_image_not_allowed"},
+		{"file link", []any{user(image("file:///etc/passwd"))}, "remote_image_not_allowed"},
+		{"webp", []any{user(image("data:image/webp;base64," + webp))}, "unsupported_image_format"},
+		{"heic", []any{user(image("data:image/heic;base64," + b64("\x00\x00\x00\x18ftypheic")))}, "unsupported_image_format"},
+		{"svg", []any{user(image("data:image/svg+xml;base64," + b64("<svg/>")))}, "unsupported_image_format"},
+		{"not an image type", []any{user(image("data:text/plain;base64," + b64("hello")))}, "unsupported_image_format"},
+		{"webp labelled png", []any{user(image("data:image/png;base64," + webp))}, "unsupported_image_format"},
+		{"not base64", []any{user(image("data:image/png," + pngBytes))}, "invalid_image"},
+		{"bad base64", []any{user(image("data:image/png;base64,iVBO R0lG!!"))}, "invalid_image"},
+		{"empty data", []any{user(image("data:image/png;base64,"))}, "invalid_image"},
+		{"no url", []any{user(map[string]any{"type": "image_url", "image_url": map[string]any{}})}, "invalid_image"},
+		{"not an image", []any{user(image("data:image/png;base64," + b64("just some text here")))}, "invalid_image"},
+		{"image in assistant", []any{user(text("hi")), map[string]any{"role": "assistant", "content": []any{image(pngURL)}}}, "image_role_not_allowed"},
+		{"image in system", []any{map[string]any{"role": "system", "content": []any{image(pngURL)}}, user(text("hi"))}, "image_role_not_allowed"},
+		{"input_image", []any{user(map[string]any{"type": "input_image", "image_url": pngURL})}, "invalid_request"},
+		{"anthropic image", []any{user(map[string]any{"type": "image", "source": map[string]any{"type": "base64"}})}, "invalid_request"},
+	}
+	before := len(h.requests())
+	for _, c := range refused {
+		resp, m := post(c.msgs...)
+		e, _ := m["error"].(map[string]any)
+		if resp.StatusCode != 400 || errCode(m) != c.code || !strings.HasPrefix(e["param"].(string), "messages[") {
+			t.Errorf("%s: %d %v", c.name, resp.StatusCode, m)
+		}
+	}
+	if n := len(h.requests()); n != before {
+		t.Fatalf("refused requests must not reach the engine (%d did)", n-before)
+	}
+
+	// Over the body cap (1 MiB here): a clear 413.
+	big := "data:image/png;base64," + strings.Repeat("A", 2<<20)
+	resp, m = post(user(image(big)))
+	if resp.StatusCode != 413 || errCode(m) != "payload_too_large" || !strings.Contains(m["error"].(map[string]any)["message"].(string), "base64") {
+		t.Fatalf("over the cap: %d %v", resp.StatusCode, m)
 	}
 }
 

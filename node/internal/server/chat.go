@@ -64,7 +64,7 @@ func (s *Server) readBody(w http.ResponseWriter, r *http.Request, v any) *APIErr
 	if err != nil {
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
-			return apiErr(413, "payload_too_large", fmt.Sprintf("body larger than %d MiB", s.Cfg.Limits.MaxBodyMiB))
+			return apiErr(413, "payload_too_large", fmt.Sprintf("body larger than %d MiB (images count about 4/3 of their file size as base64, and every earlier image of the conversation is sent again)", s.Cfg.Limits.MaxBodyMiB))
 		}
 		return apiErr(400, "invalid_json", "could not read the body")
 	}
@@ -95,21 +95,23 @@ func checkMessages(raw json.RawMessage, m *models.Model) *APIError {
 		if json.Unmarshal(c, &str) == nil {
 			continue
 		}
-		var parts []struct {
-			Type string `json:"type"`
-		}
+		var parts []imagePart
 		if json.Unmarshal(c, &parts) != nil {
 			return bad(fmt.Sprintf("messages[%d].content", i), "content must be a string or an array of parts")
 		}
-		for _, p := range parts {
+		for j, p := range parts {
+			param := fmt.Sprintf("messages[%d].content[%d]", i, j)
 			switch p.Type {
 			case "text", "input_text":
 			case "image_url", "input_image", "image":
 				if !m.Images {
-					return bad(fmt.Sprintf("messages[%d].content", i), "this model does not take images")
+					return imageErr(400, "images_not_supported", param, "this model does not take images")
+				}
+				if e := checkImagePart(p, role, param); e != nil {
+					return e
 				}
 			default:
-				return bad(fmt.Sprintf("messages[%d].content", i), fmt.Sprintf("content part type %q is not supported", p.Type))
+				return bad(param, fmt.Sprintf("content part type %q is not supported", p.Type))
 			}
 		}
 	}

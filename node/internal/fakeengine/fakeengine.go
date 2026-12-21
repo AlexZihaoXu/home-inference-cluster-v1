@@ -11,7 +11,10 @@
 //	"toolong"  answer 400 "Prompt exceeds configured max_ctx", like the engine
 //	"tool"     answer with a tool call
 //	anything else: think "hmm " pieces (unless reasoning_effort is none or absent), then answer
-//	           "effort=<reasoning_effort>"
+//	           "effort=<reasoning_effort>", plus " images=N" when user messages held N image parts
+//
+// Like the engine, it refuses (400) image parts without --mmproj, and image parts outside user messages. The image
+// URLs it received are recorded as "images" in requests.jsonl, in order.
 //
 // FAKE_RECORD=dir writes argv.json, env.json, and one line per request to requests.jsonl, "cancelled" lines to
 // events.log. FAKE_FAIL_CTX=n exits at start when --ctx is n. FAKE_START_MS delays the start.
@@ -57,15 +60,15 @@ func Main() {
 		}
 		return ""
 	}
+	if len(args) == 1 && args[0] == "--version" { // the node's version probe: not recorded, so argv.json is the server's
+		fmt.Println("strata-nemochonk 9.9.9-fake")
+		os.Exit(0)
+	}
 	if dir := os.Getenv("FAKE_RECORD"); dir != "" {
 		a, _ := json.Marshal(args)
 		_ = os.WriteFile(filepath.Join(dir, "argv.json"), a, 0o600)
 		e, _ := json.Marshal(os.Environ())
 		_ = os.WriteFile(filepath.Join(dir, "env.json"), e, 0o600)
-	}
-	if len(args) == 1 && args[0] == "--version" {
-		fmt.Println("strata-nemochonk 9.9.9-fake")
-		os.Exit(0)
 	}
 	if f := os.Getenv("FAKE_FAIL_CTX"); f != "" && f == get("--ctx") {
 		fmt.Fprintln(os.Stderr, "fake: refusing this --ctx")
@@ -75,18 +78,50 @@ func Main() {
 		time.Sleep(time.Duration(ms) * time.Millisecond)
 	}
 	model := get("--served-model-name")
+	mmproj := get("--mmproj") != ""
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"status":"ok","slots":2}`))
 	})
-	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) { chat(w, r, model) })
+	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) { chat(w, r, model, mmproj) })
 	fmt.Fprintln(os.Stderr, "[nc-http] fake engine listening")
 	err := http.ListenAndServe("127.0.0.1:"+get("--port"), mux)
 	fmt.Fprintln(os.Stderr, "fake:", err)
 	os.Exit(1)
 }
 
-func chat(w http.ResponseWriter, r *http.Request, model string) {
+// imageURLs returns the URLs of the image_url parts, in order, or an error message the engine would send.
+func imageURLs(msgs []struct {
+	Role    string `json:"role"`
+	Content any    `json:"content"`
+}, mmproj bool) ([]string, string) {
+	urls := []string{}
+	for _, m := range msgs {
+		parts, _ := m.Content.([]any)
+		for _, p := range parts {
+			pm, _ := p.(map[string]any)
+			if pm["type"] != "image_url" {
+				continue
+			}
+			if !mmproj {
+				return nil, "image input requires --mmproj"
+			}
+			if m.Role != "user" {
+				return nil, "image parts are only supported in user messages"
+			}
+			switch u := pm["image_url"].(type) {
+			case string:
+				urls = append(urls, u)
+			case map[string]any:
+				s, _ := u["url"].(string)
+				urls = append(urls, s)
+			}
+		}
+	}
+	return urls, ""
+}
+
+func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 	var req struct {
 		Messages []struct {
 			Role    string `json:"role"`
@@ -108,9 +143,16 @@ func chat(w http.ResponseWriter, r *http.Request, model string) {
 	for k := range raw {
 		keys = append(keys, k)
 	}
+	images, imgErr := imageURLs(req.Messages, mmproj)
 	rec, _ := json.Marshal(map[string]any{"keys": keys, "reasoning_effort": req.Effort, "stream": req.Stream,
-		"max_completion_tokens": req.MaxTokens, "temperature": raw["temperature"]})
+		"max_completion_tokens": req.MaxTokens, "temperature": raw["temperature"], "images": images})
 	record("requests.jsonl", string(rec))
+	if imgErr != "" {
+		w.WriteHeader(400)
+		m, _ := json.Marshal(imgErr)
+		fmt.Fprintf(w, `{"error":{"message":%s,"type":"invalid_request_error"}}`, m)
+		return
+	}
 	last := ""
 	if n := len(req.Messages); n > 0 {
 		last, _ = req.Messages[n-1].Content.(string)
@@ -178,7 +220,11 @@ func chat(w http.ResponseWriter, r *http.Request, model string) {
 			}
 		}
 		if ok {
-			piece("content", "effort="+req.Effort)
+			answer := "effort=" + req.Effort
+			if len(images) > 0 {
+				answer += fmt.Sprintf(" images=%d", len(images))
+			}
+			piece("content", answer)
 		}
 	}
 	tail := fmt.Sprintf(`,"usage":{"prompt_tokens":10,"completion_tokens":%d,"total_tokens":%d,"prompt_tokens_details":{"cached_tokens":4}},"timings":{"cache_n":4,"prompt_n":6,"prompt_ms":12,"predicted_n":%d,"predicted_ms":%d}`, gen, 10+gen, gen, 10*gen+1)
