@@ -25,3 +25,5 @@ chmod 600 ~/.config/inference-node/config.json   # then edit: keys, engine binar
 ```
 
 Tests: `go test ./...` (uses a fake engine; no GPU needed).
+
+In production the node runs as a systemd service: see [`docs/running-the-node.md`](docs/running-the-node.md).

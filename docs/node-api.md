@@ -397,6 +397,7 @@ node must be in the `render` (and `video`) group, or run the node as a systemd s
 `SupplementaryGroups=render video`. A service is the better home anyway: `MemoryMax=` caps node and engine together,
 and sandboxing (`ProtectSystem=strict`, `ProtectHome=read-only` with `ReadWritePaths=` for the state and checkpoint
 folders, `IPAddressAllow=` for the clients) limits what the engine can touch. The engine dies with the node.
+See [running-the-node.md](running-the-node.md) for the unit and install steps; the service is the chosen way.
 
 When a node is reachable from the internet, put it behind TLS (`listen.tls_cert`/`tls_key`, or a TLS proxy) and
 set `allowed_sources` where you can.

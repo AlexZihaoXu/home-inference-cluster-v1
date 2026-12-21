@@ -1,0 +1,51 @@
+# systemd unit for the compute node. See docs/running-the-node.md.
+# Replace NODE_USER with the account that owns the config, models and engine binary.
+[Unit]
+Description=inference-v1 compute node
+Wants=network-online.target
+After=network-online.target tailscaled.service
+
+[Service]
+Type=simple
+User=NODE_USER
+# GPU access for the engine without adding the account to these groups.
+SupplementaryGroups=render video
+ExecStart=/usr/local/bin/inference-node serve -config /etc/inference-node/config.json
+Restart=on-failure
+RestartSec=10
+# The node stops the engine itself (drain, then SIGTERM); give it time.
+TimeoutStopSec=180
+KillMode=mixed
+
+# The engine keeps its experts in locked (pinned) memory.
+LimitMEMLOCK=infinity
+LimitNOFILE=65536
+# One cap for node and engine together; no swap for the service.
+MemoryMax=39G
+MemorySwapMax=0
+
+# State (settings, audit log) and checkpoints live here, owned by NODE_USER.
+# Set "state_dir": "/var/lib/inference-node" and
+# "ckpt_dir": "/var/lib/inference-node/ckpt" in the config.
+StateDirectory=inference-node
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/inference-node
+
+# Sandbox: the engine and node can read the system and home (models, binary),
+# and write only to the state directory.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+# Optional: only accept connections from localhost and the tailnet.
+#IPAddressDeny=any
+#IPAddressAllow=localhost 100.64.0.0/10
+
+[Install]
+WantedBy=multi-user.target
