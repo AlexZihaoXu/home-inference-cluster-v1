@@ -161,7 +161,7 @@ func (a *Adapter) Launch(s map[string]any) (engine.Launch, error) {
 	if p := engine.Str(s, "slot_plan"); p != "" {
 		env = append(env, "STRATA_SLOT_PLAN="+p)
 	}
-	return engine.Launch{Path: a.opt.Binary, Args: args, Env: env, Dir: a.opt.WorkDir}, nil
+	return engine.Launch{Path: a.opt.Binary, Args: args, Env: env, Dir: a.opt.WorkDir, Port: a.opt.Port}, nil
 }
 
 // Health asks the engine's /health.

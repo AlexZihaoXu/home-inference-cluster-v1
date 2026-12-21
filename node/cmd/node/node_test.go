@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -602,6 +603,20 @@ func TestWatchdogStopsEngine(t *testing.T) {
 	}
 	h.fx.SetGPUTemps(60, 70, 80)
 	h.start()
+}
+
+func TestPortInUseRefused(t *testing.T) {
+	h := newHarness(t, opts{noStart: true})
+	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(h.cfg.Engine.InternalPort))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	h.node.Engine.Start()
+	h.node.Engine.Wait()
+	if st := h.node.Engine.Status(); st.State != engine.Failed || !strings.Contains(st.LastError, "already in use") {
+		t.Fatalf("a foreign program on the engine port must not count as our engine: %+v", st)
+	}
 }
 
 func TestStatsStream(t *testing.T) {

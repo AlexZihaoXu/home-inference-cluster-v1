@@ -39,6 +39,7 @@ type Launch struct {
 	Args []string
 	Env  []string
 	Dir  string
+	Port int // the engine's local port; must be free before start, so health checks reach our process only
 }
 
 // Info about the engine.

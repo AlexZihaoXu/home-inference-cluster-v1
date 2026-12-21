@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os/exec"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -384,6 +386,13 @@ func (m *Manager) launch(settings map[string]any) error {
 	l, err := m.Adapter.Launch(settings)
 	if err != nil {
 		return err
+	}
+	if l.Port > 0 {
+		ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(l.Port)))
+		if err != nil {
+			return fmt.Errorf("engine port %d is already in use by another program", l.Port)
+		}
+		ln.Close()
 	}
 	cmd := exec.Command(l.Path, l.Args...)
 	cmd.Env, cmd.Dir = l.Env, l.Dir
