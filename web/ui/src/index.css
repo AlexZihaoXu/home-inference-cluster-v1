@@ -2,6 +2,10 @@
 @import "tw-animate-css";
 @import "streamdown/styles.css";
 
+/* Light only for now: `dark:` applies under a .dark class, never from the OS setting. Tailwind's default
+   (prefers-color-scheme) gave Streamdown's code the dark theme's pale colours on our light page. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* Streamdown's class names live in its dist files. */
 @source "../node_modules/streamdown/dist/*.js";
 @source "../node_modules/@streamdown/code/dist/*.js";
@@ -141,11 +145,67 @@
   font-size: var(--font-code);
   line-height: 1.6;
 }
-.markdown table { width: 100%; border-collapse: collapse; font-size: 0.93em; }
-.markdown th { text-align: left; font-weight: 600; }
+/* Tables like the reference: no box, full width, bold header row, thin separators between rows.
+   Streamdown wraps the table in two boxes (padding, borders, backgrounds); flatten both. */
+.markdown [data-streamdown="table-wrapper"] {
+  margin-block: 1em;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.markdown [data-streamdown="table-wrapper"] > div {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  max-height: none !important; /* Streamdown sets 300px inline */
+  overflow-y: visible;
+  overflow-x: auto;
+}
+.markdown table { width: 100%; margin: 0; border-collapse: collapse; font-size: 0.93em; line-height: 1.55; }
+.markdown table :is(thead, tbody, tr) { border: 0; background: transparent; }
 .markdown th,
-.markdown td { padding: 0.55em 0.75em 0.55em 0; border-bottom: 1px solid var(--border); vertical-align: top; }
-.markdown [data-streamdown="table-wrapper"] { margin-block: 0.75em; overflow-x: auto; }
+.markdown td {
+  padding: 0.6em 0.9em;
+  font-size: inherit;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+.markdown th { font-weight: 600; white-space: nowrap; border-bottom-color: #cfccc5; }
+.markdown :is(th, td):first-child { padding-left: 0; }
+.markdown :is(th, td):last-child { padding-right: 0; }
+.markdown tbody tr:last-child td { border-bottom: 0; }
+
+/* Code blocks: one rounded box, a slim header with the language, the code right below.
+   White background: every github-light-default token is >= 4.5:1 on white (INF-1 log). */
+.markdown [data-streamdown="code-block"] {
+  margin-block: 1em;
+  padding: 0;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: #ffffff;
+  overflow: hidden;
+}
+.markdown [data-streamdown="code-block-header"] {
+  height: auto;
+  padding: 0.55rem 1rem 0.2rem;
+  font-size: var(--font-code);
+  color: var(--muted-foreground);
+}
+.markdown [data-streamdown="code-block-header"] > span { margin: 0; }
+.markdown [data-streamdown="code-block-body"] {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.35rem 1rem 0.85rem;
+  max-height: none !important; /* Streamdown sets 400px inline */
+}
+.markdown [data-streamdown="code-block-body"] pre { margin: 0; background: transparent; }
+/* Line numbers: subtle but readable. */
+.markdown [data-streamdown="code-block-body"] code > span::before { color: var(--muted-foreground); }
 
 /* The thinking block uses the same Markdown, a little smaller. */
 .thinking-body .markdown { font-size: 0.93em; line-height: 1.6; }

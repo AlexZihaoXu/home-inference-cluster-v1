@@ -6,7 +6,7 @@
 // and MessageToolbar were removed; the `ai` UIMessage type is replaced by a local role type.
 
 import { cn } from "@/lib/utils";
-import { code } from "@streamdown/code";
+import { createCodePlugin } from "@streamdown/code";
 import type { ComponentProps, HTMLAttributes } from "react";
 import { memo } from "react";
 import { defaultRehypePlugins, Streamdown } from "streamdown/core";
@@ -78,6 +78,9 @@ export const hardenedRehypePlugins = [
   ],
 ] as ComponentProps<typeof Streamdown>["rehypePlugins"];
 
+// github-light-default for both slots (light only): every code token is >= 4.5:1 on the white code
+// background, unlike github-light (#e36209 at 3.5:1). Measured against the theme files (INF-1 log).
+const code = createCodePlugin({ themes: ["github-light-default", "github-light-default"] });
 const streamdownPlugins = { code };
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
