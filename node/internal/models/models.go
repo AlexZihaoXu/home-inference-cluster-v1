@@ -29,8 +29,9 @@ func ValidID(s string) bool { return len(s) <= MaxIDLength && idPattern.MatchStr
 type Model struct {
 	ID       string
 	Weights  string // never sent out
+	Mmproj   string // vision projector; never sent out
 	Tools    bool
-	Images   bool
+	Images   bool // true exactly when the engine runs with a projector (Mmproj set)
 	Defaults config.ModelDefaults
 	Thinking thinking.Map
 	Created  int64 // weights file mtime, Unix seconds
@@ -61,7 +62,8 @@ func FromConfig(c config.ModelConfig) (*Model, error) {
 	if d.TopK != nil && (*d.TopK < 0 || *d.TopK > 1000) {
 		return nil, fmt.Errorf("model %s: defaults.top_k not in 0..1000", c.ID)
 	}
-	m := &Model{ID: c.ID, Weights: c.Weights, Tools: c.Capabilities.Tools, Images: c.Capabilities.Images, Defaults: d, Thinking: tm}
+	m := &Model{ID: c.ID, Weights: c.Weights, Mmproj: c.Mmproj, Tools: c.Capabilities.Tools, Images: c.Mmproj != "",
+		Defaults: d, Thinking: tm}
 	if st, err := os.Stat(c.Weights); err == nil {
 		m.Created = st.ModTime().Unix()
 	}
@@ -82,6 +84,17 @@ func Shards(path string) []string {
 	}
 	sort.Strings(files)
 	return files
+}
+
+// WeightsFingerprint is the identity of everything the engine loads for this model: every weights shard and, when
+// set, the vision projector (it changes the numbers of image prompts). Without a projector it equals the weights'
+// own fingerprint, so adding this did not change existing fingerprints.
+func (m *Model) WeightsFingerprint() (string, error) {
+	files := Shards(m.Weights)
+	if m.Mmproj != "" {
+		files = append(files, m.Mmproj)
+	}
+	return FileFingerprint(files)
 }
 
 // FileFingerprint is a cheap identity of files: size, mtime, and the first and last MiB of each. It changes when

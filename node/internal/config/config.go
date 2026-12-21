@@ -78,14 +78,17 @@ type EngineConfig struct {
 type ModelConfig struct {
 	ID             string            `json:"id"`
 	Weights        string            `json:"weights"`
+	Mmproj         string            `json:"mmproj"` // vision projector GGUF; set = the engine runs with it and the model takes images
 	Capabilities   Capabilities      `json:"capabilities"`
 	Defaults       ModelDefaults     `json:"defaults"`
 	ThinkingLevels map[string]string `json:"thinking_levels"`
 }
 
 type Capabilities struct {
-	Tools  bool `json:"tools"`
-	Images bool `json:"images"`
+	Tools bool `json:"tools"`
+	// Images is derived from Mmproj: a model takes images exactly when the engine runs with a projector. The field
+	// is still accepted so older files load, but when present it must agree with mmproj.
+	Images *bool `json:"images,omitempty"`
 }
 
 type ModelDefaults struct {
@@ -260,6 +263,16 @@ func (c *Config) Check() error {
 		ids[m.ID] = true
 		if m.Weights == "" || !filepath.IsAbs(m.Weights) {
 			bad("models[%d].weights: must be an absolute path", i)
+		}
+		if m.Mmproj != "" && !filepath.IsAbs(m.Mmproj) {
+			bad("models[%d].mmproj: must be an absolute path, or empty for a model without images", i)
+		}
+		if im := m.Capabilities.Images; im != nil && *im != (m.Mmproj != "") {
+			if *im {
+				bad("models[%d].capabilities.images: true needs mmproj (the vision projector); images are on exactly when mmproj is set", i)
+			} else {
+				bad("models[%d].capabilities.images: false, but mmproj is set; remove capabilities.images (images are on exactly when mmproj is set)", i)
+			}
 		}
 	}
 	w := c.Watchdog

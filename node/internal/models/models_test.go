@@ -45,3 +45,28 @@ func TestShardsAndFingerprint(t *testing.T) {
 		t.Fatal("fingerprint must change with numerics")
 	}
 }
+
+func TestWeightsFingerprintCountsProjector(t *testing.T) {
+	dir := t.TempDir()
+	w, p := filepath.Join(dir, "m.gguf"), filepath.Join(dir, "mmproj.gguf")
+	os.WriteFile(w, []byte("weights"), 0o600)
+	os.WriteFile(p, []byte("projector"), 0o600)
+	plain, _ := FileFingerprint([]string{w})
+	m := &Model{Weights: w}
+	if f, _ := m.WeightsFingerprint(); f != plain {
+		t.Fatal("without a projector the fingerprint must be the weights' own")
+	}
+	m.Mmproj = p
+	f1, err := m.WeightsFingerprint()
+	if err != nil || f1 == plain {
+		t.Fatalf("the projector must count: %v", err)
+	}
+	os.WriteFile(p, []byte("PROJECTOR"), 0o600)
+	if f2, _ := m.WeightsFingerprint(); f2 == f1 {
+		t.Fatal("a changed projector must change the fingerprint")
+	}
+	m.Mmproj = filepath.Join(dir, "missing.gguf")
+	if _, err := m.WeightsFingerprint(); err == nil {
+		t.Fatal("a missing projector must be an error")
+	}
+}

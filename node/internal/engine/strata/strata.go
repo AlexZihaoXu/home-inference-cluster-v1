@@ -35,7 +35,8 @@ type Options struct {
 	MinDiskGiB   float64 // watchdog disk limit: the engine must stop writing checkpoints before it
 	ModelID      string
 	Weights      string
-	VersionProbe bool // run "binary --version" for Info
+	Mmproj       string // vision projector GGUF; "" = no images (--mmproj)
+	VersionProbe bool   // run "binary --version" for Info
 }
 
 // Adapter is the strata adapter.
@@ -113,8 +114,11 @@ func (a *Adapter) Numerics(s map[string]any) string {
 // Launch builds argv and env. The engine listens on 127.0.0.1 only.
 func (a *Adapter) Launch(s map[string]any) (engine.Launch, error) {
 	itoa := strconv.Itoa
-	args := []string{
-		"--model", a.opt.Weights,
+	args := []string{"--model", a.opt.Weights}
+	if a.opt.Mmproj != "" {
+		args = append(args, "--mmproj", a.opt.Mmproj)
+	}
+	args = append(args,
 		"--served-model-name", a.opt.ModelID,
 		"--host", "127.0.0.1",
 		"--port", itoa(a.opt.Port),
@@ -126,7 +130,7 @@ func (a *Adapter) Launch(s map[string]any) (engine.Launch, error) {
 		"--vram-reserve-gb", strconv.FormatFloat(engine.Float(s, "vram_reserve_gb"), 'f', -1, 64),
 		"--chunk", itoa(engine.Int(s, "chunk")),
 		"--lookup", itoa(engine.Int(s, "lookup")),
-	}
+	)
 	if n := engine.Int(s, "cpu_threads"); n > 0 {
 		args = append(args, "--cpu-threads", itoa(n))
 	}

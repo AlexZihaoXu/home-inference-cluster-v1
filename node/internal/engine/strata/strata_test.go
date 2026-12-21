@@ -45,3 +45,16 @@ func TestCheckRules(t *testing.T) {
 		t.Fatal("ckpt_min_free_gb below the watchdog disk limit must be refused")
 	}
 }
+
+func TestLaunchMmproj(t *testing.T) {
+	a := New(Options{Binary: "/x", Port: 18080, CkptDir: "auto", MinDiskGiB: 15, ModelID: "m", Weights: "/models/m.gguf",
+		Mmproj: "/models/mmproj.gguf"})
+	s, _ := a.Schema().Validate(map[string]any{}, true)
+	l, err := a.Launch(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(l.Args[:6], []string{"--model", "/models/m.gguf", "--mmproj", "/models/mmproj.gguf", "--served-model-name", "m"}) {
+		t.Fatalf("argv: %q", l.Args)
+	}
+}

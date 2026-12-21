@@ -223,9 +223,9 @@ func Build(cfg *config.Config, logs *logbuf.Buffer, log *slog.Logger, versionPro
 		if err != nil {
 			return nil, err
 		}
-		fp, err := models.FileFingerprint(models.Shards(m.Weights))
+		fp, err := m.WeightsFingerprint()
 		if err != nil {
-			return nil, fmt.Errorf("model %s: weights: %w", m.ID, err)
+			return nil, fmt.Errorf("model %s: weights or mmproj: %w", m.ID, err)
 		}
 		ms = append(ms, m)
 		weightFP[m.ID] = fp
@@ -236,7 +236,7 @@ func Build(cfg *config.Config, logs *logbuf.Buffer, log *slog.Logger, versionPro
 	ad := strata.New(strata.Options{
 		Binary: cfg.Engine.Binary, Env: cfg.Engine.Env, WorkDir: cfg.Engine.WorkDir, Port: cfg.Engine.InternalPort,
 		CkptDir: cfg.Engine.CkptDir, MinDiskGiB: cfg.Watchdog.MinDiskGiB,
-		ModelID: ms[0].ID, Weights: ms[0].Weights, VersionProbe: versionProbe,
+		ModelID: ms[0].ID, Weights: ms[0].Weights, Mmproj: ms[0].Mmproj, VersionProbe: versionProbe,
 	})
 	initial, errs := ad.Schema().Validate(cfg.Engine.Settings, true)
 	if len(errs) == 0 {

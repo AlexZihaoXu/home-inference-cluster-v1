@@ -49,7 +49,8 @@
     {
       "id": "nemochonk-nano-95b-a7b_mxfp4",
       "weights": "/models/NemoChonk-Nano-95B-A7B-MXFP4_MOE/Nano-95B-A7B-DERISKED-MXFP4_MOE-00001-of-00002.gguf",
-      "capabilities": { "tools": true, "images": false },
+      "mmproj": "",
+      "capabilities": { "tools": true },
       "defaults": { "temperature": 1.0, "max_tokens": 16384, "reasoning_effort": "low" },
       "thinking_levels": { "none": "none", "low": "low", "high": "high", "xhigh": "max" }
     }
