@@ -1,0 +1,189 @@
+// Package fakeengine is a tiny OpenAI-compatible engine for tests. It behaves like strata-nemochonk where the node
+// cares: it sends no bytes until the prompt is read, streams reasoning_content then content, ends with usage and
+// timings, and notices a gone client only when a write fails.
+//
+// Test binaries run it as the engine process: when FAKE_ENGINE=1, TestMain calls Main instead of the tests.
+//
+// The last user message picks the behaviour:
+//
+//	"slow:N"   wait N ms before the first byte (a long prompt)
+//	"long"     stream 400 pieces, 20 ms apart
+//	"toolong"  answer 400 "Prompt exceeds configured max_ctx", like the engine
+//	"tool"     answer with a tool call
+//	anything else: think "hmm " pieces (unless reasoning_effort is none or absent), then answer
+//	           "effort=<reasoning_effort>"
+//
+// FAKE_RECORD=dir writes argv.json, env.json, and one line per request to requests.jsonl, "cancelled" lines to
+// events.log. FAKE_FAIL_CTX=n exits at start when --ctx is n. FAKE_START_MS delays the start.
+package fakeengine
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+var recMu sync.Mutex
+
+func record(name string, line string) {
+	dir := os.Getenv("FAKE_RECORD")
+	if dir == "" {
+		return
+	}
+	recMu.Lock()
+	defer recMu.Unlock()
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	f.WriteString(line + "\n")
+}
+
+// Main runs the fake engine; it never returns.
+func Main() {
+	args := os.Args[1:]
+	get := func(name string) string {
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == name {
+				return args[i+1]
+			}
+		}
+		return ""
+	}
+	if dir := os.Getenv("FAKE_RECORD"); dir != "" {
+		a, _ := json.Marshal(args)
+		_ = os.WriteFile(filepath.Join(dir, "argv.json"), a, 0o600)
+		e, _ := json.Marshal(os.Environ())
+		_ = os.WriteFile(filepath.Join(dir, "env.json"), e, 0o600)
+	}
+	if len(args) == 1 && args[0] == "--version" {
+		fmt.Println("strata-nemochonk 9.9.9-fake")
+		os.Exit(0)
+	}
+	if f := os.Getenv("FAKE_FAIL_CTX"); f != "" && f == get("--ctx") {
+		fmt.Fprintln(os.Stderr, "fake: refusing this --ctx")
+		os.Exit(1)
+	}
+	if ms, _ := strconv.Atoi(os.Getenv("FAKE_START_MS")); ms > 0 {
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+	}
+	model := get("--served-model-name")
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"status":"ok","slots":2}`))
+	})
+	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) { chat(w, r, model) })
+	fmt.Fprintln(os.Stderr, "[nc-http] fake engine listening")
+	err := http.ListenAndServe("127.0.0.1:"+get("--port"), mux)
+	fmt.Fprintln(os.Stderr, "fake:", err)
+	os.Exit(1)
+}
+
+func chat(w http.ResponseWriter, r *http.Request, model string) {
+	var req struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content any    `json:"content"`
+		} `json:"messages"`
+		Stream    bool   `json:"stream"`
+		MaxTokens int    `json:"max_completion_tokens"`
+		Effort    string `json:"reasoning_effort"`
+	}
+	raw := map[string]any{}
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(&raw); err != nil {
+		http.Error(w, `{"error":{"message":"Invalid JSON body"}}`, 400)
+		return
+	}
+	b, _ := json.Marshal(raw)
+	_ = json.Unmarshal(b, &req)
+	keys := []string{}
+	for k := range raw {
+		keys = append(keys, k)
+	}
+	rec, _ := json.Marshal(map[string]any{"keys": keys, "reasoning_effort": req.Effort, "stream": req.Stream,
+		"max_completion_tokens": req.MaxTokens, "temperature": raw["temperature"]})
+	record("requests.jsonl", string(rec))
+	last := ""
+	if n := len(req.Messages); n > 0 {
+		last, _ = req.Messages[n-1].Content.(string)
+	}
+	if last == "toolong" {
+		w.WriteHeader(400)
+		w.Write([]byte(`{"error":{"message":"Prompt exceeds configured max_ctx","type":"invalid_request_error"}}`))
+		return
+	}
+	if ms, ok := strings.CutPrefix(last, "slow:"); ok {
+		n, _ := strconv.Atoi(ms)
+		time.Sleep(time.Duration(n) * time.Millisecond)
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(200)
+	fl := w.(http.Flusher)
+	send := func(delta string, finish string, tail string) bool {
+		fr := "null"
+		if finish != "" {
+			fr = `"` + finish + `"`
+		}
+		_, err := fmt.Fprintf(w, `data: {"id":"x","object":"chat.completion.chunk","model":%q,"choices":[{"index":0,"delta":%s,"finish_reason":%s}]%s}`+"\n\n", model, delta, fr, tail)
+		fl.Flush()
+		return err == nil
+	}
+	send(`{"role":"assistant"}`, "", "")
+	gen, finish := 0, "stop"
+	max := req.MaxTokens
+	if max <= 0 {
+		max = 2048
+	}
+	piece := func(field, text string) bool {
+		if gen >= max {
+			finish = "length"
+			return false
+		}
+		gen++
+		t, _ := json.Marshal(text)
+		if !send(`{"`+field+`":`+string(t)+`}`, "", "") {
+			record("events.log", "cancelled")
+			return false
+		}
+		return true
+	}
+	switch {
+	case last == "long":
+		for i := 0; i < 400; i++ {
+			if !piece("content", "x") {
+				if finish != "length" {
+					return
+				}
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	case last == "tool":
+		gen++
+		send(`{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"get_time","arguments":"{\"tz\":\"UTC\"}"}}]}`, "", "")
+		finish = "tool_calls"
+	default:
+		ok := true
+		if req.Effort != "" && req.Effort != "none" {
+			for i := 0; i < 3 && ok; i++ {
+				ok = piece("reasoning_content", "hmm ")
+			}
+		}
+		if ok {
+			piece("content", "effort="+req.Effort)
+		}
+	}
+	tail := fmt.Sprintf(`,"usage":{"prompt_tokens":10,"completion_tokens":%d,"total_tokens":%d,"prompt_tokens_details":{"cached_tokens":4}},"timings":{"cache_n":4,"prompt_n":6,"prompt_ms":12,"predicted_n":%d,"predicted_ms":%d}`, gen, 10+gen, gen, 10*gen+1)
+	send(`{}`, finish, tail)
+	fmt.Fprint(w, "data: [DONE]\n\n")
+	fl.Flush()
+	fmt.Fprintf(os.Stderr, "[nc-http] #1 SSE pp=6 tg=%d finish=%s\n", gen, finish)
+}
