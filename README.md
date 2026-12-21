@@ -1,0 +1,27 @@
+# inference-v1
+
+A small self-hosted inference platform.
+
+- **`node/`**: the compute node (Go, standard library only). It runs one inference engine on a GPU machine
+  behind an adapter (today: the Strata NemoChonk engine), and serves an OpenAI-compatible chat API, machine
+  stats, and admin control (start/stop/restart, settings with rollback, logs, audit), with a temperature and
+  memory watchdog.
+- **Web UI / outside API** (not built yet): keeps the list of nodes, picks a node per session, maps display model
+  names to node model IDs, and holds user API keys.
+
+Docs: [`docs/node-api.md`](docs/node-api.md) (the node contract), [`spec/node.openapi.yaml`](spec/node.openapi.yaml)
+(OpenAPI 3.1).
+
+## Node quick start
+
+```sh
+cd node
+go build -o inference-node ./cmd/node            # CGO_ENABLED=0 GOARCH=arm64 also works
+./inference-node keygen                           # prints two keys once, and their config entries
+mkdir -p ~/.config/inference-node
+cp config.example.json ~/.config/inference-node/config.json
+chmod 600 ~/.config/inference-node/config.json   # then edit: keys, engine binary, model path
+./inference-node serve
+```
+
+Tests: `go test ./...` (uses a fake engine; no GPU needed).

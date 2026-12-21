@@ -1,0 +1,22 @@
+# Throwaway experiments, models, runs and builds (see the projects-folder CLAUDE.md)
+.experiments/
+
+# Dependencies and build output
+node_modules/
+dist/
+
+# Local secrets and config
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+
+# Node build output
+/node/inference-node
+/node/node
