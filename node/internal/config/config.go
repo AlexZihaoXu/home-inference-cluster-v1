@@ -1,0 +1,300 @@
+// Package config loads and checks the node's local configuration file (JSON).
+//
+// The file holds only key hashes, never keys. Admin changes made through the API are kept in a separate state
+// file (see state.go); the configuration file is never written by the node.
+package config
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// Config is the whole configuration file.
+type Config struct {
+	Node           NodeConfig     `json:"node"`
+	Listen         ListenConfig   `json:"listen"`
+	AllowedSources []string       `json:"allowed_sources"`
+	Keys           []KeyConfig    `json:"keys"`
+	Limits         LimitsConfig   `json:"limits"`
+	Engine         EngineConfig   `json:"engine"`
+	Models         []ModelConfig  `json:"models"`
+	Watchdog       WatchdogConfig `json:"watchdog"`
+	StateDir       string         `json:"state_dir"`
+	Log            LogConfig      `json:"log"`
+	Prefixes       []netip.Prefix `json:"-"` // parsed AllowedSources
+	Path           string         `json:"-"` // where the file was read from
+}
+
+type NodeConfig struct {
+	Name string `json:"name"`
+}
+
+type ListenConfig struct {
+	Address string `json:"address"`
+	Port    int    `json:"port"`
+	TLSCert string `json:"tls_cert"`
+	TLSKey  string `json:"tls_key"`
+}
+
+// KeyConfig is one accepted key, stored as the SHA-256 of the full key text.
+type KeyConfig struct {
+	Name   string `json:"name"`
+	Role   string `json:"role"` // "inference" or "admin"
+	SHA256 string `json:"sha256"`
+}
+
+type LimitsConfig struct {
+	MaxBodyMiB      int `json:"max_body_mib"`
+	MaxQueue        int `json:"max_queue"`
+	QueueTimeoutS   int `json:"queue_timeout_s"`
+	RequestTimeoutS int `json:"request_timeout_s"`
+	KeepAliveS      int `json:"keepalive_s"`
+	DrainTimeoutS   int `json:"drain_timeout_s"`
+}
+
+// EngineConfig selects the adapter. Paths live here, not in the admin settings, so the API can never point the
+// engine at another program or folder.
+type EngineConfig struct {
+	Adapter       string            `json:"adapter"`
+	Binary        string            `json:"binary"`
+	Env           map[string]string `json:"env"` // fixed environment for the engine, e.g. LD_LIBRARY_PATH
+	InternalPort  int               `json:"internal_port"`
+	CkptDir       string            `json:"ckpt_dir"`
+	WorkDir       string            `json:"work_dir"`
+	Autostart     bool              `json:"autostart"`
+	StartTimeoutS int               `json:"start_timeout_s"`
+	StopTimeoutS  int               `json:"stop_timeout_s"`
+	Settings      map[string]any    `json:"settings"`
+}
+
+type ModelConfig struct {
+	ID             string            `json:"id"`
+	Weights        string            `json:"weights"`
+	Capabilities   Capabilities      `json:"capabilities"`
+	Defaults       ModelDefaults     `json:"defaults"`
+	ThinkingLevels map[string]string `json:"thinking_levels"`
+}
+
+type Capabilities struct {
+	Tools  bool `json:"tools"`
+	Images bool `json:"images"`
+}
+
+type ModelDefaults struct {
+	Temperature     *float64 `json:"temperature"`
+	TopP            *float64 `json:"top_p"`
+	MinP            *float64 `json:"min_p"`
+	TopK            *int     `json:"top_k"`
+	MaxTokens       int      `json:"max_tokens"`
+	ReasoningEffort string   `json:"reasoning_effort"`
+}
+
+// WatchdogConfig: limits are read-only from the API. Two readings in a row past a limit stop the engine, except
+// the RAM floor, which stops it at once.
+type WatchdogConfig struct {
+	Enabled          bool    `json:"enabled"`
+	IntervalMs       int     `json:"interval_ms"`
+	MinRAMGiB        float64 `json:"min_ram_gib"`
+	FloorRAMGiB      float64 `json:"floor_ram_gib"`
+	MaxSwapGrowthGiB float64 `json:"max_swap_growth_gib"`
+	MaxEdgeC         float64 `json:"max_edge_c"`
+	MaxHotspotC      float64 `json:"max_hotspot_c"`
+	WarnVRAMC        float64 `json:"warn_vram_c"`
+	MaxVRAMC         float64 `json:"max_vram_c"`
+	MinDiskGiB       float64 `json:"min_disk_gib"`
+	GPUPCI           string  `json:"gpu_pci"` // empty: the AMD GPU with the most VRAM
+}
+
+type LogConfig struct {
+	Level string `json:"level"`
+}
+
+var envName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+
+// Defaults returns a configuration with every optional field filled.
+func Defaults() Config {
+	return Config{
+		Listen: ListenConfig{Address: "127.0.0.1", Port: 8090},
+		Limits: LimitsConfig{MaxBodyMiB: 32, MaxQueue: 16, QueueTimeoutS: 300, RequestTimeoutS: 3600, KeepAliveS: 5, DrainTimeoutS: 120},
+		Engine: EngineConfig{Adapter: "strata", InternalPort: 18080, CkptDir: "", Autostart: true, StartTimeoutS: 600, StopTimeoutS: 15},
+		Watchdog: WatchdogConfig{
+			Enabled: true, IntervalMs: 500,
+			MinRAMGiB: 2.5, FloorRAMGiB: 1.2, MaxSwapGrowthGiB: 2,
+			MaxEdgeC: 95, MaxHotspotC: 108, WarnVRAMC: 94, MaxVRAMC: 99, MinDiskGiB: 15,
+		},
+		Log: LogConfig{Level: "info"},
+	}
+}
+
+// Load reads, fills and checks the configuration file. Unknown fields are an error, so typos are caught.
+func Load(path string) (*Config, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if st.Mode().Perm()&0o022 != 0 {
+		return nil, fmt.Errorf("%s is writable by group or others (mode %o); chmod 600 it", path, st.Mode().Perm())
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	c := Defaults()
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	abs, _ := filepath.Abs(path)
+	c.Path = abs
+	if c.StateDir == "" {
+		c.StateDir = filepath.Dir(abs)
+	}
+	if err := c.Check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &c, nil
+}
+
+// Check validates the configuration and fills derived fields.
+func (c *Config) Check() error {
+	var errs []error
+	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf(f, a...)) }
+
+	if c.Node.Name == "" {
+		c.Node.Name = "node"
+	}
+	if _, err := netip.ParseAddr(c.Listen.Address); err != nil {
+		bad("listen.address: %q is not an IP address", c.Listen.Address)
+	}
+	if c.Listen.Port < 1 || c.Listen.Port > 65535 {
+		bad("listen.port: %d out of range", c.Listen.Port)
+	}
+	if (c.Listen.TLSCert == "") != (c.Listen.TLSKey == "") {
+		bad("listen: tls_cert and tls_key go together")
+	}
+	c.Prefixes = nil
+	for _, s := range c.AllowedSources {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			a, err2 := netip.ParseAddr(s)
+			if err2 != nil {
+				bad("allowed_sources: %q is not an address or CIDR", s)
+				continue
+			}
+			p = netip.PrefixFrom(a, a.BitLen())
+		}
+		c.Prefixes = append(c.Prefixes, p.Masked())
+	}
+	names := map[string]bool{}
+	for i, k := range c.Keys {
+		if k.Role != "inference" && k.Role != "admin" {
+			bad("keys[%d].role: must be inference or admin", i)
+		}
+		if b, err := hex.DecodeString(k.SHA256); err != nil || len(b) != 32 {
+			bad("keys[%d].sha256: must be 64 hex characters (run: node keygen)", i)
+		}
+		if k.Name == "" || names[k.Name] {
+			bad("keys[%d].name: must be set and unique", i)
+		}
+		names[k.Name] = true
+		c.Keys[i].SHA256 = strings.ToLower(k.SHA256)
+	}
+	if len(c.Keys) == 0 {
+		bad("keys: at least one key is needed (run: node keygen)")
+	}
+	l := c.Limits
+	inRange := func(name string, v, lo, hi int) {
+		if v < lo || v > hi {
+			bad("%s: %d not in %d..%d", name, v, lo, hi)
+		}
+	}
+	inRange("limits.max_body_mib", l.MaxBodyMiB, 1, 256)
+	inRange("limits.max_queue", l.MaxQueue, 0, 1024)
+	inRange("limits.queue_timeout_s", l.QueueTimeoutS, 1, 86400)
+	inRange("limits.request_timeout_s", l.RequestTimeoutS, 10, 86400)
+	inRange("limits.keepalive_s", l.KeepAliveS, 1, 60)
+	inRange("limits.drain_timeout_s", l.DrainTimeoutS, 0, 3600)
+
+	e := c.Engine
+	if e.Adapter != "strata" {
+		bad("engine.adapter: %q is not supported (supported: strata)", e.Adapter)
+	}
+	if e.Binary == "" || !filepath.IsAbs(e.Binary) {
+		bad("engine.binary: must be an absolute path")
+	}
+	inRange("engine.internal_port", e.InternalPort, 1024, 65535)
+	if e.InternalPort == c.Listen.Port {
+		bad("engine.internal_port: must differ from listen.port")
+	}
+	inRange("engine.start_timeout_s", e.StartTimeoutS, 5, 7200)
+	inRange("engine.stop_timeout_s", e.StopTimeoutS, 1, 600)
+	if e.CkptDir != "" && e.CkptDir != "auto" && !filepath.IsAbs(e.CkptDir) {
+		bad("engine.ckpt_dir: empty, auto, or an absolute path")
+	}
+	for k, v := range e.Env {
+		if !envName.MatchString(k) || strings.HasPrefix(k, "STRATA_") || strings.ContainsRune(v, 0) {
+			bad("engine.env: %q is not allowed (STRATA_* switches are settings)", k)
+		}
+	}
+	if e.WorkDir != "" && !filepath.IsAbs(e.WorkDir) {
+		bad("engine.work_dir: must be an absolute path")
+	}
+
+	if len(c.Models) == 0 {
+		bad("models: at least one model is needed")
+	}
+	ids := map[string]bool{}
+	for i, m := range c.Models {
+		if ids[m.ID] {
+			bad("models[%d].id: %q is listed twice", i, m.ID)
+		}
+		ids[m.ID] = true
+		if m.Weights == "" || !filepath.IsAbs(m.Weights) {
+			bad("models[%d].weights: must be an absolute path", i)
+		}
+	}
+	w := c.Watchdog
+	pos := func(name string, v, hi float64) {
+		if !(v > 0 && v <= hi) {
+			bad("watchdog.%s: %g not in (0, %g]", name, v, hi)
+		}
+	}
+	if w.IntervalMs < 100 || w.IntervalMs > 10000 {
+		bad("watchdog.interval_ms: %d not in 100..10000", w.IntervalMs)
+	}
+	pos("min_ram_gib", w.MinRAMGiB, 1024)
+	pos("floor_ram_gib", w.FloorRAMGiB, w.MinRAMGiB)
+	pos("max_swap_growth_gib", w.MaxSwapGrowthGiB, 1024)
+	pos("max_edge_c", w.MaxEdgeC, 110)
+	pos("max_hotspot_c", w.MaxHotspotC, 115)
+	pos("warn_vram_c", w.WarnVRAMC, w.MaxVRAMC)
+	pos("max_vram_c", w.MaxVRAMC, 110)
+	pos("min_disk_gib", w.MinDiskGiB, 1<<20)
+	switch c.Log.Level {
+	case "debug", "info", "warn", "error":
+	default:
+		bad("log.level: debug, info, warn or error")
+	}
+	return errors.Join(errs...)
+}
+
+// CkptPath resolves the engine's checkpoint folder ("auto" is the engine's own default under $HOME).
+func (c *Config) CkptPath() string {
+	switch c.Engine.CkptDir {
+	case "":
+		return ""
+	case "auto":
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, ".cache", "nemochonk-ckpt")
+	}
+	return c.Engine.CkptDir
+}
