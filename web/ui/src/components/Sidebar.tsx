@@ -89,7 +89,7 @@ function Section({
   return (
     <section className="mt-4 first:mt-2">
       <h2 className="px-2.5 pb-1.5 text-muted-foreground">{title}</h2>
-      {chats.length === 0 && empty && <p className="px-2.5 py-1 text-muted-foreground/80">{empty}</p>}
+      {chats.length === 0 && empty && <p className="px-2.5 py-1 text-muted-foreground">{empty}</p>}
       <ul>
         {chats.map((c) => (
           <li key={c.id}>

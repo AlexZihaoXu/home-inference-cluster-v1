@@ -179,7 +179,7 @@ function HomePage() {
   };
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-3 pb-[12vh] md:px-6">
-      <div className="w-full max-w-3xl">
+      <div className="w-full max-w-[768px]">
         <h1 className="mb-7 text-center text-[1.75rem] leading-tight tracking-tight">
           {incognito ? "Incognito chat" : "What can I help with?"}
         </h1>

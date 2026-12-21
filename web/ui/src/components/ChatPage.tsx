@@ -152,7 +152,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Conversation className="thin-scroll">
-        <ConversationContent className="mx-auto w-full max-w-3xl gap-0 px-4 pt-6 pb-10 md:px-6">
+        <ConversationContent className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-6 pb-10 md:px-6">
           {view?.messages.map((m, i) => {
             const prev = i > 0 ? view.messages[i - 1]! : null;
             const sep = m.role === "user" && needsSeparator(prev?.createdAt ?? null, m.createdAt);
@@ -180,7 +180,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
-      <div className="mx-auto w-full max-w-3xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
+      <div className="mx-auto w-full max-w-[810px] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
         <p className="px-2 pb-2 text-center text-[12px] text-muted-foreground">
           {boot?.product ?? "This assistant"} can make mistakes. Check important info.
         </p>
@@ -244,7 +244,7 @@ function UserMessage({
   }, [editing, draft]);
 
   return (
-    <Message from="user" className="py-2">
+    <Message from="user" className="pt-2 pb-0">
       {m.attachments.length > 0 && (
         <div className="flex flex-wrap justify-end gap-2">
           {m.attachments.map((a) => (
@@ -292,7 +292,7 @@ function UserMessage({
         )
       )}
       {!editing && (
-        <MessageActions className="min-h-7">
+        <MessageActions className="min-h-6">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -334,7 +334,7 @@ function AssistantMessage({
   const streaming = status === "streaming";
 
   return (
-    <Message from="assistant" className="py-3">
+    <Message from="assistant" className="pt-1 pb-3">
       <MessageContent>
         {(thinking || isThinking) && (
           <Reasoning key={m.id} isStreaming={isThinking} durationMs={thinkingMs} defaultOpen={isThinking}>
