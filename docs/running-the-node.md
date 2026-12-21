@@ -36,6 +36,25 @@ Check after starting: `ss -ltnp` shows the node only on the address in `listen` 
 never `0.0.0.0` unless the node is meant to be public behind TLS), and the engine's internal port only on
 127.0.0.1.
 
+## Images (vision projector)
+
+A model takes images only when the engine runs with its vision projector, a separate GGUF file (for NemoChonk the
+Pixtral projector). Set its absolute path in the model entry, next to `weights` (the file name below is only an
+example):
+
+```json
+"models": [{
+  "id": "nemochonk-nano-95b-a7b_mxfp4",
+  "weights": "/models/NemoChonk-Nano-95B-A7B-MXFP4_MOE/Nano-95B-A7B-DERISKED-MXFP4_MOE-00001-of-00002.gguf",
+  "mmproj": "/models/NemoChonk-Nano-95B-A7B-MXFP4_MOE/mmproj.gguf",
+  ...
+}]
+```
+
+The node then starts the engine with `--mmproj PATH` and reports `capabilities.images: true`; leave it empty (or
+out) for a text-only model. The file must exist when the node starts (it counts in the model fingerprint), and the
+service must be able to read it. Changing it needs a node restart.
+
 ## Defaults chosen so far
 
 - Thinking level: **`low`** by default (`defaults.reasoning_effort`).

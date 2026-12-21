@@ -60,6 +60,7 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
   | Status | code | When |
   |---|---|---|
   | 400 | `invalid_json`, `invalid_request`, `context_length_exceeded`, `invalid_settings` | bad body or values; `param` names the field |
+  | 400 | `images_not_supported`, `remote_image_not_allowed`, `unsupported_image_format`, `invalid_image`, `image_role_not_allowed` | image parts; see [Images](#images) |
   | 401 | `unauthorized` | missing or wrong key |
   | 403 | `forbidden`, `source_not_allowed` | inference key on admin; address not allowed |
   | 404 | `not_found`, `model_not_found` | |
@@ -110,7 +111,7 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
 | Field | Notes |
 |---|---|
 | `model` | a node model ID from `/v1/models` |
-| `messages` | roles `system`, `developer`, `user`, `assistant`, `tool`; content a string or parts (`text`; `image_url` only on models with `images`). An assistant message may carry `reasoning_content` and `tool_calls` |
+| `messages` | roles `system`, `developer`, `user`, `assistant`, `tool`; content a string or parts (`text`; `image_url` in `user` messages, on models with `images`: see [Images](#images)). An assistant message may carry `reasoning_content` and `tool_calls` |
 | `stream` | `true`: SSE; otherwise one JSON object |
 | `stream_options.include_usage` | stream only: a last chunk with `usage` and empty `choices` |
 | `max_completion_tokens` (or `max_tokens`) | **counts thinking and answer together** (OpenAI `max_completion_tokens` meaning). 1 … the model's `max_context`. Default: the model's `defaults.max_tokens` |
@@ -165,6 +166,56 @@ Other OpenAI fields (`user`, `metadata`, …) are ignored.
 
 If something fails after the stream began, the node sends `data: {"error": {…}}` and closes the stream without
 `[DONE]`.
+
+### Images
+
+On models with `capabilities.images: true` (the engine runs with a vision projector), a **user** message can hold
+images as OpenAI `image_url` parts, between its text parts. The model sees them in that order.
+
+```json
+{"role": "user", "content": [
+  {"type": "text", "text": "What is in this picture?"},
+  {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo…"}}
+]}
+```
+
+- **Uploads only.** The URL must be a base64 data URL, exactly `data:image/<type>;base64,<data>`. Links
+  (`https://…`) are refused: the node never fetches anything. `image_url` may also be the URL as a plain string.
+  `detail` is accepted and ignored.
+- **Formats**: PNG, JPEG, GIF (first frame only) and BMP. Not WebP, HEIC/HEIF, AVIF, TIFF or SVG: convert those
+  first (phone photos are often HEIC). The node reads the file's first bytes, so a WebP labelled `image/png` is
+  refused too; a PNG labelled `image/jpeg` is fine, since the engine goes by the bytes.
+- **Checks**: the base64 alphabet is checked over the whole string (standard alphabet, `=` padding only at the
+  end, no line breaks); only the first 18 bytes are decoded, for the format. A broken image body past those
+  bytes is found by the engine and comes back as `400 invalid_request` with its message.
+- Only `image_url` parts. `input_image` (OpenAI Responses) and `image` (Anthropic) parts are refused with
+  `invalid_request`; translate them to `image_url`.
+- No limit on the number or size of images; only the body cap (`limits.max_body_mib`, 32 MiB) and the context.
+
+**Cost in tokens.** The engine shrinks an image so its longest side is at most 1540 px (it never enlarges), then
+rounds each side up to a multiple of 28 px. With W × H the result:
+tokens = (W/28) · (H/28) + H/28. They count in `usage.prompt_tokens` and against the context.
+
+| Image | Seen as | Tokens |
+|---|---|---|
+| 512 × 512 | 532 × 532 | 380 |
+| 1540 × 1540 or larger square | 1540 × 1540 | 3,080 (the most for one image) |
+| 4032 × 3024 phone photo | 1540 × 1176 | 2,352 |
+
+**Body size.** Base64 makes an image about a third larger (a 3 MiB photo is 4 MiB of JSON). OpenAI-style clients
+send the whole conversation each turn, so every earlier image is sent again: the 32 MiB cap is for all images of
+the conversation together, about 24 MiB of image files. A larger body gets `413 payload_too_large`. Shrinking
+images to 1540 px on the longest side before sending costs nothing in quality (the engine does it anyway).
+
+**Image errors** (all `400`, `param` like `messages[2].content[1]`):
+
+| code | When |
+|---|---|
+| `images_not_supported` | the model has no projector (`capabilities.images: false`) |
+| `remote_image_not_allowed` | the URL is not a `data:` URL (http, https, file, …) |
+| `unsupported_image_format` | the media type or the bytes are not PNG, JPEG, GIF or BMP (WebP, HEIC, AVIF, TIFF, SVG, `text/plain`, …) |
+| `invalid_image` | not `;base64`, extra data URL parameters, bad base64, empty, no `url`, or the bytes are no known image |
+| `image_role_not_allowed` | an image in a `system`, `developer`, `assistant` or `tool` message |
 
 **Queueing**: each engine has a fixed number of slots (`slots` in `/v1/models`). Requests beyond that wait in a
 queue (`limits.max_queue`, `limits.queue_timeout_s`); a streaming request already gets its headers and keep-alives
@@ -251,11 +302,13 @@ out while thinking has `truncated_in_thinking: true` (see above).
   (e.g. `qwen-3-8-flash-next_iq4_xxs`). Display names belong to the web UI.
 - `max_context` and `slots` come from the engine's active settings (`ctx`, `slots`), so they always match what runs.
 - `status` is `ready` or `unavailable` (engine not ready).
-- **Fingerprint**: a short hash of the weights (size, mtime, first and last MiB of every shard), the adapter, and
+- `capabilities.images` is `true` exactly when the engine runs with a vision projector (`mmproj` in the config).
+- **Fingerprint**: a short hash of the weights (size, mtime, first and last MiB of every shard, and of the vision
+  projector when there is one), the adapter, and
   what changes the numbers: KV type, layer bits, MXFP4-only path, and the engine binary. It does not change with
   context length, slots or speed settings. Two nodes with the same fingerprint should give the same output for the
   same request and seed. It is also each reply's `system_fingerprint`.
-- The weights path is never sent.
+- The weights and projector paths are never sent.
 
 ## 7. Node info, load and stats
 
@@ -385,7 +438,9 @@ others). See [`node/config.example.json`](../node/config.example.json). Unknown 
 - `engine`: `adapter`, `binary`, `env` (fixed environment, e.g. `LD_LIBRARY_PATH`; `STRATA_*` are settings),
   `internal_port`, `ckpt_dir` (`auto` = `~/.cache/nemochonk-ckpt`, a path, or empty for none), `autostart`,
   timeouts, and the initial `settings`.
-- `models`: one per engine for strata: `id`, `weights`, `capabilities`, `defaults`, `thinking_levels`.
+- `models`: one per engine for strata: `id`, `weights`, `mmproj` (vision projector GGUF, absolute path; empty or
+  absent = no images), `capabilities` (`tools`), `defaults`, `thinking_levels`. Images are on exactly when
+  `mmproj` is set; an old `capabilities.images` field is still accepted but must agree with `mmproj`.
 - `watchdog`: limits above.
 - `state_dir`: where `settings.json` (admin changes) and `audit.jsonl` live; default: the config file's folder.
   `settings.json` wins over `engine.settings` once it exists; delete it to start again from the config.
@@ -429,5 +484,8 @@ Not built yet; this is what it needs from the node.
 - **Anthropic-style output**: `reasoning_content` → a `thinking` block; `content` → a `text` block.
 - **Token limits**: Anthropic `max_tokens` with thinking includes the budget too, so pass it as
   `max_completion_tokens`.
+- **Images**: send uploads as `image_url` data URLs in user messages (see [Images](#images)). Convert HEIC/WebP
+  to JPEG or PNG and shrink to 1540 px on the longest side before sending; all earlier images go out again each
+  turn, so keep the conversation's images under about 24 MiB together.
 - Use streaming for long prompts: a non-streaming request sends no bytes until the reply is done, and proxies may
   cut it.

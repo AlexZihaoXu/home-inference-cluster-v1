@@ -37,6 +37,9 @@ paths:
     post:
       tags: [inference]
       summary: Chat completion, JSON or SSE stream (by "stream").
+      description: |
+        Bodies over limits.max_body_mib (default 32 MiB) get 413 payload_too_large. Images count about 4/3 of their
+        file size as base64, and OpenAI-style clients send every earlier image of the conversation again each turn.
       requestBody:
         required: true
         content:
@@ -351,7 +354,8 @@ components:
           properties:
             code:
               type: string
-              examples: [invalid_request, invalid_json, context_length_exceeded, invalid_settings, unauthorized, forbidden,
+              examples: [invalid_request, invalid_json, context_length_exceeded, invalid_settings, images_not_supported,
+                remote_image_not_allowed, unsupported_image_format, invalid_image, image_role_not_allowed, unauthorized, forbidden,
                 source_not_allowed, not_found, model_not_found, method_not_allowed, conflict, operation_in_progress,
                 precondition_failed, payload_too_large, unsupported_media_type, queue_full, queue_timeout,
                 engine_unavailable, engine_error, timeout, internal_error]
@@ -397,17 +401,54 @@ components:
             - type: string
             - type: "null"
             - type: array
-              items:
-                type: object
-                required: [type]
-                properties:
-                  type: { enum: [text, input_text, image_url, input_image, image] }
-                  text: { type: string }
-                  image_url: {}
+              items: { $ref: "#/components/schemas/ContentPart" }
         reasoning_content: { type: string, description: Earlier thinking of an assistant turn. }
         tool_calls: { type: array, items: { $ref: "#/components/schemas/ToolCall" } }
         tool_call_id: { type: string }
       additionalProperties: true
+
+    ContentPart:
+      description: |
+        A text part, or an image part (user messages only, on models with capabilities.images). Other part types,
+        including input_image and image, are refused with 400 invalid_request.
+      oneOf:
+        - $ref: "#/components/schemas/TextPart"
+        - $ref: "#/components/schemas/ImagePart"
+
+    TextPart:
+      type: object
+      required: [type, text]
+      properties:
+        type: { enum: [text, input_text] }
+        text: { type: string }
+
+    ImagePart:
+      type: object
+      required: [type, image_url]
+      description: |
+        An uploaded image, passed to the engine unchanged and placed among the text parts in order. Only base64
+        data URLs of PNG, JPEG, GIF (first frame) or BMP; links are refused (remote_image_not_allowed), other formats
+        too (unsupported_image_format, also when the bytes are e.g. WebP under an image/png label), bad data with
+        invalid_image, images outside user messages with image_role_not_allowed, and images on a model without a
+        projector with images_not_supported. No count or size limits besides the body cap (limits.max_body_mib).
+        Cost: the longest side is scaled down to at most 1540 px, each side rounded up to a multiple of 28 px;
+        tokens = (W/28)*(H/28) + H/28 (512x512 -> 380, at most 3080), counted in prompt_tokens.
+      properties:
+        type: { const: image_url }
+        image_url:
+          oneOf:
+            - $ref: "#/components/schemas/ImageDataURL"
+            - type: object
+              required: [url]
+              properties:
+                url: { $ref: "#/components/schemas/ImageDataURL" }
+                detail: { type: string, description: Accepted and ignored. }
+
+    ImageDataURL:
+      type: string
+      pattern: "^[dD][aA][tT][aA]:[iI][mM][aA][gG][eE]/[A-Za-z.+-]+;[bB][aA][sS][eE]64,[A-Za-z0-9+/]+={0,2}$"
+      description: data:image/<png|jpeg|jpg|pjpeg|gif|bmp|x-bmp|x-ms-bmp>;base64,<standard base64, no line breaks>
+      examples: ["data:image/png;base64,iVBORw0KGgo..."]
 
     ToolCall:
       type: object
@@ -579,7 +620,7 @@ components:
           properties:
             thinking: { type: boolean }
             tools: { type: boolean }
-            images: { type: boolean }
+            images: { type: boolean, description: True exactly when the engine runs with a vision projector (mmproj). }
         thinking:
           type: object
           properties:
@@ -598,7 +639,7 @@ components:
         fingerprint:
           type: string
           pattern: "^fp_[0-9a-f]{16}$"
-          description: Changes with the weights, the adapter, KV type, layer bits and the engine build.
+          description: Changes with the weights (and vision projector), the adapter, KV type, layer bits and the engine build.
 
     NodeInfo:
       type: object
