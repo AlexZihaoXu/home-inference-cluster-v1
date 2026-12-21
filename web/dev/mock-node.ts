@@ -129,6 +129,12 @@ function answerFor(text: string, level: Level, images: number): string {
     "2. Try the code.",
     "3. Ask a follow-up with a [link](https://example.com) and `inline code`.",
     "",
+    "Things to check:",
+    "",
+    "- list spacing",
+    "- **bold** and *italic* text",
+    "- a longer item that wraps onto a second line on a phone, to check the line height inside one item",
+    "",
     "> A quote, to check block styling.",
   ].join("\n");
 }

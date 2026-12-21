@@ -26,3 +26,7 @@ dist/
 
 # Web app: node key and other server-only secrets
 /web/secrets/
+
+# Web app: machine-local configs (made on the server from the *.example.json files)
+/web/deploy/dev/config.node.json
+/web/deploy/prod/config.json
