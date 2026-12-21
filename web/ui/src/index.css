@@ -1,0 +1,199 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "streamdown/styles.css";
+
+/* Streamdown's class names live in its dist files. */
+@source "../node_modules/streamdown/dist/*.js";
+@source "../node_modules/@streamdown/code/dist/*.js";
+
+/* Light theme from the reference (INF-1, screenshot 08): accent #CC7D5E, background #F9F9F7, text #2D2D2B. */
+:root {
+  --radius: 0.75rem;
+  --background: #f9f9f7;
+  --foreground: #2d2d2b;
+  --card: #ffffff;
+  --card-foreground: #2d2d2b;
+  --popover: #ffffff;
+  --popover-foreground: #2d2d2b;
+  --primary: #cc7d5e;
+  --primary-foreground: #ffffff;
+  --secondary: #efede9;
+  --secondary-foreground: #2d2d2b;
+  --muted: #efede9;
+  --muted-foreground: #85847f;
+  --accent: #ecebe6;
+  --accent-foreground: #2d2d2b;
+  --destructive: #c0392b;
+  --border: #e5e3de;
+  --input: #e5e3de;
+  --ring: #cc7d5e;
+  --bubble: #efebe6;
+  --sidebar: #f9f9f7;
+  --sidebar-hover: #efeee9;
+  --sidebar-active: #e9e7e2;
+
+  --font-ui: 14px;
+  --font-content: 15px;
+  --font-code: 12px;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-bubble: var(--bubble);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-active: var(--sidebar-active);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --text-content: var(--font-content);
+  --text-content--line-height: 1.7;
+  --text-code: var(--font-code);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    font-size: var(--font-ui);
+    -webkit-text-size-adjust: 100%;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* ---- Markdown in messages (content 15 px, code 12 px) ---- */
+.markdown {
+  font-size: var(--font-content);
+  line-height: 1.7;
+}
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown blockquote,
+.markdown pre,
+.markdown table {
+  margin-block: 0.75em;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  font-weight: 600;
+  line-height: 1.35;
+  margin-block: 1.1em 0.5em;
+}
+.markdown h1 { font-size: 1.45em; }
+.markdown h2 { font-size: 1.25em; }
+.markdown h3 { font-size: 1.1em; }
+.markdown ul { list-style: disc; padding-left: 1.5em; }
+.markdown ol { list-style: decimal; padding-left: 1.5em; }
+.markdown li { margin-block: 0.25em; }
+.markdown li > p { margin-block: 0.25em; }
+.markdown strong { font-weight: 600; }
+.markdown a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.markdown blockquote { border-left: 3px solid var(--border); padding-left: 1em; color: var(--muted-foreground); }
+.markdown hr { border-color: var(--border); margin-block: 1.5em; }
+.markdown :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: var(--font-code);
+  background: var(--muted);
+  border-radius: 0.35em;
+  padding: 0.15em 0.35em;
+}
+.markdown pre,
+.markdown pre code,
+.markdown [data-streamdown="code-block"] code {
+  font-family: var(--font-mono);
+  font-size: var(--font-code);
+  line-height: 1.6;
+}
+.markdown table { width: 100%; border-collapse: collapse; font-size: 0.93em; }
+.markdown th { text-align: left; font-weight: 600; }
+.markdown th,
+.markdown td { padding: 0.55em 0.75em 0.55em 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.markdown [data-streamdown="table-wrapper"] { margin-block: 0.75em; overflow-x: auto; }
+
+/* The thinking block uses the same Markdown, a little smaller. */
+.thinking-body .markdown { font-size: 0.93em; line-height: 1.6; }
+.thinking-fade {
+  mask-image: linear-gradient(to bottom, transparent 0, black 18px, black calc(100% - 6px), transparent 100%);
+}
+
+/* "Thinking" shimmer without the motion library (safety review F4). */
+.shimmer-text {
+  background: linear-gradient(90deg, var(--muted-foreground) 0%, var(--muted-foreground) 40%, var(--foreground) 50%, var(--muted-foreground) 60%, var(--muted-foreground) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.6s linear infinite;
+}
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
+}
+
+/* A pulsing dot while waiting for the first token. */
+.pending-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 999px;
+  background: var(--foreground);
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}
+@keyframes pulse-dot {
+  0%, 100% { transform: scale(0.75); opacity: 0.55; }
+  50% { transform: scale(1); opacity: 1; }
+}
+
+/* Sidebar titles that don't fit scroll left on hover (set by ChatRow). */
+.title-scroll {
+  transition: transform 0s;
+}
+.group\/row:hover .title-scroll[data-overflow="true"] {
+  transform: translateX(calc(-1 * var(--overflow)));
+  transition: transform var(--scroll-time) linear 0.35s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-text { animation: none; color: var(--muted-foreground); }
+  .pending-dot { animation: none; }
+  .group\/row:hover .title-scroll[data-overflow="true"] { transition: none; }
+}
+
+/* Thin scrollbars like the reference. */
+.thin-scroll { scrollbar-width: thin; scrollbar-color: #d8d6d0 transparent; }

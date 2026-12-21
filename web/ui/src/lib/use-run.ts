@@ -1,0 +1,147 @@
+// Follows a chat's server-side run over SSE. EventSource reconnects by itself and sends
+// Last-Event-ID, so after a dropped connection the server replays what was missed. After a page
+// load the first event is a snapshot of the reply so far.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Phase, RunSnapshot } from "./api";
+
+export interface LiveRun {
+  runId: string;
+  messageId: string;
+  phase: Phase;
+  status: "running" | "done" | "stopped" | "error";
+  thinking: string;
+  text: string;
+  thinkingMs: number | null;
+  error: string | null;
+}
+
+interface Handlers {
+  /** The run is over and saved; reload the chat. */
+  onClosed: () => void;
+  onTitle: (title: string) => void;
+}
+
+export function useRun(chatId: string | null, follow: boolean, handlers: Handlers) {
+  const [live, setLive] = useState<LiveRun | null>(null);
+  const liveRef = useRef<LiveRun | null>(null);
+  const pending = useRef<{ thinking: string; text: string }>({ thinking: "", text: "" });
+  const frame = useRef<number | null>(null);
+  const h = useRef(handlers);
+  h.current = handlers;
+
+  const commit = useCallback((next: LiveRun | null) => {
+    liveRef.current = next;
+    setLive(next);
+  }, []);
+
+  // Deltas arrive many times a second: apply them at most once per animation frame.
+  const flush = useCallback(() => {
+    frame.current = null;
+    const cur = liveRef.current;
+    const p = pending.current;
+    if (!cur || (!p.thinking && !p.text)) return;
+    commit({ ...cur, thinking: cur.thinking + p.thinking, text: cur.text + p.text });
+    pending.current = { thinking: "", text: "" };
+  }, [commit]);
+
+  const flushNow = useCallback(() => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    flush();
+  }, [flush]);
+
+  useEffect(() => {
+    if (!chatId || !follow) return;
+    let es: EventSource | null = null;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    let done = false;
+
+    const schedule = () => {
+      if (frame.current === null) frame.current = requestAnimationFrame(flush);
+    };
+    const parse = (e: MessageEvent) => {
+      try {
+        return JSON.parse(e.data as string) as Record<string, unknown>;
+      } catch {
+        return {};
+      }
+    };
+
+    const open = () => {
+      es = new EventSource(`/api/chats/${chatId}/stream`);
+      es.addEventListener("snapshot", (e) => {
+        const s = parse(e as MessageEvent) as unknown as RunSnapshot;
+        pending.current = { thinking: "", text: "" };
+        commit({
+          runId: s.runId, messageId: s.messageId, phase: s.phase, status: s.status,
+          thinking: s.thinking, text: s.text, thinkingMs: s.thinkingMs, error: null,
+        });
+      });
+      es.addEventListener("start", (e) => {
+        const d = parse(e as MessageEvent);
+        pending.current = { thinking: "", text: "" };
+        commit({
+          runId: String(d.runId), messageId: String(d.messageId), phase: "waiting", status: "running",
+          thinking: "", text: "", thinkingMs: null, error: null,
+        });
+      });
+      es.addEventListener("thinking", (e) => {
+        pending.current.thinking += String(parse(e as MessageEvent).d ?? "");
+        if (liveRef.current && liveRef.current.phase === "waiting") commit({ ...liveRef.current, phase: "thinking" });
+        schedule();
+      });
+      es.addEventListener("thinking_end", (e) => {
+        flushNow();
+        const cur = liveRef.current;
+        if (cur) commit({ ...cur, thinkingMs: Number(parse(e as MessageEvent).ms), phase: "answering" });
+      });
+      es.addEventListener("text", (e) => {
+        pending.current.text += String(parse(e as MessageEvent).d ?? "");
+        if (liveRef.current && liveRef.current.phase !== "answering") commit({ ...liveRef.current, phase: "answering" });
+        schedule();
+      });
+      es.addEventListener("end", (e) => {
+        flushNow();
+        const d = parse(e as MessageEvent);
+        const cur = liveRef.current;
+        if (cur) {
+          commit({
+            ...cur, phase: "ended", status: d.status as LiveRun["status"], error: (d.error as string | null) ?? null,
+            thinkingMs: (d.thinkingMs as number | null) ?? cur.thinkingMs,
+          });
+        }
+      });
+      es.addEventListener("title", (e) => h.current.onTitle(String(parse(e as MessageEvent).title ?? "")));
+      const finish = () => {
+        done = true;
+        es?.close();
+        flushNow();
+        h.current.onClosed();
+      };
+      es.addEventListener("closed", finish);
+      es.addEventListener("idle", finish);
+      es.onerror = () => {
+        // The browser retries on its own while the connection is CONNECTING; reopen if it gave up.
+        if (es && es.readyState === EventSource.CLOSED && !done) {
+          es = null;
+          retry = setTimeout(open, 2000);
+        }
+      };
+    };
+    open();
+    return () => {
+      done = true;
+      es?.close();
+      if (retry) clearTimeout(retry);
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+    };
+  }, [chatId, follow, commit, flush, flushNow]);
+
+  const reset = useCallback(() => {
+    pending.current = { thinking: "", text: "" };
+    commit(null);
+  }, [commit]);
+
+  return { live, reset };
+}

@@ -1,0 +1,100 @@
+// Copied from vercel/ai-elements@3f8282d packages/elements/src/message.tsx
+// (registry sha256 db7d416e1515b8e3…, Apache-2.0, see ./LICENSE).
+// Changes (safety review F2/F4): Streamdown from "streamdown/core" (no raw HTML), only the code plugin,
+// hardened rehype plugins (no remote images, http(s)/mailto links only), link-safety dialog on, and no
+// copy/download controls. MessageAction, the MessageBranch* parts (our versions come from the server)
+// and MessageToolbar were removed; the `ai` UIMessage type is replaced by a local role type.
+
+import { cn } from "@/lib/utils";
+import { code } from "@streamdown/code";
+import type { ComponentProps, HTMLAttributes } from "react";
+import { memo } from "react";
+import { defaultRehypePlugins, Streamdown } from "streamdown/core";
+
+export type MessageRole = "user" | "assistant";
+
+export type MessageProps = HTMLAttributes<HTMLDivElement> & {
+  from: MessageRole;
+};
+
+export const Message = ({ className, from, ...props }: MessageProps) => (
+  <div
+    className={cn(
+      "group flex w-full flex-col gap-2",
+      from === "user" ? "is-user ml-auto items-end" : "is-assistant",
+      className,
+    )}
+    {...props}
+  />
+);
+
+export type MessageContentProps = HTMLAttributes<HTMLDivElement>;
+
+export const MessageContent = ({ children, className, ...props }: MessageContentProps) => (
+  <div
+    className={cn(
+      "flex min-w-0 max-w-full flex-col gap-2 text-content",
+      "group-[.is-user]:w-fit group-[.is-user]:max-w-[min(70ch,85%)] group-[.is-user]:rounded-3xl group-[.is-user]:bg-bubble group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-foreground",
+      "group-[.is-assistant]:w-full group-[.is-assistant]:text-foreground",
+      className,
+    )}
+    {...props}
+  >
+    {children}
+  </div>
+);
+
+export type MessageActionsProps = ComponentProps<"div">;
+
+export const MessageActions = ({ className, children, ...props }: MessageActionsProps) => (
+  <div className={cn("flex items-center gap-1", className)} {...props}>
+    {children}
+  </div>
+);
+
+// --- Hardened Markdown (safety review F2) ---
+
+const hardenEntry = defaultRehypePlugins.harden;
+const hardenFn = Array.isArray(hardenEntry) ? hardenEntry[0] : hardenEntry;
+
+/** sanitize (GitHub schema) → harden with: no images from model output, only http(s)/mailto links. */
+export const hardenedRehypePlugins = [
+  ...Object.entries(defaultRehypePlugins)
+    .filter(([name]) => name !== "harden")
+    .map(([, plugin]) => plugin),
+  [
+    hardenFn,
+    {
+      // No image matches an empty list: every image is replaced by "[Image blocked]".
+      allowedImagePrefixes: [],
+      // "*" = any host. rehype-harden refuses protocol-only prefixes such as "https://" (fail-closed:
+      // every link was blocked) and would need a defaultOrigin for them. http(s) are always allowed;
+      // javascript:, data:, vbscript:, file:, tel: … are blocked; mailto is added here. Checked against
+      // rehype-harden itself (INF-1 log, 2026-12-21).
+      allowedLinkPrefixes: ["*"],
+      allowedProtocols: ["mailto"],
+      allowDataImages: false,
+    },
+  ],
+] as ComponentProps<typeof Streamdown>["rehypePlugins"];
+
+const streamdownPlugins = { code };
+
+export type MessageResponseProps = ComponentProps<typeof Streamdown>;
+
+export const MessageResponse = memo(
+  ({ className, ...props }: MessageResponseProps) => (
+    <Streamdown
+      className={cn("markdown size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0", className)}
+      plugins={streamdownPlugins}
+      rehypePlugins={hardenedRehypePlugins}
+      controls={false}
+      linkSafety={{ enabled: true }}
+      {...props}
+    />
+  ),
+  (prevProps, nextProps) =>
+    prevProps.children === nextProps.children && nextProps.isAnimating === prevProps.isAnimating,
+);
+
+MessageResponse.displayName = "MessageResponse";

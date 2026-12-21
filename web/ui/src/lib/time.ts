@@ -1,0 +1,31 @@
+// Date and time labels like the reference: "Saturday 4:47 PM" in the chat, "Dec 19, 4:47 PM" in menus.
+
+const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+function startOfDay(d: Date) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+/** Separator label: today, a weekday within the last week, or a date. */
+export function separatorLabel(ts: number, now = new Date()): string {
+  const d = new Date(ts);
+  const days = Math.round((startOfDay(now) - startOfDay(d)) / 86_400_000);
+  if (days <= 0) return `Today ${time(d)}`;
+  if (days === 1) return `Yesterday ${time(d)}`;
+  if (days < 7) return `${d.toLocaleDateString(undefined, { weekday: "long" })} ${time(d)}`;
+  const sameYear = d.getFullYear() === now.getFullYear();
+  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) })}, ${time(d)}`;
+}
+
+/** "Dec 19, 4:47 PM" (with the year when it isn't this year). */
+export function dateTimeLabel(ts: number, now = new Date()): string {
+  const d = new Date(ts);
+  const sameYear = d.getFullYear() === now.getFullYear();
+  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) })}, ${time(d)}`;
+}
+
+/** Show a separator before a message when the day changed or an hour passed. */
+export function needsSeparator(prev: number | null, cur: number): boolean {
+  if (prev === null) return true;
+  return startOfDay(new Date(prev)) !== startOfDay(new Date(cur)) || cur - prev > 3_600_000;
+}

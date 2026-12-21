@@ -1,0 +1,135 @@
+// Typed calls to the web server's API.
+
+export interface EffortLevel {
+  id: string;
+  label: string;
+}
+
+export interface Bootstrap {
+  product: string;
+  user: { name: string };
+  node: {
+    model: string | null;
+    maxContext: number | null;
+    images: boolean;
+    effort: { levels: EffortLevel[]; default: string };
+    reachable: boolean;
+  };
+  incognitoTtlS: number;
+}
+
+export interface ChatSummary {
+  id: string;
+  title: string | null;
+  incognito: boolean;
+  pinned: boolean;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number | null;
+  running: boolean;
+}
+
+export interface Attachment {
+  id: string;
+  url: string;
+  mime: string;
+}
+
+export type MessageStatus = "done" | "streaming" | "stopped" | "interrupted" | "error";
+
+export interface ChatMessage {
+  id: string;
+  parentId: string | null;
+  role: "user" | "assistant";
+  content: string;
+  thinking: string;
+  thinkingMs: number | null;
+  status: MessageStatus;
+  error: string | null;
+  effort: string | null;
+  createdAt: number;
+  versions: { index: number; ids: string[] };
+  attachments: Attachment[];
+}
+
+export type Phase = "waiting" | "thinking" | "answering" | "ended";
+
+export interface RunSnapshot {
+  runId: string;
+  chatId: string;
+  messageId: string;
+  seq: number;
+  phase: Phase;
+  status: "running" | "done" | "stopped" | "error";
+  thinking: string;
+  text: string;
+  thinkingMs: number | null;
+  startedAt: number;
+}
+
+export interface ChatView {
+  chat: ChatSummary;
+  messages: ChatMessage[];
+  run: RunSnapshot | null;
+}
+
+export interface SearchResult extends ChatSummary {
+  snippet: string | null;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, headers: {} };
+  if (body instanceof FormData) {
+    init.body = body;
+  } else if (body !== undefined) {
+    init.body = JSON.stringify(body);
+    (init.headers as Record<string, string>)["Content-Type"] = "application/json";
+  }
+  const res = await fetch(path, init);
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    // no JSON body
+  }
+  if (!res.ok) {
+    const msg = (data as { error?: { message?: string } } | null)?.error?.message ?? `HTTP ${res.status}`;
+    throw new ApiError(res.status, msg);
+  }
+  return data as T;
+}
+
+export const api = {
+  bootstrap: () => call<Bootstrap>("GET", "/api/bootstrap"),
+  listChats: () => call<{ chats: ChatSummary[] }>("GET", "/api/chats"),
+  search: (q: string) => call<{ results: SearchResult[] }>("GET", `/api/chats/search?q=${encodeURIComponent(q)}`),
+  createChat: (incognito: boolean) => call<{ chat: ChatSummary }>("POST", "/api/chats", { incognito }),
+  getChat: (id: string) => call<ChatView>("GET", `/api/chats/${id}`),
+  updateChat: (id: string, patch: { title?: string; pinned?: boolean }) =>
+    call<{ chat: ChatSummary }>("PATCH", `/api/chats/${id}`, patch),
+  deleteChat: (id: string) => call<{ ok: true }>("DELETE", `/api/chats/${id}`),
+  send: (
+    id: string,
+    body: { text: string; parentId: string | null; attachments: string[]; effort: string; edit?: boolean; copyAttachmentsFrom?: string },
+  ) =>
+    call<{ userMessageId: string; messageId: string; runId: string }>("POST", `/api/chats/${id}/messages`, body),
+  retry: (id: string, messageId: string, effort: string) =>
+    call<{ messageId: string; runId: string }>("POST", `/api/chats/${id}/retry`, { messageId, effort }),
+  switchVersion: (id: string, messageId: string) => call<ChatView>("POST", `/api/chats/${id}/switch`, { messageId }),
+  branch: (id: string, messageId: string) => call<{ chat: ChatSummary }>("POST", `/api/chats/${id}/branch`, { messageId }),
+  stop: (id: string) => call<{ stopped: boolean }>("POST", `/api/chats/${id}/stop`, {}),
+  upload: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return call<{ id: string; url: string; mime: string; size: number }>("POST", "/api/attachments", fd);
+  },
+};

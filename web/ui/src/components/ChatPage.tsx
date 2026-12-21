@@ -1,0 +1,380 @@
+// The chat view: date separators, user bubbles with edit, answers with thinking and Markdown,
+// versions ("< 1/2 >"), the answer menu (date and time, Retry, Branch in new chat), and the
+// composer with the disclaimer. A running reply is followed live and survives a refresh.
+
+import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
+import { Message, MessageActions, MessageContent, MessageResponse } from "@/components/ai-elements/message";
+import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { api, type ChatMessage, type ChatSummary, type ChatView } from "@/lib/api";
+import { dateTimeLabel, needsSeparator, separatorLabel } from "@/lib/time";
+import { useRun, type LiveRun } from "@/lib/use-run";
+import { cn } from "@/lib/utils";
+import { useApp } from "@/state";
+import { ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, GitBranchIcon, PencilIcon, RefreshCwIcon } from "lucide-react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Composer } from "./Composer";
+
+export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatSummary | null) => void }) {
+  const { boot, effort, navigate, refreshChats, patchChat, notify, chatVersion } = useApp();
+  const [view, setView] = useState<ChatView | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [follow, setFollow] = useState(false);
+  const loadSeq = useRef(0);
+
+  const load = useCallback(async () => {
+    const n = ++loadSeq.current;
+    try {
+      const v = await api.getChat(chatId);
+      if (n !== loadSeq.current) return null;
+      setView(v);
+      setMissing(false);
+      onChat(v.chat);
+      return v;
+    } catch (err) {
+      if (n === loadSeq.current && (err as { status?: number }).status === 404) {
+        setMissing(true);
+        onChat(null);
+      }
+      return null;
+    }
+  }, [chatId, onChat]);
+
+  const { live, reset } = useRun(chatId, follow, {
+    onClosed: () => {
+      void load().then(() => {
+        reset();
+        setFollow(false);
+      });
+      void refreshChats();
+    },
+    onTitle: (title) => {
+      patchChat(chatId, { title });
+      setView((v) => (v ? { ...v, chat: { ...v.chat, title } } : v));
+      onChat(view ? { ...view.chat, title } : null);
+    },
+  });
+
+  useEffect(() => {
+    setView(null);
+    setMissing(false);
+    reset();
+    setFollow(false);
+    void load().then((v) => {
+      if (v?.run) setFollow(true);
+    });
+  }, [chatId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (chatVersion > 0) void load();
+  }, [chatVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const running = follow && (!live || live.status === "running");
+
+  const afterStart = async () => {
+    await load();
+    setFollow(true);
+    void refreshChats();
+  };
+
+  const onSend = async (text: string, attachments: string[]) => {
+    if (!view) return false;
+    const last = view.messages[view.messages.length - 1];
+    try {
+      await api.send(chatId, { text, attachments, parentId: last?.id ?? null, effort });
+      await afterStart();
+      return true;
+    } catch (err) {
+      notify((err as Error).message);
+      return false;
+    }
+  };
+
+  const onEdit = async (m: ChatMessage, text: string) => {
+    try {
+      await api.send(chatId, { text, attachments: [], parentId: m.parentId, effort, edit: true, copyAttachmentsFrom: m.id });
+      await afterStart();
+      return true;
+    } catch (err) {
+      notify((err as Error).message);
+      return false;
+    }
+  };
+
+  const onRetry = async (m: ChatMessage) => {
+    try {
+      await api.retry(chatId, m.id, effort);
+      await afterStart();
+    } catch (err) {
+      notify((err as Error).message);
+    }
+  };
+
+  const onSwitch = async (id: string) => {
+    try {
+      const v = await api.switchVersion(chatId, id);
+      setView(v);
+    } catch (err) {
+      notify((err as Error).message);
+    }
+  };
+
+  const onBranch = async (m: ChatMessage) => {
+    try {
+      const { chat } = await api.branch(chatId, m.id);
+      await refreshChats();
+      navigate(`/c/${chat.id}`);
+    } catch (err) {
+      notify((err as Error).message);
+    }
+  };
+
+  const onStop = () => {
+    api.stop(chatId).catch((err: Error) => notify(err.message));
+  };
+
+  if (missing) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="text-[15px]">This chat doesn't exist, or it was an incognito chat that expired.</p>
+        <Button className="rounded-full" onClick={() => navigate("/", true)}>
+          New chat
+        </Button>
+      </div>
+    );
+  }
+
+  const busy = running || !!view?.messages.some((m) => m.status === "streaming" && live?.messageId === m.id);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Conversation className="thin-scroll">
+        <ConversationContent className="mx-auto w-full max-w-3xl gap-0 px-4 pt-6 pb-10 md:px-6">
+          {view?.messages.map((m, i) => {
+            const prev = i > 0 ? view.messages[i - 1]! : null;
+            const sep = m.role === "user" && needsSeparator(prev?.createdAt ?? null, m.createdAt);
+            return (
+              <Fragment key={m.id}>
+                {sep && (
+                  <div className="py-3 text-center text-[13px] text-muted-foreground">{separatorLabel(m.createdAt)}</div>
+                )}
+                {m.role === "user" ? (
+                  <UserMessage m={m} disabled={busy} onEdit={onEdit} onSwitch={onSwitch} />
+                ) : (
+                  <AssistantMessage
+                    m={m}
+                    live={live && live.messageId === m.id ? live : null}
+                    following={follow}
+                    disabled={busy}
+                    onRetry={onRetry}
+                    onBranch={onBranch}
+                    onSwitch={onSwitch}
+                  />
+                )}
+              </Fragment>
+            );
+          })}
+        </ConversationContent>
+        <ConversationScrollButton />
+      </Conversation>
+      <div className="mx-auto w-full max-w-3xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
+        <p className="px-2 pb-2 text-center text-[12px] text-muted-foreground">
+          {boot?.product ?? "This assistant"} can make mistakes. Check important info.
+        </p>
+        <Composer onSend={onSend} onStop={onStop} running={busy} autoFocus />
+      </div>
+    </div>
+  );
+}
+
+function Versions({ m, onSwitch, disabled }: { m: ChatMessage; onSwitch: (id: string) => void; disabled?: boolean }) {
+  const { index, ids } = m.versions;
+  if (ids.length < 2) return null;
+  return (
+    <div className="flex items-center text-[13px] text-muted-foreground">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="size-7"
+        aria-label="Previous version"
+        disabled={disabled || index <= 0}
+        onClick={() => onSwitch(ids[index - 1]!)}
+      >
+        <ChevronLeftIcon />
+      </Button>
+      <span className="min-w-8 text-center tabular-nums">
+        {index + 1}/{ids.length}
+      </span>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="size-7"
+        aria-label="Next version"
+        disabled={disabled || index >= ids.length - 1}
+        onClick={() => onSwitch(ids[index + 1]!)}
+      >
+        <ChevronRightIcon />
+      </Button>
+    </div>
+  );
+}
+
+function UserMessage({
+  m, disabled, onEdit, onSwitch,
+}: {
+  m: ChatMessage;
+  disabled: boolean;
+  onEdit: (m: ChatMessage, text: string) => Promise<boolean>;
+  onSwitch: (id: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(m.content);
+  const [saving, setSaving] = useState(false);
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (editing && ref.current) {
+      ref.current.focus();
+      ref.current.style.height = "auto";
+      ref.current.style.height = `${Math.min(ref.current.scrollHeight, 400)}px`;
+    }
+  }, [editing, draft]);
+
+  return (
+    <Message from="user" className="py-2">
+      {m.attachments.length > 0 && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {m.attachments.map((a) => (
+            <a key={a.id} href={a.url} target="_blank" rel="noreferrer">
+              <img src={a.url} alt="Attached image" className="max-h-56 max-w-[min(18rem,70vw)] rounded-2xl border object-cover" />
+            </a>
+          ))}
+        </div>
+      )}
+      {editing ? (
+        <div className="w-full rounded-3xl bg-bubble p-3">
+          <textarea
+            ref={ref}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setEditing(false);
+            }}
+            aria-label="Edit message"
+            className="thin-scroll block w-full resize-none bg-transparent px-1 text-content leading-relaxed outline-none"
+          />
+          <div className="mt-2 flex justify-end gap-2">
+            <Button variant="outline" className="h-8 rounded-full bg-card" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+            <Button
+              className="h-8 rounded-full"
+              disabled={saving || (!draft.trim() && m.attachments.length === 0)}
+              onClick={async () => {
+                setSaving(true);
+                const ok = await onEdit(m, draft);
+                setSaving(false);
+                if (ok) setEditing(false);
+              }}
+            >
+              Send
+            </Button>
+          </div>
+        </div>
+      ) : (
+        m.content && (
+          <MessageContent>
+            <div className="whitespace-pre-wrap break-words">{m.content}</div>
+          </MessageContent>
+        )
+      )}
+      {!editing && (
+        <MessageActions className="min-h-7">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Edit"
+            disabled={disabled}
+            onClick={() => {
+              setDraft(m.content);
+              setEditing(true);
+            }}
+            className="size-7 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+          >
+            <PencilIcon className="size-3.5" />
+          </Button>
+          <Versions m={m} onSwitch={onSwitch} disabled={disabled} />
+        </MessageActions>
+      )}
+    </Message>
+  );
+}
+
+function AssistantMessage({
+  m, live, following, disabled, onRetry, onBranch, onSwitch,
+}: {
+  m: ChatMessage;
+  live: LiveRun | null;
+  following: boolean;
+  disabled: boolean;
+  onRetry: (m: ChatMessage) => void;
+  onBranch: (m: ChatMessage) => void;
+  onSwitch: (id: string) => void;
+}) {
+  const thinking = live ? live.thinking : m.thinking;
+  const text = live ? live.text : m.content;
+  const thinkingMs = live ? live.thinkingMs : m.thinkingMs;
+  const phase = live?.phase ?? (m.status === "streaming" && following ? "waiting" : "ended");
+  const status = live ? (live.status === "running" ? "streaming" : live.status) : m.status;
+  const error = live?.error ?? m.error;
+  const isThinking = phase === "thinking";
+  const streaming = status === "streaming";
+
+  return (
+    <Message from="assistant" className="py-3">
+      <MessageContent>
+        {(thinking || isThinking) && (
+          <Reasoning key={m.id} isStreaming={isThinking} durationMs={thinkingMs} defaultOpen={isThinking}>
+            <ReasoningTrigger />
+            <ReasoningContent>{thinking}</ReasoningContent>
+          </Reasoning>
+        )}
+        {streaming && !text && !isThinking && <div className="pending-dot my-2" aria-label="Writing" />}
+        {text && <MessageResponse isAnimating={streaming}>{text}</MessageResponse>}
+        {status === "error" && (
+          <p className="text-destructive">The reply failed{error ? `: ${error}` : "."} Use Retry in the … menu to try again.</p>
+        )}
+        {status === "stopped" && <p className="text-[13px] text-muted-foreground">Stopped</p>}
+        {status === "interrupted" && (
+          <p className="text-[13px] text-muted-foreground">Interrupted: the server restarted while this reply was being written.</p>
+        )}
+      </MessageContent>
+      {!streaming && (
+        <MessageActions className="-ml-1.5 min-h-7">
+          <Versions m={m} onSwitch={onSwitch} disabled={disabled} />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" className="size-7 text-muted-foreground" aria-label="More">
+                <EllipsisIcon />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-48 rounded-2xl p-1.5">
+              <DropdownMenuLabel className="px-2.5 py-1.5 font-normal text-muted-foreground">{dateTimeLabel(m.createdAt)}</DropdownMenuLabel>
+              <DropdownMenuItem className={cn("gap-3 rounded-lg px-2.5 py-2")} disabled={disabled} onSelect={() => onRetry(m)}>
+                <RefreshCwIcon />
+                Retry
+              </DropdownMenuItem>
+              <DropdownMenuItem className="gap-3 rounded-lg px-2.5 py-2" onSelect={() => onBranch(m)}>
+                <GitBranchIcon />
+                Branch in new chat
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </MessageActions>
+      )}
+    </Message>
+  );
+}
