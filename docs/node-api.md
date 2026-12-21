@@ -191,6 +191,9 @@ images as OpenAI `image_url` parts, between its text parts. The model sees them 
 - Only `image_url` parts. `input_image` (OpenAI Responses) and `image` (Anthropic) parts are refused with
   `invalid_request`; translate them to `image_url`.
 - No limit on the number or size of images; only the body cap (`limits.max_body_mib`, 32 MiB) and the context.
+  The engine itself refuses an image over 100 megapixels once decoded (a guard against tiny files that decode to
+  gigabytes); that comes back as `400 invalid_request`. A 12 MP or 48 MP phone photo is well under it.
+- JPEG photos are turned upright by their EXIF orientation, as browsers show them.
 
 **Cost in tokens.** The engine shrinks an image so its longest side is at most 1540 px (it never enlarges), then
 rounds each side up to a multiple of 28 px. With W × H the result:
