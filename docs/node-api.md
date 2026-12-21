@@ -289,7 +289,7 @@ Power limit and fan are **read-only**. No endpoint or setting changes them.
 `GET /v1/admin/engine`:
 
 ```json
-{"state": "ready", "since": "…", "adapter": "strata", "engine": {"name": "strata-nemochonk", "version": "0.1.83"},
+{"state": "ready", "since": "…", "adapter": "strata", "engine": {"name": "strata-nemochonk", "version": "0.1.85"},
  "slots": 2, "max_context": 307200, "slots_busy": 0, "queued": 0, "operation": "", "last_error": "",
  "last_exit": {"time": "…", "code": -1, "signal": "terminated", "reason": "restarted by admin"},
  "restart_required": false, "started_at": "…"}
@@ -391,6 +391,12 @@ others). See [`node/config.example.json`](../node/config.example.json). Unknown 
   `settings.json` wins over `engine.settings` once it exists; delete it to start again from the config.
 
 Commands: `node serve [-config FILE]`, `node keygen`, `node hash-key`, `node version`.
+
+**Running it**: the engine needs the GPU device files (`/dev/kfd`, `/dev/dri/renderD*`), so the user running the
+node must be in the `render` (and `video`) group, or run the node as a systemd service with
+`SupplementaryGroups=render video`. A service is the better home anyway: `MemoryMax=` caps node and engine together,
+and sandboxing (`ProtectSystem=strict`, `ProtectHome=read-only` with `ReadWritePaths=` for the state and checkpoint
+folders, `IPAddressAllow=` for the clients) limits what the engine can touch. The engine dies with the node.
 
 When a node is reachable from the internet, put it behind TLS (`listen.tls_cert`/`tls_key`, or a TLS proxy) and
 set `allowed_sources` where you can.
