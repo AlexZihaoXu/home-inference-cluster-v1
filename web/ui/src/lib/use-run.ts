@@ -3,7 +3,7 @@
 // load the first event is a snapshot of the reply so far.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Phase, RunSnapshot } from "./api";
+import type { AnswerStats, Phase, RunSnapshot } from "./api";
 
 export interface LiveRun {
   runId: string;
@@ -14,6 +14,9 @@ export interface LiveRun {
   text: string;
   thinkingMs: number | null;
   error: string | null;
+  /** Set when the reply ended (from the "end" event), until the chat reloads. */
+  stats?: AnswerStats | null;
+  stopReason?: string | null;
 }
 
 interface Handlers {
@@ -108,6 +111,8 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
           commit({
             ...cur, phase: "ended", status: d.status as LiveRun["status"], error: (d.error as string | null) ?? null,
             thinkingMs: (d.thinkingMs as number | null) ?? cur.thinkingMs,
+            stats: (d.stats as AnswerStats | null) ?? null,
+            stopReason: ((d.usage as { stopReason?: string } | null)?.stopReason) ?? null,
           });
         }
       });

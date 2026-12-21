@@ -2,7 +2,11 @@
 //
 // It follows docs/node-api.md where the web server cares: bearer key, GET /healthz, GET /v1/models,
 // POST /v1/chat/completions with SSE (reasoning_content, then content), reasoning_effort, stop on
-// client disconnect, a usage chunk with stream_options.include_usage, and the error shape.
+// client disconnect, a usage chunk with stream_options.include_usage (usage, timings and the applied
+// reasoning_effort, like the real node), and the error shape. Token counts are the mock's own chunks;
+// prompt tokens are estimated from the text (~4 characters a token), with a small prefix cache so
+// follow-up turns report cached tokens. Timings are the mock's real elapsed times (at test speeds,
+// where it doesn't pause to read the prompt, prompt_ms is the modelled ~1,500 tok/s instead).
 //
 // Run: MOCK_NODE_KEY=... (or MOCK_NODE_KEY_FILE=path) bun web/dev/mock-node.ts [--host 127.0.0.1] [--port 8491]
 // Samples: web/dev/samples.ts. Put a keyword in the message ("/table", "/code", "/long", "/error", …);
@@ -149,6 +153,31 @@ export function tokens(s: string): string[] {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// ---- prompt tokens and a pretend prefix cache ----
+
+const IMAGE_TOKENS = 380; // a 512 × 512 image (docs/node-api.md, Images)
+function messageTokens(m: Msg): number {
+  if (typeof m.content === "string") return 4 + Math.ceil(m.content.length / 4);
+  const parts = m.content ?? [];
+  return 4 + parts.reduce((n, p) => n + (p.type === "image_url" ? IMAGE_TOKENS : Math.ceil((p.text ?? "").length / 4)), 0);
+}
+const prefixKey = (ms: Msg[]) => Bun.hash(JSON.stringify(ms.map((m) => [m.role, m.content]))).toString(36);
+const seenPrefixes = new Map<string, true>(); // insertion order = age
+function cachedTokens(messages: Msg[]): number {
+  for (let i = messages.length - 1; i > 0; i--) {
+    if (seenPrefixes.has(prefixKey(messages.slice(0, i)))) return messages.slice(0, i).reduce((n, m) => n + messageTokens(m), 0);
+  }
+  return 0;
+}
+/** Remember every prefix of this conversation, with the reply, as the engine's cache would. */
+function rememberPrefixes(messages: Msg[], answer: string) {
+  const all: Msg[] = [...messages, { role: "assistant", content: answer }];
+  for (let i = 1; i <= all.length; i++) seenPrefixes.set(prefixKey(all.slice(0, i)), true);
+  while (seenPrefixes.size > 5000) seenPrefixes.delete(seenPrefixes.keys().next().value!);
+}
+const round1 = (x: number) => Math.round(x * 10) / 10;
+const PROMPT_TOKENS_PER_S = 1500; // the real node reads ~1,450 tok/s (docs/node-api.md, /v1/node/load)
+
 function chat(req: Request, body: Record<string, unknown>): Response {
   const messages = (body.messages as Msg[] | undefined) ?? [];
   if (!Array.isArray(messages) || messages.length === 0) return error(400, "invalid_request", "messages is required");
@@ -180,16 +209,20 @@ function chat(req: Request, body: Record<string, unknown>): Response {
   const id = `chatcmpl-${crypto.randomUUID().slice(0, 12)}`;
   const created = Math.floor(Date.now() / 1000);
   const includeUsage = (body.stream_options as { include_usage?: boolean } | undefined)?.include_usage === true;
-  const promptTokens = JSON.stringify(messages).length >> 2;
+  const promptTokens = messages.reduce((n, m) => n + messageTokens(m), 0);
+  const cached = Math.min(promptTokens, cachedTokens(messages));
+  const promptN = promptTokens - cached;
   const truncatedField = behaviour === "truncated" ? { truncated_in_thinking: true } : {};
 
   if (body.stream !== true) {
     if (behaviour === "error") return error(502, "engine_error", "mock engine failure", "api_error");
+    const n = tokens(thinking).length + tokens(answer).length;
     return Response.json({
       id, object: "chat.completion", created, model: MODEL_ID, system_fingerprint: "fp_mock000000000000",
       choices: [{ index: 0, message: { role: "assistant", content: answer, ...(thinking ? { reasoning_content: thinking } : {}) }, finish_reason: finishReason, ...truncatedField }],
-      usage: { prompt_tokens: promptTokens, completion_tokens: tokens(thinking + answer).length, total_tokens: 0 },
+      usage: { prompt_tokens: promptTokens, completion_tokens: n, total_tokens: promptTokens + n, prompt_tokens_details: { cached_tokens: cached } },
       reasoning_effort: level,
+      timings: { queue_ms: 0, prompt_n: promptN, prompt_ms: round1(promptN / PROMPT_TOKENS_PER_S * 1000), predicted_n: n, predicted_ms: round1(n / tokensPerS * 1000) },
     });
   }
 
@@ -224,10 +257,16 @@ function chat(req: Request, body: Record<string, unknown>): Response {
       try {
         controller.enqueue(chunk({ role: "assistant", content: "" }, null, { reasoning_effort: level }));
         controller.enqueue(enc.encode(": keep-alive\n\n"));
+        // Setup before the engine starts (not in prompt_ms), then reading the uncached prompt tokens at
+        // ~1,500 tok/s (prompt_ms).
+        let promptStart = performance.now();
         if (realistic && behaviour !== "instant") {
-          await sleep(250 + Math.random() * 350); // reading the prompt
-          due = performance.now();
+          await sleep(60 + Math.random() * 120);
+          promptStart = performance.now();
+          await sleep(Math.min(8000, 15 + Math.random() * 10 + (promptN / PROMPT_TOKENS_PER_S) * 1000));
         }
+        const promptEnd = performance.now();
+        due = promptEnd;
         if (!(await emit("reasoning_content", thinking))) return;
         if (behaviour === "slow") tps = slowTokensPerS;
 
@@ -249,9 +288,16 @@ function chat(req: Request, body: Record<string, unknown>): Response {
           controller.close();
           return;
         }
+        const end = Math.max(performance.now(), due);
         controller.enqueue(chunk({}, finishReason, {}, truncatedField));
+        rememberPrefixes(messages, answer);
         if (includeUsage) {
-          controller.enqueue(line({ id, object: "chat.completion.chunk", created, model: MODEL_ID, choices: [], usage: { prompt_tokens: promptTokens, completion_tokens: n, total_tokens: promptTokens + n, prompt_tokens_details: { cached_tokens: 0 } }, reasoning_effort: level }));
+          controller.enqueue(line({
+            id, object: "chat.completion.chunk", created, model: MODEL_ID, choices: [],
+            usage: { prompt_tokens: promptTokens, completion_tokens: n, total_tokens: promptTokens + n, prompt_tokens_details: { cached_tokens: cached } },
+            timings: { queue_ms: 0, prompt_n: promptN, prompt_ms: round1(realistic ? promptEnd - promptStart : (promptN / PROMPT_TOKENS_PER_S) * 1000 + 15), predicted_n: n, predicted_ms: round1(end - promptEnd) },
+            reasoning_effort: level,
+          }));
         }
         controller.enqueue(enc.encode("data: [DONE]\n\n"));
         controller.close();

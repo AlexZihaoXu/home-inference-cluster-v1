@@ -37,6 +37,22 @@ export interface Attachment {
 
 export type MessageStatus = "done" | "streaming" | "stopped" | "interrupted" | "error";
 
+/** An answer's stats (server: web/server/src/stats.ts). Null fields: not reported, never estimated. */
+export interface AnswerStats {
+  outputTokens: number | null;
+  promptTokens: number | null;
+  cachedTokens: number | null;
+  promptTps: number | null;
+  promptReadTokens: number | null;
+  promptMs: number | null;
+  generationTps: number | null;
+  generationSource: "engine" | "measured" | null;
+  ttftMs: number | null;
+  queueMs: number | null;
+  totalMs: number | null;
+  effort: string | null;
+}
+
 export interface ChatMessage {
   id: string;
   parentId: string | null;
@@ -50,6 +66,8 @@ export interface ChatMessage {
   createdAt: number;
   /** The node's finish reason ("stop", "length", …) once the reply is done. */
   stopReason?: string | null;
+  /** Answers only; null for older answers and user messages. */
+  stats?: AnswerStats | null;
   versions: { index: number; ids: string[] };
   attachments: Attachment[];
 }

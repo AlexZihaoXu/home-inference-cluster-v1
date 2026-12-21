@@ -1,21 +1,18 @@
 // The chat view: date separators, user bubbles with edit, answers with thinking and Markdown,
-// versions ("< 1/2 >"), the answer menu (date and time, Retry, Branch in new chat), and the
-// composer with the disclaimer. A running reply is followed live and survives a refresh.
+// versions ("< 1/2 >"), the row under answers (Retry, Branch in new chat, stats and details), and
+// the composer with the disclaimer. A running reply is followed live and survives a refresh.
 
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { Message, MessageActions, MessageContent, MessageResponse } from "@/components/ai-elements/message";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { api, type ChatMessage, type ChatSummary, type ChatView } from "@/lib/api";
-import { dateTimeLabel, needsSeparator, separatorLabel } from "@/lib/time";
+import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useRun, type LiveRun } from "@/lib/use-run";
-import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
-import { ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, GitBranchIcon, PencilIcon, RefreshCwIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { AnswerActions } from "./AnswerActions";
 import { Composer } from "./Composer";
 
 export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatSummary | null) => void }) {
@@ -351,7 +348,7 @@ function AssistantMessage({
         {streaming && !text && !isThinking && <div className="pending-dot my-2" aria-label="Writing" />}
         {text && <MessageResponse isAnimating={streaming}>{streaming ? hidePartialFence(text) : text}</MessageResponse>}
         {status === "error" && (
-          <p className="text-destructive">The reply failed{error ? `: ${error.trim()}${/[.!?]$/.test(error.trim()) ? "" : "."}` : "."} Use Retry in the … menu to try again.</p>
+          <p className="text-destructive">The reply failed{error ? `: ${error.trim()}${/[.!?]$/.test(error.trim()) ? "" : "."}` : "."} Use Retry below to try again.</p>
         )}
         {status === "done" && !live && m.stopReason === "length" && (
           <p className="text-[13px] text-muted-foreground">
@@ -369,26 +366,14 @@ function AssistantMessage({
         )}
       </MessageContent>
       {!streaming && (
-        <MessageActions className="-ml-1.5 min-h-7">
+        <MessageActions className="-ml-1.5 min-h-7 min-w-0 gap-0.5">
           <Versions m={m} onSwitch={onSwitch} disabled={disabled} />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className="size-7 text-muted-foreground" aria-label="More">
-                <EllipsisIcon />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="min-w-48 rounded-2xl p-1.5">
-              <DropdownMenuLabel className="px-2.5 py-1.5 font-normal text-muted-foreground">{dateTimeLabel(m.createdAt)}</DropdownMenuLabel>
-              <DropdownMenuItem className={cn("gap-3 rounded-lg px-2.5 py-2")} disabled={disabled} onSelect={() => onRetry(m)}>
-                <RefreshCwIcon />
-                Retry
-              </DropdownMenuItem>
-              <DropdownMenuItem className="gap-3 rounded-lg px-2.5 py-2" onSelect={() => onBranch(m)}>
-                <GitBranchIcon />
-                Branch in new chat
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <AnswerActions
+            m={live ? { ...m, status, thinkingMs, stats: live.stats ?? m.stats, stopReason: live.stopReason ?? m.stopReason } : m}
+            disabled={disabled}
+            onRetry={onRetry}
+            onBranch={onBranch}
+          />
         </MessageActions>
       )}
     </Message>

@@ -7,6 +7,7 @@ import type { Config } from "./config.ts";
 import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from "./db.ts";
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
 import { errorText, parseEventId, RunManager, type Generate, type Run, type WireEvent } from "./runs.ts";
+import { deriveStats, parseStats } from "./stats.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
 
 export interface App {
@@ -116,6 +117,7 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
         store.finishMessage(run.messageId, {
           content: run.text, thinking: run.thinking, thinkingMs: run.thinkingMs,
           status: run.status === "running" ? "interrupted" : run.status, error: run.error, usage: run.usage,
+          stats: run.stats(),
         });
         store.finishRun(run.id, run.status, run.seq);
         store.touchChat(run.chatId, ttl);
@@ -179,6 +181,7 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
           id: m.id, parentId: m.parent_id, role: m.role, content: m.content, thinking: m.thinking,
           thinkingMs: m.thinking_ms, status: m.status, error: m.error, effort: m.effort, createdAt: m.created_at,
           stopReason: stopReasonOf(m.usage),
+          stats: m.role === "assistant" ? deriveStats(parseStats(m.stats)) : null,
           versions: { index: sib.findIndex((s) => s.id === m.id), ids: sib.map((s) => s.id) },
           attachments: (atts.get(m.id) ?? []).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime })),
         };
@@ -344,6 +347,7 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
           const row: MessageRow = store.insertMessage({
             chat_id: copy.id, parent_id: parent, role: src.role, content: src.content, thinking: src.thinking,
             thinking_ms: src.thinking_ms, status: src.status, error: src.error, effort: src.effort, usage: src.usage,
+            stats: src.stats,
           });
           copied.push(...copyAttachments(src.id, copy.id, row.id));
           parent = row.id;

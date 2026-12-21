@@ -9,7 +9,7 @@ WORKDIR /src/ui
 COPY ui/package.json ui/bun.lock ui/bunfig.toml ./
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY ui/ ./
-RUN bunx tsc --noEmit -p . && bunx --bun vite build
+RUN bunx tsc --noEmit -p . && bun test src && bunx --bun vite build
 
 FROM ${BUN_IMAGE} AS server
 WORKDIR /src/server

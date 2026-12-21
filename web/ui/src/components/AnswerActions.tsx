@@ -1,0 +1,106 @@
+// The row under a finished answer: versions, Retry, Branch in new chat, and the answer's stats
+// (a one-line summary; tap or click it for the details, with the answer's date and time).
+
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { ChatMessage } from "@/lib/api";
+import { detailRows, summaryParts } from "@/lib/stats";
+import { dateTimeLabel } from "@/lib/time";
+import { useApp } from "@/state";
+import { GitBranchIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+const EFFORT_LABELS: Record<string, string> = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Max" };
+
+function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+          aria-label={label}
+          disabled={disabled}
+          onClick={onClick}
+        >
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+export function AnswerActions({
+  m, disabled, onRetry, onBranch,
+}: {
+  m: ChatMessage;
+  disabled: boolean;
+  onRetry: (m: ChatMessage) => void;
+  onBranch: (m: ChatMessage) => void;
+}) {
+  const { boot } = useApp();
+  const stats = m.stats ?? null;
+  const { main, ttft } = summaryParts(stats);
+  const effortId = stats?.effort ?? m.effort;
+  const effortLabel = effortId
+    ? (boot?.node.effort.levels.find((l) => l.id === effortId)?.label ?? EFFORT_LABELS[effortId] ?? effortId)
+    : null;
+  const rows = detailRows({ stats, thinkingMs: m.thinkingMs, effortLabel, status: m.status, stopReason: m.stopReason });
+  const hasSummary = main.length > 0 || ttft !== null;
+
+  return (
+    <>
+      <IconButton label="Retry" onClick={() => onRetry(m)} disabled={disabled}>
+        <RefreshCwIcon className="size-4" />
+      </IconButton>
+      <IconButton label="Branch in new chat" onClick={() => onBranch(m)}>
+        <GitBranchIcon className="size-4" />
+      </IconButton>
+      <Popover>
+        <PopoverTrigger asChild>
+          {hasSummary ? (
+            <button
+              type="button"
+              aria-label="Answer details"
+              className="ml-0.5 flex h-7 min-w-0 items-center overflow-hidden rounded-md px-1.5 text-[12px] whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-accent data-[state=open]:text-foreground"
+            >
+              <span className="truncate">
+                {main.join(" · ")}
+                {ttft && (
+                  // Phones show tokens and speed only; the time to first token is in the details.
+                  <span className={main.length ? "hidden sm:inline" : undefined}>
+                    {main.length ? " · " : ""}
+                    {ttft}
+                  </span>
+                )}
+              </span>
+            </button>
+          ) : (
+            <Button variant="ghost" size="icon-sm" className="size-7 shrink-0 text-muted-foreground hover:text-foreground" aria-label="Answer details">
+              <InfoIcon className="size-4" />
+            </Button>
+          )}
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-[min(22rem,calc(100vw-2rem))] p-3.5" aria-label="Answer details">
+          <p className="mb-2 text-[13px] font-medium">{dateTimeLabel(m.createdAt)}</p>
+          {rows.length > 0 && (
+            <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 border-t pt-2.5 text-[13px]">
+              {rows.map((r) => (
+                <div key={r.label} className="contents">
+                  <dt className="min-w-0">
+                    <span className="block">{r.label}</span>
+                    {r.hint && <span className="block text-[12px] leading-tight text-muted-foreground">{r.hint}</span>}
+                  </dt>
+                  <dd className="text-right tabular-nums">{r.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </PopoverContent>
+      </Popover>
+    </>
+  );
+}

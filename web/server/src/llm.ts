@@ -15,6 +15,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
+import { readNodeChunk, type NodeFinal } from "./stats.ts";
 
 /** The node's effort vocabulary (docs/node-api.md §5), in order. */
 export const NODE_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
@@ -200,6 +201,9 @@ export class NodeClient {
   }): Promise<GenerateResult> {
     await this.refresh();
     const model = this.model!;
+    // pi keeps usage but not the node's `timings` (or the applied effort): read them from the raw
+    // chunks, which pi hands to this hook before it parses each one.
+    let node: NodeFinal | null = null;
     const agent = new Agent({
       initialState: {
         systemPrompt: systemPrompt(),
@@ -211,6 +215,9 @@ export class NodeClient {
       streamFn: (m, ctx, o) => this.models.streamSimple(m, ctx, o),
       sessionId: opts.sessionId,
       identity: { attribution: null },
+      onProviderStreamEvent: (chunk) => {
+        node = readNodeChunk(node, chunk);
+      },
     });
     let final: AssistantMessage | null = null;
     agent.subscribe((ev) => {
@@ -234,9 +241,9 @@ export class NodeClient {
     const msg = final as AssistantMessage | null;
     if (!msg) return opts.signal.aborted ? { status: "stopped" } : { status: "error", error: agent.state.errorMessage ?? "no reply" };
     const usage = { input: msg.usage.input, output: msg.usage.output, cacheRead: msg.usage.cacheRead, stopReason: msg.stopReason, durationMs: msg.durationMs ?? null };
-    if (msg.stopReason === "aborted" || opts.signal.aborted) return { status: "stopped", usage };
-    if (msg.stopReason === "error") return { status: "error", error: msg.errorMessage ?? "the node reported an error", usage };
-    return { status: "done", usage };
+    if (msg.stopReason === "aborted" || opts.signal.aborted) return { status: "stopped", usage, node };
+    if (msg.stopReason === "error") return { status: "error", error: msg.errorMessage ?? "the node reported an error", usage, node };
+    return { status: "done", usage, node };
   }
 
   /** A short chat title from the first exchange. Thinking off where the model allows it. */

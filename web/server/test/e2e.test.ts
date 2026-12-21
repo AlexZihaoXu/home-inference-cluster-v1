@@ -171,6 +171,18 @@ describe("web server against the mock node", () => {
     expect(reply.thinking.length).toBeGreaterThan(0);
     expect(reply.thinkingMs).toBeGreaterThanOrEqual(0);
     expect(reply.effort).toBe("high");
+    // Stats: the node's usage and timings, plus time to first token measured by the web server.
+    const st = reply.stats;
+    expect(st.outputTokens).toBeGreaterThan(10);
+    expect(st.promptTokens).toBeGreaterThan(0);
+    expect(st.cachedTokens).toBeGreaterThanOrEqual(0);
+    expect(st.generationSource).toBe("engine");
+    expect(st.generationTps).toBeGreaterThan(0);
+    expect(st.promptTps).toBeGreaterThan(0);
+    expect(st.ttftMs).toBeGreaterThanOrEqual(0);
+    expect(st.totalMs).toBeGreaterThanOrEqual(st.ttftMs);
+    expect(st.effort).toBe("high");
+    expect(view.messages[0].stats).toBeNull();
 
     const list = await api("/api/chats");
     expect(list.chats.some((c: any) => c.id === chat.id)).toBe(true);
@@ -207,6 +219,10 @@ describe("web server against the mock node", () => {
     const bv = await api(`/api/chats/${b.chat.id}`);
     expect(bv.messages.map((m: any) => m.content)).toEqual(v.messages.slice(0, 2).map((m: any) => m.content));
     expect(bv.chat.title).toBe(v.chat.title);
+    expect(bv.messages[1].stats).toEqual(v.messages[1].stats);
+    // The second turn reuses the first exchange from the (mock) node's prefix cache.
+    expect(v.messages[3].stats.cachedTokens).toBeGreaterThan(0);
+    expect(v.messages[3].stats.cachedTokens).toBeLessThan(v.messages[3].stats.promptTokens);
   });
 
   test("stop keeps the partial; a refresh while running shows a snapshot", async () => {
@@ -220,6 +236,10 @@ describe("web server against the mock node", () => {
     expect(stopped.stopped).toBe(true);
     const v = await waitIdle(chat.id);
     expect(v.messages[1].status).toBe("stopped");
+    // Stopped: the node sends no usage, so no token counts; our own timings remain.
+    expect(v.messages[1].stats.outputTokens).toBeNull();
+    expect(v.messages[1].stats.generationTps).toBeNull();
+    expect(v.messages[1].stats.totalMs).toBeGreaterThan(0);
     // A second send right after works (the run is closed).
     await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "again /short", parentId: v.messages[1].id } });
     await waitIdle(chat.id);

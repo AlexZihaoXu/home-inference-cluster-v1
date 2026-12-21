@@ -6,6 +6,8 @@
 // Persistence goes through a small interface: the partial reply and the new events are saved
 // about once a second, and the final message when the run ends.
 
+import { deriveStats, type NodeFinal, type StoredStats } from "./stats.ts";
+
 export type RunStatus = "running" | "done" | "stopped" | "error";
 export type Phase = "waiting" | "thinking" | "answering" | "ended";
 
@@ -37,6 +39,8 @@ export interface GenerateResult {
   status: "done" | "stopped" | "error";
   error?: string;
   usage?: unknown;
+  /** The node's final usage and timings, when it sent them (only on a normal finish). */
+  node?: NodeFinal | null;
 }
 
 export type Generate = (signal: AbortSignal, sink: GenerateSink) => Promise<GenerateResult>;
@@ -62,6 +66,11 @@ export class Run {
   thinkingMs: number | null = null;
   error: string | null = null;
   usage: unknown = null;
+  node: NodeFinal | null = null;
+  /** When the first and the last token (thinking or answer) arrived, and when the run ended. */
+  firstTokenAt: number | null = null;
+  lastTokenAt: number | null = null;
+  endedAt: number | null = null;
   closed = false;
   readonly abort = new AbortController();
   private thinkingStartedAt: number | null = null;
@@ -90,6 +99,7 @@ export class Run {
 
   onThinking(d: string) {
     if (!d || this.status !== "running") return;
+    this.tokenArrived();
     if (this.thinkingStartedAt === null) this.thinkingStartedAt = Date.now();
     this.phase = "thinking";
     this.thinking += d;
@@ -98,10 +108,17 @@ export class Run {
 
   onText(d: string) {
     if (!d || this.status !== "running") return;
+    this.tokenArrived();
     this.endThinking();
     this.phase = "answering";
     this.text += d;
     this.emit("text", { d });
+  }
+
+  private tokenArrived() {
+    const now = Date.now();
+    if (this.firstTokenAt === null) this.firstTokenAt = now;
+    this.lastTokenAt = now;
   }
 
   private endThinking() {
@@ -117,8 +134,10 @@ export class Run {
     this.status = r.status;
     this.error = r.error ?? null;
     this.usage = r.usage ?? null;
+    this.node = r.node ?? null;
+    this.endedAt = Date.now();
     this.phase = "ended";
-    this.emit("end", { status: r.status, error: this.error, usage: this.usage, thinkingMs: this.thinkingMs });
+    this.emit("end", { status: r.status, error: this.error, usage: this.usage, thinkingMs: this.thinkingMs, stats: deriveStats(this.stats()) });
   }
 
   close() {
@@ -126,6 +145,12 @@ export class Run {
     this.closed = true;
     this.emit("closed");
     this.listeners.clear();
+  }
+
+  /** The stats to store with the reply: the node's report plus our own timings (ms since the start). */
+  stats(): StoredStats {
+    const rel = (t: number | null) => (t === null ? null : t - this.startedAt);
+    return { v: 1, node: this.node, firstTokenMs: rel(this.firstTokenAt), lastTokenMs: rel(this.lastTokenAt), totalMs: rel(this.endedAt) };
   }
 
   snapshot(): Snapshot {

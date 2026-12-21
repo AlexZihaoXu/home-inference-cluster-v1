@@ -33,6 +33,8 @@ export interface MessageRow {
   error: string | null;
   effort: string | null;
   usage: string | null;
+  /** Answer stats (JSON, see stats.ts); null for user messages and older answers. */
+  stats: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -130,6 +132,29 @@ CREATE TABLE IF NOT EXISTS run_events (
 );
 `;
 
+/**
+ * Schema changes after the first version, in order. PRAGMA user_version counts the ones applied.
+ * Each runs once, in a transaction, and must leave existing rows working.
+ */
+export const MIGRATIONS: Array<(db: Database) => void> = [
+  // 1: answer stats (output tokens, speeds, time to first token, …). Older answers keep NULL.
+  (db) => {
+    const cols = db.query<{ name: string }, []>("PRAGMA table_info(messages)").all().map((c) => c.name);
+    if (!cols.includes("stats")) db.exec("ALTER TABLE messages ADD COLUMN stats TEXT");
+  },
+];
+
+export function migrate(db: Database): number {
+  const current = db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version ?? 0;
+  for (let v = current; v < MIGRATIONS.length; v++) {
+    db.transaction(() => {
+      MIGRATIONS[v]!(db);
+      db.exec(`PRAGMA user_version = ${v + 1}`);
+    })();
+  }
+  return MIGRATIONS.length;
+}
+
 export class Store {
   readonly db: Database;
 
@@ -137,6 +162,7 @@ export class Store {
     this.db = new Database(path, { create: true, strict: true });
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;");
     this.db.exec(SCHEMA);
+    migrate(this.db);
   }
 
   close() {
@@ -246,13 +272,13 @@ export class Store {
     return this.db.query<MessageRow, [string]>("SELECT * FROM messages WHERE id = ?").get(id);
   }
 
-  insertMessage(m: Omit<MessageRow, "id" | "created_at" | "updated_at" | "selected_child_id"> & { id?: string; created_at?: number }): MessageRow {
+  insertMessage(m: Omit<MessageRow, "id" | "created_at" | "updated_at" | "selected_child_id" | "stats"> & { id?: string; created_at?: number; stats?: string | null }): MessageRow {
     // created_at must be strictly increasing within a chat so versions and paths sort stably.
     const last = this.db.query<{ t: number | null }, [string]>("SELECT MAX(created_at) AS t FROM messages WHERE chat_id = ?").get(m.chat_id)?.t ?? 0;
     const now = Math.max(m.created_at ?? Date.now(), last + 1);
-    const row: MessageRow = { ...m, id: m.id ?? newId(), selected_child_id: null, created_at: now, updated_at: now };
-    this.db.query(`INSERT INTO messages (id, chat_id, parent_id, selected_child_id, role, content, thinking, thinking_ms, status, error, effort, usage, created_at, updated_at)
-      VALUES ($id, $chat_id, $parent_id, $selected_child_id, $role, $content, $thinking, $thinking_ms, $status, $error, $effort, $usage, $created_at, $updated_at)`).run(named(row));
+    const row: MessageRow = { ...m, id: m.id ?? newId(), selected_child_id: null, stats: m.stats ?? null, created_at: now, updated_at: now };
+    this.db.query(`INSERT INTO messages (id, chat_id, parent_id, selected_child_id, role, content, thinking, thinking_ms, status, error, effort, usage, stats, created_at, updated_at)
+      VALUES ($id, $chat_id, $parent_id, $selected_child_id, $role, $content, $thinking, $thinking_ms, $status, $error, $effort, $usage, $stats, $created_at, $updated_at)`).run(named(row));
     return row;
   }
 
@@ -261,9 +287,10 @@ export class Store {
       .run(content, thinking, thinkingMs, Date.now(), id);
   }
 
-  finishMessage(id: string, f: { content: string; thinking: string; thinkingMs: number | null; status: MessageStatus; error: string | null; usage: unknown }) {
-    this.db.query("UPDATE messages SET content = ?, thinking = ?, thinking_ms = ?, status = ?, error = ?, usage = ?, updated_at = ? WHERE id = ?")
-      .run(f.content, f.thinking, f.thinkingMs, f.status, f.error, f.usage == null ? null : JSON.stringify(f.usage), Date.now(), id);
+  finishMessage(id: string, f: { content: string; thinking: string; thinkingMs: number | null; status: MessageStatus; error: string | null; usage: unknown; stats?: unknown }) {
+    this.db.query("UPDATE messages SET content = ?, thinking = ?, thinking_ms = ?, status = ?, error = ?, usage = ?, stats = ?, updated_at = ? WHERE id = ?")
+      .run(f.content, f.thinking, f.thinkingMs, f.status, f.error, f.usage == null ? null : JSON.stringify(f.usage),
+        f.stats == null ? null : JSON.stringify(f.stats), Date.now(), id);
   }
 
   setSelectedChildren(pairs: Array<{ parent: string; child: string }>) {

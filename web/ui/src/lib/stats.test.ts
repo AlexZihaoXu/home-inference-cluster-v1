@@ -1,0 +1,70 @@
+// Wording of the answer stats (run with `bun test src` in web/ui; the Docker ui stage runs it).
+
+import { describe, expect, test } from "bun:test";
+import type { AnswerStats } from "./api";
+import { detailRows, duration, rate, stopReasonLabel, summaryParts, tokensLabel } from "./stats";
+
+const FULL: AnswerStats = {
+  outputTokens: 412, promptTokens: 1200, cachedTokens: 1100, promptTps: 1452.6, promptReadTokens: 100, promptMs: 68.8,
+  generationTps: 38.24, generationSource: "engine", ttftMs: 1934, queueMs: 0, totalMs: 12_310, effort: "low",
+};
+
+describe("numbers", () => {
+  test("tokens, rates and durations", () => {
+    expect(tokensLabel(1)).toBe("1 token");
+    expect(tokensLabel(12345)).toBe("12,345 tokens");
+    expect(rate(38.24)).toBe("38.2");
+    expect(rate(4)).toBe("4.0");
+    expect(rate(1452.6)).toBe("1,453");
+    expect(duration(420.4)).toBe("420 ms");
+    expect(duration(1934)).toBe("1.9 s");
+    expect(duration(59_960)).toBe("60.0 s");
+    expect(duration(125_000)).toBe("2 min 5 s");
+  });
+});
+
+describe("summary line", () => {
+  test("tokens · speed, and the time to first token separately (phones hide it)", () => {
+    expect(summaryParts(FULL)).toEqual({ main: ["412 tokens", "38.2 tok/s"], ttft: "1.9 s to first token" });
+  });
+  test("a stopped reply has only its time to first token; older answers nothing", () => {
+    const stopped: AnswerStats = { ...FULL, outputTokens: null, generationTps: null, generationSource: null, promptTokens: null, cachedTokens: null, promptTps: null };
+    expect(summaryParts(stopped)).toEqual({ main: [], ttft: "1.9 s to first token" });
+    expect(summaryParts(null)).toEqual({ main: [], ttft: null });
+  });
+});
+
+describe("details", () => {
+  test("every field with its label, in order", () => {
+    const rows = detailRows({ stats: FULL, thinkingMs: 4200, effortLabel: "Low", status: "done", stopReason: "stop" });
+    expect(rows.map((r) => [r.label, r.value, r.hint ?? ""])).toEqual([
+      ["Output tokens", "412", "thinking and answer"],
+      ["Generation speed", "38.2 tokens/s", "after the first token"],
+      ["Time to first token", "1.9 s", "from sending; no queue wait"],
+      ["Thinking time", "4.2 s", ""],
+      ["Total time", "12.3 s", "from sending to the end"],
+      ["Prompt tokens", "1,200", "1,100 cached"],
+      ["Prompt processing", "1,453 tokens/s", "100 new tokens in 69 ms"],
+      ["Effort", "Low", ""],
+      ["Stop reason", "Finished", ""],
+    ]);
+  });
+  test("queue time shows in the time-to-first-token hint when there was a wait", () => {
+    const rows = detailRows({ stats: { ...FULL, queueMs: 2500 }, thinkingMs: null, effortLabel: null, status: "done", stopReason: "stop" });
+    expect(rows.find((r) => r.label === "Time to first token")!.hint).toBe("from sending, incl. 2.5 s queued");
+    const unknown = detailRows({ stats: { ...FULL, queueMs: null }, thinkingMs: null, effortLabel: null, status: "stopped", stopReason: null });
+    expect(unknown.find((r) => r.label === "Time to first token")!.hint).toBe("from sending, incl. any queue wait");
+  });
+  test("an older answer without stats: only what the message itself knows", () => {
+    const rows = detailRows({ stats: null, thinkingMs: 1200, effortLabel: "High", status: "done", stopReason: "length" });
+    expect(rows.map((r) => r.label)).toEqual(["Thinking time", "Effort", "Stop reason"]);
+    expect(rows[2]!.value).toBe("Hit the length limit");
+  });
+  test("stop reasons in plain words", () => {
+    expect(stopReasonLabel("done", "stop")).toBe("Finished");
+    expect(stopReasonLabel("done", "length")).toBe("Hit the length limit");
+    expect(stopReasonLabel("stopped", null)).toBe("Stopped by user");
+    expect(stopReasonLabel("error", null)).toBe("Error");
+    expect(stopReasonLabel("streaming", null)).toBeNull();
+  });
+});
