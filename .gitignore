@@ -1,6 +1,9 @@
 # Throwaway experiments, models, runs and builds (see the projects-folder CLAUDE.md)
 .experiments/
 
+# Local tickets (see the projects-folder CLAUDE.md)
+.local_tickets/
+
 # Dependencies and build output
 node_modules/
 dist/
