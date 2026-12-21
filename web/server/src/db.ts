@@ -1,0 +1,347 @@
+// SQLite storage (bun:sqlite): users, chats, the message tree, attachments, runs and run events.
+
+import { Database } from "bun:sqlite";
+
+/** Named parameters for bun:sqlite (strict mode: "$id" binds to key "id"). */
+const named = (o: object) => o as Record<string, string | number | null>;
+
+export type Role = "user" | "assistant";
+export type MessageStatus = "done" | "streaming" | "stopped" | "interrupted" | "error";
+
+export interface UserRow { id: string; name: string; created_at: number }
+export interface ChatRow {
+  id: string;
+  user_id: string;
+  title: string | null;
+  incognito: number;
+  expires_at: number | null;
+  current_leaf_id: string | null;
+  pinned_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+export interface MessageRow {
+  id: string;
+  chat_id: string;
+  parent_id: string | null;
+  selected_child_id: string | null;
+  role: Role;
+  content: string;
+  thinking: string;
+  thinking_ms: number | null;
+  status: MessageStatus;
+  error: string | null;
+  effort: string | null;
+  usage: string | null;
+  created_at: number;
+  updated_at: number;
+}
+export interface AttachmentRow {
+  id: string;
+  user_id: string;
+  chat_id: string | null;
+  message_id: string | null;
+  mime: string;
+  size: number;
+  file: string;
+  created_at: number;
+}
+
+const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+/** Random URL-safe id (base62, ~95 bits for 16 chars). */
+export function newId(len = 16): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(len * 2));
+  let out = "";
+  for (const b of bytes) {
+    if (b >= 248) continue; // keep the distribution uniform (248 = 62 * 4)
+    out += ALPHABET[b % 62];
+    if (out.length === len) return out;
+  }
+  return out + newId(len - out.length);
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chats (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT,
+  incognito INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER,
+  current_leaf_id TEXT,
+  pinned_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chats_user_updated ON chats(user_id, incognito, updated_at DESC);
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  parent_id TEXT REFERENCES messages(id) ON DELETE CASCADE,
+  selected_child_id TEXT,
+  role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+  content TEXT NOT NULL DEFAULT '',
+  thinking TEXT NOT NULL DEFAULT '',
+  thinking_ms INTEGER,
+  status TEXT NOT NULL DEFAULT 'done',
+  error TEXT,
+  effort TEXT,
+  usage TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id, created_at);
+CREATE INDEX IF NOT EXISTS messages_parent ON messages(parent_id);
+CREATE TABLE IF NOT EXISTS attachments (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
+  message_id TEXT REFERENCES messages(id) ON DELETE CASCADE,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  file TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS attachments_message ON attachments(message_id);
+CREATE TABLE IF NOT EXISTS runs (
+  id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,
+  effort TEXT,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  last_seq INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS runs_chat ON runs(chat_id);
+-- Run events, saved in batches about once a second. Consecutive deltas of one kind are merged
+-- into one row covering seq..seq_to.
+CREATE TABLE IF NOT EXISTS run_events (
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  seq_to INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (run_id, seq)
+);
+`;
+
+export class Store {
+  readonly db: Database;
+
+  constructor(path: string) {
+    this.db = new Database(path, { create: true, strict: true });
+    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;");
+    this.db.exec(SCHEMA);
+  }
+
+  close() {
+    this.db.close();
+  }
+
+  // ---- users ----
+
+  /** The single user of this version, created on first start. */
+  ensureDefaultUser(name: string): UserRow {
+    const existing = this.db.query<UserRow, []>("SELECT * FROM users ORDER BY created_at LIMIT 1").get();
+    if (existing) return existing;
+    const row: UserRow = { id: newId(), name, created_at: Date.now() };
+    this.db.query("INSERT INTO users (id, name, created_at) VALUES ($id, $name, $created_at)").run(named(row));
+    return row;
+  }
+
+  // ---- chats ----
+
+  createChat(userId: string, incognito: boolean, ttlS: number): ChatRow {
+    const now = Date.now();
+    const row: ChatRow = {
+      id: newId(), user_id: userId, title: null, incognito: incognito ? 1 : 0,
+      expires_at: incognito ? now + ttlS * 1000 : null, current_leaf_id: null, pinned_at: null,
+      created_at: now, updated_at: now,
+    };
+    this.db.query(`INSERT INTO chats (id, user_id, title, incognito, expires_at, current_leaf_id, pinned_at, created_at, updated_at)
+      VALUES ($id, $user_id, $title, $incognito, $expires_at, $current_leaf_id, $pinned_at, $created_at, $updated_at)`).run(named(row));
+    return row;
+  }
+
+  getChat(id: string, userId: string): ChatRow | null {
+    return this.db.query<ChatRow, [string, string]>("SELECT * FROM chats WHERE id = ? AND user_id = ?").get(id, userId);
+  }
+
+  /** Non-incognito chats that have at least one message: pinned first (newest pin first), then recent. */
+  listChats(userId: string, limit = 500): ChatRow[] {
+    return this.db.query<ChatRow, [string, number]>(`
+      SELECT c.* FROM chats c
+      WHERE c.user_id = ? AND c.incognito = 0 AND EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id)
+      ORDER BY c.pinned_at IS NULL, c.pinned_at DESC, c.updated_at DESC
+      LIMIT ?`).all(userId, limit);
+  }
+
+  searchChats(userId: string, q: string, limit = 30): Array<ChatRow & { snippet: string | null }> {
+    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    return this.db.query<ChatRow & { snippet: string | null }, [string, string, string, number]>(`
+      SELECT c.*, (
+        SELECT m.content FROM messages m WHERE m.chat_id = c.id AND m.content LIKE ?2 ESCAPE '\\'
+        ORDER BY m.created_at DESC LIMIT 1
+      ) AS snippet
+      FROM chats c
+      WHERE c.user_id = ?1 AND c.incognito = 0 AND (
+        c.title LIKE ?3 ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.content LIKE ?3 ESCAPE '\\')
+      )
+      ORDER BY c.updated_at DESC LIMIT ?4`).all(userId, like, like, limit);
+  }
+
+  touchChat(id: string, ttlS: number) {
+    const now = Date.now();
+    this.db.query(`UPDATE chats SET updated_at = ?1,
+      expires_at = CASE WHEN incognito = 1 THEN ?2 ELSE NULL END WHERE id = ?3`).run(now, now + ttlS * 1000, id);
+  }
+
+  /** Keeps an incognito chat alive without moving it in the recents order. */
+  extendIncognito(id: string, ttlS: number) {
+    this.db.query("UPDATE chats SET expires_at = ? WHERE id = ? AND incognito = 1").run(Date.now() + ttlS * 1000, id);
+  }
+
+  setTitle(id: string, title: string) {
+    this.db.query("UPDATE chats SET title = ? WHERE id = ?").run(title, id);
+  }
+
+  setPinned(id: string, pinned: boolean) {
+    this.db.query("UPDATE chats SET pinned_at = ? WHERE id = ?").run(pinned ? Date.now() : null, id);
+  }
+
+  setCurrentLeaf(chatId: string, leafId: string | null) {
+    this.db.query("UPDATE chats SET current_leaf_id = ? WHERE id = ?").run(leafId, chatId);
+  }
+
+  /** Deletes a chat and returns the attachment files to remove from disk. */
+  deleteChat(id: string): string[] {
+    const files = this.db.query<{ file: string }, [string]>("SELECT file FROM attachments WHERE chat_id = ?").all(id).map((r) => r.file);
+    this.db.query("DELETE FROM chats WHERE id = ?").run(id);
+    return files;
+  }
+
+  expiredIncognito(now: number): string[] {
+    return this.db.query<{ id: string }, [number]>("SELECT id FROM chats WHERE incognito = 1 AND expires_at < ?").all(now).map((r) => r.id);
+  }
+
+  /** Chats that never got a message (created, then the send failed or the tab closed). */
+  emptyChatsOlderThan(ts: number): string[] {
+    return this.db.query<{ id: string }, [number]>(
+      "SELECT id FROM chats c WHERE c.created_at < ? AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id)",
+    ).all(ts).map((r) => r.id);
+  }
+
+  // ---- messages ----
+
+  messagesOf(chatId: string): MessageRow[] {
+    return this.db.query<MessageRow, [string]>("SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at, id").all(chatId);
+  }
+
+  getMessage(id: string): MessageRow | null {
+    return this.db.query<MessageRow, [string]>("SELECT * FROM messages WHERE id = ?").get(id);
+  }
+
+  insertMessage(m: Omit<MessageRow, "id" | "created_at" | "updated_at" | "selected_child_id"> & { id?: string; created_at?: number }): MessageRow {
+    // created_at must be strictly increasing within a chat so versions and paths sort stably.
+    const last = this.db.query<{ t: number | null }, [string]>("SELECT MAX(created_at) AS t FROM messages WHERE chat_id = ?").get(m.chat_id)?.t ?? 0;
+    const now = Math.max(m.created_at ?? Date.now(), last + 1);
+    const row: MessageRow = { ...m, id: m.id ?? newId(), selected_child_id: null, created_at: now, updated_at: now };
+    this.db.query(`INSERT INTO messages (id, chat_id, parent_id, selected_child_id, role, content, thinking, thinking_ms, status, error, effort, usage, created_at, updated_at)
+      VALUES ($id, $chat_id, $parent_id, $selected_child_id, $role, $content, $thinking, $thinking_ms, $status, $error, $effort, $usage, $created_at, $updated_at)`).run(named(row));
+    return row;
+  }
+
+  updatePartial(id: string, content: string, thinking: string, thinkingMs: number | null) {
+    this.db.query("UPDATE messages SET content = ?, thinking = ?, thinking_ms = ?, updated_at = ? WHERE id = ?")
+      .run(content, thinking, thinkingMs, Date.now(), id);
+  }
+
+  finishMessage(id: string, f: { content: string; thinking: string; thinkingMs: number | null; status: MessageStatus; error: string | null; usage: unknown }) {
+    this.db.query("UPDATE messages SET content = ?, thinking = ?, thinking_ms = ?, status = ?, error = ?, usage = ?, updated_at = ? WHERE id = ?")
+      .run(f.content, f.thinking, f.thinkingMs, f.status, f.error, f.usage == null ? null : JSON.stringify(f.usage), Date.now(), id);
+  }
+
+  setSelectedChildren(pairs: Array<{ parent: string; child: string }>) {
+    const q = this.db.query("UPDATE messages SET selected_child_id = ? WHERE id = ?");
+    this.db.transaction(() => {
+      for (const p of pairs) q.run(p.child, p.parent);
+    })();
+  }
+
+  /** Server start: any reply that was still streaming lost its run. */
+  markInterrupted(): number {
+    const n = this.db.query("UPDATE messages SET status = 'interrupted' WHERE status = 'streaming'").run().changes;
+    this.db.query("UPDATE runs SET status = 'interrupted', ended_at = ? WHERE status = 'running'").run(Date.now());
+    return n;
+  }
+
+  // ---- attachments ----
+
+  insertAttachment(a: AttachmentRow) {
+    this.db.query(`INSERT INTO attachments (id, user_id, chat_id, message_id, mime, size, file, created_at)
+      VALUES ($id, $user_id, $chat_id, $message_id, $mime, $size, $file, $created_at)`).run(named(a));
+  }
+
+  getAttachment(id: string, userId: string): AttachmentRow | null {
+    return this.db.query<AttachmentRow, [string, string]>("SELECT * FROM attachments WHERE id = ? AND user_id = ?").get(id, userId);
+  }
+
+  attachmentsOf(chatId: string): AttachmentRow[] {
+    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE chat_id = ? ORDER BY created_at, id").all(chatId);
+  }
+
+  attachmentsOfMessage(messageId: string): AttachmentRow[] {
+    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE message_id = ? ORDER BY created_at, id").all(messageId);
+  }
+
+  attachToMessage(ids: string[], userId: string, chatId: string, messageId: string): AttachmentRow[] {
+    const q = this.db.query("UPDATE attachments SET chat_id = ?, message_id = ? WHERE id = ? AND user_id = ? AND message_id IS NULL");
+    this.db.transaction(() => {
+      for (const id of ids) q.run(chatId, messageId, id, userId);
+    })();
+    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE message_id = ? ORDER BY created_at, id").all(messageId);
+  }
+
+  /** Uploads never sent with a message. Returns their files after deleting the rows. */
+  deleteOrphanAttachments(olderThan: number): string[] {
+    const rows = this.db.query<{ id: string; file: string }, [number]>(
+      "SELECT id, file FROM attachments WHERE message_id IS NULL AND created_at < ?",
+    ).all(olderThan);
+    const q = this.db.query("DELETE FROM attachments WHERE id = ?");
+    this.db.transaction(() => {
+      for (const r of rows) q.run(r.id);
+    })();
+    return rows.map((r) => r.file);
+  }
+
+  // ---- runs ----
+
+  insertRun(r: { id: string; chat_id: string; message_id: string; effort: string | null }) {
+    this.db.query("INSERT INTO runs (id, chat_id, message_id, status, effort, started_at) VALUES (?, ?, ?, 'running', ?, ?)")
+      .run(r.id, r.chat_id, r.message_id, r.effort, Date.now());
+  }
+
+  finishRun(id: string, status: string, lastSeq: number) {
+    this.db.query("UPDATE runs SET status = ?, ended_at = ?, last_seq = ? WHERE id = ?").run(status, Date.now(), lastSeq, id);
+  }
+
+  saveRunEvents(runId: string, rows: Array<{ seq: number; seq_to: number; type: string; data: string }>, lastSeq: number) {
+    const q = this.db.query("INSERT OR REPLACE INTO run_events (run_id, seq, seq_to, type, data) VALUES (?, ?, ?, ?, ?)");
+    const u = this.db.query("UPDATE runs SET last_seq = ? WHERE id = ?");
+    this.db.transaction(() => {
+      for (const r of rows) q.run(runId, r.seq, r.seq_to, r.type, r.data);
+      u.run(lastSeq, runId);
+    })();
+  }
+
+  runEvents(runId: string): Array<{ seq: number; seq_to: number; type: string; data: string }> {
+    return this.db.query<{ seq: number; seq_to: number; type: string; data: string }, [string]>(
+      "SELECT seq, seq_to, type, data FROM run_events WHERE run_id = ? ORDER BY seq",
+    ).all(runId);
+  }
+}

@@ -1,0 +1,4 @@
+[install]
+exact = true
+# Transitive packages also wait 7 days after publishing (safety review F8).
+minimumReleaseAge = 604800

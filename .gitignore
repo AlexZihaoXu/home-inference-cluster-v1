@@ -23,3 +23,6 @@ dist/
 # Node build output
 /node/inference-node
 /node/node
+
+# Web app: node key and other server-only secrets
+/web/secrets/

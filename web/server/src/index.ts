@@ -1,0 +1,39 @@
+// Entry point: load the config, open the database, serve the API and the UI.
+
+import { createApp } from "./app.ts";
+import { loadConfig } from "./config.ts";
+
+const config = loadConfig();
+const app = createApp(config);
+
+const server = Bun.serve({
+  hostname: config.listen.host,
+  port: config.listen.port,
+  maxRequestBodySize: config.maxUploadBytes + 1024 * 1024,
+  idleTimeout: 30,
+  fetch: (req, srv) => app.fetch(req, srv),
+});
+
+console.log(`web: listening on http://${server.hostname}:${server.port} (node ${new URL(config.node.url).host})`);
+
+const sweeper = setInterval(() => {
+  try {
+    app.sweep();
+  } catch (err) {
+    console.error("sweep failed:", err);
+  }
+}, 30_000);
+app.sweep();
+
+let stopping = false;
+function stop(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`web: ${signal}, stopping`);
+  clearInterval(sweeper);
+  void server.stop(true);
+  app.shutdown();
+  process.exit(0);
+}
+process.on("SIGTERM", () => stop("SIGTERM"));
+process.on("SIGINT", () => stop("SIGINT"));
