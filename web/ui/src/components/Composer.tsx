@@ -2,6 +2,7 @@
 // send (or stop) button in the accent colour. Images can also be pasted or dropped.
 
 import { api } from "@/lib/api";
+import { ImageError, prepareImage } from "@/lib/images";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { ArrowUpIcon, LoaderIcon, Maximize2Icon, Minimize2Icon, PlusIcon, SquareIcon, XIcon } from "lucide-react";
@@ -15,7 +16,8 @@ export interface PendingImage {
   error?: string;
 }
 
-const ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
+// Any image: formats the node can't take are converted to PNG or JPEG before upload (lib/images.ts).
+const ACCEPT = "image/*";
 const MAX_IMAGES = 10;
 
 export function Composer({
@@ -63,20 +65,33 @@ export function Composer({
 
   const addFiles = useCallback(
     (files: File[]) => {
-      const imgs = files.filter((f) => ACCEPT.split(",").includes(f.type));
-      if (imgs.length < files.length) notify("Only PNG, JPEG, GIF and WebP images can be attached.");
+      // Anything image-like goes on; HEIC can arrive with an empty type. prepareImage converts what the
+      // node can't take (WebP, AVIF, GIF, HEIC, …) to PNG or JPEG and rejects what the browser can't decode.
+      const imgs = files.filter((f) => f.type.startsWith("image/") || f.type === "");
+      if (imgs.length < files.length) notify("Only images can be attached.");
       const room = MAX_IMAGES - images.length;
+      if (imgs.length > room) notify(`At most ${MAX_IMAGES} images per message.`);
       for (const f of imgs.slice(0, Math.max(0, room))) {
         const key = Math.random().toString(36).slice(2);
-        const preview = URL.createObjectURL(f);
-        setImages((list) => [...list, { key, id: null, preview }]);
-        api.upload(f).then(
-          (r) => setImages((list) => list.map((i) => (i.key === key ? { ...i, id: r.id } : i))),
-          (err: Error) => {
-            notify(`Upload failed: ${err.message}`);
-            setImages((list) => list.filter((i) => i.key !== key));
-            URL.revokeObjectURL(preview);
+        setImages((list) => [...list, { key, id: null, preview: "" }]);
+        const drop = (message: string) => {
+          notify(message);
+          setImages((list) => {
+            const gone = list.find((i) => i.key === key);
+            if (gone?.preview) URL.revokeObjectURL(gone.preview);
+            return list.filter((i) => i.key !== key);
+          });
+        };
+        prepareImage(f).then(
+          (ready) => {
+            const preview = URL.createObjectURL(ready);
+            setImages((list) => list.map((i) => (i.key === key ? { ...i, preview } : i)));
+            api.upload(ready).then(
+              (r) => setImages((list) => list.map((i) => (i.key === key ? { ...i, id: r.id } : i))),
+              (err: Error) => drop(`Upload failed: ${err.message}`),
+            );
           },
+          (err: Error) => drop(err instanceof ImageError ? err.message : `Couldn't prepare the image: ${err.message}`),
         );
       }
     },
@@ -170,7 +185,11 @@ export function Composer({
         <div className="flex flex-wrap gap-2 px-3 pt-3">
           {images.map((img) => (
             <div key={img.key} className="relative size-16 overflow-hidden rounded-xl border bg-muted">
-              <img src={img.preview} alt="" className={cn("size-full object-cover", !img.id && "opacity-50")} />
+              {img.preview ? (
+                <img src={img.preview} alt="" className={cn("size-full object-cover", !img.id && "opacity-50")} />
+              ) : (
+                <div className="size-full animate-pulse bg-muted" aria-label="Preparing image" />
+              )}
               {!img.id && <LoaderIcon className="absolute inset-0 m-auto size-4 animate-spin" />}
               <button
                 type="button"

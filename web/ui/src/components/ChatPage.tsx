@@ -313,6 +313,12 @@ function UserMessage({
   );
 }
 
+// While streaming, a code fence arrives a backtick at a time; until all three are in, the last line
+// shows as a stray "`" or "``". Hide that line until it becomes a fence (or something else).
+function hidePartialFence(text: string) {
+  return text.replace(/(^|\n) {0,3}(`{1,2}|~{1,2})$/, "$1");
+}
+
 function AssistantMessage({
   m, live, following, disabled, onRetry, onBranch, onSwitch,
 }: {
@@ -343,9 +349,19 @@ function AssistantMessage({
           </Reasoning>
         )}
         {streaming && !text && !isThinking && <div className="pending-dot my-2" aria-label="Writing" />}
-        {text && <MessageResponse isAnimating={streaming}>{text}</MessageResponse>}
+        {text && <MessageResponse isAnimating={streaming}>{streaming ? hidePartialFence(text) : text}</MessageResponse>}
         {status === "error" && (
-          <p className="text-destructive">The reply failed{error ? `: ${error}` : "."} Use Retry in the … menu to try again.</p>
+          <p className="text-destructive">The reply failed{error ? `: ${error.trim()}${/[.!?]$/.test(error.trim()) ? "" : "."}` : "."} Use Retry in the … menu to try again.</p>
+        )}
+        {status === "done" && !live && m.stopReason === "length" && (
+          <p className="text-[13px] text-muted-foreground">
+            {text
+              ? "Cut off: the reply reached the length limit."
+              : "Cut off while thinking: the reply reached the length limit before it could answer. Try a lower effort, or Retry."}
+          </p>
+        )}
+        {status === "done" && !live && !text && m.stopReason !== "length" && (
+          <p className="text-[13px] text-muted-foreground">The model finished without an answer.</p>
         )}
         {status === "stopped" && <p className="text-[13px] text-muted-foreground">Stopped</p>}
         {status === "interrupted" && (

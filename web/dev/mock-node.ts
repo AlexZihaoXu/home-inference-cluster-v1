@@ -5,7 +5,12 @@
 // client disconnect, a usage chunk with stream_options.include_usage, and the error shape.
 //
 // Run: MOCK_NODE_KEY=... (or MOCK_NODE_KEY_FILE=path) bun web/dev/mock-node.ts [--host 127.0.0.1] [--port 8491]
-// Speed: MOCK_TOKENS_PER_S (default 40), MOCK_THINK_WORDS (scales thinking length).
+// Samples: web/dev/samples.ts. Put a keyword in the message ("/table", "/code", "/long", "/error", …);
+// "/help" lists them; other messages rotate through the library.
+// Speed: MOCK_TOKENS_PER_S (default 80, ±30% jitter), MOCK_SLOW_TOKENS_PER_S (default 4, for "/slow"),
+// MOCK_STALL_S (default 15, for "/stall"), MOCK_THINK_SCALE (scales thinking length, default 1).
+
+import { HELP, SAMPLES, THINK_FILLER, type Sample } from "./samples.ts";
 
 const args = new Map<string, string>();
 for (let i = 2; i < Bun.argv.length; i += 2) args.set(Bun.argv[i]!.replace(/^--/, ""), Bun.argv[i + 1] ?? "");
@@ -14,8 +19,12 @@ const host = args.get("host") ?? process.env.MOCK_HOST ?? "127.0.0.1";
 const port = Number(args.get("port") ?? process.env.MOCK_PORT ?? 8491);
 const keyFile = process.env.MOCK_NODE_KEY_FILE;
 const key = (keyFile ? await Bun.file(keyFile).text() : (process.env.MOCK_NODE_KEY ?? "")).trim();
-const tokensPerS = Number(process.env.MOCK_TOKENS_PER_S ?? 40);
-const thinkScale = Number(process.env.MOCK_THINK_WORDS ?? 1);
+const tokensPerS = Number(process.env.MOCK_TOKENS_PER_S ?? 80);
+const slowTokensPerS = Number(process.env.MOCK_SLOW_TOKENS_PER_S ?? 4);
+const stallS = Number(process.env.MOCK_STALL_S ?? 15);
+// Prompt-reading delay and the odd hiccup only at realistic speeds; tests run at >= 1000 tok/s.
+const realistic = tokensPerS < 1000;
+const thinkScale = Number(process.env.MOCK_THINK_SCALE ?? process.env.MOCK_THINK_WORDS ?? 1);
 
 if (key.length < 16) {
   console.error("mock-node: set MOCK_NODE_KEY (at least 16 characters)");
@@ -81,67 +90,61 @@ function lastUserText(messages: Msg[]): { text: string; images: number } {
   return { text: "", images: 0 };
 }
 
-function thinkingFor(level: Level, text: string, images: number): string {
+const rotation = SAMPLES.filter((s) => s.rotate);
+let turn = 0; // rotation position for messages without a keyword
+let titleTurn = 0;
+
+/** The sample whose keyword appears in the text ("/table" doesn't match "/longtable"). */
+function keywordSample(text: string): Sample | "help" | null {
+  const has = (k: string) => new RegExp(`(^|[^\\w/])${k.replace("/", "\\/")}(?![\\w])`, "i").test(text);
+  if (has("/help")) return "help";
+  return SAMPLES.find((s) => has(s.key)) ?? null;
+}
+
+function isTitleRequest(text: string): boolean {
+  return /short title|title \(2 to 6 words\)|title for (this|a) conversation/i.test(text);
+}
+
+/** A plausible title: from the keyword in the first user message, else by matching the answer excerpt. */
+function titleFor(text: string): string {
+  const user = /User:\s*([\s\S]*?)\n\s*\nAssistant:/.exec(text)?.[1] ?? "";
+  const assistant = /Assistant:\s*([\s\S]*)$/.exec(text)?.[1]?.trim() ?? "";
+  const byKey = keywordSample(user);
+  const sample =
+    (byKey && byKey !== "help" ? byKey : null) ??
+    SAMPLES.find((s) => s.answer && assistant && s.answer.slice(0, 40) === assistant.replace(/^_\(.*?\)_\s*/, "").slice(0, 40));
+  if (byKey === "help") return "Mock node keywords";
+  if (sample) return sample.titles[titleTurn++ % sample.titles.length]!;
+  const words = user.replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter((w) => w.length > 2).slice(0, 5);
+  return words.length ? words.map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ") : "New conversation";
+}
+
+const THINK_WORDS: Record<Level, number> = { none: 0, low: 60, high: 350, xhigh: 1100 };
+const ORDER: Level[] = ["none", "low", "high", "xhigh"];
+
+function thinkingFor(sample: Sample, level: Level, text: string, images: number): string {
   if (level === "none") return "";
-  const base = [
+  const effective = sample.thinkAtLeast && ORDER.indexOf(sample.thinkAtLeast) > ORDER.indexOf(level) ? sample.thinkAtLeast : level;
+  const target = Math.round(THINK_WORDS[effective] * thinkScale);
+  const paras = [
     `The user wrote: "${text.slice(0, 80)}${text.length > 80 ? "…" : ""}".`,
-    images ? `There ${images === 1 ? "is one image" : `are ${images} images`} attached; I should mention it.` : "",
-    "Let me think about how to structure a helpful answer.",
-    "A short intro, then a table, then a code sample, then a list of next steps.",
-    "I should keep the table small so it renders well on a phone.",
-  ].filter(Boolean);
-  const reps = Math.max(1, Math.round((level === "low" ? 1 : level === "high" ? 3 : 6) * thinkScale));
-  const out: string[] = [];
-  for (let r = 0; r < reps; r++) {
-    out.push(...base.map((s) => (r === 0 ? s : `Checking again (${r + 1}): ${s}`)));
+    ...(images ? [`There ${images === 1 ? "is one image" : `are ${images} images`} attached; I should mention it.`] : []),
+    ...sample.think,
+  ];
+  let words = paras.join(" ").split(/\s+/).length;
+  for (let i = 0; words < target; i++) {
+    const p = THINK_FILLER[i % THINK_FILLER.length]!;
+    paras.push(i < THINK_FILLER.length ? p : `Going over it once more: ${p[0]!.toLowerCase()}${p.slice(1)}`);
+    words += p.split(/\s+/).length;
   }
-  return out.join("\n\n");
+  return paras.join("\n\n");
 }
 
-function answerFor(text: string, level: Level, images: number): string {
-  const lower = text.toLowerCase();
-  if (lower.includes("title for this conversation") || lower.includes("short title")) {
-    const words = text.replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter((w) => w.length > 3);
-    return words.slice(-4).map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ") || "Mock Conversation";
-  }
-  if (lower.includes("short")) return `Short answer at effort **${level}**.`;
-  return [
-    `Here is a **mock** answer at effort \`${level}\`${images ? `, with ${images} image(s) received` : ""}.`,
-    "",
-    "| Family | Architecture | Notes |",
-    "|---|---|---|",
-    "| STM32F4 | ARM Cortex-M4 | common |",
-    "| CH32V | RISC-V | cheap |",
-    "| RP2350 | Cortex-M33 or Hazard3 | both |",
-    "",
-    "Some code:",
-    "",
-    "```ts",
-    "function greet(name: string): string {",
-    "  return `Hello, ${name}!`;",
-    "}",
-    "console.log(greet(\"world\"));",
-    "```",
-    "",
-    "Next steps:",
-    "",
-    "1. Read the table.",
-    "2. Try the code.",
-    "3. Ask a follow-up with a [link](https://example.com) and `inline code`.",
-    "",
-    "Things to check:",
-    "",
-    "- list spacing",
-    "- **bold** and *italic* text",
-    "- a longer item that wraps onto a second line on a phone, to check the line height inside one item",
-    "",
-    "> A quote, to check block styling.",
-  ].join("\n");
-}
-
-// Split into word-ish chunks so streaming looks like tokens.
-function tokens(s: string): string[] {
-  return s.match(/\s*\S+|\s+/g) ?? [];
+// Token-like chunks (a few characters each, CJK one or two characters), so half-finished Markdown
+// (an open code fence, half a table row) shows up mid-stream the way it does with the real node.
+const TOKEN_RE = /\s*[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]{1,2}|\s*[\p{L}\p{M}]{1,6}|\s*\p{N}{1,3}|\s*[^\s\p{L}\p{M}\p{N}]|\s+/gu;
+export function tokens(s: string): string[] {
+  return s.match(TOKEN_RE) ?? [];
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -153,50 +156,102 @@ function chat(req: Request, body: Record<string, unknown>): Response {
   const level = mapEffort(body.reasoning_effort);
   const { text, images } = lastUserText(messages);
   if (text.includes("[mock-error]")) return error(502, "engine_error", "mock engine failure", "api_error");
-  const thinking = thinkingFor(level, text, images);
-  const answer = answerFor(text, level, images);
+
+  let sample: Sample;
+  let thinking: string;
+  let answer: string;
+  if (isTitleRequest(text)) {
+    sample = { key: "title", about: "", titles: [], think: [], answer: titleFor(text), behaviour: "instant", rotate: false };
+    thinking = "";
+    answer = sample.answer;
+  } else {
+    const picked = keywordSample(text);
+    sample =
+      picked === "help"
+        ? { key: "/help", about: "", titles: [], think: ["List the keywords."], answer: HELP, rotate: false }
+        : (picked ?? rotation[turn++ % rotation.length]!);
+    thinking = sample.behaviour === "instant" ? "" : thinkingFor(sample, level, text, images);
+    answer = (images ? `_(${images} image(s) received.)_\n\n` : "") + sample.answer;
+  }
+  const behaviour = sample.behaviour;
+  if (behaviour === "empty" || behaviour === "truncated") answer = "";
+  const finishReason = behaviour === "truncated" ? "length" : "stop";
+
   const id = `chatcmpl-${crypto.randomUUID().slice(0, 12)}`;
   const created = Math.floor(Date.now() / 1000);
   const includeUsage = (body.stream_options as { include_usage?: boolean } | undefined)?.include_usage === true;
-  const delay = 1000 / Math.max(1, tokensPerS);
   const promptTokens = JSON.stringify(messages).length >> 2;
+  const truncatedField = behaviour === "truncated" ? { truncated_in_thinking: true } : {};
 
   if (body.stream !== true) {
+    if (behaviour === "error") return error(502, "engine_error", "mock engine failure", "api_error");
     return Response.json({
       id, object: "chat.completion", created, model: MODEL_ID, system_fingerprint: "fp_mock000000000000",
-      choices: [{ index: 0, message: { role: "assistant", content: answer, ...(thinking ? { reasoning_content: thinking } : {}) }, finish_reason: "stop" }],
+      choices: [{ index: 0, message: { role: "assistant", content: answer, ...(thinking ? { reasoning_content: thinking } : {}) }, finish_reason: finishReason, ...truncatedField }],
       usage: { prompt_tokens: promptTokens, completion_tokens: tokens(thinking + answer).length, total_tokens: 0 },
       reasoning_effort: level,
     });
   }
 
   const enc = new TextEncoder();
-  const chunk = (delta: Record<string, unknown>, finish: string | null = null, extra: Record<string, unknown> = {}) =>
-    enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model: MODEL_ID, system_fingerprint: "fp_mock000000000000", choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`);
+  const line = (obj: unknown) => enc.encode(`data: ${JSON.stringify(obj)}\n\n`);
+  const chunk = (delta: Record<string, unknown>, finish: string | null = null, extra: Record<string, unknown> = {}, choiceExtra: Record<string, unknown> = {}) =>
+    line({ id, object: "chat.completion.chunk", created, model: MODEL_ID, system_fingerprint: "fp_mock000000000000", choices: [{ index: 0, delta, finish_reason: finish, ...choiceExtra }], ...extra });
 
+  let tps = tokensPerS; // "/slow" thinks at the normal pace, then answers slowly
   const stream = new ReadableStream({
     async start(controller) {
       let n = 0;
       const signal = req.signal;
+      // Pace: ~tps with ±30% jitter per token and a short hiccup now and then. Sleeps are batched so
+      // high test speeds don't pay a timer per token.
+      let due = performance.now();
+      const pace = async () => {
+        due += (1000 / Math.max(1, tps)) * (0.7 + Math.random() * 0.6);
+        if (realistic && behaviour !== "instant" && Math.random() < 1 / 60) due += 80 + Math.random() * 220;
+        const wait = due - performance.now();
+        if (wait > 4) await sleep(wait);
+      };
+      const emit = async (field: "reasoning_content" | "content", s: string) => {
+        for (const t of tokens(s)) {
+          if (signal.aborted) return false;
+          controller.enqueue(chunk({ [field]: t }));
+          n++;
+          if (behaviour !== "instant") await pace();
+        }
+        return !signal.aborted;
+      };
       try {
         controller.enqueue(chunk({ role: "assistant", content: "" }, null, { reasoning_effort: level }));
         controller.enqueue(enc.encode(": keep-alive\n\n"));
-        await sleep(200);
-        for (const t of tokens(thinking)) {
-          if (signal.aborted) return;
-          controller.enqueue(chunk({ reasoning_content: t }));
-          n++;
-          await sleep(delay);
+        if (realistic && behaviour !== "instant") {
+          await sleep(250 + Math.random() * 350); // reading the prompt
+          due = performance.now();
         }
-        for (const t of tokens(answer)) {
-          if (signal.aborted) return;
-          controller.enqueue(chunk({ content: t }));
-          n++;
-          await sleep(delay);
+        if (!(await emit("reasoning_content", thinking))) return;
+        if (behaviour === "slow") tps = slowTokensPerS;
+
+        if (behaviour === "stall") {
+          const cut = answer.indexOf("…and we're back");
+          if (!(await emit("content", answer.slice(0, cut)))) return;
+          const until = Date.now() + stallS * 1000;
+          while (Date.now() < until) {
+            if (signal.aborted) return;
+            await sleep(Math.min(5000, until - Date.now()));
+            controller.enqueue(enc.encode(": keep-alive\n\n")); // what the node sends while idle
+          }
+          due = performance.now();
+          if (!(await emit("content", answer.slice(cut)))) return;
+        } else if (!(await emit("content", answer))) return;
+
+        if (behaviour === "error") {
+          controller.enqueue(line({ error: { code: "engine_error", type: "api_error", message: "mock engine failure mid-stream", param: null, request_id: `req_${crypto.randomUUID().slice(0, 12)}` } }));
+          controller.close();
+          return;
         }
-        controller.enqueue(chunk({}, "stop"));
+        controller.enqueue(chunk({}, finishReason, {}, truncatedField));
         if (includeUsage) {
-          controller.enqueue(enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model: MODEL_ID, choices: [], usage: { prompt_tokens: promptTokens, completion_tokens: n, total_tokens: promptTokens + n, prompt_tokens_details: { cached_tokens: 0 } }, reasoning_effort: level })}\n\n`));
+          controller.enqueue(line({ id, object: "chat.completion.chunk", created, model: MODEL_ID, choices: [], usage: { prompt_tokens: promptTokens, completion_tokens: n, total_tokens: promptTokens + n, prompt_tokens_details: { cached_tokens: 0 } }, reasoning_effort: level }));
         }
         controller.enqueue(enc.encode("data: [DONE]\n\n"));
         controller.close();

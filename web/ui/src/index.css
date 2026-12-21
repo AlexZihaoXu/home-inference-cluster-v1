@@ -174,6 +174,8 @@
   vertical-align: top;
   border-bottom: 1px solid var(--border);
 }
+.markdown :is(td, th).cell-nowrap { white-space: nowrap; } /* set by keepShortCellsWhole (message.tsx) */
+.markdown :is(td, th):not(.cell-nowrap) { min-width: 12rem; } /* longer text wraps, but not into a narrow tower */
 .markdown th { font-weight: 600; white-space: nowrap; border-bottom-color: #cfccc5; }
 .markdown :is(th, td):first-child { padding-left: 0; }
 .markdown :is(th, td):last-child { padding-right: 0; }

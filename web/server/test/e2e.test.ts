@@ -18,7 +18,7 @@ let dir = "";
 async function startMock(): Promise<string> {
   const script = resolve(import.meta.dir, "../../dev/mock-node.ts");
   mock = Bun.spawn(["bun", script, "--host", "127.0.0.1", "--port", "0"], {
-    env: { ...process.env, MOCK_NODE_KEY: KEY, MOCK_TOKENS_PER_S: "400" },
+    env: { ...process.env, MOCK_NODE_KEY: KEY, MOCK_TOKENS_PER_S: "3000" },
     stdout: "pipe",
     stderr: "inherit",
   });
@@ -138,7 +138,7 @@ describe("web server against the mock node", () => {
 
   test("send, stream thinking then text, survive a reconnect, get a title", async () => {
     const { chat } = await api("/api/chats", { method: "POST", json: {} });
-    const sent = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "Explain RISC-V on STM32", effort: "high" } });
+    const sent = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "Explain RISC-V on STM32 /classic", effort: "high" } });
     expect(sent.runId).toBeTruthy();
 
     // First connection: drop after a few text events.
@@ -178,9 +178,9 @@ describe("web server against the mock node", () => {
 
   test("retry and edit make versions; switching follows the chosen branch; branch copies the path", async () => {
     const { chat } = await api("/api/chats", { method: "POST", json: {} });
-    const s1 = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "first question short" } });
+    const s1 = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "first question /short" } });
     await waitIdle(chat.id);
-    const s2 = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "second question short", parentId: s1.messageId } });
+    const s2 = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "second question /short", parentId: s1.messageId } });
     await waitIdle(chat.id);
 
     // Retry the second answer → 2 versions of it.
@@ -192,10 +192,10 @@ describe("web server against the mock node", () => {
     expect(v.messages[3].thinking).toBe(""); // effort none: no thinking
 
     // Edit the first message → a new root version; the path follows it.
-    const e = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "edited first short", parentId: null, edit: true } });
+    const e = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "edited first /short", parentId: null, edit: true } });
     v = await waitIdle(chat.id);
     expect(v.messages.length).toBe(2);
-    expect(v.messages[0].content).toBe("edited first short");
+    expect(v.messages[0].content).toBe("edited first /short");
     expect(v.messages[0].versions.ids).toEqual([s1.userMessageId, e.userMessageId]);
 
     // Switch back to version 1 of the first message: the old branch comes back, with the retried answer.
@@ -211,7 +211,7 @@ describe("web server against the mock node", () => {
 
   test("stop keeps the partial; a refresh while running shows a snapshot", async () => {
     const { chat } = await api("/api/chats", { method: "POST", json: {} });
-    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "a long one please", effort: "xhigh" } });
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "a long one please /long", effort: "xhigh" } });
     await Bun.sleep(150);
     const mid = await api(`/api/chats/${chat.id}`);
     expect(mid.run).not.toBeNull();
@@ -221,7 +221,7 @@ describe("web server against the mock node", () => {
     const v = await waitIdle(chat.id);
     expect(v.messages[1].status).toBe("stopped");
     // A second send right after works (the run is closed).
-    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "again short", parentId: v.messages[1].id } });
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "again /short", parentId: v.messages[1].id } });
     await waitIdle(chat.id);
   });
 
@@ -237,8 +237,13 @@ describe("web server against the mock node", () => {
     const res = await fetch(`${base}/api/attachments`, { method: "POST", body: bad });
     expect(res.status).toBe(415);
 
+    // WebP is refused by the node, so the server refuses it too (the page converts it first).
+    const webp = new FormData();
+    webp.append("file", new Blob([new TextEncoder().encode("RIFF\u0000\u0000\u0000\u0000WEBPVP8 ")], { type: "image/webp" }), "x.webp");
+    expect((await fetch(`${base}/api/attachments`, { method: "POST", body: webp })).status).toBe(415);
+
     const { chat } = await api("/api/chats", { method: "POST", json: {} });
-    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "what is in this image", attachments: [up.id] } });
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "what is in this image /short", attachments: [up.id] } });
     const v = await waitIdle(chat.id);
     expect(v.messages[0].attachments.length).toBe(1);
     expect(v.messages[1].content).toContain("1 image(s) received");
@@ -249,7 +254,7 @@ describe("web server against the mock node", () => {
 
   test("search finds titles and message text", async () => {
     const { chat } = await api("/api/chats", { method: "POST", json: {} });
-    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "zebra crossing rules short" } });
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "zebra crossing rules /short" } });
     await waitIdle(chat.id);
     const r = await api(`/api/chats/search?q=${encodeURIComponent("zebra")}`);
     expect(r.results.map((x: any) => x.id)).toContain(chat.id);
@@ -260,7 +265,7 @@ describe("web server against the mock node", () => {
 
   test("pin, rename and delete", async () => {
     const { chat } = await api("/api/chats", { method: "POST", json: {} });
-    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "pin me short" } });
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "pin me /short" } });
     await waitIdle(chat.id);
     await api(`/api/chats/${chat.id}`, { method: "PATCH", json: { pinned: true, title: "Renamed" } });
     const list = await api("/api/chats");
@@ -274,7 +279,7 @@ describe("web server against the mock node", () => {
 
   test("incognito chats stay out of the list and are gone after the idle timeout", async () => {
     const { chat } = await api("/api/chats", { method: "POST", json: { incognito: true } });
-    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "secret short" } });
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "secret /short" } });
     await waitIdle(chat.id);
     expect((await api("/api/chats")).chats.some((c: any) => c.id === chat.id)).toBe(false);
     expect((await api(`/api/chats/${chat.id}`)).chat.incognito).toBe(true);
@@ -306,5 +311,37 @@ describe("web server against the mock node", () => {
     const v = await waitIdle(chat.id);
     expect(v.messages[1].status).toBe("error");
     expect(v.messages[1].error).toBeTruthy();
+  });
+
+  test("a node error mid-stream keeps the partial answer and ends with an error", async () => {
+    const { chat } = await api("/api/chats", { method: "POST", json: {} });
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "/error", effort: "low" } });
+    const v = await waitIdle(chat.id);
+    expect(v.messages[1].status).toBe("error");
+    expect(v.messages[1].content).toContain("going to fail part way through");
+    expect(v.messages[1].error).toBeTruthy();
+  });
+
+  test("running out of tokens while thinking is reported as stopReason length", async () => {
+    const { chat } = await api("/api/chats", { method: "POST", json: {} });
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "/truncated", effort: "low" } });
+    const v = await waitIdle(chat.id);
+    expect(v.messages[1].status).toBe("done");
+    expect(v.messages[1].content).toBe("");
+    expect(v.messages[1].thinking.length).toBeGreaterThan(0);
+    expect(v.messages[1].stopReason).toBe("length");
+  });
+
+  test("an empty answer after thinking ends cleanly; /help lists the keywords", async () => {
+    const { chat } = await api("/api/chats", { method: "POST", json: {} });
+    const s1 = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "/empty", effort: "low" } });
+    let v = await waitIdle(chat.id);
+    expect(v.messages[1].status).toBe("done");
+    expect(v.messages[1].content).toBe("");
+    expect(v.messages[1].stopReason).toBe("stop");
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "/help", effort: "none", parentId: s1.messageId } });
+    v = await waitIdle(chat.id);
+    expect(v.messages[3].content).toContain("`/table`");
+    expect(v.messages[3].thinking).toBe("");
   });
 });

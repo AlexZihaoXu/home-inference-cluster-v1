@@ -38,7 +38,7 @@ services:
     image: inference-v1-web-mock-node:dev
     environment:
       MOCK_NODE_KEY_FILE: /run/secrets/node_key
-      MOCK_TOKENS_PER_S: "40"
+      MOCK_TOKENS_PER_S: "80" # like the real node; /slow and /stall have their own pace
     volumes:
       - ../../secrets/dev-mock-node.key:/run/secrets/node_key:ro
     # No published ports: only the web container reaches it, on the compose network.

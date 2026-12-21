@@ -68,7 +68,7 @@ async function main() {
     return res.json() as Promise<any>;
   };
   const { chat } = await post("/api/chats", {});
-  const sent = await post(`/api/chats/${chat.id}/messages`, { text: "Show me a table", parentId: null, attachments: [], effort: "low" });
+  const sent = await post(`/api/chats/${chat.id}/messages`, { text: "Show me a table /table", parentId: null, attachments: [], effort: "low" });
 
   const deadline = Date.now() + 20_000;
   for (;;) {

@@ -57,6 +57,22 @@ export const MessageActions = ({ className, children, ...props }: MessageActions
 const hardenEntry = defaultRehypePlugins.harden;
 const hardenFn = Array.isArray(hardenEntry) ? hardenEntry[0] : hardenEntry;
 
+type HastNode = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HastNode[] };
+const textOf = (n: HastNode): string => (n.type === "text" ? (n.value ?? "") : (n.children ?? []).map(textOf).join(""));
+
+/** Short table cells ("Alpha-7B", "2025-03", "KV heads") don't wrap: a squeezed table otherwise breaks
+ * them at the hyphen or space. Longer text still wraps; a table too wide for the column scrolls sideways. */
+function keepShortCellsWhole() {
+  const walk = (n: HastNode) => {
+    if ((n.tagName === "td" || n.tagName === "th") && textOf(n).trim().length <= 20) {
+      const cls = n.properties?.className;
+      n.properties = { ...n.properties, className: [...(Array.isArray(cls) ? cls : cls ? [cls] : []), "cell-nowrap"] };
+    }
+    n.children?.forEach(walk);
+  };
+  return (tree: HastNode) => walk(tree);
+}
+
 /** sanitize (GitHub schema) → harden with: no images from model output, only http(s)/mailto links. */
 export const hardenedRehypePlugins = [
   ...Object.entries(defaultRehypePlugins)
@@ -76,6 +92,7 @@ export const hardenedRehypePlugins = [
       allowDataImages: false,
     },
   ],
+  keepShortCellsWhole,
 ] as ComponentProps<typeof Streamdown>["rehypePlugins"];
 
 // github-light-default for both slots (light only): every code token is >= 4.5:1 on the white code

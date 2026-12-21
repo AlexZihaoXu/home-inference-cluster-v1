@@ -48,6 +48,8 @@ export interface ChatMessage {
   error: string | null;
   effort: string | null;
   createdAt: number;
+  /** The node's finish reason ("stop", "length", …) once the reply is done. */
+  stopReason?: string | null;
   versions: { index: number; ids: string[] };
   attachments: Attachment[];
 }

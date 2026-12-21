@@ -38,9 +38,19 @@ const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(.
 const IMAGE_TYPES: Array<{ mime: string; ext: string; test: (b: Uint8Array) => boolean }> = [
   { mime: "image/png", ext: "png", test: (b) => b[0] === 0x89 && ascii(b, 1, 4) === "PNG" },
   { mime: "image/jpeg", ext: "jpg", test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
-  { mime: "image/gif", ext: "gif", test: (b) => ascii(b, 0, 6) === "GIF87a" || ascii(b, 0, 6) === "GIF89a" },
-  { mime: "image/webp", ext: "webp", test: (b) => ascii(b, 0, 4) === "RIFF" && ascii(b, 8, 12) === "WEBP" },
+  // PNG and JPEG only: the node and engine refuse WebP and others. The browser converts them first.
 ];
+
+/** The node's finish reason as pi reports it ("stop", "length", …), from the stored usage. */
+function stopReasonOf(usage: string | null): string | null {
+  if (!usage) return null;
+  try {
+    const r = (JSON.parse(usage) as { stopReason?: unknown }).stopReason;
+    return typeof r === "string" ? r : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The image type from the file's first bytes (the browser's claim isn't trusted). */
 export function sniffImage(bytes: Uint8Array): { mime: string; ext: string } | null {
@@ -168,6 +178,7 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
         return {
           id: m.id, parentId: m.parent_id, role: m.role, content: m.content, thinking: m.thinking,
           thinkingMs: m.thinking_ms, status: m.status, error: m.error, effort: m.effort, createdAt: m.created_at,
+          stopReason: stopReasonOf(m.usage),
           versions: { index: sib.findIndex((s) => s.id === m.id), ids: sib.map((s) => s.id) },
           attachments: (atts.get(m.id) ?? []).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime })),
         };
@@ -363,7 +374,7 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
     if (file.size > config.maxUploadBytes) throw new HttpError(413, "image too large");
     const bytes = new Uint8Array(await file.arrayBuffer());
     const kind = sniffImage(bytes);
-    if (!kind) throw new HttpError(415, "only PNG, JPEG, GIF and WebP images");
+    if (!kind) throw new HttpError(415, "only PNG and JPEG images (the page converts other formats before upload)");
     const id = newId();
     const name = `${id}.${kind.ext}`;
     await Bun.write(join(filesDir, name), bytes);
