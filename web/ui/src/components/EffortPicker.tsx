@@ -70,7 +70,7 @@ export function EffortPicker({ className }: { className?: string }) {
               glide && "effort-glide",
             )}
           />
-          {/* Stop dots, above the thumb: light on the filled part, dark on the thumb and on the rest. */}
+          {/* Stop dots, above the thumb: in the icon color on the filled part, dark on the thumb and on the rest. */}
           <div className="pointer-events-none absolute inset-0" aria-hidden>
             {levels.map((l, i) => (
               <span
@@ -78,7 +78,7 @@ export function EffortPicker({ className }: { className?: string }) {
                 style={{ left: stopAt(i, levels.length) }}
                 className={cn(
                   "absolute top-1/2 size-[6px] -translate-x-1/2 -translate-y-1/2 rounded-full",
-                  i < index ? "bg-white/75" : i === index ? "bg-primary" : "bg-muted-foreground/45",
+                  i < index ? "bg-primary-icon/75" : i === index ? "bg-(--primary-knob)" : "bg-muted-foreground/45 dark:bg-muted-foreground/70",
                 )}
               />
             ))}

@@ -115,7 +115,7 @@ function DeleteDialog({ chat, onOpenChange }: { chat: ChatSummary | null; onOpen
         <AlertDialogFooter>
           <AlertDialogCancel className="rounded-full">Cancel</AlertDialogCancel>
           <AlertDialogAction
-            className="rounded-full bg-destructive text-white hover:bg-destructive/90"
+            className="rounded-full bg-destructive-solid text-white hover:bg-destructive-solid/90"
             onClick={() => chat && void remove(chat)}
           >
             Delete

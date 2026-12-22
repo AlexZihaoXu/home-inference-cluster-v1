@@ -72,7 +72,7 @@ function Shell() {
       )}
       {mobile && (
         <Sheet open={drawer} onOpenChange={setDrawer}>
-          <SheetContent side="left" className="w-[85vw] max-w-[320px] gap-0 border-r-0 p-0 [&>button.absolute]:hidden">
+          <SheetContent side="left" className="w-[85vw] max-w-[320px] gap-0 border-r-0 p-0 dark:border-r [&>button.absolute]:hidden">
             <SheetTitle className="sr-only">Chats</SheetTitle>
             <SheetDescription className="sr-only">Your chats and the new chat button.</SheetDescription>
             <Sidebar onCollapse={() => setDrawer(false)} onNavigate={() => setDrawer(false)} />
@@ -88,7 +88,7 @@ function Shell() {
           mobile={mobile}
         />
         {bootError && (
-          <div className="mx-auto mt-2 rounded-lg bg-destructive/10 px-3 py-2 text-destructive">Can't reach the server: {bootError}</div>
+          <div className="mx-auto mt-2 rounded-lg bg-destructive/8 px-3 py-2 text-destructive">Can't reach the server: {bootError}</div>
         )}
         {chatId ? <ChatPage chatId={chatId} onChat={onChat} /> : <HomePage />}
       </main>

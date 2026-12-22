@@ -102,9 +102,10 @@ export const hardenedRehypePlugins = [
   keepShortCellsWhole,
 ] as ComponentProps<typeof Streamdown>["rehypePlugins"];
 
-// github-light-default for both slots (light only): every code token is >= 4.5:1 on the white code
-// background, unlike github-light (#e36209 at 3.5:1). Measured against the theme files (INF-1 log).
-const code = createCodePlugin({ themes: ["github-light-default", "github-light-default"] });
+// The -default themes: every code token is >= 4.5:1 on the code background, unlike github-light (#e36209 at
+// 3.5:1). Measured against the theme files (INF-1 log). Each token carries both colours, and Streamdown
+// picks with `dark:`, so switching the mode needs no new highlighting.
+const code = createCodePlugin({ themes: ["github-light-default", "github-dark-default"] });
 const plainPlugins = { code };
 // With math once KaTeX and the math parser are loaded (lib/math-loader, lib/katex-render).
 let mathPlugins: { code: typeof code; math: NonNullable<ReturnType<typeof mathRenderer>>["mathPlugin"] } | null = null;

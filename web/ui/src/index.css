@@ -2,7 +2,7 @@
 @import "tw-animate-css";
 @import "streamdown/styles.css";
 
-/* Light only for now: `dark:` applies under a .dark class, never from the OS setting. Tailwind's default
+/* `dark:` applies under a .dark class (set by lib/theme.ts), never from the OS setting: Tailwind's default
    (prefers-color-scheme) gave Streamdown's code the dark theme's pale colours on our light page. */
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -10,24 +10,32 @@
 @source "../node_modules/streamdown/dist/*.js";
 @source "../node_modules/@streamdown/code/dist/*.js";
 
-/* Light theme from the reference (INF-1, screenshot 08): accent #CC7D5E, background #F9F9F7, text #2D2D2B. */
+/* The colours are the Default theme's light version (INF-1, screenshot 08), as a fallback: lib/theme.ts has
+   every theme and sets these variables on <html>. theme.test.ts checks that the two agree. */
 :root {
+  color-scheme: light;
   --radius: 0.75rem;
   --background: #f9f9f7;
   --foreground: #2d2d2b;
   --card: #ffffff;
-  --card-foreground: #2d2d2b;
+  --card-foreground: var(--foreground);
   --popover: #ffffff;
-  --popover-foreground: #2d2d2b;
+  --popover-foreground: var(--foreground);
+  --dialog: #f9f9f7;
   --primary: #cc7d5e;
   --primary-foreground: #ffffff;
-  --secondary: #efede9;
-  --secondary-foreground: #2d2d2b;
+  --primary-icon: #ffffff;
+  --primary-edge: transparent;
+  --primary-knob: #cc7d5e;
+  --link: #a95e3f;
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
   --muted: #efede9;
   --muted-foreground: #6b6a65; /* 5.1:1 on the page, 4.6:1 on the bubble; was #85847f (3.6:1) */
   --accent: #ecebe6;
-  --accent-foreground: #2d2d2b;
+  --accent-foreground: var(--foreground);
   --destructive: #c0392b;
+  --destructive-solid: #c0392b;
   --border: #e5e3de;
   --input: #e5e3de;
   --ring: #cc7d5e;
@@ -35,6 +43,11 @@
   --sidebar: #f1f0ec; /* a small step from the page (3 L*), so the panel reads as its own surface */
   --sidebar-hover: #e8e6e1;
   --sidebar-active: #dfdcd5;
+  --code: #ffffff;
+  --table-rule: #cfccc5;
+  --scrollbar: #d8d6d0;
+  --disabled: #8f8d87; /* 3.3:1 against the composer and for the icon */
+  --disabled-foreground: #ffffff;
 
   --font-ui: 14px;
   --font-content: 15px;
@@ -48,7 +61,13 @@
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
+  --color-dialog: var(--dialog);
   --color-primary: var(--primary);
+  --color-primary-icon: var(--primary-icon);
+  --color-link: var(--link);
+  --color-destructive-solid: var(--destructive-solid);
+  --color-disabled: var(--disabled);
+  --color-disabled-foreground: var(--disabled-foreground);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -104,6 +123,20 @@
   }
 }
 
+/* An accent that hardly differs from the surface (white on white) still gets an outline. */
+@layer components {
+  .bg-primary,
+  [data-slot="slider-range"] { box-shadow: inset 0 0 0 1px var(--primary-edge); }
+  [data-slot="slider-range"] { border-radius: 999px 0 0 999px; } /* the track's shape, so the outline is whole */
+}
+::selection { background: color-mix(in srgb, var(--ring) 32%, transparent); }
+/* On dark surfaces a half-transparent focus ring is too faint. */
+.dark :focus-visible:not([aria-invalid="true"]) { --tw-ring-color: var(--ring); outline-color: var(--ring); }
+/* The colours change at once when the theme is switched (lib/appearance.ts). */
+.theme-switching, .theme-switching *, .theme-switching *::before, .theme-switching *::after { transition: none !important; }
+/* The chat list fades out just above the account row. */
+.fade-end { mask-image: linear-gradient(to bottom, black calc(100% - 18px), transparent); }
+
 /* ---- Markdown in messages (content 15 px, code 12 px) ---- */
 .markdown {
   font-size: var(--font-content);
@@ -134,7 +167,8 @@
 .markdown li { margin-block: 0.3em; padding-block: 0; }
 .markdown li > p { margin-block: 0; }
 .markdown strong { font-weight: 600; }
-.markdown a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.markdown a { text-decoration: underline; text-underline-offset: 2px; }
+.markdown a, .markdown [data-streamdown="link"] { color: var(--link); } /* Streamdown's links are buttons */
 .markdown blockquote { border-left: 3px solid var(--border); padding-left: 1em; color: var(--muted-foreground); }
 .markdown hr { border-color: var(--border); margin-block: 1.5em; }
 .markdown :not(pre) > code {
@@ -181,20 +215,20 @@
 }
 .markdown :is(td, th).cell-nowrap { white-space: nowrap; } /* set by keepShortCellsWhole (message.tsx) */
 .markdown :is(td, th):not(.cell-nowrap) { min-width: 12rem; } /* longer text wraps, but not into a narrow tower */
-.markdown th { font-weight: 600; white-space: nowrap; border-bottom-color: #cfccc5; }
+.markdown th { font-weight: 600; white-space: nowrap; border-bottom-color: var(--table-rule); }
 .markdown :is(th, td):first-child { padding-left: 0; }
 .markdown :is(th, td):last-child { padding-right: 0; }
 .markdown tbody tr:last-child td { border-bottom: 0; }
 
 /* Code blocks: one rounded box, a slim header with the language, the code right below.
-   White background: every github-light-default token is >= 4.5:1 on white (INF-1 log). */
+   Every token colour is >= 4.5:1 on --code: github-light-default on white, github-dark-default in dark themes. */
 .markdown [data-streamdown="code-block"] {
   margin-block: 1em;
   padding: 0;
   gap: 0;
   border: 1px solid var(--border);
   border-radius: 0.85rem;
-  background: #ffffff;
+  background: var(--code);
   overflow: hidden;
 }
 .markdown [data-streamdown="code-block-header"] {
@@ -330,19 +364,19 @@
    properties are only for browsers without the webkit pseudo-elements (Firefox). */
 @supports not selector(::-webkit-scrollbar) {
   .thin-scroll,
-  .fold-cap { scrollbar-width: thin; scrollbar-color: #d8d6d0 transparent; }
+  .fold-cap { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 }
 .thin-scroll::-webkit-scrollbar,
 .fold-cap::-webkit-scrollbar { width: 10px; height: 10px; }
 .thin-scroll::-webkit-scrollbar-thumb,
 .fold-cap::-webkit-scrollbar-thumb {
-  background-color: #d8d6d0;
+  background-color: var(--scrollbar);
   border: 3px solid transparent;
   border-radius: 999px;
   background-clip: padding-box;
 }
 .thin-scroll::-webkit-scrollbar-thumb:hover,
-.fold-cap::-webkit-scrollbar-thumb:hover { background-color: #c2bfb8; }
+.fold-cap::-webkit-scrollbar-thumb:hover { background-color: color-mix(in oklab, var(--scrollbar), var(--foreground) 15%); }
 .thin-scroll::-webkit-scrollbar-track,
 .thin-scroll::-webkit-scrollbar-corner,
 .fold-cap::-webkit-scrollbar-track,

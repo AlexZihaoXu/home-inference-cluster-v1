@@ -131,8 +131,8 @@ export function Composer({
       disabled={!canSend}
       aria-label="Send"
       className={cn(
-        "flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90",
-        !canSend && "bg-[#8f8d87] hover:opacity-100", // grey, 3.3:1 against the composer and for the icon
+        "flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-icon transition-opacity hover:opacity-90",
+        !canSend && "bg-disabled text-disabled-foreground hover:opacity-100",
       )}
     >
       {sending || uploading ? <LoaderIcon className="size-4 animate-spin" /> : <ArrowUpIcon className="size-[18px]" strokeWidth={2.25} />}
