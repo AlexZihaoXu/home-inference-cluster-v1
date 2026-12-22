@@ -67,7 +67,8 @@ export function toPiLevel(level: NodeLevel): PiLevel {
   return level === "none" ? "off" : level;
 }
 
-export function buildModel(info: NodeModelInfo, nodeUrl: string): Model<"openai-completions"> {
+/** `maxOutput`: the most tokens one turn may write (config max_output_tokens); else the node's own default. */
+export function buildModel(info: NodeModelInfo, nodeUrl: string, maxOutput?: number): Model<"openai-completions"> {
   const lv = new Set(info.thinking?.levels ?? []);
   const map = (l: NodeLevel) => (lv.has(l) ? l : null);
   return {
@@ -81,7 +82,7 @@ export function buildModel(info: NodeModelInfo, nodeUrl: string): Model<"openai-
     input: ["text", "image"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: info.max_context,
-    maxTokens: info.defaults?.max_tokens ?? 16384,
+    maxTokens: Math.min(maxOutput ?? info.defaults?.max_tokens ?? 16384, info.max_context),
     thinkingLevelMap: {
       off: map("none"), minimal: map("minimal"), low: map("low"), medium: map("medium"),
       high: map("high"), xhigh: map("xhigh"), max: null,
@@ -184,6 +185,7 @@ export class NodeClient {
     private readonly url: string,
     private readonly key: string,
     private readonly modelId?: string,
+    private readonly maxOutput?: number,
   ) {}
 
   /** Read /v1/models (cached for a minute). Throws when the node can't be reached. */
@@ -203,7 +205,7 @@ export class NodeClient {
           ?? list.find((m) => m.status === "ready") ?? list[0];
         if (!pick) throw new Error("the node lists no models");
         this.info = pick;
-        this.model = buildModel(pick, this.url);
+        this.model = buildModel(pick, this.url, this.maxOutput);
         this.fetchedAt = Date.now();
         const key = this.key;
         this.models.setProvider(createProvider({

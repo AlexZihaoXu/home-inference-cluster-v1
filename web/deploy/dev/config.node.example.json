@@ -7,6 +7,7 @@
   "product_name": "Placeholder",
   "user_name": "Default User",
   "incognito_ttl_s": 600,
+  "max_output_tokens": 65536,
   "max_upload_mib": 10,
   "web_tools": "real",
   "exa_key_file": "/run/secrets/exa/exa.key",

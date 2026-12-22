@@ -3,6 +3,7 @@
 // over several model turns. No network: lookups and fetches are fakes.
 
 import { describe, expect, test } from "bun:test";
+import { parseConfig } from "../src/config.ts";
 import { buildModel, toPiMessages, type HistoryItem } from "../src/llm.ts";
 import { Run } from "../src/runs.ts";
 import { combineTurns, deriveStats, type NodeFinal } from "../src/stats.ts";
@@ -638,5 +639,21 @@ describe("several model turns", () => {
     expect(types).toContain("tool_end");
     // Text deltas on the wire add up to the stored text (the separator included).
     expect(run.events.filter((e) => e.type === "text").map((e) => e.data.d).join("")).toBe(run.text);
+  });
+});
+
+describe("length limit", () => {
+  const info = { id: "m", max_context: 200_000, defaults: { max_tokens: 16_384 } };
+  test("the configured limit, the node's default without one, never more than the context", () => {
+    expect(buildModel(info, "http://node", 65_536).maxTokens).toBe(65_536);
+    expect(buildModel(info, "http://node").maxTokens).toBe(16_384);
+    expect(buildModel({ ...info, max_context: 32_768 }, "http://node", 65_536).maxTokens).toBe(32_768);
+  });
+  test("config: 65536 unless set; nonsense is refused", () => {
+    const raw = { node: { url: "http://node", key_file: "k" } };
+    const key = () => "test-key-0123456789abcdef";
+    expect(parseConfig(raw, key).maxOutputTokens).toBe(65_536);
+    expect(parseConfig({ ...raw, max_output_tokens: 8192 }, key).maxOutputTokens).toBe(8192);
+    expect(() => parseConfig({ ...raw, max_output_tokens: 0 }, key)).toThrow("max_output_tokens");
   });
 });

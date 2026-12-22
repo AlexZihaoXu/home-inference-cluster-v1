@@ -117,7 +117,7 @@ export function createApp(
   const interrupted = store.markInterrupted();
   if (interrupted > 0) console.log(`marked ${interrupted} unfinished repl${interrupted === 1 ? "y" : "ies"} as interrupted`);
   const user = store.ensureDefaultUser(config.userName);
-  const node = opts.node ?? new NodeClient(config.node.url, config.node.key, config.node.model);
+  const node = opts.node ?? new NodeClient(config.node.url, config.node.key, config.node.model, config.maxOutputTokens);
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
   // The web tools send their requests through a node's web proxy when one is configured and works, else from here.

@@ -12,6 +12,8 @@ export interface Config {
   productName: string;
   userName: string;
   incognitoTtlS: number;
+  /** Most tokens one model turn may write, thinking included. The model's own context can make it less. */
+  maxOutputTokens: number;
   /** Max image upload size in bytes. */
   maxUploadBytes: number;
   /** Folder with the built UI (index.html + assets). */
@@ -34,6 +36,7 @@ type RawConfig = {
   product_name?: string;
   user_name?: string;
   incognito_ttl_s?: number;
+  max_output_tokens?: number;
   max_upload_mib?: number;
   ui_dir?: string;
   web_tools?: string;
@@ -45,7 +48,7 @@ type RawConfig = {
 };
 
 const KNOWN = new Set([
-  "listen", "allowed_hosts", "node", "data_dir", "product_name", "user_name", "incognito_ttl_s", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file", "web_proxy",
+  "listen", "allowed_hosts", "node", "data_dir", "product_name", "user_name", "incognito_ttl_s", "max_output_tokens", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file", "web_proxy",
 ]);
 
 export function parseConfig(
@@ -61,6 +64,8 @@ export function parseConfig(
   if (key.length < 16) throw new Error("config: the node key file looks empty");
   const port = raw.listen?.port ?? 8480;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("config: listen.port is invalid");
+  const maxOutputTokens = raw.max_output_tokens ?? 65536;
+  if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 1) throw new Error("config: max_output_tokens must be a whole number above 0");
   const webTools = raw.web_tools ?? "real";
   if (webTools !== "real" && webTools !== "stub" && webTools !== "off") throw new Error('config: web_tools must be "real", "stub" or "off"');
   let exaKey: string | undefined;
@@ -89,6 +94,7 @@ export function parseConfig(
     productName: raw.product_name ?? "Placeholder",
     userName: raw.user_name ?? "Default User",
     incognitoTtlS: raw.incognito_ttl_s ?? 600,
+    maxOutputTokens,
     maxUploadBytes: Math.round((raw.max_upload_mib ?? 10) * 1024 * 1024),
     uiDir: raw.ui_dir ?? "./public",
     webTools,
