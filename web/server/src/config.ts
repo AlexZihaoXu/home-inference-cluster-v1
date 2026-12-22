@@ -22,6 +22,8 @@ export interface Config {
   /** Exa API key for web search (from exa_key_file). Without it, search uses Exa's keyless endpoint, which is often
    * rate-limited. */
   exaKey?: string;
+  /** Nodes whose web proxy the web tools use, in order (first available). Empty: this server's own connection. */
+  webProxy: Array<{ name: string; url: string; key: string }>;
 }
 
 type RawConfig = {
@@ -37,16 +39,19 @@ type RawConfig = {
   web_tools?: string;
   /** Optional file holding an Exa API key. A missing file is not an error: search falls back to keyless. */
   exa_key_file?: string;
+  /** Node web proxies (docs/node-api.md §12), each with its own key file (a key with the node's "web" permission).
+   * A missing key file skips that node with a warning: the tools then use this server's own connection. */
+  web_proxy?: { nodes?: Array<{ url?: string; key_file?: string }> };
 };
 
 const KNOWN = new Set([
-  "listen", "allowed_hosts", "node", "data_dir", "product_name", "user_name", "incognito_ttl_s", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file",
+  "listen", "allowed_hosts", "node", "data_dir", "product_name", "user_name", "incognito_ttl_s", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file", "web_proxy",
 ]);
 
 export function parseConfig(
   raw: RawConfig,
   readKey: (path: string) => string,
-  readOptionalKey: (path: string) => string | undefined = () => undefined,
+  readOptionalKey: (path: string, what?: string) => string | undefined = () => undefined,
 ): Config {
   for (const k of Object.keys(raw)) if (!KNOWN.has(k)) throw new Error(`config: unknown field "${k}"`);
   const url = raw.node?.url;
@@ -63,6 +68,19 @@ export function parseConfig(
     exaKey = readOptionalKey(raw.exa_key_file)?.trim() || undefined;
     if (exaKey !== undefined && !/^[A-Za-z0-9_-]{16,200}$/.test(exaKey)) throw new Error("config: the Exa key file does not hold a valid key");
   }
+  const webProxy: Config["webProxy"] = [];
+  if (raw.web_proxy !== undefined) {
+    for (const k of Object.keys(raw.web_proxy ?? {})) if (k !== "nodes") throw new Error(`config: unknown field "web_proxy.${k}"`);
+    for (const [i, n] of (raw.web_proxy?.nodes ?? []).entries()) {
+      for (const k of Object.keys(n ?? {})) if (k !== "url" && k !== "key_file") throw new Error(`config: unknown field "web_proxy.nodes[${i}].${k}"`);
+      if (!n?.url || !/^https?:\/\//.test(n.url)) throw new Error(`config: web_proxy.nodes[${i}].url must be an http(s) URL`);
+      if (!n.key_file) throw new Error(`config: web_proxy.nodes[${i}].key_file is required`);
+      const key = readOptionalKey(n.key_file, "web proxy")?.trim();
+      if (!key) continue;
+      if (!/^[\x21-\x7e]{32,512}$/.test(key)) throw new Error(`config: the key file of web_proxy.nodes[${i}] does not hold a valid key`);
+      webProxy.push({ name: new URL(n.url).host, url: n.url.replace(/\/+$/, ""), key });
+    }
+  }
   return {
     listen: { host: raw.listen?.host ?? "127.0.0.1", port },
     allowedHosts: raw.allowed_hosts ?? [],
@@ -75,6 +93,7 @@ export function parseConfig(
     uiDir: raw.ui_dir ?? "./public",
     webTools,
     exaKey,
+    webProxy,
   };
 }
 
@@ -85,9 +104,13 @@ export function loadConfig(path = process.env.WEB_CONFIG ?? "./config.json"): Co
     if (st.mode & 0o077) console.warn(`config: ${p} is readable by group or others (mode ${(st.mode & 0o777).toString(8)})`);
     return readFileSync(p, "utf8");
   };
-  const readOptionalKey = (p: string) => {
+  const readOptionalKey = (p: string, what = "exa") => {
     if (!existsSync(p)) {
-      console.log(`config: no Exa key at ${p}; web search uses Exa's keyless endpoint`);
+      console.log(
+        what === "exa"
+          ? `config: no Exa key at ${p}; web search uses Exa's keyless endpoint`
+          : `config: no ${what} key at ${p}; that node is not used as a web proxy`,
+      );
       return undefined;
     }
     return readKey(p);

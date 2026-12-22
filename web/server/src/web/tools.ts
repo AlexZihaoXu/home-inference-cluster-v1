@@ -5,7 +5,8 @@ import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { StepView } from "../steps.ts";
 import { checkContentType, extractPage } from "./extract.ts";
 import type { AllowedLinks } from "./links.ts";
-import { BlockedError, checkUrl, FetchFailed, safeFetch, type SafeFetchOptions } from "./safe-fetch.ts";
+import { proxiedSafeFetch, type NodeWebProxy } from "./node-proxy.ts";
+import { BlockedError, checkUrl, FetchFailed, type SafeFetchOptions } from "./safe-fetch.ts";
 import { SearchError, type SearchProvider } from "./search.ts";
 
 export type WebToolsMode = "real" | "stub" | "off";
@@ -18,11 +19,12 @@ export const NUM_RESULTS = 5;
 export const PAGE_MAX_BYTES = 2 * 1024 * 1024;
 export const PAGE_TIMEOUT_MS = 15_000;
 
-/** Fetches through safeFetch and extracts readable Markdown. */
+/** Fetches through a node's web proxy when one is configured and works, else through safeFetch (this server's
+ * own connection), and extracts readable Markdown. */
 export class SafePageReader implements PageReader {
-  constructor(private readonly opt: Pick<SafeFetchOptions, "lookup" | "fetch" | "timeoutMs" | "maxBytes"> = {}) {}
+  constructor(private readonly opt: Pick<SafeFetchOptions, "lookup" | "fetch" | "timeoutMs" | "maxBytes"> & { proxy?: NodeWebProxy | null } = {}) {}
   async read(url: string, signal?: AbortSignal) {
-    const res = await safeFetch(url, {
+    const res = await proxiedSafeFetch(this.opt.proxy ?? null, url, {
       timeoutMs: this.opt.timeoutMs ?? PAGE_TIMEOUT_MS,
       maxBytes: this.opt.maxBytes ?? PAGE_MAX_BYTES,
       checkType: checkContentType,

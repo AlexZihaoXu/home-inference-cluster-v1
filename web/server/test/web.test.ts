@@ -17,23 +17,22 @@ import { makeWebTools, StubPageReader, type PageReader } from "../src/web/tools.
 const PUBLIC_V4 = "93.184.215.14";
 const lookupTo = (...addrs: string[]): Lookup => async () => addrs.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
 
-describe("blocked addresses", () => {
-  const blocked = [
-    "0.0.0.0", "0.1.2.3", "10.0.0.1", "10.255.255.255", "100.64.0.1", "100.100.1.2", "100.100.100.100", "100.127.255.255",
-    "127.0.0.1", "127.255.255.254", "169.254.169.254", "172.16.0.1", "172.31.255.255", "192.0.0.8", "192.0.2.1",
-    "192.88.99.1", "192.168.1.1", "198.18.0.1", "198.19.255.255", "198.51.100.7", "203.0.113.9", "224.0.0.1",
-    "239.255.255.250", "240.0.0.1", "255.255.255.255",
-    "::", "::1", "fe80::1", "fc00::1", "fd12:3456::1", "ff02::1", "ff05::1:3", "fec0::1", "64:ff9b::7f00:1", "64:ff9b::808:808",
-    "2001:db8::1", "2001::1", "2001:0:4136:e378::1", "2002:c000:0204::1", "3fff::1", "100::1", "::ffff:127.0.0.1",
-    "::ffff:7f00:1", "::ffff:10.0.0.1", "::ffff:100.100.1.2", "::ffff:169.254.169.254", "::127.0.0.1", "[::1]",
-  ];
-  for (const a of blocked) test(`${a} is blocked`, () => expect(blockedReason(a)).not.toBeNull());
+// Shared with the node's web fetcher (node/internal/webfetch), so both sides block the same things.
+const CASES = (await Bun.file(new URL("./address-cases.json", import.meta.url)).json()) as {
+  blocked_ips: string[];
+  public_ips: string[];
+  not_ips: string[];
+  blocked_urls: string[];
+  allowed_urls: string[];
+};
 
-  const allowed = ["1.1.1.1", "8.8.8.8", PUBLIC_V4, "100.63.255.255", "100.128.0.0", "172.15.255.255", "172.32.0.0", "192.169.0.1", "2606:4700:4700::1111", "2a00:1450:4001:80b::200e", "::ffff:8.8.8.8"];
-  for (const a of allowed) test(`${a} is public`, () => expect(blockedReason(a)).toBeNull());
+describe("blocked addresses", () => {
+  for (const a of CASES.blocked_ips) test(`${a} is blocked`, () => expect(blockedReason(a)).not.toBeNull());
+  for (const a of CASES.public_ips) test(`${a} is public`, () => expect(blockedReason(a)).toBeNull());
+  test("the shared list is long enough", () => expect(CASES.blocked_ips.length).toBeGreaterThan(40));
 
   test("odd spellings are not IP addresses here (the URL parser normalises them first)", () => {
-    for (const a of ["127.1", "0x7f.0.0.1", "0177.0.0.1", "2130706433", "1.2.3.4.5", "256.1.1.1", "fe80::1%eth0", "not-an-ip"]) {
+    for (const a of CASES.not_ips) {
       expect(blockedReason(a)).toBe("not an IP address");
     }
   });
@@ -48,6 +47,11 @@ describe("blocked addresses", () => {
 });
 
 describe("checkUrl", () => {
+  test("the shared URL cases", () => {
+    for (const u of CASES.blocked_urls) expect(() => checkUrl(u)).toThrow(BlockedError);
+    for (const u of CASES.allowed_urls) expect(() => checkUrl(u)).not.toThrow();
+  });
+
   test("decimal, octal, hex and short IPv4 forms are normalised by the URL parser and blocked", () => {
     for (const u of ["http://2130706433/", "http://0177.0.0.1/", "http://0x7f.0.0.1/", "http://0x7f000001/", "http://127.1/", "http://100.100.1.2:8090/", "http://1684275458/", "http://[::ffff:7f00:1]/", "http://[::1]:8080/", "http://169.254.169.254/latest/meta-data/"]) {
       expect(() => checkUrl(u)).toThrow(BlockedError);

@@ -14,6 +14,7 @@ import { AllowedLinks } from "./web/links.ts";
 import { ExaKeylessProvider, StubSearchProvider, type SearchProvider } from "./web/search.ts";
 import { DuckDuckGoProvider, FallbackSearchProvider } from "./web/ddg.ts";
 import { makeWebTools, SafePageReader, StubPageReader, type PageReader } from "./web/tools.ts";
+import { NodeWebProxy, proxiedFetch } from "./web/node-proxy.ts";
 
 export interface App {
   fetch(req: Request, server: Server<unknown>): Promise<Response>;
@@ -111,14 +112,19 @@ export function createApp(
   const node = opts.node ?? new NodeClient(config.node.url, config.node.key, config.node.model);
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
+  // The web tools send their requests through a node's web proxy when one is configured and works, else from here.
+  const proxy = config.webTools === "real" && config.webProxy.length > 0 ? new NodeWebProxy(config.webProxy) : null;
+  if (proxy) console.log(`web tools: through the web proxy of ${config.webProxy.map((n) => n.name).join(", ")} (own connection as fallback)`);
+  const searchFetch = proxy ? proxiedFetch(proxy) : undefined;
   const web =
     opts.webTools ??
     (config.webTools === "real"
       ? {
-          search: new FallbackSearchProvider([new ExaKeylessProvider({ apiKey: config.exaKey }), new DuckDuckGoProvider()], {
-            onFallback: (from, to, why) => console.log(`web_search: ${from} failed (${why.slice(0, 120)}); trying ${to}`),
-          }),
-          pages: new SafePageReader(),
+          search: new FallbackSearchProvider(
+            [new ExaKeylessProvider({ apiKey: config.exaKey, fetch: searchFetch }), new DuckDuckGoProvider({ fetch: searchFetch })],
+            { onFallback: (from, to, why) => console.log(`web_search: ${from} failed (${why.slice(0, 120)}); trying ${to}`) },
+          ),
+          pages: new SafePageReader({ proxy }),
         }
       : config.webTools === "stub"
         ? { search: new StubSearchProvider(700), pages: new StubPageReader(700) }
