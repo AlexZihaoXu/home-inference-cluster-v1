@@ -49,6 +49,8 @@ export interface AttachmentRow {
   size: number;
   file: string;
   created_at: number;
+  /** Place among its message's images (0 first). */
+  position: number;
 }
 
 const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -148,6 +150,11 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   (db) => {
     const cols = db.query<{ name: string }, []>("PRAGMA table_info(messages)").all().map((c) => c.name);
     if (!cols.includes("steps")) db.exec("ALTER TABLE messages ADD COLUMN steps TEXT");
+  },
+  // 3: the order of a message's images as the user added them. Older ones keep 0: sorted by upload time, as before.
+  (db) => {
+    const cols = db.query<{ name: string }, []>("PRAGMA table_info(attachments)").all().map((c) => c.name);
+    if (!cols.includes("position")) db.exec("ALTER TABLE attachments ADD COLUMN position INTEGER NOT NULL DEFAULT 0");
   },
 ];
 
@@ -317,8 +324,8 @@ export class Store {
   // ---- attachments ----
 
   insertAttachment(a: AttachmentRow) {
-    this.db.query(`INSERT INTO attachments (id, user_id, chat_id, message_id, mime, size, file, created_at)
-      VALUES ($id, $user_id, $chat_id, $message_id, $mime, $size, $file, $created_at)`).run(named(a));
+    this.db.query(`INSERT INTO attachments (id, user_id, chat_id, message_id, mime, size, file, created_at, position)
+      VALUES ($id, $user_id, $chat_id, $message_id, $mime, $size, $file, $created_at, $position)`).run(named(a));
   }
 
   getAttachment(id: string, userId: string): AttachmentRow | null {
@@ -326,19 +333,19 @@ export class Store {
   }
 
   attachmentsOf(chatId: string): AttachmentRow[] {
-    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE chat_id = ? ORDER BY created_at, id").all(chatId);
+    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE chat_id = ? ORDER BY position, created_at, id").all(chatId);
   }
 
   attachmentsOfMessage(messageId: string): AttachmentRow[] {
-    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE message_id = ? ORDER BY created_at, id").all(messageId);
+    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE message_id = ? ORDER BY position, created_at, id").all(messageId);
   }
 
   attachToMessage(ids: string[], userId: string, chatId: string, messageId: string): AttachmentRow[] {
-    const q = this.db.query("UPDATE attachments SET chat_id = ?, message_id = ? WHERE id = ? AND user_id = ? AND message_id IS NULL");
+    const q = this.db.query("UPDATE attachments SET chat_id = ?, message_id = ?, position = ? WHERE id = ? AND user_id = ? AND message_id IS NULL");
     this.db.transaction(() => {
-      for (const id of ids) q.run(chatId, messageId, id, userId);
+      ids.forEach((id, i) => q.run(chatId, messageId, i, id, userId));
     })();
-    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE message_id = ? ORDER BY created_at, id").all(messageId);
+    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE message_id = ? ORDER BY position, created_at, id").all(messageId);
   }
 
   /** Uploads never sent with a message. Returns their files after deleting the rows. */

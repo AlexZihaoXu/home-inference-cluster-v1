@@ -428,7 +428,7 @@ export function createApp(
     const id = newId();
     const name = `${id}.${kind.ext}`;
     await Bun.write(join(filesDir, name), bytes);
-    const row: AttachmentRow = { id, user_id: user.id, chat_id: null, message_id: null, mime: kind.mime, size: bytes.length, file: name, created_at: Date.now() };
+    const row: AttachmentRow = { id, user_id: user.id, chat_id: null, message_id: null, mime: kind.mime, size: bytes.length, file: name, created_at: Date.now(), position: 0 };
     store.insertAttachment(row);
     return json({ id, url: attachmentUrl(row), mime: kind.mime, size: bytes.length }, 201);
   }

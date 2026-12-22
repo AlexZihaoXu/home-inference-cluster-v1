@@ -272,6 +272,28 @@ describe("web server against the mock node", () => {
     expect(img.headers.get("x-content-type-options")).toBe("nosniff");
   });
 
+  test("a message's images keep the order they were sent in, not the upload order, also in a branch", async () => {
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+    const sizes = [16, 17, 18, 19];
+    const ids: string[] = [];
+    for (const n of sizes) {
+      const fd = new FormData();
+      fd.append("file", new Blob([png, new Uint8Array(n - 16)]), "x.png");
+      ids.push((await api("/api/attachments", { method: "POST", body: fd })).id);
+      await Bun.sleep(3);
+    }
+    const sent = [ids[2]!, ids[0]!, ids[3]!, ids[1]!];
+    const { chat } = await api("/api/chats", { method: "POST", json: {} });
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "images /short", attachments: sent } });
+    const v = await waitIdle(chat.id);
+    expect(v.messages[0].attachments.map((a: any) => a.id)).toEqual(sent);
+    const edited = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "again /short", parentId: null, edit: true, copyAttachmentsFrom: v.messages[0].id } });
+    expect(edited.userMessageId).toBeDefined();
+    const w = await waitIdle(chat.id);
+    const lengths = await Promise.all(w.messages[0].attachments.map(async (a: any) => (await (await fetch(base + a.url)).arrayBuffer()).byteLength));
+    expect(lengths).toEqual([18, 16, 19, 17]);
+  });
+
   test("search finds titles and message text", async () => {
     const { chat } = await api("/api/chats", { method: "POST", json: {} });
     await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "zebra crossing rules /short" } });
