@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api, type Person } from "@/lib/api";
-import { lastUseLabel } from "@/lib/time";
+import { dayInText } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { BanIcon, CheckIcon, CopyIcon, EllipsisIcon, KeyRoundIcon, LockOpenIcon, PlusIcon, ShieldIcon, ShieldOffIcon, Trash2Icon } from "lucide-react";
@@ -59,7 +59,7 @@ export function PeopleSettings() {
             faded={p.disabled}
             title={p.name}
             tag={p.disabled ? "Disabled" : p.role === "admin" ? "Admin" : undefined}
-            text={`${p.email} · ${p.id === user.id ? "you" : p.lastUsedAt === null ? "not signed in yet" : p.mustChangePassword ? "has a temporary password" : `last here ${lastUseLabel(p.lastUsedAt)}`}`}
+            text={`${p.email} · ${p.id === user.id ? "you" : p.lastUsedAt === null ? "not signed in yet" : p.mustChangePassword ? "has a temporary password" : `last here ${dayInText(p.lastUsedAt)}`}`}
           >
             {p.id !== user.id && <PersonMenu person={p} onAsk={setAsk} change={(c) => void act(api.changePerson(p.id, c))} />}
           </Line>

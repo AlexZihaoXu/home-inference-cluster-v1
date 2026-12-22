@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { MENU_ITEM } from "@/components/ChatMenu";
 import { api, type AllUsageReport, type PersonUsage } from "@/lib/api";
 import { initialsOf } from "@/lib/initials";
-import { separatorLabel } from "@/lib/time";
+import { dayInText, dayLabel, separatorLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Head, Tag, useLink, useScrollPlace } from "@/settings/parts";
 import { SETTINGS_PATH, useApp } from "@/state";
@@ -150,11 +150,18 @@ function People({ report, order, search, change, onOpen }: { report: AllUsageRep
             prices={prices}
           />
         )}
-        {used.length === 0 && (search ? unused.length === 0 : !report.removed) && (
-          <p className="set-note border-t py-4">{search ? "Nobody found." : "Nobody used anything in this period."}</p>
-        )}
-        {unused.length > 0 && (search ? unused.map(row) : <Unused n={unused.length}>{unused.map(row)}</Unused>)}
+        {search && unused.map(row)}
       </div>
+      {used.length === 0 && (search ? unused.length === 0 : !report.removed) && (
+        <p className="set-note border-t py-4">{search ? "Nobody found." : "Nobody used anything in this period."}</p>
+      )}
+      {!search && unused.length > 0 && (
+        <Unused n={unused.length}>
+          <div role="table" aria-label="People without use" className="use-people" data-value={prices}>
+            {unused.map(row)}
+          </div>
+        </Unused>
+      )}
     </section>
   );
 }
@@ -175,16 +182,13 @@ const Person = ({ p, all, prices, onOpen }: { p: PersonUsage; all: number; price
   <Line to={p.id} onOpen={onOpen} avatar={initialsOf(p.name)} name={p.name} tag={p.disabled ? "Disabled" : undefined} under={p.email} u={p} all={all} prices={prices} />
 );
 
-/** The day is enough in a list; the time shows on hover. */
-const lastDay = (ts: number) => separatorLabel(ts).replace(/,? \d+:\d\d.*$/, "");
-
 function Line({ to, onOpen, avatar, name, tag, under, u, all, prices }: {
   to: string; onOpen: () => void; avatar: ReactNode; name: string; tag?: string; under: string; u: Pick<PersonUsage, "tokens" | "value" | "lastUse">; all: number; prices: boolean;
 }) {
   const { settings } = useApp();
   const link = useLink(`${PAGE}/${to}${settings?.search ?? ""}`, onOpen);
   const value = u.value.usd === null ? "–" : money(u.value.usd);
-  const last = u.lastUse === null ? "Never" : lastDay(u.lastUse);
+  const last = u.lastUse === null ? "Never" : dayLabel(u.lastUse);
   return (
     <div role="row" className="use-person" onClick={(e) => (e.target as Element).closest(".use-exact") && e.currentTarget.querySelector("a")?.click()}>
       <div role="cell" className="use-who">
@@ -224,7 +228,7 @@ function OnePerson({ id }: { id: string }) {
   const back = `${PAGE}${settings?.search ?? ""}`;
   const p = data?.person;
   const since = p && new Date(p.createdAt).toLocaleDateString("en-US", { month: "long", year: "numeric" });
-  const about = p && `${p.lastUse === null ? "nothing used yet" : `last use ${lastDay(p.lastUse).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase())}`}, here since ${since}`;
+  const about = p && `${p.lastUse === null ? "nothing used yet" : `last use ${dayInText(p.lastUse)}`}, here since ${since}`;
   return (
     <>
       <a

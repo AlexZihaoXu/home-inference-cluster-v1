@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { dayInText, dayLabel } from "@/lib/time";
 import { colourOf, stacked } from "./categories";
 import { change, money, percent, short } from "./format";
 import { beforeLabel, periodIn, periodQuery, rangeLabel, spanLabels } from "./period";
@@ -73,4 +74,10 @@ test("a category keeps its colour and place, however much it is", () => {
   expect([colourOf(key("a")), colourOf(key("b"))]).toEqual(before);
   expect(colourOf(key("f"))).toBe(colourOf(key("e"))); // more than there are colours
   expect(new Set([colourOf(chat), colourOf(title), ...["a", "b", "c", "d"].map((k) => colourOf(key(k)))]).size).toBe(6);
+});
+
+test("the day of the last use", () => {
+  const now = new Date(2026, 11, 22, 15, 0);
+  const at = (d: number, h = 9) => new Date(2026, 11, d, h, 5).getTime();
+  expect([dayLabel(at(22), now), dayLabel(at(21, 22), now), dayLabel(at(18), now), dayLabel(at(1), now), dayInText(at(22), now)]).toEqual(["Today", "Yesterday", "Friday", "Dec 1", "today"]);
 });
