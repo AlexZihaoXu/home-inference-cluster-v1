@@ -249,8 +249,8 @@ export function fenceMarkers(md: string): { text: string; inserted: number[] } {
   return { text: text + md.slice(from), inserted };
 }
 
-const mdText = (s: string) => s.replace(/[\\[\]*_`]/g, (c) => `\\${c}`);
-const mdUrl = (u: string) => u.replace(/[()\s<>]/g, (c) => encodeURIComponent(c));
+export const mdText = (s: string) => s.replace(/[\\[\]*_`]/g, (c) => `\\${c}`);
+export const mdUrl = (u: string) => u.replace(/[()\s<>]/g, (c) => (c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c)));
 
 /** Markers as Markdown links, for copying: "… streams [S3, S5]." → "… streams ([OpenAI](…), [OpenAI](…))." Unknown ids go. */
 export function markersToLinks(md: string, byId: (id: string) => Source | null | undefined): string {

@@ -21,6 +21,8 @@ export function ImagePreview({ images, at, onAt }: { images: PreviewItem[]; at: 
   if (at !== null && at !== shown) setShown(at);
   const [full, setFull] = useState(false);
   const [larger, setLarger] = useState(false);
+  /** What was clicked: the focus goes back there. */
+  const opener = useRef<HTMLElement | null>(null);
   const img = useRef<HTMLImageElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   /** Where the image was clicked (0..1), to keep that spot in view at full size. */
@@ -54,7 +56,12 @@ export function ImagePreview({ images, at, onAt }: { images: PreviewItem[]; at: 
           className="fixed inset-0 z-50 outline-none duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 motion-reduce:animate-none"
           onOpenAutoFocus={(e) => {
             e.preventDefault();
+            opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
             (e.currentTarget as HTMLElement).focus();
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            opener.current?.focus({ preventScroll: true });
           }}
           onKeyDown={(e) => {
             if (!many || full) return;
