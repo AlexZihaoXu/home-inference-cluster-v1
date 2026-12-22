@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { WIDGET_SAMPLES } from "../../../dev/widget-samples.ts";
 import { HELPERS, NONE, Run, toValue, type Scope } from "./expr";
+import { parseAnswer } from "./parse";
+import { describeSet, toMarkdown } from "./resolve";
+import { WidgetState } from "./state";
 import { chooseView, definedBy, definedValue, describePlot, dragPlace, fitView, looksLikePlot, parsePlot, prettyText, readRange, readStrips, resolvePlot, spanText, type Shape, type ShapeOf } from "./plot";
 
 /** The names of a plot on top of some sliders, as WScope does it. */
@@ -202,4 +206,51 @@ test("where several inequalities hold together is marked, if there is such a pla
   expect(kinds("y > x\ny < 4\nx > 0")).toEqual(["region", "region", "region", "zone"]);
   expect(kinds("x < 1\nx > 3")).toEqual(["region", "region"]);
   expect(kinds("point (T, 50) \"half\"\nsegment(A, B)\nA = (0, T)\nB = (1, 1)", { T: 3 })).toEqual(["point", "line", "point", "point"]);
+});
+
+test("several things on one line, between semicolons", () => {
+  expect(kinds('y = x; y = 2x "a; b"; (1, 2)')).toEqual(["fn", "fn", "point"]);
+  expect(parsePlot("a; b &lt; 2").length).toBeGreaterThan(0);
+});
+
+describe("in an answer", () => {
+  const text = (key: string) => WIDGET_SAMPLES.find((s) => s.key === key)!.answer;
+  const segs = (t: string) => parseAnswer(t, true);
+  test("a dragged point is a variable everywhere, saved, and sent along", () => {
+    const st = new WidgetState("m", null);
+    const s = segs(text("/calculus"));
+    expect(describeSet(s, st)).toEqual([]);
+    expect(toMarkdown(s, st)).toContain("Slope at P: 1.25");
+    st.set("P", [2, 99]);
+    const [v] = describeSet(s, st);
+    expect(v).toMatchObject({ widget: "Slope at a point", changed: true, set: [["Point P", "(2, 1.67)"]] });
+    expect(v!.shows).toContainEqual(["Tangent at x = 2", "slope 3"]);
+    expect(toMarkdown(s, st)).toContain("Slope at P: 3.00");
+    for (const bad of ["x", [1], { x: 1 }, 5]) {
+      st.set("P", bad as never);
+      expect(toMarkdown(s, st)).toContain("Slope at P: 1.25");
+    }
+  });
+  test("copied: graphs, formulas, number lines, quizzes and cards as text", () => {
+    const st = new WidgetState("m", null);
+    expect(toMarkdown(segs(text("/plot")), st)).toContain("$$\ny = x^2 - 2x - 3\n$$\n\n- f(x) = ax² + bx + c\n- point (−1, 0)");
+    expect(toMarkdown(segs(text("/numberline")), st)).toContain("- x > 2, that is (2, ∞)");
+    const q = toMarkdown(segs(text("/quiz")), st);
+    expect(q).toContain("1. Where in the cell does photosynthesis happen?\n   - In the mitochondria");
+    expect(q).toContain("Answer: In the chloroplasts. Chloroplasts hold");
+    expect(q).toContain("| la manzana | the apple |");
+    for (const s of WIDGET_SAMPLES) expect(toMarkdown(segs(s.answer), st)).not.toMatch(/<\/?(plot|geometry|formula|quiz|question|card|flashcard)\b/);
+  });
+  test("what the reader answered goes along", () => {
+    const st = new WidgetState("m", null);
+    st.set("#0.0", { at: 1, picks: [0, 2, null, null] });
+    const v = describeSet(segs(text("/quiz")), st);
+    expect(v[0]!.set[0]).toEqual(["Quiz", "1 of 2 answered right, 4 questions; wrong: Where in the cell does photosynthesis happen? (picked In the mitochondria)"]);
+  });
+  test("a slider's graph follows, without the tag around it too", () => {
+    const s = segs("<plot x={[-5, 5]}>\ny = x^2\n</plot>\n\nDone.");
+    expect(s.map((x) => x.kind)).toEqual(["widget", "md"]);
+    const g = segs("<widget>\n<graph>\ny = 2x\n</graph>\n<graph>\nA --> B\n</graph>\n</widget>")[0]!;
+    expect(g.kind === "widget" && g.el.kids.map((k) => (k.k === "el" ? k.tag : ""))).toEqual(["plot", "graph"]);
+  });
 });

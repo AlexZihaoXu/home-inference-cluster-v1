@@ -160,7 +160,7 @@ export function pieces(raw: string): Array<string | Node> {
 const SMALL: Record<string, string> = { "\\alpha": "α", "\\beta": "β", "\\gamma": "γ", "\\delta": "δ", "\\theta": "θ", "\\lambda": "λ", "\\mu": "μ", "\\phi": "φ", "\\varphi": "φ", "\\pi": "π", "\\sigma": "σ", "\\omega": "ω", "\\Delta": "Δ", "\\degree": "°", "\\circ": "°", "\\cdot": "·", "\\times": "×", "\\approx": "≈", "\\le": "≤", "\\ge": "≥", "\\sqrt": "√" };
 /** A label as plain text: no LaTeX, no citations. */
 export const plainLabel = (s: string) =>
-  s.replace(CITE, "").replace(/\$/g, "").replace(/\\[A-Za-z]+/g, (m) => SMALL[m] ?? m.slice(1)).replace(/\^\\?°/g, "°").replace(/\^2(?!\d)/g, "²").replace(/\^3(?!\d)/g, "³").replace(/[{}]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+  s.replace(CITE, "").replace(/\$/g, "").replace(/\\[A-Za-z]+/g, (m) => SMALL[m] ?? m.slice(1)).replace(/\^\\?°/g, "°").replace(/\^2(?!\d)/g, "²").replace(/\^3(?!\d)/g, "³").replace(/[{}]/g, "").replace(/(^|[\s(=,])-(?=[\d.])/g, "$1−").replace(/\s+/g, " ").trim().slice(0, 80);
 
 function rangeText(s: string): string {
   // "x in [0, 3]", "x from 0 to 3", "[0, 3]", "-2 to 2"
@@ -324,8 +324,9 @@ function body(text: string): { b: Body; shown: string; when: Node | null } {
 /** A function where one is meant: "f(x)" and "y = x^2" are f and x^2. */
 const refText = (s: string) => s.trim().replace(/^y\s*=\s*/, "").replace(/^([A-Za-z]\w*)\s*\(\s*x\s*\)$/, (m, f: string) => (/^(?:a?(?:sin|cos|tan)h?|sec|csc|cot|ln|log\d*|exp|sqrt|cbrt|abs|floor|ceil|sign|round|normal|normalcdf)$/.test(f) ? m : f));
 
+const unescape = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 export function readLine(raw: string): Line | null {
-  let s = raw.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/\s(?:\/\/|#\s).*$/, "").replace(/^\s*(?:\/\/|#).*$/, "").trim();
+  let s = unescape(raw).replace(/\s(?:\/\/|#\s).*$/, "").replace(/^\s*(?:\/\/|#).*$/, "").trim();
   if (!s || /^```/.test(s)) return null;
   s = s.replace(/^[-*•]\s+(?=[A-Za-z(])/, "").replace(/[;,]$/, "").trim();
   const src = s;
@@ -368,7 +369,7 @@ export function parsePlot(source: string, done = true): Line[] {
   const text = done ? source : source.slice(0, source.lastIndexOf("\n") + 1);
   const hit = read.get(text);
   if (hit) return hit;
-  const lines = text.slice(0, 20_000).split("\n").flatMap((l) => readLine(l) ?? []).slice(0, 80);
+  const lines = unescape(text.slice(0, 20_000)).split(/\n|;(?=[^"“”]*(?:["“][^"“”]*["”][^"“”]*)*(?:\n|$))/).flatMap((l) => readLine(l) ?? []).slice(0, 80);
   if (read.size > 60) read.clear();
   read.set(text, lines);
   return lines;

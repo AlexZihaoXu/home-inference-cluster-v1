@@ -13,7 +13,7 @@ import { useAppear, useHost, useWidth } from "./host";
 import { textWidth } from "./measure";
 import { short } from "./numeric";
 import { chooseView, describePlot, fitView, keepsShape, parsePlot, pretty, readRange, trackOf, type Ink, type Shape, type ShapeOf, type View } from "./plot";
-import { axesOf, drawPlot, fromX, fromY, inPi, placeNotes, planeOf, snap, toX, toY, type Frame, type Mark } from "./plot-draw";
+import { axesOf, drawPlot, fromX, fromY, inPi, placeNotes, planeOf, settle, snap, toX, toY, type Frame, type Mark } from "./plot-draw";
 import { plotOf, type ElItem } from "./resolve";
 
 const TEXT = 13;
@@ -232,7 +232,8 @@ export function PlotView({ it, framed }: { it: ElItem; framed: boolean }) {
     const ay = Math.min(plane.h, Math.max(0, toY(frame, 0)));
     const zeroX = view.x0 <= 0 && view.x1 >= 0;
     const zeroY = view.y0 <= 0 && view.y1 >= 0;
-    const names = { x: p.xlabel ?? "x", y: p.ylabel ?? "y" };
+    // Beside a scale at the edge a plain "x" says nothing.
+    const names = { x: p.xlabel ?? (frame.bottom ? "" : "x"), y: p.ylabel ?? (frame.left ? "" : "y") };
     const nameW = textWidth(names.x, TICK);
     const labels: Array<{ x: number; y: number; w: number; h: number }> = [];
     const xt = (axes?.x ?? []).flatMap((t) => {
@@ -240,17 +241,21 @@ export function PlotView({ it, framed }: { it: ElItem; framed: boolean }) {
       const y = frame.bottom ? plane.h + 17 : ay + 16 > plane.h - 4 ? plane.h - 6 : ay + 16;
       if (t.v === 0 && !frame.left && !frame.bottom) return [];
       if (t.px - w / 2 < (frame.bottom ? 0 : 3) || t.px + w / 2 > frame.w - 1) return [];
-      labels.push({ x: t.px - w / 2, y: y - 11, w, h: 14 });
-      return [{ ...t, y }];
+      const box = (dx: number, dy = 0) => ({ x: t.px - w / 2 + dx, y: y - 11 + dy, w, h: 13 });
+      const s = w / 2 + 6;
+      return [{ ...t, y, boxes: frame.bottom ? [box(0)] : [box(0), box(s), box(-s), box(0, -24), box(s, -24), box(-s, -24)] }];
     });
     const yt = (axes?.y ?? []).flatMap((t) => {
       const w = textWidth(t.text, TICK);
       if (t.v === 0 && !frame.left && (!frame.bottom || zeroX)) return [];
-      if (t.px < 8 || t.px > plane.h - (frame.bottom ? 0 : 6)) return [];
+      if (t.px < (frame.left ? -1 : 8) || t.px > plane.h + (frame.bottom || frame.left ? 1 : -6)) return [];
       const right = frame.left ? frame.left - 7 : Math.max(w + 5, ax - 7);
-      labels.push({ x: right - w, y: t.px - 7, w, h: 14 });
-      return [{ ...t, x: right }];
+      const box = (dx: number, dy = 0) => ({ x: right - w + dx, y: t.px - 6 + dy, w, h: 13 });
+      return [{ ...t, x: right, boxes: frame.left ? [box(0)] : [box(0), box(0, -12), box(0, 12), box(w + 14), box(w + 14, -12), box(w + 14, 12)] }];
     });
+    const [atX, atY] = [settle(xt, drawn.marks), settle(yt, drawn.marks)];
+    xt.forEach((t, i) => labels.push(t.boxes[atX[i]!]!));
+    yt.forEach((t, i) => labels.push(t.boxes[atY[i]!]!));
     const nameAt = !axes ? null : {
       x: { x: frame.w - (frame.bottom ? 1 : 6), y: !frame.bottom ? Math.max(16, ay - 8) : p.xlabel ? plane.h + 36 : plane.h - 8 },
       y: { x: frame.left ? frame.left + 7 : Math.min(frame.w - textWidth(names.y, TICK) - 8, ax + 8), y: 13 },
@@ -295,8 +300,8 @@ export function PlotView({ it, framed }: { it: ElItem; framed: boolean }) {
           {/* Under the curves, so their numbers never cut into one. */}
           {axes && (
             <g aria-hidden className="wg-ticks">
-              {xt.map((t) => <text key={t.v} x={t.px} y={t.y} textAnchor="middle">{t.text}</text>)}
-              {yt.map((t) => <text key={t.v} x={t.x} y={t.px + 4} textAnchor="end">{t.text}</text>)}
+              {xt.map((t, i) => { const b = t.boxes[atX[i]!]!; return <text key={t.v} x={b.x + b.w / 2} y={b.y + 11} textAnchor="middle">{t.text}</text>; })}
+              {yt.map((t, i) => { const b = t.boxes[atY[i]!]!; return <text key={t.v} x={b.x + b.w} y={b.y + 10} textAnchor="end">{t.text}</text>; })}
               <text {...nameAt!.x} textAnchor="end" className={p.xlabel ? undefined : "wg-var"}>{names.x}</text>
               <text {...nameAt!.y} className={p.ylabel ? undefined : "wg-var"}>{names.y}</text>
             </g>

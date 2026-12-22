@@ -32,7 +32,7 @@ test("the prompt has the widget part only when asked", () => {
   expect(systemPrompt(now, false, true)).toContain("<widget title=");
   expect(systemPrompt(now, true, true)).toContain("web_search");
   // It goes with every request.
-  expect(systemPrompt(now, false, true).length).toBeLessThan(6_000);
+  expect(systemPrompt(now, false, true).length).toBeLessThan(7_000);
 });
 
 test("a database at version 3 is upgraded to 4 and keeps its messages", () => {

@@ -283,7 +283,8 @@ const overlap = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x + a.w, b.x + b.w)
 
 /** A place for each label beside what it names: inside the drawing, off other labels, dots and lines. */
 export function placeNotes(notes: Note[], marks: Mark[], area: { w: number; h: number }, taken: Rect[], width: (t: string, bold?: boolean) => number, before: Map<string, number>): Placed[] {
-  const boxes: Rect[] = [...taken];
+  // A little air around the axes' numbers: "3" beside "(3, 0)" would read as one.
+  const boxes: Rect[] = taken.map((b) => ({ x: b.x - 4, y: b.y - 1, w: b.w + 8, h: b.h + 2 }));
   const dots = marks.flatMap((m) => [...(m.dots ?? []), ...(m.shape.k === "point" && m.shape.drag ? m.along[0]!.map((p) => ({ x: p[0], y: p[1], r: 8 })) : [])]);
   const out: Placed[] = [];
   const H = 17;
@@ -325,7 +326,7 @@ function lineList(marks: Mark[], near: Rect[]): Float64Array {
   const out: number[] = [];
   for (const m of marks) {
     if (!m.line || m.shape.k === "field") continue;
-    const w = m.shape.k === "angle" ? 1 : 1.6;
+    const w = m.shape.k === "angle" ? 1 : 2.4;
     for (const r of m.along) for (let i = 1; i < r.length; i++) {
       const [p, q] = [r[i - 1]!, r[i]!];
       const [l, t, h, b] = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
@@ -333,6 +334,17 @@ function lineList(marks: Mark[], near: Rect[]): Float64Array {
     }
   }
   return Float64Array.from(out);
+}
+/** Moves an axis number that a curve runs through a little aside: to the first of its places that's free. */
+export function settle<T extends { boxes: Rect[] }>(list: T[], marks: Mark[]): number[] {
+  const lines = lineList(marks, list.flatMap((t) => t.boxes));
+  if (!lines.length) return list.map(() => 0);
+  return list.map((t) => {
+    const cost = t.boxes.map((b) => crossing(lines, b));
+    if (cost[0]! < 4) return 0;
+    const best = cost.indexOf(Math.min(...cost));
+    return cost[best]! < cost[0]! * 0.5 ? best : 0;
+  });
 }
 /** About how many pixels of the lines run through the box, by weight. */
 function crossing(lines: Float64Array, b: Rect): number {
@@ -385,9 +397,7 @@ export function axesOf(f: Frame, pi: { x: boolean; y: boolean }, equal: boolean)
   // Square cells on equal scales.
   if (equal && !pi.x && !pi.y) ys = xs = xs.step > ys.step ? xs : ys;
   // Fine lines only where they have room.
-  const airy = (s: Steps, px: number, span: number): Steps => ((px * s.step) / span / s.fine < 13 ? { ...s, fine: 1 } : s);
-  xs = airy(xs, p.w, view.x1 - view.x0);
-  ys = airy(ys, p.h, view.y1 - view.y0);
+  if (Math.min((p.w * xs.step) / (view.x1 - view.x0) / xs.fine, (p.h * ys.step) / (view.y1 - view.y0) / ys.fine) < 10) [xs, ys] = [{ ...xs, fine: 1 }, { ...ys, fine: 1 }];
   const line = (lo: number, hi: number, s: Steps, to: (v: number) => number) => multiples(lo, hi, s.step).map((v) => ({ v, px: to(v), text: tickText(v, s) }));
   const fine = (lo: number, hi: number, s: Steps, to: (v: number) => number) => (s.fine > 1 ? multiples(lo, hi, s.step / s.fine).filter((v) => Math.abs(v / s.step - Math.round(v / s.step)) > 1e-6).map(to) : []);
   return {
