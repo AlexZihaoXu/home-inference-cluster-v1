@@ -62,7 +62,8 @@ function Shell() {
   const mode = modeOf(path);
   // The tab says where one is. An incognito chat's name stays out of it: the browser's history keeps titles.
   // While a chat loads, the list knows its name; if that doesn't either, the tab stays as it is.
-  const shown = chat?.id === chatId ? chat : chats.find((c) => c.id === chatId);
+  const listed = chats.find((c) => c.id === chatId);
+  const shown = chat && chat.id === chatId ? { ...chat, title: listed?.title ?? chat.title } : listed;
   const here = mode === "code" ? "Code" : !chatId ? "Chat" : !shown ? null : shown.incognito ? "Chat" : (shown.title ?? "New chat");
   useEffect(() => {
     if (here !== null) setTabTitle(here);
@@ -122,7 +123,7 @@ function Shell() {
       <PanelPlace>
       <main className="flex min-w-0 flex-1 flex-col">
         <TopBar
-          chat={chatId ? chat : null}
+          chat={(chatId && shown) || null}
           inChat={!!chatId}
           mode={mode}
           showSidebarButton={mobile || !open}

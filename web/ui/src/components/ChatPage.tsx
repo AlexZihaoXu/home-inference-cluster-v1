@@ -64,6 +64,8 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   const [target, setTarget] = useState<Target | null>(null);
   const [fileList, setFileList] = useState(false);
   const loadSeq = useRef(0);
+  /** The name this chat just got. A load that began before it was saved doesn't know it, and must not take it away. */
+  const named = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     const n = ++loadSeq.current;
@@ -71,6 +73,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
       const v = await api.getChat(chatId);
       await mathFor(v);
       if (n !== loadSeq.current) return null;
+      v.chat.title ??= named.current;
       setView(v);
       setMissing(false);
       onChat(v.chat);
@@ -100,6 +103,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
       void refreshChats();
     },
     onTitle: (title) => {
+      named.current = title;
       patchChat(chatId, { title });
       setView((v) => (v ? { ...v, chat: { ...v.chat, title } } : v));
       onChat(view ? { ...view.chat, title } : null);
@@ -107,6 +111,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   });
 
   useEffect(() => {
+    named.current = null;
     setView(null);
     setMissing(false);
     setTarget(null);
