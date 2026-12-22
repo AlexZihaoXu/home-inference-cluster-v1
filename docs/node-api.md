@@ -72,7 +72,7 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
   | 401 | `unauthorized` | missing or wrong key |
   | 403 | `forbidden`, `source_not_allowed` | inference key on admin, or no `web` permission; address not allowed |
   | 403 | `blocked` | web proxy: the URL, an address or the POST target is not allowed (section 12) |
-  | 404 | `not_found`, `model_not_found`, `no_engine`, `web_disabled` | `no_engine`: chat on a proxy-only node; `web_disabled`: the web proxy is off |
+  | 404 | `not_found`, `model_not_found`, `no_engine`, `web_disabled`, `resume_not_found` | `no_engine`: chat on a proxy-only node; `web_disabled`: the web proxy is off; `resume_not_found`: no such paused reply (section 4) |
   | 405 | `method_not_allowed` | |
   | 409 | `conflict`, `operation_in_progress`, `no_engine` | engine already running/stopped, another start/stop/restart is running, or no engine (proxy-only) |
   | 412 | `precondition_failed` | `If-Match` does not match the settings version |
@@ -98,6 +98,7 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
 |---|---|---|
 | `GET /healthz` | none | `{"status":"up"}` (200) when the engine is ready, else `{"status":"down"}` (503) |
 | `POST /v1/chat/completions` | inference | chat, JSON or SSE |
+| `DELETE /v1/chat/completions/{resume_id}` | inference | frees a paused reply that won't be resumed; 204, or 404 `resume_not_found` |
 | `GET /v1/models` | inference | node models with context, slots, capabilities, thinking levels, defaults, fingerprint |
 | `GET /v1/models/{id}` | inference | one model |
 | `GET /v1/node/info` | inference | node version, adapter, engine name and version, uptime |
@@ -130,6 +131,7 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
 | `tools`, `tool_choice` | models with `tools` only |
 | `response_format` | passed to the engine; strata accepts only `{"type":"text"}` |
 | `reasoning_effort` and friends | see [Thinking effort](#5-thinking-effort) |
+| `pause_after`, `resume_id` | write a long reply in parts: see [Pausing and resuming](#pausing-and-resuming) |
 | `n` | must be 1 |
 | `logprobs` | not supported (400 if true) |
 
@@ -156,7 +158,7 @@ Other OpenAI fields (`user`, `metadata`, …) are ignored.
 
 - Thinking text is in `reasoning_content`, never mixed into `content`. It is left out when there is none.
 - `content` is `null` when the reply is only tool calls.
-- `finish_reason`: `stop`, `length`, or `tool_calls`.
+- `finish_reason`: `stop`, `length`, or `tool_calls` (and `paused`, only when the request had `pause_after`).
 - If the reply hit the token limit while still thinking (`finish_reason: "length"`, empty `content`, some
   thinking), the choice also has `"truncated_in_thinking": true`. Raise `max_completion_tokens` or lower the effort.
 - `usage.completion_tokens_details.reasoning_tokens` appears when the engine reports it (strata does not yet).
@@ -233,6 +235,37 @@ images to 1540 px on the longest side before sending costs nothing in quality (t
 **Queueing**: each engine has a fixed number of slots (`slots` in `/v1/models`). Requests beyond that wait in a
 queue (`limits.max_queue`, `limits.queue_timeout_s`); a streaming request already gets its headers and keep-alives
 while it waits. A full queue answers `429 queue_full`.
+
+### Pausing and resuming
+
+A reply can be written in parts, so that a long one doesn't keep a slot while others wait. The caller decides when to go
+on; the node keeps no queue of paused replies. Both fields need `"stream": true`. Requests without them behave as ever.
+
+| Field | Meaning |
+|---|---|
+| `pause_after` | pause once this response has this many tokens (1 … `max_context`) |
+| `resume_id` | go on with this paused reply. Send only `model`, `stream`, `pause_after` and `stream_options` with it: `messages` is refused, anything else is ignored, since the engine kept the first request |
+
+1. Send a normal request with `"pause_after": 8192`.
+2. If the reply isn't over by then, the stream ends as usual, but its last choice has `"finish_reason": "paused"` and a
+   `"resume_id": "rsm_…"`. The slot is free.
+3. Send `{"model": "…", "stream": true, "resume_id": "rsm_…", "pause_after": 8192}` when it may go on. Each pause gives a
+   new `resume_id`; repeat until another `finish_reason` comes.
+
+- **The parts joined are the reply**: the next part goes on with the very next token, also inside thinking, a tool call
+  (its deltas go on with the same `index`, without `id` and `name`), a character or a possible stop sequence. Sampler
+  settings, the random state and `max_completion_tokens` (over all parts) carry on too.
+- A part can be a few tokens longer than `pause_after` (the engine pauses between two steps, and a step can write up to
+  6 tokens), and shorter only when the reply ends. An engine that can't pause ignores `pause_after`, and so may one
+  that has no room for another paused reply: the reply then simply goes on.
+- **Each part is a response of its own**: it has its own `id`, first chunk, `usage` and `timings`. `completion_tokens`
+  and `predicted_n` count that part, so they add up. `prompt_tokens` of a later part is all the text before it, and
+  `prompt_n` the tokens that had to be read again (0 when the slot still held the conversation). `reasoning_effort` and
+  `warnings` come with the first part only, and `truncated_in_thinking` looks at the last part only.
+- **A `resume_id` works once.** The engine keeps a paused reply in memory for an hour (strata: at most 64 of them, 128 MiB),
+  and loses it when it restarts. An unknown, used or expired id gives `resume_not_found`, as an `error` event since the
+  stream has begun. `queue_full` (429) and `queue_timeout` leave the paused reply as it was: try again.
+- Free a paused reply you won't resume: `DELETE /v1/chat/completions/{resume_id}`.
 
 **Cancelling**: when the client disconnects, the node cancels the engine request. Strata notices at its next
 write, so a request cancelled during a long prompt still finishes reading the prompt (its slot stays busy
@@ -509,6 +542,8 @@ Not built yet; this is what it needs from the node.
 - **Images**: send uploads as `image_url` data URLs in user messages (see [Images](#images)). Convert HEIC/WebP
   to JPEG or PNG and shrink to 1540 px on the longest side before sending; all earlier images go out again each
   turn, so keep the conversation's images under about 24 MiB together.
+- **Long replies in turns**: with more chats than slots, send `pause_after` and let someone else write between two parts
+  (see [Pausing and resuming](#pausing-and-resuming)). `limits.request_timeout_s` applies to each part.
 - Use streaming for long prompts: a non-streaming request sends no bytes until the reply is done, and proxies may
   cut it.
 

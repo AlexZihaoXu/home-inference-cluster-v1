@@ -10,8 +10,11 @@
 //	"long"     stream 400 pieces, 20 ms apart
 //	"toolong"  answer 400 "Prompt exceeds configured max_ctx", like the engine
 //	"tool"     answer with a tool call
+//	"count:N"  the numbers 1..N, one token each: thinking, then text, then the arguments of a tool call, a third each
 //	anything else: think "hmm " pieces (unless reasoning_effort is none or absent), then answer
 //	           "effort=<reasoning_effort>", plus " images=N" when user messages held N image parts
+//
+// "count:N" can be paused and resumed like the engine's replies (pause_after, resume_id, DELETE); a resume_id works once.
 //
 // Like the engine, it refuses (400) image parts without --mmproj, and image parts outside user messages. The image
 // URLs it received are recorded as "images" in requests.jsonl, in order.
@@ -29,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -84,6 +88,14 @@ func Main() {
 		w.Write([]byte(`{"status":"ok","slots":2}`))
 	})
 	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) { chat(w, r, model, mmproj) })
+	mux.HandleFunc("DELETE /v1/chat/completions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		record("events.log", "release "+r.PathValue("id"))
+		if _, ok := paused.LoadAndDelete(r.PathValue("id")); !ok {
+			noSuchReply(w)
+			return
+		}
+		w.Write([]byte(`{"deleted":true}`))
+	})
 	fmt.Fprintln(os.Stderr, "[nc-http] fake engine listening")
 	err := http.ListenAndServe("127.0.0.1:"+get("--port"), mux)
 	fmt.Fprintln(os.Stderr, "fake:", err)
@@ -121,6 +133,19 @@ func imageURLs(msgs []struct {
 	return urls, ""
 }
 
+// A paused "count:N": where it stands and its own token limit.
+type counting struct{ at, n, max int }
+
+var (
+	paused   sync.Map // resume_id -> counting
+	pausedID atomic.Int64
+)
+
+func noSuchReply(w http.ResponseWriter) {
+	w.WriteHeader(404)
+	w.Write([]byte(`{"error":{"message":"No paused reply with this resume_id","type":"invalid_request_error","code":"resume_not_found"}}`))
+}
+
 func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 	var req struct {
 		Messages []struct {
@@ -130,6 +155,8 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 		Stream    bool   `json:"stream"`
 		MaxTokens int    `json:"max_completion_tokens"`
 		Effort    string `json:"reasoning_effort"`
+		Pause     int    `json:"pause_after"`
+		Resume    string `json:"resume_id"`
 	}
 	raw := map[string]any{}
 	dec := json.NewDecoder(r.Body)
@@ -166,13 +193,34 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 		n, _ := strconv.Atoi(ms)
 		time.Sleep(time.Duration(n) * time.Millisecond)
 	}
+	max := req.MaxTokens
+	if max <= 0 {
+		max = 2048
+	}
+	var count counting
+	if n, ok := strings.CutPrefix(last, "count:"); ok {
+		count.n, _ = strconv.Atoi(n)
+		count.max = max
+	}
+	if req.Resume != "" {
+		c, ok := paused.LoadAndDelete(req.Resume)
+		if !ok {
+			noSuchReply(w)
+			return
+		}
+		count = c.(counting)
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(200)
 	fl := w.(http.Flusher)
+	resumeID := ""
 	send := func(delta string, finish string, tail string) bool {
 		fr := "null"
 		if finish != "" {
 			fr = `"` + finish + `"`
+			if resumeID != "" {
+				fr += `,"resume_id":"` + resumeID + `"`
+			}
 		}
 		_, err := fmt.Fprintf(w, `data: {"id":"x","object":"chat.completion.chunk","model":%q,"choices":[{"index":0,"delta":%s,"finish_reason":%s}]%s}`+"\n\n", model, delta, fr, tail)
 		fl.Flush()
@@ -180,10 +228,6 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 	}
 	send(`{"role":"assistant"}`, "", "")
 	gen, finish := 0, "stop"
-	max := req.MaxTokens
-	if max <= 0 {
-		max = 2048
-	}
 	piece := func(field, text string) bool {
 		if gen >= max {
 			finish = "length"
@@ -198,6 +242,31 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 		return true
 	}
 	switch {
+	case count.n > 0:
+		for finish = "tool_calls"; count.at < count.n; {
+			if count.at >= count.max {
+				finish = "length"
+				break
+			}
+			if req.Pause > 0 && gen >= req.Pause {
+				finish, resumeID = "paused", fmt.Sprintf("rsm_fake%d", pausedID.Add(1))
+				paused.Store(resumeID, count)
+				break
+			}
+			count.at++
+			gen++
+			text, part := fmt.Sprintf("%d ", count.at), (count.at-1)*3/count.n
+			switch {
+			case part == 0:
+				send(`{"reasoning_content":"`+text+`"}`, "", "")
+			case part == 1:
+				send(`{"content":"`+text+`"}`, "", "")
+			case (count.at-2)*3/count.n < 2: // the call's first piece
+				send(`{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"write","arguments":"`+text+`"}}]}`, "", "")
+			default:
+				send(`{"tool_calls":[{"index":0,"function":{"arguments":"`+text+`"}}]}`, "", "")
+			}
+		}
 	case last == "long":
 		for i := 0; i < 400; i++ {
 			if !piece("content", "x") {

@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -224,6 +225,14 @@ type engineReq struct {
 	ToolChoice     json.RawMessage `json:"tool_choice,omitempty"`
 	ResponseFormat json.RawMessage `json:"response_format,omitempty"`
 	Effort         string          `json:"reasoning_effort,omitempty"`
+	PauseAfter     int             `json:"pause_after,omitempty"`
+}
+
+// resumeReq goes on with a paused reply: the engine kept the rest of the first request.
+type resumeReq struct {
+	ResumeID   string `json:"resume_id"`
+	Stream     bool   `json:"stream"`
+	PauseAfter int    `json:"pause_after,omitempty"`
 }
 
 type chunk struct {
@@ -234,6 +243,7 @@ type chunk struct {
 			ToolCalls []json.RawMessage `json:"tool_calls"`
 		} `json:"delta"`
 		FinishReason *string `json:"finish_reason"`
+		ResumeID     string  `json:"resume_id"`
 	} `json:"choices"`
 	Usage *struct {
 		PromptTokens     int `json:"prompt_tokens"`
@@ -248,16 +258,22 @@ type chunk struct {
 	Timings *engine.Timings `json:"timings"`
 	Error   *struct {
 		Message string `json:"message"`
+		Code    string `json:"code"`
 	} `json:"error"`
 }
 
 // Chat sends one request to the engine (always streaming) and turns its chunks into Deltas.
 func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(engine.Delta) error) (*engine.Final, error) {
-	body, err := json.Marshal(engineReq{
+	var in any = engineReq{
 		Model: r.Model, Messages: r.Messages, Stream: true, MaxTokens: r.MaxTokens,
 		Temperature: r.Temperature, TopP: r.TopP, MinP: r.MinP, TopK: r.TopK, Seed: r.Seed, Stop: r.Stop,
 		Tools: r.Tools, ToolChoice: r.ToolChoice, ResponseFormat: r.ResponseFormat, Effort: r.Effort,
-	})
+		PauseAfter: r.PauseAfter,
+	}
+	if r.ResumeID != "" {
+		in = resumeReq{ResumeID: r.ResumeID, Stream: true, PauseAfter: r.PauseAfter}
+	}
+	body, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
 	}
@@ -280,6 +296,8 @@ func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(eng
 			msg = e.Error.Message
 		}
 		switch {
+		case e.Error != nil && e.Error.Code == errNoSuchReply.Code:
+			return nil, errNoSuchReply
 		case strings.Contains(msg, "exceeds configured max_ctx"):
 			return nil, &engine.Error{Status: 400, Code: "context_length_exceeded", Message: "the prompt is longer than the model's context window"}
 		case resp.StatusCode == 400:
@@ -332,7 +350,7 @@ func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(eng
 				}
 			}
 			if ch.FinishReason != nil && *ch.FinishReason != "" {
-				final = &engine.Final{FinishReason: *ch.FinishReason}
+				final = &engine.Final{FinishReason: *ch.FinishReason, ResumeID: ch.ResumeID}
 			}
 		}
 		if final != nil && c.Usage != nil {
@@ -347,6 +365,26 @@ func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(eng
 			final.Timings = *c.Timings
 		}
 	}
+}
+
+var errNoSuchReply = &engine.Error{Status: 404, Code: "resume_not_found",
+	Message: "no paused reply with this resume_id: it is unknown, was already resumed, has expired, or the engine restarted"}
+
+// Release frees a paused reply. The engine answers 404 when it has none with this id.
+func (a *Adapter) Release(ctx context.Context, resumeID string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, a.base()+"/v1/chat/completions/"+url.PathEscape(resumeID), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return errNoSuchReply // no engine, so no paused replies either
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return errNoSuchReply
+	}
+	return nil
 }
 
 // readLine reads one line without its end, failing on lines longer than max.

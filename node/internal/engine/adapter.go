@@ -31,6 +31,8 @@ type Adapter interface {
 	// Chat runs one request. It calls emit for each piece as it arrives and returns the end of the reply.
 	// When ctx is cancelled the engine request is cancelled too.
 	Chat(ctx context.Context, req *ChatRequest, emit func(Delta) error) (*Final, error)
+	// Release forgets a paused reply that will not be resumed.
+	Release(ctx context.Context, resumeID string) error
 }
 
 // Launch is a process to start.
@@ -63,6 +65,8 @@ type ChatRequest struct {
 	Seed           *int64
 	Stop           []string
 	Effort         string // engine value; "" when the model does not think
+	PauseAfter     int    // pause the reply after this many tokens; 0 = never
+	ResumeID       string // go on with this paused reply; everything above is then the first request's
 }
 
 // Delta is a piece of the reply. Tool call pieces use OpenAI's streaming form (index, id, type, function).
@@ -75,6 +79,7 @@ type Delta struct {
 // Final is the end of a reply.
 type Final struct {
 	FinishReason     string
+	ResumeID         string // with finish reason "paused"
 	PromptTokens     int
 	CachedTokens     int
 	CompletionTokens int

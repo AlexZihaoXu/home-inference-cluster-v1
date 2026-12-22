@@ -57,6 +57,7 @@ func (s *Server) Handler() http.Handler {
 	route("POST /v1/chat/completions", inf, s.chat)
 	route("GET /v1/models", inf, s.listModels)
 	route("GET /v1/models/{id}", inf, s.getModel)
+	route("DELETE /v1/chat/completions/{resume_id}", inf, s.release)
 	route("GET /v1/node/info", inf, s.info)
 	route("GET /v1/node/load", inf, s.load)
 	route("GET /v1/node/stats", inf, s.stats)
@@ -69,7 +70,7 @@ func (s *Server) Handler() http.Handler {
 	route("GET /v1/admin/audit", adm, s.audit)
 	mux.Handle("POST /v1/web/fetch", s.requireWeb(s.webFetch))
 	// Same paths with any other method: JSON 405 instead of the default text.
-	for _, p := range []string{"/healthz", "/v1/chat/completions", "/v1/models", "/v1/models/{id}", "/v1/node/info",
+	for _, p := range []string{"/healthz", "/v1/chat/completions", "/v1/chat/completions/{resume_id}", "/v1/models", "/v1/models/{id}", "/v1/node/info",
 		"/v1/node/load", "/v1/node/stats", "/v1/node/stats/stream", "/v1/admin/engine", "/v1/admin/engine/{action}",
 		"/v1/admin/settings", "/v1/admin/logs", "/v1/admin/audit", "/v1/web/fetch"} {
 		mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {

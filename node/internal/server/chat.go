@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -37,6 +38,8 @@ type chatBody struct {
 	ResponseFormat      json.RawMessage `json:"response_format"`
 	N                   *int            `json:"n"`
 	Logprobs            *bool           `json:"logprobs"`
+	PauseAfter          *int            `json:"pause_after"`
+	ResumeID            *string         `json:"resume_id"`
 	thinking.Fields
 }
 
@@ -157,6 +160,20 @@ func (s *Server) prepare(b *chatBody) (*prepared, *APIError) {
 		e.Param = "model"
 		return nil, e
 	}
+	st := s.Engine.Status()
+	pause := 0
+	if b.PauseAfter != nil {
+		pause = *b.PauseAfter
+		if !b.Stream {
+			return nil, bad("pause_after", "pause_after needs stream: true")
+		}
+		if pause < 1 || (st.MaxContext > 0 && pause > st.MaxContext) {
+			return nil, bad("pause_after", fmt.Sprintf("must be 1..%d", st.MaxContext))
+		}
+	}
+	if b.ResumeID != nil {
+		return resume(b, m, pause)
+	}
 	if e := checkMessages(b.Messages, m); e != nil {
 		return nil, e
 	}
@@ -169,8 +186,7 @@ func (s *Server) prepare(b *chatBody) (*prepared, *APIError) {
 	if !isNull(b.Tools) && !m.Tools {
 		return nil, bad("tools", "this model does not take tools")
 	}
-	st := s.Engine.Status()
-	p := &prepared{model: m, stream: b.Stream, usage: b.StreamOptions != nil && b.StreamOptions.IncludeUsage}
+	p := &prepared{model: m, stream: b.Stream, usage: b.includeUsage()}
 	if !b.Stream {
 		p.usage = true
 	}
@@ -184,7 +200,7 @@ func (s *Server) prepare(b *chatBody) (*prepared, *APIError) {
 		return nil, bad("max_completion_tokens", fmt.Sprintf("must be 1..%d (counts thinking and answer)", st.MaxContext))
 	}
 	r := engine.ChatRequest{Model: m.ID, Messages: b.Messages, MaxTokens: maxTok, Seed: b.Seed,
-		Tools: b.Tools, ToolChoice: b.ToolChoice, ResponseFormat: b.ResponseFormat}
+		Tools: b.Tools, ToolChoice: b.ToolChoice, ResponseFormat: b.ResponseFormat, PauseAfter: pause}
 	pick := func(v, d *float64) *float64 {
 		if v != nil {
 			return v
@@ -224,6 +240,43 @@ func (s *Server) prepare(b *chatBody) (*prepared, *APIError) {
 	p.req = r
 	return p, nil
 }
+
+var resumeIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// resume checks a request that goes on with a paused reply. The engine kept the first request, so nothing that would
+// change the reply may come with it.
+func resume(b *chatBody, m *models.Model, pause int) (*prepared, *APIError) {
+	switch {
+	case !resumeIDPattern.MatchString(*b.ResumeID):
+		return nil, bad("resume_id", "not a resume_id of this API")
+	case !b.Stream:
+		return nil, bad("resume_id", "resume_id needs stream: true")
+	case !isNull(b.Messages):
+		return nil, bad("messages", "messages can't be sent with resume_id: the reply goes on from its first request")
+	}
+	return &prepared{model: m, stream: true, usage: b.includeUsage(),
+		req: engine.ChatRequest{Model: m.ID, PauseAfter: pause, ResumeID: *b.ResumeID}}, nil
+}
+
+func (b *chatBody) includeUsage() bool { return b.StreamOptions != nil && b.StreamOptions.IncludeUsage }
+
+// release forgets a paused reply that will not be resumed.
+func (s *Server) release(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("resume_id")
+	if s.Cfg.ProxyOnly() || !resumeIDPattern.MatchString(id) {
+		writeError(w, r, apiErr(404, "resume_not_found", "no paused reply with this resume_id"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), releaseTimeout)
+	defer cancel()
+	if err := s.Engine.Adapter.Release(ctx, id); err != nil {
+		writeError(w, r, engineErr(err))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+const releaseTimeout = 5 * time.Second
 
 func newCompletionID() string {
 	b := make([]byte, 12)
@@ -348,7 +401,10 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 
 	id, created := newCompletionID(), time.Now().Unix()
 	fp := s.fingerprint(p.model)
-	w.Header().Set("X-Reasoning-Effort", p.effort.Applied.String())
+	resumed := p.req.ResumeID != "" // the applied effort was reported with the first part
+	if !resumed {
+		w.Header().Set("X-Reasoning-Effort", p.effort.Applied.String())
+	}
 
 	base := func() map[string]any {
 		return map[string]any{"id": id, "object": "chat.completion.chunk", "created": created, "model": p.model.ID,
@@ -362,7 +418,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		sse = startSSE(w, time.Duration(s.Cfg.Limits.KeepAliveS)*time.Second, nil)
 		c := base()
 		c["choices"] = []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "content": ""}, "finish_reason": nil}}
-		c["reasoning_effort"] = p.effort.Applied
+		if !resumed {
+			c["reasoning_effort"] = p.effort.Applied
+		}
 		if len(p.warnings) > 0 {
 			c["warnings"] = p.warnings
 		}
@@ -429,15 +487,25 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		if final.FinishReason == "length" && !content && reasoning && !tools {
 			choice["truncated_in_thinking"] = true
 		}
+		if final.ResumeID != "" {
+			choice["resume_id"] = final.ResumeID
+		}
 		c := base()
 		c["choices"] = []any{choice}
-		sse.event("", c)
+		if !sse.event("", c) && final.ResumeID != "" { // nobody got the id: free the reply now, not when it expires
+			fctx, done := context.WithTimeout(context.Background(), releaseTimeout)
+			defer done()
+			_ = s.Engine.Adapter.Release(fctx, final.ResumeID)
+			return
+		}
 		if p.usage {
 			u := base()
 			u["choices"] = []any{}
 			u["usage"] = usageJSON(final)
 			u["timings"] = timingsJSON(final, queueMs)
-			u["reasoning_effort"] = p.effort.Applied
+			if !resumed {
+				u["reasoning_effort"] = p.effort.Applied
+			}
 			sse.event("", u)
 		}
 		sse.event("", "[DONE]")

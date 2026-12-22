@@ -20,6 +20,7 @@ func (None) Capacity(map[string]any) (int, int)    { return 0, 0 }
 func (None) Numerics(map[string]any) string        { return "" }
 func (None) Health(context.Context) error          { return ErrNoEngine }
 func (None) Info(context.Context) Info             { return Info{} }
+func (None) Release(context.Context, string) error { return ErrNoEngine }
 func (None) Chat(context.Context, *ChatRequest, func(Delta) error) (*Final, error) {
 	return nil, ErrNoEngine
 }

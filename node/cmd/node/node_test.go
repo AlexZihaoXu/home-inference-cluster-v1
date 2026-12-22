@@ -541,6 +541,182 @@ func TestStreamClientCancelReachesEngine(t *testing.T) {
 	}
 }
 
+// joined is a reply put together from the parts it was paused into, the way the web server does it.
+type joined struct {
+	text, args string // thinking and text; tool call arguments
+	callIDs    int
+	parts, n   int // responses; completion tokens over all of them
+	finish     string
+	resumeID   string // of the last part, when it was left paused
+	err        string
+}
+
+func (h *harness) part(j *joined, body map[string]any) {
+	h.t.Helper()
+	body["stream"], body["stream_options"] = true, map[string]any{"include_usage": true}
+	b, _ := json.Marshal(body)
+	req, _ := http.NewRequest("POST", h.srv.URL+"/v1/chat/completions", bytes.NewReader(b))
+	req.Header.Set("Authorization", "Bearer "+h.inf)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	j.parts++
+	j.finish, j.resumeID, j.err = "", "", ""
+	for _, l := range readSSE(h.t, resp.Body) {
+		var c struct {
+			Choices []struct {
+				Delta struct {
+					Content   string `json:"content"`
+					Reasoning string `json:"reasoning_content"`
+					ToolCalls []struct {
+						ID       string `json:"id"`
+						Function struct {
+							Arguments string `json:"arguments"`
+						} `json:"function"`
+					} `json:"tool_calls"`
+				} `json:"delta"`
+				Finish   string `json:"finish_reason"`
+				ResumeID string `json:"resume_id"`
+			} `json:"choices"`
+			Usage *struct {
+				N int `json:"completion_tokens"`
+			} `json:"usage"`
+			Error *struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		data, ok := strings.CutPrefix(l, "data: ")
+		if !ok || json.Unmarshal([]byte(data), &c) != nil {
+			continue
+		}
+		if c.Error != nil {
+			j.err = c.Error.Code
+		}
+		if c.Usage != nil {
+			j.n += c.Usage.N
+		}
+		for _, ch := range c.Choices {
+			j.text += ch.Delta.Reasoning + ch.Delta.Content
+			for _, t := range ch.Delta.ToolCalls {
+				if t.ID != "" {
+					j.callIDs++
+				}
+				j.args += t.Function.Arguments
+			}
+			if ch.Finish != "" {
+				j.finish, j.resumeID = ch.Finish, ch.ResumeID
+			}
+		}
+	}
+}
+
+func (h *harness) whole(content string, extra map[string]any, pause int) *joined {
+	j := &joined{}
+	body := chatBody(content, extra)
+	for {
+		if pause > 0 {
+			body["pause_after"] = pause
+		}
+		h.part(j, body)
+		if j.finish != "paused" {
+			return j
+		}
+		body = map[string]any{"model": "nemochonk-nano-95b-a7b_mxfp4", "resume_id": j.resumeID}
+	}
+}
+
+func TestPauseAndResume(t *testing.T) {
+	h := newHarness(t, opts{})
+	one := h.whole("count:30", nil, 0)
+	if one.parts != 1 || one.finish != "tool_calls" || one.n != 30 || one.callIDs != 1 || !strings.HasPrefix(one.args, "21 22 ") {
+		t.Fatalf("uncut: %+v", one)
+	}
+	for _, n := range []int{1, 7, 10, 29, 30, 100} { // pauses inside thinking, text and the tool call
+		j := h.whole("count:30", nil, n)
+		if j.text != one.text || j.args != one.args || j.callIDs != 1 || j.finish != one.finish || j.n != 30 || j.parts != (30+n-1)/n {
+			t.Fatalf("parts of %d: %+v", n, j)
+		}
+	}
+	// the token limit is the whole reply's
+	if j := h.whole("count:30", map[string]any{"max_completion_tokens": 12}, 5); j.finish != "length" || j.n != 12 || j.parts != 3 {
+		t.Fatalf("limit over all parts: %+v", j)
+	}
+	// without pause_after the engine isn't asked to pause
+	for _, r := range h.requests()[:1] {
+		if strings.Contains(strings.Join(anyStrings(r["keys"]), " "), "pause_after") {
+			t.Fatalf("pause_after sent though nobody asked: %v", r)
+		}
+	}
+	// a resume_id works once
+	j := &joined{}
+	h.part(j, map[string]any{"model": "nemochonk-nano-95b-a7b_mxfp4", "messages": []any{map[string]any{"role": "user", "content": "count:30"}}, "pause_after": 5})
+	id := j.resumeID
+	resume := func() *joined {
+		r := &joined{}
+		h.part(r, map[string]any{"model": "nemochonk-nano-95b-a7b_mxfp4", "resume_id": id})
+		return r
+	}
+	if r := resume(); j.finish != "paused" || id == "" || r.finish != "tool_calls" || r.n != 25 {
+		t.Fatalf("pause %+v, resume %+v", j, r)
+	}
+	if r := resume(); r.err != "resume_not_found" || r.finish != "" {
+		t.Fatalf("second resume: %+v", r)
+	}
+	// freeing a paused reply
+	h.part(j, map[string]any{"model": "nemochonk-nano-95b-a7b_mxfp4", "messages": []any{map[string]any{"role": "user", "content": "count:30"}}, "pause_after": 5})
+	path := "/v1/chat/completions/" + j.resumeID
+	if r, _ := h.do("DELETE", path, "", nil); r.StatusCode != 401 {
+		t.Fatalf("release without a key: %d", r.StatusCode)
+	}
+	if r, _ := h.do("DELETE", path, h.inf, nil); r.StatusCode != 204 {
+		t.Fatalf("release: %d", r.StatusCode)
+	}
+	for _, p := range []string{path, "/v1/chat/completions/a%2Fb", "/v1/chat/completions/nope"} {
+		if r, m := h.do("DELETE", p, h.inf, nil); r.StatusCode != 404 || errCode(m) != "resume_not_found" {
+			t.Fatalf("release %s: %d %v", p, r.StatusCode, m)
+		}
+	}
+	if r, _ := h.do("GET", path, h.inf, nil); r.StatusCode != 405 {
+		t.Fatalf("GET on a paused reply: %d", r.StatusCode)
+	}
+}
+
+func anyStrings(v any) (out []string) {
+	for _, x := range v.([]any) {
+		out = append(out, x.(string))
+	}
+	return out
+}
+
+func TestPauseRequestChecks(t *testing.T) {
+	h := newHarness(t, opts{})
+	const model = "nemochonk-nano-95b-a7b_mxfp4"
+	for param, body := range map[string]map[string]any{
+		"pause_after": chatBody("hi", map[string]any{"pause_after": 5}), // not a stream
+		"resume_id":   {"model": model, "resume_id": "rsm_1"},           // not a stream
+		"messages":    chatBody("hi", map[string]any{"resume_id": "rsm_1", "stream": true}),
+	} {
+		if r, m := h.do("POST", "/v1/chat/completions", h.inf, body); r.StatusCode != 400 || m["error"].(map[string]any)["param"] != param {
+			t.Fatalf("%s: %d %v", param, r.StatusCode, m)
+		}
+	}
+	for _, body := range []map[string]any{
+		chatBody("hi", map[string]any{"pause_after": 0, "stream": true}),
+		chatBody("hi", map[string]any{"pause_after": 9000, "stream": true}),
+		{"model": model, "resume_id": "a b", "stream": true},
+		{"model": model, "resume_id": "", "stream": true},
+	} {
+		if r, m := h.do("POST", "/v1/chat/completions", h.inf, body); r.StatusCode != 400 {
+			t.Fatalf("%v: %d %v", body, r.StatusCode, m)
+		}
+	}
+	if n := len(h.requests()); n != 0 {
+		t.Fatalf("%d bad requests reached the engine", n)
+	}
+}
+
 func TestQueueFull(t *testing.T) {
 	h := newHarness(t, opts{settings: map[string]any{"slots": 1.0}, limits: func(l *config.LimitsConfig) { l.MaxQueue = 1 }})
 	var wg sync.WaitGroup

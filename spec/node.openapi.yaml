@@ -73,6 +73,21 @@ paths:
         "503": { $ref: "#/components/responses/Retry" }
         "504": { $ref: "#/components/responses/Error" }
 
+  /v1/chat/completions/{resume_id}:
+    delete:
+      tags: [inference]
+      summary: Free a paused reply that will not be resumed.
+      parameters:
+        - name: resume_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/ResumeID" }
+      responses:
+        "204": { description: Freed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /v1/models:
     get:
       tags: [inference]
@@ -401,7 +416,7 @@ components:
                 source_not_allowed, not_found, model_not_found, method_not_allowed, conflict, operation_in_progress,
                 precondition_failed, payload_too_large, unsupported_media_type, queue_full, queue_timeout,
                 engine_unavailable, engine_error, timeout, internal_error, no_engine, web_disabled, blocked, web_busy,
-                fetch_failed, web_unavailable]
+                fetch_failed, web_unavailable, resume_not_found]
             type:
               type: string
               description: OpenAI-style class, for OpenAI clients.
@@ -505,10 +520,29 @@ components:
             name: { type: string }
             arguments: { type: string }
 
+    ResumeID:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{1,64}$"
+
     ChatRequest:
       type: object
-      required: [model, messages]
+      description: messages is required, except with resume_id, where it is refused.
+      required: [model]
+      oneOf:
+        - required: [messages]
+        - required: [resume_id, stream]
       properties:
+        pause_after:
+          type: integer
+          minimum: 1
+          description: |
+            Streams only. Pause once this response has this many tokens (a few more at most): it then ends with
+            finish_reason "paused" and a resume_id. At most the model's max_context.
+        resume_id:
+          $ref: "#/components/schemas/ResumeID"
+          description: |
+            Streams only. Go on with this paused reply, exactly where it stopped. Works once. Only model, stream,
+            stream_options and pause_after are read with it.
         model: { $ref: "#/components/schemas/ModelID" }
         messages:
           type: array
@@ -640,7 +674,8 @@ components:
                   content: { type: string }
                   reasoning_content: { type: string }
                   tool_calls: { type: array, items: { $ref: "#/components/schemas/ToolCall" } }
-              finish_reason: { enum: [stop, length, tool_calls, null] }
+              finish_reason: { enum: [stop, length, tool_calls, paused, null] }
+              resume_id: { $ref: "#/components/schemas/ResumeID", description: With finish_reason paused. }
               truncated_in_thinking: { const: true }
         reasoning_effort: { $ref: "#/components/schemas/ReasoningEffort", description: First and usage chunks. }
         warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }
