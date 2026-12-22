@@ -12,9 +12,10 @@ import { api, type FileCardInfo, type FileDraft, type ChatMessage, type ChatSumm
 import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useRun, type LiveRun } from "@/lib/use-run";
 import { useSmoothText } from "@/lib/use-smooth-text";
+import { useStable } from "@/lib/use-stable";
 import { useApp } from "@/state";
 import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Face } from "./Face";
 import { AnswerActions } from "./AnswerActions";
 import { Composer } from "./Composer";
@@ -31,6 +32,7 @@ import { BeforeWriting } from "./BeforeWriting";
 import { type SourceIds, SourceIdsContext, type SourceMap, SourcesContext, sourceKey } from "./SourceChip";
 import { markersToLinks } from "@/lib/citations";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine, SummaryLine } from "./WebSteps";
+import { Later } from "./Later";
 import { FileCards, type FilesApi } from "@/files/FileCards";
 import { FilesPill } from "@/files/FilesPill";
 import { FileView, type FileViewProps } from "@/files/FileView";
@@ -95,6 +97,15 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     if (loadSeq.current === mine) reset();
   };
 
+  // A chat opens at its end, at once. Later the view glides there when something is added.
+  const [landed, setLanded] = useState<string | null>(null);
+  const opened = view?.chat.id;
+  useEffect(() => {
+    if (!opened) return;
+    const t = setTimeout(() => setLanded(opened), 600);
+    return () => clearTimeout(t);
+  }, [opened]);
+
   const { live, reset, running } = useRun(chatId, follow, {
     onEnd: () => void settle(),
     onClosed: (n, ended) => {
@@ -135,7 +146,9 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     void refreshChats();
   };
 
-  const onSend = async (text: string, attachments: string[]) => {
+  // The page renders again with every new letter of a running reply; the messages and the composer don't, as long as
+  // what they get stays the same. So their handlers are stable.
+  const onSend = useStable(async (text: string, attachments: string[]) => {
     if (!view) return false;
     const last = view.messages[view.messages.length - 1];
     try {
@@ -146,9 +159,9 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
       notify((err as Error).message);
       return false;
     }
-  };
+  });
 
-  const onEdit = async (m: ChatMessage, text: string) => {
+  const onEdit = useStable(async (m: ChatMessage, text: string) => {
     if (!view) return false;
     const before = view.messages.slice(0, view.messages.findIndex((x) => x.id === m.id));
     try {
@@ -159,18 +172,18 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
       notify((err as Error).message);
       return false;
     }
-  };
+  });
 
-  const onRetry = async (m: ChatMessage) => {
+  const onRetry = useStable(async (m: ChatMessage) => {
     try {
       await api.retry(chatId, m.id, effort, prefs().widgets);
       await afterStart();
     } catch (err) {
       notify((err as Error).message);
     }
-  };
+  });
 
-  const onSwitch = async (id: string) => {
+  const onSwitch = useStable(async (id: string) => {
     try {
       const v = await api.switchVersion(chatId, id);
       await mathFor(v);
@@ -178,9 +191,9 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     } catch (err) {
       notify((err as Error).message);
     }
-  };
+  });
 
-  const onBranch = async (m: ChatMessage) => {
+  const onBranch = useStable(async (m: ChatMessage) => {
     try {
       const { chat } = await api.branch(chatId, m.id);
       await refreshChats();
@@ -188,16 +201,14 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     } catch (err) {
       notify((err as Error).message);
     }
-  };
+  });
 
-  const onStop = () => {
+  const onStop = useStable(() => {
     api.stop(chatId).catch((err: Error) => notify(err.message));
-  };
+  });
 
-  // A widget's follow-up button: the same as typing its question. Stable, or every answer would redraw.
-  const sendNow = useRef(onSend);
-  sendNow.current = onSend;
-  const ask = useCallback((text: string) => void sendNow.current(text, []), []);
+  // A widget's follow-up button: the same as typing its question.
+  const ask = useStable((text: string) => void onSend(text, []));
 
   const busy = running;
   // Source numbers of the whole chat path: a reply may cite a page found in an earlier one.
@@ -212,7 +223,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   const draft = target ? (drafts.find((d) => d.path === target.path) ?? null) : null;
   const shown = !view || !target || (!file && !draft) ? null
     : target.id !== null && !file?.history.some((h) => h.id === target.id) ? { path: target.path, id: null } : target;
-  const fileAction = async (action: "delete" | "keep" | "restore", path: string, id: string) => {
+  const fileAction = useStable(async (action: "delete" | "keep" | "restore", path: string, id: string) => {
     const last = view?.messages[view.messages.length - 1];
     if (!last) return false;
     try {
@@ -225,20 +236,20 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
       void load(); // the chat went on elsewhere, or the question was answered there
       return false;
     }
-  };
-  const filesApi: FilesApi = {
-    files, shown,
-    toggle: (t) => {
-      setFileList(false);
-      setTarget(sameTarget(t, shown) ? null : t);
-    },
+  });
+  const toggle = useStable((t: Target) => {
+    setFileList(false);
+    setTarget(sameTarget(t, shown) ? null : t);
+  });
+  const filesApi = useMemo<FilesApi>(() => ({
+    files, shown, toggle,
     download: (id) => {
       const path = files.find((f) => f.id === id || f.history.some((h) => h.id === id))?.path;
       loadText(chatId, id).then((text) => saveFile(nameOf(path ?? "file.txt"), text), (err: Error) => notify(err.message));
     },
     answer: (path, ask, action) => fileAction(action, path, ask),
     restore: (path, version) => fileAction("restore", path, version),
-  };
+  }), [files, shown, toggle, fileAction, chatId, notify]);
   // While the panel closes it goes on showing what it showed.
   const inPanel = useRef<Pick<FileViewProps, "target" | "file" | "draft"> | null>(null);
   if (shown) inPanel.current = { target: shown, file, draft };
@@ -257,7 +268,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <Conversation>
+      <Conversation resize={landed === chatId ? "smooth" : "instant"}>
         <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-6 pb-10 md:px-6">
           {view?.messages.map((m, i) => {
             const prev = i > 0 ? view.messages[i - 1]! : null;
@@ -267,25 +278,27 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
                 {sep && (
                   <div className="py-3 text-center text-[13px] text-muted-foreground">{separatorLabel(m.createdAt)}</div>
                 )}
-                {m.role === "user" ? (
-                  <UserMessage m={m} disabled={busy} onEdit={onEdit} onSwitch={onSwitch} />
-                ) : (
-                  <AssistantMessage
-                    m={m}
-                    chatId={chatId}
-                    chatIds={chatIds}
-                    live={live && live.messageId === m.id ? live : null}
-                    following={follow > 0}
-                    last={i === view.messages.length - 1}
-                    disabled={busy}
-                    onRetry={onRetry}
-                    onBranch={onBranch}
-                    onSwitch={onSwitch}
-                    widgets={widgetState(m.id, view.chat.incognito)}
-                    ask={busy ? null : ask}
-                    files={filesApi}
-                  />
-                )}
+                <Later far={i < view.messages.length - NEAR} text={m.content}>
+                  {m.role === "user" ? (
+                    <UserMessage m={m} disabled={busy} onEdit={onEdit} onSwitch={onSwitch} />
+                  ) : (
+                    <AssistantMessage
+                      m={m}
+                      chatId={chatId}
+                      chatIds={chatIds}
+                      live={live && live.messageId === m.id ? live : null}
+                      following={follow > 0}
+                      last={i === view.messages.length - 1}
+                      disabled={busy}
+                      onRetry={onRetry}
+                      onBranch={onBranch}
+                      onSwitch={onSwitch}
+                      widgets={widgetState(m.id, view.chat.incognito)}
+                      ask={busy ? null : ask}
+                      files={filesApi}
+                    />
+                  )}
+                </Later>
               </Fragment>
             );
           })}
@@ -326,6 +339,8 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   );
 }
 
+/** The last messages of a chat are drawn at once when it's opened; those before them a bit later. */
+const NEAR = 6;
 const NO_DRAFTS: FileDraft[] = [];
 const NO_CARDS: FileCardInfo[] = [];
 const OFFLINE = "The model is offline";
@@ -362,7 +377,7 @@ function Versions({ m, onSwitch, disabled }: { m: ChatMessage; onSwitch: (id: st
   );
 }
 
-function UserMessage({
+const UserMessage = memo(function UserMessage({
   m, disabled, onEdit, onSwitch,
 }: {
   m: ChatMessage;
@@ -467,15 +482,16 @@ function UserMessage({
       )}
     </Message>
   );
-}
+});
 
 // While streaming, a code fence arrives a backtick at a time; until all three are in, the last line
 // shows as a stray "`" or "``". Hide that line until it becomes a fence (or something else).
 function hidePartialFence(text: string) {
-  return text.replace(/(^|\n) {0,3}(`{1,2}|~{1,2})$/, "$1");
+  const line = /(?:^|\n)( {0,3}(?:`{1,2}|~{1,2}))$/.exec(text.slice(-6))?.[1];
+  return line ? text.slice(0, -line.length) : text;
 }
 
-function AssistantMessage({
+const AssistantMessage = memo(function AssistantMessage({
   m, chatId, chatIds, live, following, last, disabled, onRetry, onBranch, onSwitch, widgets, ask, files,
 }: {
   m: ChatMessage;
@@ -651,7 +667,7 @@ function AssistantMessage({
       )}
     </Message>
   );
-}
+});
 
 /** Everything with a number ("S3") in these messages' steps and sources, by number. */
 function numberedSources(messages: ReadonlyArray<Pick<ChatMessage, "steps" | "sources">>): Map<string, Source> {

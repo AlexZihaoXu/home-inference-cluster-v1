@@ -10,7 +10,7 @@ import { typeToFocus } from "@/lib/type-to-focus";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { ArrowUpIcon, ImagePlusIcon, LoaderIcon, Maximize2Icon, Minimize2Icon, PlusIcon, SquareIcon, XIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EffortPicker } from "./EffortPicker";
 import { ImagePreview } from "./ImagePreview";
@@ -26,7 +26,7 @@ export interface PendingImage {
 const ACCEPT = "image/*";
 const MAX_IMAGES = 10;
 
-export function Composer({
+export const Composer = memo(function Composer({
   onSend, onStop, running, autoFocus, className, placeholder = "Ask anything",
 }: {
   onSend: (text: string, attachmentIds: string[]) => Promise<boolean>;
@@ -286,7 +286,7 @@ export function Composer({
       </div>
     </div>
   );
-}
+});
 
 /** Covers the chat area while files are dragged over it. */
 function DropHint({ main, what }: { main: HTMLElement | null; what: Dragged }) {
