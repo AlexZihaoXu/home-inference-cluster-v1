@@ -11,14 +11,18 @@ import { fileNote, Files } from "./files/state.ts";
 import { FileSpace, makeFileTools } from "./files/tools.ts";
 import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
+import { Models } from "./models.ts";
 import { Photos, type PictureFetch } from "./photos/photos.ts";
 import { type ImageSearch, ParallelImageSearch } from "./photos/search.ts";
 import { StubImageSearch, stubPicture } from "./photos/stub.ts";
 import { errorText, parseEventId, RunManager, type Generate, type Run, type WireEvent } from "./runs.ts";
+import { Settings } from "./settings.ts";
 import { deriveStats, parseStats } from "./stats.ts";
 import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type UiSource } from "./steps.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
 import { Ledger } from "./usage/ledger.ts";
+import { Reports } from "./usage/report.ts";
+import { usageRoutes } from "./usage/routes.ts";
 import { AllowedLinks } from "./web/links.ts";
 import { numberedSources, SourceIds } from "./web/source-ids.ts";
 import { FallbackSearchProvider } from "./web/fallback.ts";
@@ -120,7 +124,11 @@ export function createApp(
   const setup = new Setup(accounts, config.adminSetupWindowS, clock);
   const cookie = new SessionCookie(config.https);
   const ledger = new Ledger(store.db, opts.now);
-  const node = opts.node ?? new NodeClient(config.node.url, config.node.key, config.node.model, config.maxOutputTokens, { slice: config.sliceTokens, count: (use) => ledger.open(use) });
+  const models = new Models(store.db);
+  const settings = new Settings(store.db, config);
+  const node = opts.node ?? new NodeClient(config.node.url, config.node.key, config.node.model, config.maxOutputTokens, {
+    slice: () => settings.get("sliceTokens"), count: (use) => ledger.open(use), onModels: (list) => models.seen(list),
+  });
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
   // The web tools send their requests through a node's web proxy when one is configured and works, else from here.
@@ -749,13 +757,16 @@ export function createApp(
       stopReplies: (userId) => accounts.chatIds(userId).forEach((id) => runs.stop(id)),
     }),
 
+    ...usageRoutes({ accounts, reports: new Reports(store.db, models.prices), models, settings, node, now: opts.now ?? Date.now }),
+
     signedIn("GET", "/api/bootstrap", async () => {
       try {
         await node.refresh();
       } catch {
         // shown through node.reachable
       }
-      return json({ node: node.status(), incognitoTtlS: ttl });
+      const status = node.status();
+      return json({ node: { ...status, modelName: status.model && models.nameOf(status.model) }, incognitoTtlS: ttl });
     }),
     signedIn("GET", "/api/chats", (_c, me) => json({ chats: store.listChats(me.user.id).map(chatSummary) })),
     signedIn("GET", "/api/chats/search", (c, me) => {

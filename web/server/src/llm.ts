@@ -183,6 +183,7 @@ export function systemPrompt(now = new Date(), web = false, widgets = false, fil
 export class NodeClient {
   private info: NodeModelInfo | null = null;
   private model: Model<"openai-completions"> | null = null;
+  private listed: NodeModelInfo[] = [];
   private fetchedAt = 0;
   private pending: Promise<void> | null = null;
   readonly models: MutableModels = createModels({ identity: { attribution: null } });
@@ -194,11 +195,13 @@ export class NodeClient {
     private readonly key: string,
     private readonly modelId?: string,
     private readonly maxOutput?: number,
-    opt: {
+    private readonly opt: {
       /** Tokens a reply writes before others get a turn. */
       slice?: number | (() => number);
       /** Counts what each request uses. */
       count?: (use: Use) => (c: Count) => void;
+      /** The node has listed its models. */
+      onModels?: (list: NodeModelInfo[]) => void;
     } = {},
   ) {
     this.queue = new NodeQueue(opt.slice ?? 2048, { count: opt.count });
@@ -222,6 +225,8 @@ export class NodeClient {
         const pick = (this.modelId ? list.find((m) => m.id === this.modelId) : undefined)
           ?? list.find((m) => m.status === "ready") ?? list[0];
         if (!pick) throw new Error("the node lists no models");
+        this.listed = list;
+        this.opt.onModels?.(list);
         this.info = pick;
         this.model = buildModel(pick, this.url, this.maxOutput);
         this.fetchedAt = Date.now();
@@ -240,6 +245,11 @@ export class NodeClient {
       }
     })();
     return this.pending;
+  }
+
+  /** All models the node listed when it was last asked. */
+  offered(): readonly NodeModelInfo[] {
+    return this.listed;
   }
 
   /** Whether the node's model takes tools. */

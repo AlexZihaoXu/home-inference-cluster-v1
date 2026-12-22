@@ -218,6 +218,21 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateUsage,
   // 9: accounts made by admins, no invites.
   migrateTemporaryPasswords,
+  // 10: the models' names and prices (models.ts), and settings changed in the app (settings.ts).
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS models (
+        id TEXT PRIMARY KEY,
+        name TEXT,
+        -- US dollars for a million tokens: all three or none.
+        price_input REAL,
+        price_cached REAL,
+        price_output REAL,
+        info TEXT NOT NULL -- what the node last said about it (JSON)
+      );
+      CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY, value TEXT NOT NULL);
+    `);
+  },
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */

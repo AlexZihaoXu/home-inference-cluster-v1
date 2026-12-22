@@ -9,7 +9,7 @@
   "https": false,
   "incognito_ttl_s": 600,
   "max_output_tokens": 65536,
-  "slice_tokens": 8192,
+  "slice_tokens": 2048,
   "max_upload_mib": 10,
   "web_tools": "real",
   "exa_key_file": "/run/secrets/exa/exa.key",

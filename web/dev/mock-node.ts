@@ -67,6 +67,12 @@ function modelInfo() {
   };
 }
 
+/** A second model that is listed but not running. */
+const SMALL = {
+  ...modelInfo(), id: "mock-mini_q8", status: "unavailable", max_context: 32768,
+  capabilities: { thinking: false, tools: true, images: false }, thinking: { levels: [] }, defaults: { max_tokens: 4096, temperature: 1.0 }, fingerprint: "fp_mock000000000001",
+};
+
 function error(status: number, code: string, message: string, type = "invalid_request_error") {
   return Response.json(
     { error: { code, type, message, param: null, request_id: `req_${crypto.randomUUID().slice(0, 12)}` } },
@@ -511,7 +517,7 @@ const server = Bun.serve({
     const url = new URL(req.url);
     if (url.pathname === "/healthz") return Response.json({ status: "up" });
     if (!authorized(req)) return error(401, "unauthorized", "missing or wrong key", "authentication_error");
-    if (req.method === "GET" && url.pathname === "/v1/models") return Response.json({ object: "list", data: [modelInfo()] });
+    if (req.method === "GET" && url.pathname === "/v1/models") return Response.json({ object: "list", data: [modelInfo(), SMALL] });
     if (req.method === "GET" && url.pathname === `/v1/models/${MODEL_ID}`) return Response.json(modelInfo());
     if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
       let body: Record<string, unknown>;

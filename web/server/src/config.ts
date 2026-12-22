@@ -20,7 +20,7 @@ export interface Config {
   incognitoTtlS: number;
   /** Most tokens one model turn may write, thinking included. The model's own context can make it less. */
   maxOutputTokens: number;
-  /** Tokens a reply writes before others get a turn at the node (node-queue.ts). */
+  /** Tokens a reply writes before others get a turn at the node (node-queue.ts), until an admin sets it in the app. */
   sliceTokens: number;
   /** Max image upload size in bytes. */
   maxUploadBytes: number;
@@ -79,7 +79,7 @@ export function parseConfig(
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("config: listen.port is invalid");
   const maxOutputTokens = raw.max_output_tokens ?? 65536;
   if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 1) throw new Error("config: max_output_tokens must be a whole number above 0");
-  const sliceTokens = raw.slice_tokens ?? 8192;
+  const sliceTokens = raw.slice_tokens ?? 2048;
   if (!Number.isInteger(sliceTokens) || sliceTokens < 1) throw new Error("config: slice_tokens must be a whole number above 0");
   const adminSetupWindowS = raw.admin_setup_window_s ?? 300;
   if (!Number.isInteger(adminSetupWindowS) || adminSetupWindowS < 0 || adminSetupWindowS > 3600) throw new Error("config: admin_setup_window_s must be a whole number from 0 to 3600");

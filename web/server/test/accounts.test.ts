@@ -651,6 +651,13 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "admin"; body?: object
   "GET /api/chats/:chat/stream": { rule: "own-thing" },
   "DELETE /api/chats/:chat": { rule: "own-thing" },
   "GET /api/admin/people": { rule: "admin" },
+  "GET /api/usage": { rule: "own-data" },
+  "GET /api/admin/usage": { rule: "admin" },
+  "GET /api/admin/usage/:id": { rule: "admin" },
+  "GET /api/admin/models": { rule: "admin" },
+  "PATCH /api/admin/models": { rule: "admin", body: { id: "a-model", name: "Taken" } },
+  "GET /api/admin/settings": { rule: "admin" },
+  "PATCH /api/admin/settings": { rule: "admin", body: { sliceTokens: 512 } },
   "POST /api/admin/people": { rule: "admin", body: { name: "C", email: "c@example.com" } },
   "POST /api/admin/people/:id/password": { rule: "admin", body: {} },
   "PATCH /api/admin/people/:id": { rule: "admin", body: { disabled: true } },
@@ -671,7 +678,7 @@ describe("every route", () => {
     const query = path.endsWith("search") ? "?q=secret" : path.endsWith("site-icon") ? "?host=example.com" : path.endsWith("/files") ? "?id=x" : path.endsWith("/photos") ? `?message=${c.messageId}&query=x` : "";
     return { method, path: path.replace(":chat", c.id).replace(":id", id).replace(":n", "0") + query, body: body && JSON.parse(JSON.stringify(body).replace("MESSAGE", c.messageId)) };
   };
-  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "usage", "usage_lines"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
+  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "usage", "usage_lines", "models", "settings"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
   const setUp = async () => {
     s = new Site();
     a = await s.admin();
