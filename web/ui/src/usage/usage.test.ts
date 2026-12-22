@@ -51,7 +51,7 @@ test("columns are named in the report's time zone", () => {
 });
 
 test("the ranking: people without use apart, ties by name", () => {
-  const p = (name: string, tokens: number, usd: number | null, lastUse: number | null) => ({ name, email: `${name.toLowerCase()}@example.com`, tokens, value: { usd, unpriced: 0 }, lastUse });
+  const p = (name: string, tokens: number, usd: number | null, lastUse: number | null) => ({ name, email: `${name.toLowerCase()}@example.com`, tokens, input: tokens, cached: tokens / name.length, value: { usd, unpriced: 0 }, lastUse });
   const all = [p("Cleo", 5, 1, 30), p("Ada", 50, null, 10), p("Zed", 0, null, 99), p("bo", 5, 9, 20), p("Dee", 0, null, null)];
   const names = (o: string | null, q = "") => ranked(all, orderIn(o), q).used.map((x) => x.name).join(" ");
   expect(names(null)).toBe("Ada bo Cleo");

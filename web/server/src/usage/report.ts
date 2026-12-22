@@ -127,7 +127,7 @@ export class Reports {
       before: before || null,
       categories: [...categories].map(([id, c]) => ({ id, kind: c.kind, name: c.name, tokens: c.tokens, requests: c.sums.requests, value: c.value })).sort((a, b) => b.tokens - a.tokens),
       series,
-      people: s === "everyone" ? [...people].map(([id, p]) => ({ id, tokens: p.tokens, input: p.sums.input, output: p.sums.output, requests: p.sums.requests, value: p.value })).sort((a, b) => b.tokens - a.tokens) : [],
+      people: s === "everyone" ? [...people].map(([id, p]) => ({ id, tokens: p.tokens, input: p.sums.input, cached: p.sums.cached, disk: p.sums.disk, output: p.sums.output, requests: p.sums.requests, value: p.value })).sort((a, b) => b.tokens - a.tokens) : [],
     };
   }
 }

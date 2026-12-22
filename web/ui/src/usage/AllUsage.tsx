@@ -10,7 +10,7 @@ import { dayInText, dayLabel, separatorLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Head, Tag, useLink, useScrollPlace } from "@/settings/parts";
 import { SETTINGS_PATH, useApp } from "@/state";
-import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, SearchIcon, UserRoundXIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, HardDriveIcon, MemoryStickIcon, SearchIcon, UserRoundXIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Amount } from "./Amount";
 import { colourOf, nameOf, stacked } from "./categories";
@@ -75,6 +75,7 @@ function Everyone() {
 const HEADS: Array<{ by: Sort; label: string; right?: boolean }> = [
   { by: "name", label: "Name" },
   { by: "tokens", label: "Tokens", right: true },
+  { by: "cache", label: "Cache", right: true },
   { by: "value", label: "Value", right: true },
   { by: "last", label: "Last use", right: true },
 ];
@@ -135,7 +136,7 @@ function People({ report, order, search, change, onOpen }: { report: AllUsageRep
         <div role="row" className="use-heads">
           {head("name")}
           {head("tokens")}
-          <div role="columnheader" className="text-[13px] text-muted-foreground">Share</div>
+          {head("cache")}
           {prices && head("value")}
           {head("last")}
         </div>
@@ -185,7 +186,7 @@ const Person = ({ p, all, prices, onOpen }: { p: PersonUsage; all: number; price
 );
 
 function Line({ to, onOpen, avatar, name, tag, under, u, all, prices }: {
-  to: string; onOpen: () => void; avatar: ReactNode; name: string; tag?: string; under: string; u: Pick<PersonUsage, "tokens" | "input" | "output" | "value" | "lastUse">; all: number; prices: boolean;
+  to: string; onOpen: () => void; avatar: ReactNode; name: string; tag?: string; under: string; u: Pick<PersonUsage, "tokens" | "input" | "cached" | "disk" | "output" | "value" | "lastUse">; all: number; prices: boolean;
 }) {
   const { settings } = useApp();
   const link = useLink(`${PAGE}/${to}${settings?.search ?? ""}`, onOpen);
@@ -201,8 +202,10 @@ function Line({ to, onOpen, avatar, name, tag, under, u, all, prices }: {
             {tag && <Tag>{tag}</Tag>}
           </div>
           <div className="truncate text-[13px] leading-[18px] text-muted-foreground max-md:hidden">{under}</div>
-          <div className="use-small truncate text-[13px] leading-[18px] text-muted-foreground tabular-nums">
-            {u.tokens > 0 && `${percent(u.tokens / all)} · `}{prices && u.value.usd !== null && `${value} · `}{last}
+          <div className="use-small use-facts text-[13px] leading-[18px] text-muted-foreground tabular-nums">
+            {u.tokens > 0 && <span>{percent(u.tokens / all)}</span>}
+            {prices && u.value.usd !== null && <span>{value}</span>}
+            <span>{last}</span>
           </div>
         </div>
       </div>
@@ -212,22 +215,36 @@ function Line({ to, onOpen, avatar, name, tag, under, u, all, prices }: {
           <Flow way="out">{short(u.output)}</Flow>
         </span>
         <span className="use-small"><Amount n={u.tokens} inLink /></span>
+        {u.input > 0 && <span className="use-small text-[13px] leading-[18px] font-normal text-muted-foreground">{percent(u.cached / u.input)} cached</span>}
+        {u.tokens > 0 && <Share part={u.tokens / all} className="use-wide" />}
       </div>
-      {u.tokens > 0 ? (
-        <div role="cell" className="use-share">
-          <div className="use-bar" aria-hidden>
-            <span style={{ width: `${(u.tokens / all) * 100}%`, background: "var(--wg-fill)" }} />
-          </div>
-          <span className="use-num text-[13px] text-muted-foreground">{percent(u.tokens / all)}</span>
-        </div>
-      ) : (
-        <div role="cell" className="use-wide" />
-      )}
+      <div role="cell" className="use-num use-wide use-cached text-sm" title={u.input > 0 ? `${exact(u.cached)} of ${exact(u.input)} input tokens were cached: ${exact(u.cached - u.disk)} in memory, ${exact(u.disk)} on disk` : undefined}>
+        {u.input > 0 ? (
+          <>
+            {percent(u.cached / u.input)}
+            <span>
+              <span className="use-cache"><MemoryStickIcon aria-hidden /><span className="sr-only">in memory: </span>{percent((u.cached - u.disk) / u.input)}</span>
+              <span className="use-cache"><HardDriveIcon aria-hidden /><span className="sr-only">on disk: </span>{percent(u.disk / u.input)}</span>
+            </span>
+          </>
+        ) : "–"}
+      </div>
       {prices && <div role="cell" className="use-num use-wide text-sm">{value}</div>}
       <div role="cell" className="use-num use-wide text-[13px] text-muted-foreground" title={u.lastUse === null ? undefined : separatorLabel(u.lastUse)}>{last}</div>
+      {u.tokens > 0 && <Share part={u.tokens / all} className="use-small" role="cell" />}
     </div>
   );
 }
+
+/** Someone's part of all tokens. */
+const Share = ({ part, className, role }: { part: number; className: string; role?: "cell" }) => (
+  <div role={role} className={cn("use-share", className)} title={`${percent(part)} of all tokens`}>
+    <div className="use-bar" aria-hidden>
+      <span style={{ width: `${part * 100}%`, background: "var(--wg-fill)" }} />
+    </div>
+    <span className="use-num text-[13px] leading-[18px] font-normal text-muted-foreground">{percent(part)}</span>
+  </div>
+);
 
 function OnePerson({ id }: { id: string }) {
   const { goUp, settings } = useApp();
