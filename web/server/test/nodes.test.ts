@@ -739,6 +739,28 @@ describe("configuring", () => {
   }, 15_000);
 });
 
+test("what a normal account sees of nodes: nothing but whether there is a model", async () => {
+  const m = await Mock.start("secret-name");
+  const s = new Site();
+  const id = await s.as().add(m);
+  const ada = s.as("user");
+  for (const [method, path, body] of [["GET", ""], ["GET", `/${id}`], ["PATCH", `/${id}`, { paused: true }], ["DELETE", `/${id}?now=1`], ["POST", `/${id}/engine`, { action: "stop", now: true }], ["GET", `/${id}/logs?follow=1`], ["GET", `/${id}/settings`]] as const) {
+    expect((await ada.ask(method, `/api/admin/nodes${path}`, body)).status).toBe(403);
+  }
+  // Also not through a reply that fails, or one that works.
+  await m.set({ refuse: "engine_error" });
+  const c = await ada.say("hello /short");
+  await ada.reply(c);
+  await ada.reply(await ada.say("again /short", c));
+  await m.kill();
+  await ada.reply(await ada.say("and /short", c));
+  const seen = JSON.stringify([await ada.view(c), (await ada.get("/api/chats")).body, (await ada.get("/api/bootstrap")).body, (await ada.get("/api/usage")).body]);
+  for (const word of ["secret-name", id, m.port, INF, ADM]) expect(seen).not.toContain(word);
+  // Naming a node in a chat's own requests does nothing.
+  await ada.patch(`/api/chats/${c}`, { node_id: "x", nodeId: "x", title: "T" });
+  expect(s.app.store.chatOfAnyone(c)!.node_id).toBe(id);
+}, 15_000);
+
 describe("web access", () => {
   test("in turn over the nodes that have it switched on, also one without an engine", async () => {
     const [m1, m2, m3] = [await Mock.start("one"), await Mock.start("proxy", { MOCK_PROXY_ONLY: "1" }), await Mock.start("three", { MOCK_WEB_KEY: "" })];

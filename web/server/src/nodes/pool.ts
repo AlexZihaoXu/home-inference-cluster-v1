@@ -228,6 +228,8 @@ export class NodePool {
       try {
         const failed = await n.queue.write({ ...c, gone: gone.signal, elsewhere }, turn, `${n.row.address}/v1/chat/completions`, { ...init, headers }, out);
         written = failed === null;
+        // Whoever asked reads the node's words: not with its key in them, should it repeat that.
+        if (failed && typeof failed.error.message === "string" && n.row.keys.inference) failed.error.message = failed.error.message.replaceAll(n.row.keys.inference, "…");
         return failed;
       } finally {
         if (written) {

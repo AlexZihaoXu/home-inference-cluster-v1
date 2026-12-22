@@ -5,7 +5,7 @@ import type { NodeModelInfo } from "../llm.ts";
 import { NodeQueue } from "../node-queue.ts";
 import type { Count, Use } from "../usage/ledger.ts";
 import type { ProxyNode } from "../web/node-proxy.ts";
-import { NodeError, NodeLink, type FetchFn, type Problem } from "./link.ts";
+import { NodeError, NodeLink, oneLine, type FetchFn } from "./link.ts";
 import type { StoredNode } from "./store.ts";
 
 /** The engine's state, as the node calls it (docs/node-api.md §8); "none": a node without an engine. */
@@ -16,7 +16,7 @@ const PASSING: readonly EngineState[] = ["starting", "draining", "stopping"];
 
 type Json = Record<string, any>;
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const str = (v: unknown, max = 300): string | null => (typeof v === "string" && v ? v.slice(0, max) : null);
+const str = (v: unknown, max = 300): string | null => (typeof v === "string" && oneLine(v, max)) || null;
 
 /** Figures of the machine, for the admin's pages. */
 export interface Machine {
@@ -327,5 +327,3 @@ export function machineOf(s: Json): Machine {
     cpuPct: num(s.cpu?.usage_pct), gpuPct: num(gpu?.busy_pct), powerW: num(gpu?.power_w), hottest, diskFree: free.length ? Math.min(...free) : null,
   };
 }
-
-export type { Problem };

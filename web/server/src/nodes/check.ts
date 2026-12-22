@@ -1,7 +1,7 @@
 // What is found at an address with some keys, before a node is saved. Nothing is stored here.
 
 import { HttpError } from "../http.ts";
-import { type FetchFn, NodeError, NodeLink } from "./link.ts";
+import { type FetchFn, NodeError, NodeLink, oneLine } from "./link.ts";
 import type { EngineState } from "./node.ts";
 import type { KeyKind, Keys } from "./secrets.ts";
 
@@ -49,7 +49,7 @@ export async function inspect(address: string, keys: Keys, opt: { fetch?: FetchF
   const info = await ask("/v1/node/info", main);
   if (info.object !== "node.info") throw new HttpError(400, "Something answers at this address, but it isn't a node.", "address");
   const found: Found = {
-    name: typeof info.name === "string" ? info.name.slice(0, 60) : "",
+    name: typeof info.name === "string" ? oneLine(info.name, 60) : "",
     version: typeof info.version === "string" ? info.version.slice(0, 60) : null,
     engine: info.adapter === "none" || !info.engine ? null : { name: String(info.engine.name ?? "").slice(0, 60) || null, version: String(info.engine.version ?? "").slice(0, 60) || null, state: String(info.engine.state ?? "").slice(0, 20) },
     models: [], keys: { [main]: true }, web: { offered: info.capabilities?.web_fetch === true, allowed: false },

@@ -268,7 +268,7 @@ export class NodeQueue {
     let last: string | null = null; // the newest resume id
     const free = (id: string) => {
       this.paused.delete(id);
-      return post(`${url}/${id}`, { method: "DELETE", headers: init.headers, signal: AbortSignal.timeout(5000) }).catch(() => {});
+      return post(`${url}/${id}`, { method: "DELETE", redirect: "manual", headers: init.headers, signal: AbortSignal.timeout(5000) }).catch(() => {});
     };
 
     /** One slice. `error`: the node's error; `clean`: nothing was written before it. */

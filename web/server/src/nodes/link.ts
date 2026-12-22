@@ -52,6 +52,9 @@ function unreachable(err: unknown, timeoutMs: number): NodeError {
 
 const STRANGER = "Something answers at this address, but it isn't a node.";
 
+/** A node's words, fit for a log line and a page. */
+export const oneLine = (s: string, max = 300) => s.replace(/\p{C}+/gu, " ").trim().slice(0, max);
+
 /** The answer's text, unless there is too much of it. */
 async function textOf(res: Response): Promise<string> {
   if (!res.body) return "";
@@ -78,12 +81,12 @@ async function refusal(res: Response, key = ""): Promise<NodeError> {
   if (!e || typeof e.code !== "string") return new NodeError("stranger", STRANGER, { status: res.status });
   const o = {
     status: res.status, code: e.code,
-    details: Array.isArray(e.details) ? (e.details as Json[]).slice(0, 100).map((d) => ({ field: String(d?.field ?? "").slice(0, 100), message: String(d?.message ?? "").slice(0, 300) })) : undefined,
+    details: Array.isArray(e.details) ? (e.details as Json[]).slice(0, 100).map((d) => ({ field: String(d?.field ?? "").slice(0, 100), message: oneLine(String(d?.message ?? "")) })) : undefined,
   };
   if (res.status === 401) return new NodeError("key", "The node doesn't know this key.", o);
   if (e.code === "source_not_allowed") return new NodeError("address", "The node doesn't let this server in: its address is missing from allowed_sources in the node's config.", o);
   if (res.status === 403) return new NodeError("rights", "This key isn't allowed to do that.", o);
-  return new NodeError("refused", String(e.message ?? e.code).slice(0, 300), o);
+  return new NodeError("refused", oneLine(String(e.message ?? e.code)), o);
 }
 
 export class NodeLink {
