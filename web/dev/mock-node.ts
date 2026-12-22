@@ -23,8 +23,16 @@
 // /v1/models says; the mock doesn't enforce it, it counts: GET /mock gives how many wrote at once at most, and what's
 // paused. POST /mock {"forget":true} loses the paused replies (a restart), {"busy":n} answers the next n requests with
 // 429 queue_full, {"pause":false} ignores pause_after (an older node).
+//
+// Several of them at once make a small platform. MOCK_NAME, MOCK_MODEL (its only model then), MOCK_LEVELS ("none,low"),
+// MOCK_IMAGES=0, MOCK_TOOLS=0, MOCK_CONTEXT tell them apart. With MOCK_ADMIN_KEY it has the admin API (mock-admin.ts), and
+// with MOCK_WEB_KEY that key may use the web proxy, which answers every request with a small page. MOCK_PROXY_ONLY=1: no
+// engine at all. POST /mock also takes {"allow":false} (this address isn't let in), {"hang":true} (answers nothing any
+// more, like a machine that was switched off), {"dieAfter":n} (the next reply breaks off after n tokens; 0: before the
+// first), {"refuse":"engine_error"} (answers the next request with this error), {"trip":true} (the watchdog).
 
 import { FILE_PLANS } from "./file-samples.ts";
+import { MockEngine } from "./mock-admin.ts";
 import { HELP, SAMPLES, THINK_FILLER, type Sample } from "./samples.ts";
 
 const args = new Map<string, string>();
@@ -38,6 +46,12 @@ const tokensPerS = Number(process.env.MOCK_TOKENS_PER_S ?? 80);
 const slowTokensPerS = Number(process.env.MOCK_SLOW_TOKENS_PER_S ?? 4);
 const stallS = Number(process.env.MOCK_STALL_S ?? 15);
 const slots = Number(process.env.MOCK_SLOTS ?? 2);
+const name = process.env.MOCK_NAME ?? "mock-node";
+const flag = (v: string | undefined, or: boolean) => (v === undefined ? or : v === "1");
+const secret = async (what: string) => (process.env[`${what}_FILE`] ? await Bun.file(process.env[`${what}_FILE`]!).text() : (process.env[what] ?? "")).trim();
+const adminKey = await secret("MOCK_ADMIN_KEY");
+const webKey = await secret("MOCK_WEB_KEY");
+const proxyOnly = flag(process.env.MOCK_PROXY_ONLY, false);
 // Prompt-reading delay and the odd hiccup only at realistic speeds; tests run at >= 1000 tok/s.
 const realistic = tokensPerS < 1000;
 const thinkScale = Number(process.env.MOCK_THINK_SCALE ?? process.env.MOCK_THINK_WORDS ?? 1);
@@ -47,21 +61,26 @@ if (key.length < 16) {
   process.exit(2);
 }
 
-export const MODEL_ID = "mock-nemochonk_mxfp4";
-const LEVELS = ["none", "low", "high", "xhigh"] as const;
-type Level = (typeof LEVELS)[number];
+export const MODEL_ID = process.env.MOCK_MODEL ?? "mock-nemochonk_mxfp4";
+type Level = "none" | "low" | "high" | "xhigh";
+const LEVELS = (process.env.MOCK_LEVELS ?? "none,low,high,xhigh").split(",") as Level[];
+
+const engine = new MockEngine({
+  slots, ctx: Number(process.env.MOCK_CONTEXT ?? 204800), loadMs: Number(process.env.MOCK_LOAD_S ?? 6) * 1000, maxCtx: Number(process.env.MOCK_MAX_CTX ?? 400_000),
+  proxyOnly, busy: () => state.writing, first: process.env.MOCK_ENGINE_STATE, stopped: () => paused.clear(),
+});
 
 function modelInfo() {
   return {
     id: MODEL_ID,
     object: "model",
     created: 1766300000,
-    owned_by: "mock-node",
-    status: "ready",
-    max_context: 204800,
-    slots,
-    capabilities: { thinking: true, tools: true, images: true },
-    thinking: { levels: [...LEVELS], default: "low", can_disable: true },
+    owned_by: name,
+    status: engine.state === "ready" ? "ready" : "unavailable",
+    max_context: engine.active.ctx as number,
+    slots: engine.active.slots as number,
+    capabilities: { thinking: true, tools: flag(process.env.MOCK_TOOLS, true), images: flag(process.env.MOCK_IMAGES, true) },
+    thinking: { levels: LEVELS, default: LEVELS.includes("low") ? "low" : LEVELS[0], can_disable: LEVELS.includes("none") },
     defaults: { max_tokens: 16384, reasoning_effort: "low", temperature: 1.0 },
     fingerprint: "fp_mock000000000000",
   };
@@ -73,18 +92,19 @@ const SMALL = {
   capabilities: { thinking: false, tools: true, images: false }, thinking: { levels: [] }, defaults: { max_tokens: 4096, temperature: 1.0 }, fingerprint: "fp_mock000000000001",
 };
 
-function error(status: number, code: string, message: string, type = "invalid_request_error") {
+function error(status: number, code: string, message: string, type = "invalid_request_error", more: object = {}) {
   return Response.json(
-    { error: { code, type, message, param: null, request_id: `req_${crypto.randomUUID().slice(0, 12)}` } },
+    { error: { code, type, message, param: null, request_id: `req_${crypto.randomUUID().slice(0, 12)}`, ...more } },
     { status, headers: status === 401 ? { "WWW-Authenticate": "Bearer" } : {} },
   );
 }
 
-function authorized(req: Request): boolean {
+/** What the request's key is for; null: none that is known. */
+function keyOf(req: Request): "inference" | "admin" | "web" | null {
   const h = req.headers.get("authorization") ?? "";
   const given = Buffer.from(h.startsWith("Bearer ") ? h.slice(7) : "");
-  const want = Buffer.from(key);
-  return given.length === want.length && crypto.timingSafeEqual(given, want);
+  const is = (k: string) => k !== "" && given.length === k.length && crypto.timingSafeEqual(given, Buffer.from(k));
+  return is(adminKey) ? "admin" : is(webKey) ? "web" : is(key) ? "inference" : null;
 }
 
 function mapEffort(raw: unknown): Level {
@@ -92,7 +112,7 @@ function mapEffort(raw: unknown): Level {
   if (v === "max") return "xhigh";
   if (v === "minimal") return "low";
   if (v === "medium") return "high";
-  return (LEVELS as readonly string[]).includes(v) ? (v as Level) : "low";
+  return LEVELS.includes(v as Level) ? (v as Level) : LEVELS.includes("low") ? "low" : LEVELS[0]!;
 }
 
 type Part = { type: string; text?: string };
@@ -299,7 +319,7 @@ const FULL = () => error(429, "queue_full", "all slots are busy and the queue is
 
 /** Paused replies: called with the next response to go on in. */
 const paused = new Map<string, (out: ReadableStreamDefaultController, signal: AbortSignal, pauseAfter: number) => void>();
-const state = { writing: 0, most: 0, busy: 0, pause: true };
+const state = { writing: 0, most: 0, busy: 0, pause: true, allow: true, hang: false, dieAfter: -1, refuse: "", chats: 0, web: 0 };
 const SSE = { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" };
 
 function resume(req: Request, body: Record<string, unknown>): Response {
@@ -384,7 +404,9 @@ function chat(req: Request, body: Record<string, unknown>): Response {
   const stream = new ReadableStream({
     async start(controller) {
       let n = 0;
-      let signal = req.signal;
+      const dieAfter = isTitleRequest(text) ? -1 : state.dieAfter;
+      if (dieAfter >= 0) state.dieAfter = -1;
+      let signal = AbortSignal.any([req.signal, engine.run.signal]);
       const own = (asked: number) => (behaviour === "turns" ? Math.min(asked, 90) : asked);
       let pauseAfter = state.pause ? own(Number(body.pause_after ?? 0)) : 0;
       let part = { n: 0, start: 0, first: true }; // where this response began
@@ -406,6 +428,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
       let promptMs = 0;
       /** Before each token: pause here when this response has its tokens. False: the client is gone. */
       const mayWrite = async () => {
+        if (engine.run.signal.aborted || (dieAfter >= 0 && n >= dieAfter)) throw controller.error(new Error("the node died"));
         if (signal.aborted) return false;
         if (!pauseAfter || n - part.n < pauseAfter) return true;
         const rid = `rsm_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -416,7 +439,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
         controller.close();
         count(false);
         await new Promise<void>((go) => paused.set(rid, (c, s, p) => {
-          [controller, signal, pauseAfter] = [c as typeof controller, s, own(p)];
+          [controller, signal, pauseAfter] = [c as typeof controller, AbortSignal.any([s, engine.run.signal]), own(p)];
           go();
         }));
         count(true);
@@ -517,9 +540,32 @@ const server = Bun.serve({
   idleTimeout: 0,
   async fetch(req) {
     const url = new URL(req.url);
+    if (state.hang && url.pathname !== "/mock") return new Promise<Response>(() => {});
     if (url.pathname === "/healthz") return Response.json({ status: "up" });
-    if (!authorized(req)) return error(401, "unauthorized", "missing or wrong key", "authentication_error");
-    if (req.method === "GET" && url.pathname === "/v1/models") return Response.json({ object: "list", data: [modelInfo(), SMALL] });
+    if (!state.allow && url.pathname !== "/mock") return error(403, "source_not_allowed", "this address may not use the node", "permission_error");
+    const role = keyOf(req);
+    if (!role) return error(401, "unauthorized", "missing or wrong key", "authentication_error");
+    if (req.method === "GET" && url.pathname === "/v1/models") return Response.json({ object: "list", data: proxyOnly ? [] : process.env.MOCK_MODEL ? [modelInfo()] : [modelInfo(), SMALL] });
+    if (req.method === "GET" && url.pathname === "/v1/node/info") {
+      return Response.json({
+        object: "node.info", name, version: "0.0.0-mock", api_version: "v1", started_at: engine.started, uptime_s: 1, adapter: proxyOnly ? "none" : "strata",
+        engine: { ...engine.status().engine, state: engine.state }, capabilities: { chat: !proxyOnly, web_fetch: webKey !== "" }, web: { enabled: webKey !== "", methods: ["GET", "POST"] },
+      });
+    }
+    if (req.method === "GET" && url.pathname === "/v1/node/load") return Response.json(engine.load_({ read: PROMPT_TOKENS_PER_S, write: tokensPerS }));
+    if (req.method === "GET" && url.pathname === "/v1/node/stats") return Response.json(engine.stats());
+    if (url.pathname.startsWith("/v1/admin/")) {
+      if (role !== "admin") return error(403, "forbidden", "this needs an admin key", "permission_error");
+      return (await engine.admin(req, url, (s, c, t, more) => error(s, c, t, "invalid_request_error", more))) ?? error(404, "not_found", "not found");
+    }
+    if (req.method === "POST" && url.pathname === "/v1/web/fetch") {
+      if (role !== "web") return error(403, "forbidden", "this key does not have the web permission", "permission_error");
+      const asked = (await req.json()) as { url?: string };
+      if (!asked.url) return error(400, "invalid_request", "url is required");
+      state.web++;
+      const page = `<html><head><title>From ${name}</title></head><body><article><p>${`This page came through ${name}. `.repeat(8)}</p></article></body></html>`;
+      return Response.json({ object: "web.fetch", status: 200, url: asked.url, content_type: "text/html", body_base64: Buffer.from(page).toString("base64"), bytes: page.length, truncated: false, redirects: 0, ms: 1 });
+    }
     if (req.method === "GET" && url.pathname === `/v1/models/${MODEL_ID}`) return Response.json(modelInfo());
     if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
       let body: Record<string, unknown>;
@@ -528,6 +574,13 @@ const server = Bun.serve({
       } catch {
         return error(400, "invalid_json", "body is not JSON");
       }
+      if (engine.state !== "ready") return error(proxyOnly ? 404 : 503, proxyOnly ? "no_engine" : "engine_unavailable", `the engine is ${engine.state}`, "api_error");
+      if (state.refuse) {
+        const code = state.refuse;
+        state.refuse = "";
+        return error(code.startsWith("context") || code.startsWith("invalid") ? 400 : 502, code, `mock: ${code}`, "api_error");
+      }
+      if (!isTitleRequest(JSON.stringify(body))) state.chats++;
       if (state.busy > 0) {
         state.busy--;
         return FULL();
@@ -540,10 +593,15 @@ const server = Bun.serve({
     }
     if (url.pathname === "/mock") {
       if (req.method === "POST") {
-        const o = (await req.json()) as { forget?: boolean; busy?: number; pause?: boolean };
+        const o = (await req.json()) as { forget?: boolean; busy?: number; pause?: boolean; allow?: boolean; hang?: boolean; dieAfter?: number; refuse?: string; trip?: boolean };
         if (o.forget) paused.clear();
         if (o.busy !== undefined) state.busy = o.busy;
         if (o.pause !== undefined) state.pause = o.pause;
+        if (o.allow !== undefined) state.allow = o.allow;
+        if (o.hang !== undefined) state.hang = o.hang;
+        if (o.dieAfter !== undefined) state.dieAfter = o.dieAfter;
+        if (o.refuse !== undefined) state.refuse = o.refuse;
+        if (o.trip) engine.trip();
         state.most = state.writing;
       }
       return Response.json({ ...state, paused: paused.size });
