@@ -128,8 +128,11 @@ export function groupRows(items: TimelineItem[]): Array<{ key: string; kind: str
   return groups;
 }
 
-/** "N s" for a thinking time, as the thinking blocks show it. */
-export const seconds = (ms: number) => `${Math.max(1, Math.round(ms / 1000))} s`;
+/** A thinking time, as the thinking blocks show it: "6 s", "7 min 28 s". */
+export const seconds = (ms: number) => {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`;
+};
 
 /** One part of the folded line, with the icon it gets. */
 export interface SummaryPart {

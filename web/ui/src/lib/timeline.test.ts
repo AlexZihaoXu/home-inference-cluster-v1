@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import type { Round, Step } from "./api";
-import { buildTimeline, foldSummary, groupRows, type TimelineItem } from "./timeline";
+import { buildTimeline, foldSummary, groupRows, seconds, type TimelineItem } from "./timeline";
 
 const step = (id: string, turn: number, at: number, name = "web_search"): Step => ({ id, name, args: {}, at, status: "done", view: null, turn });
 const show = (items: TimelineItem[]) =>
@@ -69,6 +69,7 @@ describe("foldSummary", () => {
   test("only the parts that apply, singular and plural", () => {
     expect(line({ thought: true, thinkingMs: 6200, steps: STEPS })).toBe("Thought for 6 s · 1 search · 2 pages");
     expect(line({ thought: false, thinkingMs: null, steps: [step("a", 0, 0), step("b", 0, 0), step("c", 0, 0)] })).toBe("3 searches");
+    expect([59_400, 59_600, 125_000, 448_000].map(seconds)).toEqual(["59 s", "1 min", "2 min 5 s", "7 min 28 s"]);
     expect(line({ thought: true, thinkingMs: 300, steps: [step("a", 0, 0, "open_page")] })).toBe("Thought for 1 s · 1 page");
     expect(line({ thought: true, thinkingMs: null, steps: [step("a", 0, 0, "other_tool")] })).toBe("Thought · 1 step");
   });
