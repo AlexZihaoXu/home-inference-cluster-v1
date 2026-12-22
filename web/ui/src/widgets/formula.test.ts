@@ -20,6 +20,8 @@ test("values in a formula read well, whatever they are", () => {
   expect(tex("${n}", { n: 1234567 })).toBe("1{,}234{,}567");
   expect(tex("P = ${money(p)}", { p: 1500 })).toBe("P = \\$1{,}500");
   expect(tex("$$x = ${a}$$", { a: 5 })).toBe("x = 5");
+  expect(tex("y = 3(P.x)^2 x - 2P.y", { P: { x: 2, y: -1 } })).toBe("y = 3(2)^2 x - 2(-1)");
+  expect(tex("PV = nRT")).toBe("PV = nRT");
   expect(tex("${nope}")).toBe("\\text{–}");
   expect(tex("${t}", { t: "\\href{javascript:1}{x}" })).toBe("hrefjavascript:1x");
   expect(tex("a &= 1 \\\\ b &= 2")).toContain("\\begin{aligned}");

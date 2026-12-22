@@ -23,6 +23,13 @@ export function formulaTex(source: string, scope: Scope, run: Run): string {
   const src = source.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").trim().replace(/^(?:\$\$|\\\[|\\\()\s*/, "").replace(/\s*(?:\$\$|\\\]|\\\))$/, "");
   let s = "";
   for (let i = 0; i < src.length; ) {
+    // P.x isn't LaTeX: a point's place, written without the braces.
+    const spot = /[A-Z]/.test(src[i]!) && !/[A-Za-z\\]/.test(src[i - 1] ?? "") ? /^[A-Z]\w*\.[xy](?!\w)/.exec(src.slice(i, i + 40))?.[0] : undefined;
+    if (spot) {
+      s += OPEN + value(spot, scope, run) + CLOSE;
+      i += spot.length;
+      continue;
+    }
     // ${…}, and {{…}} from other habits
     const at = src[i] === "$" && src[i + 1] === "{" ? i + 1 : src.startsWith("{{", i) && src[i + 2] !== "{" ? i : -1;
     const e = at < 0 ? -1 : matchBrace(src, at);

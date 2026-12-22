@@ -181,7 +181,7 @@ function body(text: string): { b: Body; shown: string; when: Node | null } {
   let rest = key ? s.slice(key[0].length).trim() : "";
   if (word && rest[0] === "(" && matchBrace(rest, 0) === rest.length - 1) {
     const p = pairOf(rest);
-    if (!p ? /^\(\s*(?:\(|[A-Z])/.test(rest) : p[0].trim()[0] === "(" || (/^(?:segment|line|ray|vector|arrow|circle)$/.test(word) && /^\s*[A-Z]\w*\s*$/.test(p[0]) && !/^\s*\d/.test(p[1]))) rest = rest.slice(1, -1).trim();
+    if (!p ? /^\(\s*(?:\(|[A-Z])/.test(rest) : pairOf(p[0]) || (/^(?:segment|line|ray|vector|arrow|circle)$/.test(word) && /^\s*[A-Z]\w*\s*$/.test(p[0]) && !/^\s*\d/.test(p[1]))) rest = rest.slice(1, -1).trim();
   }
   const done = (b: Body, shown = s): { b: Body; shown: string; when: Node | null } => ({ b, shown: shown.trim(), when });
   const many = (op: Extract<Body, { spots: Spot[] }>["op"], min: number, max: number): ReturnType<typeof body> => {
@@ -364,12 +364,19 @@ export function readLine(raw: string): Line | null {
 }
 
 const read = new Map<string, Line[]>();
+/** points (1, 2) "A" (3, 4) "B": a line for each. */
+function eachPoint(line: string): string[] {
+  const m = /^\s*points?\s+(.*)$/i.exec(line);
+  const all = m ? [...m[1]!.matchAll(/\s*,?\s*([^"“”]+?)\s*(["“][^"“”]*["”])/g)] : [];
+  return all.length > 1 && all.map((x) => x[0]).join("").length >= m![1]!.trimEnd().length ? all.map((x) => `point ${x[1]} ${x[2]}`) : [line];
+}
+
 /** The lines of a graph. Without `done`, the last one may still be growing and is left out. */
 export function parsePlot(source: string, done = true): Line[] {
   const text = done ? source : source.slice(0, source.lastIndexOf("\n") + 1);
   const hit = read.get(text);
   if (hit) return hit;
-  const lines = unescape(text.slice(0, 20_000)).split(/\n|;(?=[^"“”]*(?:["“][^"“”]*["”][^"“”]*)*(?:\n|$))/).flatMap((l) => readLine(l) ?? []).slice(0, 80);
+  const lines = unescape(text.slice(0, 20_000)).split(/\n|;(?=[^"“”]*(?:["“][^"“”]*["”][^"“”]*)*(?:\n|$))/).flatMap(eachPoint).flatMap((l) => readLine(l) ?? []).slice(0, 80);
   if (read.size > 60) read.clear();
   read.set(text, lines);
   return lines;

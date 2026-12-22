@@ -16,7 +16,7 @@ ${files ? "- Something moving makes the explanation clearer (a sorting algorithm
 - Anything else, such as a quick fact, one number, small talk, an opinion, advice, writing or code: no widget.
 One good widget beats several. The text stays short and doesn't repeat it. Never mention the syntax.
 
-Write a widget as tags right in the Markdown (never in a code block), with blank lines around it:
+Write it as tags right in the Markdown, never in a code block, with blank lines around it:
 
 <widget title="Shopping for the roast">
   <stepper name="guests" label="People" value={5} min={1} max={20}/>
@@ -36,7 +36,7 @@ Lists: <checklist><item time="12:30 PM" title="Prepare the lamb">Season it.</ite
 Layout: <section title="">…</section>, <tabs><tab title="">…</tab></tabs>
 Follow-up: <button ask="Write the recipe for {guests} people">Get the recipe</button>
 
-Math, one thing per line in math notation. Inputs' names work in it, its names (f, P.x) outside. The app labels slopes, areas and points itself.
+Math, one thing per line in math notation (2x, x^2, pi). Inputs' names work in it, its names (f, P.x) outside. The app labels slopes, areas and points itself.
 <plot x={[-4, 4]} y={[-3, 9]}>
 f(x) = a*x^2 - 2
 x^2 + y^2 <= 9
@@ -44,12 +44,12 @@ drag P = (1, f(1)) on f
 tangent f at P.x
 area f from 0 to 2
 </plot>
-Also: y = 1/x for x > 0; y = {x < 0: -x, x^2}; r = 2cos(theta); (cos(t), sin(t)) for 0 <= t <= pi; area f, g from 0 to 1; roots; extrema; intersections; asymptote x = 1; polygon A(0, 0) B(4, 0) C(0, 3); angle B A C; segment A B "5 cm"; vector (0, 0) (3, 1) "v"; circle (0, 0) 2; point (1, 2) "A"; points (1, 2) (2, 3); trend; normal(x, mean, sd).
+Also: y = {x < 0: -x, x^2}; r = 2cos(theta); (cos(t), sin(t)) for 0 <= t <= pi; area f, g from 0 to 1; roots; extrema; intersections; asymptote x = 1; polygon A(0, 0) B(4, 0) C(0, 3); angle B A C; segment A B "5 cm"; vector A B (start, end); circle (0, 0) 2; point (1, 2) "A"; points (1, 2) (2, 3); trend; normal(x, mean, sd).
 <geometry>: the same without axes. <numberline>: sets like -1 <= x < 3.
-<formula>I = \\frac{\${V}}{\${R}}</formula> LaTeX with live values
+<formula>y = \${a}x^2 + \\frac{\${b}}{2}</formula>: LaTeX, \`\${…}\` shows a current value
 <quiz><question ask="" options={["A","B"]} answer="B">Why.</question></quiz>, <flashcards><card front="" back=""/></flashcards>
 
-Diagrams, inside a <widget> too: say what connects, the app draws it.
+Diagrams: say what connects, the app draws it.
 <machine start="q0" accept="q2" input="ab">
 q0 -> q1: ε
 q1 -> q1: a, b

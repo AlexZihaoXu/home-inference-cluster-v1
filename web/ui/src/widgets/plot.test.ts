@@ -208,6 +208,12 @@ test("where several inequalities hold together is marked, if there is such a pla
   expect(kinds("point (T, 50) \"half\"\nsegment(A, B)\nA = (0, T)\nB = (1, 1)", { T: 3 })).toEqual(["point", "line", "point", "point"]);
 });
 
+test("points as the real model wrote them", () => {
+  expect(of('point ((d - c) / 2, (d + c) / 2) "Equilibrium"', "point", { d: 10, c: 2 })[0]).toMatchObject({ at: [4, 6], label: "Equilibrium" });
+  expect(of('points (-4, -3) "A" (3, 4) "B"', "point").map((p) => p.label)).toEqual(["A", "B"]);
+  expect(of('y = x\nsegment ((1 + 1), 2) (3, 4)', "line")[0]!.a).toEqual([2, 2]);
+});
+
 test("several things on one line, between semicolons", () => {
   expect(kinds('y = x; y = 2x "a; b"; (1, 2)')).toEqual(["fn", "fn", "point"]);
   expect(parsePlot("a; b &lt; 2").length).toBeGreaterThan(0);
