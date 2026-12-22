@@ -10,9 +10,10 @@ import { Button } from "@/components/ui/button";
 import { api, type ChatMessage, type ChatSummary, type ChatView } from "@/lib/api";
 import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useRun, type LiveRun } from "@/lib/use-run";
+import { useSmoothText } from "@/lib/use-smooth-text";
 import { useApp } from "@/state";
 import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnswerActions } from "./AnswerActions";
 import { Composer } from "./Composer";
 import { segments } from "@/lib/steps";
@@ -330,18 +331,32 @@ function AssistantMessage({
   onBranch: (m: ChatMessage) => void;
   onSwitch: (id: string) => void;
 }) {
-  const thinking = live ? live.thinking : m.thinking;
-  const text = live ? live.text : m.content;
+  const fullThinking = live ? live.thinking : m.thinking;
+  const fullText = live ? live.text : m.content;
   const thinkingMs = live ? live.thinkingMs : m.thinkingMs;
   const phase = live?.phase ?? (m.status === "streaming" && following ? "waiting" : "ended");
   const status = live ? (live.status === "running" ? "streaming" : live.status) : m.status;
   const error = live?.error ?? m.error;
-  const isThinking = phase === "thinking";
-  const streaming = status === "streaming";
-  const steps = live ? live.steps : (m.steps ?? []);
+  const running = !!live && live.status === "running";
+  // Smooth streaming: thinking and answer are revealed letter by letter; the answer waits until the
+  // thinking above it has been shown.
+  const smoothThinking = useSmoothText(fullThinking, running && phase === "thinking");
+  const smoothText = useSmoothText(fullText, running, smoothThinking.revealing);
+  const thinking = smoothThinking.text;
+  const text = smoothText.text;
+  const revealing = smoothThinking.revealing || smoothText.revealing;
+  const isThinking = phase === "thinking" || smoothThinking.revealing;
+  const streaming = status === "streaming" || revealing;
+  const allSteps = live ? live.steps : (m.steps ?? []);
+  // A step shows once the text before it has been revealed.
+  const steps = smoothText.revealing ? allSteps.filter((s) => s.at <= text.length) : allSteps;
   const parts = segments(text, steps);
   const lastText = parts[parts.length - 1] as { kind: "text"; text: string }; // segments() always ends with text
-  const sources = !live && status !== "streaming" ? (m.sources ?? []) : [];
+  const lastStart = text.length - lastText.text.length;
+  const sources = !live && !streaming ? (m.sources ?? []) : [];
+  const thinkingFade = useMemo(() => (smoothThinking.clock ? { clock: smoothThinking.clock, offset: 0 } : null), [smoothThinking.clock]);
+  const answerClock = smoothText.clock;
+  const fadeAt = (offset: number) => (answerClock ? { clock: answerClock, offset } : null);
 
   return (
     <Message from="assistant" className="pt-1 pb-3">
@@ -349,38 +364,27 @@ function AssistantMessage({
         {(thinking || isThinking) && (
           <Reasoning key={m.id} isStreaming={isThinking} durationMs={thinkingMs} defaultOpen={isThinking}>
             <ReasoningTrigger />
-            <ReasoningContent>{thinking}</ReasoningContent>
+            <ReasoningContent fade={thinkingFade}>{thinking}</ReasoningContent>
           </Reasoning>
         )}
-        {parts.map((p, i) =>
-          p.kind === "steps" ? (
-            <StepList key={`s${p.steps[0]!.id}`} steps={p.steps} />
-          ) : p === lastText ? null : (
-            p.text.trim() && <MessageResponse key={`t${i}`}>{p.text}</MessageResponse>
-          ),
-        )}
+        {parts.map((p, i) => {
+          if (p.kind === "steps") return <StepList key={`s${p.steps[0]!.id}`} steps={p.steps} />;
+          if (p === lastText || !p.text.trim()) return null;
+          const offset = parts.slice(0, i).reduce((n, q) => n + (q.kind === "text" ? q.text.length : 0), 0);
+          return (
+            <MessageResponse key={`t${i}`} fade={fadeAt(offset)}>
+              {p.text}
+            </MessageResponse>
+          );
+        })}
         {streaming && !lastText.text.trim() && !isThinking && phase !== "tool" && <div className="pending-dot my-2" aria-label="Writing" />}
         {lastText.text.trim() && (
-          <MessageResponse isAnimating={streaming}>{streaming ? hidePartialFence(lastText.text) : lastText.text}</MessageResponse>
+          <MessageResponse isAnimating={streaming} fade={fadeAt(lastStart)}>
+            {streaming ? hidePartialFence(lastText.text) : lastText.text}
+          </MessageResponse>
         )}
         {sources.length > 0 && <SourceList sources={sources} />}
-        {status === "error" && (
-          <p className="text-destructive">The reply failed{error ? `: ${error.trim()}${/[.!?]$/.test(error.trim()) ? "" : "."}` : "."} Use Retry below to try again.</p>
-        )}
-        {status === "done" && !live && m.stopReason === "length" && (
-          <p className="text-[13px] text-muted-foreground">
-            {text
-              ? "Cut off: the reply reached the length limit."
-              : "Cut off while thinking: the reply reached the length limit before it could answer. Try a lower effort, or Retry."}
-          </p>
-        )}
-        {status === "done" && !live && !text && m.stopReason !== "length" && (
-          <p className="text-[13px] text-muted-foreground">The model finished without an answer.</p>
-        )}
-        {status === "stopped" && <p className="text-[13px] text-muted-foreground">Stopped</p>}
-        {status === "interrupted" && (
-          <p className="text-[13px] text-muted-foreground">Interrupted: the server restarted while this reply was being written.</p>
-        )}
+        {!revealing && <EndNotes m={m} live={live} status={status} error={error} text={text} />}
       </MessageContent>
       {!streaming && (
         <MessageActions className="-ml-1.5 min-h-7 min-w-0 gap-0.5">
@@ -394,5 +398,38 @@ function AssistantMessage({
         </MessageActions>
       )}
     </Message>
+  );
+}
+
+/** Notes under an answer (error, length limit, empty, stopped, interrupted), shown once it's revealed. */
+function EndNotes({
+  m, live, status, error, text,
+}: {
+  m: ChatMessage;
+  live: LiveRun | null;
+  status: string;
+  error: string | null | undefined;
+  text: string;
+}) {
+  return (
+    <>
+      {status === "error" && (
+        <p className="text-destructive">The reply failed{error ? `: ${error.trim()}${/[.!?]$/.test(error.trim()) ? "" : "."}` : "."} Use Retry below to try again.</p>
+      )}
+      {status === "done" && !live && m.stopReason === "length" && (
+        <p className="text-[13px] text-muted-foreground">
+          {text
+            ? "Cut off: the reply reached the length limit."
+            : "Cut off while thinking: the reply reached the length limit before it could answer. Try a lower effort, or Retry."}
+        </p>
+      )}
+      {status === "done" && !live && !text && m.stopReason !== "length" && (
+        <p className="text-[13px] text-muted-foreground">The model finished without an answer.</p>
+      )}
+      {status === "stopped" && <p className="text-[13px] text-muted-foreground">Stopped</p>}
+      {status === "interrupted" && (
+        <p className="text-[13px] text-muted-foreground">Interrupted: the server restarted while this reply was being written.</p>
+      )}
+    </>
   );
 }

@@ -2,10 +2,12 @@
 // (registry sha256 f2047dec91f18c92…, Apache-2.0, see ./LICENSE).
 // Changes for INF-1: open while thinking, then collapse at once when the answer starts (no 1 s delay);
 // "Thought for N s" from the server's measured time; while thinking the content has a max height and
-// sticks to the bottom unless the reader scrolls up (the pattern from assistant-ui's MIT reasoning.tsx);
+// sticks to the bottom unless the reader scrolls up (the pattern from assistant-ui's MIT reasoning.tsx),
+// gliding to each new line, and new letters fade in (smooth streaming);
 // `Shimmer` (motion) replaced by a CSS shimmer; hardened Streamdown from ./message; import paths.
 
 import { useControllableState } from "@radix-ui/react-use-controllable-state";
+import type { FadeSource } from "@/components/FadeBlock";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { ChevronDownIcon } from "lucide-react";
@@ -105,21 +107,49 @@ export const ReasoningTrigger = memo(
 
 export type ReasoningContentProps = ComponentProps<typeof CollapsibleContent> & {
   children: string;
+  /** Fade in the newest letters (smooth streaming). */
+  fade?: FadeSource | null;
 };
 
 /** Pixels from the bottom that still count as "at the bottom". */
 const STICK_SLACK = 24;
+/** Time constant (ms) of the glide to the bottom when a new line appears. */
+const SCROLL_TAU_MS = 70;
 
-export const ReasoningContent = memo(({ className, children, ...props }: ReasoningContentProps) => {
+export const ReasoningContent = memo(({ className, children, fade = null, ...props }: ReasoningContentProps) => {
   const { isStreaming } = useReasoning();
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  /** scrollTop we set last, to tell our own scroll events from the reader's. */
+  const ours = useRef(-1);
+  const glide = useRef(0);
 
-  // Stick to the bottom while thinking streams, unless the reader scrolled up.
+  // Stick to the bottom while thinking streams, unless the reader scrolled up. A new line glides into
+  // view (exponential ease toward the bottom) instead of jumping by a line height.
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && isStreaming && pinned.current) el.scrollTop = el.scrollHeight;
+    if (!el || !isStreaming || !pinned.current || glide.current) return;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let last = performance.now();
+    const step = (now: number) => {
+      glide.current = 0;
+      if (!pinned.current) return;
+      const bottom = el.scrollHeight - el.clientHeight;
+      const gap = bottom - el.scrollTop;
+      if (gap <= 0.5 || reduced) {
+        el.scrollTop = bottom;
+        ours.current = el.scrollTop;
+        return;
+      }
+      const k = 1 - Math.exp(-(now - last) / SCROLL_TAU_MS);
+      last = now;
+      el.scrollTop += Math.max(1, gap * k);
+      ours.current = el.scrollTop;
+      glide.current = requestAnimationFrame(step);
+    };
+    glide.current = requestAnimationFrame(step);
   }, [children, isStreaming]);
+  useLayoutEffect(() => () => cancelAnimationFrame(glide.current), []);
 
   return (
     <CollapsibleContent
@@ -133,6 +163,7 @@ export const ReasoningContent = memo(({ className, children, ...props }: Reasoni
         ref={scroller}
         onScroll={(e) => {
           const el = e.currentTarget;
+          if (Math.abs(el.scrollTop - ours.current) < 1) return; // our own glide
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_SLACK;
         }}
         className={cn(
@@ -140,7 +171,7 @@ export const ReasoningContent = memo(({ className, children, ...props }: Reasoni
           isStreaming && "thinking-fade max-h-[300px] overflow-y-auto",
         )}
       >
-        <MessageResponse>{children}</MessageResponse>
+        <MessageResponse fade={fade}>{children}</MessageResponse>
       </div>
     </CollapsibleContent>
   );
