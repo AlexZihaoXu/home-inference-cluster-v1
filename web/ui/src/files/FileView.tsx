@@ -12,7 +12,7 @@ import type { FileDraft, FileInfo } from "@/lib/api";
 import { separatorLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { SandboxFrame, useRunGuard } from "@/widgets/SandboxFrame";
-import { widgetState } from "@/widgets/state";
+import { pageState } from "@/widgets/state";
 import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { hasPreview, kindOf, labelOf, langOf, linesLabel, nameOf, type Target } from "./model";
@@ -241,7 +241,7 @@ function VersionMenu({ file, at, compact, onPick }: { file: FileInfo; at: number
 function Page({ chatId, incognito, path, id, html, onEscape, onCode }: { chatId: string; incognito: boolean; path: string; id: string; html: string; onEscape?: () => void; onCode: () => void }) {
   const guard = useRunGuard(`file:${id}`, true, false);
   // What the page keeps in localStorage belongs to the file, over all its versions.
-  const store = widgetState(`files:${chatId}`, incognito);
+  const store = pageState(chatId, path, incognito);
   if (guard.phase !== "run") {
     return (
       <div className="file-note">
@@ -253,7 +253,7 @@ function Page({ chatId, incognito, path, id, html, onEscape, onCode }: { chatId:
       </div>
     );
   }
-  return <SandboxFrame key={guard.turn} page html={html} id={`file:${id}`} title={nameOf(path)} saved={() => store.get(path)} onSave={(d) => store.set(path, d)} onStuck={guard.stuck} onEscape={onEscape} className="file-page" />;
+  return <SandboxFrame key={guard.turn} page html={html} id={`file:${id}`} title={nameOf(path)} saved={() => store.get("page")} onSave={(d) => store.set("page", d)} onStuck={guard.stuck} onEscape={onEscape} className="file-page" />;
 }
 
 /** Highlighting a very long text would hold up the page. */

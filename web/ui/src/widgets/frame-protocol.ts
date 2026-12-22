@@ -2,6 +2,8 @@
 // everything it sends is checked: only these shapes, only these sizes.
 
 export const MAX_SAVED = 8_000;
+/** For a file's page: a budget or a diary is more than an app in an answer needs. */
+export const MAX_SAVED_PAGE = 200_000;
 export const MAX_ASK = 1_000;
 
 export type FromFrame =
@@ -14,7 +16,7 @@ export type FromFrame =
   | { w: "pong"; n: number }
   | { w: "escape" };
 
-export function readFrameMessage(v: unknown): FromFrame | null {
+export function readFrameMessage(v: unknown, maxSaved = MAX_SAVED): FromFrame | null {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
   const m = v as Record<string, unknown>;
   switch (m.w) {
@@ -35,7 +37,7 @@ export function readFrameMessage(v: unknown): FromFrame | null {
       for (const [k, x] of Object.entries(m.data).slice(0, 50)) {
         if (typeof x !== "string") return null;
         size += k.length + x.length;
-        if (size > MAX_SAVED) return null;
+        if (size > maxSaved) return null;
         data[k] = x;
       }
       return { w: "save", data };
@@ -78,7 +80,12 @@ const each = (f: (a: Storage) => void) => {
     }
   }
 };
-export const markRunning = (id: string) => each((a) => write(a, { ...read(a), [id]: Date.now() }));
+/** Run since this page was loaded: it's still here, so they didn't freeze it. */
+const ranHere = new Set<string>();
+export const markRunning = (id: string) => {
+  ranHere.add(id);
+  each((a) => write(a, { ...read(a), [id]: Date.now() }));
+};
 export const markEnded = (id: string) => each((a) => {
   const m = read(a);
   delete m[id];
@@ -87,6 +94,7 @@ export const markEnded = (id: string) => each((a) => {
 /** Whether this app was still running when its page went away. In another tab it may be running right
  * now: there its mark is fresh (it's renewed every second). */
 export function wasStuck(id: string): boolean {
+  if (ranHere.has(id)) return false;
   let stuck = false;
   try {
     stuck = id in read(sessionStorage) || Date.now() - (read(localStorage)[id] ?? Infinity) > 5_000;

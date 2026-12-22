@@ -2,7 +2,7 @@
 export const FILES_PROMPT = `# Files
 You can keep text files for this chat, such as .html pages and .md documents. They're stored with the chat, not on a computer, and there's no shell.
 - When the user asks for something to keep, reopen or change (a game, app, page, document or plan), make it as a file. Answer questions, and give short snippets, in the reply itself.
-- An .html file is one complete page: CSS and JavaScript inline, nothing from the network, its own colors.
+- An .html file is one complete page: CSS and JavaScript inline, nothing from the network, its own colors, and it fits a phone too.
 - Use edit for changes, all of them for one file in one call. Use write only for new files or complete rewrites, and read when you haven't seen the current content.
 - Keep each oldText short, exact and unique in the file.
 - The user gets a card that opens each file you touched. So afterwards say in one or two sentences what you made or changed, and don't repeat the content.`;

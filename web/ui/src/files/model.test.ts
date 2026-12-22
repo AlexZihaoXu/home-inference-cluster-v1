@@ -1,0 +1,48 @@
+import { expect, test } from "bun:test";
+import type { FileInfo, FileStepView, Step } from "@/lib/api";
+import { foldSummary } from "@/lib/timeline";
+import { cardLine, cardRows, cardsOf, fileSize, hasPreview, kindOf, langOf, nameOf, sameTarget, targetOf, withSteps } from "./model";
+
+const step = (id: string, view: Partial<FileStepView>, status: Step["status"] = "done"): Step => ({ id, name: view.op ?? "write", args: {}, at: 0, status, view: status === "running" ? null : { kind: "file", op: "write", path: "a.html", ...view } });
+const info = (o: Partial<FileInfo>): FileInfo => ({ path: "a.html", id: "r1", size: 1, lines: 1, versions: true, v: 1, ask: null, deleted: false, at: 5, history: [{ id: "r1", at: 5 }], ...o });
+
+test("kinds and names", () => {
+  expect(["a.html", "a.HTM", "b/c.md", "x.svg", "x.csv", "x.py", "Dockerfile", "x.txt", "x", ".env"].map(kindOf)).toEqual(["page", "page", "document", "drawing", "table", "code", "code", "text", "text", "text"]);
+  expect(["a.html", "a.md", "a.svg", "a.csv", "a.js"].map(hasPreview)).toEqual([true, true, true, false, false]);
+  expect([langOf("a.tsx"), langOf("a.unknown"), nameOf("a/b/c.md"), nameOf("c.md")]).toEqual(["tsx", "", "c.md", "c.md"]);
+  expect([0, 999, 1500, 25_300, 2_400_000].map(fileSize)).toEqual(["0 B", "999 B", "1.5 kB", "25 kB", "2.4 MB"]);
+});
+
+test("the running reply's changes go on top of the saved files", () => {
+  const steps = [step("1", { id: "r2", v: 2, versions: true, lines: 9 }), step("2", { id: "r3", op: "edit", v: 2, versions: true, lines: 10 }), step("3", { path: "b.md", id: "r4", v: 1, versions: false, created: true }), step("4", { path: "c.md", error: "no" }, "error"), step("5", {}, "running"), step("6", { op: "read", path: "a.html" })];
+  const f = withSteps([info({})], steps);
+  expect(f.map((x) => [x.path, x.id, x.v, x.lines, x.history.map((h) => h.id)])).toEqual([["a.html", "r3", 2, 10, ["r1", "r3"]], ["b.md", "r4", 1, 0, []]]);
+  expect(cardsOf(steps)).toEqual([{ path: "a.html", action: "edited", id: "r3", v: 2 }, { path: "b.md", action: "created", id: "r4", v: 1 }]);
+  // Reloaded in the middle: the saved files already have them.
+  expect(withSteps(f, steps)).toMatchObject([{ id: "r3", v: 2 }, { id: "r4" }]);
+  expect(withSteps(f, steps)[0]!.history.map((h) => h.id)).toEqual(["r1", "r3"]);
+});
+
+test("a file being written takes the row of its card; one without a name waits", () => {
+  const d = (id: string, path: string, text = "") => ({ id, name: "write" as const, path, text, lines: 1 });
+  const cards = cardsOf([step("1", { id: "r1" })]);
+  expect(cardRows(cards, [d("x", "a.html"), d("y", "b.md"), d("z", ""), d("w", "", "text")]).map((r) => [r.key, !!r.card, !!r.draft])).toEqual([["a.html", true, true], ["b.md", false, true], ["draft-w", false, true]]);
+});
+
+test("what a card opens", () => {
+  const f = info({ id: "r3", v: 3, history: [{ id: "r1", at: 1 }, { id: "r2", at: 2 }, { id: "r3", at: 3 }] });
+  expect(targetOf({ path: "a.html", id: "r2" }, [f])).toEqual({ path: "a.html", id: "r2" });
+  expect(targetOf({ path: "a.html", id: "r3" }, [f])).toEqual({ path: "a.html", id: null });
+  expect(targetOf({ path: "a.html", id: "r2" }, [{ ...f, versions: false, history: [] }])).toEqual({ path: "a.html", id: null });
+  expect(targetOf({ path: "gone", id: "r2" }, [f])).toEqual({ path: "gone", id: null });
+  expect(sameTarget({ path: "a", id: null }, { path: "a", id: null })).toBe(true);
+  expect(sameTarget({ path: "a", id: null }, null)).toBe(false);
+  expect(cardLine({ path: "a.html", action: "edited", id: "r2", v: 2 }, f)).toBe("Page · edited · version 2");
+  expect(cardLine({ path: "a.html", action: "created", id: "r1", v: 1 }, { ...f, deleted: true })).toBe("Page · created · deleted since");
+});
+
+test("the folded line counts files, not calls", () => {
+  const steps = [step("1", { id: "r1" }), step("2", { op: "edit", id: "r2" }), step("3", { op: "read", path: "b.md" }), step("4", { path: "../x", error: "no" }, "error")];
+  expect(foldSummary({ thought: true, thinkingMs: 2000, steps })).toBe("Thought for 2 s · 2 files");
+  expect(foldSummary({ thought: false, thinkingMs: null, steps: [step("1", { op: "ls", path: "" })] })).toBe("1 step");
+});

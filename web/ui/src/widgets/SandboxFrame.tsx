@@ -9,7 +9,8 @@
 import { useAppearance } from "@/lib/appearance";
 import { cn } from "@/lib/utils";
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { markEnded, markRunning, prepareHtml, readFrameMessage, wasStuck } from "./frame-protocol";
+import { flushSync } from "react-dom";
+import { markEnded, markRunning, MAX_SAVED, MAX_SAVED_PAGE, prepareHtml, readFrameMessage, wasStuck } from "./frame-protocol";
 
 /** No answer for this long while the page is visible: stuck. */
 const HUNG_MS = 5_000;
@@ -72,7 +73,22 @@ export function SandboxFrame({ html, id, title, page = false, className, style, 
   const on = useRef(handlers);
   on.current = handlers;
 
+  // A page that's left can be kept whole for the Back button. A frame in it would keep its process, which all
+  // sandboxed frames share: if one of them froze then, none could start again. So the frame goes, and comes back anew.
+  const [away, setAway] = useState(false);
   useEffect(() => {
+    const leave = (e: PageTransitionEvent) => e.persisted && flushSync(() => setAway(true));
+    const back = () => setAway(false);
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", back);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pageshow", back);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (away) return;
     const el = frame.current!;
     const post = (m: Record<string, unknown>) => el.contentWindow?.postMessage(m, "*"); // it has no origin to name
     let started = false;
@@ -81,7 +97,7 @@ export function SandboxFrame({ html, id, title, page = false, className, style, 
     markRunning(id);
     const onMessage = (e: MessageEvent) => {
       if (e.source !== el.contentWindow || !e.source) return;
-      const m = readFrameMessage(e.data);
+      const m = readFrameMessage(e.data, page ? MAX_SAVED_PAGE : MAX_SAVED);
       if (!m) return;
       answered = performance.now();
       if (m.w === "ready") {
@@ -122,7 +138,7 @@ export function SandboxFrame({ html, id, title, page = false, className, style, 
       window.removeEventListener("pagehide", onHide);
       markEnded(id);
     };
-  }, [html, id, page, frame]);
+  }, [html, id, page, frame, away]);
 
   // The theme, when it changes while the app runs.
   const first = useRef(true);
@@ -134,6 +150,7 @@ export function SandboxFrame({ html, id, title, page = false, className, style, 
     frame.current?.contentWindow?.postMessage({ w: "theme", theme: theme() }, "*");
   }, [mode, preset, accent, dark, frame]);
 
+  if (away) return null;
   return (
     <iframe
       ref={frame}

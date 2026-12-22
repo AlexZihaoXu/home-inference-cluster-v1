@@ -51,12 +51,12 @@ export class WidgetState {
   private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private values: Values;
-  constructor(readonly id: string, private readonly area: Area | null) {
+  constructor(readonly id: string, private readonly area: Area | null, private readonly key = STATE_KEY, private readonly limits = LIMITS) {
     this.values = Object.assign(Object.create(null) as Values, this.read()[id]?.v);
   }
   private read(): Store {
     try {
-      return parseStore(this.area?.getItem(STATE_KEY) ?? null);
+      return parseStore(this.area?.getItem(this.key) ?? null);
     } catch {
       return {}; // storage is blocked
     }
@@ -87,7 +87,7 @@ export class WidgetState {
       const s = this.read(); // another tab may have saved since
       if (this.empty) delete s[this.id];
       else s[this.id] = { t: Date.now(), v: { ...this.values } };
-      this.area.setItem(STATE_KEY, packStore(s));
+      this.area.setItem(this.key, packStore(s, this.limits));
     } catch {
       // full or blocked: the values last until the page closes
     }
@@ -104,8 +104,14 @@ export class WidgetState {
 const open = new Map<string, WidgetState>();
 
 /** The state of a message (the same object for everyone who asks). */
-export function widgetState(messageId: string, incognito: boolean): WidgetState {
-  const key = `${incognito ? "s" : "l"}:${messageId}`;
+export const widgetState = (messageId: string, incognito: boolean): WidgetState => stateOf(messageId, incognito, STATE_KEY, LIMITS);
+
+/** What a file's page keeps in its localStorage, for the file in all its versions (INF-6). */
+export const pageState = (chatId: string, path: string, incognito: boolean): WidgetState =>
+  stateOf(`${chatId}/${path}`, incognito, "file-pages", { message: 250_000, total: 1_500_000, messages: 100, keys: 1 });
+
+function stateOf(messageId: string, incognito: boolean, storeKey: string, limits: typeof LIMITS): WidgetState {
+  const key = `${storeKey}:${incognito ? "s" : "l"}:${messageId}`;
   let s = open.get(key);
   if (!s) {
     let area: Area | null = null;
@@ -114,7 +120,7 @@ export function widgetState(messageId: string, incognito: boolean): WidgetState 
     } catch {
       // storage is blocked
     }
-    open.set(key, (s = new WidgetState(messageId, area)));
+    open.set(key, (s = new WidgetState(messageId, area, storeKey, limits)));
   }
   return s;
 }
