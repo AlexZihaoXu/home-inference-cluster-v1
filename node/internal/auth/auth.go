@@ -52,6 +52,8 @@ func (r Role) Allows(need Role) bool { return r >= need && r != RoleNone }
 type Key struct {
 	Name string
 	Role Role
+	// Web: may use the web proxy. A separate permission, never implied by the role.
+	Web  bool
 	hash [32]byte
 }
 
@@ -62,6 +64,7 @@ const MinKeyLength = 32
 const (
 	PrefixInference = "nk_inf_"
 	PrefixAdmin     = "nk_adm_"
+	PrefixWeb       = "nk_web_" // an inference-role key made for the web proxy
 )
 
 // Generate makes a new random key: the prefix and 32 random bytes in base64url.
@@ -75,6 +78,16 @@ func Generate(role Role) (string, error) {
 		p = PrefixAdmin
 	}
 	return p + base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// GenerateWeb makes a new random key for the web proxy (prefix nk_web_). Give it role inference and the web
+// permission in the config.
+func GenerateWeb() (string, error) {
+	k, err := Generate(RoleInference)
+	if err != nil {
+		return "", err
+	}
+	return PrefixWeb + strings.TrimPrefix(k, PrefixInference), nil
 }
 
 // Hash returns the hex SHA-256 of a key, as stored in the configuration.
@@ -102,15 +115,16 @@ type Authenticator struct {
 	sources []netip.Prefix
 }
 
-// New builds an Authenticator. hashes are hex SHA-256 strings.
-func New(names []string, roles []Role, hashes []string, sources []netip.Prefix) (*Authenticator, error) {
+// New builds an Authenticator. hashes are hex SHA-256 strings; web (may be nil) marks keys with the web
+// permission.
+func New(names []string, roles []Role, hashes []string, web []bool, sources []netip.Prefix) (*Authenticator, error) {
 	a := &Authenticator{sources: sources}
 	for i := range hashes {
 		b, err := hex.DecodeString(hashes[i])
 		if err != nil || len(b) != 32 {
 			return nil, errors.New("bad key hash for " + names[i])
 		}
-		k := Key{Name: names[i], Role: roles[i]}
+		k := Key{Name: names[i], Role: roles[i], Web: i < len(web) && web[i]}
 		copy(k.hash[:], b)
 		a.keys = append(a.keys, k)
 	}

@@ -68,6 +68,13 @@
     "min_disk_gib": 15,
     "gpu_pci": ""
   },
+  "web": {
+    "enabled": false,
+    "fetcher_url": "http://127.0.0.2:8095",
+    "fetcher_secret_file": "/etc/inference-node/webfetch.secret",
+    "max_concurrent": 4,
+    "timeout_s": 30
+  },
   "state_dir": "",
   "log": { "level": "info" }
 }

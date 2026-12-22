@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,6 +28,7 @@ type Config struct {
 	Engine         EngineConfig   `json:"engine"`
 	Models         []ModelConfig  `json:"models"`
 	Watchdog       WatchdogConfig `json:"watchdog"`
+	Web            WebConfig      `json:"web"`
 	StateDir       string         `json:"state_dir"`
 	Log            LogConfig      `json:"log"`
 	Prefixes       []netip.Prefix `json:"-"` // parsed AllowedSources
@@ -49,7 +51,37 @@ type KeyConfig struct {
 	Name   string `json:"name"`
 	Role   string `json:"role"` // "inference" or "admin"
 	SHA256 string `json:"sha256"`
+	// Permissions beyond the role. "web": may use the web proxy (POST /v1/web/fetch). Never implied by a role.
+	Permissions []string `json:"permissions,omitempty"`
 }
+
+// HasPermission reports whether the key lists p.
+func (k KeyConfig) HasPermission(p string) bool {
+	for _, x := range k.Permissions {
+		if x == p {
+			return true
+		}
+	}
+	return false
+}
+
+// WebConfig is the optional web proxy (off by default). The node only checks and forwards; the fetching runs in a
+// separate service (inference-node webfetch) on localhost, so the engine, a child of the node, stays offline.
+type WebConfig struct {
+	Enabled bool `json:"enabled"`
+	// FetcherURL is the fetcher service: http://<loopback address>:<port>, default http://127.0.0.2:8095. The node
+	// connects from that same address, so the fetcher's firewall can keep 127.0.0.1 (the engine's port) closed.
+	FetcherURL string `json:"fetcher_url"`
+	// FetcherSecretFile holds the secret shared with the fetcher (mode 600, absolute path).
+	FetcherSecretFile string `json:"fetcher_secret_file"`
+	// MaxConcurrent web fetches at once; more get 429 web_busy.
+	MaxConcurrent int `json:"max_concurrent"`
+	// TimeoutS is the most one fetch may take (the fetcher has its own cap too).
+	TimeoutS int `json:"timeout_s"`
+}
+
+// ProxyOnly reports whether the node runs without an engine (engine.adapter "none"), as a web proxy only.
+func (c *Config) ProxyOnly() bool { return c.Engine.Adapter == "none" }
 
 type LimitsConfig struct {
 	MaxBodyMiB      int `json:"max_body_mib"`
@@ -133,6 +165,7 @@ func Defaults() Config {
 			MinRAMGiB: 2.5, FloorRAMGiB: 1.2, MaxSwapGrowthGiB: 2,
 			MaxEdgeC: 95, MaxHotspotC: 108, WarnVRAMC: 94, MaxVRAMC: 99, MinDiskGiB: 15,
 		},
+		Web: WebConfig{FetcherURL: "http://127.0.0.2:8095", MaxConcurrent: 4, TimeoutS: 30},
 		Log: LogConfig{Level: "info"},
 	}
 }
@@ -205,6 +238,11 @@ func (c *Config) Check() error {
 		if b, err := hex.DecodeString(k.SHA256); err != nil || len(b) != 32 {
 			bad("keys[%d].sha256: must be 64 hex characters (run: node keygen)", i)
 		}
+		for _, p := range k.Permissions {
+			if p != "web" {
+				bad("keys[%d].permissions: %q is unknown (known: web)", i, p)
+			}
+		}
 		if k.Name == "" || names[k.Name] {
 			bad("keys[%d].name: must be set and unique", i)
 		}
@@ -227,9 +265,21 @@ func (c *Config) Check() error {
 	inRange("limits.keepalive_s", l.KeepAliveS, 1, 60)
 	inRange("limits.drain_timeout_s", l.DrainTimeoutS, 0, 3600)
 
+	c.checkWeb(bad)
+	if c.ProxyOnly() {
+		// No engine: no models, no engine settings to check; the web proxy is all this node does.
+		if len(c.Models) > 0 {
+			bad("models: must be empty when engine.adapter is none (a proxy-only node)")
+		}
+		if !c.Web.Enabled {
+			bad("engine.adapter none needs web.enabled: a node without an engine and without the web proxy has nothing to serve")
+		}
+		c.checkCommon(bad)
+		return errors.Join(errs...)
+	}
 	e := c.Engine
 	if e.Adapter != "strata" {
-		bad("engine.adapter: %q is not supported (supported: strata)", e.Adapter)
+		bad("engine.adapter: %q is not supported (supported: strata, or none for a proxy-only node)", e.Adapter)
 	}
 	if e.Binary == "" || !filepath.IsAbs(e.Binary) {
 		bad("engine.binary: must be an absolute path")
@@ -275,6 +325,12 @@ func (c *Config) Check() error {
 			}
 		}
 	}
+	c.checkCommon(bad)
+	return errors.Join(errs...)
+}
+
+// checkCommon checks the watchdog and log sections.
+func (c *Config) checkCommon(bad func(string, ...any)) {
 	w := c.Watchdog
 	pos := func(name string, v, hi float64) {
 		if !(v > 0 && v <= hi) {
@@ -297,7 +353,33 @@ func (c *Config) Check() error {
 	default:
 		bad("log.level: debug, info, warn or error")
 	}
-	return errors.Join(errs...)
+}
+
+// checkWeb checks the web section (only when enabled).
+func (c *Config) checkWeb(bad func(string, ...any)) {
+	wc := c.Web
+	if !wc.Enabled {
+		return
+	}
+	u, err := url.Parse(wc.FetcherURL)
+	ok := err == nil && u.Scheme == "http" && u.User == nil && (u.Path == "" || u.Path == "/") && u.RawQuery == "" && u.Port() != ""
+	if ok {
+		a, err := netip.ParseAddr(u.Hostname())
+		ok = err == nil && a.IsLoopback()
+	}
+	if !ok {
+		bad("web.fetcher_url: %q must be http://<loopback address>:<port>, such as http://127.0.0.2:8095", wc.FetcherURL)
+	}
+	c.Web.FetcherURL = strings.TrimSuffix(wc.FetcherURL, "/")
+	if wc.FetcherSecretFile == "" || !filepath.IsAbs(wc.FetcherSecretFile) {
+		bad("web.fetcher_secret_file: must be an absolute path")
+	}
+	if wc.MaxConcurrent < 1 || wc.MaxConcurrent > 64 {
+		bad("web.max_concurrent: %d not in 1..64", wc.MaxConcurrent)
+	}
+	if wc.TimeoutS < 1 || wc.TimeoutS > 120 {
+		bad("web.timeout_s: %d not in 1..120", wc.TimeoutS)
+	}
 }
 
 // CkptPath resolves the engine's checkpoint folder ("auto" is the engine's own default under $HOME).

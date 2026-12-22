@@ -61,6 +61,7 @@ type opts struct {
 	noStart   bool
 	keepAlive int
 	mmproj    bool // run the engine with a vision projector
+	cfgHook   func(*config.Config)
 }
 
 func newHarness(t *testing.T, o opts) *harness {
@@ -109,6 +110,9 @@ func newHarness(t *testing.T, o opts) *harness {
 	}
 	if o.limits != nil {
 		o.limits(&cfg.Limits)
+	}
+	if o.cfgHook != nil {
+		o.cfgHook(&cfg)
 	}
 	if err := cfg.Check(); err != nil {
 		t.Fatal(err)

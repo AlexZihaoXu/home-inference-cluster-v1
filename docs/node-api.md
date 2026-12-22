@@ -1,7 +1,9 @@
 # Node API (v1)
 
 The compute node runs one inference engine on a GPU machine and serves this HTTP API. The web UI (on another
-machine) calls the node; the node never calls out. The machine-readable contract is
+machine) calls the node; the node itself never calls out. Optionally, a node can also act as a **web proxy** for the
+web UI's search and page tools (section 12): a separate fetcher service on the same machine makes those requests,
+so the node and engine stay offline. A node can also be a web proxy only, with no engine. The machine-readable contract is
 [`spec/node.openapi.yaml`](../spec/node.openapi.yaml); this page explains it.
 
 **In short**
@@ -12,6 +14,7 @@ machine) calls the node; the node never calls out. The machine-readable contract
 - Thinking effort uses OpenAI's levels: `none` < `minimal` < `low` < `medium` < `high` < `xhigh`. Each model lists
   the levels it really supports; other levels map to the nearest one.
 - Stats (CPU, RAM, GPU, temperatures, disk), engine control, settings with rollback, logs and an audit trail.
+- Optional web proxy (`POST /v1/web/fetch`), off by default, for keys with the `web` permission.
 
 ## Contents
 
@@ -26,6 +29,7 @@ machine) calls the node; the node never calls out. The machine-readable contract
 9. [Watchdog](#9-watchdog)
 10. [Configuration](#10-configuration)
 11. [Notes for the web UI](#11-notes-for-the-web-ui)
+12. [Web proxy](#12-web-proxy)
 
 ## 1. Keys and access
 
@@ -33,6 +37,10 @@ machine) calls the node; the node never calls out. The machine-readable contract
 |---|---|---|
 | inference | `nk_inf_` | chat, models, node info, load and stats |
 | admin | `nk_adm_` | everything above, plus `/v1/admin/*` |
+
+**Permissions.** A key can also list `"permissions": ["web"]` in the config: it may then use the web proxy
+(`POST /v1/web/fetch`). No role implies it, admin included. `node keygen -role web` makes a key for this
+(prefix `nk_web_`, role `inference`, permission `web`); `node hash-key ... -web` adds it to a key you chose.
 
 - Send as `Authorization: Bearer <key>`.
 - `node keygen` makes both keys: 32 random bytes, base64url, after the prefix. It prints each key once, and the
@@ -62,17 +70,18 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
   | 400 | `invalid_json`, `invalid_request`, `context_length_exceeded`, `invalid_settings` | bad body or values; `param` names the field |
   | 400 | `images_not_supported`, `remote_image_not_allowed`, `unsupported_image_format`, `invalid_image`, `image_role_not_allowed` | image parts; see [Images](#images) |
   | 401 | `unauthorized` | missing or wrong key |
-  | 403 | `forbidden`, `source_not_allowed` | inference key on admin; address not allowed |
-  | 404 | `not_found`, `model_not_found` | |
+  | 403 | `forbidden`, `source_not_allowed` | inference key on admin, or no `web` permission; address not allowed |
+  | 403 | `blocked` | web proxy: the URL, an address or the POST target is not allowed (section 12) |
+  | 404 | `not_found`, `model_not_found`, `no_engine`, `web_disabled` | `no_engine`: chat on a proxy-only node; `web_disabled`: the web proxy is off |
   | 405 | `method_not_allowed` | |
-  | 409 | `conflict`, `operation_in_progress` | engine already running/stopped, or another start/stop/restart is running |
+  | 409 | `conflict`, `operation_in_progress`, `no_engine` | engine already running/stopped, another start/stop/restart is running, or no engine (proxy-only) |
   | 412 | `precondition_failed` | `If-Match` does not match the settings version |
   | 413 | `payload_too_large` | body over `limits.max_body_mib` |
   | 415 | `unsupported_media_type` | body is not `application/json` |
-  | 429 | `queue_full` | all slots busy and the queue is full; `Retry-After` |
-  | 502 | `engine_error` | the engine failed |
-  | 503 | `engine_unavailable`, `queue_timeout` | engine starting, draining, stopped or tripped; `Retry-After` |
-  | 504 | `timeout` | request ran longer than `limits.request_timeout_s` |
+  | 429 | `queue_full`, `web_busy` | all slots busy and the queue is full; too many web fetches at once; `Retry-After` |
+  | 502 | `engine_error`, `fetch_failed` | the engine failed; the web fetch failed (DNS, connect, TLS, redirects) |
+  | 503 | `engine_unavailable`, `queue_timeout`, `web_unavailable` | engine starting, draining, stopped or tripped; the web fetcher is not running; `Retry-After` |
+  | 504 | `timeout` | request ran longer than `limits.request_timeout_s`, or the web fetch's deadline |
 
 - **Request IDs**: every response has `X-Request-Id`. Send your own (`[A-Za-z0-9._:-]{1,64}`) to correlate logs
   across the web UI and the node; otherwise the node makes one.
@@ -101,6 +110,7 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
 | `PUT /v1/admin/settings` | admin | save pending settings (applied on restart); `If-Match` |
 | `GET /v1/admin/logs` | admin | `?source=engine|node&tail=200`; JSON, or SSE with `?follow=true` / `Accept: text/event-stream` |
 | `GET /v1/admin/audit?limit=100` | admin | who changed what, when |
+| `POST /v1/web/fetch` | key with `web` | web proxy: one outgoing HTTP request (section 12); 404 `web_disabled` when off |
 
 ## 4. Chat completions
 
@@ -316,7 +326,9 @@ out while thinking has `truncated_in_thinking: true` (see above).
 ## 7. Node info, load and stats
 
 **`GET /v1/node/info`**: `name`, `version`, `api_version`, `go_version`, `started_at`, `uptime_s`, `adapter`,
-`engine: {name, version, state}`.
+`engine: {name, version, state}`, `capabilities: {chat, web_fetch}` and `web: {enabled, methods}`. The web UI finds
+proxy nodes by `capabilities.web_fetch`. A proxy-only node has `adapter: "none"`, engine state `none` and
+`capabilities.chat: false`.
 
 **`GET /v1/node/load`** (for picking a node):
 
@@ -332,7 +344,9 @@ available, used, swap total, swap used), `gpus` (per AMD GPU: `pci`, `vram_used_
 `busy_pct`, `temp_edge_c`, `temp_hotspot_c`, `temp_mem_c`, `power_w`, `power_limit_w`, `fan_rpm`, `fan_pct`,
 `sclk_mhz`, `mclk_mhz`; `null` when a card does not report a value), `disks` (by role: `root`, `state`,
 `checkpoints`; free and total bytes, no paths), `checkpoints` (`enabled`, `bytes`, `files`), `engine` (state,
-since, slots busy, queue, last error, last exit), `watchdog` (limits and the last events).
+since, slots busy, queue, last error, last exit), `watchdog` (`active`, limits and the last events; not active on a
+proxy-only node), `web` (`enabled`; when on also `fetcher` `up`/`down`, `active`, `requests_total`,
+`failed_total`, `refused_total`).
 
 Power limit and fan are **read-only**. No endpoint or setting changes them.
 
@@ -445,10 +459,15 @@ others). See [`node/config.example.json`](../node/config.example.json). Unknown 
   absent = no images), `capabilities` (`tools`), `defaults`, `thinking_levels`. Images are on exactly when
   `mmproj` is set; an old `capabilities.images` field is still accepted but must agree with `mmproj`.
 - `watchdog`: limits above.
+- `web` (optional, off by default): `enabled`, `fetcher_url` (default `http://127.0.0.2:8095`, loopback only),
+  `fetcher_secret_file` (absolute path, mode 600), `max_concurrent` (4), `timeout_s` (30). See section 12.
+- **Proxy-only node**: `"engine": {"adapter": "none"}`, `"models": []` and `web.enabled: true`. Every other
+  engine field is ignored.
 - `state_dir`: where `settings.json` (admin changes) and `audit.jsonl` live; default: the config file's folder.
   `settings.json` wins over `engine.settings` once it exists; delete it to start again from the config.
 
-Commands: `node serve [-config FILE]`, `node keygen`, `node hash-key`, `node version`.
+Commands: `node serve [-config FILE]`, `node webfetch -config FILE` (the web fetcher, section 12),
+`node keygen [-role both|inference|admin|web]`, `node hash-key -role ROLE -name NAME [-web]`, `node version`.
 
 **Running it**: the engine needs the GPU device files (`/dev/kfd`, `/dev/dri/renderD*`), so the user running the
 node must be in the `render` (and `video`) group, or run the node as a systemd service with
@@ -492,3 +511,75 @@ Not built yet; this is what it needs from the node.
   turn, so keep the conversation's images under about 24 MiB together.
 - Use streaming for long prompts: a non-streaming request sends no bytes until the reply is done, and proxies may
   cut it.
+
+## 12. Web proxy
+
+Optional, off by default. The web UI's chat tools (`web_search`, `open_page`) can send their HTTP requests through a
+node, so websites see the node's connection instead of the web server's. **The logic stays on the web server**
+(search parsing, page extraction, which links may be opened); the node only makes the request and returns the raw
+reply.
+
+**How it runs.** The node does not fetch anything itself. It checks the key, the request shape and the URL, limits
+how many fetches run at once (`web.max_concurrent`), logs, and forwards to the **fetcher**: the same binary run as
+`node webfetch`, a separate service listening on 127.0.0.2 only, with its own sandbox (internet yes, private ranges
+no, no GPU, no writable files). So the engine, a child of the node, stays offline. The node authenticates to the
+fetcher with a shared secret (a file both read) and connects from 127.0.0.2, so the fetcher's firewall can keep
+127.0.0.1, where the engine listens, closed. See [running-the-node.md](running-the-node.md#web-proxy).
+
+**`POST /v1/web/fetch`** (key with the `web` permission):
+
+```json
+{"url": "https://example.com/page", "method": "GET",
+ "headers": {"accept": "text/html", "accept-language": "en"},
+ "max_bytes": 2097152, "timeout_ms": 15000, "max_redirects": 5}
+```
+
+| Field | Notes |
+|---|---|
+| `url` | http or https, up to 4096 characters |
+| `method` | `GET` (default) or `POST`. POST only to the fetcher's allowlist of exact URLs (`post_allow`, default `https://mcp.exa.ai/mcp`; scheme, host, port and path must match, any query) |
+| `body` | POST only: JSON text, up to 64 KiB |
+| `headers` | only `accept`, `accept-language`, and for POST `content-type: application/json`. Anything else is refused, `user-agent`, `cookie` and `authorization` included |
+| `max_bytes` | body cap after decompression; default 2 MiB, at most the fetcher's `max_body_mib` (4). A longer body is cut and `truncated` is true |
+| `timeout_ms` | one deadline for DNS, connect, TLS, redirects and body; default 15000, at most `web.timeout_s` and the fetcher's `timeout_s` |
+| `max_redirects` | 0–5, default 5. POST never follows redirects. A redirect past the limit is `502 fetch_failed` |
+
+Reply (200, whatever HTTP status the site answered; the caller decides what a 404 means):
+
+```json
+{"object": "web.fetch", "status": 200, "url": "https://example.com/page", "content_type": "text/html; charset=utf-8",
+ "body_base64": "PCFkb2N0eXBl…", "bytes": 1256, "truncated": false, "redirects": 0, "ms": 182}
+```
+
+`url` is the final URL after redirects. Errors: `400 invalid_request`, `403 blocked` (with the reason, e.g.
+`address not allowed (private)` or `redirected to http://127.0.0.1:8090, which is not allowed: …`),
+`404 web_disabled`, `429 web_busy`, `502 fetch_failed`, `503 web_unavailable` (fetcher not running), `504 timeout`.
+
+**What the fetcher allows.** It never trusts its caller, the node included:
+
+- http and https only; no user name or password in the URL; ports 80, 443, 8080 and 8443 only.
+- No local names: `localhost`, single labels, `.local`, `.internal`, `.lan`, `.home.arpa`, `.ts.net`, `.onion`,
+  `.test` and similar; no odd IPv4 forms (`127.1`, `0x7f.0.0.1`, `2130706433`).
+- **Public addresses only.** IPv4: not this-network 0/8, private 10/8, 172.16/12 and 192.168/16, CGNAT and
+  Tailscale 100.64/10, loopback 127/8, link-local 169.254/16, multicast 224/4, reserved 240/4, and the IETF,
+  documentation, benchmarking, 6to4-relay, AS112 and AMT blocks. IPv6: global unicast 2000::/3 only (so no
+  loopback, unspecified, unique local fc00::/7, link-local, site-local, multicast, NAT64 64:ff9b::/96 and
+  64:ff9b:1::/48, IPv4-compatible), minus Teredo and the other 2001::/23 blocks, documentation 2001:db8::/32 and
+  3fff::/20, and 6to4 2002::/16. IPv4-mapped addresses are judged by the IPv4 address inside. This is the web
+  server's list (`web/server/src/web/ip.ts`); both test suites read `web/server/test/address-cases.json`.
+- A name is resolved once, and **every** address it resolves to must be public (one private address is enough to
+  refuse). The connection goes to those checked addresses, and each socket is checked again right before it
+  connects (Go's `net.Dialer.Control`), so a DNS answer that changes (DNS rebinding) can't reach a private address.
+- Every redirect is checked again the same way, at most 5.
+- One deadline for everything; the body cap counts decompressed bytes, so a small gzip can't inflate past it.
+- No proxy from the environment (`HTTP_PROXY` and friends are ignored), no cookies, an honest
+  `User-Agent: inference-v1-node-webfetch/0.1 (web proxy for a self-hosted chat assistant)`.
+- Logs (node and fetcher): method, host, status, size and time per fetch; never the path, query or body (they can
+  hold search terms or keys).
+
+**Proxy-only nodes** (`engine.adapter: "none"`): `/v1/models` is an empty list, chat answers
+`404 no_engine`, engine start/stop/restart answer `409 no_engine`, info, load and stats work (engine state `none`,
+watchdog not active: there is no engine to protect), and `/healthz` is up when the fetcher answers.
+
+**Privacy.** Websites see the proxy node's address (for a home node: the home connection). Fine while the platform
+has one user; limit the `web` permission to the owner's account before there are others.

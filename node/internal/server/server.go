@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"log/slog"
 	"net"
 	"net/http"
@@ -34,6 +35,7 @@ type Server struct {
 	Audit    *Audit
 	Log      *slog.Logger
 	Version  string
+	Web      *WebProxy // nil when the web proxy is off
 
 	started time.Time
 }
@@ -65,10 +67,11 @@ func (s *Server) Handler() http.Handler {
 	route("PUT /v1/admin/settings", adm, s.putSettings)
 	route("GET /v1/admin/logs", adm, s.logs)
 	route("GET /v1/admin/audit", adm, s.audit)
+	mux.Handle("POST /v1/web/fetch", s.requireWeb(s.webFetch))
 	// Same paths with any other method: JSON 405 instead of the default text.
 	for _, p := range []string{"/healthz", "/v1/chat/completions", "/v1/models", "/v1/models/{id}", "/v1/node/info",
 		"/v1/node/load", "/v1/node/stats", "/v1/node/stats/stream", "/v1/admin/engine", "/v1/admin/engine/{action}",
-		"/v1/admin/settings", "/v1/admin/logs", "/v1/admin/audit"} {
+		"/v1/admin/settings", "/v1/admin/logs", "/v1/admin/audit", "/v1/web/fetch"} {
 		mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, apiErr(405, "method_not_allowed", r.Method+" is not allowed here"))
 		})
@@ -175,9 +178,15 @@ func actorOf(r *http.Request) *actor {
 	return a
 }
 
-// healthz needs no key and says only up (engine ready) or down.
+// healthz needs no key and says only up (engine ready) or down. A proxy-only node is up when its fetcher answers.
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
-	if s.Engine.Status().State == engine.Ready {
+	up := s.Engine.Status().State == engine.Ready
+	if s.Cfg.ProxyOnly() && s.webEnabled() {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		up = s.Web.Client.Healthy(ctx)
+		cancel()
+	}
+	if up {
 		writeJSON(w, 200, map[string]string{"status": "up"})
 		return
 	}

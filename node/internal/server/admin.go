@@ -49,6 +49,8 @@ func (s *Server) engineAction(w http.ResponseWriter, r *http.Request) {
 		code := "conflict"
 		if errors.Is(err, engine.ErrBusy) {
 			code = "operation_in_progress"
+		} else if errors.Is(err, engine.ErrNoEngine) {
+			code = "no_engine"
 		}
 		writeError(w, r, apiErr(409, code, err.Error()))
 		return

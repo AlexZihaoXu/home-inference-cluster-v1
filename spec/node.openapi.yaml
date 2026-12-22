@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Inference node API
   version: "1.0.0"
-  summary: Compute node of the inference platform. The web UI calls it; it never calls out.
+  summary: Compute node of the inference platform. The web UI calls it; it never calls out itself (the optional web proxy runs in a separate fetcher service).
   description: |
     OpenAI-compatible chat plus node stats and admin. Human-readable version: docs/node-api.md.
     Every response has an X-Request-Id header. Errors use the Error schema. No CORS headers are sent.
@@ -14,6 +14,7 @@ tags:
   - name: inference
   - name: node
   - name: admin
+  - name: web
 
 paths:
   /healthz:
@@ -307,6 +308,43 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Error" }
 
+  /v1/web/fetch:
+    post:
+      tags: [web]
+      summary: Web proxy - one outgoing HTTP request, made by the node's fetcher service.
+      description: |
+        Needs a key with the "web" permission (not implied by any role). Off by default (404 web_disabled). The fetcher
+        allows http(s) to public addresses only, on ports 80, 443, 8080 and 8443; checks the address it connects to
+        (DNS rebinding) and every redirect (at most 5); POST only to its allowlist of exact URLs (default
+        https://mcp.exa.ai/mcp). Any HTTP status from the site is a 200 here, with that status in the body.
+        See docs/node-api.md section 12.
+      security:
+        - webKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebFetchRequest" }
+      responses:
+        "200":
+          description: The site's reply
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebFetchResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: No web permission (forbidden), or the URL, an address or the POST target is not allowed (blocked)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Retry" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Retry" }
+        "504": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     inferenceKey:
@@ -317,6 +355,10 @@ components:
       type: http
       scheme: bearer
       description: nk_adm_...
+    webKey:
+      type: http
+      scheme: bearer
+      description: A key with the "web" permission in the node config (keygen -role web makes nk_web_...).
 
   headers:
     RequestID:
@@ -358,7 +400,8 @@ components:
                 remote_image_not_allowed, unsupported_image_format, invalid_image, image_role_not_allowed, unauthorized, forbidden,
                 source_not_allowed, not_found, model_not_found, method_not_allowed, conflict, operation_in_progress,
                 precondition_failed, payload_too_large, unsupported_media_type, queue_full, queue_timeout,
-                engine_unavailable, engine_error, timeout, internal_error]
+                engine_unavailable, engine_error, timeout, internal_error, no_engine, web_disabled, blocked, web_busy,
+                fetch_failed, web_unavailable]
             type:
               type: string
               description: OpenAI-style class, for OpenAI clients.
@@ -651,13 +694,23 @@ components:
         go_version: { type: string }
         started_at: { type: string, format: date-time }
         uptime_s: { type: integer }
-        adapter: { type: string }
+        adapter: { type: string, description: '"none" on a proxy-only node' }
         engine:
           type: object
           properties:
             name: { type: string }
             version: { type: string }
             state: { $ref: "#/components/schemas/EngineState" }
+        capabilities:
+          type: object
+          properties:
+            chat: { type: boolean, description: false on a proxy-only node }
+            web_fetch: { type: boolean, description: the web proxy is on }
+        web:
+          type: object
+          properties:
+            enabled: { type: boolean }
+            methods: { type: array, items: { enum: [GET, POST] } }
 
     NodeLoad:
       type: object
@@ -750,9 +803,21 @@ components:
             queued: { type: integer }
             last_error: { type: string }
             last_exit: { $ref: "#/components/schemas/ExitInfo" }
+        web:
+          type: object
+          description: The web proxy. Counts and fetcher state only when enabled.
+          properties:
+            enabled: { type: boolean }
+            methods: { type: array, items: { enum: [GET, POST] } }
+            fetcher: { enum: [up, down] }
+            active: { type: integer }
+            requests_total: { type: integer }
+            failed_total: { type: integer }
+            refused_total: { type: integer }
         watchdog:
           type: object
           properties:
+            active: { type: boolean, description: false on a proxy-only node }
             limits:
               type: object
               properties:
@@ -768,7 +833,8 @@ components:
             events: { type: array, items: { $ref: "#/components/schemas/WatchdogEvent" } }
 
     EngineState:
-      enum: [stopped, starting, ready, draining, stopping, failed, tripped]
+      enum: [stopped, starting, ready, draining, stopping, failed, tripped, none]
+      description: none = a proxy-only node (no engine)
 
     ExitInfo:
       type: [object, "null"]
@@ -838,3 +904,33 @@ components:
         old: {}
         new: {}
         result: { type: string }
+
+    WebFetchRequest:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url: { type: string, maxLength: 4096, description: http or https }
+        method: { enum: [GET, POST], default: GET }
+        headers:
+          type: object
+          description: Only accept, accept-language, and for POST content-type (application/json).
+          additionalProperties: { type: string, maxLength: 512 }
+        body: { type: string, maxLength: 65536, description: POST only; JSON text }
+        max_bytes: { type: integer, minimum: 0, description: "Body cap after decompression; default 2 MiB, at most the fetcher's max_body_mib" }
+        timeout_ms: { type: integer, minimum: 0, description: "One deadline for everything; default 15000, capped by web.timeout_s and the fetcher's timeout_s" }
+        max_redirects: { type: integer, minimum: 0, maximum: 5, default: 5, description: POST never follows redirects }
+
+    WebFetchResponse:
+      type: object
+      required: [object, status, url, content_type, body_base64, bytes, truncated, redirects]
+      properties:
+        object: { const: web.fetch }
+        status: { type: integer, description: "The site's HTTP status" }
+        url: { type: string, description: The final URL after redirects }
+        content_type: { type: string }
+        body_base64: { type: string, contentEncoding: base64 }
+        bytes: { type: integer }
+        truncated: { type: boolean }
+        redirects: { type: integer }
+        ms: { type: integer }

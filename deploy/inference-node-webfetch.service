@@ -1,0 +1,73 @@
+# systemd unit for the node's web fetcher: the outgoing side of the optional web proxy (POST /v1/web/fetch).
+# See docs/running-the-node.md ("Web proxy"). It runs apart from the node so the engine (a child of the node)
+# stays offline; the node reaches it on 127.0.0.2 with a shared secret.
+#
+# Files (owned by root or NODE_USER, mode 600; systemd hands copies to the service, which runs as a throwaway
+# user and can read nothing else):
+#   /etc/inference-node/webfetch.json     fetcher config, "secret_file": "webfetch.secret"
+#   /etc/inference-node/webfetch.secret   the secret, also named in the node config (web.fetcher_secret_file)
+[Unit]
+Description=inference-v1 node web fetcher (web proxy)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+LoadCredential=webfetch.json:/etc/inference-node/webfetch.json
+LoadCredential=webfetch.secret:/etc/inference-node/webfetch.secret
+ExecStart=/usr/local/bin/inference-node webfetch -config ${CREDENTIALS_DIRECTORY}/webfetch.json
+Restart=on-failure
+RestartSec=5
+
+# Small: it holds at most max_concurrent replies of max_body_mib each.
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=64
+LimitNOFILE=1024
+UMask=0077
+
+# No GPU (no render/video groups, no devices), no writable files, nothing from home.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateDevices=yes
+PrivateTmp=yes
+PrivateIPC=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6
+
+# Network, second layer (the fetcher checks every address itself first): the internet yes, private and special
+# ranges no. IPAddressAllow= wins over IPAddressDeny=, so the allows below punch exact holes: 127.0.0.2 for the
+# listener (the fetcher listens there and the node connects from there, so 127.0.0.1, where the engine and other
+# local services listen, stays closed even to this layer) and the local DNS stub (systemd-resolved, 127.0.0.53;
+# put your resolver here if it differs).
+IPAddressDeny=0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.0.2.0/24
+IPAddressDeny=192.31.196.0/24 192.52.193.0/24 192.88.99.0/24 192.168.0.0/16 192.175.48.0/24 198.18.0.0/15
+IPAddressDeny=198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4
+# IPv6: everything outside global unicast 2000::/3 (loopback, mapped, NAT64, ULA, link-local, multicast), and the
+# special blocks inside it.
+IPAddressDeny=::/3 4000::/2 8000::/1 2001::/23 2001:db8::/32 2002::/16 3fff::/20
+IPAddressAllow=127.0.0.2/32 127.0.0.53/32
+
+[Install]
+WantedBy=multi-user.target

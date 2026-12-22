@@ -329,6 +329,10 @@ func acquireErr(err error) *APIError {
 }
 
 func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
+	if s.Cfg.ProxyOnly() {
+		writeError(w, r, apiErr(404, "no_engine", "this node has no engine or models: it is a web proxy only"))
+		return
+	}
 	var b chatBody
 	if e := s.readBody(w, r, &b); e != nil {
 		writeError(w, r, e)

@@ -27,6 +27,7 @@ const (
 	Stopping State = "stopping"
 	Failed   State = "failed"  // did not start, or exited on its own
 	Tripped  State = "tripped" // stopped by the watchdog
+	NoEngine State = "none"    // a proxy-only node (adapter "none"): there is no engine
 )
 
 // Errors for callers.
@@ -107,6 +108,9 @@ type Manager struct {
 // Init prepares the manager; call once before use.
 func (m *Manager) Init() {
 	m.state, m.since = Stopped, time.Now().UTC()
+	if m.Adapter.Name() == "none" {
+		m.state = NoEngine
+	}
 	m.runCtx, m.runCancel = context.WithCancel(context.Background())
 	m.runCancel()
 	m.recent = NewRecent(20)
@@ -254,6 +258,9 @@ func (m *Manager) Wait() {
 
 // Start starts the engine in the background with the pending settings (or the active ones).
 func (m *Manager) Start() error {
+	if m.Adapter.Name() == "none" {
+		return ErrNoEngine
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.proc != nil {
@@ -271,6 +278,9 @@ func (m *Manager) Start() error {
 
 // Stop drains (up to drain), then stops the engine, in the background.
 func (m *Manager) Stop(drain time.Duration) error {
+	if m.Adapter.Name() == "none" {
+		return ErrNoEngine
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.proc == nil {
@@ -288,6 +298,9 @@ func (m *Manager) Stop(drain time.Duration) error {
 
 // Restart drains, stops and starts again; pending settings take effect.
 func (m *Manager) Restart(drain time.Duration) error {
+	if m.Adapter.Name() == "none" {
+		return ErrNoEngine
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.beginOp("restart"); err != nil {

@@ -1,7 +1,8 @@
 # Running the node
 
 The node is meant to run as a **systemd service** (the chosen way). The unit is
-[`deploy/inference-node.service`](../deploy/inference-node.service).
+[`deploy/inference-node.service`](../deploy/inference-node.service). The optional web proxy adds a second service,
+the fetcher ([Web proxy](#web-proxy)).
 
 Why a service and not a plain program:
 
@@ -54,6 +55,78 @@ example):
 The node then starts the engine with `--mmproj PATH` and reports `capabilities.images: true`; leave it empty (or
 out) for a text-only model. The file must exist when the node starts (it counts in the model fingerprint), and the
 service must be able to read it. Changing it needs a node restart.
+
+## Web proxy
+
+Optional, off by default: the node can make the web UI's search and page requests from its own internet
+connection (API: [node-api.md section 12](node-api.md#12-web-proxy)). Two services work together:
+
+- **The node** (`inference-node serve`) checks the key (it needs the `web` permission), the request and the URL,
+  limits and logs, and forwards to the fetcher. Its own unit keeps no internet access, and neither does the engine.
+- **The fetcher** (`inference-node webfetch`), a separate service: it makes the request. It listens on
+  127.0.0.2:8095 only and checks every address it connects to (public addresses only, DNS rebinding and redirects
+  included). Its unit, [`deploy/inference-node-webfetch.service`](../deploy/inference-node-webfetch.service), is a
+  strict sandbox and a second layer: a throwaway user (`DynamicUser=`), no GPU or devices, no writable files, no home,
+  256 MiB, a system call filter, and a firewall (`IPAddressDeny=`) that drops private, CGNAT/Tailscale, link-local,
+  loopback and other special ranges, IPv4 and IPv6. `IPAddressAllow=` wins over the denies and punches two exact
+  holes: 127.0.0.2 (its listener; the node connects from there too, so 127.0.0.1, where the engine listens, stays
+  closed) and 127.0.0.53 (systemd-resolved's DNS stub; change it if `/etc/resolv.conf` names another local
+  resolver).
+
+The node and the fetcher share a secret: a file the node reads directly, and systemd hands the fetcher a copy
+(`LoadCredential=`). It stops other local programs from using the fetcher. (The engine runs as the node's user and
+could read the file too; the fetcher's own rules still apply to anything that uses it.)
+
+### Node and fetcher on a GPU node
+
+```sh
+# the secret, and the fetcher config (no keys in it)
+sudo install -m 0600 -o NODE_USER /dev/null /etc/inference-node/webfetch.secret      # empty, mode 600 first
+head -c 32 /dev/urandom | base64 | tr -d '=+/\n' | sudo tee /etc/inference-node/webfetch.secret >/dev/null
+sudo install -m 0600 node/webfetch.example.json /etc/inference-node/webfetch.json   # "secret_file": "webfetch.secret"
+
+sudo install -m 0644 deploy/inference-node-webfetch.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now inference-node-webfetch
+```
+
+In the node config, turn it on and give a key the `web` permission (existing keys don't get it):
+
+```json
+"web": { "enabled": true, "fetcher_url": "http://127.0.0.2:8095",
+         "fetcher_secret_file": "/etc/inference-node/webfetch.secret", "max_concurrent": 4, "timeout_s": 30 },
+"keys": [ ..., { "name": "webui-web", "role": "inference", "sha256": "…", "permissions": ["web"] } ]
+```
+
+`inference-node keygen -role web` makes such a key (prints it once, and the entry). Restart the node. Check:
+`ss -ltnp` shows the fetcher only on 127.0.0.2:8095; `GET /v1/node/info` shows `capabilities.web_fetch: true`
+and `GET /v1/node/stats` shows `web.fetcher: "up"`. If the node unit uses `IPAddressAllow=`, it must allow
+127.0.0.2 (`localhost` covers it).
+
+`webfetch.json` fields: `listen` (loopback only, default `127.0.0.2:8095`), `secret_file` (relative to the config
+file), `post_allow` (exact URLs that may receive a POST; default `["https://mcp.exa.ai/mcp"]`), `max_body_mib` (4),
+`timeout_s` (30), `max_concurrent` (8), `log.level`.
+
+### Proxy-only node (no GPU, no engine)
+
+The same two services, with a node config that has no engine and no models:
+
+```json
+{
+  "node": { "name": "proxy-1" },
+  "listen": { "address": "100.x.y.z", "port": 8090 },
+  "allowed_sources": ["<web server's Tailscale address>"],
+  "keys": [ { "name": "webui-web", "role": "inference", "sha256": "…", "permissions": ["web"] } ],
+  "engine": { "adapter": "none" },
+  "models": [],
+  "web": { "enabled": true, "fetcher_secret_file": "/etc/inference-node/webfetch.secret" },
+  "state_dir": "/var/lib/inference-node"
+}
+```
+
+On such a node the unit needs no GPU groups, locked memory or big memory cap: drop `SupplementaryGroups=`,
+`LimitMEMLOCK=` and set `MemoryMax=256M`. Chat answers `404 no_engine`, `/v1/models` is empty, and the watchdog
+doesn't run (there is no engine to stop); stats still work.
 
 ## Defaults chosen so far
 

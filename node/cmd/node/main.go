@@ -1,9 +1,10 @@
 // Command node is the compute node: it runs one inference engine and serves the node API.
 //
 //	node serve [-config FILE]       run the node
-//	node keygen [-role both|inference|admin]
+//	node webfetch -config FILE      run the web fetcher (the optional web proxy's outgoing side; its own service)
+//	node keygen [-role both|inference|admin|web]
 //	                                make random keys; prints each key once, and the config entries (hashes only)
-//	node hash-key -role ROLE -name NAME
+//	node hash-key -role ROLE -name NAME [-web]
 //	                                read a key you chose from stdin and print its config entry
 //	node version
 package main
@@ -37,6 +38,7 @@ import (
 	"github.com/AlexZihaoXu/inference-v1/node/internal/server"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/stats"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/watchdog"
+	"github.com/AlexZihaoXu/inference-v1/node/internal/webfetch"
 )
 
 // Version of the node; set with -ldflags "-X main.Version=..." in releases.
@@ -50,6 +52,8 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		err = serve(os.Args[2:])
+	case "webfetch":
+		err = webFetch(os.Args[2:])
 	case "keygen":
 		err = keygen(os.Args[2:], os.Stdout)
 	case "hash-key":
@@ -66,7 +70,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: node serve [-config FILE] | keygen [-role both|inference|admin] | hash-key -role ROLE -name NAME | version")
+	fmt.Fprintln(os.Stderr, "usage: node serve [-config FILE] | webfetch -config FILE | keygen [-role both|inference|admin|web] | hash-key -role ROLE -name NAME [-web] | version")
 	os.Exit(2)
 }
 
@@ -79,16 +83,28 @@ func defaultConfigPath() string {
 }
 
 type keyEntry struct {
-	Name   string `json:"name"`
-	Role   string `json:"role"`
-	SHA256 string `json:"sha256"`
+	Name        string   `json:"name"`
+	Role        string   `json:"role"`
+	SHA256      string   `json:"sha256"`
+	Permissions []string `json:"permissions,omitempty"`
 }
 
 func keygen(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("keygen", flag.ContinueOnError)
-	role := fs.String("role", "both", "both, inference or admin")
+	role := fs.String("role", "both", "both, inference, admin or web")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *role == "web" {
+		k, err := auth.GenerateWeb()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Key (shown once; give it to the web server for the web proxy, store it nowhere else):")
+		fmt.Fprintf(out, "  %-9s %s\n", "web", k)
+		b, _ := json.MarshalIndent([]keyEntry{{Name: "webui-web", Role: "inference", SHA256: auth.Hash(k), Permissions: []string{"web"}}}, "", "  ")
+		fmt.Fprintf(out, "\nConfig \"keys\" entry (hash only):\n%s\n", b)
+		return nil
 	}
 	var roles []auth.Role
 	switch *role {
@@ -99,7 +115,7 @@ func keygen(args []string, out io.Writer) error {
 	case "admin":
 		roles = []auth.Role{auth.RoleAdmin}
 	default:
-		return errors.New("-role must be both, inference or admin")
+		return errors.New("-role must be both, inference, admin or web")
 	}
 	var entries []keyEntry
 	fmt.Fprintln(out, "Keys (shown once; give them to the web UI, store them nowhere else):")
@@ -120,6 +136,7 @@ func hashKey(args []string, in io.Reader, out io.Writer) error {
 	fs := flag.NewFlagSet("hash-key", flag.ContinueOnError)
 	role := fs.String("role", "", "inference or admin")
 	name := fs.String("name", "", "name for the key in the config")
+	web := fs.Bool("web", false, "give the key the web permission (web proxy)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -134,7 +151,11 @@ func hashKey(args []string, in io.Reader, out io.Writer) error {
 	if err := auth.CheckChosenKey(key); err != nil {
 		return err
 	}
-	b, _ := json.MarshalIndent(keyEntry{Name: *name, Role: *role, SHA256: auth.Hash(key)}, "", "  ")
+	e := keyEntry{Name: *name, Role: *role, SHA256: auth.Hash(key)}
+	if *web {
+		e.Permissions = []string{"web"}
+	}
+	b, _ := json.MarshalIndent(e, "", "  ")
 	fmt.Fprintln(out, string(b))
 	return nil
 }
@@ -160,8 +181,12 @@ func serve(args []string) error {
 	}
 	stop := make(chan struct{})
 	go n.Stats.Run(stop)
-	go n.Watchdog.Run(stop)
-	if cfg.Engine.Autostart {
+	if cfg.ProxyOnly() {
+		log.Info("proxy-only node: no engine, no models, no watchdog; web proxy only")
+	} else {
+		go n.Watchdog.Run(stop)
+	}
+	if cfg.Engine.Autostart && !cfg.ProxyOnly() {
 		if err := n.Engine.Start(); err != nil {
 			log.Error("autostart failed", "error", err.Error())
 		}
@@ -216,22 +241,43 @@ type Node struct {
 
 // Build wires the parts together from a checked configuration.
 func Build(cfg *config.Config, logs *logbuf.Buffer, log *slog.Logger, versionProbe bool) (*Node, error) {
+	var ad engine.Adapter
+	var store *config.Store
+	var ms []*models.Model
+	weightFP := map[string]string{}
+	if cfg.ProxyOnly() {
+		ad, store = engine.None{}, config.MemoryStore(map[string]any{})
+	} else {
+		var err error
+		ad, store, ms, weightFP, err = buildEngine(cfg, versionProbe)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return buildRest(cfg, logs, log, ad, store, ms, weightFP)
+}
+
+// buildEngine reads the models and the adapter's settings.
+func buildEngine(cfg *config.Config, versionProbe bool) (engine.Adapter, *config.Store, []*models.Model, map[string]string, error) {
+	fail := func(err error) (engine.Adapter, *config.Store, []*models.Model, map[string]string, error) {
+		return nil, nil, nil, nil, err
+	}
 	var ms []*models.Model
 	weightFP := map[string]string{}
 	for _, mc := range cfg.Models {
 		m, err := models.FromConfig(mc)
 		if err != nil {
-			return nil, err
+			return fail(err)
 		}
 		fp, err := m.WeightsFingerprint()
 		if err != nil {
-			return nil, fmt.Errorf("model %s: weights or mmproj: %w", m.ID, err)
+			return fail(fmt.Errorf("model %s: weights or mmproj: %w", m.ID, err))
 		}
 		ms = append(ms, m)
 		weightFP[m.ID] = fp
 	}
 	if len(ms) != 1 {
-		return nil, errors.New("the strata adapter serves exactly one model; list one in models")
+		return fail(errors.New("the strata adapter serves exactly one model; list one in models"))
 	}
 	ad := strata.New(strata.Options{
 		Binary: cfg.Engine.Binary, Env: cfg.Engine.Env, WorkDir: cfg.Engine.WorkDir, Port: cfg.Engine.InternalPort,
@@ -243,11 +289,11 @@ func Build(cfg *config.Config, logs *logbuf.Buffer, log *slog.Logger, versionPro
 		errs = ad.Check(initial)
 	}
 	if len(errs) > 0 {
-		return nil, fmt.Errorf("engine.settings: %v", errs)
+		return fail(fmt.Errorf("engine.settings: %v", errs))
 	}
 	store, err := config.OpenStore(cfg.StateDir, initial)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	// Settings saved by an older node may lack new fields: fill them; anything invalid is an error to fix by hand.
 	st := store.Get()
@@ -256,7 +302,7 @@ func Build(cfg *config.Config, logs *logbuf.Buffer, log *slog.Logger, versionPro
 			continue
 		}
 		if _, errs := ad.Schema().Validate(s, true); len(errs) > 0 {
-			return nil, fmt.Errorf("settings.json %s: %v (fix it, or delete the file to start from the config)", name, errs)
+			return fail(fmt.Errorf("settings.json %s: %v (fix it, or delete the file to start from the config)", name, errs))
 		}
 	}
 	if _, err := store.Update(func(s *config.SettingsState) error {
@@ -269,15 +315,22 @@ func Build(cfg *config.Config, logs *logbuf.Buffer, log *slog.Logger, versionPro
 		}
 		return nil
 	}); err != nil {
-		return nil, err
+		return fail(err)
 	}
+	return ad, store, ms, weightFP, nil
+}
 
+// buildRest wires keys, stats, the engine manager, the watchdog, the web proxy and the server.
+func buildRest(cfg *config.Config, logs *logbuf.Buffer, log *slog.Logger, ad engine.Adapter, store *config.Store,
+	ms []*models.Model, weightFP map[string]string) (*Node, error) {
 	var names, hashes []string
 	var roles []auth.Role
+	var web []bool
 	for _, k := range cfg.Keys {
 		names, roles, hashes = append(names, k.Name), append(roles, auth.ParseRole(k.Role)), append(hashes, k.SHA256)
+		web = append(web, k.HasPermission("web"))
 	}
-	au, err := auth.New(names, roles, hashes, cfg.Prefixes)
+	au, err := auth.New(names, roles, hashes, web, cfg.Prefixes)
 	if err != nil {
 		return nil, err
 	}
@@ -306,5 +359,35 @@ func Build(cfg *config.Config, logs *logbuf.Buffer, log *slog.Logger, versionPro
 	mgr.Init()
 	srv := &server.Server{Cfg: cfg, Auth: au, Models: ms, WeightFP: weightFP, Engine: mgr, Stats: col,
 		Watchdog: wd, Logs: logs, Audit: audit, Log: log, Version: Version}
+	if cfg.Web.Enabled {
+		secret, err := webfetch.ReadSecret(cfg.Web.FetcherSecretFile)
+		if err != nil {
+			return nil, fmt.Errorf("web.fetcher_secret_file: %w", err)
+		}
+		srv.Web = server.NewWebProxy(webfetch.NewClient(cfg.Web.FetcherURL, secret), cfg.Web.MaxConcurrent)
+	}
 	return &Node{Server: srv, Engine: mgr, Watchdog: wd, Stats: col}, nil
+}
+
+// webFetch runs the fetcher service: the outgoing side of the web proxy, on localhost only, in its own sandbox.
+func webFetch(args []string) error {
+	fs := flag.NewFlagSet("webfetch", flag.ContinueOnError)
+	cfgPath := fs.String("config", "", "fetcher configuration file (see docs/running-the-node.md)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *cfgPath == "" {
+		return errors.New("-config is required")
+	}
+	cfg, err := webfetch.LoadConfig(*cfgPath)
+	if err != nil {
+		return err
+	}
+	level := map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}[cfg.Log.Level]
+	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	svc := webfetch.NewService(cfg, log)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	log.Info("web fetcher starting", "version", Version, "post_allow", cfg.PostAllow, "max_body_mib", cfg.MaxBodyMiB, "timeout_s", cfg.TimeoutS)
+	return svc.Serve(ctx, cfg.Listen, time.Duration(cfg.TimeoutS)*time.Second)
 }

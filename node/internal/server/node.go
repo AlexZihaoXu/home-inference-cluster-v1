@@ -66,6 +66,8 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		"object": "node.info", "name": s.Cfg.Node.Name, "version": s.Version, "api_version": APIVersion,
 		"go_version": goVersion(), "started_at": s.started, "uptime_s": int64(time.Since(s.started).Seconds()),
 		"adapter": st.Adapter, "engine": map[string]any{"name": st.Engine.Name, "version": st.Engine.Version, "state": st.State},
+		"capabilities": map[string]bool{"chat": !s.Cfg.ProxyOnly(), "web_fetch": s.webEnabled()},
+		"web":          s.webJSON(false),
 	})
 }
 
@@ -86,7 +88,8 @@ func (s *Server) statsJSON() map[string]any {
 		"disks": snap.Disks, "checkpoints": snap.Checkpoints,
 		"engine": map[string]any{"state": st.State, "since": st.Since, "slots_busy": st.SlotsBusy, "queued": st.Queued,
 			"last_error": st.LastError, "last_exit": st.LastExit},
-		"watchdog": map[string]any{"limits": s.Watchdog.PublicLimits(), "events": s.Watchdog.Events()},
+		"watchdog": map[string]any{"active": !s.Cfg.ProxyOnly(), "limits": s.Watchdog.PublicLimits(), "events": s.Watchdog.Events()},
+		"web":      s.webJSON(true),
 	}
 }
 

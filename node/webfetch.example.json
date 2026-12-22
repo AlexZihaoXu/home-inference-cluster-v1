@@ -1,0 +1,9 @@
+{
+  "listen": "127.0.0.2:8095",
+  "secret_file": "webfetch.secret",
+  "post_allow": ["https://mcp.exa.ai/mcp"],
+  "max_body_mib": 4,
+  "timeout_s": 30,
+  "max_concurrent": 8,
+  "log": { "level": "info" }
+}

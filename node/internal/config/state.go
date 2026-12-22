@@ -61,6 +61,11 @@ func OpenStore(dir string, initial map[string]any) (*Store, error) {
 	return s, nil
 }
 
+// MemoryStore keeps settings in memory only (a proxy-only node has no engine settings to save).
+func MemoryStore(initial map[string]any) *Store {
+	return &Store{state: SettingsState{Version: 1, Active: initial, UpdatedAt: time.Now().UTC()}}
+}
+
 // Get returns a deep copy of the state.
 func (s *Store) Get() SettingsState {
 	s.mu.Lock()
@@ -88,6 +93,9 @@ func (s *Store) Update(fn func(st *SettingsState) error) (SettingsState, error) 
 }
 
 func (s *Store) saveLocked() error {
+	if s.path == "" {
+		return nil
+	}
 	data, err := json.MarshalIndent(s.state, "", "  ")
 	if err != nil {
 		return err
