@@ -63,7 +63,9 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
         </button>
       </div>
 
-      <nav className="fade-end thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-5" aria-label="Chats">
+      {/* A 6 px scrollbar in a space kept for it, plus 1 px: the same 7 px as px-2, so the rows' "..." stay
+          under the gear whether the list scrolls or not. */}
+      <nav className="fade-end thin-scroll sidebar-scroll min-h-0 flex-1 overflow-y-auto pb-5 pl-2 pr-px" aria-label="Chats">
         {pinned.length > 0 && <Section title="Pinned" chats={pinned} path={path} go={go} />}
         <Section title="Recents" chats={recents} path={path} go={go} empty="No chats yet" />
       </nav>

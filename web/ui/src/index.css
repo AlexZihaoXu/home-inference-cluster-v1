@@ -384,6 +384,12 @@
 .thin-scroll::-webkit-scrollbar-button,
 .fold-cap::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 
+/* The chat list (Sidebar): a narrower scrollbar in a gutter that's always kept, so the rows don't move
+   when the list starts to scroll. */
+.sidebar-scroll { scrollbar-gutter: stable; }
+.sidebar-scroll::-webkit-scrollbar { width: 6px; }
+.sidebar-scroll::-webkit-scrollbar-thumb { border-width: 1px; }
+
 /* No scrollbar at all (the live thinking box): still scrolls by wheel, touch and keys, takes no width. */
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; width: 0; height: 0; }
