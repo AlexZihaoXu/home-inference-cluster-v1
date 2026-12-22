@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { buildModel, toPiMessages, type HistoryItem } from "../src/llm.ts";
 import { Run } from "../src/runs.ts";
 import { combineTurns, deriveStats, type NodeFinal } from "../src/stats.ts";
-import { sourcesOf, uiRounds, uiSteps, type StoredSteps } from "../src/steps.ts";
+import { TOOL_LIMIT_TEXT, sourcesOf, uiRounds, uiSteps, type StoredSteps } from "../src/steps.ts";
 import { checkContentType, extractPage, htmlToMarkdown } from "../src/web/extract.ts";
 import { blockedReason, parseIPv6 } from "../src/web/ip.ts";
 import { AllowedLinks, linkKey, urlsInText } from "../src/web/links.ts";
@@ -548,6 +548,22 @@ describe("several model turns", () => {
     // A bare domain matches nothing.
     const bare = steps(["https://example.org/?ref=1", npr]);
     expect(sourcesOf(bare, `From example.org and ${npr}`).map((x) => x.url)).toEqual([npr]);
+  });
+
+  test("sources carry the date and extract from the search, also for opened pages; skipped calls are marked", () => {
+    const s: StoredSteps = { v: 1, turns: [{ text: "", calls: [
+      { id: "s", name: "web_search", args: {}, at: 0 }, { id: "p", name: "open_page", args: {}, at: 0 }, { id: "x", name: "web_search", args: { query: "late" }, at: 0 },
+    ], results: [
+      { id: "s", name: "web_search", isError: false, content: "", ms: 1, view: { kind: "search", query: "q", results: [
+        { title: "A", url: "https://a.example.com/1", published: "2026-12-01", snippet: "About A." }, { title: "B", url: "https://b.example.com/", published: null, snippet: "" },
+      ] } },
+      { id: "p", name: "open_page", isError: false, content: "", ms: 1, view: { kind: "page", url: "https://a.example.com/1", finalUrl: null, title: "Page A", chars: 9, cut: false } },
+      { id: "x", name: "web_search", isError: true, content: `${TOOL_LIMIT_TEXT} (24 calls in one reply). Answer now.`, ms: null, view: null },
+    ] }] };
+    expect(sourcesOf(s, "[B](https://b.example.com)")).toEqual([
+      { title: "Page A", url: "https://a.example.com/1", published: "2026-12-01", snippet: "About A." }, { title: "B", url: "https://b.example.com/" },
+    ]);
+    expect(uiSteps(s).map((x) => x.skipped)).toEqual([undefined, undefined, true]);
   });
 
   test("rounds: only when every turn has its positions (older replies get none)", () => {

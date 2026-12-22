@@ -6,8 +6,19 @@
 
 import { linkKey, urlsInText } from "./web/links.ts";
 
+/** A search result as the UI shows it. `snippet` is missing in replies saved before 2026-12-22. */
+export interface FoundPage {
+  title: string;
+  url: string;
+  published: string | null;
+  snippet?: string;
+}
+
+/** Start of the result a call gets when the reply has used up its tool calls (llm.ts). */
+export const TOOL_LIMIT_TEXT = "Tool limit reached";
+
 export type StepView =
-  | { kind: "search"; query: string; results: Array<{ title: string; url: string; published: string | null }>; error?: string }
+  | { kind: "search"; query: string; results: FoundPage[]; error?: string }
   | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string };
 
 export interface StepCall {
@@ -65,6 +76,18 @@ export interface UiStep {
   view: StepView | null;
   /** Index of the model turn that made the call. */
   turn: number;
+  /** The call never ran: the reply had used up its tool calls. */
+  skipped?: true;
+}
+
+export const isSkipped = (r: { isError: boolean; content: string } | undefined): boolean => !!r?.isError && r.content.startsWith(TOOL_LIMIT_TEXT);
+
+/** A source under an answer; date and extract when a search returned the page. */
+export interface UiSource {
+  title: string;
+  url: string;
+  published?: string;
+  snippet?: string;
 }
 
 export function parseSteps(raw: string | null): StoredSteps | null {
@@ -91,7 +114,7 @@ export function uiSteps(s: StoredSteps | null, running = false): UiStep[] {
       out.push({
         id: c.id, name: c.name, args: c.args, at: c.at,
         status: r ? (r.isError ? "error" : "done") : running ? "running" : "error",
-        view: r?.view ?? null, turn,
+        view: r?.view ?? null, turn, ...(isSkipped(r) ? { skipped: true as const } : {}),
       });
     }
   });
@@ -108,14 +131,24 @@ export function uiRounds(s: StoredSteps | null): UiRound[] | null {
  * The sources to list under an answer: the pages it opened, and the search results whose links the
  * answer cites. When it cites none and opened none, the first few search results.
  */
-export function sourcesOf(s: StoredSteps | null, answer: string): Array<{ title: string; url: string }> {
+export function sourcesOf(s: StoredSteps | null, answer: string): UiSource[] {
   if (!s) return [];
   const cited = new Set(urlsInText(answer).map(linkKey).filter((k): k is string => k !== null));
   citeLooseMatches(s, cited);
   const seen = new Set<string>();
-  const opened: Array<{ title: string; url: string }> = [];
-  const found: Array<{ title: string; url: string; cited: boolean }> = [];
+  const opened: UiSource[] = [];
+  const found: Array<{ source: UiSource; cited: boolean }> = [];
   const results = s.turns.flatMap((t) => t.results).filter((r) => r.view && !r.isError);
+  // What the searches said about each page.
+  const about = new Map<string, Pick<UiSource, "published" | "snippet">>();
+  for (const r of results) {
+    const v = r.view!;
+    if (v.kind !== "search") continue;
+    for (const i of v.results) {
+      const k = linkKey(i.url);
+      if (k && !about.has(k)) about.set(k, { ...(i.published ? { published: i.published } : {}), ...(i.snippet ? { snippet: i.snippet } : {}) });
+    }
+  }
   for (const r of results) {
     const v = r.view!;
     if (v.kind !== "page") continue;
@@ -123,7 +156,7 @@ export function sourcesOf(s: StoredSteps | null, answer: string): Array<{ title:
     const k = linkKey(url);
     if (!k || seen.has(k)) continue;
     seen.add(k);
-    opened.push({ title: v.title || url, url });
+    opened.push({ title: v.title || url, url, ...about.get(k) });
   }
   for (const r of results) {
     const v = r.view!;
@@ -132,12 +165,12 @@ export function sourcesOf(s: StoredSteps | null, answer: string): Array<{ title:
       const k = linkKey(i.url);
       if (!k || seen.has(k)) continue;
       seen.add(k);
-      found.push({ title: i.title, url: i.url, cited: cited.has(k) });
+      found.push({ source: { title: i.title, url: i.url, ...about.get(k) }, cited: cited.has(k) });
     }
   }
-  const citedResults = found.filter((f) => f.cited).map(({ title, url }) => ({ title, url }));
+  const citedResults = found.filter((f) => f.cited).map((f) => f.source);
   if (opened.length || citedResults.length) return [...opened, ...citedResults];
-  return found.slice(0, 5).map(({ title, url }) => ({ title, url }));
+  return found.slice(0, 5).map((f) => f.source);
 }
 
 /** A link key without its query: host, port and path. */

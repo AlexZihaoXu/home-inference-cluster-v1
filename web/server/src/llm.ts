@@ -18,13 +18,13 @@ import {
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
-import type { StepView, StoredSteps } from "./steps.ts";
+import { TOOL_LIMIT_TEXT, type StepView, type StoredSteps } from "./steps.ts";
 import { TOOLS_PROMPT } from "./web/tools.ts";
 
 /** Tool calls allowed in one reply; later calls get an error result asking for the answer. */
-export const MAX_TOOL_CALLS = 8;
+export const MAX_TOOL_CALLS = 24;
 /** Model turns in one reply, as a backstop. */
-export const MAX_MODEL_TURNS = 12;
+export const MAX_MODEL_TURNS = 20;
 
 /** The node's effort vocabulary (docs/node-api.md §5), in order. */
 export const NODE_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
@@ -157,8 +157,13 @@ export function toPiMessages(items: HistoryItem[], model: Model<"openai-completi
   return out;
 }
 
+/** How answers are written (kept short: it is part of every request). */
+const STYLE_PROMPT =
+  "Start with the direct answer in a sentence or two, then add only the detail that helps. Write short paragraphs. " +
+  "In longer answers use Markdown headings; use a table to compare things and a list for steps or options. Keep small talk and simple questions to plain sentences.";
+
 export function systemPrompt(now = new Date(), tools = false): string {
-  const base = `You are a helpful assistant. Answer in Markdown when it helps. Current date: ${now.toISOString().slice(0, 10)}.`;
+  const base = `You are a helpful assistant. ${STYLE_PROMPT} Current date: ${now.toISOString().slice(0, 10)}.`;
   return tools ? `${base}\n\n${TOOLS_PROMPT}` : base;
 }
 
@@ -270,7 +275,7 @@ export class NodeClient {
       beforeToolCall: async () => {
         toolCalls++;
         if (toolCalls > MAX_TOOL_CALLS) {
-          return { block: true, reason: `Tool limit reached (${MAX_TOOL_CALLS} calls in one reply). Answer now with what you have.` };
+          return { block: true, reason: `${TOOL_LIMIT_TEXT} (${MAX_TOOL_CALLS} calls in one reply). Answer now with what you have.` };
         }
         return undefined;
       },

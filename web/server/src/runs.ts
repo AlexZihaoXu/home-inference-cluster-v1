@@ -7,7 +7,7 @@
 // about once a second, and the final message when the run ends.
 
 import { deriveStats, type NodeFinal, type StoredStats } from "./stats.ts";
-import { uiRounds, uiSteps, type StepResult, type StoredSteps, type StoredTurn, type UiRound, type UiStep } from "./steps.ts";
+import { isSkipped, uiRounds, uiSteps, type StepResult, type StoredSteps, type StoredTurn, type UiRound, type UiStep } from "./steps.ts";
 
 export type RunStatus = "running" | "done" | "stopped" | "error";
 export type Phase = "waiting" | "thinking" | "answering" | "tool" | "ended";
@@ -169,7 +169,7 @@ export class Run {
     if (!turn || turn.results.some((x) => x.id === r.id)) return;
     turn.results.push(r);
     this.toolMs += r.ms ?? 0;
-    this.emit("tool_end", { id: r.id, isError: r.isError, view: r.view });
+    this.emit("tool_end", { id: r.id, isError: r.isError, view: r.view, ...(isSkipped(r) ? { skipped: true } : {}) });
   }
 
   /** The steps to store, or null when no tool was called. */
