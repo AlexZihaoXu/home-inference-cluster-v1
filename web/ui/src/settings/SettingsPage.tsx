@@ -7,12 +7,14 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { SETTINGS_PATH, useApp } from "@/state";
 import { AllUsage } from "@/usage/AllUsage";
 import { OwnUsage } from "@/usage/OwnUsage";
-import { ArrowLeftIcon, ChartColumnIcon, ChevronRightIcon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
+import { ArrowLeftIcon, BoxIcon, ChartColumnIcon, ChevronRightIcon, ServerIcon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { AccountSettings } from "./Account";
 import { GeneralSettings } from "./General";
+import { ModelSettings } from "./Models";
 import { forgetPlaces, Head, SETTINGS_BUTTON, useLink } from "./parts";
 import { PeopleSettings } from "./People";
+import { ServerSettings } from "./Server";
 import "./settings.css";
 
 interface Section {
@@ -33,6 +35,8 @@ const YOURS: Section[] = [
 const ADMIN: Section[] = [
   { id: "all-usage", title: "Usage", Icon: ChartColumnIcon, Body: AllUsage },
   { id: "people", title: "People", Icon: UsersRoundIcon, Body: PeopleSettings },
+  { id: "models", title: "Models", Icon: BoxIcon, description: "What the node offers. The prices only serve to estimate what the same tokens would have cost elsewhere, also in the past: nobody is charged, and electricity isn't counted.", Body: ModelSettings },
+  { id: "server", title: "Server", Icon: ServerIcon, description: "For everyone here. Changes apply right away.", Body: ServerSettings },
 ];
 
 const FADE_MS = 140;
