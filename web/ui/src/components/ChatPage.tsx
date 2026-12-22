@@ -204,6 +204,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
       return true;
     } catch (err) {
       notify((err as Error).message);
+      void load(); // the chat went on elsewhere, or the question was answered there
       return false;
     }
   };

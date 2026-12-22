@@ -15,21 +15,19 @@ import { labelOf, linesLabel, type Target } from "./model";
 export function FilesPill({ files, shown, toggle, list, onList }: { files: readonly FileInfo[]; shown: Target | null; toggle: (t: Target) => void; /** The phone's sheet is open. */ list: boolean; onList: (open: boolean) => void }) {
   const mobile = useIsMobile();
   // Fades in when the chat gets its first file, not when a chat with files opens.
-  const [first] = useState(files.length > 0);
-  const [had, setHad] = useState(first);
-  if (files.length > 0 && !had) setHad(true);
+  const [appears, setAppears] = useState(files.length === 0);
   if (!files.length) return null;
   const label = <><LayersIcon className="size-4" aria-hidden /><span>Artifacts · {files.length}</span></>;
-  const pill = cn("file-pill", !first && "file-in");
+  const pill = { type: "button" as const, className: cn("file-pill", appears && "file-in"), onAnimationEnd: () => setAppears(false) };
   const one = files.length === 1 ? files[0]! : null;
   if (one) {
     const open = shown?.path === one.path;
-    return <button type="button" className={pill} aria-pressed={open} data-on={open || undefined} title={one.path} onClick={() => toggle(open ? shown! : { path: one.path, id: null })}>{label}</button>;
+    return <button {...pill} aria-pressed={open} data-on={open || undefined} title={one.path} onClick={() => toggle(open ? shown! : { path: one.path, id: null })}>{label}</button>;
   }
   if (!mobile) {
     return (
       <DropdownMenu>
-        <DropdownMenuTrigger asChild><button type="button" className={pill}>{label}</button></DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild><button {...pill}>{label}</button></DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-[min(340px,calc(100vw-2rem))] overflow-hidden rounded-2xl p-0" onCloseAutoFocus={(e) => e.preventDefault()}>
           <ScrollFade from="from-popover" className="max-h-[min(50vh,420px)] p-1.5">
             <div>
@@ -46,7 +44,7 @@ export function FilesPill({ files, shown, toggle, list, onList }: { files: reado
   }
   return (
     <>
-      <button type="button" className={pill} aria-haspopup="dialog" aria-expanded={list} onClick={() => onList(true)}>{label}</button>
+      <button {...pill} aria-haspopup="dialog" aria-expanded={list} onClick={() => onList(true)}>{label}</button>
       <Sheet open={list} onOpenChange={onList}>
         <SheetContent
           side="bottom"
