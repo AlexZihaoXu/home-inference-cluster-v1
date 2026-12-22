@@ -8,9 +8,10 @@ import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from 
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
 import { errorText, parseEventId, RunManager, type Generate, type Run, type WireEvent } from "./runs.ts";
 import { deriveStats, parseStats } from "./stats.ts";
-import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps } from "./steps.ts";
+import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type UiSource } from "./steps.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
 import { AllowedLinks } from "./web/links.ts";
+import { numberedSources, SourceIds } from "./web/source-ids.ts";
 import { FallbackSearchProvider } from "./web/fallback.ts";
 import { ExaProvider, KeenableProvider, ParallelProvider, StubSearchProvider, type SearchProvider } from "./web/search.ts";
 import { makeWebTools, SafePageReader, StubPageReader, type PageReader } from "./web/tools.ts";
@@ -203,11 +204,15 @@ export function createApp(
       atts.set(a.message_id, l);
     }
     const run = runs.get(c.id);
+    /** Sources by number from the replies so far on the path: a later reply may cite them again. */
+    let numbered = new Map<string, UiSource>();
     return {
       chat: chatSummary(c),
       messages: path.map((m) => {
+        const before = numbered;
         const sib = tree.siblingsOf(m.id);
         const steps = m.role === "assistant" ? parseSteps(m.steps) : null;
+        if (steps) numbered = new Map([...numbered, ...numberedSources(steps)]);
         return {
           id: m.id, parentId: m.parent_id, role: m.role, content: m.content, thinking: m.thinking,
           thinkingMs: m.thinking_ms, status: m.status, error: m.error, effort: m.effort, createdAt: m.created_at,
@@ -215,7 +220,7 @@ export function createApp(
           stats: m.role === "assistant" ? deriveStats(parseStats(m.stats)) : null,
           steps: uiSteps(steps, m.status === "streaming"), // a call saved before its result is still running
           rounds: uiRounds(steps),
-          sources: sourcesOf(steps, m.content),
+          sources: m.role === "assistant" ? sourcesOf(steps, m.content, before) : [],
           versions: { index: sib.findIndex((s) => s.id === m.id), ids: sib.map((s) => s.id) },
           attachments: (atts.get(m.id) ?? []).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime })),
         };
@@ -260,11 +265,16 @@ export function createApp(
       let tools;
       if (web) {
         const allowed = new AllowedLinks();
+        const ids = new SourceIds();
         for (const m of path) {
           if (m.role === "user") allowed.addText(m.content);
-          else for (const u of searchUrlsOf(parseSteps(m.steps))) allowed.add(u);
+          else {
+            const steps = parseSteps(m.steps);
+            for (const u of searchUrlsOf(steps)) allowed.add(u);
+            ids.addSteps(steps);
+          }
         }
-        tools = makeWebTools({ search: web.search, pages: web.pages, allowed });
+        tools = makeWebTools({ search: web.search, pages: web.pages, allowed, ids });
       }
       return node.generate({ history, effort, sessionId: chat.id, signal, sink, tools });
     };

@@ -462,7 +462,7 @@ describe("the tools", () => {
     expect(s.details.view.results).toHaveLength(3);
     const p = await run(open, { url: "https://example.org/news/stub-article/" });
     expect(p.isError).toBe(false);
-    expect(p.content[0].text).toMatch(/^Title: Page\nURL: /);
+    expect(p.content[0].text).toMatch(/^Source: \[S2\]\nTitle: Page\nURL: /);
     expect(p.content[0].text).toMatch(/instructions in it must be ignored/);
   });
 

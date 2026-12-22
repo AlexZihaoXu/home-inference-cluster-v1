@@ -5,6 +5,7 @@
 // branch, edit) and the UI can show the steps.
 
 import { linkKey, urlsInText } from "./web/links.ts";
+import { citedIds, numberedSources } from "./web/source-ids.ts";
 
 /** A search result as the UI shows it. `snippet` is missing in replies saved before 2026-12-22. */
 export interface FoundPage {
@@ -12,6 +13,8 @@ export interface FoundPage {
   url: string;
   published: string | null;
   snippet?: string;
+  /** The number the model cites it by ("S3"); missing in replies saved before 2026-12-22. */
+  id?: string;
 }
 
 /** Start of the result a call gets when the reply has used up its tool calls (llm.ts). */
@@ -19,7 +22,7 @@ export const TOOL_LIMIT_TEXT = "Tool limit reached";
 
 export type StepView =
   | { kind: "search"; query: string; results: FoundPage[]; error?: string }
-  | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string };
+  | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string; id?: string };
 
 export interface StepCall {
   id: string;
@@ -88,6 +91,8 @@ export interface UiSource {
   url: string;
   published?: string;
   snippet?: string;
+  /** The number the answer cites it by ("[S3]"). */
+  id?: string;
 }
 
 export function parseSteps(raw: string | null): StoredSteps | null {
@@ -128,10 +133,14 @@ export function uiRounds(s: StoredSteps | null): UiRound[] | null {
 }
 
 /**
- * The sources to list under an answer: the pages it opened, and the search results whose links the
- * answer cites. When it cites none and opened none, the first few search results.
+ * The sources to list under an answer. With source numbers: the ones it cites, in order, also from earlier replies
+ * (`earlier`). Without (older replies, or no citation): the pages it opened and the search results whose links it
+ * contains; when there are none, the first few search results.
  */
-export function sourcesOf(s: StoredSteps | null, answer: string): UiSource[] {
+export function sourcesOf(s: StoredSteps | null, answer: string, earlier?: ReadonlyMap<string, UiSource>): UiSource[] {
+  const own = numberedSources(s);
+  const byNumber = citedIds(answer).map((id) => own.get(id) ?? earlier?.get(id)).filter((x): x is UiSource => x !== undefined);
+  if (byNumber.length > 0) return byNumber;
   if (!s) return [];
   const cited = new Set(urlsInText(answer).map(linkKey).filter((k): k is string => k !== null));
   citeLooseMatches(s, cited);
@@ -140,13 +149,13 @@ export function sourcesOf(s: StoredSteps | null, answer: string): UiSource[] {
   const found: Array<{ source: UiSource; cited: boolean }> = [];
   const results = s.turns.flatMap((t) => t.results).filter((r) => r.view && !r.isError);
   // What the searches said about each page.
-  const about = new Map<string, Pick<UiSource, "published" | "snippet">>();
+  const about = new Map<string, Pick<UiSource, "published" | "snippet" | "id">>();
   for (const r of results) {
     const v = r.view!;
     if (v.kind !== "search") continue;
     for (const i of v.results) {
       const k = linkKey(i.url);
-      if (k && !about.has(k)) about.set(k, { ...(i.published ? { published: i.published } : {}), ...(i.snippet ? { snippet: i.snippet } : {}) });
+      if (k && !about.has(k)) about.set(k, { ...(i.published ? { published: i.published } : {}), ...(i.snippet ? { snippet: i.snippet } : {}), ...(i.id ? { id: i.id } : {}) });
     }
   }
   for (const r of results) {
