@@ -2,6 +2,7 @@
 // module that knows where it's saved (localStorage for now, the user's account later).
 
 import { useSyncExternalStore } from "react";
+import { showIcon } from "./icon";
 import { applyAppearance, DEFAULTS, isDark, parseAppearance, STORAGE_KEY, type Appearance } from "./theme";
 
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -31,6 +32,9 @@ const withDark = (a: Appearance): AppearanceNow => ({ ...a, dark: isDark(a, syst
 
 let current = withDark(load());
 const listeners = new Set<() => void>();
+/** The colors themselves are set before the page shows (theme-boot.ts). */
+const icon = () => showIcon(document, document.documentElement.style.getPropertyValue("--primary").trim());
+icon();
 
 /** Transitions are off while the colors change, or every button would fade at its own pace. */
 function show(a: Appearance) {
@@ -38,6 +42,7 @@ function show(a: Appearance) {
   const root = document.documentElement;
   root.classList.add("theme-switching");
   applyAppearance(document, current, systemDark.matches);
+  icon();
   void root.offsetHeight; // makes the browser work out every element's new colors now, before transitions are back
   root.classList.remove("theme-switching");
   listeners.forEach((l) => l());
