@@ -1,5 +1,6 @@
-// The chat view: date separators, user bubbles with edit, answers with thinking, tool steps
-// ("Searched: …", "Read: …"), Markdown and sources,
+// The chat view: date separators, user bubbles with edit, answers with thinking and tool steps in the
+// order they happened ("Thought for 2 s", "Searched: …", "Read: …"; folded into one line once the
+// reply is done), Markdown and sources,
 // versions ("< 1/2 >"), the row under answers (Retry, Branch in new chat, stats and details), and
 // the composer with the disclaimer. A running reply is followed live and survives a refresh.
 
@@ -16,8 +17,12 @@ import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnswerActions } from "./AnswerActions";
 import { Composer } from "./Composer";
-import { segments } from "@/lib/steps";
-import { SourceList, StepList } from "./WebSteps";
+import { buildTimeline, foldSummary, type TimelineItem } from "@/lib/timeline";
+import { cn } from "@/lib/utils";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import type { FadeSource } from "@/components/FadeBlock";
+import type { ReactNode } from "react";
+import { FOLD, ROW, RowChevron, SourceList, StepLine } from "./WebSteps";
 
 export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatSummary | null) => void }) {
   const { boot, effort, navigate, refreshChats, patchChat, notify, chatVersion } = useApp();
@@ -338,49 +343,92 @@ function AssistantMessage({
   const status = live ? (live.status === "running" ? "streaming" : live.status) : m.status;
   const error = live?.error ?? m.error;
   const running = !!live && live.status === "running";
-  // Smooth streaming: thinking and answer are revealed letter by letter; the answer waits until the
-  // thinking above it has been shown.
-  const smoothThinking = useSmoothText(fullThinking, running && phase === "thinking");
-  const smoothText = useSmoothText(fullText, running, smoothThinking.revealing);
+  const allSteps = live ? live.steps : (m.steps ?? []);
+  const roundList = live ? live.rounds : m.rounds;
+  const rounds = roundList && roundList.length ? roundList : null;
+
+  // Smooth streaming: thinking and text are revealed letter by letter, in the order they happened:
+  // a round's thinking waits until the text of the round before it has been shown, and a round's
+  // text until its thinking has been shown.
+  const shownText = useRef(0);
+  let thinkLimit = Infinity;
+  if (rounds) {
+    for (let k = 1; k < rounds.length; k++) {
+      if (shownText.current < rounds[k]!.textAt) {
+        thinkLimit = rounds[k]!.thinkingAt;
+        break;
+      }
+    }
+  }
+  const smoothThinking = useSmoothText(fullThinking, running && phase === "thinking", false, thinkLimit);
+  let textLimit = Infinity;
+  if (rounds) {
+    for (let k = 0; k < rounds.length; k++) {
+      const end = rounds[k + 1]?.thinkingAt ?? fullThinking.length;
+      if (smoothThinking.text.length < end) {
+        textLimit = rounds[k]!.textAt;
+        break;
+      }
+    }
+  }
+  const smoothText = useSmoothText(fullText, running, !rounds && smoothThinking.revealing, textLimit);
   const thinking = smoothThinking.text;
   const text = smoothText.text;
+  shownText.current = text.length;
   const revealing = smoothThinking.revealing || smoothText.revealing;
-  const isThinking = phase === "thinking" || smoothThinking.revealing;
   const streaming = status === "streaming" || revealing;
-  const allSteps = live ? live.steps : (m.steps ?? []);
-  // A step shows once the text before it has been revealed.
-  const steps = smoothText.revealing ? allSteps.filter((s) => s.at <= text.length) : allSteps;
-  const parts = segments(text, steps);
-  const lastText = parts[parts.length - 1] as { kind: "text"; text: string }; // segments() always ends with text
-  const lastStart = text.length - lastText.text.length;
+
+  const lastRound = rounds ? rounds[rounds.length - 1] : null;
+  const thinkingNow = running && phase === "thinking" && (!lastRound || thinkLimit > lastRound.thinkingAt);
+  const { items, answer } = buildTimeline({ thinking, text, fullThinking: fullThinking.length, steps: allSteps, rounds, thinkingMs, thinkingNow });
+  const lastIndex = rounds ? rounds.length - 1 : 0;
+  // A thinking block streams while its round's thinking is still arriving or being revealed.
+  const thinkingActive = (it: Extract<TimelineItem, { kind: "thinking" }>) =>
+    thinking.length < it.end || (running && phase === "thinking" && it.round === lastIndex);
+  const anyThinking = items.some((it) => it.kind === "thinking" && thinkingActive(it));
+  // Done and fully shown: what came before the answer folds into one line, if tools were used.
+  const folded = !streaming && allSteps.length > 0;
+  const summary = foldSummary({ thought: items.some((it) => it.kind === "thinking"), thinkingMs, steps: allSteps });
   const sources = !live && !streaming ? (m.sources ?? []) : [];
-  const thinkingFade = useMemo(() => (smoothThinking.clock ? { clock: smoothThinking.clock, offset: 0 } : null), [smoothThinking.clock]);
-  const answerClock = smoothText.clock;
-  const fadeAt = (offset: number) => (answerClock ? { clock: answerClock, offset } : null);
+  const thinkingClock = smoothThinking.clock;
+  const textClock = smoothText.clock;
+  const thinkingFade = useMemo(() => new Map<number, FadeSource>(), [thinkingClock]);
+  const fadeFor = (clock: typeof thinkingClock, offset: number, cache: Map<number, FadeSource>): FadeSource | null => {
+    if (!clock) return null;
+    let f = cache.get(offset);
+    if (!f) cache.set(offset, (f = { clock, offset }));
+    return f;
+  };
+  const textFade = useMemo(() => new Map<number, FadeSource>(), [textClock]);
 
   return (
     <Message from="assistant" className="pt-1 pb-3">
       <MessageContent>
-        {(thinking || isThinking) && (
-          <Reasoning key={m.id} isStreaming={isThinking} durationMs={thinkingMs} defaultOpen={isThinking}>
-            <ReasoningTrigger />
-            <ReasoningContent fade={thinkingFade}>{thinking}</ReasoningContent>
-          </Reasoning>
+        {items.length > 0 && (
+          <ReplySteps folded={folded} summary={summary} className={answer.text.trim() || streaming ? "mb-3" : "mb-1"}>
+            {items.map((it) => {
+              if (it.kind === "steps") return it.steps.map((s) => <StepLine key={s.id} step={s} />);
+              if (it.kind === "thinking") {
+                const active = thinkingActive(it);
+                return (
+                  <Reasoning key={`${m.id}-${it.key}`} isStreaming={active} durationMs={it.ms} defaultOpen={active}>
+                    <ReasoningTrigger />
+                    <ReasoningContent fade={fadeFor(thinkingClock, it.offset, thinkingFade)}>{it.text}</ReasoningContent>
+                  </Reasoning>
+                );
+              }
+              return (
+                <div key={it.key} className={cn("my-1.5 min-w-0 transition-colors", folded && "text-muted-foreground")}>
+                  <MessageResponse fade={fadeFor(textClock, it.offset, textFade)}>{it.text}</MessageResponse>
+                </div>
+              );
+            })}
+          </ReplySteps>
         )}
-        {parts.map((p, i) => {
-          if (p.kind === "steps") return <StepList key={`s${p.steps[0]!.id}`} steps={p.steps} />;
-          if (p === lastText || !p.text.trim()) return null;
-          const offset = parts.slice(0, i).reduce((n, q) => n + (q.kind === "text" ? q.text.length : 0), 0);
-          return (
-            <MessageResponse key={`t${i}`} fade={fadeAt(offset)}>
-              {p.text}
-            </MessageResponse>
-          );
-        })}
-        {streaming && !lastText.text.trim() && !isThinking && phase !== "tool" && <div className="pending-dot my-2" aria-label="Writing" />}
-        {lastText.text.trim() && (
-          <MessageResponse isAnimating={streaming} fade={fadeAt(lastStart)}>
-            {streaming ? hidePartialFence(lastText.text) : lastText.text}
+        {streaming && !answer.text.trim() && !anyThinking && phase !== "tool" && <div className="pending-dot my-2" aria-label="Writing" />}
+        {answer.text.trim() && (
+          <MessageResponse isAnimating={streaming} fade={fadeFor(textClock, answer.offset, textFade)}>
+            {streaming ? hidePartialFence(answer.text) : answer.text}
           </MessageResponse>
         )}
         {sources.length > 0 && <SourceList sources={sources} />}
@@ -398,6 +446,33 @@ function AssistantMessage({
         </MessageActions>
       )}
     </Message>
+  );
+}
+
+/**
+ * Thinking, text between rounds and tool steps, in order. While the reply runs they show as they
+ * come; once it's done (and used tools) they fold into one line that opens to the same list. A reply
+ * seen live folds with a short height animation; one loaded from history starts folded.
+ */
+function ReplySteps({ folded, summary, className, children }: { folded: boolean; summary: string; className?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(!folded);
+  const wasFolded = useRef(folded);
+  useEffect(() => {
+    if (folded && !wasFolded.current) setOpen(false);
+    wasFolded.current = folded;
+  }, [folded]);
+  return (
+    <Collapsible open={folded ? open : true} onOpenChange={setOpen} className={cn("not-prose min-w-0", className)}>
+      {folded && (
+        <CollapsibleTrigger className={ROW}>
+          <span className="min-w-0 truncate">{summary}</span>
+          <RowChevron />
+        </CollapsibleTrigger>
+      )}
+      <CollapsibleContent className={FOLD}>
+        <div className="flex min-w-0 flex-col gap-0.5">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

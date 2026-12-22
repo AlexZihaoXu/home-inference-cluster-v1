@@ -216,6 +216,23 @@
   mask-image: linear-gradient(to bottom, transparent 0, black 18px, black calc(100% - 6px), transparent 100%);
 }
 
+/* Opening and closing anything in a reply (thoughts, steps, the folded summary, Sources): height and
+   opacity together, 200 ms ease-out. Radix measures the content (--radix-collapsible-content-height)
+   and skips the animation on first mount, so history doesn't animate on load. The content clips only
+   while it animates (overflow in both keyframes), so nothing inside is cut off once it's open. */
+@keyframes fold-open {
+  from { height: 0; opacity: 0; overflow: hidden; }
+  to { height: var(--radix-collapsible-content-height); opacity: 1; overflow: hidden; }
+}
+@keyframes fold-close {
+  from { height: var(--radix-collapsible-content-height); opacity: 1; overflow: hidden; }
+  to { height: 0; opacity: 0; overflow: hidden; }
+}
+.fold[data-state="open"] { animation: fold-open 200ms cubic-bezier(0.33, 1, 0.68, 1); }
+.fold[data-state="closed"] { animation: fold-close 200ms cubic-bezier(0.33, 1, 0.68, 1); }
+/* The chevron turns at the same pace. */
+.fold-chevron { transition-property: rotate, transform; transition-duration: 200ms; transition-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+
 /* The effort slider glides from stop to stop (Radix sets the positions inline). */
 .effort-slider > span:has([data-slot="slider-thumb"]) { transition: left 200ms ease-out; }
 .effort-slider [data-slot="slider-range"] { transition: right 200ms ease-out; }
@@ -264,6 +281,8 @@
   .shimmer-text { animation: none; color: var(--muted-foreground); }
   .pending-dot { animation: none; }
   .group\/row:hover .title-scroll[data-overflow="true"] { transition: none; }
+  .fold[data-state] { animation: none; }
+  .fold-chevron { transition: none; }
 }
 
 /* Thin scrollbars like the reference. */

@@ -71,6 +71,15 @@ export interface Step {
   at: number;
   status: "running" | "done" | "error";
   view: StepView | null;
+  /** The model turn that made the call. */
+  turn?: number;
+}
+
+/** One model turn: where its thinking and text start in the reply, and its own thinking time. */
+export interface Round {
+  thinkingAt: number;
+  textAt: number;
+  thinkingMs: number | null;
 }
 
 export interface Source {
@@ -95,6 +104,8 @@ export interface ChatMessage {
   stats?: AnswerStats | null;
   /** Tool steps (web search, opened pages); empty without tools. */
   steps?: Step[];
+  /** The model turns in order; null for replies without tools or saved before turns were recorded. */
+  rounds?: Round[] | null;
   sources?: Source[];
   versions: { index: number; ids: string[] };
   attachments: Attachment[];
@@ -114,6 +125,7 @@ export interface RunSnapshot {
   thinkingMs: number | null;
   startedAt: number;
   steps: Step[];
+  rounds?: Round[];
 }
 
 export interface ChatView {

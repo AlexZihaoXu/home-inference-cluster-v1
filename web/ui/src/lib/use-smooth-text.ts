@@ -22,6 +22,7 @@ interface Reveal {
   target: string;
   final: boolean;
   hold: boolean;
+  limit: number;
   rate: number;
   rateLen: number;
   rateAt: number;
@@ -57,8 +58,10 @@ export function usePrefersReducedMotion() {
  * @param target the full text received so far
  * @param live   the text is streaming now (the reveal starts on the first live render)
  * @param hold   don't reveal yet (the answer waits until the thinking above it has been revealed)
+ * @param limit  reveal at most this many characters for now (a later round waits for the one above it);
+ *               ignored when nothing animates
  */
-export function useSmoothText(target: string, live: boolean, hold = false): SmoothText {
+export function useSmoothText(target: string, live: boolean, hold = false, limit = Infinity): SmoothText {
   const reduced = usePrefersReducedMotion();
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const ref = useRef<Reveal | null>(null);
@@ -70,7 +73,7 @@ export function useSmoothText(target: string, live: boolean, hold = false): Smoo
   // Start on the first live render, with what's already there shown at once.
   if (!ref.current && live && !reduced) {
     ref.current = {
-      x: target.length, v: 0, cut: target.length, shown: target, target, final: false, hold, rate: 0,
+      x: target.length, v: 0, cut: target.length, shown: target, target, final: false, hold, limit, rate: 0,
       rateLen: target.length, rateAt: 0, last: 0, raf: 0, wasYoung: false, clock: new FadeClock(),
     };
   }
@@ -98,11 +101,12 @@ export function useSmoothText(target: string, live: boolean, hold = false): Smoo
     s.rateLen = s.target.length;
     if (rdt > 0) s.rate += (grew / rdt - s.rate) * (1 - Math.exp(-rdt / SMOOTH.rateTauS));
 
-    const len = s.target.length;
+    // A limit is a round's boundary: what's before it is complete, so it shows whole at the end.
+    const len = Math.max(s.cut, Math.min(s.target.length, s.limit));
     let cut = s.cut;
     if (!s.hold) {
       const next = stepReveal({ x: s.x, v: s.v }, { target: len, dt, rate: s.rate, finishing: s.final });
-      cut = Math.max(s.cut, safeCut(s.target, next.x, s.final));
+      cut = Math.max(s.cut, Math.min(len, safeCut(s.target, next.x, s.final || (len < s.target.length && next.x >= len))));
       s.x = Math.max(next.x, cut);
       s.v = next.v;
     }
@@ -132,10 +136,11 @@ export function useSmoothText(target: string, live: boolean, hold = false): Smoo
     s.target = target;
     s.final = !live;
     s.hold = hold;
-    if (!s.raf && !hold && (s.cut < target.length || s.clock.youngFrom !== Infinity)) {
+    s.limit = limit;
+    if (!s.raf && !hold && (s.cut < Math.min(target.length, limit) || s.clock.youngFrom !== Infinity)) {
       s.raf = requestAnimationFrame(frame);
     }
-  }, [target, live, hold, frame]);
+  }, [target, live, hold, limit, frame]);
 
   useLayoutEffect(
     () => () => {

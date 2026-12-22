@@ -1,0 +1,74 @@
+// The reply's timeline: thinking, text and steps per model turn, in order (run with `bun test src`).
+
+import { describe, expect, test } from "bun:test";
+import type { Round, Step } from "./api";
+import { buildTimeline, foldSummary, type TimelineItem } from "./timeline";
+
+const step = (id: string, turn: number, at: number, name = "web_search"): Step => ({ id, name, args: {}, at, status: "done", view: null, turn });
+const show = (items: TimelineItem[]) =>
+  items.map((i) => (i.kind === "steps" ? `steps:${i.steps.map((s) => s.id).join("+")}` : `${i.kind}${i.round}:${i.text}`));
+
+// Thinking "Plan A." then "Plan B." (round 2 adds a separator); text "Let me look." then "Answer.".
+const THINKING = "Plan A.\n\nPlan B.";
+const TEXT = "Let me look.\n\nAnswer.";
+const ROUNDS: Round[] = [
+  { thinkingAt: 0, textAt: 0, thinkingMs: 2000 },
+  { thinkingAt: 7, textAt: 12, thinkingMs: null }, // no thinking, no text: just a call
+  { thinkingAt: 7, textAt: 12, thinkingMs: 1000 },
+];
+const STEPS = [step("a", 0, 12), step("b", 1, 12, "open_page"), step("c", 1, 12, "open_page")];
+const base = { thinking: THINKING, text: TEXT, fullThinking: THINKING.length, steps: STEPS, rounds: ROUNDS, thinkingMs: 3000, thinkingNow: false };
+
+describe("buildTimeline", () => {
+  test("several rounds in order; a round without thinking; parallel calls together; the last text is the answer", () => {
+    const t = buildTimeline(base);
+    expect(show(t.items)).toEqual(["thinking0:Plan A.", "text0:Let me look.", "steps:a", "steps:b+c", "thinking2:Plan B."]);
+    expect(t.answer).toEqual({ text: "Answer.", offset: 14 });
+    const th2 = t.items[4] as Extract<TimelineItem, { kind: "thinking" }>;
+    expect(th2.offset).toBe(9); // the separator is left out, the fade offset follows
+    expect(th2.ms).toBe(1000);
+  });
+
+  test("mid-reveal: a round's steps wait for its thinking and the text before them", () => {
+    // Round 1's text half revealed: no steps yet, nothing of later rounds.
+    let t = buildTimeline({ ...base, thinking: "Plan A.", text: "Let me" });
+    expect(show(t.items)).toEqual(["thinking0:Plan A."]);
+    expect(t.answer.text).toBe("Let me");
+    // Thinking still being revealed: no text, no steps.
+    t = buildTimeline({ ...base, thinking: "Plan", text: "" });
+    expect(show(t.items)).toEqual(["thinking0:Plan"]);
+    expect(t.answer.text).toBe("");
+  });
+
+  test("the newest round thinking right now gets its block before its first letter", () => {
+    const t = buildTimeline({ ...base, thinking: "Plan A.", fullThinking: 7, text: "Let me look.", rounds: ROUNDS.slice(0, 2), steps: STEPS.slice(0, 1), thinkingNow: true });
+    expect(show(t.items)).toEqual(["thinking0:Plan A.", "text0:Let me look.", "steps:a", "thinking1:"]);
+  });
+
+  test("stopped during a tool call: no answer, everything is in the list", () => {
+    const t = buildTimeline({ ...base, thinking: "Plan A.", fullThinking: 7, text: "Let me look.", rounds: ROUNDS.slice(0, 1), steps: [{ ...STEPS[0]!, status: "error" }] });
+    expect(show(t.items)).toEqual(["thinking0:Plan A.", "text0:Let me look.", "steps:a"]);
+    expect(t.answer.text).toBe("");
+  });
+
+  test("replies saved without rounds: all thinking first, then text and steps by position", () => {
+    const t = buildTimeline({ ...base, rounds: null, steps: STEPS.map(({ turn: _, ...s }) => s) });
+    expect(show(t.items)).toEqual(["thinking0:Plan A.\n\nPlan B.", "text0:Let me look.", "steps:a+b+c"]);
+    expect(t.answer.text).toBe("Answer.");
+  });
+
+  test("no tools: one thinking block, then the answer", () => {
+    const t = buildTimeline({ ...base, text: "Hi.", steps: [], rounds: [{ thinkingAt: 0, textAt: 0, thinkingMs: 900 }], thinking: "Hmm.", fullThinking: 4 });
+    expect(show(t.items)).toEqual(["thinking0:Hmm."]);
+    expect(t.answer.text).toBe("Hi.");
+  });
+});
+
+describe("foldSummary", () => {
+  test("only the parts that apply, singular and plural", () => {
+    expect(foldSummary({ thought: true, thinkingMs: 6200, steps: STEPS })).toBe("Thought for 6 s · 1 search · 2 pages");
+    expect(foldSummary({ thought: false, thinkingMs: null, steps: [step("a", 0, 0), step("b", 0, 0), step("c", 0, 0)] })).toBe("3 searches");
+    expect(foldSummary({ thought: true, thinkingMs: 300, steps: [step("a", 0, 0, "open_page")] })).toBe("Thought for 1 s · 1 page");
+    expect(foldSummary({ thought: true, thinkingMs: null, steps: [step("a", 0, 0, "other_tool")] })).toBe("Thought · 1 step");
+  });
+});

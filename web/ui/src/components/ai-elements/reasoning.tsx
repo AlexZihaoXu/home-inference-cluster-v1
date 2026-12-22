@@ -5,18 +5,23 @@
 // sticks to the bottom unless the reader scrolls up (the pattern from assistant-ui's MIT reasoning.tsx),
 // gliding to each new line, and new letters fade in (smooth streaming);
 // `Shimmer` (motion) replaced by a CSS shimmer; hardened Streamdown from ./message; import paths.
+// INF-1 r8: the trigger is a row like the tool steps (same size, height, chevron); a block the reader
+// opened or closed by hand stays that way (no automatic open or close after that).
 
 import { useControllableState } from "@radix-ui/react-use-controllable-state";
 import type { FadeSource } from "@/components/FadeBlock";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
-import { ChevronDownIcon } from "lucide-react";
+import { FOLD, ROW, RowChevron } from "@/components/WebSteps";
 import type { ComponentProps, ReactNode } from "react";
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { seconds } from "@/lib/timeline";
 import { MessageResponse } from "./message";
 
 interface ReasoningContextValue {
   isStreaming: boolean;
+  /** Show the content in its small scrolling box (while streaming, and while folding after it). */
+  boxed: boolean;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
   durationMs: number | null;
@@ -50,22 +55,39 @@ export const Reasoning = memo(
       prop: open,
     });
 
-    // Open when thinking starts; collapse once it ends (the answer started or the run ended).
+    // Open when thinking starts; collapse once it ends (the answer started or the run ended), unless
+    // the reader opened or closed it by hand.
     const wasStreaming = useRef(isStreaming);
+    const byHand = useRef(false);
+    // The box stays while the block folds by itself after streaming, so the fold starts from the box
+    // instead of first jumping to the full text; opening it again by hand shows the full text.
+    const keepBox = useRef(isStreaming);
+    if (isStreaming) keepBox.current = true;
     useEffect(() => {
-      if (isStreaming && !wasStreaming.current) setIsOpen(true);
-      if (!isStreaming && wasStreaming.current) setIsOpen(false);
+      if (!byHand.current) {
+        if (isStreaming && !wasStreaming.current) setIsOpen(true);
+        if (!isStreaming && wasStreaming.current) setIsOpen(false);
+      }
       wasStreaming.current = isStreaming;
     }, [isStreaming, setIsOpen]);
+    const boxed = isStreaming || (keepBox.current && !byHand.current);
+    const toggle = useCallback(
+      (o: boolean) => {
+        byHand.current = true;
+        if (!isStreaming) keepBox.current = false;
+        setIsOpen(o);
+      },
+      [setIsOpen, isStreaming],
+    );
 
     const contextValue = useMemo(
-      () => ({ durationMs, isOpen: !!isOpen, isStreaming, setIsOpen }),
-      [durationMs, isOpen, isStreaming, setIsOpen],
+      () => ({ durationMs, isOpen: !!isOpen, isStreaming, boxed, setIsOpen }),
+      [durationMs, isOpen, isStreaming, setIsOpen, boxed],
     );
 
     return (
       <ReasoningContext.Provider value={contextValue}>
-        <Collapsible className={cn("not-prose mb-3", className)} onOpenChange={setIsOpen} open={!!isOpen} {...props}>
+        <Collapsible className={cn("not-prose min-w-0", className)} onOpenChange={toggle} open={!!isOpen} {...props}>
           {children}
         </Collapsible>
       </ReasoningContext.Provider>
@@ -80,24 +102,18 @@ export type ReasoningTriggerProps = ComponentProps<typeof CollapsibleTrigger> & 
 const defaultGetThinkingMessage = (isStreaming: boolean, durationMs: number | null) => {
   if (isStreaming) return <span className="shimmer-text">Thinking</span>;
   if (durationMs === null) return <span>Thought for a few seconds</span>;
-  return <span>Thought for {Math.max(1, Math.round(durationMs / 1000))} s</span>;
+  return <span>Thought for {seconds(durationMs)}</span>;
 };
 
 export const ReasoningTrigger = memo(
   ({ className, children, getThinkingMessage = defaultGetThinkingMessage, ...props }: ReasoningTriggerProps) => {
     const { isStreaming, isOpen, durationMs } = useReasoning();
     return (
-      <CollapsibleTrigger
-        className={cn(
-          "flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground",
-          className,
-        )}
-        {...props}
-      >
+      <CollapsibleTrigger className={cn(ROW, className)} {...props}>
         {children ?? (
           <>
             {getThinkingMessage(isStreaming, durationMs)}
-            <ChevronDownIcon className={cn("size-4 transition-transform", isOpen ? "rotate-0" : "-rotate-90")} />
+            <RowChevron open={isOpen} />
           </>
         )}
       </CollapsibleTrigger>
@@ -117,7 +133,7 @@ const STICK_SLACK = 24;
 const SCROLL_TAU_MS = 70;
 
 export const ReasoningContent = memo(({ className, children, fade = null, ...props }: ReasoningContentProps) => {
-  const { isStreaming } = useReasoning();
+  const { isStreaming, boxed } = useReasoning();
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   /** scrollTop we set last, to tell our own scroll events from the reader's. */
@@ -154,24 +170,29 @@ export const ReasoningContent = memo(({ className, children, fade = null, ...pro
   return (
     <CollapsibleContent
       className={cn(
-        "mt-2 text-muted-foreground outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
+        "text-muted-foreground outline-none",
+        FOLD,
         className,
       )}
       {...props}
     >
-      <div
-        ref={scroller}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          if (Math.abs(el.scrollTop - ours.current) < 1) return; // our own glide
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_SLACK;
-        }}
-        className={cn(
-          "thinking-body border-l-2 border-border pl-4 text-[0.93em]",
-          isStreaming && "thinking-fade max-h-[300px] overflow-y-auto",
-        )}
-      >
-        <MessageResponse fade={fade}>{children}</MessageResponse>
+      <div className="pt-1 pb-2">
+        <div
+          ref={scroller}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            if (Math.abs(el.scrollTop - ours.current) < 1) return; // our own glide
+            pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_SLACK;
+          }}
+          className={cn(
+            "thinking-body ml-[7px] border-l-2 border-border pl-4 text-[0.93em]",
+            // While streaming: a small box (half the old 300 px) that follows the newest line; the
+            // padding keeps that line clear of the bottom fade.
+            boxed && "thinking-fade max-h-[150px] overflow-y-auto pb-1.5",
+          )}
+        >
+          <MessageResponse fade={fade}>{children}</MessageResponse>
+        </div>
       </div>
     </CollapsibleContent>
   );

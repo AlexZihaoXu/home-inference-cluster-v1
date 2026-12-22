@@ -3,7 +3,7 @@
 // load the first event is a snapshot of the reply so far.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AnswerStats, Phase, RunSnapshot, Step, StepView } from "./api";
+import type { AnswerStats, Phase, Round, RunSnapshot, Step, StepView } from "./api";
 
 export interface LiveRun {
   runId: string;
@@ -15,6 +15,8 @@ export interface LiveRun {
   thinkingMs: number | null;
   error: string | null;
   steps: Step[];
+  /** The model turns so far, in order. */
+  rounds: Round[];
   /** Set when the reply ended (from the "end" event), until the chat reloads. */
   stats?: AnswerStats | null;
   stopReason?: string | null;
@@ -78,7 +80,7 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         pending.current = { thinking: "", text: "" };
         commit({
           runId: s.runId, messageId: s.messageId, phase: s.phase, status: s.status,
-          thinking: s.thinking, text: s.text, thinkingMs: s.thinkingMs, error: null, steps: s.steps ?? [],
+          thinking: s.thinking, text: s.text, thinkingMs: s.thinkingMs, error: null, steps: s.steps ?? [], rounds: s.rounds ?? [],
         });
       });
       es.addEventListener("start", (e) => {
@@ -86,8 +88,16 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         pending.current = { thinking: "", text: "" };
         commit({
           runId: String(d.runId), messageId: String(d.messageId), phase: "waiting", status: "running",
-          thinking: "", text: "", thinkingMs: null, error: null, steps: [],
+          thinking: "", text: "", thinkingMs: null, error: null, steps: [], rounds: [],
         });
+      });
+      es.addEventListener("turn", (e) => {
+        flushNow();
+        const d = parse(e as MessageEvent);
+        const cur = liveRef.current;
+        const i = Number(d.i);
+        if (!cur || i !== cur.rounds.length) return;
+        commit({ ...cur, rounds: [...cur.rounds, { thinkingAt: Number(d.thinkingAt) || 0, textAt: Number(d.textAt) || 0, thinkingMs: null }] });
       });
       es.addEventListener("thinking", (e) => {
         pending.current.thinking += String(parse(e as MessageEvent).d ?? "");
@@ -101,7 +111,11 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
       es.addEventListener("thinking_end", (e) => {
         flushNow();
         const cur = liveRef.current;
-        if (cur) commit({ ...cur, thinkingMs: Number(parse(e as MessageEvent).ms), phase: "answering" });
+        if (!cur) return;
+        const d = parse(e as MessageEvent);
+        const turn = typeof d.turn === "number" ? d.turn : -1;
+        const rounds = cur.rounds.map((r, i) => (i === turn ? { ...r, thinkingMs: (d.turnMs as number | null) ?? null } : r));
+        commit({ ...cur, thinkingMs: Number(d.ms), phase: "answering", rounds });
       });
       es.addEventListener("text", (e) => {
         pending.current.text += String(parse(e as MessageEvent).d ?? "");
@@ -115,7 +129,7 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         if (!cur || cur.steps.some((s) => s.id === d.id)) return;
         const step: Step = {
           id: String(d.id), name: String(d.name), args: (d.args as Record<string, unknown>) ?? {}, at: Number(d.at) || 0,
-          status: "running", view: null,
+          status: "running", view: null, turn: typeof d.turn === "number" ? d.turn : undefined,
         };
         commit({ ...cur, phase: "tool", steps: [...cur.steps, step] });
       });

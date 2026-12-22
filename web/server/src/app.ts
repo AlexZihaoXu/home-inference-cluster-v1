@@ -8,7 +8,7 @@ import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from 
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
 import { errorText, parseEventId, RunManager, type Generate, type Run, type WireEvent } from "./runs.ts";
 import { deriveStats, parseStats } from "./stats.ts";
-import { parseSteps, searchUrlsOf, sourcesOf, uiSteps } from "./steps.ts";
+import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps } from "./steps.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
 import { AllowedLinks } from "./web/links.ts";
 import { FallbackSearchProvider } from "./web/fallback.ts";
@@ -213,7 +213,8 @@ export function createApp(
           thinkingMs: m.thinking_ms, status: m.status, error: m.error, effort: m.effort, createdAt: m.created_at,
           stopReason: stopReasonOf(m.usage),
           stats: m.role === "assistant" ? deriveStats(parseStats(m.stats)) : null,
-          steps: uiSteps(steps),
+          steps: uiSteps(steps, m.status === "streaming"), // a call saved before its result is still running
+          rounds: uiRounds(steps),
           sources: sourcesOf(steps, m.content),
           versions: { index: sib.findIndex((s) => s.id === m.id), ids: sib.map((s) => s.id) },
           attachments: (atts.get(m.id) ?? []).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime })),

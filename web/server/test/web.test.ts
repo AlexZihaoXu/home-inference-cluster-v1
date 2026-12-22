@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { buildModel, toPiMessages, type HistoryItem } from "../src/llm.ts";
 import { Run } from "../src/runs.ts";
 import { combineTurns, deriveStats, type NodeFinal } from "../src/stats.ts";
-import { sourcesOf, uiSteps, type StoredSteps } from "../src/steps.ts";
+import { sourcesOf, uiRounds, uiSteps, type StoredSteps } from "../src/steps.ts";
 import { checkContentType, extractPage, htmlToMarkdown } from "../src/web/extract.ts";
 import { blockedReason, parseIPv6 } from "../src/web/ip.ts";
 import { AllowedLinks, linkKey, urlsInText } from "../src/web/links.ts";
@@ -532,6 +532,33 @@ describe("several model turns", () => {
     expect(uiSteps({ v: 1, turns: [{ text: "", calls: [{ id: "z", name: "web_search", args: {}, at: 0 }], results: [] }] }, true)[0]!.status).toBe("running");
   });
 
+  test("sources: a cited link without the result's query still counts, when only one result has that path", () => {
+    const search = (urls: string[]) => ({
+      id: "s", name: "web_search", isError: false, content: "", ms: 1,
+      view: { kind: "search" as const, query: "q", results: urls.map((url, i) => ({ title: `T${i}`, url, published: null })) },
+    });
+    const steps = (urls: string[]): StoredSteps => ({ v: 1, turns: [{ text: "", calls: [{ id: "s", name: "web_search", args: {}, at: 0 }], results: [search(urls)] }, { text: "x", calls: [], results: [] }] });
+    const nyt = "http://www.nytimes.com/2026/12/01/business/warren-buffett-dead.html?searchResultPosition=7";
+    const npr = "https://www.npr.org/2026/12/01/obituary";
+    const one = steps([nyt, npr, "https://other.example.com/a"]);
+    expect(sourcesOf(one, `See [NYT](https://www.nytimes.com/2026/12/01/business/warren-buffett-dead.html) and [NPR](${npr}).`).map((x) => x.url)).toEqual([nyt, npr]);
+    // Two results that differ only in their query: no guess.
+    const yt = steps(["https://www.youtube.com/watch?v=aaa", "https://www.youtube.com/watch?v=bbb", npr]);
+    expect(sourcesOf(yt, `Watch https://www.youtube.com/watch and read ${npr}`).map((x) => x.url)).toEqual([npr]);
+    // A bare domain matches nothing.
+    const bare = steps(["https://example.org/?ref=1", npr]);
+    expect(sourcesOf(bare, `From example.org and ${npr}`).map((x) => x.url)).toEqual([npr]);
+  });
+
+  test("rounds: only when every turn has its positions (older replies get none)", () => {
+    const t = { text: "", calls: [], results: [] };
+    expect(uiRounds({ v: 1, turns: [{ ...t, thinkingAt: 0, textAt: 0, thinkingMs: 900 }, { ...t, thinkingAt: 5, textAt: 3 }] })).toEqual([
+      { thinkingAt: 0, textAt: 0, thinkingMs: 900 }, { thinkingAt: 5, textAt: 3, thinkingMs: null },
+    ]);
+    expect(uiRounds({ v: 1, turns: [t, t] })).toBeNull();
+    expect(uiRounds(null)).toBeNull();
+  });
+
   test("stats: sums over turns, prompt size from the last turn, speed from summed engine timings", () => {
     const t1 = NF({ promptTokens: 1000, cachedTokens: 0, completionTokens: 50, queueMs: 0, promptN: 1000, promptMs: 700, predictedN: 50, predictedMs: 1000, effort: "low", finishReason: "tool_calls" });
     const t2 = NF({ promptTokens: 3000, cachedTokens: 1050, completionTokens: 150, queueMs: 10, promptN: 1950, promptMs: 1300, predictedN: 150, predictedMs: 3000, effort: "low", finishReason: "stop" });
@@ -564,7 +591,7 @@ describe("several model turns", () => {
     run.onTurnEnd([{ id: "c1", name: "web_search", args: { query: "q" } }]);
     run.onToolStart("c1");
     expect(run.phase).toBe("tool");
-    expect(run.snapshot().steps).toEqual([{ id: "c1", name: "web_search", args: { query: "q" }, at: 12, status: "running", view: null }]);
+    expect(run.snapshot().steps).toEqual([{ id: "c1", name: "web_search", args: { query: "q" }, at: 12, status: "running", view: null, turn: 0 }]);
     run.onToolEnd({ id: "c1", name: "web_search", isError: false, content: "r", view: { kind: "search", query: "q", results: [] }, ms: 30 });
     run.onTurnStart();
     run.onThinking("second thought");

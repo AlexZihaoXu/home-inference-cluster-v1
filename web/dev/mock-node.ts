@@ -84,7 +84,7 @@ function mapEffort(raw: unknown): Level {
 type Part = { type: string; text?: string };
 type Msg = { role: string; content: string | Part[] | null; tool_calls?: Array<{ function?: { name?: string } }> };
 
-type ToolPlan = { calls: Array<{ name: string; args: Record<string, unknown> }> } | { answer: string };
+type ToolPlan = { calls: Array<{ name: string; args: Record<string, unknown> }>; say?: string } | { answer: string };
 
 /** "/search" and "/read": which tool to call next, or the final answer once the results are in. */
 function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
@@ -97,13 +97,13 @@ function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
   const after = messages.slice(i + 1);
   const results = after.filter((m) => m.role === "tool").map((m) => (typeof m.content === "string" ? m.content : ""));
   const opened = after.some((m) => m.tool_calls?.some((c) => c.function?.name === "open_page"));
-  const query = userText.replace(/(^|\s)\/(search|read)\b/gi, " ").replace(/\s+/g, " ").trim() || "latest news";
+  const query = userText.replace(/(^|\s)\/(search|read|one)\b/gi, " ").replace(/\s+/g, " ").trim() || "latest news";
   if (results.length === 0) return { calls: [{ name: "web_search", args: { query: query.slice(0, 120) } }] };
   const urls = [...results.join("\n").matchAll(/^\s*URL: (\S+)/gm)].map((m) => m[1]!);
   const titles = [...results.join("\n").matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]!);
-  if (wantsRead && !opened && urls[0]) return { calls: [{ name: "open_page", args: { url: urls[0] } }] };
+  if (wantsRead && !opened && urls[0]) return { calls: [{ name: "open_page", args: { url: urls[0] } }], say: "The first result looks the most relevant, so I'll read it before answering." };
   const failed = results.some((r) => /^(This URL can't|Opening the page failed|The search failed|Search is not available)/.test(r));
-  const lines = urls.slice(0, 3).map((u, k) => `- [${titles[k] ?? u}](${u})`);
+  const lines = urls.slice(0, /(^|\s)\/one\b/i.test(userText) ? 1 : 3).map((u, k) => `- [${titles[k] ?? u}](${u})`); // "/one": cite one link
   const answer = failed && urls.length === 0
     ? "I couldn't get anything from the web this time, so this answer is from memory only."
     : [
@@ -236,7 +236,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
     thinking = level === "none" ? "" : "calls" in plan
       ? `The user wants current information. I should use ${plan.calls[0]!.name === "web_search" ? "web_search to look it up" : "open_page to read the first result"}.`
       : "I have the tool results. Next:\n\n- **summarise** them\n- cite the links\n\nKeep it short.";
-    answer = "answer" in plan ? plan.answer : "";
+    answer = "answer" in plan ? plan.answer : (plan.say ?? "");
   } else {
     const picked = keywordSample(text);
     sample =

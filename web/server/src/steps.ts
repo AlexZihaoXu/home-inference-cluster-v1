@@ -34,6 +34,19 @@ export interface StoredTurn {
   text: string;
   calls: StepCall[];
   results: StepResult[];
+  /** Where this turn's thinking starts in messages.thinking (missing in replies saved before INF-1 r8). */
+  thinkingAt?: number;
+  /** Where this turn's text starts in messages.content. */
+  textAt?: number;
+  /** How long this turn thought (ms), null when it didn't. */
+  thinkingMs?: number | null;
+}
+
+/** One model turn as the UI places it: its thinking and text start, and its own thinking time. */
+export interface UiRound {
+  thinkingAt: number;
+  textAt: number;
+  thinkingMs: number | null;
 }
 
 /** messages.steps, version 1. Null for replies without tool calls. */
@@ -50,6 +63,8 @@ export interface UiStep {
   at: number;
   status: "running" | "done" | "error";
   view: StepView | null;
+  /** Index of the model turn that made the call. */
+  turn: number;
 }
 
 export function parseSteps(raw: string | null): StoredSteps | null {
@@ -70,17 +85,23 @@ export function hasCalls(s: StoredSteps | null): s is StoredSteps {
 export function uiSteps(s: StoredSteps | null, running = false): UiStep[] {
   if (!s) return [];
   const out: UiStep[] = [];
-  for (const t of s.turns) {
+  s.turns.forEach((t, turn) => {
     for (const c of t.calls) {
       const r = t.results.find((x) => x.id === c.id);
       out.push({
         id: c.id, name: c.name, args: c.args, at: c.at,
         status: r ? (r.isError ? "error" : "done") : running ? "running" : "error",
-        view: r?.view ?? null,
+        view: r?.view ?? null, turn,
       });
     }
-  }
+  });
   return out;
+}
+
+/** Each turn's place in the reply, or null when they weren't recorded (older replies). */
+export function uiRounds(s: StoredSteps | null): UiRound[] | null {
+  if (!s || !s.turns.length || !s.turns.every((t) => typeof t.thinkingAt === "number" && typeof t.textAt === "number")) return null;
+  return s.turns.map((t) => ({ thinkingAt: t.thinkingAt!, textAt: t.textAt!, thinkingMs: t.thinkingMs ?? null }));
 }
 
 /**
@@ -90,6 +111,7 @@ export function uiSteps(s: StoredSteps | null, running = false): UiStep[] {
 export function sourcesOf(s: StoredSteps | null, answer: string): Array<{ title: string; url: string }> {
   if (!s) return [];
   const cited = new Set(urlsInText(answer).map(linkKey).filter((k): k is string => k !== null));
+  citeLooseMatches(s, cited);
   const seen = new Set<string>();
   const opened: Array<{ title: string; url: string }> = [];
   const found: Array<{ title: string; url: string; cited: boolean }> = [];
@@ -116,6 +138,38 @@ export function sourcesOf(s: StoredSteps | null, answer: string): Array<{ title:
   const citedResults = found.filter((f) => f.cited).map(({ title, url }) => ({ title, url }));
   if (opened.length || citedResults.length) return [...opened, ...citedResults];
   return found.slice(0, 5).map(({ title, url }) => ({ title, url }));
+}
+
+/** A link key without its query: host, port and path. */
+const withoutQuery = (key: string) => key.split("?")[0]!;
+
+/**
+ * For the Sources list only: an answer often cites a search result without its query string
+ * ("…/article.html" for "…/article.html?searchResultPosition=7"). A cited link that matches no result
+ * exactly counts for the one result with the same host and path, if exactly one has it and the path
+ * isn't empty (pages told apart by their query, like youtube.com/watch?v=…, stay apart).
+ * Adds the matched results' keys to `cited`.
+ */
+function citeLooseMatches(s: StoredSteps, cited: Set<string>) {
+  const byPath = new Map<string, Set<string>>();
+  for (const r of s.turns.flatMap((t) => t.results)) {
+    if (r.isError || r.view?.kind !== "search") continue;
+    for (const i of r.view.results) {
+      const k = linkKey(i.url);
+      if (!k) continue;
+      const p = withoutQuery(k);
+      if (!byPath.has(p)) byPath.set(p, new Set());
+      byPath.get(p)!.add(k);
+    }
+  }
+  const exact = new Set([...byPath.values()].flatMap((v) => [...v]));
+  for (const k of [...cited]) {
+    if (exact.has(k)) continue;
+    const p = withoutQuery(k);
+    if (!p.includes("/")) continue; // a bare domain
+    const hits = byPath.get(p);
+    if (hits && hits.size === 1) cited.add([...hits][0]!);
+  }
 }
 
 /** The URLs in a reply's search results (for the allowed-links rule). */

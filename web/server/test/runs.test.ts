@@ -181,6 +181,52 @@ describe("run buffer", () => {
   });
 });
 
+describe("rounds (model turns in order)", () => {
+  test("each turn records where its thinking and text start and its own thinking time", async () => {
+    const { m } = manager();
+    managers.push(m);
+    const gen: Generate = async (_signal, sink) => {
+      sink.turnStart();
+      sink.thinking("Plan A.");
+      await sleep(15);
+      sink.text("Let me look.");
+      sink.turnEnd([{ id: "c1", name: "web_search", args: { query: "x" } }]);
+      sink.toolStart("c1");
+      sink.toolEnd({ id: "c1", name: "web_search", isError: false, content: "r", view: null, ms: 1 });
+      sink.turnStart(); // a turn without thinking
+      sink.turnEnd([{ id: "c2", name: "open_page", args: { url: "https://a.example.com/" } }]);
+      sink.toolStart("c2");
+      sink.toolEnd({ id: "c2", name: "open_page", isError: false, content: "p", view: null, ms: 1 });
+      sink.turnStart();
+      sink.thinking("Plan B.");
+      await sleep(5);
+      sink.text("Answer.");
+      sink.turnEnd([]);
+      return { status: "done" };
+    };
+    const run = m.start("r1", "a1", "low", gen);
+    await until(() => run.closed);
+    expect(run.thinking).toBe("Plan A.\n\nPlan B.");
+    expect(run.text).toBe("Let me look.\n\nAnswer.");
+    const snap = run.snapshot();
+    expect(snap.rounds.map(({ thinkingAt, textAt }) => [thinkingAt, textAt])).toEqual([[0, 0], [7, 12], [7, 12]]);
+    expect(snap.rounds[0]!.thinkingMs).toBeGreaterThanOrEqual(10);
+    expect(snap.rounds[1]!.thinkingMs).toBeNull();
+    expect(snap.rounds[2]!.thinkingMs).not.toBeNull();
+    expect(snap.steps.map((s) => s.turn)).toEqual([0, 1]);
+    // Live: a "turn" event per turn, thinking_end with the turn's own time.
+    expect(run.events.filter((e) => e.type === "turn").map((e) => e.data)).toEqual([
+      { i: 0, thinkingAt: 0, textAt: 0 }, { i: 1, thinkingAt: 7, textAt: 12 }, { i: 2, thinkingAt: 7, textAt: 12 },
+    ]);
+    const ends = run.events.filter((e) => e.type === "thinking_end").map((e) => e.data);
+    expect(ends.map((d) => d.turn)).toEqual([0, 2]);
+    expect(ends[1]!.ms).toBe(run.thinkingMs);
+    expect(run.events.find((e) => e.type === "tool_start" && e.data.id === "c2")!.data.turn).toBe(1);
+    // Stored with the steps, so the message API can give the same rounds.
+    expect(run.storedSteps()!.turns.map((t) => t.thinkingAt)).toEqual([0, 7, 7]);
+  });
+});
+
 describe("parseEventId", () => {
   test("accepts runId:seq only", () => {
     expect(parseEventId("abc123:42")).toEqual({ runId: "abc123", seq: 42 });

@@ -1,0 +1,112 @@
+// A reply in the order it happened (INF-1): each model turn's thinking, then its text, then its tool
+// steps, then the next turn. The last turn's text is the answer; everything before it is what folds
+// into one line ("Thought for 6 s · 3 searches · 1 page") once the reply is done.
+// No React here, so it can be tested with bun test.
+
+import type { Round, Step } from "./api";
+import { segments } from "./steps";
+
+export type TimelineItem =
+  | {
+      kind: "thinking";
+      key: string;
+      round: number;
+      text: string;
+      /** Index of `text`'s first character in the reply's thinking (for the fade). */
+      offset: number;
+      /** Where this round's thinking ends in the full thinking (it's revealed once shown up to here). */
+      end: number;
+      ms: number | null;
+    }
+  | { kind: "text"; key: string; round: number; text: string; offset: number }
+  | { kind: "steps"; key: string; round: number; steps: Step[] };
+
+export interface TimelineInput {
+  /** Thinking and text revealed so far (the whole strings when nothing animates). */
+  thinking: string;
+  text: string;
+  /** Length of all thinking received so far. */
+  fullThinking: number;
+  steps: Step[];
+  /** The model turns, or null for replies saved without them (then all thinking comes first). */
+  rounds: Round[] | null;
+  /** Total thinking time (used without rounds). */
+  thinkingMs: number | null;
+  /** The newest round is thinking right now (show its block even before its first letter). */
+  thinkingNow: boolean;
+}
+
+export interface Timeline {
+  items: TimelineItem[];
+  /** The answer: the last turn's text, when nothing came after it. */
+  answer: { text: string; offset: number };
+}
+
+/** s[from, to) without its leading blank lines and spaces, and where what's left starts. */
+function piece(s: string, from: number, to: number): { text: string; offset: number } {
+  const raw = s.slice(Math.min(from, s.length), Math.max(Math.min(to, s.length), Math.min(from, s.length)));
+  const lead = raw.length - raw.trimStart().length;
+  return { text: raw.slice(lead), offset: from + lead };
+}
+
+export function buildTimeline(p: TimelineInput): Timeline {
+  const items: TimelineItem[] = [];
+  const rounds = p.rounds && p.rounds.length ? p.rounds : null;
+  if (rounds) {
+    rounds.forEach((r, k) => {
+      const next = rounds[k + 1];
+      const end = next ? next.thinkingAt : p.fullThinking;
+      const th = piece(p.thinking, r.thinkingAt, end);
+      const last = k === rounds.length - 1;
+      if (th.text.trim() || (last && p.thinkingNow)) {
+        items.push({ kind: "thinking", key: `th${k}`, round: k, text: th.text, offset: th.offset, end, ms: r.thinkingMs });
+      }
+      const tx = piece(p.text, r.textAt, next ? next.textAt : p.text.length);
+      if (tx.text.trim()) items.push({ kind: "text", key: `tx${k}`, round: k, text: tx.text, offset: tx.offset });
+      // A round's steps show once its thinking and the text before them have been revealed.
+      const thinkingShown = p.thinking.length >= end;
+      const steps = p.steps.filter((s) => s.turn === k && thinkingShown && p.text.length >= s.at);
+      if (steps.length) items.push({ kind: "steps", key: `s${steps[0]!.id}`, round: k, steps });
+    });
+  } else {
+    const th = piece(p.thinking, 0, p.thinking.length);
+    if (th.text.trim() || p.thinkingNow) {
+      items.push({ kind: "thinking", key: "th0", round: 0, text: th.text, offset: th.offset, end: p.fullThinking, ms: p.thinkingMs });
+    }
+    const thinkingShown = p.thinking.length >= p.fullThinking;
+    const steps = thinkingShown ? p.steps.filter((s) => s.at <= p.text.length) : [];
+    let pos = 0;
+    segments(p.text, steps).forEach((s, i) => {
+      if (s.kind === "steps") items.push({ kind: "steps", key: `s${s.steps[0]!.id}`, round: 0, steps: s.steps });
+      else {
+        const tx = piece(p.text, pos, pos + s.text.length);
+        if (tx.text.trim()) items.push({ kind: "text", key: `tx${i}`, round: 0, text: tx.text, offset: tx.offset });
+        pos += s.text.length;
+      }
+    });
+  }
+  const last = items[items.length - 1];
+  if (last && last.kind === "text") {
+    items.pop();
+    return { items, answer: { text: last.text, offset: last.offset } };
+  }
+  return { items, answer: { text: "", offset: p.text.length } };
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** "N s" for a thinking time, as the thinking blocks show it. */
+export const seconds = (ms: number) => `${Math.max(1, Math.round(ms / 1000))} s`;
+
+/** The folded line: "Thought for 6 s · 3 searches · 1 page", with only the parts that apply. */
+export function foldSummary(p: { thought: boolean; thinkingMs: number | null; steps: Step[] }): string {
+  const parts: string[] = [];
+  if (p.thought) parts.push(p.thinkingMs === null ? "Thought" : `Thought for ${seconds(p.thinkingMs)}`);
+  const searches = p.steps.filter((s) => s.name === "web_search").length;
+  const pages = p.steps.filter((s) => s.name === "open_page").length;
+  const other = p.steps.length - searches - pages;
+  if (searches) parts.push(plural(searches, "search", "searches"));
+  if (pages) parts.push(plural(pages, "page", "pages"));
+  if (other) parts.push(plural(other, "step", "steps"));
+  return parts.join(" · ");
+}

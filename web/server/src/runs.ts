@@ -7,14 +7,14 @@
 // about once a second, and the final message when the run ends.
 
 import { deriveStats, type NodeFinal, type StoredStats } from "./stats.ts";
-import { uiSteps, type StepResult, type StoredSteps, type StoredTurn, type UiStep } from "./steps.ts";
+import { uiRounds, uiSteps, type StepResult, type StoredSteps, type StoredTurn, type UiRound, type UiStep } from "./steps.ts";
 
 export type RunStatus = "running" | "done" | "stopped" | "error";
 export type Phase = "waiting" | "thinking" | "answering" | "tool" | "ended";
 
 export interface WireEvent {
   seq: number;
-  type: "start" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "end" | "title" | "closed";
+  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "end" | "title" | "closed";
   data: Record<string, unknown>;
 }
 
@@ -30,6 +30,8 @@ export interface Snapshot {
   thinkingMs: number | null;
   startedAt: number;
   steps: UiStep[];
+  /** The model turns so far, in order (where each one's thinking and text start). */
+  rounds: UiRound[];
 }
 
 export interface GenerateSink {
@@ -137,8 +139,11 @@ export class Run {
 
   onTurnStart() {
     if (this.status !== "running") return;
-    this.turns.push({ text: "", calls: [], results: [] });
+    this.endThinking();
+    const turn: StoredTurn = { text: "", calls: [], results: [], thinkingAt: this.thinking.length, textAt: this.text.length, thinkingMs: null };
+    this.turns.push(turn);
     this.thinkingSep = this.textSep = this.turns.length > 1;
+    this.emit("turn", { i: this.turns.length - 1, thinkingAt: turn.thinkingAt, textAt: turn.textAt });
   }
 
   onTurnEnd(calls: Array<{ id: string; name: string; args: Record<string, unknown> }>) {
@@ -155,7 +160,7 @@ export class Run {
     if (!call) return;
     this.endThinking();
     this.phase = "tool";
-    this.emit("tool_start", { id, name: call.name, args: call.args, at: call.at });
+    this.emit("tool_start", { id, name: call.name, args: call.args, at: call.at, turn: this.turns.length - 1 });
   }
 
   onToolEnd(r: StepResult) {
@@ -178,12 +183,15 @@ export class Run {
     this.lastTokenAt = now;
   }
 
-  /** A span of thinking ended; thinkingMs adds up all spans of the reply. */
+  /** A span of thinking ended; thinkingMs adds up all spans of the reply, a turn's its own. */
   private endThinking() {
     if (this.thinkingStartedAt !== null) {
-      this.thinkingMs = (this.thinkingMs ?? 0) + (Date.now() - this.thinkingStartedAt);
+      const span = Date.now() - this.thinkingStartedAt;
+      this.thinkingMs = (this.thinkingMs ?? 0) + span;
       this.thinkingStartedAt = null;
-      this.emit("thinking_end", { ms: this.thinkingMs });
+      const turn = this.turns[this.turns.length - 1];
+      if (turn) turn.thinkingMs = (turn.thinkingMs ?? 0) + span;
+      this.emit("thinking_end", { ms: this.thinkingMs, turn: this.turns.length - 1, turnMs: turn?.thinkingMs ?? null });
     }
   }
 
@@ -219,6 +227,7 @@ export class Run {
       runId: this.id, chatId: this.chatId, messageId: this.messageId, seq: this.seq, phase: this.phase,
       status: this.status, thinking: this.thinking, text: this.text, thinkingMs: this.thinkingMs, startedAt: this.startedAt,
       steps: uiSteps({ v: 1, turns: this.turns }, this.status === "running"),
+      rounds: uiRounds({ v: 1, turns: this.turns }) ?? [],
     };
   }
 
