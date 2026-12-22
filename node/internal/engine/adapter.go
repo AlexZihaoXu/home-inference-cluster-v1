@@ -74,6 +74,13 @@ type Delta struct {
 	Reasoning string
 	Content   string
 	ToolCalls []json.RawMessage
+	Prompt    *PromptRead // once, when the prompt has been read; nil from engines that do not say
+}
+
+// PromptRead is the size of a prompt, known as soon as the engine has read it.
+type PromptRead struct {
+	Tokens       int `json:"tokens"`
+	CachedTokens int `json:"cached_tokens"`
 }
 
 // Final is the end of a reply.

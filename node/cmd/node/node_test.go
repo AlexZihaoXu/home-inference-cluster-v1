@@ -461,7 +461,7 @@ func TestStreamKeepAliveAndUsage(t *testing.T) {
 		t.Fatalf("headers: %v", resp.Header)
 	}
 	lines := readSSE(t, resp.Body)
-	keep, firstReasoning, reasoningN, contentN := 0, -1, 0, 0
+	keep, firstReasoning, reasoningN, contentN, prompts := 0, -1, 0, 0, 0
 	var usage, finish map[string]any
 	for i, l := range lines {
 		if l == ": keep-alive" {
@@ -483,6 +483,13 @@ func TestStreamKeepAliveAndUsage(t *testing.T) {
 			}
 			continue
 		}
+		if pr, ok := c["prompt"].(map[string]any); ok {
+			if len(c["choices"].([]any)) != 0 || pr["tokens"] != 57.0 || pr["cached_tokens"] != 12.0 || firstReasoning >= 0 {
+				t.Fatalf("the prompt chunk has its size and no choices, and comes before the first token: %s", l)
+			}
+			prompts++
+			continue
+		}
 		choice := c["choices"].([]any)[0].(map[string]any)
 		d := choice["delta"].(map[string]any)
 		if _, ok := d["reasoning_content"]; ok {
@@ -501,7 +508,7 @@ func TestStreamKeepAliveAndUsage(t *testing.T) {
 	if keep < 2 || firstReasoning < 2 {
 		t.Fatalf("want keep-alives before the first piece; keep-alives=%d first=%d\n%s", keep, firstReasoning, strings.Join(lines, "\n"))
 	}
-	if reasoningN != 3 || contentN != 1 || finish["finish_reason"] != "stop" || usage == nil || lines[len(lines)-1] != "data: [DONE]" {
+	if prompts != 1 || reasoningN != 3 || contentN != 1 || finish["finish_reason"] != "stop" || usage == nil || lines[len(lines)-1] != "data: [DONE]" {
 		t.Fatalf("stream content: r=%d c=%d finish=%v usage=%v\n%s", reasoningN, contentN, finish, usage, strings.Join(lines, "\n"))
 	}
 }

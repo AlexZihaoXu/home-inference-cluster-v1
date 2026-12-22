@@ -255,7 +255,8 @@ type chunk struct {
 			ReasoningTokens *int `json:"reasoning_tokens"`
 		} `json:"completion_tokens_details"`
 	} `json:"usage"`
-	Timings *engine.Timings `json:"timings"`
+	Timings *engine.Timings    `json:"timings"`
+	Prompt  *engine.PromptRead `json:"prompt"`
 	Error   *struct {
 		Message string `json:"message"`
 		Code    string `json:"code"`
@@ -335,6 +336,11 @@ func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(eng
 		}
 		if c.Error != nil {
 			return nil, &engine.Error{Status: 502, Code: "engine_error", Message: c.Error.Message}
+		}
+		if c.Prompt != nil {
+			if err := emit(engine.Delta{Prompt: c.Prompt}); err != nil {
+				return nil, err
+			}
 		}
 		for _, ch := range c.Choices {
 			d := engine.Delta{ToolCalls: ch.Delta.ToolCalls}

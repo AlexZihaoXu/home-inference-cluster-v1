@@ -226,7 +226,7 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 		fl.Flush()
 		return err == nil
 	}
-	send(`{"role":"assistant"}`, "", "")
+	send(`{"role":"assistant"}`, "", `,"prompt":{"tokens":57,"cached_tokens":12}`)
 	gen, finish := 0, "stop"
 	piece := func(field, text string) bool {
 		if gen >= max {

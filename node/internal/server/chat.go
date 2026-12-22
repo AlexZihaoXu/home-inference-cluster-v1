@@ -455,6 +455,17 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		var content, reasoning bool
 		tools := false
 		final, err := s.Engine.Adapter.Chat(rctx, &p.req, func(d engine.Delta) error {
+			if d.Prompt != nil {
+				if !p.usage {
+					return nil // only for callers that also expect chunks without choices
+				}
+				c := base()
+				c["choices"], c["prompt"] = []any{}, d.Prompt
+				if !sse.event("", c) {
+					return errors.New("client gone")
+				}
+				return nil
+			}
 			delta := map[string]any{}
 			if d.Reasoning != "" {
 				delta["reasoning_content"] = d.Reasoning
