@@ -157,7 +157,7 @@ function Filters({ choices, query, change }: { choices: RequestPage["choices"] |
         { value: "chat", name: "Chat" },
         { value: "title", name: "Chat titles" },
         { value: "key", name: "All API keys" },
-        ...(choices?.keys ?? []).map((k) => ({ value: `key:${k.id}`, name: k.name, about: k.person ? names.get(k.person) : undefined })),
+        ...(choices?.keys ?? []).map((k) => ({ value: `key:${k.id}`, name: k.name, about: k.deleted ? "Deleted" : k.person ? names.get(k.person) : undefined })),
       ])}
       {pick("cache", "Cache", "Any", (["memory", "disk", "new"] as const).map((p) => ({ value: p, name: `Mostly ${PARTS[p].name.toLowerCase()}` })))}
       {pick("outcome", "Outcome", "Any", [{ value: "running", name: "Running" }, { value: "done", name: "Done" }, { value: "stopped", name: "Stopped" }, { value: "failed", name: "Failed" }])}
@@ -278,6 +278,7 @@ function Details({ r }: { r: ModelRequest }) {
         </Facts>
         <Facts title="Request">
           <Fact name="Sent">{new Date(r.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" })}</Fact>
+          {r.key && <Fact name="API key">{r.key}{r.keyDeleted && " (deleted)"}</Fact>}
           <Fact name="Model">{r.model || "–"}</Fact>
           {r.node && <Fact name="Node">{r.node}</Fact>}
         </Facts>

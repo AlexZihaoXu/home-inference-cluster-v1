@@ -11,12 +11,13 @@ import { api, type Person } from "@/lib/api";
 import { dayInText } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
-import { BanIcon, CheckIcon, CopyIcon, EllipsisIcon, KeyRoundIcon, LockOpenIcon, PlusIcon, ShieldIcon, ShieldOffIcon, Trash2Icon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { BanIcon, CheckIcon, CopyIcon, EllipsisIcon, KeyRoundIcon, KeySquareIcon, LockOpenIcon, PlusIcon, ShieldIcon, ShieldOffIcon, Trash2Icon } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { MENU_ITEM } from "@/components/ChatMenu";
 import { useCopy } from "@/components/CopyCode";
 import { FormError, TextField, useForm } from "@/components/fields";
-import { Head, Tag } from "./parts";
+import { Head, Tag, useLast } from "./parts";
+import { type KeysOf, PersonKeys } from "./PersonKeys";
 import { PILL } from "./Row";
 
 type Ask = { what: "remove" | "admin" | "password"; person: Person } | null;
@@ -29,6 +30,8 @@ export function PeopleSettings() {
   const [adding, setAdding] = useState(false);
   /** A temporary password just made: it can only be shown now. */
   const [made, setMade] = useState<Made | null>(null);
+  /** Whose API keys are shown. */
+  const [keysOf, setKeysOf] = useState<KeysOf | null>(null);
   const load = useCallback(() => api.people().then((r) => setPeople(r.people), (err: Error) => setError(err.message)), []);
   useEffect(() => void load(), [load]);
   const act = async (what: Promise<unknown>) => {
@@ -61,7 +64,7 @@ export function PeopleSettings() {
             tag={p.disabled ? "Disabled" : p.role === "admin" ? "Admin" : undefined}
             text={`${p.email} · ${p.id === user.id ? "you" : p.lastUsedAt === null ? "not signed in yet" : p.mustChangePassword ? "has a temporary password" : `last here ${dayInText(p.lastUsedAt)}`}`}
           >
-            {p.id !== user.id && <PersonMenu person={p} onAsk={setAsk} change={(c) => void act(api.changePerson(p.id, c))} />}
+            {p.id !== user.id && <PersonMenu person={p} onAsk={setAsk} onKeys={() => void act(api.keysOf(p.id).then((r) => setKeysOf({ person: p, keys: r.keys })))} change={(c) => void act(api.changePerson(p.id, c))} />}
           </Line>
         ))}
       </ul>}
@@ -74,6 +77,7 @@ export function PeopleSettings() {
           void load();
         }}
       />
+      <PersonKeys of={keysOf} onChange={setKeysOf} onClose={() => setKeysOf(null)} />
       <TemporaryPassword made={made} onClose={() => setMade(null)} />
       <Confirm ask={ask} onClose={() => setAsk(null)} onYes={yes} />
     </>
@@ -97,7 +101,7 @@ function Line({ title, tag, text, faded, children }: { title: string; tag?: stri
   );
 }
 
-function PersonMenu({ person: p, change, onAsk }: { person: Person; change: (c: { disabled: boolean } | { role: "user" }) => void; onAsk: (a: Ask) => void }) {
+function PersonMenu({ person: p, change, onAsk, onKeys }: { person: Person; onKeys: () => void; change: (c: { disabled: boolean } | { role: "user" }) => void; onAsk: (a: Ask) => void }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -109,6 +113,10 @@ function PersonMenu({ person: p, change, onAsk }: { person: Person; change: (c: 
         <DropdownMenuItem className={MENU_ITEM} onSelect={() => onAsk({ what: "password", person: p })}>
           <KeyRoundIcon />
           New temporary password
+        </DropdownMenuItem>
+        <DropdownMenuItem className={MENU_ITEM} onSelect={onKeys}>
+          <KeySquareIcon />
+          API keys
         </DropdownMenuItem>
         {p.role === "admin" ? (
           <DropdownMenuItem className={MENU_ITEM} onSelect={() => change({ role: "user" })}>
@@ -135,20 +143,13 @@ function PersonMenu({ person: p, change, onAsk }: { person: Person; change: (c: 
   );
 }
 
-/** While a dialog closes it goes on showing what it showed. */
-function useLast<T>(now: T | null): T | null {
-  const last = useRef(now);
-  if (now) last.current = now;
-  return last.current;
-}
-
 function Confirm({ ask, onClose, onYes }: { ask: Ask; onClose: () => void; onYes: (a: NonNullable<Ask>) => void }) {
   const a = useLast(ask);
   const name = <strong className="font-semibold text-foreground">{a?.person.name}</strong>;
   const [title, text, button] =
     a?.what === "remove" ? ["Remove account?", <>This deletes the account of {name} with all chats, images and files. It can&apos;t be undone. The tokens they used stay in the totals, without the name.</>, "Remove"]
     : a?.what === "admin" ? ["Make admin?", <>{name} can then add, disable and remove people, you too.</>, "Make admin"]
-    : ["Make a new temporary password?", <>The old password of {name} stops working and all their devices are signed out. You get a temporary one to pass on.</>, "Make password"];
+    : ["Make a new temporary password?", <>The old password of {name} stops working and all their devices are signed out. You get a temporary one to pass on. Their API keys don&apos;t work until they have chosen their own.</>, "Make password"];
   return (
     <AlertDialog open={!!ask} onOpenChange={(o) => !o && onClose()}>
       <AlertDialogContent className="rounded-2xl sm:max-w-md">

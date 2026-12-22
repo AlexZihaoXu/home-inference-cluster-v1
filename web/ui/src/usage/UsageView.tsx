@@ -141,7 +141,7 @@ export function Categories({ report }: { report: UsageReport }) {
               <span className="flex min-w-0 items-center gap-2.5">
                 <i className="use-mark" style={{ background: colourOf(c) }} aria-hidden />
                 <span className="truncate">{nameOf(c)}</span>
-                {c.kind === "key" && c.name && <span className="shrink-0 text-[13px] text-muted-foreground">API key</span>}
+                {c.kind === "key" && c.name && <span className="shrink-0 text-[13px] text-muted-foreground">{c.deleted ? "Deleted API key" : "API key"}</span>}
               </span>
               <span className="use-num font-medium"><Amount n={c.tokens} /></span>
               <span className="use-num text-muted-foreground">{percent(c.tokens / all)}</span>

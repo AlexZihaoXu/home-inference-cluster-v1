@@ -20,6 +20,18 @@ export interface Account {
 /** Whether the first admin can be created. */
 export type Setup = { state: "open"; secondsLeft: number } | { state: "closed" | "done" };
 
+/** An API key, without the key: that is shown once, when it's made. */
+export interface ApiKey {
+  id: string;
+  name: string;
+  /** Its last 4 characters. */
+  tail: string;
+  /** Switched off by an admin. */
+  off: boolean;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
 /** An account as admins see it. */
 export interface Person extends Account {
   disabled: boolean;
@@ -57,6 +69,8 @@ export interface UsageCategory {
   kind: "chat" | "title" | "key";
   /** An API key's name. */
   name: string | null;
+  /** An API key that is no longer there. */
+  deleted: boolean;
   tokens: number;
   requests: number;
   value: UsageValue;
@@ -102,6 +116,8 @@ export interface ModelRequest {
   category: UsageCategory["kind"];
   /** The API key's name. */
   key: string | null;
+  /** That key was deleted since. */
+  keyDeleted: boolean;
   model: string;
   modelName: string;
   /** The name of the node it was on last; null: it came to none, or it isn't known. */
@@ -142,7 +158,7 @@ export interface RequestPage {
   more: boolean;
   /** The ones asked about by id. */
   also: ModelRequest[];
-  choices: { people: Array<{ id: string; name: string }>; removed: boolean; keys: Array<{ id: string; name: string; person: string | null }>; nodes: Array<{ id: string; name: string }> };
+  choices: { people: Array<{ id: string; name: string }>; removed: boolean; keys: Array<{ id: string; name: string; person: string | null; deleted: boolean }>; nodes: Array<{ id: string; name: string }> };
 }
 
 /** US dollars for a million tokens. */
@@ -529,6 +545,13 @@ export const api = {
   firstPassword: (password: string) => call<Entered>("POST", "/api/account/first-password", { password }),
   rename: (name: string) => call<Entered>("PATCH", "/api/account", { name }),
   changePassword: (current: string, password: string) => call<Entered>("POST", "/api/account/password", { current, password }),
+  keys: () => call<{ keys: ApiKey[]; max: number }>("GET", "/api/keys"),
+  /** `secret`: the key itself, only now. */
+  createKey: (name: string) => call<{ key: ApiKey; secret: string }>("POST", "/api/keys", { name }),
+  renameKey: (id: string, name: string) => call<{ key: ApiKey }>("PATCH", `/api/keys/${id}`, { name }),
+  deleteKey: (id: string) => call<{ ok: true }>("DELETE", `/api/keys/${id}`),
+  keysOf: (person: string) => call<{ keys: ApiKey[] }>("GET", `/api/admin/people/${person}/keys`),
+  switchKey: (person: string, id: string, off: boolean) => call<{ key: ApiKey }>("PATCH", `/api/admin/people/${person}/keys/${id}`, { off }),
   people: () => call<{ people: Person[] }>("GET", "/api/admin/people"),
   /** The temporary password comes only now. */
   addPerson: (a: { name: string; email: string }) => call<{ person: Person; password: string }>("POST", "/api/admin/people", a),

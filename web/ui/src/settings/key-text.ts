@@ -1,0 +1,43 @@
+// The words and examples on the pages about API keys.
+
+import type { ApiKey } from "@/lib/api";
+import { dayInText, timeLabel } from "@/lib/time";
+
+const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
+
+/** How a key can be told from others without showing it. */
+export const ending = (k: Pick<ApiKey, "tail">) => `Ends in ${k.tail}`;
+
+export function lastUsed(k: Pick<ApiKey, "lastUsedAt">, now = Date.now()): string {
+  if (k.lastUsedAt === null) return "not used yet";
+  return sameDay(k.lastUsedAt, now) ? `last used at ${timeLabel(k.lastUsedAt).replace(/\s/g, "\u00a0")}` : `last used ${dayInText(k.lastUsedAt, new Date(now))}`;
+}
+
+/** The line under a key's name. */
+export const aboutKey = (k: Pick<ApiKey, "tail" | "createdAt" | "lastUsedAt">, now = Date.now()) =>
+  `${ending(k)}, made ${dayInText(k.createdAt, new Date(now))}, ${lastUsed(k, now)}`;
+
+export type Example = "curl" | "python";
+/** `address`: with /v1. The key stays out of it: it can't be shown again, and examples get passed around. */
+export function example(kind: Example, address: string, model: string): string {
+  if (kind === "python") {
+    return `from openai import OpenAI
+
+client = OpenAI(
+    base_url=${JSON.stringify(address)},
+    api_key="YOUR_KEY",
+)
+answer = client.chat.completions.create(
+    model=${JSON.stringify(model)},
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+print(answer.choices[0].message.content)`;
+  }
+  return `curl ${address}/chat/completions \\
+  -H "Authorization: Bearer YOUR_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": ${JSON.stringify(model)},
+    "messages": [{"role": "user", "content": "Hello!"}]
+  }'`;
+}

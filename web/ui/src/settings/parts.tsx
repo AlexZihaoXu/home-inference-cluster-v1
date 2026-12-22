@@ -3,6 +3,13 @@
 import { useApp } from "@/state";
 import { useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
 
+/** What something last was, for a window that goes on showing it while it closes. */
+export function useLast<T>(now: T | null): T | null {
+  const last = useRef(now);
+  if (now) last.current = now;
+  return last.current;
+}
+
 /** The id of the button that opens the settings. */
 export const SETTINGS_BUTTON = "settings-button";
 

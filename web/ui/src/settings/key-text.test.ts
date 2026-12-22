@@ -1,0 +1,19 @@
+import { expect, test } from "bun:test";
+import { aboutKey, example } from "./key-text";
+
+test("a key's line: which one it is, since when, and when it was last used", () => {
+  const now = new Date(2026, 11, 22, 18, 0).getTime();
+  const at = (d: number, h = 12) => new Date(2026, 11, d, h, 5).getTime();
+  expect(aboutKey({ tail: "a1B2", createdAt: at(22), lastUsedAt: null }, now)).toBe("Ends in a1B2, made today, not used yet");
+  expect(aboutKey({ tail: "a1B2", createdAt: at(1), lastUsedAt: at(22, 9) }, now)).toMatch(/^Ends in a1B2, made Dec 1, last used at 9:05\sAM$/);
+  expect(aboutKey({ tail: "a1B2", createdAt: at(21), lastUsedAt: at(21) }, now)).toBe("Ends in a1B2, made yesterday, last used yesterday");
+});
+
+test("the examples are for this address and model, and the one for curl sends proper JSON", () => {
+  const curl = example("curl", "http://host:8490/v1", "a-model");
+  expect(curl.startsWith("curl http://host:8490/v1/chat/completions \\\n")).toBe(true);
+  expect(JSON.parse(/-d '([\s\S]*)'$/.exec(curl)![1]!)).toEqual({ model: "a-model", messages: [{ role: "user", content: "Hello!" }] });
+  const python = example("python", "http://host:8490/v1", "a-model");
+  expect(python).toContain('base_url="http://host:8490/v1"');
+  expect(python).toContain('model="a-model"');
+});
