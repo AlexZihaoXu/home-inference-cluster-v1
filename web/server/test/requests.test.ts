@@ -36,7 +36,7 @@ afterAll(() => {
 });
 
 type Row = Omit<RequestRow, "person"> & { person: { id: string; name: string } | null; modelName: string };
-interface Page { requests: Row[]; more: boolean; also: Row[]; choices: { people: Array<{ id: string; name: string }>; removed: boolean; keys: Array<{ id: string; name: string; person: string }>; nodes: Array<{ id: string; name: string }> } }
+interface Page { requests: Row[]; more: boolean; also: Row[]; choices: { people: Array<{ id: string; name: string }>; removed: boolean; keys: Array<{ id: string; name: string; person: string; deleted: boolean }>; nodes: Array<{ id: string; name: string }> } }
 
 class Site {
   static n = 0;
@@ -102,11 +102,11 @@ describe("the list", () => {
     const { requests, more, choices } = await boss.list();
     expect(more).toBe(false);
     expect(requests).toEqual([
-      { id: 3, at: Date.parse("2026-12-03T10:00:00Z"), person: null, category: "title", key: null, model: MODEL, modelName: MODEL, node: null, counts: false, input: 0, cached: 0, disk: null, added: null, output: 0, thinking: null, estimated: false, source: null, outcome: "failed", error: "queue_full", waited: 0, first: null, paused: 0, wrote: null, took: 12 },
-      { id: 2, at: Date.parse("2026-12-02T10:00:00Z"), person: { id: ada.id, name: "Ada" }, category: "key", key: "Laptop", model: MODEL, modelName: MODEL, node: null, counts: true, input: 1000, cached: 900, disk: 800, added: 70, output: 50, thinking: 20, estimated: false, source: "disk", outcome: "done", error: null, waited: 100, first: 1501, paused: 30, wrote: 500, took: 3000 },
-      { id: 1, at: Date.parse("2026-12-01T10:00:00Z"), person: { id: ada.id, name: "Ada" }, category: "chat", key: null, model: MODEL, modelName: MODEL, node: null, counts: true, input: 1000, cached: 900, disk: null, added: null, output: 10, thinking: null, estimated: false, source: null, outcome: null, error: null, waited: null, first: null, paused: null, wrote: null, took: null },
+      { id: 3, at: Date.parse("2026-12-03T10:00:00Z"), person: null, category: "title", key: null, keyDeleted: false, model: MODEL, modelName: MODEL, node: null, counts: false, input: 0, cached: 0, disk: null, added: null, output: 0, thinking: null, estimated: false, source: null, outcome: "failed", error: "queue_full", waited: 0, first: null, paused: 0, wrote: null, took: 12 },
+      { id: 2, at: Date.parse("2026-12-02T10:00:00Z"), person: { id: ada.id, name: "Ada" }, category: "key", key: "Laptop", keyDeleted: true, model: MODEL, modelName: MODEL, node: null, counts: true, input: 1000, cached: 900, disk: 800, added: 70, output: 50, thinking: 20, estimated: false, source: "disk", outcome: "done", error: null, waited: 100, first: 1501, paused: 30, wrote: 500, took: 3000 },
+      { id: 1, at: Date.parse("2026-12-01T10:00:00Z"), person: { id: ada.id, name: "Ada" }, category: "chat", key: null, keyDeleted: false, model: MODEL, modelName: MODEL, node: null, counts: true, input: 1000, cached: 900, disk: null, added: null, output: 10, thinking: null, estimated: false, source: null, outcome: null, error: null, waited: null, first: null, paused: null, wrote: null, took: null },
     ]);
-    expect(choices).toEqual({ people: [{ id: ada.id, name: "Ada" }], removed: true, keys: [{ id: "k1", name: "Laptop", person: ada.id }], nodes: [] });
+    expect(choices).toEqual({ people: [{ id: ada.id, name: "Ada" }], removed: true, keys: [{ id: "k1", name: "Laptop", person: ada.id, deleted: true }], nodes: [] });
     expect((await boss.list("&person=removed")).requests.map((r) => r.id)).toEqual([3]);
     expect((await boss.list("&also=1,3&outcome=done")).also.map((r) => r.id)).toEqual([3, 1]);
     // A key that was given another name has it everywhere.

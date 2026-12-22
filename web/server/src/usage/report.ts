@@ -25,7 +25,8 @@ export interface Value {
 /** The average time to the first token, over `n` requests; null: none says. */
 export type First = { ms: number; n: number } | null;
 export interface Total extends Omit<Sums, "timed" | "firstMs"> { tokens: number; first: First; value: Value }
-export interface CategoryUse { id: string; kind: Category; name: string | null; tokens: number; requests: number; value: Value }
+/** `deleted`: an API key that is no longer there. */
+export interface CategoryUse { id: string; kind: Category; name: string | null; deleted: boolean; tokens: number; requests: number; value: Value }
 export interface PersonUse { id: string; tokens: number; input: number; output: number; requests: number; first: First; value: Value }
 
 export interface Usage {
@@ -65,6 +66,9 @@ class Adding {
     return { usd: this.priced ? this.usd : null, unpriced: this.unpriced };
   }
 }
+
+/** The ids of the API keys there are. What a deleted one has used stays under its name. */
+export const existingKeys = (db: Database) => new Set(db.query<{ id: string }, []>("SELECT id FROM api_keys").all().map((k) => k.id));
 
 const breath = () => new Promise<void>((r) => setImmediate(r));
 
@@ -131,11 +135,12 @@ export class Reports {
     // Someone who has only just begun didn't use less before: they weren't there.
     const fair = period.before && first !== null && first <= period.before.start;
     const { timed: _, firstMs: __, ...sums } = total.sums;
+    const there = existingKeys(this.db);
     const before = fair ? this.sums(s, period.before!).reduce((n, l) => n + l.input + l.output, 0) : null;
     return {
       total: { tokens: total.tokens, ...sums, first: total.first, value: total.value },
       before: before || null,
-      categories: [...categories].map(([id, c]) => ({ id, kind: c.kind, name: c.name, tokens: c.tokens, requests: c.sums.requests, value: c.value })).sort((a, b) => b.tokens - a.tokens),
+      categories: [...categories].map(([id, c]) => ({ id, kind: c.kind, name: c.name, deleted: id.startsWith("key:") && !there.has(id.slice(4)), tokens: c.tokens, requests: c.sums.requests, value: c.value })).sort((a, b) => b.tokens - a.tokens),
       series,
       people: s === "everyone" ? [...people].map(([id, p]) => ({ id, tokens: p.tokens, input: p.sums.input, cached: p.sums.cached, disk: p.sums.disk, output: p.sums.output, requests: p.sums.requests, first: p.first, value: p.value })).sort((a, b) => b.tokens - a.tokens) : [],
     };

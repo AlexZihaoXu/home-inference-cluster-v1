@@ -5,7 +5,7 @@
 import type { Database } from "bun:sqlite";
 import type { Span } from "./calendar.ts";
 import type { Category, Outcome } from "./ledger.ts";
-import { REMOVED } from "./report.ts";
+import { existingKeys, REMOVED } from "./report.ts";
 
 export const OUTCOMES = ["running", "done", "stopped", "failed"] as const satisfies readonly Outcome[];
 /** Where most of a prompt came from (ledger.ts, SOURCE). */
@@ -34,7 +34,10 @@ export interface RequestRow {
   /** Null: a removed account. */
   person: string | null;
   category: Category;
+  /** Its API key's name. */
   key: string | null;
+  /** That key was deleted since. */
+  keyDeleted: boolean;
   model: string;
   /** The id of the node it was on last; null: none, or it wasn't kept yet. */
   node: string | null;
@@ -100,19 +103,20 @@ export class Requests {
 
   /** The rows with these ids, the newest first. `now`: for those still running. */
   rows(ids: number[], now: number): RequestRow[] {
-    interface Raw extends Omit<RequestRow, "counts" | "estimated"> { counts: number; estimated: number }
+    interface Raw extends Omit<RequestRow, "counts" | "estimated" | "keyDeleted"> { counts: number; estimated: number; keyDeleted: number }
     return this.db.query<Raw, [string]>(`
-      SELECT u.id, u.at, l.user_id AS person, l.category, l.key_name AS key, l.model, l.node_id AS node, l.counts, u.input, u.cached, u.disk, u.added, u.output, u.thinking, u.estimated, u.source,
+      SELECT u.id, u.at, l.user_id AS person, l.category, l.key_name AS key, l.key_id IS NOT NULL AND l.key_id NOT IN (SELECT id FROM api_keys) AS keyDeleted, l.model, l.node_id AS node, l.counts, u.input, u.cached, u.disk, u.added, u.output, u.thinking, u.estimated, u.source,
         u.outcome, u.error, u.waited, u.first, u.paused, u.wrote, u.took
       FROM json_each(?) j CROSS JOIN usage u ON u.id = j.value JOIN usage_lines l ON l.id = u.line`).all(JSON.stringify(ids))
-      .map((r) => ({ ...r, counts: r.counts === 1, estimated: r.estimated === 1, took: r.outcome === "running" ? Math.max(0, now - r.at) : r.took }))
+      .map((r) => ({ ...r, counts: r.counts === 1, keyDeleted: r.keyDeleted === 1, estimated: r.estimated === 1, took: r.outcome === "running" ? Math.max(0, now - r.at) : r.took }))
       .sort(newer);
   }
 
   /** What one can filter by: who has sent something, the API keys it came with, and the nodes it was on. */
-  choices(): { nodes: string[]; people: string[]; removed: boolean; keys: Array<{ id: string; name: string; person: string | null }> } {
+  choices(): { nodes: string[]; people: string[]; removed: boolean; keys: Array<{ id: string; name: string; person: string | null; deleted: boolean }> } {
     const lines = this.lines();
-    const keys = new Map(lines.filter((l) => l.key_id !== null).map((l) => [l.key_id!, { id: l.key_id!, name: l.key_name ?? "", person: l.user_id }]));
+    const there = existingKeys(this.db);
+    const keys = new Map(lines.filter((l) => l.key_id !== null).map((l) => [l.key_id!, { id: l.key_id!, name: l.key_name ?? "", person: l.user_id, deleted: !there.has(l.key_id!) }]));
     return { nodes: [...new Set(lines.flatMap((l) => l.node_id ?? []))], people: [...new Set(lines.flatMap((l) => l.user_id ?? []))], removed: lines.some((l) => l.user_id === null), keys: [...keys.values()] };
   }
 }

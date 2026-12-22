@@ -5,8 +5,8 @@
 //   bun web/dev/seed-usage.ts <path to web.sqlite> [--people 12] [--months 14] [--rows <about how many>] [--keys] [--nodes] [--add]
 //
 // The accounts have no password, so nobody can sign in with them. The first account that is there already (the admin) gets
-// use too. --keys: also some API keys, which the app can't make yet. --nodes: on two nodes, the first one that is there
-// already and one that was removed.
+// use too. --keys: also some API keys (nobody has them, so they can't be used), one of them deleted since. --nodes: on two
+// nodes, the first one that is there already and one that was removed.
 
 import { Database } from "bun:sqlite";
 
@@ -58,6 +58,9 @@ for (let i = 0; i < option("people", 12); i++) {
   if (i % 6 === 5) continue; // has never written anything
   habits.push({ user, perDay: 30 * 0.72 ** i + 0.6, from, to: i % 5 === 3 ? now - 45 * DAY : now, night: random() * 0.5, keys: keys && i % 4 === 1 ? [{ id: `k${10 + i}`, name: "Scripts", share: 0.5 }] : [] });
 }
+
+// All but one are still there.
+for (const h of habits) for (const k of h.keys) if (k.id !== "k3") db.query("INSERT INTO api_keys (id, user_id, name, hash, tail, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(k.id, h.user, k.name, `seed-${k.id}`, k.id.padStart(4, "x"), Math.round(h.from), Math.round(h.to - between(0, 20) * 3_600_000));
 
 const models = db.query<{ id: string }, []>("SELECT id FROM models ORDER BY rowid").all().map((m) => m.id);
 const main = models[0] ?? "a-model";

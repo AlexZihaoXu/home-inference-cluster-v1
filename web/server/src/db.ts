@@ -3,6 +3,7 @@
 import { Database } from "bun:sqlite";
 import { migrateAccounts, migrateTemporaryPasswords } from "./accounts/migration.ts";
 import type { FileRow } from "./files/state.ts";
+import { migrateKeys } from "./keys/migration.ts";
 import { migrateNodes } from "./nodes/migration.ts";
 import { migrateShares } from "./shares/migration.ts";
 import { migrateDisk, migrateRequests, migrateUsage } from "./usage/ledger.ts";
@@ -250,6 +251,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateRequests,
   // 15: shared files (shares/store.ts).
   migrateShares,
+  // 16: API keys (keys/store.ts).
+  migrateKeys,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */
