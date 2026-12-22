@@ -412,14 +412,14 @@ test("no token goes into the log, also when something breaks", async () => {
   expect(all).not.toContain(link.token);
 });
 
-test("migration 16 works on a database without 13 to 15 as well", () => {
+test("migration 15 works on a database without 13 and 14 as well", () => {
   const old = new Database(":memory:", { strict: true });
   migrate(old, 12);
-  MIGRATIONS[15]!(old);
+  MIGRATIONS[14]!(old);
   const full = new Database(":memory:", { strict: true });
   migrate(full);
   const sql = (db: Database) => db.query("SELECT name, sql FROM sqlite_master WHERE name LIKE 'share%' ORDER BY name").all();
   expect(sql(old)).toEqual(sql(full));
   expect(sql(old).length).toBeGreaterThan(4);
-  MIGRATIONS[15]!(old); // again: nothing happens
+  MIGRATIONS[14]!(old); // again: nothing happens
 });

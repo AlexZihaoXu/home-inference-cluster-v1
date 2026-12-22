@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 
-/** Migration 16: files that others may open by a link (shares/store.ts). It needs only `users`, `chats` and `files`. */
+/** Migration 15: files that others may open by a link (shares/store.ts). It needs only `users`, `chats` and `files`. */
 export function migrateShares(db: Database) {
   db.exec(`
     -- One for each file (by name) of a chat; no row: not shared.

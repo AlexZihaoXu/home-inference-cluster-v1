@@ -248,9 +248,7 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateNodes,
   // 14: how each request went, for the admin's list (usage/ledger.ts).
   migrateRequests,
-  // 15: free. A database that has got to 16 never runs what is put here later: that then has to go at the end.
-  () => {},
-  // 16: shared files (shares/store.ts).
+  // 15: shared files (shares/store.ts).
   migrateShares,
 ];
 
