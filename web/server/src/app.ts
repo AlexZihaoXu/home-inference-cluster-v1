@@ -28,6 +28,7 @@ import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type UiSource }
 import { selectionsForPath, Tree } from "./tree.ts";
 import { Ledger } from "./usage/ledger.ts";
 import { Reports } from "./usage/report.ts";
+import { Requests } from "./usage/requests.ts";
 import { usageRoutes } from "./usage/routes.ts";
 import { AllowedLinks } from "./web/links.ts";
 import { numberedSources, SourceIds } from "./web/source-ids.ts";
@@ -133,6 +134,7 @@ export function createApp(
   const setup = new Setup(accounts, config.adminSetupWindowS, clock);
   const cookie = new SessionCookie(config.https);
   const ledger = new Ledger(store.db, opts.now);
+  ledger.settle();
   const models = new Models(store.db);
   const settings = new Settings(store.db, config);
   const { box, made } = KeyBox.open(config.serverKeyFile);
@@ -313,6 +315,7 @@ export function createApp(
   function beginRun(chat: ChatRow, a: MessageRow, effort: NodeLevel, widgets: boolean): Run {
     const path = new Tree(store.messagesOf(chat.id)).pathTo(a.parent_id);
     const generate: Generate = async (signal, sink) => {
+      const since = performance.now();
       const space = fileSpace(chat.id, path, a.id);
       const history = await historyFor(path, space.files);
       // open_page may only open links from the user's messages and the search results on this path
@@ -331,7 +334,7 @@ export function createApp(
         }
         tools.push(...makeWebTools({ search: web.search, pages: web.pages, allowed, ids }));
       }
-      return node.generate({ history, effort, sessionId: chat.id, person: chat.user_id, signal, sink, tools, widgets });
+      return node.generate({ history, effort, sessionId: chat.id, person: chat.user_id, since, signal, sink, tools, widgets });
     };
     const run = runs.start(chat.id, a.id, effort, generate);
     store.insertRun({ id: run.id, chat_id: chat.id, message_id: a.id, effort });
@@ -771,7 +774,7 @@ export function createApp(
       stopReplies: (userId) => accounts.chatIds(userId).forEach((id) => runs.stop(id)),
     }),
 
-    ...usageRoutes({ accounts, reports: new Reports(store.db, models.prices), models, settings, nodes, now: opts.now ?? Date.now }),
+    ...usageRoutes({ accounts, reports: new Reports(store.db, models.prices), requests: new Requests(store.db), models, settings, nodes, now: opts.now ?? Date.now }),
     ...nodeRoutes({
       pool: nodes, store: nodeStore, models,
       follow: (me, close) => {

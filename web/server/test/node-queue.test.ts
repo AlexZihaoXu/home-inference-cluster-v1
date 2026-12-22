@@ -2,6 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { CUT_OFF, NodeQueue, Turns, type Caller } from "../src/node-queue.ts";
+import type { Count, Course } from "../src/usage/ledger.ts";
 
 const never = new AbortController().signal;
 const tick = () => Bun.sleep(1);
@@ -340,6 +341,34 @@ describe("slices", () => {
     };
     expect(await run([{ reasoning_content: "a" }, { reasoning_content: "b" }])).toBe(true);
     expect(await run([{ content: "a" }, { reasoning_content: "b" }])).toBeUndefined();
+  });
+
+  test("how it went: the wait, the first token, standing still and writing are apart", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.delay = 4;
+    const went: Record<string, Array<{ c: Count; how: Course }>> = {};
+    const q = new NodeQueue(5, { fetch: node.fetch, count: (use) => (c, how) => (went[use.person!] ??= []).push({ c, how: { ...how } }) });
+    q.turns.setSlots(1);
+    const t0 = performance.now();
+    const a = ask(q, { chat: "a", person: "a", since: t0 - 1000 }).then(read);
+    const b = ask(q, { chat: "b", person: "b" }).then(read);
+    await Promise.all([a, b]);
+    const all = performance.now() - t0;
+    const [one, two] = [went.a!.at(-1)!, went.b!.at(-1)!];
+    expect(went.b![0]!.how).toMatchObject({ counts: false, outcome: "running", waited: null, first: null, paused: null, wrote: null, took: null });
+    expect(one.how).toMatchObject({ counts: true, outcome: "done", wrote: 90 });
+    expect(one.c).toMatchObject({ input: 10, cached: 4, output: 9, estimated: false });
+    expect(one.how.first!).toBeGreaterThan(1000); // from when the message came
+    expect(one.how.first!).toBeLessThan(1000 + all);
+    expect(one.how.waited!).toBeLessThan(15); // the node's 2 ms, and next to nothing here
+    expect(one.how.paused!).toBeGreaterThan(15); // while b wrote its five
+    expect(two.how.waited!).toBeGreaterThan(15); // while a wrote
+    expect(two.how.first!).toBeGreaterThan(two.how.waited!);
+    expect(two.how.took!).toBeLessThanOrEqual(all + 1);
+    // A tool turn after it counts from its own start.
+    const c = q.caller({ chat: "c", person: "c", since: performance.now() - 1000 });
+    for (let i = 0; i < 2; i++) await read(await ask(q, c));
+    expect(went.c!.filter((x) => x.how.outcome === "done").map((x) => x.how.took! > 1000)).toEqual([true, false]);
   });
 
   test("when the server stops, paused replies are freed", async () => {

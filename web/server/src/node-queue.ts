@@ -6,6 +6,7 @@
 // The node pauses and resumes the reply exactly (docs/node-api.md, Pausing and resuming); a node that can't do that
 // ignores `pause_after` and writes the whole reply in one go.
 
+import { type End, Entry, type Going, type Open } from "./usage/entry.ts";
 import type { Count, Use } from "./usage/ledger.ts";
 
 /** Who is asking: one reply with all its model turns, or one piece of short work. */
@@ -20,6 +21,8 @@ export interface Caller {
   /** What its use is counted as; "chat" if it isn't said. */
   category?: Use["category"];
   key?: Use["key"];
+  /** When what it answers reached the server (performance.now()), if that was before its first request came here. */
+  since?: number;
   /** true: it now waits for its turn; false: it's writing (again). Only called when it has to wait. */
   onWait?: (waiting: boolean) => void;
   /** Whether another node could take the request as well. Asked when this one is full. */
@@ -183,8 +186,8 @@ export class NodeQueue {
   private readonly paused = new Map<string, () => Promise<unknown>>();
   /** Tokens a reply may write in one turn. Asked at the start of each. */
   private readonly slice: () => number;
-  /** Saves the use of each reply being written. */
-  private readonly counting = new Set<() => void>();
+  /** Saves the use of each request, and how it ended if it did. */
+  private readonly counting = new Set<(end?: End) => void>();
   /** Requests the node hasn't answered at all yet. */
   private readonly unanswered = new Set<AbortController>();
   private stopped = false;
@@ -192,7 +195,7 @@ export class NodeQueue {
 
   constructor(
     slice: number | (() => number),
-    private readonly opt: { fetch?: Fetch; retryMs?: number; silentMs?: number; deadMs?: number; count?: (use: Use) => (c: Count) => void } = {},
+    private readonly opt: { fetch?: Fetch; retryMs?: number; silentMs?: number; deadMs?: number; count?: Open } = {},
   ) {
     this.slice = typeof slice === "number" ? () => slice : slice;
   }
@@ -210,7 +213,7 @@ export class NodeQueue {
 
   /** The server stops: save what was used, and free what nobody will resume any more. */
   async shutdown() {
-    this.counting.forEach((save) => save());
+    this.counting.forEach((save) => save({ outcome: "failed", error: "server_stopped" }));
     this.stopped = true;
     await Promise.all([...this.paused.values()].map((free) => free()));
   }
@@ -223,9 +226,12 @@ export class NodeQueue {
   /** The `fetch` for one caller's requests to /v1/chat/completions. */
   caller(c: Caller): typeof fetch {
     const turn: Turn = { left: 0 };
+    let since = c.since;
     return ((input: string | URL | Request, init: RequestInit) =>
       new Promise<Response>((resolve, reject) => {
-        const out = new Out(resolve, c.onWait);
+        const { model } = JSON.parse(init.body as string) as Json;
+        const out = new Out(resolve, c.onWait, new Entry(this.opt.count, { person: c.person, category: c.category ?? "chat", key: c.key, model: String(model), since }));
+        since = undefined;
         this.write(c, turn, String(input), init, out).then((failed) => failed && out.refuse(failed, reject), reject).finally(() => out.wait(false));
       })) as typeof fetch;
   }
@@ -241,20 +247,18 @@ export class NodeQueue {
     const stopped = () => out.closed.aborted || init.signal?.aborted === true;
     const all = new Joined(out, (n, ms) => this.measured(n, ms));
 
-    // What it uses. The row is written with the first token, so that nothing is lost if the server is killed.
-    const count = this.opt.count?.({ person: c.person, category: c.category ?? "chat", key: c.key, model: String(body.model) });
+    // What it uses and how it goes.
+    const entry = out.entry;
+    let asked = false; // its first turn has come
     let accepted = false; // the node has taken it
     let begun = false; // something was written
-    let countedAt = -Infinity;
-    const save = () => {
-      if (!count || this.stopped || !(begun || (accepted && stopped()))) return;
-      countedAt = performance.now();
-      try {
-        count(all.count(() => guessInput(body)));
-      } catch (err) {
-        console.error("usage: not saved:", err instanceof Error ? err.message : err);
-      }
+    const save = (end?: End) => {
+      if (!entry.kept || this.stopped) return;
+      const counts = begun || (accepted && stopped());
+      const { waited, ...times } = all.times();
+      entry.save(all.count(() => (counts ? guessInput(body) : 0)), { counts, ...times, waited: asked ? waited : end ? performance.now() - out.since : null }, end);
     };
+    let end: End | undefined; // stays open when another node can still have it
     this.counting.add(save);
 
     let writing = false; // this reply holds one of the node's slots
@@ -291,6 +295,7 @@ export class NodeQueue {
       });
       if (!res.ok) return { error: await errorOf(res), status: res.status, clean: true };
       accepted = true;
+      if (!resumeId) save();
       out.open();
       let clean = true;
       let next: string | undefined;
@@ -315,9 +320,10 @@ export class NodeQueue {
             continue;
           }
           ended ||= !!choice?.finish_reason;
+          const isFirst = lengthOf(choice?.delta) > 0 && entry.token();
           const chunk = all.add(e);
           if (chunk) out.send(chunk);
-          if (performance.now() - countedAt >= COUNT_MS) save();
+          if (isFirst || e.prompt || performance.now() - entry.savedAt >= COUNT_MS) save();
         }
       } finally {
         clearTimeout(silent);
@@ -336,11 +342,13 @@ export class NodeQueue {
         }
         if (turn.left <= 0) turn.left = this.slice();
         if (!resumeId) all.queuedMs = performance.now() - out.since;
+        asked = true;
         const r = await part();
         const busy = r.error && r.clean && (r.error.code === "queue_full" || r.error.code === "queue_timeout");
         if (busy && !(!begun && c.elsewhere?.()) && Date.now() - (busySince ??= Date.now()) < BUSY_FOR_MS) {
           // The node is full with others' requests and has not looked at this one: ask again.
-          accepted = begun;
+          accepted = asked = begun;
+          save();
           wait(true);
           await sleep(this.opt.retryMs ?? KEEP_ALIVE_MS, signal);
           continue;
@@ -348,6 +356,7 @@ export class NodeQueue {
         if (r.error) {
           if (resumeId) throw new Error(CUT_OFF);
           if (r.clean) return { error: r.error, status: r.status };
+          end = { outcome: "failed", error: String(r.error.code ?? "") };
           out.error(r.error);
           return null;
         }
@@ -355,6 +364,7 @@ export class NodeQueue {
         turn.left -= all.partTokens;
         if (!r.next) {
           if (!r.ended && resumeId) throw new Error(CUT_OFF);
+          end = r.ended ? { outcome: "done" } : { outcome: "failed", error: "cut_off" };
           if (turn.left < this.slice() / 8) turn.left = 0; // too little left for another request: that one is a new turn
           give();
           if (all.usage && body.stream_options?.include_usage) out.send(all.usage);
@@ -371,16 +381,18 @@ export class NodeQueue {
       }
     } catch (err) {
       if (stopped()) {
+        save({ outcome: "stopped" });
         out.fail(err);
         throw err;
       }
       if (!begun) return { error: { code: "no_answer", type: "server_error", message: "the node didn't answer" }, cause: err, moved: err instanceof Moved || c.gone?.aborted };
       // What was written stays; it is never written again.
+      end = { outcome: "failed", error: c.gone?.aborted ? "stopped_by_admin" : "cut_off" };
       if (all.usage) out.send(all.usage);
       out.error({ code: "cut_off", type: "server_error", message: c.gone?.aborted ? CUT_OFF_BY_ADMIN : CUT_OFF });
       return null;
     } finally {
-      save();
+      save(end);
       this.counting.delete(save);
       give();
       if (last && this.paused.has(last)) void free(last); // stopped or cut off: it won't be resumed
@@ -405,7 +417,8 @@ export class Out {
   /** The id of the whole, from its first chunk, whichever node sent that. */
   head: { id: unknown; created: unknown } | null = null;
 
-  constructor(private readonly answer: (r: Response) => void, private readonly onWait?: (waiting: boolean) => void) {
+  /** `entry`: the request's row in the ledger. */
+  constructor(private readonly answer: (r: Response) => void, private readonly onWait?: (waiting: boolean) => void, readonly entry = new Entry()) {
     this.body = new ReadableStream({
       start: (c) => void (this.controller = c),
       cancel: () => {
@@ -428,6 +441,7 @@ export class Out {
 
   /** Nobody wrote anything: ends it with the reason, as fetch and the node would. */
   refuse(f: Failed, reject: (err: unknown) => void) {
+    this.entry.end({ outcome: "failed", error: String(f.error.code ?? "") });
     if (f.cause === undefined) return this.error(f.error, f.status);
     this.fail(f.cause);
     reject(f.cause);
@@ -469,6 +483,7 @@ export class Out {
   }
 
   fail(err: unknown) {
+    this.entry.end((err as Error | undefined)?.name === "AbortError" ? { outcome: "stopped" } : { outcome: "failed", error: "server_error" });
     if (!this.done) this.controller.error(err);
     this.close();
   }
@@ -510,9 +525,20 @@ class Joined {
       input: u ? Number(u.prompt_tokens) || 0 : (Number(this.prompt?.tokens) || guessInput()),
       cached: Number(u ? u.prompt_tokens_details?.cached_tokens : this.prompt?.cached_tokens) || 0,
       disk: ((n: unknown) => (typeof n === "number" ? n : null))(u ? u.prompt_tokens_details?.disk_tokens : this.prompt?.disk_tokens),
+      added: ((n: unknown) => (typeof n === "number" ? n : null))(u ? u.prompt_tokens_details?.new_tokens : this.prompt?.new_tokens),
       output: (Number(u?.completion_tokens) || 0) + open,
       thinking: typeof thinking === "number" ? thinking : null,
       estimated: !u || open > 0,
+    };
+  }
+
+  /** Its times so far. The node says its own only with the last chunk of each part. */
+  times(): Omit<Going, "counts"> {
+    const t = this.usage?.timings as Json | undefined;
+    return {
+      waited: Math.max(this.queuedMs, Number(t?.queue_ms) || 0),
+      paused: this.pausedMs + (this.pausedAt === null ? 0 : performance.now() - this.pausedAt),
+      wrote: t?.predicted_ms > 0 && this.pieces === 0 ? t!.predicted_ms : null, // of all it has written, or not at all
     };
   }
 

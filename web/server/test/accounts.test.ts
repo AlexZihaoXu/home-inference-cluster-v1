@@ -654,6 +654,7 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "admin"; body?: object
   "GET /api/usage": { rule: "own-data" },
   "GET /api/admin/usage": { rule: "admin" },
   "GET /api/admin/usage/:id": { rule: "admin" },
+  "GET /api/admin/requests": { rule: "admin" },
   "GET /api/admin/models": { rule: "admin" },
   "PATCH /api/admin/models": { rule: "admin", body: { id: "a-model", name: "Taken" } },
   "POST /api/admin/models/default": { rule: "admin", body: { id: null } },

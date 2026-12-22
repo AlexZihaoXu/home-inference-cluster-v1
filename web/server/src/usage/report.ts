@@ -63,9 +63,9 @@ const breath = () => new Promise<void>((r) => setImmediate(r));
 export class Reports {
   constructor(private readonly db: Database, private readonly prices: (model: string) => Prices | null) {}
 
-  /** Scope, as a condition on the lines, with its parameter. */
+  /** Scope, as a condition on the lines, with its parameter. Only the lines that are use. */
   private where(s: Scope): [string, string | null] {
-    return s === "everyone" ? ["?1 IS NULL", null] : s === "removed" ? ["l.user_id IS NULL AND ?1 IS NULL", null] : ["l.user_id = ?1", s.person];
+    return s === "everyone" ? ["l.counts AND ?1 IS NULL", null] : s === "removed" ? ["l.counts AND l.user_id IS NULL AND ?1 IS NULL", null] : ["l.counts AND l.user_id = ?1", s.person];
   }
 
   /** Line by line, each a stretch of the index usage_sums: CROSS JOIN keeps SQLite from starting at the other end. */
@@ -86,7 +86,7 @@ export class Reports {
 
   /** When each person last used something; removed accounts under REMOVED. */
   lastUse(): Map<string, number> {
-    const rows = this.db.query<{ who: string; at: number | null }, [string]>("SELECT ifnull(l.user_id, ?) AS who, MAX((SELECT MAX(at) FROM usage WHERE line = l.id)) AS at FROM usage_lines l GROUP BY l.user_id").all(REMOVED);
+    const rows = this.db.query<{ who: string; at: number | null }, [string]>("SELECT ifnull(l.user_id, ?) AS who, MAX((SELECT MAX(at) FROM usage WHERE line = l.id)) AS at FROM usage_lines l WHERE l.counts GROUP BY l.user_id").all(REMOVED);
     return new Map(rows.filter((r) => r.at !== null).map((r) => [r.who, r.at!]));
   }
 

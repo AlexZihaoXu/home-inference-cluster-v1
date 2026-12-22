@@ -49,4 +49,21 @@ describe("upgrades", () => {
     expect(db.query("SELECT 1 FROM sqlite_master WHERE name = 'invites'").get()).toBeNull();
     expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   });
+
+  test("from version 12: old use stays use, without times; with the nodes' column too", () => {
+    for (const nodes of [false, true]) {
+      const db = at(12);
+      if (nodes) db.exec("ALTER TABLE usage_lines ADD COLUMN node_id TEXT; DROP INDEX usage_lines_what; CREATE UNIQUE INDEX usage_lines_what ON usage_lines(user_id, category, model, ifnull(key_id, ''), ifnull(node_id, '')) WHERE user_id IS NOT NULL");
+      db.exec(`INSERT INTO users (id, name, created_at) VALUES ('a', 'Ada', 1);
+        INSERT INTO usage_lines (id, user_id, category, model) VALUES (1, 'a', 'chat', 'm');
+        INSERT INTO usage (line, at, input, cached, disk, output, estimated) VALUES (1, 5, 100, 90, NULL, 7, 0), (1, 6, 100, 10, NULL, 7, 0), (1, 7, 100, 90, 60, 7, 0), (1, 8, 100, 90, 40, 7, 1)`);
+      migrate(db);
+      expect(db.query("SELECT u.output, u.outcome, u.first, u.source, l.counts FROM usage u JOIN usage_lines l ON l.id = u.line ORDER BY u.id").all()).toEqual(
+        [null, "new", "disk", "memory"].map((source) => ({ output: 7, outcome: null, first: null, source, counts: 1 })));
+      const line = (model: string, node: string | null, counts: number) => db.query(`INSERT INTO usage_lines (user_id, category, model, counts${nodes ? ", node_id" : ""}) VALUES ('a', 'chat', ?, ?${nodes ? ", ?" : ""})`).run(...[model, counts, ...(nodes ? [node] : [])]);
+      line("m", null, 0); // beside the one that counts
+      expect(() => line("m", null, 0)).toThrow();
+      if (nodes) line("m", "n1", 0);
+    }
+  });
 });

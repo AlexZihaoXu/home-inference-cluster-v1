@@ -253,7 +253,7 @@ describe("the first start", () => {
     expect(s.app.store.chatOfAnyone("c1")).toMatchObject({ title: "Old chat", node_id: null });
     const c = await boss.say("hello /short");
     expect((await boss.reply(c)).status).toBe("done");
-    const lines = s.app.store.db.query<{ node_id: string | null }, []>("SELECT node_id FROM usage_lines ORDER BY id").all();
+    const lines = s.app.store.db.query<{ node_id: string | null }, []>("SELECT node_id FROM usage_lines WHERE counts ORDER BY id").all();
     expect(lines[0]!.node_id).toBeNull();
     expect(lines[1]!.node_id).toBe(s.app.nodes.all()[0]!.id);
   });
@@ -418,7 +418,7 @@ describe("choosing", () => {
     expect((await m1.set()).chats).toBe(3);
     expect((await m2.set()).chats).toBe(0);
     await until(async () => (await boss.get(`/api/admin/nodes/${one}`)).body.node.state === "paused");
-    const nodes = s.app.store.db.query<{ node_id: string }, []>("SELECT node_id FROM usage_lines WHERE category = 'chat'").all();
+    const nodes = s.app.store.db.query<{ node_id: string }, []>("SELECT node_id FROM usage_lines WHERE counts AND category = 'chat'").all();
     expect(nodes).toEqual([{ node_id: one }]);
   }, 20_000);
 });
@@ -448,6 +448,11 @@ describe("when a node fails", () => {
     await m1.set({ refuse: "invalid_request" });
     expect((await boss.reply(await boss.say("hello /table"))).error).toContain("invalid_request");
     expect((await m2.set()).chats).toBe(before);
+    // One line in the admin's list for each, on the node that had it last.
+    const list = s.app.store.db.query<{ outcome: string; error: string | null; node: string; counts: number }, []>(
+      "SELECT u.outcome, u.error, n.id AS node, l.counts FROM usage u JOIN usage_lines l ON l.id = u.line LEFT JOIN nodes n ON n.id = l.node_id WHERE l.category = 'chat' ORDER BY u.id").all();
+    const [one, two] = s.app.nodes.all().map((n) => n.id);
+    expect(list.slice(1)).toEqual([...Array(4).fill({ outcome: "done", error: null, node: two, counts: 1 }), { outcome: "failed", error: "engine_error", node: two, counts: 0 }, { outcome: "failed", error: "invalid_request", node: one, counts: 0 }]);
   }, 30_000);
 
   test("switched off without a word: the next reply goes on elsewhere, and no page waits for it", async () => {

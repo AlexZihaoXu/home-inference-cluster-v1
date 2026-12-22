@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { migrateAccounts, migrateTemporaryPasswords } from "./accounts/migration.ts";
 import type { FileRow } from "./files/state.ts";
 import { migrateNodes } from "./nodes/migration.ts";
-import { migrateDisk, migrateUsage } from "./usage/ledger.ts";
+import { migrateDisk, migrateRequests, migrateUsage } from "./usage/ledger.ts";
 
 /** Named parameters for bun:sqlite (strict mode: "$id" binds to key "id"). */
 const named = (o: object) => o as Record<string, string | number | null>;
@@ -245,6 +245,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateDisk,
   // 13: compute nodes (nodes/store.ts).
   migrateNodes,
+  // 14: how each request went, for the admin's list (usage/ledger.ts).
+  migrateRequests,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */

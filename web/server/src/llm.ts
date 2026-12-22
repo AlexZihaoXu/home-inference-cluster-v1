@@ -20,6 +20,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { FILES_PROMPT } from "./files/prompt.ts";
 import { cleanTitle as fileTitle } from "./files/tools.ts";
 import type { NodePool, Reply } from "./nodes/pool.ts";
+import type { Caller } from "./node-queue.ts";
 import { PHOTOS_PROMPT } from "./photos/prompt.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
@@ -205,6 +206,16 @@ export class NodeClient {
     if (!info || !this.pool.canUse(info.id)) throw new Error(this.pool.why(info?.id ?? null));
   }
 
+  /** The model for a request. When there is none, that is a request that failed. */
+  private modelFor(c: Caller): Model<"openai-completions"> {
+    try {
+      return this.current();
+    } catch (err) {
+      this.pool.unsent(c);
+      throw err;
+    }
+  }
+
   /** The model for pi, as the nodes offer it now. */
   private current(): Model<"openai-completions"> {
     const info = this.info;
@@ -252,6 +263,8 @@ export class NodeClient {
     sessionId: string;
     /** Whose reply it is: people take turns at the node, however many chats they have. */
     person?: string;
+    /** When the message reached the server (performance.now()): the time to the first token counts from there. */
+    since?: number;
     signal: AbortSignal;
     sink: GenerateSink;
     tools?: AgentTool[];
@@ -259,8 +272,9 @@ export class NodeClient {
     widgets?: boolean;
   }): Promise<GenerateResult> {
     // Just after the start, or while nothing is known yet: what do the nodes say?
+    const caller: Caller = { chat: opts.sessionId, person: opts.person, category: "chat", since: opts.since ?? performance.now(), onWait: opts.sink.waiting };
     if (!this.info) await this.pool.look();
-    const model = this.current();
+    const model = this.modelFor(caller);
     const tools = opts.tools?.length && this.info?.capabilities?.tools === true ? opts.tools : [];
     // pi keeps usage but not the node's `timings` (or the applied effort): read them from the raw
     // chunks, which pi hands to this hook before it parses each one. One report per model turn.
@@ -269,7 +283,7 @@ export class NodeClient {
     let toolCalls = 0;
     let turns = 0;
     let cutOff = 0;
-    const reply: Reply = this.pool.open({ chat: opts.sessionId, person: opts.person, category: "chat", onWait: opts.sink.waiting });
+    const reply: Reply = this.pool.open(caller);
     const has = (name: string) => tools.some((t) => t.name === name);
     const agent = new Agent({
       initialState: {
@@ -364,8 +378,9 @@ export class NodeClient {
       clearTimeout(timer);
       timer = limit(waiting ? 15 * 60_000 : 60_000);
     };
-    const model = this.current();
-    const reply = this.pool.open({ ...whose, category: "title", short: true, onWait });
+    const caller: Caller = { ...whose, category: "title", short: true, onWait };
+    const model = this.modelFor(caller);
+    const reply = this.pool.open(caller);
     const prompt = [
       "Write a short title (2 to 6 words) for a conversation that starts like this.",
       "Reply with the title only: no quotes, no punctuation at the end.",

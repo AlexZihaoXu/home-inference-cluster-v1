@@ -2,10 +2,11 @@
 // into the file (the API can't back-date use); the server may be running. Only for throwaway and mock setups: it refuses a
 // database that already has some use, unless it is told to add to it.
 //
-//   bun web/dev/seed-usage.ts <path to web.sqlite> [--people 12] [--months 14] [--rows <about how many>] [--keys] [--add]
+//   bun web/dev/seed-usage.ts <path to web.sqlite> [--people 12] [--months 14] [--rows <about how many>] [--keys] [--nodes] [--add]
 //
 // The accounts have no password, so nobody can sign in with them. The first account that is there already (the admin) gets
-// use too. --keys: also some API keys, which the app can't make yet.
+// use too. --keys: also some API keys, which the app can't make yet. --nodes: on two nodes, the first one that is there
+// already and one that was removed.
 
 import { Database } from "bun:sqlite";
 
@@ -16,7 +17,7 @@ const option = (name: string, otherwise: number) => {
 };
 const path = args[0];
 if (!path || path.startsWith("--")) {
-  console.error("usage: bun seed-usage.ts <path to web.sqlite> [--people n] [--months n] [--rows n] [--keys] [--add]");
+  console.error("usage: bun seed-usage.ts <path to web.sqlite> [--people n] [--months n] [--rows n] [--keys] [--nodes] [--add]");
   process.exit(2);
 }
 const db = new Database(path, { strict: true, create: false });
@@ -62,22 +63,48 @@ const models = db.query<{ id: string }, []>("SELECT id FROM models ORDER BY rowi
 const main = models[0] ?? "a-model";
 const other = models[1] ?? main;
 
+const nodes = args.includes("--nodes") ? [db.query<{ id: string }, []>("SELECT id FROM nodes ORDER BY rowid LIMIT 1").get()?.id ?? id(), id()] : [];
+if (nodes[1]) db.query("INSERT INTO node_changes (at, node_id, node_name, what) VALUES (?, ?, 'Old workstation', 'Removed')").run(now, nodes[1]);
+
 const lines = new Map<string, number>();
-const lineOf = (user: string, category: string, key: { id: string; name: string } | null, model: string) => {
-  const what = JSON.stringify([user, category, key?.id, model]);
+const lineOf = (user: string, category: string, key: { id: string; name: string } | null, model: string, counts = 1) => {
+  const node = counts && nodes.length ? nodes[random() < 0.7 ? 0 : 1]! : null;
+  const what = JSON.stringify([user, category, key?.id, model, counts, node]);
   let line = lines.get(what);
   if (line === undefined) {
-    const old = db.query<{ id: number }, [string, string, string, string]>("SELECT id FROM usage_lines WHERE user_id = ? AND category = ? AND model = ? AND ifnull(key_id, '') = ?").get(user, category, model, key?.id ?? "");
-    line = old?.id ?? Number(db.query("INSERT INTO usage_lines (user_id, category, key_id, key_name, model) VALUES (?, ?, ?, ?, ?)").run(user, category, key?.id ?? null, key?.name ?? null, model).lastInsertRowid);
+    const old = node ? null : db.query<{ id: number }, [string, string, string, string, number]>("SELECT id FROM usage_lines WHERE user_id = ? AND category = ? AND model = ? AND ifnull(key_id, '') = ? AND counts = ?").get(user, category, model, key?.id ?? "", counts);
+    line = old?.id ?? Number(db.query("INSERT INTO usage_lines (user_id, category, key_id, key_name, model, counts) VALUES (?, ?, ?, ?, ?, ?)").run(user, category, key?.id ?? null, key?.name ?? null, model, counts).lastInsertRowid);
+    if (node) db.query("UPDATE usage_lines SET node_id = ? WHERE id = ?").run(node, line);
     lines.set(what, line);
   }
   return line;
 };
-const insert = db.query("INSERT INTO usage (line, at, input, cached, output, thinking, estimated) VALUES (?, ?, ?, ?, ?, NULL, ?)");
+const insert = db.query("INSERT INTO usage (line, at, input, cached, disk, added, output, thinking, estimated, waited, first, paused, wrote, took, outcome, error) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)");
+/** The requests of the first quarter say nothing about how they went, like those from before there was a list of them. */
+const listed = start + (now - start) / 4;
+const ERRORS = ["engine_error", "context_length_exceeded", "unreachable", "queue_full", "server_stopped"];
+
+type Row = Array<number | string | null>;
+/** One request with all its numbers. */
+function request(line: (counts: number) => number, at: number, input: number, cached: number, output: number): Row {
+  [at, input, cached, output] = [at, input, cached, output].map(Math.round) as [number, number, number, number];
+  const luck = random();
+  if (at < listed) return [line(1), at, input, cached, null, null, output, luck < 0.02 ? 1 : 0, null, null, null, null, null, null, null];
+  const disk = random() < 0.2 ? cached : random() < 0.1 ? Math.round(cached * random()) : 0;
+  const waited = random() < 0.14 ? between(400, 30_000) : between(0, 6);
+  if (luck < 0.012) return [line(0), at, 0, 0, null, null, 0, 0, waited, null, 0, null, waited + between(10, 900), "failed", ERRORS[Math.floor(random() * 4)]!].map((x) => (typeof x === "number" ? Math.round(x) : x));
+  const first = waited + 90 + (input - cached) / 1.45 + disk / 22;
+  const stops = luck < 0.05;
+  const breaks = luck > 0.995;
+  const wrote = (output / between(34, 58)) * 1000;
+  const paused = output > 2048 && random() < 0.4 ? between(2000, 40_000) : 0;
+  return [line(1), at, input, cached, disk, input - cached, output, stops || breaks ? 1 : 0, waited, first, paused, stops || breaks ? null : wrote, first + wrote + paused + 20, stops ? "stopped" : breaks ? "failed" : "done", breaks ? ERRORS[4]! : null]
+    .map((x) => (typeof x === "number" ? Math.round(x) : x));
+}
 
 const plain = habits.reduce((n, h) => n + (h.perDay * (h.to - h.from)) / DAY, 0) * 2.44;
 const more = option("rows", plain) / plain;
-const rows: Array<[number, number, number, number, number, number]> = [];
+const rows: Row[] = [];
 for (const h of habits) {
   for (let day = h.from; day < h.to; day += DAY) {
     const weekday = new Date(day).getDay();
@@ -92,15 +119,15 @@ for (const h of habits) {
       for (let turn = 0, turns = key ? 1 : 1 + Math.floor(random() ** 2 * 5); turn < turns && at < now; turn++) {
         const cached = turn === 0 ? 1500 * (random() < 0.7 ? 1 : 0) : input * between(0.85, 0.98);
         const output = Math.exp(between(4.2, 8.2));
-        rows.push([lineOf(h.user, key ? "key" : "chat", key, model), Math.round(at), Math.round(input + between(20, 400)), Math.round(cached), Math.round(output), random() < 0.02 ? 1 : 0]);
-        if (turn === 0 && !key) rows.push([lineOf(h.user, "title", null, model), Math.round(at + 40_000), Math.round(between(180, 700)), 0, Math.round(between(4, 12)), 0]);
+        rows.push(request((counts) => lineOf(h.user, key ? "key" : "chat", key, model, counts), at, input + between(20, 400), cached, output));
+        if (turn === 0 && !key && at + 40_000 < now) rows.push(request((counts) => lineOf(h.user, "title", null, model, counts), at + 40_000, between(180, 700), 0, between(4, 12)));
         input += output + between(50, 1500);
         at += between(1, 12) * 60_000;
       }
     }
   }
 }
-rows.sort((a, b) => a[1] - b[1]);
+rows.sort((a, b) => Number(a[1]) - Number(b[1]));
 db.transaction(() => rows.forEach((r) => insert.run(...r)))();
 console.log(`seed-usage: ${rows.length} requests of ${habits.length} people over ${months} months`);
 db.close();

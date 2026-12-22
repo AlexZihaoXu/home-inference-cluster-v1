@@ -3,7 +3,6 @@
 
 import type { NodeModelInfo } from "../llm.ts";
 import { NodeQueue } from "../node-queue.ts";
-import type { Count, Use } from "../usage/ledger.ts";
 import type { ProxyNode } from "../web/node-proxy.ts";
 import { NodeError, NodeLink, oneLine, type FetchFn } from "./link.ts";
 import type { StoredNode } from "./store.ts";
@@ -97,7 +96,6 @@ export class ComputeNode {
     row: StoredNode,
     private readonly opt: {
       slice: number | (() => number);
-      count?: (use: Use) => (c: Count) => void;
       fetch?: FetchFn;
       times?: NodeTimes;
       /** Something about it changed. */
@@ -106,7 +104,7 @@ export class ComputeNode {
   ) {
     this.row = row;
     this.link = new NodeLink(row.address, opt.fetch);
-    this.queue = new NodeQueue(opt.slice, { fetch: opt.fetch, count: opt.count && ((use) => opt.count!({ ...use, node: this.row.id })) });
+    this.queue = new NodeQueue(opt.slice, { fetch: opt.fetch });
     this.update(row);
   }
 

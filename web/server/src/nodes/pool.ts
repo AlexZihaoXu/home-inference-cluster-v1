@@ -7,7 +7,7 @@
 import type { NodeModelInfo } from "../llm.ts";
 import type { Models } from "../models.ts";
 import { type Caller, CUT_OFF_BY_ADMIN, type Failed, guessInput, Out, type Turn } from "../node-queue.ts";
-import type { Count, Use } from "../usage/ledger.ts";
+import { Entry, type Open } from "../usage/entry.ts";
 import type { ProxyNode } from "../web/node-proxy.ts";
 import type { FetchFn } from "./link.ts";
 import { type After, ComputeNode, type Guest, type NodeTimes } from "./node.ts";
@@ -34,7 +34,7 @@ export interface PoolDeps {
   models: Models;
   /** Tokens a reply writes before others get a turn. */
   slice: () => number;
-  count?: (use: Use) => (c: Count) => void;
+  count?: Open;
   /** Which node wrote in a chat last. */
   lastNode: (chat: string) => string | null;
   setLastNode: (chat: string, node: string) => void;
@@ -71,7 +71,7 @@ export class NodePool {
   private admit(row: StoredNode): ComputeNode {
     let state = "";
     const n = new ComputeNode(row, {
-      slice: this.d.slice, count: this.d.count, fetch: this.d.fetch, times: this.d.times,
+      slice: this.d.slice, fetch: this.d.fetch, times: this.d.times,
       changed: (n) => {
         const now = n.problem ? `can't be used: ${n.problem.message}` : `answers, engine ${n.engine}`;
         if (now !== state) this.log(n, (state = now));
@@ -93,6 +93,11 @@ export class NodePool {
   }
 
   // ---- models ----
+
+  /** What to call a node in what it did, whether or not it's still here. */
+  nameOf(id: string): string {
+    return this.get(id)?.name ?? this.d.store.lastName(id) ?? "Removed node";
+  }
 
   /** The nodes that count for what the models can do: those an admin hasn't taken out. */
   private get serving(): ComputeNode[] {
@@ -189,12 +194,23 @@ export class NodePool {
 
   // ---- replies ----
 
+  /** The row of a request. */
+  private entry(c: Caller, model: string): Entry {
+    return new Entry(this.d.count, { person: c.person, category: c.category ?? "chat", key: c.key, model, since: c.since });
+  }
+
+  /** A request that can't be sent at all, because no node has a model. */
+  unsent(c: Caller) {
+    this.entry(c, this.d.models.chosen ?? "").end({ outcome: "failed", error: "no_node" });
+  }
+
   open(c: Omit<Caller, "elsewhere" | "gone">): Reply {
     let gone = new AbortController();
     const turn: Turn = { left: 0 };
     let node: ComputeNode | null = null;
     let begun = false;
     let over = false;
+    let since = c.since; // its first request began with the message, the ones after a tool on their own
     const guest: Guest = { end: () => gone.abort() };
     const leave = () => {
       const n = node;
@@ -213,8 +229,10 @@ export class NodePool {
       refused: null as string | null,
       fetch: ((_input: string | URL | Request, init: RequestInit) =>
         new Promise<Response>((resolve, reject) => {
-          const out = new Out(resolve, c.onWait);
-          write(init, out).then((failed) => failed && out.refuse(failed, reject), (err) => (out.fail(err), reject(err))).finally(() => out.wait(false));
+          const body = JSON.parse(init.body as string) as { model: string };
+          const out = new Out(resolve, c.onWait, this.entry({ ...c, since }, String(body.model)));
+          since = undefined;
+          write(init, body, out).then((failed) => failed && out.refuse(failed, reject), (err) => (out.fail(err), reject(err))).finally(() => out.wait(false));
         })) as typeof fetch,
       end: () => {
         over = true;
@@ -222,6 +240,7 @@ export class NodePool {
       },
     };
     const send = async (n: ComputeNode, init: RequestInit, out: Out, elsewhere?: () => boolean): Promise<Failed | null> => {
+      out.entry.node = n.id;
       const headers = new Headers(init.headers);
       headers.set("Authorization", `Bearer ${n.row.keys.inference}`);
       let written = true;
@@ -238,14 +257,13 @@ export class NodePool {
         }
       }
     };
-    const write = async (init: RequestInit, out: Out): Promise<Failed | null> => {
+    const write = async (init: RequestInit, body: { model: string }, out: Out): Promise<Failed | null> => {
       reply.refused = null;
       if (begun) {
         const failed = await send(node!, init, out);
         if (failed?.cause !== undefined) reply.refused = gone.signal.aborted ? CUT_OFF_BY_ADMIN : NODE_OFFLINE;
         return failed;
       }
-      const body = JSON.parse(init.body as string) as { model: string };
       const signal = init.signal ? AbortSignal.any([init.signal, out.closed]) : out.closed;
       const skip = new Set<ComputeNode>();
       const input = guessInput(body);

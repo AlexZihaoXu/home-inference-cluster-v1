@@ -118,6 +118,11 @@ export class NodeStore {
     this.db.query("DELETE FROM node_changes WHERE id <= (SELECT MAX(id) FROM node_changes) - ?").run(KEEP_CHANGES);
   }
 
+  /** What a node was last called when something was noted about it; also one that is gone. */
+  lastName(id: string): string | null {
+    return this.db.query<{ name: string }, [string]>("SELECT node_name AS name FROM node_changes WHERE node_id = ? ORDER BY id DESC LIMIT 1").get(id)?.name || null;
+  }
+
   /** Newest first. */
   changes(node: string | null, limit: number): Change[] {
     return this.db.query<Change, [string | null, number]>(`

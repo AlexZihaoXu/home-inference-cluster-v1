@@ -56,11 +56,11 @@ beforeEach(() => {
   fetch = fetchAs(app); // someone new, with nothing used
 });
 
-interface Row { id: number; user_id: string | null; category: string; key_id: string | null; key_name: string | null; model: string; at: number; input: number; cached: number; disk: number | null; output: number; thinking: number | null; estimated: number }
-const allRows = (db = app.store.db) => db.query<Row, []>("SELECT u.*, l.user_id, l.category, l.key_id, l.key_name, l.model FROM usage u JOIN usage_lines l ON l.id = u.line ORDER BY u.id").all();
+interface Row { id: number; user_id: string | null; category: string; key_id: string | null; key_name: string | null; model: string; at: number; input: number; cached: number; disk: number | null; output: number; thinking: number | null; estimated: number; counts: number }
+const allRows = (db = app.store.db) => db.query<Row, []>("SELECT u.*, l.user_id, l.category, l.key_id, l.key_name, l.model, l.counts FROM usage u JOIN usage_lines l ON l.id = u.line ORDER BY u.id").all();
 const lastUser = () => app.store.db.query<{ id: string }, []>("SELECT id FROM users ORDER BY rowid DESC LIMIT 1").get()!.id;
-/** What this test's person has used; `category`: only that. */
-const rows = (category?: string) => allRows().filter((r) => r.user_id === lastUser() && (!category || r.category === category));
+/** What this test's person has used, without what doesn't count as use; `category`: only that. */
+const rows = (category?: string) => allRows().filter((r) => r.counts && r.user_id === lastUser() && (!category || r.category === category));
 
 const headers = { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" };
 const node = (set: object) => globalThis.fetch(`${nodeUrl}/mock`, { method: "POST", headers, body: JSON.stringify(set) });
@@ -223,7 +223,7 @@ describe("what is counted", () => {
     expect(kept).not.toContain(id);
     expect(kept).not.toMatch(/secret|incognito/);
     expect(app.store.db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('usage') UNION SELECT name FROM pragma_table_info('usage_lines') ORDER BY 1").all().map((c) => c.name))
-      .toEqual(["at", "cached", "category", "disk", "estimated", "id", "input", "key_id", "key_name", "line", "model", "node_id", "output", "thinking", "user_id"]);
+      .toEqual(["added", "at", "cached", "category", "counts", "disk", "error", "estimated", "first", "id", "input", "key_id", "key_name", "line", "model", "node_id", "outcome", "output", "paused", "thinking", "took", "user_id", "waited", "wrote"]);
   });
 });
 
@@ -301,15 +301,15 @@ describe("the ledger", () => {
       { id: "x", choices: [{ delta: { role: "assistant", content: "" } }] },
       { id: "x", choices: [{ delta: { reasoning_content: "hmm" } }] },
       { id: "x", choices: [{ delta: {}, finish_reason: last ? "stop" : "paused", ...(last ? {} : { resume_id: "r" }) }] },
-      { id: "x", choices: [], usage: { prompt_tokens: 100 + n, completion_tokens: 7, prompt_tokens_details: { cached_tokens: n, disk_tokens: n / 4 }, completion_tokens_details: { reasoning_tokens: 6 } }, timings: { predicted_n: 700, predicted_ms: 7000 } },
+      { id: "x", choices: [], usage: { prompt_tokens: 100 + n, completion_tokens: 7, prompt_tokens_details: { cached_tokens: n, disk_tokens: n / 4, new_tokens: n * 5 }, completion_tokens_details: { reasoning_tokens: 6 } }, timings: { predicted_n: 700, predicted_ms: 7000 } },
     ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n";
     const parts = [part(20, false), part(0, true)];
     const counts: Count[] = [];
-    const q = new NodeQueue(7, { fetch: async () => new Response(parts.shift()), count: (use) => (expect(use).toEqual({ person: "p", category: "chat", key: undefined, model: "m" }), (c) => void counts.push(c)) });
+    const q = new NodeQueue(7, { fetch: async () => new Response(parts.shift()), count: (use) => (expect(use).toMatchObject({ person: "p", category: "chat", key: undefined, model: "m" }), (c) => void counts.push(c)) });
     expect(q.tokensPerS).toBeNull();
     const r = await q.caller({ chat: "c", person: "p" })("http://n/v1/chat/completions", { method: "POST", body: JSON.stringify({ model: "m", messages: [] }) });
     await r.text();
-    expect(counts.at(-1)).toEqual({ input: 120, cached: 20, disk: 5, output: 14, thinking: 12, estimated: false });
+    expect(counts.at(-1)).toEqual({ input: 120, cached: 20, disk: 5, added: 100, output: 14, thinking: 12, estimated: false });
     expect(q.tokensPerS).toBeCloseTo(100);
   });
 
