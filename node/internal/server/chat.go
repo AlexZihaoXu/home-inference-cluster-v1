@@ -344,6 +344,9 @@ func usageJSON(f *engine.Final) map[string]any {
 	if f.DiskTokens != nil {
 		u["prompt_tokens_details"].(map[string]any)["disk_tokens"] = *f.DiskTokens
 	}
+	if f.NewTokens != nil {
+		u["prompt_tokens_details"].(map[string]any)["new_tokens"] = *f.NewTokens
+	}
 	if f.ReasoningTokens != nil {
 		u["completion_tokens_details"] = map[string]any{"reasoning_tokens": *f.ReasoningTokens}
 	}

@@ -226,7 +226,7 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 		fl.Flush()
 		return err == nil
 	}
-	send(`{"role":"assistant"}`, "", `,"prompt":{"tokens":57,"cached_tokens":12,"disk_tokens":5}`)
+	send(`{"role":"assistant"}`, "", `,"prompt":{"tokens":57,"cached_tokens":12,"disk_tokens":5,"new_tokens":9}`)
 	gen, finish := 0, "stop"
 	piece := func(field, text string) bool {
 		if gen >= max {
@@ -296,7 +296,7 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 			piece("content", answer)
 		}
 	}
-	tail := fmt.Sprintf(`,"usage":{"prompt_tokens":10,"completion_tokens":%d,"total_tokens":%d,"prompt_tokens_details":{"cached_tokens":4,"disk_tokens":3}},"timings":{"cache_n":4,"prompt_n":6,"prompt_ms":12,"predicted_n":%d,"predicted_ms":%d}`, gen, 10+gen, gen, 10*gen+1)
+	tail := fmt.Sprintf(`,"usage":{"prompt_tokens":10,"completion_tokens":%d,"total_tokens":%d,"prompt_tokens_details":{"cached_tokens":4,"disk_tokens":3,"new_tokens":2}},"timings":{"cache_n":4,"prompt_n":6,"prompt_ms":12,"predicted_n":%d,"predicted_ms":%d}`, gen, 10+gen, gen, 10*gen+1)
 	send(`{}`, finish, tail)
 	fmt.Fprint(w, "data: [DONE]\n\n")
 	fl.Flush()

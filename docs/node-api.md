@@ -172,9 +172,11 @@ Other OpenAI fields (`user`, `metadata`, …) are ignored.
 1. Right away: a chunk with `delta: {"role":"assistant","content":""}`, plus `reasoning_effort` and any `warnings`.
 2. Comments `: keep-alive` while the engine reads the prompt (and whenever nothing was sent for `keepalive_s`).
 3. With `stream_options.include_usage`, as soon as the prompt is read: a chunk with `"choices": []` and
-   `"prompt": {"tokens", "cached_tokens", "disk_tokens"}`, if the engine says so. Not on a resume.
+   `"prompt": {"tokens", "cached_tokens", "disk_tokens", "new_tokens"}`, if the engine says so. Not on a resume.
    `disk_tokens` (here and in `usage.prompt_tokens_details`): the part of the cached tokens that was loaded from disk;
-   the rest was still in memory. Missing when the engine doesn't say.
+   the rest was still in memory. `new_tokens` (same places): the part of the prompt that this turn added, whatever is
+   cached: the user's message or the tool results after the last assistant message; in a new chat, all but the system
+   prompt and tools. Each is missing when the engine doesn't say.
 4. Chunks with `delta.reasoning_content`, `delta.content` or `delta.tool_calls` (OpenAI's streaming tool call form).
 5. A chunk with empty `delta` and `finish_reason` (and `truncated_in_thinking` when it applies).
 6. With `stream_options.include_usage`: a chunk with `"choices": []`, `usage`, `timings`, `reasoning_effort`.

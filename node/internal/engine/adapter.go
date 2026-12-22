@@ -82,6 +82,7 @@ type PromptRead struct {
 	Tokens       int  `json:"tokens"`
 	CachedTokens int  `json:"cached_tokens"`
 	DiskTokens   *int `json:"disk_tokens,omitempty"`
+	NewTokens    *int `json:"new_tokens,omitempty"`
 }
 
 // Final is the end of a reply.
@@ -91,6 +92,7 @@ type Final struct {
 	PromptTokens     int
 	CachedTokens     int
 	DiskTokens       *int // of the cached ones, those loaded from disk; nil when the engine does not say
+	NewTokens        *int // of the prompt, those after the last assistant message; nil when the engine does not say
 	CompletionTokens int
 	ReasoningTokens  *int // nil when the engine does not report it
 	Timings          Timings

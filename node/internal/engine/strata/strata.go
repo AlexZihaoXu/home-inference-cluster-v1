@@ -251,6 +251,7 @@ type chunk struct {
 		PromptDetails    struct {
 			CachedTokens int  `json:"cached_tokens"`
 			DiskTokens   *int `json:"disk_tokens"`
+			NewTokens    *int `json:"new_tokens"`
 		} `json:"prompt_tokens_details"`
 		CompletionDetails *struct {
 			ReasoningTokens *int `json:"reasoning_tokens"`
@@ -365,6 +366,7 @@ func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(eng
 			final.CompletionTokens = c.Usage.CompletionTokens
 			final.CachedTokens = c.Usage.PromptDetails.CachedTokens
 			final.DiskTokens = c.Usage.PromptDetails.DiskTokens
+			final.NewTokens = c.Usage.PromptDetails.NewTokens
 			if c.Usage.CompletionDetails != nil {
 				final.ReasoningTokens = c.Usage.CompletionDetails.ReasoningTokens
 			}
