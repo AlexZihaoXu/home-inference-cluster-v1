@@ -34,3 +34,5 @@ export function needsSeparator(prev: number | null, cur: number): boolean {
 export const dayLabel = (ts: number, now = new Date()) => separatorLabel(ts, now).replace(/,? \d+:\d\d.*$/, "");
 /** The same in the middle of a sentence. */
 export const dayInText = (ts: number, now = new Date()) => dayLabel(ts, now).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase());
+/** When something was last used, in a list: the time for today, else the day. */
+export const lastUsedLabel = (ts: number, now = new Date()) => (startOfDay(new Date(ts)) === startOfDay(now) ? time(new Date(ts)) : dayLabel(ts, now));

@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { api, type ChatSummary, type SearchResult } from "@/lib/api";
+import { lastUsedLabel, separatorLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { LinkIcon, PencilIcon, PinIcon, PinOffIcon, SearchIcon, Trash2Icon } from "lucide-react";
@@ -226,7 +227,10 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
               onClick={() => pick(c.id)}
               className={cn("block w-full rounded-lg px-3 py-2 text-left", i === active && "bg-accent")}
             >
-              <div className="truncate">{c.title ?? "New chat"}</div>
+              <div className="flex items-baseline gap-4">
+                <span className="min-w-0 flex-1 truncate">{c.title ?? "New chat"}</span>
+                <time dateTime={new Date(c.updatedAt).toISOString()} title={separatorLabel(c.updatedAt)} className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{lastUsedLabel(c.updatedAt)}</time>
+              </div>
               {"snippet" in c && c.snippet && <div className="truncate text-[13px] text-muted-foreground">{c.snippet}</div>}
             </button>
           ))}
