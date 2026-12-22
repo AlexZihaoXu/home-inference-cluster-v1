@@ -185,7 +185,9 @@ function body(text: string): { b: Body; shown: string; when: Node | null } {
   }
   const done = (b: Body, shown = s): { b: Body; shown: string; when: Node | null } => ({ b, shown: shown.trim(), when });
   const many = (op: Extract<Body, { spots: Spot[] }>["op"], min: number, max: number): ReturnType<typeof body> => {
-    const r = spots(rest);
+    // vector A B (0, 0) (3, 1): the names first, then where they are
+    const named = /^((?:[A-Z]\w*[\s,]+){2,})(\(.*)$/.exec(rest);
+    const r = spots(named ? named[2]! : rest);
     if (r.spots.length < min || r.spots.length > max || r.rest) throw new ExprError("the points can't be read");
     return done({ op, spots: r.spots } as Body);
   };
@@ -398,6 +400,11 @@ export function definedBy(lines: Line[]): Map<string, Definer> {
     if ((l.op === "def" || l.op === "const" || l.op === "named" || l.op === "drag") && !out.has(l.name)) out.set(l.name, l);
     // polygon A(0, 0) B(4, 0) C(0, 3) names its corners
     else if ("spots" in l) for (const s of l.spots) if ("name" in s && s.name && !out.has(s.name)) out.set(s.name, { ...l, op: "named", name: s.name, at: s } as Definer);
+  }
+  // point (2, 1) "A" is called A too, unless something else is.
+  for (const l of lines) {
+    const label = l.op === "pair" && l.label?.length === 1 && typeof l.label[0] === "string" ? l.label[0] : "";
+    if (l.op === "pair" && /^[A-Z]\w*$/.test(label) && !out.has(label)) out.set(label, { ...l, op: "named", name: label });
   }
   return out;
 }
@@ -1102,7 +1109,7 @@ function textValue(s: string, scope: Scope, run: Run): number {
 export function pretty(src: string): Array<{ t: string; up?: boolean }> {
   let s = src.replace(/\*\*/g, "^").replace(/<=/g, "≤").replace(/>=/g, "≥").replace(/\\([a-zA-Z]+)/g, "$1").replace(/\bMath\.(PI)\b/g, "pi").replace(/\bMath\./g, "")
     .replace(/\bpi\b/g, "π").replace(/\btheta\b/g, "θ").replace(/\binf(?:inity)?\b/gi, "∞").replace(/\bsqrt\s*\(/g, "√(").replace(/(\d)pi\b/g, "$1π").replace(/(\d)theta\b/g, "$1θ")
-    .replace(/\s*\*\s*/g, "·").replace(/(\d|\))·(?=[A-Za-zπθ√(])/g, "$1").replace(/(?<![\w])([A-Za-zπθ])·(?=(?:[xytπθ]|[a-z](?![\w(])|√|\())/gu, "$1").replace(/(?<![\w])([A-Za-zπθ])·(?=[\p{L}]{2,}\()/gu, "$1 ").replace(/√\(([\wπθ]+)\)/g, "√$1").replace(/-/g, "−").replace(/\s+/g, " ").trim();
+    .replace(/\s*\*\s*/g, "·").replace(/(\d|\))·(?=[A-Za-zπθ√(])/g, "$1").replace(/(?<![\w])([A-Za-zπθ])·(?=(?:[xytπθ]|[a-z](?![\w(])|√|\())/gu, "$1").replace(/(?<![\w])([A-Za-zπθ])·(?=[\p{L}]{2,}\()/gu, "$1 ").replace(/√\((\d+|[A-Za-zπθ])\)/g, "√$1").replace(/-/g, "−").replace(/\s+/g, " ").trim();
   s = s.replace(/\^\s+/g, "^");
   const out: Array<{ t: string; up?: boolean }> = [];
   const push = (t: string, up?: boolean) => {

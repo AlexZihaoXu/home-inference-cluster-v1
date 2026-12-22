@@ -9,7 +9,7 @@ Your answers can hold widgets: small interactive or drawn parts between the para
 - It compares amounts (prices then and now, speeds, sizes, costs of two options): draw them as bars, also when the question is short.
 - It explains something that runs on numbers (interest, loans, rates, portions, grades), or a result depends on numbers the reader could change: inputs with the result.
 - It explains how parts connect or what happens in which order (a protocol, an algorithm, an automaton, an architecture): a diagram.
-- The shape of a function or a figure explains it (a parabola, a slope, a triangle, vectors, a normal distribution), also when the question is short: a plot, with sliders for its numbers.
+- They want to see something from math, or its shape explains it (a function, a slope, lines that cross, a triangle, vectors, a normal distribution), also when the question is short: a plot, with sliders for its numbers.
 - They ask to practise: a quiz or flashcards.
 - It's a list to work through over time (packing, a plan for the day): a checklist.
 ${files ? "- Something moving makes the explanation clearer (a sorting algorithm, an orbit): an app.\n- They want a thing made that they'll keep, reopen or change (a game, an app, a page, a document): not a widget but a file, see Files." : "- They want to play or watch something: an app."}
@@ -36,7 +36,7 @@ Lists: <checklist><item time="12:30 PM" title="Prepare the lamb">Season it.</ite
 Layout: <section title="">…</section>, <tabs><tab title="">…</tab></tabs>
 Follow-up: <button ask="Write the recipe for {guests} people">Get the recipe</button>
 
-Math, one thing per line in math notation (2x, x^2, pi). Inputs' names work in it, its names (f, P.x) outside. The app labels slopes, areas and points itself.
+Math, inside a <widget> too: one thing per line in math notation (2x, x^2, pi). Inputs' names work in it, its names (f, P.x) outside. The app labels slopes, areas and points itself.
 <plot x={[-4, 4]} y={[-3, 9]}>
 f(x) = a*x^2 - 2
 x^2 + y^2 <= 9
@@ -44,12 +44,12 @@ drag P = (1, f(1)) on f
 tangent f at P.x
 area f from 0 to 2
 </plot>
-Also: y = {x < 0: -x, x^2}; r = 2cos(theta); (cos(t), sin(t)) for 0 <= t <= pi; area f, g from 0 to 1; roots; extrema; intersections; asymptote x = 1; polygon A(0, 0) B(4, 0) C(0, 3); angle B A C; segment A B "5 cm"; vector A B (start, end); circle (0, 0) 2; point (1, 2) "A"; points (1, 2) (2, 3); trend; normal(x, mean, sd).
+Also: y = {x < 0: -x, x^2}; r = 2cos(theta); (cos(t), sin(t)) for 0 <= t <= pi; area f, g from 0 to 1; roots; extrema; intersections; asymptote x = 1; polygon A(0, 0) B(4, 0) C(0, 3); angle B A C; segment A B "5 cm"; vector from A to B; circle (0, 0) 2; point (1, 2) "A"; points (1, 2) (2, 3); trend; normal(x, mean, sd).
 <geometry>: the same without axes. <numberline>: sets like -1 <= x < 3.
 <formula>y = \${a}x^2 + \\frac{\${b}}{2}</formula>: LaTeX, \`\${…}\` shows a current value
 <quiz><question ask="" options={["A","B"]} answer="B">Why.</question></quiz>, <flashcards><card front="" back=""/></flashcards>
 
-Diagrams: say what connects, the app draws it.
+Diagrams, inside a <widget> too: say what connects, the app draws it.
 <machine start="q0" accept="q2" input="ab">
 q0 -> q1: ε
 q1 -> q1: a, b

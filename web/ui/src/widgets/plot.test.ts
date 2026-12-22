@@ -174,7 +174,7 @@ describe("the part of the plane", () => {
 });
 
 test("formulas in words", () => {
-  const cases = [["y = a*x^2 + b*x + c", "y = ax² + bx + c"], ["y = 2*x - 1", "y = 2x − 1"], ["y = e^(-x/2)", "y = e^(−x/2)"], ["x^2 + y^2 <= 9", "x² + y² ≤ 9"], ["y = sqrt(x)", "y = √x"], ["r = 2cos(3theta)", "r = 2cos(3θ)"], ["y = sin(pi*x)", "y = sin(πx)"], ["y = 3 * 4", "y = 3·4"], ["f(x) = a*sin(b*x)", "f(x) = a sin(bx)"], ["f(x) = 2*sin(b*x)", "f(x) = 2sin(bx)"]];
+  const cases = [["y = a*x^2 + b*x + c", "y = ax² + bx + c"], ["y = 2*x - 1", "y = 2x − 1"], ["y = e^(-x/2)", "y = e^(−x/2)"], ["x^2 + y^2 <= 9", "x² + y² ≤ 9"], ["y = sqrt(x)", "y = √x"], ["y = 1/sqrt(2*pi)", "y = 1/√(2π)"], ["r = 2cos(3theta)", "r = 2cos(3θ)"], ["y = sin(pi*x)", "y = sin(πx)"], ["y = 3 * 4", "y = 3·4"], ["f(x) = a*sin(b*x)", "f(x) = a sin(bx)"], ["f(x) = 2*sin(b*x)", "f(x) = 2sin(bx)"]];
   for (const [a, b] of cases) expect(prettyText(a!)).toBe(b!);
   expect(describePlot(plot("y = x^2\npoint (1, 1) \"A\"\nsegment (0,0) (3,4) \"5\"\nangle (1,0) (0,0) (0,1)").shapes)).toEqual(["y = x²", "point A (1, 1)", "segment (0, 0) to (3, 4), 5", "right angle at (0, 0)"]);
 });
@@ -211,6 +211,9 @@ test("where several inequalities hold together is marked, if there is such a pla
 test("points as the real model wrote them", () => {
   expect(of('point ((d - c) / 2, (d + c) / 2) "Equilibrium"', "point", { d: 10, c: 2 })[0]).toMatchObject({ at: [4, 6], label: "Equilibrium" });
   expect(of('points (-4, -3) "A" (3, 4) "B"', "point").map((p) => p.label)).toEqual(["A", "B"]);
+  expect(of('vector A B (0, 0) (3, 1) "v"', "line")[0]).toMatchObject({ a: [0, 0], b: [3, 1], label: "v" });
+  expect(of('point (0, 0) "O"\npoint (2, 1) "A"\nvector O A', "line")[0]).toMatchObject({ a: [0, 0], b: [2, 1] });
+  expect(of("vector from (1, 1) to (3, 1)", "line")[0]).toMatchObject({ a: [1, 1], b: [3, 1] });
   expect(of('y = x\nsegment ((1 + 1), 2) (3, 4)', "line")[0]!.a).toEqual([2, 2]);
 });
 
