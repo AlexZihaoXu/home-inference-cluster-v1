@@ -11,6 +11,8 @@ import { Flow } from "./InOut";
 const WAIT_MS = 500;
 /** Without a token for this long it isn't writing. */
 const WRITING_MS = 700;
+/** The arrow for tokens in stays lit until its number has stood still for this long. */
+const SETTLED_MS = 2000;
 const PARTS = ["note", "input", "output", "context", "speed", "time"] as const satisfies ReadonlyArray<keyof LiveLine>;
 
 /** `waits`: it paused, and others are being answered. */
@@ -25,6 +27,8 @@ export function LiveStats({ run, waits }: { run: LiveRun | null; waits: boolean 
     let waitingSince: number | null = null;
     let tokens = -1;
     let tokenAt = -Infinity;
+    let input = "";
+    let inputAt = -Infinity;
     let frame = requestAnimationFrame(function step(t) {
       frame = requestAnimationFrame(step);
       const { run, waits } = now.current;
@@ -42,6 +46,10 @@ export function LiveStats({ run, waits }: { run: LiveRun | null; waits: boolean 
         if (p.tokens > 0) tokenAt = p.at;
         tokens = p.tokens;
       }
+      if (parts.input !== input) {
+        input = parts.input;
+        inputAt = at;
+      }
       const running = run.status === "running" && !waits;
       const writing = running && at - tokenAt < WRITING_MS;
       const reading = running && !run.waiting && !writing && !run.steps.some((s) => s.status === "running");
@@ -50,7 +58,7 @@ export function LiveStats({ run, waits }: { run: LiveRun | null; waits: boolean 
         const text = box.lastElementChild ?? box; // beside its icon, if it has one
         if (text.textContent !== parts[name]) text.textContent = parts[name];
         box.hidden = !parts[name];
-        box.toggleAttribute("data-on", (name === "input" && reading) || (name === "output" && writing));
+        box.toggleAttribute("data-on", (name === "input" && running && (reading || at - inputAt < SETTLED_MS)) || (name === "output" && writing));
       });
     });
     return () => cancelAnimationFrame(frame);
