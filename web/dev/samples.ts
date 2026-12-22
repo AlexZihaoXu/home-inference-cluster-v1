@@ -626,7 +626,7 @@ export const HELP = md([
   "| `/read` | web_search, then open_page on the first result, then the answer | |",
   "| `/help` | this list | |",
   "",
-  "Effort sets the thinking length: None = no thinking, Low = short, High = longer, Max = very long. `[mock-error]` fails the request before streaming starts.",
+  "Effort sets the thinking length: Instant = no thinking, Low = short, High = longer, Max = very long. `[mock-error]` fails the request before streaming starts.",
 ]);
 
 // Generic reasoning, used to pad thinking to the length the effort asks for.

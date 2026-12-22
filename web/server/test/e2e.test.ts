@@ -131,7 +131,7 @@ describe("web server against the mock node", () => {
     const b = await api("/api/bootstrap");
     expect(b.user.name).toBe("Default User");
     expect(b.node.effort.levels.map((l: any) => l.id)).toEqual(["none", "low", "high", "xhigh"]);
-    expect(b.node.effort.levels.map((l: any) => l.label)).toEqual(["None", "Low", "High", "Max"]);
+    expect(b.node.effort.levels.map((l: any) => l.label)).toEqual(["Instant", "Low", "High", "Max"]);
     expect(b.node.effort.default).toBe("low");
     expect(b.node.model).toBe("mock-nemochonk_mxfp4");
   });

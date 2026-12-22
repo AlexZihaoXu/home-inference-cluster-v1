@@ -11,7 +11,7 @@ import { useApp } from "@/state";
 import { GitBranchIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-const EFFORT_LABELS: Record<string, string> = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Max" };
+const EFFORT_LABELS: Record<string, string> = { none: "Instant", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Max" };
 
 function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (

@@ -51,13 +51,15 @@ export function EffortPicker({ className }: { className?: string }) {
             ))}
           </div>
         </div>
-        <div className="mt-2 flex justify-between px-0.5 text-[12px] text-muted-foreground">
+        {/* Each label is centred on its stop: the first and last dots sit 13 px + 0.125 rem in (inset-x-[13px] and half a dot). */}
+        <div className="relative mt-2 h-[18px] text-[12px] leading-[18px] text-muted-foreground">
           {levels.map((l, i) => (
             <button
               key={l.id}
               type="button"
               onClick={() => setEffort(l.id)}
-              className={cn("min-w-0 hover:text-foreground", i === index && "font-medium text-foreground")}
+              style={{ left: levels.length > 1 ? `calc(13px + 0.125rem + (100% - 26px - 0.25rem) * ${i / (levels.length - 1)})` : "50%" }}
+              className={cn("absolute top-0 -translate-x-1/2 whitespace-nowrap hover:text-foreground", i === index && "font-medium text-foreground")}
             >
               {l.label}
             </button>

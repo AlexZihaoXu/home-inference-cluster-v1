@@ -32,7 +32,7 @@ export type NodeLevel = (typeof NODE_LEVELS)[number];
 type PiLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 
 const LABELS: Record<NodeLevel, string> = {
-  none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Max",
+  none: "Instant", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Max",
 };
 
 export interface NodeModelInfo {
