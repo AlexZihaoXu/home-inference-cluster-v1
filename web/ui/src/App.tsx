@@ -124,7 +124,7 @@ function Shell() {
       </PanelPlace>
       <InlineCodeCopy />
     </div>
-    <SettingsLayer sideWidth={open ? width : SIDEBAR_DEFAULT} />
+    <SettingsLayer />
     <AppDialogs />
     <LinkDialogHost />
     {notice && (

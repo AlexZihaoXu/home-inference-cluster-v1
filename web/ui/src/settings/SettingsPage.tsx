@@ -1,5 +1,6 @@
-// The settings: a page of its own at /settings/<section>, with a list of sections at the side; on a phone the list comes
-// first, then the section. It lies over the chat, so closing it brings back the chat as it was left.
+// The settings: a window over the dimmed chat, with a list of sections at the side; on a phone it fills the screen, and the
+// list comes first, then the section. Each section has an address, /settings/<section>. Closing brings back the chat as
+// it was left.
 
 import { IconButton } from "@/components/Sidebar";
 import { cn } from "@/lib/utils";
@@ -8,7 +9,7 @@ import { SETTINGS_PATH, useApp } from "@/state";
 import { AllUsage } from "@/usage/AllUsage";
 import { OwnUsage } from "@/usage/OwnUsage";
 import { ArrowLeftIcon, BoxIcon, ChartColumnIcon, ChevronRightIcon, ServerIcon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AccountSettings } from "./Account";
 import { GeneralSettings } from "./General";
 import { ModelSettings } from "./Models";
@@ -39,11 +40,11 @@ const ADMIN: Section[] = [
   { id: "server", title: "Server", Icon: ServerIcon, description: "For everyone here. Changes apply right away.", Body: ServerSettings },
 ];
 
-const FADE_MS = 140;
+const FADE_MS = 160;
 /** Where Escape has another meaning. */
 const KEEPS_ESCAPE = 'input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"]';
 
-export function SettingsLayer({ sideWidth }: { sideWidth: number }) {
+export function SettingsLayer() {
   const { settings, closeSettings } = useApp();
   const open = settings !== null;
   // While it fades out it goes on showing what it showed.
@@ -62,19 +63,31 @@ export function SettingsLayer({ sideWidth }: { sideWidth: number }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !(e.target as Element).closest?.(KEEPS_ESCAPE)) closeSettings();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const keeps = (e.target as Element).closest?.(KEEPS_ESCAPE);
+      if (!keeps || keeps.classList.contains("set-window")) closeSettings();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, closeSettings]);
+  // A press on the dimmed chat closes them, but not a selection that only ends there.
+  const outside = useRef(false);
   return (
-    <div ref={layer} className="set-layer" data-open={open} inert={!open} tabIndex={-1} role="region" aria-label="Settings">
-      {path !== null && <Pages path={path} sideWidth={sideWidth} />}
+    <div
+      ref={layer}
+      className="set-layer"
+      data-open={open}
+      inert={!open}
+      tabIndex={-1}
+      onPointerDown={(e) => void (outside.current = e.target === e.currentTarget)}
+      onClick={(e) => outside.current && e.target === e.currentTarget && closeSettings()}
+    >
+      {path !== null && <Pages path={path} />}
     </div>
   );
 }
 
-function Pages({ path, sideWidth }: { path: string; sideWidth: number }) {
+function Pages({ path }: { path: string }) {
   const { user, settings, navigate, goUp, closeSettings } = useApp();
   const search = settings?.search ?? "";
   const mobile = useIsMobile();
@@ -91,7 +104,7 @@ function Pages({ path, sideWidth }: { path: string; sideWidth: number }) {
 
   if (mobile) {
     return (
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div role="region" aria-label="Settings" className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-1 px-2">
           {now ? (
             <IconButton label={rest ? "Everyone" : "All settings"} onClick={() => goUp(rest ? `${SETTINGS_PATH}/${now.id}${search}` : SETTINGS_PATH)}>
@@ -125,28 +138,27 @@ function Pages({ path, sideWidth }: { path: string; sideWidth: number }) {
     );
   }
   return (
-    <>
-      {/* As wide as the sidebar it covers, with everything in the same places. */}
-      <aside className="flex shrink-0 flex-col border-r bg-sidebar" style={{ width: "var(--side)", "--side": `${sideWidth}px` } as CSSProperties}>
-        <div className="flex h-14 shrink-0 items-center px-2">
-          <IconButton label="Back to the chat" onClick={closeSettings}>
-            <ArrowLeftIcon />
-          </IconButton>
-          <span className="truncate font-serif text-[20px] leading-7 font-medium">Settings</span>
-        </div>
-        <nav aria-label="Settings" className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+    <div className="set-window" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <header className="set-bar">
+        <span id="settings-title">Settings</span>
+        <IconButton label="Close settings" onClick={closeSettings}>
+          <XIcon />
+        </IconButton>
+      </header>
+      <div className="flex min-h-0 flex-1">
+        <nav aria-label="Settings" className="set-side thin-scroll">
           {groups.map((g) => (
-            <section key={g.title ?? ""} className="not-first:mt-4">
-              {g.title && <h2 className="px-2.5 pb-1.5 text-muted-foreground">{g.title}</h2>}
+            <section key={g.title ?? ""}>
+              {g.title && <h2>{g.title}</h2>}
               {g.sections.map((s) => (
-                <SectionLink key={s.id} section={s} active={s === now} className={cn("h-9 gap-2.5 [&_svg]:size-4", s === now ? "bg-sidebar-active" : "hover:bg-sidebar-hover")} />
+                <SectionLink key={s.id} section={s} active={s === now} className={cn("h-8 gap-2.5 [&_svg]:size-4", s === now ? "bg-sidebar-active" : "hover:bg-sidebar-hover")} />
               ))}
             </section>
           ))}
         </nav>
-      </aside>
-      {now && <SectionPage key={now.id} section={now} rest={rest} />}
-    </>
+        {now && <SectionPage key={now.id} section={now} rest={rest} />}
+      </div>
+    </div>
   );
 }
 

@@ -85,6 +85,13 @@
 .use-sort svg { width: 13px; height: 13px; }
 .use-sort[data-on="false"] svg { opacity: 0; }
 .use-small { display: none; }
+/* A narrow window: without the share, which the order shows as well. */
+@media (min-width: 768px) and (max-width: 979px) {
+  .use-people { --cols: minmax(0, 1fr) 72px 76px 96px; }
+  .use-people[data-value="false"] { --cols: minmax(0, 1fr) 72px 96px; }
+  .use-people [role="row"] > :nth-child(3) { display: none; }
+  .use-head { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+}
 @media (max-width: 767px) {
   .use-people, .use-people[data-value="false"] { --cols: minmax(0, 1fr) auto; }
   .use-people .use-heads, .use-people .use-wide { display: none; }
