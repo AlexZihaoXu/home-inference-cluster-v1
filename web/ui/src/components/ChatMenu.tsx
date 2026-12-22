@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { LinkIcon, PencilIcon, PinIcon, PinOffIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { SettingsDialog } from "./Settings";
 
 export function ChatMenuItems({ chat }: { chat: ChatSummary }) {
   const { togglePin, setDialog } = useApp();
@@ -56,6 +57,7 @@ export function AppDialogs() {
       <RenameDialog chat={dialog?.kind === "rename" ? dialog.chat : null} onOpenChange={close} />
       <DeleteDialog chat={dialog?.kind === "delete" ? dialog.chat : null} onOpenChange={close} />
       <LinkDialog chat={dialog?.kind === "link" ? dialog.chat : null} onOpenChange={close} />
+      <SettingsDialog open={dialog?.kind === "settings"} onOpenChange={close} />
       <SearchDialog open={dialog?.kind === "search"} onOpenChange={close} />
     </>
   );

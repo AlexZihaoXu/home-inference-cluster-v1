@@ -25,6 +25,7 @@ export type Dialog =
   | { kind: "delete"; chat: ChatSummary }
   | { kind: "link"; chat: ChatSummary }
   | { kind: "search" }
+  | { kind: "settings" }
   | null;
 
 interface AppState {

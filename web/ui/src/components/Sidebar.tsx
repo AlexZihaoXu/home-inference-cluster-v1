@@ -7,9 +7,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { ChatSummary } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
-import { EllipsisIcon, PanelLeftIcon, PinIcon, PinOffIcon, SearchIcon, SquarePenIcon } from "lucide-react";
+import { EllipsisIcon, PanelLeftIcon, PinIcon, PinOffIcon, SearchIcon, SettingsIcon, SquarePenIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ChatMenuItems } from "./ChatMenu";
+import { SETTINGS_BUTTON } from "./Settings";
 
 export const SIDEBAR_MIN = 200;
 export const SIDEBAR_MAX = 480;
@@ -62,16 +63,30 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
         </button>
       </div>
 
-      <nav className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-4" aria-label="Chats">
+      <nav className="fade-end thin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-5" aria-label="Chats">
         {pinned.length > 0 && <Section title="Pinned" chats={pinned} path={path} go={go} />}
         <Section title="Recents" chats={recents} path={path} go={go} empty="No chats yet" />
       </nav>
 
-      <div className="flex h-16 shrink-0 items-center gap-2.5 border-t px-4">
-        <div className="flex size-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
-          {initials}
-        </div>
-        <div className="truncate">{boot?.user.name}</div>
+      {/* The account row opens the settings. The avatar starts where the chat titles do; the gear is centred
+          under "Close sidebar" and the rows' "..." buttons (26.25px from the sidebar's edge). */}
+      <div className="shrink-0 px-2 pb-2">
+        <button
+          type="button"
+          id={SETTINGS_BUTTON}
+          aria-label={`Settings, ${boot?.user.name ?? "account"}`}
+          onClick={() => {
+            onNavigate?.();
+            setDialog({ kind: "settings" });
+          }}
+          className="flex h-11 w-full min-w-0 items-center gap-2.5 rounded-xl pr-[10.25px] pl-2.5 text-left transition-colors hover:bg-sidebar-hover"
+        >
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+            {initials}
+          </span>
+          <span className="min-w-0 flex-1 truncate">{boot?.user.name}</span>
+          <SettingsIcon className="size-[18px] shrink-0 text-muted-foreground" aria-hidden />
+        </button>
       </div>
     </div>
   );
@@ -140,7 +155,7 @@ function ChatRow({ chat, active, go }: { chat: ChatSummary; active: boolean; go:
       </button>
       <div
         className={cn(
-          "hidden shrink-0 items-center pr-1 group-hover/row:flex [@media(hover:none)]:flex",
+          "hidden shrink-0 items-center pr-[7px] group-hover/row:flex [@media(hover:none)]:flex",
           menuOpen && "flex",
         )}
       >
