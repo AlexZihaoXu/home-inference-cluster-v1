@@ -235,7 +235,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
     sample = { key: "/search", about: "", titles: [], think: [], answer: "", rotate: false };
     thinking = level === "none" ? "" : "calls" in plan
       ? `The user wants current information. I should use ${plan.calls[0]!.name === "web_search" ? "web_search to look it up" : "open_page to read the first result"}.`
-      : "I have the tool results. Summarise them and cite the links.";
+      : "I have the tool results. Next:\n\n- **summarise** them\n- cite the links\n\nKeep it short.";
     answer = "answer" in plan ? plan.answer : "";
   } else {
     const picked = keywordSample(text);

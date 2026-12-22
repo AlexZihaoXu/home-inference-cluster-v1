@@ -598,6 +598,15 @@ export const SAMPLES: Sample[] = [
   { key: "/refusal", about: "refusal-style short answer", titles: ["Request declined", "Can't help with that", "Declined request"], think: ["This asks for something harmful; decline briefly and offer a safe alternative."], answer: "I can't help with getting into someone else's account. If it's your own account, the provider's recovery page is the safest route — I can walk you through that instead.", rotate: true },
   { key: "/classic", about: "the original mock answer (table, code, list, quote)", titles: ["Microcontroller families", "STM32, CH32V and RP2350", "Comparing MCU families"], think: ["A short intro, then a table, then a code sample, then a list of next steps."], answer: CLASSIC, rotate: false },
   { key: "/think", about: "very long, multi-paragraph thinking, then a short answer", titles: ["Thinking it through", "Long reasoning test", "Careful step-by-step answer"], think: ["This deserves a careful look before answering, so let me lay out the considerations one by one.", "First, what exactly is being asked, and what would a good answer look like for this person?", "Second, what are the plausible approaches, and what does each cost?"], answer: "After thinking it through: **start with the simplest approach**, measure it, and only add complexity where the measurements show a real problem.", thinkAtLeast: "xhigh", rotate: false },
+  { key: "/stress", about: "very long answer (several thousand words) with code blocks and tables, for streaming performance", titles: ["Streaming stress test", "Very long answer", "Everything at once"], think: ["Combine the long guide, the code samples, the tables and the formatting sample into one very long answer."], answer: [LONG, CODE, TABLE, LONG_TABLE, LONG_CODE, FORMAT, LISTS].join("\n\n"), rotate: false },
+  { key: "/thinkfmt", about: "thinking with Markdown: bold, lists, inline code, a code block and a table", titles: ["Formatted thinking", "Thinking with Markdown", "Structured reasoning"], think: [
+    "Plan: **check the formatting** of the thinking itself, with `inline code` too.",
+    "- first, a bullet list\n- second item with *emphasis*\n- third item",
+    "1. a numbered step\n2. another step\n3. the last step",
+    "```ts\nconst ok = (n: number) => n > 0;\n```",
+    "| option | cost |\n| --- | --- |\n| A | low |\n| B | high |",
+    "That covers lists, code and a table; now the answer.",
+  ], answer: "The thinking above has bold text, two kinds of list, inline code, a code block and a table.", rotate: false },
   // Edge cases.
   { key: "/error", about: "node error mid-stream, after some text", titles: ["Interrupted answer", "Stream failure test", "Answer that fails"], think: ["Start answering normally."], answer: ERROR_TEXT, behaviour: "error", rotate: false },
   { key: "/stall", about: "no tokens for ~15 s mid-answer, then resumes", titles: ["Paused answer", "Stall test", "Answer with a long pause"], think: ["Answer in two parts."], answer: STALL, behaviour: "stall", rotate: false },
