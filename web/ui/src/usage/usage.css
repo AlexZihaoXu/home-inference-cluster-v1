@@ -1,0 +1,95 @@
+/* The usage pages. Their measures are here at the top; what all settings pages share is in settings/settings.css. */
+:root {
+  --use-hero: 40px; /* the one large number */
+  --use-figure: 18px; /* the ones beside it */
+  --use-gap: 32px; /* between the blocks of the page */
+  --use-row: 14px; /* above and below a row's text */
+  --use-bar: 4px; /* thickness of the share bars */
+  --use-avatar: 32px;
+}
+@media (max-width: 767px) {
+  :root { --use-hero: 36px; --use-gap: 28px; }
+}
+.use-page > * + * { margin-top: var(--use-gap); }
+/* Another period is on its way: what's there steps back, but not for a short moment. */
+.use-page { transition: opacity 150ms ease-out; }
+.use-page[data-stale="true"] { opacity: 0.5; transition-delay: 200ms; }
+
+.use-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 24px 40px; }
+.use-hero { font-size: var(--use-hero); line-height: 1.1; font-weight: 600; letter-spacing: -0.025em; }
+.use-hero small { margin-left: 8px; font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--muted-foreground); }
+.use-change { display: flex; align-items: center; gap: 5px; min-height: 20px; margin-top: 6px; font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
+.use-change svg { flex-shrink: 0; width: 14px; height: 14px; }
+.use-figures { display: flex; gap: 32px; }
+.use-figures dt { font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
+.use-figures dd { font-size: var(--use-figure); line-height: 26px; font-weight: 600; }
+.use-value { font-size: 14px; line-height: 21px; color: var(--muted-foreground); text-wrap: pretty; }
+.use-value strong { font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) {
+  .use-head { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .use-figures { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 12px; }
+  .use-figures dd { font-size: 16px; line-height: 24px; }
+}
+.use-value-row { margin-top: 18px; }
+
+/* The exact number of a shortened one. */
+.use-exact { border-radius: 4px; outline: none; cursor: default; }
+.use-exact:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+
+.use-title { font-size: var(--set-heading); line-height: 22px; font-weight: 600; }
+
+/* Tokens over time */
+.use-chart { position: relative; border-radius: 6px; outline: none; }
+.use-chart:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.use-chart svg { display: block; touch-action: pan-y; }
+.use-chart svg text { font-size: 12px; fill: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.use-chart .use-grid { stroke: var(--border); }
+.use-chart .use-base { stroke: var(--table-rule); }
+.use-chart .use-hover { fill: color-mix(in srgb, var(--foreground) 6%, transparent); }
+.use-chart .use-empty { font-size: 14px; }
+.use-tip { position: absolute; top: 0; z-index: 1; min-width: 150px; border: 1px solid var(--border); border-radius: 12px; background: var(--popover); padding: 8px 12px 9px; font-size: 13px; line-height: 20px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.12); pointer-events: none; white-space: nowrap; }
+.use-tip li { display: flex; align-items: center; gap: 7px; }
+.use-tip b { margin-left: auto; padding-left: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.use-tip li:first-child { font-weight: 600; }
+.use-tip li:first-child b { font-weight: 600; }
+.use-mark { flex-shrink: 0; width: 10px; height: 10px; border-radius: 3px; }
+.use-keys { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
+.use-keys li { display: flex; align-items: center; gap: 7px; }
+
+/* Rows with a share bar: categories, people */
+.use-bar { height: var(--use-bar); border-radius: 999px; background: var(--muted); overflow: hidden; }
+.use-bar > span { display: block; height: 100%; min-width: 2px; border-radius: 999px; }
+.use-cats > li { padding-block: var(--use-row); border-top: 1px solid var(--border); }
+.use-cats > li > div:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; align-items: center; gap: 12px; margin-bottom: 9px; font-size: 14px; line-height: 20px; }
+.use-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The ranking. Columns: who, tokens, share, value, last use. */
+.use-people { --cols: minmax(0, 1fr) 72px 132px 76px 104px; }
+.use-people[data-value="false"] { --cols: minmax(0, 1fr) 72px 132px 104px; }
+.use-people [role="row"] { position: relative; display: grid; grid-template-columns: var(--cols); align-items: center; gap: 0 20px; }
+.use-people [role="row"].use-person { isolation: isolate; min-height: 57px; padding-block: 10px; border-top: 1px solid var(--border); }
+.use-people .use-person::before { content: ""; position: absolute; z-index: -1; inset: 0 -12px; border-radius: 10px; transition: background-color 120ms; }
+.use-people .use-person:has(a:hover)::before { background: color-mix(in srgb, var(--accent) 60%, transparent); }
+/* The whole row is the link. */
+.use-people .use-person a { outline: none; }
+.use-people .use-person a::after { content: ""; position: absolute; inset: 0 -12px; border-radius: 10px; }
+.use-people .use-person .use-exact { position: relative; z-index: 1; cursor: pointer; }
+.use-people .use-person a:focus-visible::after { box-shadow: inset 0 0 0 2px var(--ring); }
+.use-people .use-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.use-avatar { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: var(--use-avatar); height: var(--use-avatar); border-radius: 999px; background: color-mix(in srgb, var(--foreground) 8%, transparent); color: var(--muted-foreground); font-size: 12px; font-weight: 600; }
+.use-avatar-large { width: 40px; height: 40px; font-size: 14px; }
+.use-share { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center; gap: 10px; }
+.use-sort { display: inline-flex; align-items: center; gap: 3px; height: 30px; border-radius: 6px; font-size: var(--set-text); color: var(--muted-foreground); outline: none; transition: color 120ms; }
+.use-sort:hover, .use-sort[data-on="true"] { color: var(--foreground); }
+.use-sort:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.use-sort svg { width: 13px; height: 13px; }
+.use-sort[data-on="false"] svg { opacity: 0; }
+.use-small { display: none; }
+@media (max-width: 767px) {
+  .use-people, .use-people[data-value="false"] { --cols: minmax(0, 1fr) auto; }
+  .use-people .use-heads, .use-people .use-wide { display: none; }
+  .use-people [role="row"].use-person { gap: 0 12px; padding-block: 12px; }
+  .use-people .use-share { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); margin-top: 10px; }
+  .use-people .use-share > span { display: none; }
+  .use-small { display: block; }
+}

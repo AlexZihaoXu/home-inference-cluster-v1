@@ -5,7 +5,9 @@ import { IconButton } from "@/components/Sidebar";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { SETTINGS_PATH, useApp } from "@/state";
-import { ArrowLeftIcon, ChevronRightIcon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
+import { AllUsage } from "@/usage/AllUsage";
+import { OwnUsage } from "@/usage/OwnUsage";
+import { ArrowLeftIcon, ChartColumnIcon, ChevronRightIcon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { AccountSettings } from "./Account";
 import { GeneralSettings } from "./General";
@@ -25,9 +27,11 @@ interface Section {
 const YOURS: Section[] = [
   { id: "general", title: "General", Icon: SlidersHorizontalIcon, description: "How the app looks and answers.", Body: GeneralSettings },
   { id: "account", title: "Account", Icon: UserRoundIcon, description: "You, on all your devices.", Body: AccountSettings },
+  { id: "usage", title: "Usage", Icon: ChartColumnIcon, Body: OwnUsage },
 ];
 /** Only admins have these; the server refuses everyone else too. */
 const ADMIN: Section[] = [
+  { id: "all-usage", title: "Usage", Icon: ChartColumnIcon, Body: AllUsage },
   { id: "people", title: "People", Icon: UsersRoundIcon, Body: PeopleSettings },
 ];
 

@@ -1,0 +1,106 @@
+// Fills a web server's database with made-up people and months of made-up use, for looking at the usage pages. Straight
+// into the file (the API can't back-date use); the server may be running. Only for throwaway and mock setups: it refuses a
+// database that already has some use, unless it is told to add to it.
+//
+//   bun web/dev/seed-usage.ts <path to web.sqlite> [--people 12] [--months 14] [--rows <about how many>] [--keys] [--add]
+//
+// The accounts have no password, so nobody can sign in with them. The first account that is there already (the admin) gets
+// use too. --keys: also some API keys, which the app can't make yet.
+
+import { Database } from "bun:sqlite";
+
+const args = Bun.argv.slice(2);
+const option = (name: string, otherwise: number) => {
+  const i = args.indexOf(`--${name}`);
+  return i < 0 ? otherwise : Number(args[i + 1]);
+};
+const path = args[0];
+if (!path || path.startsWith("--")) {
+  console.error("usage: bun seed-usage.ts <path to web.sqlite> [--people n] [--months n] [--rows n] [--keys] [--add]");
+  process.exit(2);
+}
+const db = new Database(path, { strict: true, create: false });
+db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000");
+if (!args.includes("--add") && db.query("SELECT 1 FROM usage LIMIT 1").get()) {
+  console.error("seed-usage: this database has use already; --add mixes made-up use into it");
+  process.exit(1);
+}
+
+// The same numbers each time.
+let state = 20261222;
+const random = () => {
+  state = (state + 0x6d2b79f5) | 0;
+  let t = Math.imul(state ^ (state >>> 15), 1 | state);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+};
+const between = (a: number, b: number) => a + (b - a) * random();
+const id = () => Array.from({ length: 16 }, () => "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"[Math.floor(random() * 62)]).join("");
+
+const NAMES = ["Grace Example", "Linus Sample", "Mei Lin", "Omar Test", "Priya Placeholder", "Jonas", "Sofía Muestra", "Tariq Demo", "Yuki Rei", "Zoë van der Voorbeeld-Achternaam", "Noor", "Emil Prøve", "Ines", "Kofi Dummy", "Lea Muster", "Pavel Vzor", "Ruth", "Sam Specimen", "Uma", "Viktor Próba"];
+const now = Date.now();
+const DAY = 86_400_000;
+const months = option("months", 14);
+const start = now - months * 30.4 * DAY;
+
+/** How much someone writes, when they began, and until when. */
+interface Habit { user: string; perDay: number; from: number; to: number; night: number; keys: Array<{ id: string; name: string; share: number }> }
+const habits: Habit[] = [];
+const first = db.query<{ id: string }, []>("SELECT id FROM users ORDER BY rowid LIMIT 1").get();
+const keys = args.includes("--keys");
+if (first) habits.push({ user: first.id, perDay: 22, from: start, to: now, night: 0.3, keys: keys ? [{ id: "k1", name: "Laptop", share: 0.22 }, { id: "k2", name: "Home automation", share: 0.12 }, { id: "k3", name: "Notes plugin", share: 0.05 }] : [] });
+for (let i = 0; i < option("people", 12); i++) {
+  const [user, name] = [id(), NAMES[i % NAMES.length]! + (i >= NAMES.length ? ` ${Math.floor(i / NAMES.length) + 1}` : "")];
+  const from = start + (now - start) * random() ** 1.6 * 0.9;
+  const email = `${name.normalize("NFD").replace(/[^A-Za-z ]/g, "").toLowerCase().trim().replace(/ +/g, ".")}@example.com`;
+  db.query("INSERT INTO users (id, name, email, email_key, role, created_at, last_used_at) VALUES (?, ?, ?, ?, 'user', ?, ?)").run(user, name, email, email, Math.round(from), Math.round(now - random() * 5 * DAY));
+  if (i % 6 === 5) continue; // has never written anything
+  habits.push({ user, perDay: 30 * 0.72 ** i + 0.6, from, to: i % 5 === 3 ? now - 45 * DAY : now, night: random() * 0.5, keys: keys && i % 4 === 1 ? [{ id: `k${10 + i}`, name: "Scripts", share: 0.5 }] : [] });
+}
+
+const models = db.query<{ id: string }, []>("SELECT id FROM models ORDER BY rowid").all().map((m) => m.id);
+const main = models[0] ?? "a-model";
+const other = models[1] ?? main;
+
+const lines = new Map<string, number>();
+const lineOf = (user: string, category: string, key: { id: string; name: string } | null, model: string) => {
+  const what = JSON.stringify([user, category, key?.id, model]);
+  let line = lines.get(what);
+  if (line === undefined) {
+    const old = db.query<{ id: number }, [string, string, string, string]>("SELECT id FROM usage_lines WHERE user_id = ? AND category = ? AND model = ? AND ifnull(key_id, '') = ?").get(user, category, model, key?.id ?? "");
+    line = old?.id ?? Number(db.query("INSERT INTO usage_lines (user_id, category, key_id, key_name, model) VALUES (?, ?, ?, ?, ?)").run(user, category, key?.id ?? null, key?.name ?? null, model).lastInsertRowid);
+    lines.set(what, line);
+  }
+  return line;
+};
+const insert = db.query("INSERT INTO usage (line, at, input, cached, output, thinking, estimated) VALUES (?, ?, ?, ?, ?, NULL, ?)");
+
+const plain = habits.reduce((n, h) => n + (h.perDay * (h.to - h.from)) / DAY, 0) * 2.44;
+const more = option("rows", plain) / plain;
+const rows: Array<[number, number, number, number, number, number]> = [];
+for (const h of habits) {
+  for (let day = h.from; day < h.to; day += DAY) {
+    const weekday = new Date(day).getDay();
+    const busy = (weekday === 0 || weekday === 6 ? 0.35 : 1) * between(0.1, 1.9) * (random() < 0.12 ? 0 : 1) * (0.6 + (0.8 * (day - start)) / (now - start));
+    for (let k = h.perDay * busy * more; k > random(); k--) {
+      const hour = random() < h.night ? between(19, 24.9) : between(8.5, 18.5);
+      let at = new Date(day).setHours(0, 0, 0, 0) + hour * 3_600_000;
+      const key = h.keys.find((x) => random() < x.share) ?? null;
+      const model = at > now - 200 * DAY || random() < 0.3 ? main : other;
+      // A chat goes on for a while: each message brings the ones before along, mostly cached.
+      let input = between(1800, 3200);
+      for (let turn = 0, turns = key ? 1 : 1 + Math.floor(random() ** 2 * 5); turn < turns && at < now; turn++) {
+        const cached = turn === 0 ? 1500 * (random() < 0.7 ? 1 : 0) : input * between(0.85, 0.98);
+        const output = Math.exp(between(4.2, 8.2));
+        rows.push([lineOf(h.user, key ? "key" : "chat", key, model), Math.round(at), Math.round(input + between(20, 400)), Math.round(cached), Math.round(output), random() < 0.02 ? 1 : 0]);
+        if (turn === 0 && !key) rows.push([lineOf(h.user, "title", null, model), Math.round(at + 40_000), Math.round(between(180, 700)), 0, Math.round(between(4, 12)), 0]);
+        input += output + between(50, 1500);
+        at += between(1, 12) * 60_000;
+      }
+    }
+  }
+}
+rows.sort((a, b) => a[1] - b[1]);
+db.transaction(() => rows.forEach((r) => insert.run(...r)))();
+console.log(`seed-usage: ${rows.length} requests of ${habits.length} people over ${months} months`);
+db.close();
