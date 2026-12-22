@@ -2,11 +2,14 @@
 // send (or stop) button in the accent colour. Images can also be pasted or dropped.
 
 import { api } from "@/lib/api";
+import { type Dragged, useFileDrop } from "@/lib/file-drop";
 import { ImageError, prepareImage } from "@/lib/images";
+import { typeToFocus } from "@/lib/type-to-focus";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
-import { ArrowUpIcon, LoaderIcon, Maximize2Icon, Minimize2Icon, PlusIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, ImagePlusIcon, LoaderIcon, Maximize2Icon, Minimize2Icon, PlusIcon, SquareIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { EffortPicker } from "./EffortPicker";
 
 export interface PendingImage {
@@ -36,7 +39,6 @@ export function Composer({
   const [expanded, setExpanded] = useState(false);
   const [multiline, setMultiline] = useState(false);
   const [sending, setSending] = useState(false);
-  const [dragging, setDragging] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const wrapAt = useRef<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -60,6 +62,9 @@ export function Composer({
   useEffect(() => {
     if (autoFocus && !touch) area.current?.focus();
   }, [autoFocus, touch]);
+
+  // Typing anywhere starts a message, also after a click elsewhere on the page.
+  useEffect(() => typeToFocus(() => area.current), []);
 
   useEffect(() => () => images.forEach((i) => URL.revokeObjectURL(i.preview)), []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -97,6 +102,8 @@ export function Composer({
     },
     [images.length, notify],
   );
+
+  const dragged = useFileDrop(area, addFiles);
 
   const uploading = images.some((i) => i.id === null);
   const canSend = !running && !sending && !uploading && (text.trim().length > 0 || images.length > 0);
@@ -154,21 +161,9 @@ export function Composer({
     <div
       className={cn(
         "relative w-full rounded-[28px] border bg-card shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition-colors",
-        dragging && "border-primary",
+        dragged === "images" && "border-primary",
         className,
       )}
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes("Files")) {
-          e.preventDefault();
-          setDragging(true);
-        }
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDragging(false);
-        addFiles(Array.from(e.dataTransfer.files));
-      }}
     >
       <input
         ref={fileInput}
@@ -181,6 +176,7 @@ export function Composer({
           e.target.value = "";
         }}
       />
+      {dragged && <DropHint main={area.current?.closest("main") ?? null} what={dragged} />}
       {images.length > 0 && (
         <div className="flex flex-wrap gap-2 px-3 pt-3">
           {images.map((img) => (
@@ -262,5 +258,23 @@ export function Composer({
         )}
       </div>
     </div>
+  );
+}
+
+/** Covers the chat area while files are dragged over it. */
+function DropHint({ main, what }: { main: HTMLElement | null; what: Dragged }) {
+  if (!main) return null;
+  return createPortal(
+    <div
+      aria-hidden
+      style={{ left: main.offsetLeft, top: main.offsetTop, width: main.offsetWidth, height: main.offsetHeight }}
+      className="pointer-events-none fixed z-40 flex animate-in items-center justify-center bg-background/92 p-3 duration-150 fade-in-0 motion-reduce:animate-none"
+    >
+      <div className={cn("flex size-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed", what === "images" ? "border-primary" : "border-border")}>
+        <ImagePlusIcon className={cn("size-8", what === "images" ? "text-primary" : "text-muted-foreground")} strokeWidth={1.5} />
+        <p className="text-[15px] font-medium">{what === "images" ? "Drop images to add them to your message" : "Only images can be added for now"}</p>
+      </div>
+    </div>,
+    document.body,
   );
 }
