@@ -157,3 +157,16 @@ export function siteLetter(name: string): string {
   const m = /[\p{L}\p{N}]/u.exec(name.replace(/^the\s+/i, ""));
   return (m?.[0] ?? "?").toUpperCase();
 }
+
+/** A search snippet as plain text for the source card: no Markdown emphasis, headings, code ticks or table rules. */
+export function plainSnippet(s: string): string {
+  return s
+    .replace(/\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?/g, " ") // a table's separator row
+    .replace(/(^|\n)\s{0,3}#{1,6}\s+/g, "$1")
+    .replace(/(\*\*|__|`)/g, "")
+    .replace(/(^|[\s(])[*_]([^*_\n]+)[*_](?=[\s).,;:!?]|$)/g, "$1$2")
+    .replace(/(^|\s)[*•-]\s+/g, "$1") // list bullets, also run into one line
+    .replace(/\s*\|\s*(\|\s*)+/g, " | ")
+    .replace(/\s+/g, " ")
+    .trim();
+}

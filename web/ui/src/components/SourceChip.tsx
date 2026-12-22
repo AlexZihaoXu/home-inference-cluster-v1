@@ -9,7 +9,7 @@
 
 import type { Source } from "@/lib/api";
 import { linkGroupSources, markerSources } from "@/lib/citations";
-import { hostOf, siteLetter, siteName, sourceIndex } from "@/lib/sites";
+import { hostOf, plainSnippet, siteLetter, siteName, sourceIndex } from "@/lib/sites";
 import { cn } from "@/lib/utils";
 import { HoverCard } from "radix-ui";
 import { createContext, type ReactNode, useContext, useRef, useState } from "react";
@@ -116,23 +116,23 @@ export function SourceChip({ sources, source, label }: { sources?: Source[]; sou
           sideOffset={6}
           collisionPadding={12}
           onEscapeKeyDown={() => setOpen(false)}
-          className="source-card z-50 w-[min(21rem,calc(100vw-2rem))] rounded-xl border bg-popover text-popover-foreground shadow-lg outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+          className="source-card z-50 w-[min(24rem,calc(100vw-2rem))] rounded-xl border bg-popover text-popover-foreground shadow-lg outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
-          <ul className="max-h-[min(26rem,60dvh)] divide-y overflow-y-auto overscroll-contain">
+          <ul className="thin-scroll max-h-[min(26rem,60dvh)] divide-y overflow-y-auto overscroll-contain px-3.5">
             {list.map((s) => {
               const n = siteName(s.url, { title: s.title });
               const date = dateOf(s.published);
               return (
-                <li key={s.url} className="px-3.5 py-3">
+                <li key={s.url} className="py-3">
                   <a href={s.url} target="_blank" rel="noopener noreferrer" className="group/src block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
                     <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
                       <SiteIcon url={s.url} name={n} />
                       <span className="truncate">{n}</span>
                     </span>
-                    <span className="mt-1.5 line-clamp-2 block text-[13px] leading-snug font-semibold group-hover/src:underline">{s.title || hostOf(s.url)}</span>
+                    <span className="mt-1.5 line-clamp-2 text-[13px] leading-snug font-semibold group-hover/src:underline">{s.title || hostOf(s.url)}</span>
                     {(date || s.snippet) && (
-                      <span className="mt-1 line-clamp-3 block text-[12px] leading-[18px] text-muted-foreground">
-                        {[date, s.snippet].filter(Boolean).join(" — ")}
+                      <span className="mt-1 line-clamp-3 text-[12px] leading-[18px] text-muted-foreground">
+                        {[date, s.snippet && plainSnippet(s.snippet)].filter(Boolean).join(" — ")}
                       </span>
                     )}
                   </a>

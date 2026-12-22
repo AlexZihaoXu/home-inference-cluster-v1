@@ -8,7 +8,7 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import type { Source } from "./api";
 import { citeMarkers, fenceMarkers, findMarkers, isSiteLabel, linkGroupSources, markerHold, markerSources, markersToLinks } from "./citations";
-import { linkId, registrable, siteLetter, siteName, sourceIndex } from "./sites";
+import { linkId, plainSnippet, registrable, siteLetter, siteName, sourceIndex } from "./sites";
 import { safeCut } from "./smooth";
 
 type N = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: N[] };
@@ -227,6 +227,11 @@ describe("site names", () => {
     expect(siteName("https://vdf.ai/blog/strata", { title: "Strata LLM Engine: Requirements | VDF.AI" })).toBe("VDF.AI");
     expect(siteName("https://www.rampricesdb.ai/ddr5", { text: "RAMPricesDB" })).toBe("RAMPricesDB");
     expect(siteName("https://www.rampricesdb.ai/ddr5", { text: "a price tracker" })).toBe("rampricesdb.ai");
+  });
+  test("snippets in the card: plain text", () => {
+    expect(plainSnippet("**Short answer:** * **The MoE model is larger than your VRAM:** use Strata.")).toBe("Short answer: The MoE model is larger than your VRAM: use Strata.");
+    expect(plainSnippet("The summary box: |Qwen4 | RTX 5090 |llama.cpp | | --- | --- | --- | |Prefill | **3,520 tok/s** |")).toBe("The summary box: |Qwen4 | RTX 5090 |llama.cpp | Prefill | 3,520 tok/s |");
+    expect(plainSnippet("## Setup\n- Install `strata`\n- Run _it_")).toBe("Setup Install strata Run it");
   });
   test("links compare without tracking parameters, fragment or www", () => {
     expect(linkId("https://www.example.com/a/?utm_source=x&id=3#top")).toBe(linkId("https://example.com/a?id=3"));
