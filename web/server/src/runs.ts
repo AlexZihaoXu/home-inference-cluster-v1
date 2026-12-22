@@ -7,15 +7,29 @@
 // about once a second, and the final message when the run ends.
 
 import { deriveStats, type NodeFinal, type StoredStats } from "./stats.ts";
+import { countLines } from "./files/lines.ts";
+import { shortArgs } from "./files/tools.ts";
 import { isSkipped, uiRounds, uiSteps, type StepResult, type StoredSteps, type StoredTurn, type UiRound, type UiStep } from "./steps.ts";
 
 export type RunStatus = "running" | "done" | "stopped" | "error";
 export type Phase = "waiting" | "thinking" | "answering" | "tool" | "ended";
 
 export interface WireEvent {
+  /** 0: progress that isn't kept or replayed (a file being written). */
   seq: number;
-  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "end" | "title" | "closed";
+  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "file" | "end" | "title" | "closed";
   data: Record<string, unknown>;
+}
+
+/** A file tool's call while the model is still writing its arguments. */
+export interface FileDraft {
+  /** The call's id. */
+  id: string;
+  name: "write" | "edit";
+  /** "" until it's known. */
+  path: string;
+  /** write: the text so far. */
+  text: string;
 }
 
 export interface Snapshot {
@@ -32,6 +46,7 @@ export interface Snapshot {
   steps: UiStep[];
   /** The model turns so far, in order (where each one's thinking and text start). */
   rounds: UiRound[];
+  drafts: Array<FileDraft & { lines: number }>;
 }
 
 export interface GenerateSink {
@@ -41,6 +56,8 @@ export interface GenerateSink {
   turnStart(): void;
   /** The model turn ended, asking for these tool calls (none on the last turn). */
   turnEnd(calls: Array<{ id: string; name: string; args: Record<string, unknown> }>): void;
+  /** More of a file call's arguments arrived (all of it so far). */
+  fileDraft(d: FileDraft): void;
   toolStart(id: string): void;
   toolEnd(result: StepResult): void;
 }
@@ -61,6 +78,9 @@ export interface RunPersistence {
   /** Save the final reply. */
   finish(run: Run): void;
 }
+
+/** How often a file being written is sent on. */
+const DRAFT_MS = 120;
 
 export type Listener = (e: WireEvent, run: Run) => void;
 
@@ -91,6 +111,9 @@ export class Run {
   /** A new model turn began: its first thinking or text starts a new paragraph. */
   private thinkingSep = false;
   private textSep = false;
+  /** Files being written, by call. Kept here only: neither the events nor the database hold them. */
+  private readonly drafts = new Map<string, FileDraft & { sent: string | null; sentPath: string }>();
+  private draftTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     readonly id: string,
@@ -103,6 +126,11 @@ export class Run {
     const e: WireEvent = { seq: ++this.seq, type, data };
     this.events.push(e);
     this.unsaved.push(e);
+    this.tell(e);
+    return e;
+  }
+
+  private tell(e: WireEvent) {
     for (const l of [...this.listeners]) {
       try {
         l(e, this);
@@ -110,7 +138,6 @@ export class Run {
         this.listeners.delete(l);
       }
     }
-    return e;
   }
 
   onThinking(d: string) {
@@ -146,12 +173,48 @@ export class Run {
     this.emit("turn", { i: this.turns.length - 1, thinkingAt: turn.thinkingAt, textAt: turn.textAt });
   }
 
+  /** The model is writing a file. The browsers get what's new a few times a second. */
+  onFileDraft(d: FileDraft) {
+    if (this.status !== "running") return;
+    this.tokenArrived();
+    this.endThinking();
+    this.phase = "tool";
+    const old = this.drafts.get(d.id);
+    this.drafts.set(d.id, { ...d, sent: old?.sent ?? null, sentPath: old?.sentPath ?? "" });
+    if (!old) this.sendDrafts();
+    else this.draftTimer ??= setTimeout(() => this.sendDrafts(), DRAFT_MS);
+  }
+
+  private sendDrafts() {
+    if (this.draftTimer) clearTimeout(this.draftTimer);
+    this.draftTimer = null;
+    for (const d of this.drafts.values()) {
+      const e = this.draftEvent(d, d.sent ?? "");
+      if (d.sent === d.text && d.sentPath === d.path) continue;
+      d.sent = d.text;
+      d.sentPath = d.path;
+      this.tell(e);
+    }
+  }
+
+  private draftEvent(d: FileDraft, had: string): WireEvent {
+    const from = d.text.startsWith(had) ? had.length : 0;
+    return { seq: 0, type: "file", data: { id: d.id, name: d.name, path: d.path, lines: countLines(d.text), from, d: d.text.slice(from) } };
+  }
+
+  /** The files being written as events that start from nothing, for a browser that reconnects. */
+  draftEvents(): WireEvent[] {
+    return [...this.drafts.values()].map((d) => this.draftEvent(d, ""));
+  }
+
   onTurnEnd(calls: Array<{ id: string; name: string; args: Record<string, unknown> }>) {
     if (this.status !== "running") return;
     this.endThinking();
     const turn = this.turns[this.turns.length - 1];
     if (!turn) return;
     turn.calls = calls.map((c) => ({ ...c, at: this.text.length }));
+    this.sendDrafts();
+    for (const id of [...this.drafts.keys()]) if (!calls.some((c) => c.id === id)) this.drafts.delete(id);
   }
 
   onToolStart(id: string) {
@@ -160,7 +223,7 @@ export class Run {
     if (!call) return;
     this.endThinking();
     this.phase = "tool";
-    this.emit("tool_start", { id, name: call.name, args: call.args, at: call.at, turn: this.turns.length - 1 });
+    this.emit("tool_start", { id, name: call.name, args: shortArgs(call.name, call.args), at: call.at, turn: this.turns.length - 1 });
   }
 
   onToolEnd(r: StepResult) {
@@ -168,6 +231,7 @@ export class Run {
     const turn = this.turns.find((t) => t.calls.some((c) => c.id === r.id));
     if (!turn || turn.results.some((x) => x.id === r.id)) return;
     turn.results.push(r);
+    this.drafts.delete(r.id);
     this.toolMs += r.ms ?? 0;
     this.emit("tool_end", { id: r.id, isError: r.isError, view: r.view, ...(isSkipped(r) ? { skipped: true } : {}) });
   }
@@ -198,6 +262,9 @@ export class Run {
   finish(r: GenerateResult) {
     if (this.status !== "running") return;
     this.endThinking();
+    this.drafts.clear();
+    if (this.draftTimer) clearTimeout(this.draftTimer);
+    this.draftTimer = null;
     this.status = r.status;
     this.error = r.error ?? null;
     this.usage = r.usage ?? null;
@@ -228,6 +295,7 @@ export class Run {
       status: this.status, thinking: this.thinking, text: this.text, thinkingMs: this.thinkingMs, startedAt: this.startedAt,
       steps: uiSteps({ v: 1, turns: this.turns }, this.status === "running"),
       rounds: uiRounds({ v: 1, turns: this.turns }) ?? [],
+      drafts: [...this.drafts.values()].map(({ id, name, path, text }) => ({ id, name, path, text, lines: countLines(text) })),
     };
   }
 
@@ -309,8 +377,13 @@ export class RunManager {
       text: (d) => run.onText(d),
       turnStart: () => run.onTurnStart(),
       turnEnd: (calls) => run.onTurnEnd(calls),
+      fileDraft: (d) => run.onFileDraft(d),
       toolStart: (id) => run.onToolStart(id),
-      toolEnd: (r) => run.onToolEnd(r),
+      toolEnd: (r) => {
+        run.onToolEnd(r);
+        // A change to a file is stored at once; so is the step that made it, in case the server stops now.
+        if (r.view?.kind === "file") this.flush(run);
+      },
     };
     void (async () => {
       let result: GenerateResult;

@@ -16,11 +16,12 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import { FILES_PROMPT } from "./files/prompt.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
 import { TOOL_LIMIT_TEXT, type StepView, type StoredSteps } from "./steps.ts";
 import { TOOLS_PROMPT } from "./web/tools.ts";
-import { WIDGETS_PROMPT } from "./widgets.ts";
+import { widgetsPrompt } from "./widgets.ts";
 
 /** Tool calls allowed in one reply; later calls get an error result asking for the answer. */
 export const MAX_TOOL_CALLS = 24;
@@ -166,9 +167,10 @@ const STYLE_PROMPT =
   "Use headings only for long answers with separate parts, never for one or two sections. " +
   "When asked to compare or choose, say what you would pick and why. No introductions, summaries or conclusions that repeat the answer.";
 
-export function systemPrompt(now = new Date(), tools = false, widgets = false): string {
+/** `web`, `widgets`, `files`: which of them this request can use. */
+export function systemPrompt(now = new Date(), web = false, widgets = false, files = false): string {
   const base = `You are a helpful assistant. ${STYLE_PROMPT} Current date: ${now.toISOString().slice(0, 10)}.`;
-  return [base, ...(widgets ? [WIDGETS_PROMPT] : []), ...(tools ? [TOOLS_PROMPT] : [])].join("\n\n");
+  return [base, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(web ? [TOOLS_PROMPT] : [])].join("\n\n");
 }
 
 export class NodeClient {
@@ -263,9 +265,11 @@ export class NodeClient {
     const nodeTurns: Array<NodeFinal | null> = [];
     let toolCalls = 0;
     let turns = 0;
+    let cutOff = 0;
+    const has = (name: string) => tools.some((t) => t.name === name);
     const agent = new Agent({
       initialState: {
-        systemPrompt: systemPrompt(new Date(), tools.length > 0, opts.widgets === true),
+        systemPrompt: systemPrompt(new Date(), has("web_search"), opts.widgets === true, has("write")),
         model,
         thinkingLevel: toPiLevel(opts.effort),
         tools,
@@ -285,7 +289,11 @@ export class NodeClient {
         }
         return undefined;
       },
-      finishTurn: () => (++turns >= MAX_MODEL_TURNS ? { action: "end" } : undefined),
+      finishTurn: ({ message }) => {
+        // A call cut off by the length limit isn't run, and the model may write it all again: once, not for ever.
+        if (message.stopReason === "length") cutOff++;
+        return ++turns >= MAX_MODEL_TURNS || cutOff >= 2 ? { action: "end" } : undefined;
+      },
     });
     let final: AssistantMessage | null = null;
     agent.subscribe((ev) => {
@@ -296,6 +304,15 @@ export class NodeClient {
         const a = ev.assistantMessageEvent;
         if (a.type === "thinking_delta") opts.sink.thinking(a.delta);
         else if (a.type === "text_delta") opts.sink.text(a.delta);
+        else if (a.type === "toolcall_start" || a.type === "toolcall_delta" || a.type === "toolcall_end") {
+          const c = a.partial.content[a.contentIndex];
+          if (c?.type === "toolCall" && c.id && (c.name === "write" || c.name === "edit")) {
+            const args = (c.arguments ?? {}) as Record<string, unknown>;
+            // The arguments so far: the last one may be half written, and half a name isn't one.
+            const whole = a.type === "toolcall_end" || Object.keys(args).at(-1) !== "path";
+            opts.sink.fileDraft({ id: c.id, name: c.name, path: whole && typeof args.path === "string" ? args.path.slice(0, 200) : "", text: typeof args.content === "string" ? args.content : "" });
+          }
+        }
       } else if (ev.type === "message_end" && ev.message.role === "assistant") {
         final = ev.message as AssistantMessage;
         nodeTurns.push(node);

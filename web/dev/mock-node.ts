@@ -15,10 +15,12 @@
 // delta.tool_calls with finish_reason "tool_calls", like the real node), and "/read" searches, then
 // opens the first result with open_page; after the tool results come back it answers citing the
 // links it got. "/many" makes 26 calls in one go (one link not from results, two past the call limit).
+// The file scenarios ("/file", "/doc", "/deletefile", …) are in file-samples.ts.
 // The tools themselves run in the web server (real or stub, per its web_tools).
 // Speed: MOCK_TOKENS_PER_S (default 80, ±30% jitter), MOCK_SLOW_TOKENS_PER_S (default 4, for "/slow"),
 // MOCK_STALL_S (default 15, for "/stall"), MOCK_THINK_SCALE (scales thinking length, default 1).
 
+import { FILE_PLANS } from "./file-samples.ts";
 import { HELP, SAMPLES, THINK_FILLER, type Sample } from "./samples.ts";
 
 const args = new Map<string, string>();
@@ -153,6 +155,16 @@ function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
   return { answer };
 }
 
+/** A file scenario: the next round of calls, by how many the reply has had, then the answer. */
+function filePlan(messages: Msg[], userText: string): ToolPlan | null {
+  const plan = FILE_PLANS.find((p) => new RegExp(`(^|\\s)${p.key}(?![\\w-])`, "i").test(userText));
+  if (!plan) return null;
+  let i = messages.length - 1;
+  while (i >= 0 && messages[i]!.role !== "user") i--;
+  const round = plan.rounds[messages.slice(i + 1).filter((m) => m.role === "assistant").length];
+  return round ?? { answer: plan.answer };
+}
+
 function lastUserText(messages: Msg[]): { text: string; images: number } {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
@@ -170,6 +182,9 @@ function lastUserText(messages: Msg[]): { text: string; images: number } {
 // MOCK_REPLAY: a JSON file { "name": "answer", … } with answers of the real model; "/r-name" plays one.
 if (process.env.MOCK_REPLAY) {
   for (const [name, answer] of Object.entries((await Bun.file(process.env.MOCK_REPLAY).json()) as Record<string, string>)) {
+    // "/f-name" writes the answer's app as a file instead.
+    const app = /<app[^>]*>\n?([\s\S]*)<\/app>/.exec(answer)?.[1];
+    if (app) FILE_PLANS.push({ key: `/f-${name}`, about: "replay", rounds: [{ calls: [{ name: "write", args: { path: `${name}.html`, content: app, versions: true } }] }], answer: "Done." });
     SAMPLES.push({ key: `/r-${name}`, about: "replay", titles: [name], think: ["Replaying a recorded answer."], answer, rotate: false });
   }
 }
@@ -274,11 +289,13 @@ function chat(req: Request, body: Record<string, unknown>): Response {
     sample = { key: "title", about: "", titles: [], think: [], answer: titleFor(text), behaviour: "instant", rotate: false };
     thinking = "";
     answer = sample.answer;
-  } else if (Array.isArray(body.tools) && (plan = toolPlan(messages, text))) {
+  } else if (Array.isArray(body.tools) && (plan = toolPlan(messages, text) ?? filePlan(messages, text))) {
     sample = { key: "/search", about: "", titles: [], think: [], answer: "", rotate: false };
     thinking = level === "none" ? "" : "calls" in plan
-      ? `The user wants current information. I should use ${plan.calls[0]!.name === "web_search" ? "web_search to look it up" : "open_page to read the first result"}.`
-      : "I have the tool results. Next:\n\n- **summarise** them\n- cite the links\n\nKeep it short.";
+      ? plan.calls[0]!.name !== "web_search" && plan.calls[0]!.name !== "open_page"
+        ? "This is something to keep, so it goes into a file."
+        : `The user wants current information. I should use ${plan.calls[0]!.name === "web_search" ? "web_search to look it up" : "open_page to read the first result"}.`
+      : !toolPlan(messages, text) ? "That's done." : "I have the tool results. Next:\n\n- **summarise** them\n- cite the links\n\nKeep it short.";
     answer = "answer" in plan ? plan.answer : (plan.say ?? "");
   } else {
     const picked = keywordSample(text);

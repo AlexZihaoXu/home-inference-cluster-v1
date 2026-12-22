@@ -1,6 +1,7 @@
 // SQLite storage (bun:sqlite): users, chats, the message tree, attachments, runs and run events.
 
 import { Database } from "bun:sqlite";
+import type { FileRow } from "./files/state.ts";
 
 /** Named parameters for bun:sqlite (strict mode: "$id" binds to key "id"). */
 const named = (o: object) => o as Record<string, string | number | null>;
@@ -162,6 +163,27 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   (db) => {
     const cols = db.query<{ name: string }, []>("PRAGMA table_info(messages)").all().map((c) => c.name);
     if (!cols.includes("widget_values")) db.exec("ALTER TABLE messages ADD COLUMN widget_values TEXT");
+  },
+  // 5: the files the model makes in a chat (files/state.ts): one row for every change, tied to the reply it belongs to.
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS files (
+        id TEXT PRIMARY KEY,
+        chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        op TEXT NOT NULL CHECK (op IN ('write', 'edit', 'ask', 'delete', 'keep', 'restore')),
+        content TEXT,
+        size INTEGER NOT NULL DEFAULT 0,
+        lines INTEGER NOT NULL DEFAULT 0,
+        versions INTEGER,
+        ref TEXT,
+        created_at INTEGER NOT NULL,
+        UNIQUE (chat_id, seq)
+      );
+      CREATE INDEX IF NOT EXISTS files_message ON files(message_id);
+    `);
   },
 ];
 
@@ -376,6 +398,44 @@ export class Store {
       for (const r of rows) q.run(r.id);
     })();
     return rows.map((r) => r.file);
+  }
+
+  // ---- files the model made (rows of text; nothing is on disk) ----
+
+  /** All changes in a chat, over all its branches, without the texts. */
+  fileRows(chatId: string): FileRow[] {
+    return this.db.query<FileRow, [string]>("SELECT id, message_id, seq, path, op, size, lines, versions, ref, created_at FROM files WHERE chat_id = ? ORDER BY seq").all(chatId);
+  }
+
+  addFileRow(chatId: string, messageId: string, c: Pick<FileRow, "path" | "op" | "size" | "lines" | "ref"> & { content: string | null; versions: boolean | null; created_at?: number }): FileRow {
+    const seq = (this.db.query<{ n: number | null }, [string]>("SELECT MAX(seq) AS n FROM files WHERE chat_id = ?").get(chatId)?.n ?? 0) + 1;
+    const row: FileRow = {
+      id: newId(), message_id: messageId, seq, path: c.path, op: c.op, size: c.size, lines: c.lines,
+      versions: c.versions === null ? null : c.versions ? 1 : 0, ref: c.ref, created_at: c.created_at ?? Date.now(),
+    };
+    this.db.query(`INSERT INTO files (id, chat_id, message_id, seq, path, op, content, size, lines, versions, ref, created_at)
+      VALUES ($id, $chat_id, $message_id, $seq, $path, $op, $content, $size, $lines, $versions, $ref, $created_at)`).run(named({ ...row, chat_id: chatId, content: c.content }));
+    return row;
+  }
+
+  fileText(chatId: string, id: string): { path: string; content: string } | null {
+    return this.db.query<{ path: string; content: string }, [string, string]>("SELECT path, content FROM files WHERE chat_id = ? AND id = ? AND content IS NOT NULL").get(chatId, id);
+  }
+
+  fileBytes(chatId: string): number {
+    return this.db.query<{ n: number | null }, [string]>("SELECT SUM(size) AS n FROM files WHERE chat_id = ?").get(chatId)?.n ?? 0;
+  }
+
+  /** Copies the changes along a path to a branched chat; `messages`: old message id → new one. */
+  copyFileRows(fromChat: string, toChat: string, messages: ReadonlyMap<string, string>) {
+    const ids = new Map<string, string>();
+    for (const r of this.fileRows(fromChat)) {
+      const message = messages.get(r.message_id);
+      if (!message) continue;
+      const content = this.fileText(fromChat, r.id)?.content ?? null;
+      const copy = this.addFileRow(toChat, message, { ...r, content, versions: r.versions === null ? null : r.versions === 1, ref: r.ref && (ids.get(r.ref) ?? null) });
+      ids.set(r.id, copy.id);
+    }
   }
 
   // ---- runs ----

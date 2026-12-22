@@ -1,0 +1,211 @@
+// File-tool scenarios for the mock node (INF-6): what it calls, round by round, and what it says at the end.
+// The tools themselves run in the web server, on the chat's own files.
+
+export interface FileCall { name: string; args: Record<string, unknown> }
+export interface FilePlan {
+  key: string;
+  about: string;
+  /** Each round's calls; `say` is text before them. */
+  rounds: Array<{ say?: string; calls: FileCall[] }>;
+  answer: string;
+}
+
+const SNAKE = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Snake</title>
+<style>
+  :root { --bg: #111827; --cell: #22c55e; --food: #ef4444; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: #f9fafb; font-family: system-ui, sans-serif; }
+  .panel { text-align: center; }
+  .row { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 16px; }
+  canvas { background: #1f2937; border-radius: 8px; touch-action: none; }
+  button { margin-top: 12px; padding: 8px 16px; border: 0; border-radius: 6px; background: var(--cell); color: #052e16; font-size: 14px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="panel">
+  <div class="row"><span>Score: <b id="score">0</b></span></div>
+  <canvas id="board" width="400" height="400"></canvas>
+  <div><button id="restart">Restart</button></div>
+</div>
+<script>
+const board = document.getElementById("board");
+const ctx = board.getContext("2d");
+const scoreEl = document.getElementById("score");
+const SIZE = 20;
+const CELLS = board.width / SIZE;
+const SPEED = 120;
+
+let snake, dir, nextDir, food, score, timer, over;
+
+function randomCell() {
+  return { x: Math.floor(Math.random() * CELLS), y: Math.floor(Math.random() * CELLS) };
+}
+
+function placeFood() {
+  do {
+    food = randomCell();
+  } while (snake.some((s) => s.x === food.x && s.y === food.y));
+}
+
+function start() {
+  snake = [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }];
+  dir = { x: 1, y: 0 };
+  nextDir = dir;
+  score = 0;
+  over = false;
+  scoreEl.textContent = score;
+  placeFood();
+  clearInterval(timer);
+  timer = setInterval(tick, SPEED);
+  draw();
+}
+
+function tick() {
+  dir = nextDir;
+  const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+  const hitWall = head.x < 0 || head.y < 0 || head.x >= CELLS || head.y >= CELLS;
+  const hitSelf = snake.some((s) => s.x === head.x && s.y === head.y);
+  if (hitWall || hitSelf) {
+    gameOver();
+    return;
+  }
+  snake.unshift(head);
+  if (head.x === food.x && head.y === food.y) {
+    score += 1;
+    scoreEl.textContent = score;
+    placeFood();
+  } else {
+    snake.pop();
+  }
+  draw();
+}
+
+function gameOver() {
+  over = true;
+  clearInterval(timer);
+  ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+  ctx.fillRect(0, 0, board.width, board.height);
+  ctx.fillStyle = "#f9fafb";
+  ctx.font = "28px system-ui";
+  ctx.textAlign = "center";
+  ctx.fillText("Game over", board.width / 2, board.height / 2);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, board.width, board.height);
+  ctx.fillStyle = "#ef4444";
+  ctx.fillRect(food.x * SIZE, food.y * SIZE, SIZE - 1, SIZE - 1);
+  ctx.fillStyle = "#22c55e";
+  for (const s of snake) {
+    ctx.fillRect(s.x * SIZE, s.y * SIZE, SIZE - 1, SIZE - 1);
+  }
+}
+
+const KEYS = {
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+};
+
+document.addEventListener("keydown", (e) => {
+  const next = KEYS[e.key];
+  if (!next) return;
+  e.preventDefault();
+  if (next.x === -dir.x && next.y === -dir.y) return;
+  nextDir = next;
+});
+
+document.getElementById("restart").addEventListener("click", start);
+start();
+</script>
+</body>
+</html>
+`;
+
+const TRIP = `# Montréal weekend
+
+Three days, two people, by train from Toronto.
+
+## Getting there
+
+- Train leaves Union at 8:32 and arrives at 13:47.
+- Return on Sunday at 17:00.
+
+## Friday
+
+- 14:30: drop the bags at the hotel
+- 15:30: walk through Old Montréal
+- 19:00: dinner at a bistro — book ahead
+
+## Saturday
+
+- 9:00: bagels in Mile End
+- 11:00: hike up Mount Royal
+- 14:00: Museum of Fine Arts
+- 19:00: dinner in Little Italy
+
+## Sunday
+
+- 10:00: Jean-Talon Market
+- 13:00: lunch
+- 17:00: train home
+
+## Budget
+
+| Item | Cost |
+|---|---|
+| Train | $240 |
+| Hotel | $380 |
+| Food | $300 |
+| Museum | $50 |
+| **Total** | **$970** |
+
+## To pack
+
+- [ ] Passport or ID
+- [ ] Rain jacket
+- [ ] Walking shoes
+`;
+
+const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" role="img" aria-label="Mountain logo">
+  <rect width="240" height="120" rx="16" fill="#0f766e"/>
+  <path d="M30 95 85 35l28 32 22-24 50 52Z" fill="#ccfbf1"/>
+  <circle cx="188" cy="34" r="12" fill="#fde68a"/>
+  <script>document.title = "must never run"</script>
+</svg>
+`;
+
+const NOTE = "# Shopping\n\n- [ ] Milk\n- [ ] Bread\n";
+const PLAIN = `<h1>Reading list</h1>
+<p>A page without any style of its own, and <a href="https://example.com/">a link that must not go anywhere</a>.</p>
+<p><a href="#end">Jump to the end</a></p>
+<button onclick="this.textContent = 'Clicked'">Press</button>
+<form><label>Name <input name="n"></label></form>
+${Array.from({ length: 40 }, (_, i) => `<p>Book ${i + 1}</p>`).join("\n")}
+<p id="end">The end.</p>
+`;
+const LONG = `# Long table of days\n\n${Array.from({ length: 900 }, (_, i) => `- Day ${i + 1}: a line of text that makes this document long enough to need several reads.`).join("\n")}\n`;
+const code = (n: number) => Array.from({ length: n }, (_, i) => `def step_${i + 1}(value: int) -> int:\n    """Step ${i + 1} of the pipeline."""\n    return value * ${i + 2} + ${i}\n`).join("\n");
+
+const write = (path: string, content: string, versions?: boolean): FileCall => ({ name: "write", args: { path, content, ...(versions === undefined ? {} : { versions }) } });
+const edit = (path: string, ...edits: Array<[string, string]>): FileCall => ({ name: "edit", args: { path, edits: edits.map(([oldText, newText]) => ({ oldText, newText })) } });
+
+export const FILE_PLANS: FilePlan[] = [
+  { key: "/file", about: "makes snake.html (keeps versions)", rounds: [{ calls: [write("snake.html", SNAKE, true)] }], answer: "I made a Snake game you can play with the arrow keys. It counts your score and has a restart button." },
+  { key: "/faster", about: "edits snake.html: speed (needs /file first)", rounds: [{ calls: [edit("snake.html", ["const SPEED = 120;", "const SPEED = 70;"])] }], answer: "The snake moves faster now." },
+  { key: "/blue", about: "edits snake.html twice in one reply", rounds: [{ calls: [edit("snake.html", ['ctx.fillStyle = "#22c55e";', 'ctx.fillStyle = "#3b82f6";'])] }, { calls: [edit("snake.html", ["--cell: #22c55e", "--cell: #3b82f6"], ["<title>Snake</title>", "<title>Blue Snake</title>"])] }], answer: "The snake and the button are blue now." },
+  { key: "/doc", about: "makes trip.md (keeps versions)", rounds: [{ calls: [write("trip.md", TRIP, true)] }], answer: "Your weekend plan is ready, with a budget and a packing list." },
+  { key: "/hotel", about: "reads and edits trip.md", rounds: [{ calls: [{ name: "read", args: { path: "trip.md" } }] }, { calls: [edit("trip.md", ["$380", "$420"], ["**$970**", "**$1,010**"])] }], answer: "The hotel is $420 now, and the total $1,010." },
+  { key: "/note", about: "makes shopping.md without versions", rounds: [{ calls: [write("shopping.md", NOTE, false)] }], answer: "Here's a short shopping list." },
+  { key: "/eggs", about: "edits shopping.md (no versions)", rounds: [{ calls: [edit("shopping.md", ["- [ ] Bread\n", "- [ ] Bread\n- [ ] Eggs\n"])] }], answer: "I added eggs." },
+  { key: "/manyfiles", about: "five files of different kinds in one go", rounds: [{ say: "I'll put this together.", calls: [write("site/index.html", PLAIN, true), write("logo.svg", LOGO, false), write("data/prices.csv", "item,price\ntea,3.50\ncoffee,4.25\n", false), write("tools/pipeline.py", code(60), true), write("a-file-with-quite-a-long-name-that-has-to-be-shortened-on-a-phone.txt", "Plain text.\nTwo lines.\n")] }], answer: "I made a page, a logo, a price list, a script and a note." },
+  { key: "/plainpage", about: "a page with no colours of its own, links and a form", rounds: [{ calls: [write("reading.html", PLAIN, true)] }], answer: "Your reading list is a page now." },
+  { key: "/longfile", about: "a long document, then reads it back in parts", rounds: [{ calls: [write("long.md", LONG)] }, { calls: [{ name: "read", args: { path: "long.md" } }] }, { calls: [{ name: "read", args: { path: "long.md", offset: 700, limit: 20 } }, { name: "ls", args: {} }] }], answer: "The document is there, and I checked it." },
+  { key: "/deletefile", about: "asks to delete snake.html", rounds: [{ calls: [{ name: "delete", args: { path: "snake.html" } }] }], answer: "I can delete snake.html. Please confirm below." },
+  { key: "/badfiles", about: "file calls that go wrong, then one that works", rounds: [{ calls: [write("../etc/passwd", "x"), edit("missing.md", ["a", "b"]), write("report.pdf", "x")] }, { calls: [write("report.md", "# Report\n\nIt worked in the end.\n")] }], answer: "Two names didn't work, so it's in report.md." },
+  { key: "/silentfile", about: "makes a file and says nothing", rounds: [{ calls: [write("quiet.md", "# Quiet\n\nNo words with it.\n")] }], answer: "" },
+];

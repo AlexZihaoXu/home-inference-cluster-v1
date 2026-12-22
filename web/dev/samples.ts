@@ -1,6 +1,7 @@
 // Sample replies for the mock node: a UI test bench. All content is written for this file (no downloads).
 // Pick one by putting its keyword in the message (e.g. "/table"); "/help" lists them; anything else rotates.
 
+import { FILE_PLANS } from "./file-samples.ts";
 import { WIDGET_SAMPLES } from "./widget-samples.ts";
 
 export type Behaviour =
@@ -739,6 +740,7 @@ export const HELP = md([
   "| `/search` | calls web_search, then answers with the links | |",
   "| `/read` | web_search, then open_page on the first result, then the answer | |",
   "| `/many` | 26 calls at once: a link not from results, 23 searches, 2 page reads past the limit (skipped) | |",
+  ...FILE_PLANS.map((p) => `| \`${p.key}\` | ${p.about} | |`),
   "| `/help` | this list | |",
   "",
   "Effort sets the thinking length: Instant = no thinking, Low = short, High = longer, Max = very long. `[mock-error]` fails the request before streaming starts.",

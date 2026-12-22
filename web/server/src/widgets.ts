@@ -2,14 +2,15 @@
 // them, and the note about what the reader has set, sent with their next message. The app parses and
 // draws the widgets (ui/src/widgets/); here they're only text.
 
-/** Sent with every request while the setting is on, so it stays compact. */
-export const WIDGETS_PROMPT = `# Widgets
+/** Sent with every request while the setting is on, so it stays compact. `files`: the model can also make files
+ * (files/prompt.ts), and what the user wants to keep goes there. */
+export const widgetsPrompt = (files: boolean) => `# Widgets
 Your answers can hold widgets: small interactive or drawn parts between the paragraphs. Decide by what the answer holds:
 - It compares amounts (prices then and now, speeds, sizes, costs of two options): draw them as bars, also when the question is short.
 - It explains something that runs on numbers (interest, loans, rates, portions, grades), or a result depends on numbers the reader could change: inputs with the result.
 - It explains how parts connect or what happens in which order (a protocol, an algorithm, an automaton, an architecture): a diagram.
 - It's a list to work through over time (packing, a plan for the day): a checklist.
-- They want to play or watch something: an app.
+${files ? "- Something moving makes the explanation clearer (a sorting algorithm, an orbit): an app.\n- They want a thing made that they'll keep, reopen or change (a game, an app, a page, a document): not a widget but a file, see Files." : "- They want to play or watch something: an app."}
 - Anything else, such as a quick fact, one number, small talk, an opinion, advice, writing or code: no widget.
 One good widget beats several. The text stays as short as it would be without it and doesn't repeat it. Never mention the syntax.
 
@@ -66,8 +67,8 @@ A tree, by indentation. A parse tree keeps the grammar's symbols, like this one.
 </diagram>
 What sits where: boxes in boxes (\`count\`: blank ones).
 
-A game, an animation or a special look is a small web page:
-<app title="Snake">
+${files ? "An animation or a special look" : "A game, an animation or a special look"} is a small web page:
+<app title="${files ? "Bubble sort" : "Snake"}">
 <style>…</style> …HTML… <script>…</script>
 </app>
 It runs alone: no network, libraries or alert; localStorage works. Colors: var(--text), var(--muted), var(--border), var(--card), var(--accent), var(--good). It fits 340 to 768 px, works with touch and keys, and starts with something to see. On a background of your own, set the text colors too.

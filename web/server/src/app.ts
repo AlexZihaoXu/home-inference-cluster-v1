@@ -5,6 +5,8 @@ import { join, normalize, resolve, sep } from "node:path";
 import type { Server } from "bun";
 import type { Config } from "./config.ts";
 import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from "./db.ts";
+import { fileNote, Files } from "./files/state.ts";
+import { FileSpace, makeFileTools } from "./files/tools.ts";
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
 import { errorText, parseEventId, RunManager, type Generate, type Run, type WireEvent } from "./runs.ts";
 import { deriveStats, parseStats } from "./stats.ts";
@@ -213,6 +215,7 @@ export function createApp(
       atts.set(a.message_id, l);
     }
     const run = runs.get(c.id);
+    const files = new Files(store.fileRows(c.id), path.map((m) => m.id));
     /** Sources by number from the replies so far on the path: a later reply may cite them again. */
     let numbered = new Map<string, UiSource>();
     return {
@@ -233,16 +236,23 @@ export function createApp(
           widgetValues: parseWidgetValues(m.widget_values),
           versions: { index: sib.findIndex((s) => s.id === m.id), ids: sib.map((s) => s.id) },
           attachments: (atts.get(m.id) ?? []).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime })),
+          files: files.cards.get(m.id) ?? [],
         };
       }),
+      files: [...files.all.values()].map((f) => ({
+        path: f.path, id: f.id, size: f.size, lines: f.lines, versions: f.versions, v: f.history.length, ask: f.ask, deleted: f.deleted,
+        at: f.history[f.history.length - 1]!.at,
+        history: f.versions ? f.history.map((h) => ({ id: h.id, at: h.at, ...(h.restored ? { restored: h.restored } : {}) })) : [],
+      })),
       run: run && !run.closed ? run.snapshot() : null,
     };
   }
 
-  async function historyFor(path: MessageRow[]): Promise<HistoryItem[]> {
+  async function historyFor(path: MessageRow[], files: Files): Promise<HistoryItem[]> {
     const items: HistoryItem[] = [];
     for (const m of path) {
-      const item: HistoryItem = { role: m.role, text: m.content + widgetNote(parseWidgetValues(m.widget_values)), timestamp: m.created_at };
+      const notes = m.role === "user" ? widgetNote(parseWidgetValues(m.widget_values)) + fileNote(files, m.parent_id) : "";
+      const item: HistoryItem = { role: m.role, text: m.content + notes, timestamp: m.created_at };
       if (m.role === "assistant") item.steps = parseSteps(m.steps);
       if (m.role === "user") {
         const atts = store.attachmentsOfMessage(m.id);
@@ -259,6 +269,15 @@ export function createApp(
     return items;
   }
 
+  /** The chat's files as they stand at the end of a path, and how to change them there (the change belongs to `messageId`). */
+  function fileSpace(chatId: string, path: readonly MessageRow[], messageId: string): FileSpace {
+    return new FileSpace(new Files(store.fileRows(chatId), path.map((m) => m.id)), {
+      add: (c) => store.addFileRow(chatId, messageId, c),
+      content: (id) => store.fileText(chatId, id)?.content ?? null,
+      stored: () => store.fileBytes(chatId),
+    });
+  }
+
   function showLeaf(chatId: string, leafId: string) {
     const tree = new Tree(store.messagesOf(chatId));
     store.setSelectedChildren(selectionsForPath(tree.pathTo(leafId)));
@@ -269,10 +288,11 @@ export function createApp(
   function beginRun(chat: ChatRow, a: MessageRow, effort: NodeLevel, widgets: boolean): Run {
     const path = new Tree(store.messagesOf(chat.id)).pathTo(a.parent_id);
     const generate: Generate = async (signal, sink) => {
-      const history = await historyFor(path);
+      const space = fileSpace(chat.id, path, a.id);
+      const history = await historyFor(path, space.files);
       // open_page may only open links from the user's messages and the search results on this path
       // (and from this reply's own searches, added as they come in).
-      let tools;
+      const tools = makeFileTools(space);
       if (web) {
         const allowed = new AllowedLinks();
         const ids = new SourceIds();
@@ -284,7 +304,7 @@ export function createApp(
             ids.addSteps(steps);
           }
         }
-        tools = makeWebTools({ search: web.search, pages: web.pages, allowed, ids });
+        tools.push(...makeWebTools({ search: web.search, pages: web.pages, allowed, ids }));
       }
       return node.generate({ history, effort, sessionId: chat.id, signal, sink, tools, widgets });
     };
@@ -410,6 +430,7 @@ export function createApp(
     try {
       store.db.transaction(() => {
         let parent: string | null = null;
+        const messages = new Map<string, string>();
         for (const src of path) {
           const row: MessageRow = store.insertMessage({
             chat_id: copy.id, parent_id: parent, role: src.role, content: src.content, thinking: src.thinking,
@@ -418,7 +439,9 @@ export function createApp(
           });
           copied.push(...copyAttachments(src.id, copy.id, row.id));
           parent = row.id;
+          messages.set(src.id, row.id);
         }
+        store.copyFileRows(chat.id, copy.id, messages);
         if (parent) showLeaf(copy.id, parent);
         if (chat.title) store.setTitle(copy.id, chat.title);
       })();
@@ -429,6 +452,36 @@ export function createApp(
     }
     store.touchChat(copy.id, ttl);
     return json({ chat: chatSummary(store.getChat(copy.id, user.id)!) }, 201);
+  }
+
+  /** A file's text, by the change that made it (any version of any branch of this chat). As JSON, always: what the
+   * model wrote is never served as a page from here. */
+  function fileText(chat: ChatRow, id: string) {
+    const f = store.fileText(chat.id, id);
+    if (!f) throw new HttpError(404, "that version of the file isn't here any more");
+    return json({ id, path: f.path, content: f.content });
+  }
+
+  /** What the user does with a file: answer "Delete …?", or bring a version back. It belongs to the reply on
+   * screen, and the next message tells the model (fileNote). */
+  function fileAction(chat: ChatRow, body: Record<string, unknown>) {
+    if (runs.active(chat.id)) throw new HttpError(409, "a reply is still being written");
+    const tree = new Tree(store.messagesOf(chat.id));
+    const path = tree.pathTo(tree.resolveLeaf(chat.current_leaf_id));
+    const leaf = path[path.length - 1];
+    if (!leaf || leaf.role !== "assistant" || leaf.id !== body.messageId) throw new HttpError(409, "the chat has changed; reload the page");
+    const space = fileSpace(chat.id, path, leaf.id);
+    const [name, id] = [String(body.path ?? ""), String(body.id ?? "")];
+    try {
+      if (body.action === "delete" || body.action === "keep") space.answer(name, id, body.action);
+      else if (body.action === "restore") space.restore(name, id);
+      else throw new HttpError(400, "unknown action");
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw new HttpError(409, errorText(err));
+    }
+    store.extendIncognito(chat.id, ttl);
+    return json(chatView(store.getChat(chat.id, user.id)!));
   }
 
   async function upload(req: Request) {
@@ -539,7 +592,7 @@ export function createApp(
           }
         };
         const sendEvent = (r: Run, e: WireEvent) => {
-          write(`id: ${r.id}:${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(e.data)}\n\n`);
+          write(`${e.seq ? `id: ${r.id}:${e.seq}\n` : ""}event: ${e.type}\ndata: ${JSON.stringify(e.data)}\n\n`);
           if (e.type === "closed") close();
         };
         write("retry: 1500\n\n");
@@ -553,6 +606,7 @@ export function createApp(
         detach = att.detach;
         if (att.replay) {
           for (const e of att.replay) sendEvent(run, e);
+          for (const e of run.draftEvents()) sendEvent(run, e);
         } else {
           write(`id: ${run.id}:${run.seq}\nevent: snapshot\ndata: ${JSON.stringify(run.snapshot())}\n\n`);
           if (run.closed) write(`id: ${run.id}:${run.seq}\nevent: closed\ndata: {}\n\n`);
@@ -678,6 +732,8 @@ export function createApp(
       if (action === "retry" && m === "POST") return retry(chat, await readJson(req));
       if (action === "switch" && m === "POST") return switchVersion(chat, await readJson(req));
       if (action === "branch" && m === "POST") return branch(chat, await readJson(req));
+      if (action === "files" && m === "GET") return fileText(chat, url.searchParams.get("id") ?? "");
+      if (action === "files" && m === "POST") return fileAction(chat, await readJson(req));
       if (action === "stop" && m === "POST") return json({ stopped: runs.stop(chat.id) });
       if (action === "stream" && m === "GET") return stream(req, server, chat);
     }

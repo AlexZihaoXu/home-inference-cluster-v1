@@ -418,6 +418,46 @@ describe("web server against the mock node", () => {
     expect(copy.messages[1].sources).toEqual(view.messages[1].sources);
   }, 30_000);
 
+  test("files: written live, followed after a reconnect, kept only when finished, edited later", async () => {
+    const { chat } = await api("/api/chats", { method: "POST", json: {} });
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "/longfile" } });
+    const isFile = (e: Ev) => e.event === "file";
+    const a = await readEvents(`/api/chats/${chat.id}/stream`, { stopWhen: (_e, all) => all.filter(isFile).length >= 3 });
+    const shown = (evs: Ev[], from = "") => evs.filter(isFile).reduce((t, e) => t.slice(0, e.data.from) + e.data.d, from);
+    expect(a.filter(isFile).at(-1)!.id).toBe(null); // not part of what is replayed
+    expect(a.filter(isFile).at(-1)!.data).toMatchObject({ name: "write", path: "long.md" });
+    expect(shown(a)).toStartWith("# Long table of days");
+    // A page load: the snapshot has the text so far. A dropped connection: it's sent whole after the replay.
+    const mid = await api(`/api/chats/${chat.id}`);
+    expect(mid.run.phase).toBe("tool");
+    expect(mid.run.drafts[0].text.length).toBeGreaterThanOrEqual(shown(a).length);
+    expect(mid.files).toEqual([]);
+    const b = await readEvents(`/api/chats/${chat.id}/stream`, { lastEventId: a.filter((e) => e.id).at(-1)!.id! });
+    expect(b.find(isFile)!.data.from).toBe(0);
+    const v = await waitIdle(chat.id);
+    const text = (await api(`/api/chats/${chat.id}/files?id=${v.files[0].id}`)).content;
+    expect(shown(b)).toBe(text);
+    expect(v.messages[1].steps.map((s: any) => [s.name, s.status])).toEqual([["write", "done"], ["read", "done"], ["read", "done"], ["ls", "done"]]);
+    expect(JSON.stringify(b.filter((e) => !isFile(e)))).not.toContain("- Day 2:");
+    expect(app.store.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM run_events WHERE data LIKE '%- Day 2:%'").get()!.n).toBe(0);
+
+    // Stop in the middle of the next write.
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "/file", parentId: v.messages[1].id } });
+    await waitIdle(chat.id);
+    let w = await api(`/api/chats/${chat.id}`);
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "again /longfile", parentId: w.messages.at(-1).id } });
+    await readEvents(`/api/chats/${chat.id}/stream`, { stopWhen: (_e, all) => all.filter(isFile).length >= 2 });
+    await api(`/api/chats/${chat.id}/stop`, { method: "POST", json: {} });
+    w = await waitIdle(chat.id);
+    expect(w.messages.at(-1).status).toBe("stopped");
+    expect(w.messages.at(-1).files).toEqual([]);
+    expect(w.files.find((f: any) => f.path === "long.md").history).toHaveLength(1);
+    // The chat goes on after the cut-off call.
+    await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "/faster", parentId: w.messages.at(-1).id } });
+    w = await waitIdle(chat.id);
+    expect(w.messages.at(-1)).toMatchObject({ status: "done", files: [{ path: "snake.html", action: "edited", v: 2 }] });
+  }, 30_000);
+
   test("an empty answer after thinking ends cleanly; /help lists the keywords", async () => {
     const { chat } = await api("/api/chats", { method: "POST", json: {} });
     const s1 = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "/empty", effort: "low" } });

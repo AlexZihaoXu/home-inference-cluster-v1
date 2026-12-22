@@ -4,6 +4,7 @@
 // tool results, so the exact conversation can be sent to the node again later (follow-ups, retry,
 // branch, edit) and the UI can show the steps.
 
+import { shortArgs } from "./files/tools.ts";
 import { linkKey, urlsInText } from "./web/links.ts";
 import { citedIds, numberedSources } from "./web/source-ids.ts";
 
@@ -22,7 +23,25 @@ export const TOOL_LIMIT_TEXT = "Tool limit reached";
 
 export type StepView =
   | { kind: "search"; query: string; results: FoundPage[]; error?: string }
-  | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string; id?: string };
+  | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string; id?: string }
+  | FileView;
+
+/** A file tool's step (INF-6): what it did, never the text. */
+export interface FileView {
+  kind: "file";
+  op: "read" | "write" | "edit" | "ls" | "delete";
+  path: string;
+  /** write, edit: the file after it (its change's id, only valid in this chat). */
+  id?: string;
+  size?: number;
+  lines?: number;
+  versions?: boolean;
+  v?: number;
+  created?: boolean;
+  /** How many replacements an edit made. */
+  edits?: number;
+  error?: string;
+}
 
 export interface StepCall {
   id: string;
@@ -117,7 +136,7 @@ export function uiSteps(s: StoredSteps | null, running = false): UiStep[] {
     for (const c of t.calls) {
       const r = t.results.find((x) => x.id === c.id);
       out.push({
-        id: c.id, name: c.name, args: c.args, at: c.at,
+        id: c.id, name: c.name, args: shortArgs(c.name, c.args), at: c.at,
         status: r ? (r.isError ? "error" : "done") : running ? "running" : "error",
         view: r?.view ?? null, turn, ...(isSkipped(r) ? { skipped: true as const } : {}),
       });

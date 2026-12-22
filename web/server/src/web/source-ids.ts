@@ -68,7 +68,7 @@ export function numberedSources(s: StoredSteps | null): Map<string, UiSource> {
   for (const r of s?.turns.flatMap((t) => t.results) ?? []) {
     if (!r.view || r.isError) continue;
     if (r.view.kind === "search") for (const x of r.view.results) put(x.id, { title: x.title, url: x.url, ...(x.published ? { published: x.published } : {}), ...(x.snippet ? { snippet: x.snippet } : {}) });
-    else put(r.view.id, { title: r.view.title || r.view.finalUrl || r.view.url, url: r.view.finalUrl ?? r.view.url });
+    else if (r.view.kind === "page") put(r.view.id, { title: r.view.title || r.view.finalUrl || r.view.url, url: r.view.finalUrl ?? r.view.url });
   }
   for (const [id, x] of out) out.set(id, JSON.parse(JSON.stringify(x)) as UiSource); // drops undefined fields
   return out;
