@@ -4,7 +4,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { api, type ComputeNode, type EngineSettings } from "@/lib/api";
+import { api, ApiError, type ComputeNode, type EngineSettings } from "@/lib/api";
 import { dateTimeLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { PILL, Part, Row } from "@/settings/Row";
@@ -152,11 +152,12 @@ function Waiting({ node: n, onNow, onCancel }: { node: ComputeNode; onNow: (what
 
 function Figures({ node: n }: { node: ComputeNode }) {
   const m = n.machine;
+  const writes = n.state !== "web";
   return (
     <dl className="node-facts set-card" data-wide>
-      <Fact name="Replies">{running(n)}</Fact>
-      <Fact name="Waiting">{n.waiting ?? NONE}</Fact>
-      <Fact name="Speed" title="Of one reply">{speed(n)}</Fact>
+      <Fact name="Replies">{writes ? running(n) : NONE}</Fact>
+      <Fact name="Waiting">{writes ? (n.waiting ?? NONE) : NONE}</Fact>
+      <Fact name="Speed" title="Of one reply">{writes ? speed(n) : NONE}</Fact>
       <Fact name="Hottest">{m?.hottest ? <>{Math.round(m.hottest.c)} °C<small> {m.hottest.part}</small></> : NONE}</Fact>
       <Fact name="Memory">{usedOf(m?.memory)}</Fact>
       <Fact name="Graphics memory">{usedOf(m?.gpuMemory)}</Fact>
@@ -178,7 +179,14 @@ function Engine({ node: n, onStart, onAsk }: { node: ComputeNode; onStart: () =>
   }, [state, load]);
   const up = state === "ready";
   const down = state === "stopped" || state === "failed" || state === "tripped";
-  const save = async (v: EngineSettings["active"]) => setSettings(await api.saveNodeSettings(n.id, settings!.version, v));
+  const save = async (v: EngineSettings["active"]) => {
+    try {
+      setSettings(await api.saveNodeSettings(n.id, settings!.version, v));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) await load(); // changed somewhere else: shown now, with what was typed here
+      throw err;
+    }
+  };
   const diff = (a: EngineSettings["active"], b: EngineSettings["active"]) => Object.keys(a).filter((k) => a[k] !== b[k]);
   const list = (names: string[], from: EngineSettings["active"]) => names.map((k) => `${said(k, settings!.schema[k] ?? { type: "string" }).title} ${shown(from[k], said(k, settings!.schema[k] ?? { type: "string" }))}`).join(", ");
   return (
@@ -221,7 +229,7 @@ function Engine({ node: n, onStart, onAsk }: { node: ComputeNode; onStart: () =>
               </Note>
             )}
           </div>
-          <EngineOptions key={settings.version} settings={settings} onSave={save} onRestart={() => (down ? onStart() : onAsk("restart"))} />
+          <EngineOptions settings={settings} onSave={save} onRestart={() => (down ? onStart() : onAsk("restart"))} />
         </>
       )}
     </Part>

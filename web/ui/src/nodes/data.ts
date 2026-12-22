@@ -43,20 +43,19 @@ export function useLive<T>(name: string, load: () => Promise<T>): Live<T> {
   }, [put]);
   useEffect(() => {
     let timer = 0;
-    let on = true;
+    /** The round that counts: one that is still asking when a new one begins doesn't go on. */
+    let now = 0;
     const tick = async () => {
+      const mine = ++now;
+      window.clearTimeout(timer);
       if (!document.hidden) await again();
-      if (on) timer = window.setTimeout(() => void tick(), EVERY_MS);
+      if (mine === now) timer = window.setTimeout(() => void tick(), EVERY_MS);
     };
     void tick();
-    const seen = () => {
-      if (document.hidden) return;
-      window.clearTimeout(timer);
-      void tick();
-    };
+    const seen = () => void (document.hidden || tick());
     document.addEventListener("visibilitychange", seen);
     return () => {
-      on = false;
+      now = -1;
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", seen);
     };
