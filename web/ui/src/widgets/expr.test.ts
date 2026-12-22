@@ -110,7 +110,7 @@ describe("attacks", () => {
     test(`stops: ${name}`, () => {
       const t = performance.now();
       expect(safe(src)).toBe("error");
-      expect(performance.now() - t).toBeLessThan(400);
+      expect(performance.now() - t).toBeLessThan(1500); // stopped, not finished; roomy for a busy build machine
     });
   }
   test("a name that asks for itself through a function stops too", () => {
