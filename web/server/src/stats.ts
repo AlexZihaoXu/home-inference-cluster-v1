@@ -6,6 +6,7 @@
 export interface NodeFinal {
   promptTokens: number | null; // usage.prompt_tokens
   cachedTokens: number | null; // usage.prompt_tokens_details.cached_tokens
+  newTokens?: number | null; // usage.prompt_tokens_details.new_tokens: what this turn added to the prompt
   completionTokens: number | null; // usage.completion_tokens (thinking + answer)
   queueMs: number | null; // timings.queue_ms: before the first part of the reply, here and at the node
   pausedMs?: number | null; // timings.paused_ms (node-queue.ts): between its parts, while others had their turn
@@ -39,6 +40,10 @@ export interface AnswerStats {
   /** Prompt tokens (usage.prompt_tokens), of which `cachedTokens` came from the node's prefix cache. */
   promptTokens: number | null;
   cachedTokens: number | null;
+  /** What was new in it, whatever was cached: the person's message and the tools' results. Null before the node said so. */
+  newTokens: number | null;
+  /** The chat as the model has it after this reply: the last turn's prompt and what it wrote. */
+  contextTokens: number | null;
   /** Prompt processing: tokens/s over the tokens the engine actually read (engine timings). */
   promptTps: number | null;
   /** The prompt tokens the engine read (timings.prompt_n), in `promptMs`. */
@@ -88,6 +93,8 @@ export function readNodeChunk(acc: NodeFinal | null, chunk: unknown): NodeFinal 
     out.promptTokens = num(usage.prompt_tokens);
     out.cachedTokens = num(usage.prompt_tokens_details?.cached_tokens);
     out.completionTokens = num(usage.completion_tokens);
+    const added = num(usage.prompt_tokens_details?.new_tokens);
+    if (added !== null) out.newTokens = added;
   }
   if (timings) {
     out.queueMs = num(timings.queue_ms);
@@ -135,6 +142,7 @@ export function combineTurns(turns: Array<NodeFinal | null>): NodeFinal | null {
     promptTokens: last.promptTokens,
     cachedTokens: last.cachedTokens,
     completionTokens: sum(ts.map((t) => t.completionTokens)),
+    newTokens: sum(ts.map((t) => t.newTokens)),
     queueMs: ts[0]!.queueMs,
     promptN: sum(ts.map((t) => t.promptN)),
     promptMs: sum(ts.map((t) => t.promptMs)),
@@ -144,6 +152,9 @@ export function combineTurns(turns: Array<NodeFinal | null>): NodeFinal | null {
     finishReason: last.finishReason,
   };
 }
+
+const contextOf = (last: NodeFinal | null | undefined): number | null =>
+  last?.promptTokens != null && last.completionTokens != null ? last.promptTokens + last.completionTokens : null;
 
 /** Stored stats → the numbers to show. */
 export function deriveStats(s: StoredStats | null): AnswerStats | null {
@@ -173,6 +184,8 @@ export function deriveStats(s: StoredStats | null): AnswerStats | null {
     outputTokens,
     promptTokens: n?.promptTokens ?? null,
     cachedTokens: n?.promptTokens != null ? (n.cachedTokens ?? null) : null,
+    newTokens: n?.newTokens ?? null,
+    contextTokens: contextOf(multi ? s.turns!.at(-1) : s.node),
     promptTps,
     promptReadTokens: n?.promptN ?? null,
     promptMs: n?.promptMs ?? null,

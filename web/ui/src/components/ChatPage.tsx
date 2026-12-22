@@ -269,6 +269,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
                     chatIds={chatIds}
                     live={live && live.messageId === m.id ? live : null}
                     following={follow > 0}
+                    last={i === view.messages.length - 1}
                     disabled={busy}
                     onRetry={onRetry}
                     onBranch={onBranch}
@@ -468,13 +469,15 @@ function hidePartialFence(text: string) {
 }
 
 function AssistantMessage({
-  m, chatId, chatIds, live, following, disabled, onRetry, onBranch, onSwitch, widgets, ask, files,
+  m, chatId, chatIds, live, following, last, disabled, onRetry, onBranch, onSwitch, widgets, ask, files,
 }: {
   m: ChatMessage;
   chatId: string;
   chatIds: ReadonlyMap<string, Source>;
   live: LiveRun | null;
   following: boolean;
+  /** The last message of the chat. */
+  last: boolean;
   disabled: boolean;
   onRetry: (m: ChatMessage) => void;
   onBranch: (m: ChatMessage) => void;
@@ -633,6 +636,7 @@ function AssistantMessage({
             toCopy={toCopy}
             m={live ? { ...m, status, thinkingMs, stats: live.stats ?? m.stats, stopReason: live.stopReason ?? m.stopReason } : m}
             disabled={disabled}
+            last={last}
             onRetry={onRetry}
             onBranch={onBranch}
           />

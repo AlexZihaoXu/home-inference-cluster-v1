@@ -66,7 +66,7 @@ export interface GenerateSink {
   /** One more token arrived, whatever it's part of. */
   token(): void;
   /** The node has read the prompt, this many tokens. */
-  prompt(tokens: number): void;
+  prompt(size: number, added: number | null): void;
   /** More of a file call's arguments arrived (all of it so far). */
   fileDraft(d: FileDraft): void;
   toolStart(id: string): void;
@@ -93,8 +93,10 @@ export interface RunPersistence {
 /** How much has been written so far: tokens as they arrive (the node's own count comes at the end), and how fast. */
 export interface Progress {
   tokens: number;
-  /** What the model read for them, in its last turn. Null: not known yet. */
+  /** What was new for the model: the person's message and the tools' results, not the chat before. Null: not known (yet). */
   input: number | null;
+  /** All that the model has before it: the whole prompt of its last turn and what it wrote since. Null: not known yet. */
+  context: number | null;
   /** Tokens a second while it writes: without waiting, reading and tools. Null: too early to say. */
   tps: number | null;
   /** Since the start. */
@@ -147,6 +149,8 @@ export class Run {
   private draftTimer: ReturnType<typeof setTimeout> | null = null;
   private tokens = 0;
   private input: number | null = null;
+  /** The last turn's whole prompt, and how many tokens had been written before it. */
+  private prompt: { size: number; before: number } | null = null;
   /** The time between tokens that came one after the other, and how many such intervals. */
   private writingMs = 0;
   private intervals = 0;
@@ -310,9 +314,11 @@ export class Run {
     this.sendProgress();
   }
 
-  onPrompt(tokens: number) {
+  /** A model turn's prompt: all its tokens, and those that weren't in the chat before (null: the node doesn't say). */
+  onPrompt(size: number, added: number | null) {
     if (this.status !== "running") return;
-    this.input = tokens;
+    if (added !== null) this.input = (this.input ?? 0) + added;
+    this.prompt = { size, before: this.tokens };
     this.sendProgress();
   }
 
@@ -328,6 +334,7 @@ export class Run {
     return {
       tokens: this.tokens,
       input: this.input,
+      context: this.prompt && this.prompt.size + this.tokens - this.prompt.before,
       tps: this.intervals >= MIN_INTERVALS && this.writingMs > 0 ? (this.intervals / this.writingMs) * 1000 : null,
       ms: (this.endedAt ?? Date.now()) - this.startedAt,
     };
@@ -480,7 +487,7 @@ export class RunManager {
       turnStart: () => run.onTurnStart(),
       turnEnd: (calls) => run.onTurnEnd(calls),
       token: () => run.onToken(),
-      prompt: (n) => run.onPrompt(n),
+      prompt: (size, added) => run.onPrompt(size, added),
       fileDraft: (d) => run.onFileDraft(d),
       toolStart: (id) => run.onToolStart(id),
       toolEnd: (r) => {

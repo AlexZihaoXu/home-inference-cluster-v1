@@ -25,18 +25,20 @@ export function duration(ms: number): string {
   return `${Math.floor(whole / 60)} min ${whole % 60} s`;
 }
 
-/** The one-line summary next to the buttons: tokens read and written, speed, time to the first token (not on phones). */
+/** The one-line summary next to the buttons: tokens in (this turn's, not the chat before) and out, the whole chat's size, speed, time to the first token (not on phones). */
 export interface Summary {
   input: string | null;
   output: string | null;
+  context: string | null;
   speed: string | null;
   ttft: string | null;
 }
 export function summaryParts(s: AnswerStats | null): Summary {
   const written = s?.outputTokens ?? null;
   return {
-    input: written !== null && s?.promptTokens != null ? int(s.promptTokens) : null,
+    input: written !== null && s?.newTokens != null ? int(s.newTokens) : null,
     output: written !== null ? int(written) : null,
+    context: s?.contextTokens != null ? int(s.contextTokens) : null,
     speed: s?.generationTps != null ? `${rate(s.generationTps)} tok/s` : null,
     ttft: s?.ttftMs != null ? `${duration(s.ttftMs)} to first token` : null,
   };
@@ -53,15 +55,16 @@ export interface LiveLine {
   note: string;
   input: string;
   output: string;
+  context: string;
   speed: string;
   time: string;
 }
 /** `final`: the node's own numbers, once it has ended. */
-export function liveLine(p: { tokens: number; input: number | null; tps: number | null; ms: number; waiting: boolean; final: AnswerStats | null }): LiveLine {
-  const none = { note: "", input: "", output: "", speed: "", time: "" };
+export function liveLine(p: { tokens: number; input: number | null; context: number | null; tps: number | null; ms: number; waiting: boolean; final: AnswerStats | null }): LiveLine {
+  const none = { note: "", input: "", output: "", context: "", speed: "", time: "" };
   if (p.final) {
     const f = summaryParts(p.final);
-    return { ...none, input: f.input ?? "", output: f.output ?? "", speed: f.speed ?? "" };
+    return { ...none, input: f.input ?? "", output: f.output ?? "", context: f.context ?? "", speed: f.speed ?? "" };
   }
   // What goes on before the first token stands above (BeforeWriting).
   if (p.tokens < 1 && p.input === null) return p.ms < 1000 ? none : { ...none, time: clock(p.ms) };
@@ -69,6 +72,7 @@ export function liveLine(p: { tokens: number; input: number | null; tps: number 
     note: p.waiting ? "Waiting for its turn…" : "",
     input: p.input !== null ? int(p.input) : "",
     output: int(p.tokens),
+    context: p.context !== null ? int(p.context) : "",
     speed: p.tps !== null && !p.waiting ? `${int(p.tps)} tok/s` : "",
     time: clock(p.ms),
   };
@@ -78,16 +82,19 @@ export function liveLine(p: { tokens: number; input: number | null; tps: number 
 export interface Glide {
   tokens: number;
   input: number | null;
+  context: number | null;
   tps: number | null;
 }
 const follow = (from: number, to: number, dt: number, ms: number) => to + (from - to) * Math.exp(-dt / ms);
 /** One frame later (`dt` ms). `age`: how old the last numbers are; until the next ones come it goes on at their speed. */
 export function glide(shown: Glide, last: Glide, age: number, dt: number, writing: boolean): Glide {
   const ahead = writing && last.tps !== null ? (last.tps * Math.min(age, 400)) / 1000 : 0;
+  const near = (from: number | null, to: number | null, ms: number) => (from === null || to === null ? to : follow(from, to, dt, ms));
   return {
     tokens: Math.max(shown.tokens, follow(shown.tokens, last.tokens + ahead, dt, 160)), // never back
-    input: last.input === null || shown.input === null ? last.input : follow(shown.input, last.input, dt, 120),
-    tps: last.tps === null ? null : shown.tps === null ? last.tps : follow(shown.tps, last.tps, dt, 600),
+    context: near(shown.context, last.context === null ? null : last.context + ahead, 160),
+    input: near(shown.input, last.input, 120),
+    tps: near(shown.tps, last.tps, 600),
   };
 }
 
@@ -139,6 +146,8 @@ export function detailRows(opts: {
   if (s?.totalMs != null) rows.push({ label: "Total time", value: duration(s.totalMs), hint: multi ? "from sending to the end, tools included" : "from sending to the end" });
   if (multi) rows.push({ label: "Model turns", value: int(turns), hint: "the model ran again after each round of tool calls" });
   if (s?.toolMs != null) rows.push({ label: "Tool time", value: duration(s.toolMs), hint: "searching and reading pages" });
+  if (s?.newTokens != null) rows.push({ label: "New input tokens", value: int(s.newTokens), hint: multi ? "your message and what the tools returned" : "your message" });
+  if (s?.contextTokens != null) rows.push({ label: "Context", value: int(s.contextTokens), hint: "the whole chat as the model has it, with this answer" });
   if (s?.promptTokens != null) {
     const cached = s.cachedTokens != null ? `${int(s.cachedTokens)} cached` : null;
     rows.push({
@@ -152,7 +161,7 @@ export function detailRows(opts: {
     rows.push({
       label: "Prompt processing",
       value: `${rate(s.promptTps)} tokens/s`,
-      hint: read !== null && s.promptMs != null ? `${int(read)} new ${read === 1 ? "token" : "tokens"} in ${duration(s.promptMs)}${multi ? ", all turns" : ""}` : undefined,
+      hint: read !== null && s.promptMs != null ? `${int(read)} ${read === 1 ? "token" : "tokens"} read in ${duration(s.promptMs)}${multi ? ", all turns" : ""}` : undefined,
     });
   }
   if (opts.effortLabel) rows.push({ label: "Effort", value: opts.effortLabel });

@@ -83,9 +83,9 @@ export interface UsageReport {
   anyPrices: boolean;
 }
 interface PersonFacts { id: string; name: string; email: string; role: Account["role"]; disabled: boolean; createdAt: number; lastUse: number | null }
-export interface PersonUsage extends PersonFacts { tokens: number; input: number; output: number; requests: number; value: UsageValue }
+export interface PersonUsage extends PersonFacts { tokens: number; input: number; cached: number; disk: number; output: number; requests: number; value: UsageValue }
 /** `removed`: what accounts that are gone have used. */
-export type AllUsageReport = UsageReport & { people: PersonUsage[]; removed: Pick<PersonUsage, "tokens" | "input" | "output" | "requests" | "value" | "lastUse"> | null };
+export type AllUsageReport = UsageReport & { people: PersonUsage[]; removed: Pick<PersonUsage, "tokens" | "input" | "cached" | "disk" | "output" | "requests" | "value" | "lastUse"> | null };
 export type PersonReport = UsageReport & { person: PersonFacts | null };
 
 /** US dollars for a million tokens. */
@@ -142,6 +142,8 @@ export interface AnswerStats {
   outputTokens: number | null;
   promptTokens: number | null;
   cachedTokens: number | null;
+  newTokens: number | null;
+  contextTokens: number | null;
   promptTps: number | null;
   promptReadTokens: number | null;
   promptMs: number | null;
@@ -315,8 +317,10 @@ export interface RunSnapshot {
 /** How much of a reply is written so far, while it's written. */
 export interface Progress {
   tokens: number;
-  /** What the model read for them, once known. */
+  /** What was new for the model: the message and the tools' results, once known. */
   input: number | null;
+  /** The whole chat as the model has it. */
+  context: number | null;
   tps: number | null;
   /** Since the start, when this was sent. */
   ms: number;

@@ -11,7 +11,7 @@ import { Flow } from "./InOut";
 const WAIT_MS = 500;
 /** Without a token for this long it isn't writing. */
 const WRITING_MS = 700;
-const PARTS = ["note", "input", "output", "speed", "time"] as const satisfies ReadonlyArray<keyof LiveLine>;
+const PARTS = ["note", "input", "output", "context", "speed", "time"] as const satisfies ReadonlyArray<keyof LiveLine>;
 
 /** `waits`: it paused, and others are being answered. */
 export function LiveStats({ run, waits }: { run: LiveRun | null; waits: boolean }) {
@@ -65,6 +65,7 @@ export function LiveStats({ run, waits }: { run: LiveRun | null; waits: boolean 
         </span>
         <Flow way="in" />
         <Flow way="out" />
+        <Flow way="context" className="max-sm:hidden" />
         <span hidden />
         <span hidden />
       </div>

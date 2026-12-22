@@ -326,8 +326,8 @@ export class NodeClient {
       onProviderStreamEvent: (chunk) => {
         node = readNodeChunk(node, chunk);
         if (hasToken(chunk)) opts.sink.token();
-        const read = (chunk as { prompt?: { tokens?: unknown } } | null)?.prompt?.tokens;
-        if (typeof read === "number") opts.sink.prompt(read);
+        const prompt = (chunk as { prompt?: { tokens?: unknown; new_tokens?: unknown } } | null)?.prompt;
+        if (typeof prompt?.tokens === "number") opts.sink.prompt(prompt.tokens, typeof prompt.new_tokens === "number" ? prompt.new_tokens : null);
       },
       beforeToolCall: async () => {
         toolCalls++;

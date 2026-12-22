@@ -360,6 +360,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
   const promptTokens = messages.reduce((n, m) => n + messageTokens(m), 0);
   const cached = Math.min(promptTokens, cachedTokens(messages));
   const promptN = promptTokens - cached;
+  const added = messages.slice(messages.findLastIndex((m) => m.role === "assistant") + 1).filter((m) => m.role !== "system").reduce((n, m) => n + messageTokens(m), 0);
   const truncatedField = behaviour === "truncated" ? { truncated_in_thinking: true } : {};
 
   if (body.stream !== true) {
@@ -368,7 +369,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
     return Response.json({
       id, object: "chat.completion", created, model: MODEL_ID, system_fingerprint: "fp_mock000000000000",
       choices: [{ index: 0, message: { role: "assistant", content: calls.length ? null : answer, ...(thinking ? { reasoning_content: thinking } : {}), ...(calls.length ? { tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } })) } : {}) }, finish_reason: finishReason, ...truncatedField }],
-      usage: { prompt_tokens: promptTokens, completion_tokens: n, total_tokens: promptTokens + n, prompt_tokens_details: { cached_tokens: cached } },
+      usage: { prompt_tokens: promptTokens, completion_tokens: n, total_tokens: promptTokens + n, prompt_tokens_details: { cached_tokens: cached, new_tokens: added } },
       reasoning_effort: level,
       timings: { queue_ms: 0, prompt_n: promptN, prompt_ms: round1(promptN / PROMPT_TOKENS_PER_S * 1000), predicted_n: n, predicted_ms: round1(n / tokensPerS * 1000) },
     });
@@ -396,7 +397,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
       };
       const usage = (end: number) => line({
         id, object: "chat.completion.chunk", created, model: MODEL_ID, choices: [],
-        usage: { prompt_tokens: promptTokens + part.n, completion_tokens: n - part.n, total_tokens: promptTokens + n, prompt_tokens_details: { cached_tokens: part.first ? cached : promptTokens + part.n } },
+        usage: { prompt_tokens: promptTokens + part.n, completion_tokens: n - part.n, total_tokens: promptTokens + n, prompt_tokens_details: { cached_tokens: part.first ? cached : promptTokens + part.n, new_tokens: added } },
         timings: {
           queue_ms: 0, prompt_n: part.first ? promptN : 0, prompt_ms: part.first ? promptMs : 1, predicted_n: n - part.n, predicted_ms: round1(end - part.start),
         },
@@ -446,7 +447,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
       };
       try {
         controller.enqueue(chunk({ role: "assistant", content: "" }, null, { reasoning_effort: level }));
-        if (includeUsage) controller.enqueue(line({ choices: [], prompt: { tokens: promptTokens, cached_tokens: cached, disk_tokens: Math.floor(cached / 4) } }));
+        if (includeUsage) controller.enqueue(line({ choices: [], prompt: { tokens: promptTokens, cached_tokens: cached, disk_tokens: Math.floor(cached / 4), new_tokens: added } }));
         controller.enqueue(enc.encode(": keep-alive\n\n"));
         // Setup before the engine starts (not in prompt_ms), then reading the uncached prompt tokens at
         // ~1,500 tok/s (prompt_ms).

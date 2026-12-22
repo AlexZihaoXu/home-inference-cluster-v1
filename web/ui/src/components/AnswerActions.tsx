@@ -36,7 +36,7 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
 }
 
 export function AnswerActions({
-  m, answer, toCopy, disabled, onRetry, onBranch,
+  m, answer, toCopy, disabled, last, onRetry, onBranch,
 }: {
   m: ChatMessage;
   /** The answer's Markdown as stored (the last round's text: no thinking, steps or sources); "" for none. */
@@ -44,12 +44,14 @@ export function AnswerActions({
   /** What Copy gives: the answer with its widgets as plain text. */
   toCopy: () => string;
   disabled: boolean;
+  /** The chat's last reply: only this one says how large the chat is now. */
+  last: boolean;
   onRetry: (m: ChatMessage) => void;
   onBranch: (m: ChatMessage) => void;
 }) {
   const { boot } = useApp();
   const stats = m.stats ?? null;
-  const { input, output, speed, ttft } = summaryParts(stats);
+  const { input, output, context, speed, ttft } = summaryParts(stats);
   const effortId = stats?.effort ?? m.effort;
   const effortLabel = effortId
     ? (boot?.node.effort.levels.find((l) => l.id === effortId)?.label ?? EFFORT_LABELS[effortId] ?? effortId)
@@ -78,6 +80,7 @@ export function AnswerActions({
               <span className="reply-stats">
                 {input && <Flow way="in">{input}</Flow>}
                 {output && <Flow way="out">{output}</Flow>}
+                {last && context && <Flow way="context" className={main ? "max-sm:hidden" : undefined}>{context}</Flow>}
                 {speed && <span>{speed}</span>}
                 {/* Phones show tokens and speed only; the time to first token is in the details. */}
                 {ttft && <span className={main ? "hidden sm:inline" : undefined}>{ttft}</span>}

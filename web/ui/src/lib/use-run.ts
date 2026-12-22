@@ -31,6 +31,7 @@ export interface LiveRun {
 export interface LiveProgress {
   tokens: number;
   input: number | null;
+  context: number | null;
   tps: number | null;
   /** When this arrived and when the run started, on this page's clock (performance.now()). */
   at: number;
@@ -38,7 +39,7 @@ export interface LiveProgress {
 }
 const progressOf = (p: Partial<Progress> | undefined): LiveProgress => {
   const at = performance.now();
-  return { tokens: Number(p?.tokens) || 0, input: typeof p?.input === "number" ? p.input : null, tps: typeof p?.tps === "number" ? p.tps : null, at, startedAt: at - (Number(p?.ms) || 0) };
+  return { tokens: Number(p?.tokens) || 0, input: typeof p?.input === "number" ? p.input : null, context: typeof p?.context === "number" ? p.context : null, tps: typeof p?.tps === "number" ? p.tps : null, at, startedAt: at - (Number(p?.ms) || 0) };
 };
 
 interface Handlers {

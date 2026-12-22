@@ -103,6 +103,37 @@ describe("derived stats", () => {
   });
 });
 
+describe("tokens in and the size of the chat", () => {
+  const node = (prompt: number, cached: number, added: number | undefined, out: number) =>
+    readAll([{ choices: [], usage: { prompt_tokens: prompt, completion_tokens: out, prompt_tokens_details: { cached_tokens: cached, new_tokens: added } } }]);
+
+  test("only what the turn added counts, also when all of the chat had to be read again", () => {
+    for (const cached of [13016, 0]) {
+      const s = deriveStats(stored(node(13031, cached, 15, 143)))!;
+      expect([s.newTokens, s.contextTokens]).toEqual([15, 13174]);
+    }
+  });
+  test("with tools: the message and the results; the chat's size is the last turn's", () => {
+    const s = deriveStats({ ...stored(node(5277, 0, 1924, 135)), turns: [node(3197, 0, 20, 156), node(5277, 0, 1924, 135)] })!;
+    expect([s.newTokens, s.contextTokens, s.outputTokens]).toEqual([1944, 5412, 291]);
+  });
+  test("a node that doesn't say it: unknown, not a guess", () => {
+    expect(deriveStats(stored(node(13031, 13016, undefined, 143)))!.newTokens).toBeNull();
+  });
+  test("while it's written", () => {
+    const run = new Run("r1", "c1", "m1", "low");
+    expect([run.progress().input, run.progress().context]).toEqual([null, null]);
+    run.onPrompt(3197, 20);
+    run.onToken();
+    run.onToken();
+    expect([run.progress().input, run.progress().context]).toEqual([20, 3199]);
+    run.onPrompt(5277, 1924);
+    run.onToken();
+    expect([run.progress().input, run.progress().context]).toEqual([1944, 5278]);
+    run.finish({ status: "stopped" });
+  });
+});
+
 describe("run timing", () => {
   test("first and last token and the end are measured from the run's start", async () => {
     const run = new Run("r1", "c1", "m1", "low");
