@@ -6,6 +6,8 @@
 // The node pauses and resumes the reply exactly (docs/node-api.md, Pausing and resuming); a node that can't do that
 // ignores `pause_after` and writes the whole reply in one go.
 
+import type { Count, Use } from "./usage/ledger.ts";
+
 /** Who is asking: one reply with all its model turns, or one piece of short work. */
 export interface Caller {
   /** Requests of the same chat share its turn: they don't get more by being many. */
@@ -15,6 +17,9 @@ export interface Caller {
   person?: string;
   /** Short work (a title) goes before replies. */
   short?: boolean;
+  /** What its use is counted as; "chat" if it isn't said. */
+  category?: Use["category"];
+  key?: Use["key"];
   /** true: it now waits for its turn; false: it's writing (again). Only called when it has to wait. */
   onWait?: (waiting: boolean) => void;
   /** Whether the node answered a request at all (false: no connection). */
@@ -131,20 +136,44 @@ const KEEP_ALIVE_MS = 5000;
 const BUSY_FOR_MS = 10 * 60_000;
 /** A resumed reply that is silent for this long is waiting at the node (others use it too). */
 const SILENT_MS = 1500;
+/** How often what a running reply has used is saved, in case the server is killed. */
+const COUNT_MS = 1000;
+/** The speed is an average over about this many tokens, the newest. */
+const SPEED_OVER = 5000;
 
 export class NodeQueue {
   readonly turns = new Turns();
   /** The paused replies at the node, by resume id, with what frees them. */
   private readonly paused = new Map<string, () => Promise<unknown>>();
+  /** Tokens a reply may write in one turn. Asked at the start of each. */
+  private readonly slice: () => number;
+  /** Saves the use of each reply being written. */
+  private readonly counting = new Set<() => void>();
+  private stopped = false;
+  private readonly written = { tokens: 0, ms: 0 };
 
   constructor(
-    /** Tokens a reply may write in one turn. */
-    private readonly slice: number,
-    private readonly opt: { fetch?: Fetch; retryMs?: number; silentMs?: number } = {},
-  ) {}
+    slice: number | (() => number),
+    private readonly opt: { fetch?: Fetch; retryMs?: number; silentMs?: number; count?: (use: Use) => (c: Count) => void } = {},
+  ) {
+    this.slice = typeof slice === "number" ? () => slice : slice;
+  }
 
-  /** The server stops: free what nobody will resume any more. */
+  /** How fast one reply is written, from the last ones; null when nothing was written yet. */
+  get tokensPerS(): number | null {
+    return this.written.tokens >= 100 && this.written.ms > 0 ? (this.written.tokens / this.written.ms) * 1000 : null;
+  }
+
+  private measured(tokens: number, ms: number) {
+    const w = this.written;
+    const keep = Math.min(1, SPEED_OVER / (w.tokens || 1));
+    [w.tokens, w.ms] = [w.tokens * keep + tokens, w.ms * keep + ms];
+  }
+
+  /** The server stops: save what was used, and free what nobody will resume any more. */
   async shutdown() {
+    this.counting.forEach((save) => save());
+    this.stopped = true;
     await Promise.all([...this.paused.values()].map((free) => free()));
   }
 
@@ -164,7 +193,23 @@ export class NodeQueue {
     const closed = new AbortController();
     const signal = init.signal ? AbortSignal.any([init.signal, closed.signal]) : closed.signal;
     const out = new Out(answer, () => closed.abort());
-    const all = new Joined();
+    const all = new Joined((n, ms) => this.measured(n, ms));
+
+    // What it uses. The row is written with the first token, so that nothing is lost if the server is killed.
+    const count = this.opt.count?.({ person: c.person, category: c.category ?? "chat", key: c.key, model: String(body.model) });
+    let accepted = false; // the node has taken it
+    let begun = false; // something was written
+    let countedAt = -Infinity;
+    const save = () => {
+      if (!count || this.stopped || !(begun || (accepted && signal.aborted))) return;
+      countedAt = performance.now();
+      try {
+        count(all.count(() => guessInput(body)));
+      } catch (err) {
+        console.error("usage: not saved:", err instanceof Error ? err.message : err);
+      }
+    };
+    this.counting.add(save);
 
     let writing = false; // this reply holds one of the node's slots
     const give = () => {
@@ -196,6 +241,7 @@ export class NodeQueue {
       });
       c.onReached?.(true);
       if (!res.ok) return { error: await errorOf(res), status: res.status, clean: true };
+      accepted = true;
       out.open();
       let clean = true;
       let next: string | undefined;
@@ -207,6 +253,7 @@ export class NodeQueue {
           const choice = e.choices?.[0];
           if (clean && (choice?.finish_reason || (choice && choice.delta?.role === undefined))) {
             clean = false;
+            begun = true;
             clearTimeout(silent);
             wait(false);
             all.goesOn();
@@ -220,6 +267,7 @@ export class NodeQueue {
           ended ||= !!choice?.finish_reason;
           const chunk = all.add(e);
           if (chunk) out.send(chunk);
+          if (performance.now() - countedAt >= COUNT_MS) save();
         }
       } finally {
         clearTimeout(silent);
@@ -235,12 +283,13 @@ export class NodeQueue {
           writing = true;
           if (!resumeId) wait(false);
         }
-        if (turn.left <= 0) turn.left = this.slice;
+        if (turn.left <= 0) turn.left = this.slice();
         if (!resumeId) all.queuedMs = performance.now() - started;
         const r = await part();
         const busy = r.error && r.clean && (r.error.code === "queue_full" || r.error.code === "queue_timeout");
         if (busy && Date.now() - (busySince ??= Date.now()) < BUSY_FOR_MS) {
           // The node is full with others' requests and has not looked at this one: ask again.
+          accepted = begun;
           wait(true);
           await sleep(this.opt.retryMs ?? KEEP_ALIVE_MS, signal);
           continue;
@@ -254,13 +303,14 @@ export class NodeQueue {
         turn.left -= all.partTokens;
         if (!r.next) {
           if (!r.ended && resumeId) throw new Error(CUT_OFF);
-          if (turn.left < this.slice / 8) turn.left = 0; // too little left for another request: that one is a new turn
+          if (turn.left < this.slice() / 8) turn.left = 0; // too little left for another request: that one is a new turn
           give();
           if (all.usage && body.stream_options?.include_usage) out.send(all.usage);
           if (r.ended) out.write("data: [DONE]\n\n");
           out.end();
           return;
         }
+        save();
         all.pausedAt = performance.now();
         resumeId = r.next;
         turn.left = 0;
@@ -276,6 +326,8 @@ export class NodeQueue {
       if (all.usage) out.send(all.usage);
       out.error({ code: "cut_off", type: "server_error", message: CUT_OFF });
     } finally {
+      save();
+      this.counting.delete(save);
       give();
       wait(false);
       if (last && this.paused.has(last)) void free(last); // stopped or cut off: it won't be resumed
@@ -362,6 +414,26 @@ class Joined {
   private head: { id: unknown; created: unknown } | null = null;
   /** Something other than thinking was written. */
   private said = false;
+  /** What this part has written, until the node says how many tokens that was. */
+  private pieces = 0;
+  private chars = 0;
+
+  constructor(private readonly measured: (tokens: number, ms: number) => void) {}
+
+  /** What the reply has used so far. Input that a later part read again isn't the person's: the first part's counts. */
+  count(guessInput: () => number): Count {
+    const u = this.usage?.usage as Json | undefined;
+    // A chunk is a token or a few.
+    const open = Math.max(this.pieces, Math.ceil(this.chars / CHARS_PER_TOKEN));
+    const thinking = u?.completion_tokens_details?.reasoning_tokens;
+    return {
+      input: u ? Number(u.prompt_tokens) || 0 : guessInput(),
+      cached: Number(u?.prompt_tokens_details?.cached_tokens) || 0,
+      output: (Number(u?.completion_tokens) || 0) + open,
+      thinking: typeof thinking === "number" ? thinking : null,
+      estimated: !u || open > 0,
+    };
+  }
 
   /** The next part writes its first token. */
   goesOn() {
@@ -380,6 +452,9 @@ class Joined {
     if (!this.head) this.head = { id: e.id, created: e.created };
     else if (choice?.delta?.role !== undefined) return null;
     if (choice?.delta?.content || choice?.delta?.tool_calls) this.said = true;
+    const n = lengthOf(choice?.delta);
+    if (n > 0) this.pieces++;
+    this.chars += n;
     // The node saw the last part only.
     if (choice?.truncated_in_thinking && this.said) delete choice.truncated_in_thinking;
     return { ...e, ...this.head };
@@ -387,6 +462,8 @@ class Joined {
 
   private addUsage(e: Json) {
     this.partTokens = Number(e.usage.completion_tokens) || 0;
+    this.pieces = this.chars = 0;
+    if (e.timings?.predicted_n > 0 && e.timings.predicted_ms > 0) this.measured(e.timings.predicted_n, e.timings.predicted_ms);
     if (!this.usage) {
       this.usage = { ...e, ...this.head };
       if (e.timings) this.usage.timings = { ...e.timings, queue_ms: Math.round((Number(e.timings.queue_ms) || 0) + this.queuedMs) };
@@ -406,6 +483,28 @@ class Joined {
       this.usage.timings.paused_ms = Math.round(this.pausedMs); // not the node's: how long the reply stood still
     }
   }
+}
+
+// For replies that ended without the node's numbers.
+const CHARS_PER_TOKEN = 4;
+const IMAGE_TOKENS = 1000;
+
+/** The characters in a piece of a reply, or in a message. */
+function lengthOf(m: Json | undefined): number {
+  const text = (s: unknown) => (typeof s === "string" ? s.length : 0);
+  const calls = Array.isArray(m?.tool_calls) ? (m.tool_calls as Json[]) : [];
+  return text(m?.content) + text(m?.reasoning_content) + calls.reduce((n, c) => n + text(c?.function?.name) + text(c?.function?.arguments), 0);
+}
+
+/** About how many tokens a request's prompt has. */
+function guessInput(body: Json): number {
+  let chars = body.tools ? JSON.stringify(body.tools).length : 0;
+  let images = 0;
+  for (const m of (body.messages ?? []) as Json[]) {
+    chars += lengthOf(m) + 16; // what stands around each message
+    if (Array.isArray(m.content)) for (const p of m.content as Json[]) p.type === "text" ? (chars += String(p.text ?? "").length) : images++;
+  }
+  return Math.ceil(chars / CHARS_PER_TOKEN) + images * IMAGE_TOKENS;
 }
 
 async function errorOf(res: Response): Promise<Json> {

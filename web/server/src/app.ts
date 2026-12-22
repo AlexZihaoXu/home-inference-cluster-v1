@@ -18,6 +18,7 @@ import { errorText, parseEventId, RunManager, type Generate, type Run, type Wire
 import { deriveStats, parseStats } from "./stats.ts";
 import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type UiSource } from "./steps.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
+import { Ledger } from "./usage/ledger.ts";
 import { AllowedLinks } from "./web/links.ts";
 import { numberedSources, SourceIds } from "./web/source-ids.ts";
 import { FallbackSearchProvider } from "./web/fallback.ts";
@@ -118,7 +119,8 @@ export function createApp(
   const clock = opts.clock ?? (() => performance.now());
   const setup = new Setup(accounts, config.adminSetupWindowS, clock);
   const cookie = new SessionCookie(config.https);
-  const node = opts.node ?? new NodeClient(config.node.url, config.node.key, config.node.model, config.maxOutputTokens, config.sliceTokens);
+  const ledger = new Ledger(store.db, opts.now);
+  const node = opts.node ?? new NodeClient(config.node.url, config.node.key, config.node.model, config.maxOutputTokens, { slice: config.sliceTokens, count: (use) => ledger.open(use) });
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
   // The web tools send their requests through a node's web proxy when one is configured and works, else from here.

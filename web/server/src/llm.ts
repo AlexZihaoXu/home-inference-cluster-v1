@@ -19,6 +19,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { FILES_PROMPT } from "./files/prompt.ts";
 import { NodeQueue } from "./node-queue.ts";
 import { PHOTOS_PROMPT } from "./photos/prompt.ts";
+import type { Count, Use } from "./usage/ledger.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
 import { TOOL_LIMIT_TEXT, type StepView, type StoredSteps } from "./steps.ts";
@@ -193,9 +194,14 @@ export class NodeClient {
     private readonly key: string,
     private readonly modelId?: string,
     private readonly maxOutput?: number,
-    sliceTokens = 8192,
+    opt: {
+      /** Tokens a reply writes before others get a turn. */
+      slice?: number | (() => number);
+      /** Counts what each request uses. */
+      count?: (use: Use) => (c: Count) => void;
+    } = {},
   ) {
-    this.queue = new NodeQueue(sliceTokens);
+    this.queue = new NodeQueue(opt.slice ?? 2048, { count: opt.count });
   }
 
   /** Read /v1/models (cached for a minute). Throws when the node can't be reached. */
@@ -286,7 +292,7 @@ export class NodeClient {
     let toolCalls = 0;
     let turns = 0;
     let cutOff = 0;
-    const fetch = this.queue.caller({ chat: opts.sessionId, person: opts.person, onWait: opts.sink.waiting, onReached: (ok) => (unreachable = !ok) });
+    const fetch = this.queue.caller({ chat: opts.sessionId, person: opts.person, category: "chat", onWait: opts.sink.waiting, onReached: (ok) => (unreachable = !ok) });
     const has = (name: string) => tools.some((t) => t.name === name);
     const agent = new Agent({
       initialState: {
@@ -390,7 +396,7 @@ export class NodeClient {
     const msg = await this.models.completeSimple(model, {
       systemPrompt: "You write short, specific chat titles.",
       messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    }, { maxTokens: 256, signal: AbortSignal.any([signal, late.signal]), fetch: this.queue.caller({ ...whose, short: true, onWait }) })
+    }, { maxTokens: 256, signal: AbortSignal.any([signal, late.signal]), fetch: this.queue.caller({ ...whose, category: "title", short: true, onWait }) })
       .finally(() => clearTimeout(timer));
     if (msg.stopReason === "error" || msg.stopReason === "aborted") return null;
     const text = msg.content.filter((c): c is TextContent => c.type === "text").map((c) => c.text).join("");

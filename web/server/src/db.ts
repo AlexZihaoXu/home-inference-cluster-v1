@@ -3,6 +3,7 @@
 import { Database } from "bun:sqlite";
 import { migrateAccounts } from "./accounts/migration.ts";
 import type { FileRow } from "./files/state.ts";
+import { migrateUsage } from "./usage/ledger.ts";
 
 /** Named parameters for bun:sqlite (strict mode: "$id" binds to key "id"). */
 const named = (o: object) => o as Record<string, string | number | null>;
@@ -213,6 +214,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
       CREATE INDEX IF NOT EXISTS photo_sets_chat ON photo_sets(chat_id);
     `);
   },
+  // 8: who used how many tokens (usage/ledger.ts).
+  migrateUsage,
 ];
 
 export function migrate(db: Database): number {
