@@ -1,0 +1,175 @@
+# The API for other programs
+
+Apps and scripts can use the models here through an API that works like OpenAI's: give them the address, a key and the
+name of a model.
+
+- **Address:** the web app's own, with `/v1`, for example `http://100.100.1.3:8490/v1`. **Settings > API keys** shows it.
+  For now it's reachable over Tailscale only.
+- **Key:** make one in **Settings > API keys**. It's shown once.
+- **Model:** `GET /v1/models` lists them, and the same settings page shows the one the chats use.
+
+## Contents
+
+1. [Examples](#1-examples)
+2. [Keys](#2-keys)
+3. [Models](#3-models)
+4. [Chat completions](#4-chat-completions)
+5. [Waiting](#5-waiting)
+6. [Errors](#6-errors)
+7. [Limits](#7-limits)
+8. [What isn't here](#8-what-isnt-here)
+
+## 1. Examples
+
+**curl**
+
+```sh
+curl http://100.100.1.3:8490/v1/chat/completions \
+  -H "Authorization: Bearer YOUR_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "nemochonk-nano-95b-a7b_mxfp4", "messages": [{"role": "user", "content": "Hello!"}]}'
+```
+
+With `"stream": true` in the body and `curl -N` the answer comes as it's written.
+
+**Python**, with the official `openai` package:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://100.100.1.3:8490/v1", api_key="YOUR_KEY")
+
+stream = client.chat.completions.create(
+    model="nemochonk-nano-95b-a7b_mxfp4",
+    messages=[{"role": "user", "content": "Hello!"}],
+    stream=True,
+)
+for chunk in stream:
+    if chunk.choices:
+        print(chunk.choices[0].delta.content or "", end="", flush=True)
+```
+
+**JavaScript**, with the official `openai` package:
+
+```js
+import OpenAI from "openai";
+
+const client = new OpenAI({ baseURL: "http://100.100.1.3:8490/v1", apiKey: process.env.API_KEY });
+const answer = await client.chat.completions.create({
+  model: "nemochonk-nano-95b-a7b_mxfp4",
+  messages: [{ role: "user", content: "Hello!" }],
+  reasoning_effort: "low",
+});
+console.log(answer.choices[0].message.content);
+```
+
+## 2. Keys
+
+- Send the key in a header: `Authorization: Bearer YOUR_KEY`. Never in the URL.
+- A key looks like `sk-inf-` and 43 letters and digits. The server only keeps a hash of it, so a lost key can't be looked
+  up: delete it and make another. Everyone can have 20.
+- What it uses counts for its owner, under the key's name, in **Settings > Usage**. Renaming a key changes the name there at
+  once; what a deleted key has used stays.
+- **It stops working at once** (running answers too) when it's deleted, when an admin switches it off, and when the account
+  is disabled or removed, or has a temporary password that hasn't been replaced yet. Changing one's password doesn't touch the keys.
+- A key only opens `/v1`: nobody can read chats, change settings or make more keys with it. Signing in on the web page, in
+  turn, doesn't open `/v1`.
+
+## 3. Models
+
+`GET /v1/models` lists them, `GET /v1/models/{id}` gives one. Besides OpenAI's four fields:
+
+| Field | Meaning |
+|---|---|
+| `name` | what the model is called here |
+| `available` | a node can write with it right now |
+| `context_length` | tokens, prompt and answer together |
+| `images`, `tools` | whether it takes them |
+| `reasoning_efforts`, `default_reasoning_effort` | how much it can think |
+
+A model stays in the list while its node is off or loading.
+
+## 4. Chat completions
+
+`POST /v1/chat/completions`, in OpenAI's format, streaming or not. Programs get the bare model: no system prompt, web
+search, files or widgets of ours.
+
+**Used**
+
+| Field | Notes |
+|---|---|
+| `model`, `messages` | roles `system`, `developer`, `user`, `assistant`, `tool`; `content` a text or `text` and `image_url` parts; `tool_calls` and `reasoning_content` in assistant messages |
+| `stream`, `stream_options.include_usage` | usage comes in a last chunk, only when asked for |
+| `max_completion_tokens`, `max_tokens` | **thinking and answer together**. Without either: 65,536 (or the model's context, if that is less) |
+| `temperature`, `top_p`, `seed`, `stop` | as with OpenAI; `stop` up to 4 texts |
+| `min_p`, `top_k` | not OpenAI's; in the Python client through `extra_body` |
+| `tools`, `tool_choice` | functions |
+| `reasoning_effort` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` (or `max`); one the model doesn't have becomes the nearest. Also `reasoning.effort`, `reasoning.enabled`, `chat_template_kwargs.reasoning_effort`, `chat_template_kwargs.enable_thinking` and `enable_thinking`, for programs that use those |
+| `response_format` | passed on to the engine. The current one only does `{"type": "text"}` and refuses the others |
+
+**Images** have to be in the request itself, as `data:image/png;base64,…` (or JPEG, GIF, BMP), in user messages. Links
+aren't opened. More: [node-api.md, Images](node-api.md#images).
+
+**Refused** with `400`, because the answer wouldn't be what was asked for: `n` other than 1, `logprobs`, `top_logprobs`, audio
+(`audio`, `modalities`), the old `functions` and `function_call`, `web_search_options`, tools that aren't functions, and values
+out of range.
+
+**Ignored**, like any field that isn't known here: `frequency_penalty`, `presence_penalty`, `logit_bias`, `parallel_tool_calls`,
+`user`, `metadata`, `store`, `service_tier`, `prediction`, `verbosity`, a message's `name`, a function's `strict`, an image's `detail`.
+
+**The answer** has OpenAI's fields. The model's thinking, if any, is in `reasoning_content` (in `message`, or in a chunk's
+`delta`), a field OpenAI doesn't have. `usage.prompt_tokens_details.cached_tokens` says how much of the prompt the model still knew.
+
+## 5. Waiting
+
+Programs and chats share the same nodes and take turns: a long answer is written in slices, and after each one it's
+someone else's turn. To the program that is only a pause.
+
+- **Streams** begin at once. While nothing is written, they send a comment (`: keep-alive`) every 5 seconds, which clients
+  pass over, so that nothing on the way takes the connection for dead.
+- **Answers in one piece** come when they're finished, and nothing is sent before that. This server never ends such a
+  connection, but the client may: the official ones give up after 10 minutes and then ask again, twice. **For long answers use
+  a stream**, or raise the client's `timeout`.
+- When the program closes the connection, the writing stops.
+
+## 6. Errors
+
+```json
+{"error": {"message": "temperature must be a number from 0 to 2.", "type": "invalid_request_error", "param": "temperature", "code": "invalid_value"}}
+```
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `invalid_json`, `invalid_value`, `missing_required_parameter`, `unsupported_parameter`, … | something in the request; `param` says which field |
+| 400 | `context_length_exceeded` | prompt and answer don't fit into the model's context |
+| 401 | `missing_api_key`, `invalid_api_key` | no key, or one that doesn't work (the message says why) |
+| 404 | `model_not_found`, `unknown_url` | |
+| 405 | `method_not_allowed` | |
+| 413 | `payload_too_large` | over 32 MiB |
+| 415 | `unsupported_media_type` | not `Content-Type: application/json` |
+| 421 | `unknown_host` | the server was reached under a name it doesn't know (`allowed_hosts` in its config) |
+| 429 | `too_many_requests`, `too_much_at_once` | see [Limits](#7-limits) |
+| 429 | `too_many_wrong_keys` | many tries with keys that don't work; working keys aren't held up |
+| 429 | `busy` | the node is full with others' requests, for 10 minutes already |
+| 502 | `engine_error`, `cut_off` | the engine failed, or the answer broke off |
+| 503 | `model_unavailable`, `model_loading`, `busy` | no node can write with this model now, or the server has too many large requests |
+| 504 | `timeout` | the answer took longer than the node allows |
+
+- `429` and `503` come with `Retry-After` in seconds. The official clients wait and try again by themselves.
+- When something goes wrong after a stream has begun, it ends with `data: {"error": {…}}` and without `[DONE]`. The official
+  clients turn that into an exception.
+- Each answer has an `X-Request-Id`.
+
+## 7. Limits
+
+- 10 requests at the same time with one key, waiting ones included.
+- 32 MiB for one request, images included; 64 MiB for all of one person's running requests, 96 MiB for everyone's.
+- 5,000 messages and 512 tools in one request.
+- No limits on tokens.
+
+## 8. What isn't here
+
+- Other endpoints of OpenAI's: `/v1/responses`, `/v1/completions`, embeddings, files, …
+- **Web pages of other sites can't use the API from the browser:** there are no CORS headers, so browsers block that. A key
+  in a web page would be readable by its visitors anyway. Programs, scripts, servers and desktop apps aren't affected.
+- Prompts and answers aren't stored or logged. Kept are the numbers: when, which key, which model, how many tokens, how long.
