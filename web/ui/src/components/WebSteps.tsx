@@ -97,7 +97,7 @@ export function pageProblem(error: string): string {
 function StepDetails({ step }: { step: Step }) {
   const v = step.view;
   if (step.skipped) return <p>Not run: this reply had used all its steps.</p>;
-  if (!v) return <p>{step.status === "running" ? "Working…" : "No details."}</p>;
+  if (!v) return <p>{step.status === "running" ? "Working…" : fileVerbs(step) ? "Stopped before it was finished, so nothing was changed." : "No details."}</p>;
   if (v.kind === "file") return <FileDetails v={v} />;
   if (v.error) {
     if (v.kind === "search") return <p className="break-words">{`The search didn't work: ${v.error}.`}</p>;

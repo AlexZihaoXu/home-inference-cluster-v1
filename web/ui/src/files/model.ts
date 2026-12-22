@@ -79,15 +79,18 @@ export interface CardRow {
   path: string;
   card: FileCardInfo | null;
   draft: FileDraft | null;
+  /** The draft that's growing now; one before it is whole and only waits to be saved. */
+  growing: boolean;
 }
 /** One row for each file: those written so far, and those being written (a file that's being changed again keeps its row). */
 export function cardRows(cards: readonly FileCardInfo[], drafts: readonly FileDraft[]): CardRow[] {
-  const rows: CardRow[] = cards.map((card) => ({ key: card.path, path: card.path, card, draft: null }));
+  const rows: CardRow[] = cards.map((card) => ({ key: card.path, path: card.path, card, draft: null, growing: false }));
   for (const d of drafts) {
     if (!d.path && !d.text) continue; // the name comes in a moment
     const row = d.path ? rows.find((r) => r.path === d.path) : undefined;
-    if (row) row.draft = d;
-    else rows.push({ key: d.path || `draft-${d.id}`, path: d.path, card: null, draft: d });
+    const growing = d === drafts[drafts.length - 1];
+    if (row) Object.assign(row, { draft: d, growing });
+    else rows.push({ key: d.path || `draft-${d.id}`, path: d.path, card: null, draft: d, growing });
   }
   return rows;
 }

@@ -180,7 +180,8 @@ export class Run {
     this.endThinking();
     this.phase = "tool";
     const old = this.drafts.get(d.id);
-    this.drafts.set(d.id, { ...d, sent: old?.sent ?? null, sentPath: old?.sentPath ?? "" });
+    // (A call that is broken off ends with empty arguments.)
+    this.drafts.set(d.id, { ...d, path: d.path || (old?.path ?? ""), text: d.text || (old?.text ?? ""), sent: old?.sent ?? null, sentPath: old?.sentPath ?? "" });
     if (!old) this.sendDrafts();
     else this.draftTimer ??= setTimeout(() => this.sendDrafts(), DRAFT_MS);
   }
@@ -212,7 +213,11 @@ export class Run {
     this.endThinking();
     const turn = this.turns[this.turns.length - 1];
     if (!turn) return;
-    turn.calls = calls.map((c) => ({ ...c, at: this.text.length }));
+    // A call that was broken off can arrive without its arguments: what is known is which file it was for.
+    turn.calls = calls.map((c) => {
+      const path = this.drafts.get(c.id)?.path;
+      return { ...c, args: path && c.args.path === undefined ? { ...c.args, path } : c.args, at: this.text.length };
+    });
     this.sendDrafts();
     for (const id of [...this.drafts.keys()]) if (!calls.some((c) => c.id === id)) this.drafts.delete(id);
   }

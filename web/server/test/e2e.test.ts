@@ -451,6 +451,7 @@ describe("web server against the mock node", () => {
     w = await waitIdle(chat.id);
     expect(w.messages.at(-1).status).toBe("stopped");
     expect(w.messages.at(-1).files).toEqual([]);
+    expect(w.messages.at(-1).steps).toMatchObject([{ name: "write", status: "error", args: { path: "long.md" } }]);
     expect(w.files.find((f: any) => f.path === "long.md").history).toHaveLength(1);
     // The chat goes on after the cut-off call.
     await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "/faster", parentId: w.messages.at(-1).id } });

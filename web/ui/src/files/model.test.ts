@@ -26,7 +26,7 @@ test("the running reply's changes go on top of the saved files", () => {
 test("a file being written takes the row of its card; one without a name waits", () => {
   const d = (id: string, path: string, text = "") => ({ id, name: "write" as const, path, text, lines: 1 });
   const cards = cardsOf([step("1", { id: "r1" })]);
-  expect(cardRows(cards, [d("x", "a.html"), d("y", "b.md"), d("z", ""), d("w", "", "text")]).map((r) => [r.key, !!r.card, !!r.draft])).toEqual([["a.html", true, true], ["b.md", false, true], ["draft-w", false, true]]);
+  expect(cardRows(cards, [d("x", "a.html"), d("y", "b.md"), d("z", ""), d("w", "", "text")]).map((r) => [r.key, !!r.card, !!r.draft, r.growing])).toEqual([["a.html", true, true, false], ["b.md", false, true, false], ["draft-w", false, true, true]]);
 });
 
 test("what a card opens", () => {

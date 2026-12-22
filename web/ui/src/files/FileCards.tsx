@@ -29,14 +29,14 @@ export function FileCards({ cards, drafts, live, busy, api }: { cards: readonly 
         r.card?.action === "delete" && !r.draft ? (
           <DeleteCard key={`${r.key}?`} card={r.card} live={live} busy={busy} api={api} />
         ) : (
-          <FileCard key={r.key} path={r.path} card={r.card} draft={r.draft} live={live} api={api} />
+          <FileCard key={r.key} path={r.path} card={r.card} draft={r.draft} growing={r.growing} live={live} api={api} />
         ),
       )}
     </div>
   );
 }
 
-function FileCard({ path, card, draft, live, api }: { path: string; card: FileCardInfo | null; draft: FileDraft | null; live: boolean; api: FilesApi }) {
+function FileCard({ path, card, draft, growing, live, api }: { path: string; card: FileCardInfo | null; draft: FileDraft | null; growing: boolean; live: boolean; api: FilesApi }) {
   const [appears] = useState(live);
   const file = api.files.find((f) => f.path === path);
   const target: Target = card ? targetOf(card, api.files) : { path, id: null };
@@ -45,11 +45,11 @@ function FileCard({ path, card, draft, live, api }: { path: string; card: FileCa
   return (
     <div className={cn("file-card", appears && "file-in")} data-open={open || undefined}>
       <button type="button" className="file-card-button" disabled={!path} aria-pressed={open} aria-label={open ? `Close ${name}` : `Open ${name}`} onClick={() => api.toggle(target)} />
-      <FileTile path={path} busy={!!draft} />
+      <FileTile path={path} busy={growing} />
       <span className="file-card-text">
         <span className="file-card-title" title={path || undefined}>{name}</span>
-        <span className="file-card-line" role={draft ? "status" : undefined}>
-          {draft ? <><span className="shimmer-text">{draft.name === "edit" ? "Editing" : "Writing"}</span>{draft.lines > 0 && ` · ${linesLabel(draft.lines)}`}</> : cardLine(card!, file)}
+        <span className="file-card-line" role={growing ? "status" : undefined}>
+          {draft && !growing ? `${labelOf(path)} · ${linesLabel(draft.lines)}` : draft ? <><span className="shimmer-text">{draft.name === "edit" ? "Editing" : "Writing"}</span>{draft.lines > 0 && ` · ${linesLabel(draft.lines)}`}</> : cardLine(card!, file)}
         </span>
       </span>
       {card && !draft && (
