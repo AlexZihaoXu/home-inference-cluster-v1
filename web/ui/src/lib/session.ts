@@ -60,7 +60,6 @@ export async function checkSession(): Promise<void> {
   checkedAt = Date.now();
   try {
     const s = await api.session();
-    document.title = s.product;
     if (s.user) {
       if (now.kind === "in" && now.user.id !== s.user.id) return startOver(); // someone else, in another tab
       entered(s.user, s.product);

@@ -54,6 +54,8 @@ function Shell() {
   const [chat, setChat] = useState<ChatSummary | null>(null);
   const chatId = /^\/c\/([A-Za-z0-9]{1,32})$/.exec(path)?.[1] ?? null;
   const mode = modeOf(path);
+  // The tab says where one is.
+  useEffect(() => void (document.title = mode === "code" ? "Code" : "Chat"), [mode]);
 
   useEffect(() => localStorage.setItem(WIDTH_KEY, String(width)), [width]);
   useEffect(() => localStorage.setItem(OPEN_KEY, open ? "1" : "0"), [open]);
