@@ -13,6 +13,7 @@
 
 import { FADE_EASING, SMOOTH, type SmoothConfig } from "./smooth-config";
 import { maskMath, mathReady, scanMathCached, type MathSpan } from "./math";
+import { findMarkers, markerHold } from "./citations";
 
 // ---------------------------------------------------------------------------------------------------
 // 1. The spring
@@ -148,6 +149,12 @@ export function safeCut(text: string, n: number, final: boolean): number {
   if (cut > hold) cut = hold;
   const spans = math?.spans ?? [];
   const t = math ? maskMath(text, spans) : text;
+  // A citation marker that's still arriving ("[S", "[S3, S", "[S3]" that "[S5]" may follow): wait at its start,
+  // so the chip appears once, whole (lib/citations).
+  if (!final) {
+    const h = markerHold(t);
+    if (h >= 0) hold = Math.min(hold, h);
+  }
   return Math.min(hold, cutRules(t, cut, final, spans));
 }
 
@@ -222,6 +229,15 @@ function cutRules(t: string, n: number, final: boolean, spans: MathSpan[]): numb
             else if (nl < 0) return final ? len : ob;
           } else if (cb + 1 >= len) return final ? len : ob; // can't tell yet whether "(" follows
         } else if (nl < 0) return final ? len : ob;
+      }
+    }
+
+    // Inside a complete run of citation markers ("[S3, S5]"): show it whole (it renders as one chip).
+    if (t.includes("[S")) {
+      const ml = lineStart(t, cut);
+      const me = lineEnd(t, cut);
+      for (const r of findMarkers(t.slice(ml, me < 0 ? len : me))) {
+        if (cut > ml + r.start && cut < ml + r.end) cut = ml + r.end;
       }
     }
 

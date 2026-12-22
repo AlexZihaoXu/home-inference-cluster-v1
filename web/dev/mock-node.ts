@@ -114,11 +114,15 @@ function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
   }
   if (results.length === 0) return { calls: [{ name: "web_search", args: { query: query.slice(0, 120) } }] };
   const urls = [...results.join("\n").matchAll(/^\s*URL: (\S+)/gm)].map((m) => m[1]!);
-  const titles = [...results.join("\n").matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]!);
+  // Source numbers as the server gives them ("[S3] Title" in a search, "Source: [S3]" on a page).
+  const ids = [...new Set([...results.join("\n").matchAll(/^\s*(?:Source: )?\[(S\d+)\]/gm)].map((m) => m[1]!))];
   if (wantsRead && !opened && urls[0]) return { calls: [{ name: "open_page", args: { url: urls[0] } }], say: "The first result looks the most relevant, so I'll read it before answering." };
   const failed = results.some((r) => /^(This URL can't|Opening the page failed|The search failed|Search is not available)/.test(r));
-  const site = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
-  const cite = (k: number) => (urls[k] ? ` [${site(urls[k]!)}](${urls[k]})` : "");
+  // Citations the way the real model writes them: by number, alone or several at once.
+  const cite = (...ks: number[]) => {
+    const list = ks.map((k) => ids[k]).filter(Boolean);
+    return list.length ? ` [${list.join(", ")}]` : "";
+  };
   const one = /(^|\s)\/one\b/i.test(userText); // "/one": cite one link
   // Chips like ChatGPT's: after the sentence, list or table a source backs; a table with number columns.
   const answer = failed && urls.length === 0
@@ -127,7 +131,9 @@ function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
         `Here is what I found about **${query}**${opened ? ", after reading the first page" : ""}. The results agree on the main point.${cite(0)}`,
         "",
         ...(one ? [] : [
-          `The most recent one adds a detail from this week, and the page I read gives the background in more depth.${cite(1)}`,
+          `The most recent one adds a detail from this week, and the page I read gives the background in more depth.${cite(1, 2)}`,
+          "",
+          `For the details, see [the full write-up](${urls[1] ?? "https://example.org/write-up"}), which is a normal link that keeps its words.`,
           "",
           "| Option | Price | Change | Notes |",
           "|---|---|---|---|",
@@ -135,7 +141,11 @@ function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
           "| Team plan | $1,249.00 | −3.5% | Yearly, up to 10 users |",
           "| Enterprise | — | 0% | Ask for a quote |",
           "",
-          cite(2).trim() || cite(0).trim(),
+          (ids[2] ? `[${ids[2]}][${ids[0]}]` : cite(0).trim()),
+          "",
+          "```bash",
+          "curl -s https://example.org/api",
+          "```" + (ids[1] ? `[${ids[1]}]` : ""),
           "",
           `See also [the plain example page](https://example.org/plain-link) for a link that isn't a source.`,
         ]),

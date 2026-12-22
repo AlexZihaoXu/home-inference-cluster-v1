@@ -13,7 +13,8 @@
 import { CodeBlockCopy } from "@/components/CopyCode";
 import { FadeBlock, FadeContext, type FadeContextValue, type FadeSource } from "@/components/FadeBlock";
 import { LinkDialogRequest } from "@/components/LinkDialog";
-import { SourceChip, textOfChildren, useSource } from "@/components/SourceChip";
+import { SourceGroup } from "@/components/SourceChip";
+import { citeMarkers, fenceMarkers } from "@/lib/citations";
 import { normalizeMath } from "@/lib/math";
 import { loadMath, mathRenderer, subscribeMath } from "@/lib/math-loader";
 import { tableCells } from "@/lib/table-cells";
@@ -90,6 +91,7 @@ export const hardenedRehypePlugins = [
     },
   ],
   tableCells,
+  citeMarkers,
 ] as ComponentProps<typeof Streamdown>["rehypePlugins"];
 
 // The -default themes: every code token is >= 4.5:1 on the code background, unlike github-light (#e36209 at
@@ -108,6 +110,22 @@ const currentPlugins = () => {
 // No completing of an unclosed $$ while streaming: smooth streaming waits for the closing one instead
 // (lib/math mathHold), and a $$ that's never closed stays text.
 const remendOptions = { katex: false };
+
+/** normalizeMath after fenceMarkers, with one map back to the text as received. */
+function normalizeAnswer(t: string) {
+  const f = fenceMarkers(t);
+  const m = normalizeMath(f.text);
+  if (f.inserted.length === 0) return m;
+  const ins = f.inserted;
+  // Position in the fixed text → in the received text: minus the newlines inserted before it.
+  const back = (i: number) => {
+    let n = 0;
+    while (n < ins.length && ins[n]! < i) n++;
+    return i - n;
+  };
+  const toMath = m.toSource;
+  return { ...m, toSource: toMath ? (i: number) => back(toMath(i)) : back };
+}
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown> & {
   /** Fade in the newest letters (smooth streaming); null for text that doesn't animate. */
@@ -156,20 +174,14 @@ function MarkdownCode(props: CodeProps) {
   // Inline code: focusable, so the floating copy button (CopyCode) can be reached with the keyboard.
   return <DefaultCode {...props} tabIndex={0} />;
 }
-const DefaultLink = defaultComponents.a as (p: HTMLAttributes<HTMLElement> & { href?: string; node?: unknown; children?: ReactNode }) => ReactNode;
-
-/** A link to one of the reply's sources shows as a source chip (SourceChip); other links as usual. */
-function MarkdownLink(props: HTMLAttributes<HTMLElement> & { href?: string; node?: unknown; children?: ReactNode }) {
-  const source = useSource(props.href);
-  if (source) return <SourceChip source={source} label={textOfChildren(props.children)} />;
-  return <DefaultLink {...props} />;
-}
-const markdownComponents = { code: MarkdownCode, a: MarkdownLink } as ComponentProps<typeof Streamdown>["components"];
+// Citations: the model's markers ("[S3]", lib/citations citeMarkers), shown as source chips (SourceChip).
+const markdownComponents = { code: MarkdownCode, "source-group": SourceGroup } as ComponentProps<typeof Streamdown>["components"];
 
 export const MessageResponse = memo(
   ({ className, fade = null, children, ...props }: MessageResponseProps) => {
     // Formulas into the parser's one form; toSource maps positions back for the fade.
-    const norm = useMemo(() => (typeof children === "string" ? normalizeMath(children) : null), [children]);
+    // A citation marker right after a closing fence goes to its own line first (lib/citations fenceMarkers).
+    const norm = useMemo(() => (typeof children === "string" ? normalizeAnswer(children) : null), [children]);
     const toSource = norm?.toSource ?? null;
     // KaTeX loads on demand; if this rendered before it was there (formulas showed their source),
     // render again once it is (a new key: Streamdown's blocks are memoized by their text).

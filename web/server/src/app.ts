@@ -15,7 +15,8 @@ import { numberedSources, SourceIds } from "./web/source-ids.ts";
 import { FallbackSearchProvider } from "./web/fallback.ts";
 import { ExaProvider, KeenableProvider, ParallelProvider, StubSearchProvider, type SearchProvider } from "./web/search.ts";
 import { makeWebTools, SafePageReader, StubPageReader, type PageReader } from "./web/tools.ts";
-import { NodeWebProxy, proxiedFetch } from "./web/node-proxy.ts";
+import { NodeWebProxy, proxiedFetch, proxiedSafeFetch } from "./web/node-proxy.ts";
+import { checkHost, mentionsHost, SiteIcons } from "./web/site-icon.ts";
 
 export interface App {
   fetch(req: Request, server: Server<unknown>): Promise<Response>;
@@ -117,6 +118,10 @@ export function createApp(
   const proxy = config.webTools === "real" && config.webProxy.length > 0 ? new NodeWebProxy(config.webProxy) : null;
   if (proxy) console.log(`web tools: through the web proxy of ${config.webProxy.map((n) => n.name).join(", ")} (own connection as fallback)`);
   const searchFetch = proxy ? proxiedFetch(proxy) : undefined;
+  // Site icons for the source chips (web/site-icon.ts): the same safe fetch as open_page, small limits.
+  const siteIcons = new SiteIcons({
+    fetch: (u) => proxiedSafeFetch(proxy, u, { timeoutMs: 5000, maxBytes: 100_000, maxRedirects: 3, accept: "image/avif,image/webp,image/png,image/*;q=0.8,*/*;q=0.1" }),
+  });
   const exa = new ExaProvider({ apiKey: config.exaKey, fetch: searchFetch });
   const parallel = new ParallelProvider({ fetch: searchFetch });
   const keenable = new KeenableProvider({ fetch: searchFetch });
@@ -443,6 +448,37 @@ export function createApp(
     return json({ id, url: attachmentUrl(row), mime: kind.mime, size: bytes.length }, 201);
   }
 
+  /** A site's icon, for a host found in the user's own replies' steps; 204 when there's none (the chip shows a letter). */
+  async function siteIcon(raw: string): Promise<Response> {
+    let host: string;
+    try {
+      host = checkHost(raw);
+    } catch {
+      return noIcon("no-store");
+    }
+    if (config.webTools !== "real") return noIcon("no-store");
+    const known = () => store.stepsMentioning(user.id, host).some((t) => mentionsHost(t, host));
+    if (!known()) {
+      // A reply that's running saves its steps every second: save now and look again.
+      runs.flushAll();
+      if (!known()) return noIcon("no-store");
+    }
+    const icon = await siteIcons.get(host);
+    if (!icon) return noIcon("private, max-age=86400");
+    return new Response(icon.body, {
+      headers: {
+        "Content-Type": icon.mime,
+        "Cache-Control": "private, max-age=604800",
+        "Content-Disposition": "inline",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+      },
+    });
+  }
+  // 204, not 404: a missing icon is normal (the letter stays), and the browser logs no error for it.
+  function noIcon(cache: string): Response {
+    return new Response(null, { status: 204, headers: { "Cache-Control": cache } });
+  }
+
   function attachment(id: string): Response {
     const a = store.getAttachment(id, user.id);
     if (!a) return fail(404, "not found");
@@ -604,6 +640,7 @@ export function createApp(
       const body = await readJson(req);
       return json({ chat: chatSummary(store.createChat(user.id, body.incognito === true, ttl)) }, 201);
     }
+    if (p === "/api/site-icon" && m === "GET") return siteIcon(url.searchParams.get("host") ?? "");
     if (p === "/api/attachments" && m === "POST") return upload(req);
     const att = /^\/api\/attachments\/([A-Za-z0-9]{1,32})$/.exec(p);
     if (att && m === "GET") return attachment(att[1]!);

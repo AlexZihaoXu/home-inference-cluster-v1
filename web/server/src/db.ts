@@ -282,6 +282,17 @@ export class Store {
     return this.db.query<MessageRow, [string]>("SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at, id").all(chatId);
   }
 
+  /** The stored steps of the user's replies whose text contains "://<host>" (site icons: hosts the user has met). */
+  stepsMentioning(userId: string, host: string, limit = 20): string[] {
+    const like = `%://${host.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    return this.db
+      .query<{ steps: string }, [string, string, number]>(
+        "SELECT m.steps FROM messages m JOIN chats c ON c.id = m.chat_id WHERE c.user_id = ? AND m.steps LIKE ? ESCAPE '\\' LIMIT ?",
+      )
+      .all(userId, like, limit)
+      .map((r) => r.steps);
+  }
+
   getMessage(id: string): MessageRow | null {
     return this.db.query<MessageRow, [string]>("SELECT * FROM messages WHERE id = ?").get(id);
   }

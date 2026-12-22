@@ -151,9 +151,15 @@
   --answer-table-row: 37px;
 }
 .markdown {
+  /* Table lines: very faint and all the same, header included. Defined here so it follows the theme's --border. */
+  --table-line: color-mix(in oklab, var(--border) 60%, transparent);
   font-size: var(--answer-text);
   line-height: var(--answer-leading);
 }
+/* The answer starts and ends flush: an answer in a flex column keeps its first and last margins otherwise (no
+   collapsing in a flex item), which put 16 px more under "Thought for…". */
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
 .markdown p,
 .markdown ul,
 .markdown ol,
@@ -196,12 +202,12 @@
 }
 .markdown a:hover,
 .markdown [data-streamdown="link"]:hover { color: var(--link); text-decoration-color: currentColor; }
-/* A source chip: a small pill after the sentence, table or list it backs. */
+/* A source chip: a small pill after the sentence, table or list it backs (SourceChip). */
 .source-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 12rem;
+  max-width: 14rem;
   height: 20px;
   margin-inline-start: 4px;
   padding: 0 7px 0 3px;
@@ -215,9 +221,31 @@
   white-space: nowrap;
   transition: background-color 120ms, color 120ms;
 }
-.source-chip:hover, .source-chip:focus-visible, .source-chip[data-state="open"] { background: var(--accent); color: var(--foreground); }
-/* A chip alone on its line (after a table or list) sits at the start. */
-.markdown p > .source-chip:only-child { margin-inline-start: 0; }
+.source-chip:hover, .source-chip:focus-visible, .source-chip[aria-expanded="true"] { background: var(--accent); color: var(--foreground); }
+.source-chip-more { font-weight: 400; }
+/* A site's round mark: a neutral grey letter, or its icon once it has loaded (SiteIcon). */
+.site-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--muted-foreground);
+  color: var(--background);
+  font-size: 8.5px;
+  font-weight: 600;
+  line-height: 1;
+  position: relative;
+}
+.site-mark-icon { background: transparent; }
+/* Over the letter, invisible until it has loaded (not display: none: a lazy image without a box never loads). */
+.site-mark img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; }
+.site-mark-icon img { opacity: 1; }
+/* A chip at the start of its line (after a table, or a line of citations) has no gap before it. */
+.markdown .source-group[data-start] > .source-chip:first-child { margin-inline-start: 0; }
 .markdown blockquote { border-left: 3px solid var(--border); padding-left: 1em; color: var(--muted-foreground); }
 .markdown hr { border-color: var(--border); margin-block: 1.5em; }
 .markdown :not(pre) > code {
@@ -261,12 +289,12 @@
   font-size: inherit;
   text-align: left;
   vertical-align: top;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--table-line);
 }
 .markdown :is(td, th).cell-nowrap { white-space: nowrap; } /* set by lib/table-cells */
 .markdown :is(td, th):not(.cell-nowrap) { min-width: 12rem; } /* longer text wraps, but not into a narrow tower */
 .markdown :is(td, th).cell-num { text-align: right; font-variant-numeric: tabular-nums; } /* numbers, prices, percentages */
-.markdown th { font-weight: 600; white-space: nowrap; border-bottom-color: var(--table-rule); }
+.markdown th { font-weight: 600; white-space: nowrap; }
 .markdown :is(th, td):first-child { padding-left: 0; }
 .markdown :is(th, td):last-child { padding-right: 0; }
 .markdown tbody tr:last-child td { border-bottom: 0; }

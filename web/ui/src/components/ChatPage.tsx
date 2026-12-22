@@ -24,7 +24,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import type { FadeSource } from "@/components/FadeBlock";
 import type { ReactNode } from "react";
 import { CopyMessageButton } from "./CopyCode";
-import { type SourceMap, SourcesContext, sourceKey } from "./SourceChip";
+import { type SourceIds, SourceIdsContext, type SourceMap, SourcesContext, sourceKey } from "./SourceChip";
+import { markersToLinks } from "@/lib/citations";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine } from "./WebSteps";
 import { normalizeMath } from "@/lib/math";
 import { loadMath, mathRenderer } from "@/lib/math-loader";
@@ -168,6 +169,8 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   }
 
   const busy = running || !!view?.messages.some((m) => m.status === "streaming" && live?.messageId === m.id);
+  // Source numbers of the whole chat path: a reply may cite a page found in an earlier one.
+  const chatIds = useMemo(() => numberedSources(view?.messages ?? []), [view?.messages]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -186,6 +189,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
                 ) : (
                   <AssistantMessage
                     m={m}
+                    chatIds={chatIds}
                     live={live && live.messageId === m.id ? live : null}
                     following={follow}
                     disabled={busy}
@@ -356,9 +360,10 @@ function hidePartialFence(text: string) {
 }
 
 function AssistantMessage({
-  m, live, following, disabled, onRetry, onBranch, onSwitch,
+  m, chatIds, live, following, disabled, onRetry, onBranch, onSwitch,
 }: {
   m: ChatMessage;
+  chatIds: ReadonlyMap<string, Source>;
   live: LiveRun | null;
   following: boolean;
   disabled: boolean;
@@ -421,6 +426,11 @@ function AssistantMessage({
   const summary = foldSummary({ thought: items.some((it) => it.kind === "thinking"), thinkingMs, steps: allSteps });
   const sources = !live && !streaming ? (m.sources ?? []) : [];
   const sourceMap = useMemo(() => sourcesOf(m.sources, allSteps), [m.sources, allSteps]);
+  // Numbers this reply cites: its own pages first (also while it runs), then earlier ones in the chat.
+  const byId = useMemo<SourceIds>(() => {
+    const own = numberedSources([{ steps: allSteps, sources: m.sources }]);
+    return (id) => own.get(id) ?? chatIds.get(id);
+  }, [allSteps, m.sources, chatIds]);
   const thinkingClock = smoothThinking.clock;
   const textClock = smoothText.clock;
   const thinkingFade = useMemo(() => new Map<number, FadeSource>(), [thinkingClock]);
@@ -435,6 +445,7 @@ function AssistantMessage({
   return (
     <Message from="assistant" className="pt-1 pb-3">
       <SourcesContext.Provider value={sourceMap}>
+      <SourceIdsContext.Provider value={byId}>
       <MessageContent>
         {items.length > 0 && (
           <ReplySteps folded={folded} summary={summary} className={answer.text.trim() || streaming ? "mb-3" : "mb-1"}>
@@ -471,12 +482,13 @@ function AssistantMessage({
         {sources.length > 0 && <SourceList sources={sources} />}
         {!revealing && <EndNotes m={m} live={live} status={status} error={error} text={text} />}
       </MessageContent>
+      </SourceIdsContext.Provider>
       </SourcesContext.Provider>
       {!streaming && (
         <MessageActions className="-ml-1.5 min-h-7 min-w-0 gap-0.5">
           <Versions m={m} onSwitch={onSwitch} disabled={disabled} />
           <AnswerActions
-            answer={answer.text}
+            answer={markersToLinks(answer.text, byId)}
             m={live ? { ...m, status, thinkingMs, stats: live.stats ?? m.stats, stopReason: live.stopReason ?? m.stopReason } : m}
             disabled={disabled}
             onRetry={onRetry}
@@ -486,6 +498,23 @@ function AssistantMessage({
       )}
     </Message>
   );
+}
+
+/** Everything with a number ("S3") in these messages' steps and sources, by number. */
+function numberedSources(messages: ReadonlyArray<Pick<ChatMessage, "steps" | "sources">>): Map<string, Source> {
+  const out = new Map<string, Source>();
+  const put = (id: string | undefined, s: Source) => {
+    if (id && !out.has(id)) out.set(id, { ...s, id });
+  };
+  for (const m of messages) {
+    for (const s of m.sources ?? []) put(s.id, s);
+    for (const st of m.steps ?? []) {
+      const v = st.view;
+      if (v?.kind === "search" && !v.error) for (const r of v.results) put(r.id, r);
+      else if (v?.kind === "page" && !v.error) put(v.id, { title: v.title || v.finalUrl || v.url, url: v.finalUrl ?? v.url });
+    }
+  }
+  return out;
 }
 
 /**
