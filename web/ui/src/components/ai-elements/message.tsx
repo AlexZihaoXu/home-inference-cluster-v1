@@ -5,26 +5,28 @@
 // copy/download controls. MessageAction, the MessageBranch* parts (our versions come from the server)
 // and MessageToolbar were removed; the `ai` UIMessage type is replaced by a local role type.
 // INF-1 smooth streaming: MessageResponse takes a `fade` source and renders blocks through FadeBlock.
-// INF-1 r9: math. Formulas are rewritten into one form (lib/math normalizeMath); the parser and KaTeX
-// load on demand (lib/math-loader) and render through lib/rehype-math.
+// Long texts: MessageResponse cuts the text into parts itself (lib/split) and draws them with ../Segments.
+// INF-1 r9: math. Formulas are rewritten into one form (lib/math normalizeMath, in ../Segments); the parser and
+// KaTeX load on demand (lib/math-loader) and render through lib/rehype-math.
 // INF-1 r10: our own copy button on code blocks (works on plain HTTP; inline code gets the floating one
-// in ../CopyCode), inline code is focusable, and our own link dialog (../LinkDialog).
+// in ../CopyCode), inline code is focusable, and our own link dialog (../LinkDialog). Code blocks are ../CodeView.
 
-import { CodeBlockCopy } from "@/components/CopyCode";
-import { FadeBlock, FadeContext, type FadeContextValue, type FadeSource } from "@/components/FadeBlock";
+import { MarkdownCode } from "@/components/CodeView";
+import type { FadeSource } from "@/components/FadeBlock";
 import { LinkDialogRequest } from "@/components/LinkDialog";
+import { Segments, SegmentsContext, type SegmentsValue } from "@/components/Segments";
 import { SourceGroup } from "@/components/SourceChip";
-import { citeMarkers, fenceMarkers } from "@/lib/citations";
-import { literalStars } from "@/lib/literal-stars";
-import { normalizeMath } from "@/lib/math";
-import { codePlugin } from "@/lib/code-plugin";
-import { loadMath, mathRenderer, subscribeMath } from "@/lib/math-loader";
+import { citeMarkers } from "@/lib/citations";
+import { codePlugin as code } from "@/lib/code-plugin";
+import { Fill } from "@/lib/fill";
+import { mathRenderer, subscribeMath } from "@/lib/math-loader";
+import { useBox } from "@/lib/box";
+import { Splitter } from "@/lib/split";
 import { tableCells } from "@/lib/table-cells";
-import { animateLetters } from "@/lib/smooth";
 import { cn } from "@/lib/utils";
-import type { ComponentProps, HTMLAttributes, ReactNode } from "react";
-import { isValidElement, memo, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { CodeBlock, defaultComponents, defaultRehypePlugins, Streamdown, useIsCodeFenceIncomplete } from "streamdown/core";
+import type { ComponentProps, HTMLAttributes } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { defaultRehypePlugins, Streamdown } from "streamdown/core";
 
 export type MessageRole = "user" | "assistant";
 
@@ -95,7 +97,6 @@ export const hardenedRehypePlugins = [
   citeMarkers,
 ] as ComponentProps<typeof Streamdown>["rehypePlugins"];
 
-const code = codePlugin;
 const plainPlugins = { code };
 // With math once KaTeX and the math parser are loaded (lib/math-loader, lib/katex-render).
 let mathPlugins: { code: typeof code; math: NonNullable<ReturnType<typeof mathRenderer>>["mathPlugin"] } | null = null;
@@ -105,124 +106,67 @@ const currentPlugins = () => {
   mathPlugins ??= { code, math: r.mathPlugin };
   return mathPlugins;
 };
-// No completing of an unclosed $$ while streaming: smooth streaming waits for the closing one instead
-// (lib/math mathHold), and a $$ that's never closed stays text.
-const remendOptions = { katex: false };
-
-/** literalStars, fenceMarkers and normalizeMath, with one map back to the text as received. */
-function normalizeAnswer(t: string) {
-  const s = literalStars(t);
-  const f = fenceMarkers(s.text);
-  const m = normalizeMath(f.text);
-  if (f.inserted.length === 0 && s.inserted.length === 0) return m;
-  // Position in a fixed text → in the one before: minus what was inserted before it.
-  const minus = (ins: readonly number[], i: number) => {
-    let n = 0;
-    while (n < ins.length && ins[n]! < i) n++;
-    return i - n;
-  };
-  const back = (i: number) => minus(s.inserted, minus(f.inserted, i));
-  const toMath = m.toSource;
-  return { ...m, toSource: toMath ? (i: number) => back(toMath(i)) : back };
-}
-
-export type MessageResponseProps = ComponentProps<typeof Streamdown> & {
+export interface MessageResponseProps {
+  className?: string;
+  children: string;
+  /** It's still being written. */
+  isAnimating?: boolean;
   /** Fade in the newest letters (smooth streaming); null for text that doesn't animate. */
   fade?: FadeSource | null;
-};
+  /** Where the reader starts: a long text is drawn from there (lib/fill). */
+  from?: "start" | "end";
+}
 
 // Our dialog, shown by one LinkDialogHost (App) so it outlives the link (LinkDialog).
 const linkSafety = { enabled: true, renderModal: (p: ComponentProps<typeof LinkDialogRequest>) => <LinkDialogRequest {...p} /> };
 
-type CodeProps = HTMLAttributes<HTMLElement> & { node?: { properties?: { metastring?: string } }; children?: ReactNode };
-const DefaultCode = defaultComponents.code as (p: CodeProps) => ReactNode;
-
-/** The code text of a fenced block, as Streamdown takes it (a string, or a string inside one element). */
-function codeOf(children: ReactNode): string {
-  if (typeof children === "string") return children;
-  if (isValidElement<{ children?: unknown }>(children) && typeof children.props.children === "string") return children.props.children;
-  return "";
-}
-
-/** Streamdown's code, with our copy button in a block's header (none while the fence is still open). */
-function BlockCode({ node, className, children, ...rest }: CodeProps) {
-  const incomplete = useIsCodeFenceIncomplete();
-  const language = className?.match(/language-(\S+)/)?.[1] ?? "";
-  const meta = node?.properties?.metastring;
-  const start = Number.parseInt(meta?.match(/startLine=(\d+)/)?.[1] ?? "", 10);
-  const code = codeOf(children);
-  delete (rest as Record<string, unknown>)["data-block"];
-  return (
-    <CodeBlock
-      className={className}
-      code={code}
-      language={language}
-      isIncomplete={incomplete}
-      lineNumbers={!(meta && /\bnoLineNumbers\b/.test(meta))}
-      startLine={start >= 1 ? start : undefined}
-      {...rest}
-    >
-      {/* What the block shows: without the final newline(s) Streamdown drops for display. */}
-      {incomplete ? null : <CodeBlockCopy code={code.replace(/\n+$/, "")} />}
-    </CodeBlock>
-  );
-}
-
-function MarkdownCode(props: CodeProps) {
-  if ("data-block" in props) return <BlockCode {...props} />;
-  // Inline code: focusable, so the floating copy button (CopyCode) can be reached with the keyboard.
-  return <DefaultCode {...props} tabIndex={0} />;
-}
 // Citations: the model's markers ("[S3]", lib/citations citeMarkers), shown as source chips (SourceChip).
 const markdownComponents = { code: MarkdownCode, "source-group": SourceGroup } as ComponentProps<typeof Streamdown>["components"];
 
+// Streamdown gets its settings, not the text: Segments draws that, from the context.
+const oneBlock = () => ["-"];
+
 export const MessageResponse = memo(
-  ({ className, fade = null, children, ...props }: MessageResponseProps) => {
-    // Formulas into the parser's one form; toSource maps positions back for the fade.
-    // A citation marker right after a closing fence goes to its own line first (lib/citations fenceMarkers).
-    const norm = useMemo(() => (typeof children === "string" ? normalizeAnswer(children) : null), [children]);
-    const toSource = norm?.toSource ?? null;
-    // KaTeX loads on demand; if this rendered before it was there (formulas showed their source),
-    // render again once it is (a new key: Streamdown's blocks are memoized by their text).
-    const hasMath = !!norm?.hasMath;
+  ({ className, fade = null, isAnimating = false, from = "start", children }: MessageResponseProps) => {
+    const splitter = useRef<Splitter | null>(null);
+    splitter.current ??= new Splitter();
+    const cut = splitter.current;
+    const groups = useMemo(() => cut.update(children, !!fade), [cut, children]); // eslint-disable-line react-hooks/exhaustive-deps
+    const [fill] = useState(() => Fill.of(children, from));
     const plugins = useSyncExternalStore(subscribeMath, currentPlugins);
-    const mathReady = plugins !== plainPlugins;
-    useEffect(() => {
-      if (hasMath && !mathReady) loadMath().catch(() => {});
-    }, [hasMath, mathReady]);
-    // Stable per clock, offset and mapping: a new context value would re-render every block.
     const clock = fade?.clock ?? null;
     const offset = fade?.offset ?? 0;
-    const value = useMemo<FadeContextValue | null>(
-      () => (clock ? { clock, offset, lengths: [], toSource } : null),
-      [clock, offset, toSource],
+    const page = useRef<HTMLDivElement>(null);
+    const value = useMemo<SegmentsValue>(
+      () => ({ groups, definitions: cut.definitions, clock, offset, live: isAnimating, math: plugins !== plainPlugins, fill, page }),
+      [groups, cut, clock, offset, isAnimating, plugins, fill],
     );
-    // After each render, start the fade of letters that just got their element.
-    const box = useRef<HTMLDivElement>(null);
+    const box = useBox(value);
     useLayoutEffect(() => {
-      const md = box.current?.firstElementChild;
-      if (clock && md) animateLetters(md, clock);
-    });
-    // The wrapper, provider and FadeBlock are always there, so a reply that stops animating isn't
-    // remounted. The wrapper takes no box (display: contents).
+      const md = page.current?.firstElementChild;
+      if (!fill || !(md instanceof HTMLElement)) return;
+      fill.begin(md, groups);
+      return () => fill.end();
+    }, [fill]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The wrapper and provider are always there, so a reply that stops animating isn't remounted. The wrapper takes
+    // no box (display: contents).
     return (
-      <div ref={box} className="contents">
-        <FadeContext.Provider value={value}>
+      <div ref={page} className="contents">
+        <SegmentsContext.Provider value={box}>
           <Streamdown
-            key={hasMath && mathReady ? "math" : "text"}
             className={cn("markdown size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0", className)}
             plugins={plugins}
             rehypePlugins={hardenedRehypePlugins}
             controls={false}
             linkSafety={linkSafety}
             components={markdownComponents}
-            remend={remendOptions}
-            BlockComponent={FadeBlock}
-            {...props}
+            parseIncompleteMarkdown={false}
+            parseMarkdownIntoBlocksFn={oneBlock}
+            BlockComponent={Segments}
           >
-            {norm ? norm.text : children}
+            -
           </Streamdown>
-        </FadeContext.Provider>
+        </SegmentsContext.Provider>
       </div>
     );
   },

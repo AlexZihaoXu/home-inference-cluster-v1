@@ -613,7 +613,11 @@ export class Splitter {
     if (s.part !== "table") return;
     const from = this.cuts.at(-1) ?? s.start;
     if (indent === 0 && line[0] === "|" && ls - from >= PIECE_MIN) this.cuts.push(ls);
-    cellsOf(line).forEach((c, k) => {
+    const cells = cellsOf(line);
+    // A cell that is still being written says nothing yet: "$" is no number, but "$5" will be, and every change of a
+    // column's kind draws all of the table again.
+    if (ls + line.length === this.text.length && !/\|[ \t]*$/.test(line)) cells.pop();
+    cells.forEach((c, k) => {
       const v = plainCell(c);
       if (k < this.cols.length && !NO_VALUE.test(v)) this.cols[k] = this.cols[k] !== false && isNumeric(v);
     });

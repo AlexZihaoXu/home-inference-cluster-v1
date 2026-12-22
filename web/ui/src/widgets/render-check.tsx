@@ -19,6 +19,7 @@ beforeAll(async () => {
   g.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
   // Server rendering wants a separate snapshot, which the app (never rendered on a server) doesn't have.
   void mock.module("react", () => ({ ...React, default: React, useSyncExternalStore: (_: unknown, get: () => unknown) => get() }));
+  (await import("@/lib/fill")).filling.off = true; // everything at once
   ({ Answer } = await import("./Answer"));
   ({ WidgetState } = await import("./state"));
   ({ TooltipProvider } = await import("@/components/ui/tooltip"));

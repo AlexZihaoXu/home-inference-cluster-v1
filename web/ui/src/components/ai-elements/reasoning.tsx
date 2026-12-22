@@ -252,7 +252,7 @@ export const ReasoningContent = memo(({ className, children, fade = null, ...pro
             boxed && (tall ? "max-h-[80dvh]" : "max-h-[150px]"),
           )}
         >
-          <MessageResponse fade={fade}>{children}</MessageResponse>
+          <MessageResponse fade={fade} from={boxed ? "end" : "start"}>{children}</MessageResponse>
         </div>
       </div>
     </CollapsibleContent>

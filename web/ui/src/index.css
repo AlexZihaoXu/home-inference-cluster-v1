@@ -158,8 +158,9 @@
 }
 /* The answer starts and ends flush: an answer in a flex column keeps its first and last margins otherwise (no
    collapsing in a flex item), which put 16 px more under "Thought for…". */
-.markdown > :first-child { margin-top: 0; }
-.markdown > :last-child { margin-bottom: 0; }
+.markdown > .md-group { margin: 0; } /* Segments: a few parts of the text each */
+.markdown > :where(.md-group:first-child) > :first-child { margin-top: 0; }
+.markdown > :where(.md-group:last-child) > :last-child { margin-bottom: 0; }
 .markdown p,
 .markdown ul,
 .markdown ol,
@@ -344,7 +345,10 @@
 }
 .markdown [data-streamdown="code-block-body"] pre { margin: 0; background: transparent; }
 /* Line numbers: subtle but readable. */
-.markdown [data-streamdown="code-block-body"] code > span::before { color: var(--muted-foreground); }
+.markdown [data-streamdown="code-block-body"] code span::before { color: var(--muted-foreground); }
+/* A piece of a long code block (CodeView): not laid out or painted while it's out of sight. As wide as its longest line,
+   so nothing of that is cut off when the block scrolls sideways. */
+.code-piece { display: block; width: max-content; min-width: 100%; content-visibility: auto; }
 
 /* Math (KaTeX, INF-1 r9). KaTeX sets formulas at 1.21em for a serif page; next to our 15 px sans text
    1.1em matches the x-height better. Display formulas are centred; a wide one scrolls sideways in its
