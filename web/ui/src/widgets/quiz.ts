@@ -21,6 +21,16 @@ export function rightOption(options: Option[], answer: string | undefined): numb
   return /^\d$/.test(a) && Number(a) < options.length ? Number(a) : -1;
 }
 
+const UP: Record<string, string> = { ...Object.fromEntries([..."0123456789"].map((c, i) => [c, "⁰¹²³⁴⁵⁶⁷⁸⁹"[i]!])), "+": "⁺", "-": "⁻", "−": "⁻", n: "ⁿ", x: "ˣ", t: "ᵗ", k: "ᵏ", a: "ᵃ", b: "ᵇ", " ": "" };
+/** "3x^2" and "e^(2x)" with raised exponents, where the text isn't LaTeX or code anyway. */
+export function raised(s: string): string {
+  if (!s.includes("^") || /[$`\\]/.test(s)) return s;
+  return s.replace(/(?<=[\w)\]])\^(?:\(([^()]{1,8})\)|([-−]?(?:\d+|[a-z](?![a-z]))))/g, (all, a: string | undefined, b: string | undefined) => {
+    const up = [...(a ?? b)!].map((c) => UP[c]);
+    return up.every((c) => c !== undefined) ? up.join("") : all;
+  });
+}
+
 export interface QuizState {
   /** The question that's open; as many as there are: the result. */
   at: number;

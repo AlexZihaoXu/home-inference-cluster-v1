@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { NONE, Run, toValue } from "./expr";
 import { formulaTex } from "./formula";
-import { nextCard, readCards, readQuiz, rightOption } from "./quiz";
+import { nextCard, raised, readCards, readQuiz, rightOption } from "./quiz";
 import { binsOf } from "./resolve";
 
 const tex = (src: string, vars: Record<string, unknown> = {}) => formulaTex(src, { get: (n) => (Object.hasOwn(vars, n) ? toValue(vars[n]) : NONE) }, new Run());
@@ -37,6 +37,9 @@ describe("practice", () => {
     expect(rightOption(options, "3")).toBe(2);
     expect(rightOption(options, "London")).toBe(-1);
     expect(rightOption(["A) x", "B) y"].map((l) => ({ label: l, value: l })), "y")).toBe(1);
+  });
+  test("exponents are raised, LaTeX and code stay", () => {
+    expect(["3x^2", "e^(2x)", "(x - 1)^2", "x^-1", "x^(n-1)", "2^10 bytes", "$x^2$", "`a^b`", "x^y", "^_^"].map(raised)).toEqual(["3x²", "e²ˣ", "(x - 1)²", "x⁻¹", "xⁿ⁻¹", "2¹⁰ bytes", "$x^2$", "`a^b`", "x^y", "^_^"]);
   });
   test("saved answers are checked", () => {
     expect(readQuiz({ at: 1, picks: [2, null, 9, "x"] }, [3, 2, 4, 2])).toEqual({ at: 1, picks: [2, null, null, null] });
