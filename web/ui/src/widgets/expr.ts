@@ -1286,16 +1286,3 @@ function evalNode(n: Node, scope: Scope, run: Run): Value {
 
 /** a?.b.c: after an optional link, the rest of the chain is skipped too. */
 const chained = (n: Node): boolean => (n.t === "get" || n.t === "call") && (n.opt || chained(n.t === "get" ? n.o : n.f));
-
-/** The names an expression reads from outside itself (for finding what depends on what). */
-export function namesIn(n: Node, out = new Set<string>()): Set<string> {
-  const walk = (x: unknown) => {
-    if (!x || typeof x !== "object") return;
-    if (Array.isArray(x)) return x.forEach(walk);
-    const o = x as Record<string, unknown>;
-    if (o.t === "id" && typeof o.name === "string") out.add(o.name);
-    for (const v of Object.values(o)) walk(v);
-  };
-  walk(n);
-  return out;
-}
