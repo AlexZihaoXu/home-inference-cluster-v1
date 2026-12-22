@@ -32,9 +32,9 @@
   --input: #e5e3de;
   --ring: #cc7d5e;
   --bubble: #efebe6;
-  --sidebar: #f9f9f7;
-  --sidebar-hover: #efeee9;
-  --sidebar-active: #e9e7e2;
+  --sidebar: #f1f0ec; /* a small step from the page (3 L*), so the panel reads as its own surface */
+  --sidebar-hover: #e8e6e1;
+  --sidebar-active: #dfdcd5;
 
   --font-ui: 14px;
   --font-content: 15px;
