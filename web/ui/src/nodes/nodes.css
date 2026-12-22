@@ -12,7 +12,7 @@
 .node-facts dd small { font-size: 13px; color: var(--muted-foreground); }
 .node-facts > div { min-width: 0; }
 .node-facts[data-wide] { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 20px; }
-@media (max-width: 767px) { .node-facts, .node-facts[data-wide] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; } }
+@media (max-width: 767px) { .node-facts, .node-facts[data-wide] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; } .node-facts:not([data-wide]) > :first-child { grid-column: 1 / -1; } }
 
 /* The whole card is the link. */
 .node-card { position: relative; transition: border-color 120ms, background-color 120ms; }
@@ -61,14 +61,14 @@
 .node-select:hover, .node-select[data-state="open"] { background: var(--accent); }
 .node-select:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
 
-/* Save, while something is changed: at the bottom of the window, over the page, which keeps room for it (partly the gap
-   there is before the next heading anyway). */
-.node-save { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: var(--node-bar); margin: 12px 0 -32px; border: 1px solid var(--border); border-radius: 16px; background: var(--popover); padding: 0 12px 0 18px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.14); font-size: 14px; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity 160ms ease-out, transform 160ms ease-out, visibility 0s 160ms; }
-.node-save[data-open="true"] { opacity: 1; visibility: visible; transform: none; transition: opacity 160ms ease-out, transform 160ms ease-out; }
-/* Nothing shows through under it. */
-.node-save::after { content: ""; position: absolute; inset: calc(100% + 1px) -2px -13px; background: var(--node-page); }
+/* Save, while something is changed: at the bottom of the window, over the page, which fades out behind it and keeps room
+   for it (partly the gap there is before the next heading anyway). */
+.node-save { position: sticky; bottom: 0; z-index: 5; margin: 0 -14px -40px; padding: 20px 14px 12px; background: linear-gradient(to bottom, transparent, var(--node-page) 45%); pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 160ms ease-out, visibility 0s 160ms; }
+.node-save > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: var(--node-bar); border: 1px solid var(--border); border-radius: 16px; background: var(--popover); padding: 0 12px 0 18px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.14); font-size: 14px; pointer-events: auto; transform: translateY(8px); transition: transform 160ms ease-out; }
+.node-save[data-open="true"] { opacity: 1; visibility: visible; transition: opacity 160ms ease-out; }
+.node-save[data-open="true"] > div { transform: none; }
 :root { --node-page: var(--dialog); }
-@media (max-width: 767px) { :root { --node-page: var(--background); } .node-save { padding-left: 14px; } .node-save .node-undo { display: none; } }
+@media (max-width: 767px) { :root { --node-page: var(--background); } .node-save > div { padding-left: 14px; } }
 
 /* The log */
 .node-log { height: var(--node-log); overflow: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--code); padding: 10px 14px; font-family: var(--font-mono); font-size: 12px; line-height: 19px; outline: none; overscroll-behavior: contain; }
@@ -90,4 +90,4 @@
 .node-changes > li > :first-child { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .node-changes > li > :last-child { overflow-wrap: anywhere; }
 @media (max-width: 767px) { .node-changes > li { grid-template-columns: minmax(0, 1fr); } }
-@media (prefers-reduced-motion: reduce) { .node-save, .node-save[data-open="true"], .node-dot, .node-card { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .node-save, .node-save[data-open="true"], .node-save > div, .node-dot, .node-card { transition: none; } }

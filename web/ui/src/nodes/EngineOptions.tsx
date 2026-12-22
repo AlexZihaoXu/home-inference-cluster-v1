@@ -123,11 +123,13 @@ export function EngineOptions({ settings: s, onSave, onRestart }: {
       ))}
       {errors[""] && <div className="mt-3"><Note tone="bad"><FormError>{errors[""]}</FormError></Note></div>}
       <div className="node-save" data-open={n > 0} inert={n === 0} role="region" aria-label="Unsaved changes">
-        <span className="truncate">{last.current === 1 ? "1 change" : `${last.current} changes`}</span>
-        <div className="flex shrink-0 gap-2">
-          <Button type="button" variant="ghost" className="h-8 rounded-full px-3 text-muted-foreground" onClick={undo}>Undo</Button>
-          <Button type="submit" variant="outline" className="h-8 rounded-full px-3.5" disabled={busy}>Save</Button>
-          <Button type="button" className="h-8 rounded-full px-3.5" disabled={busy} onClick={() => void save(true)}>Save and restart</Button>
+        <div>
+          <span className="truncate">{last.current === 1 ? "1 change" : `${last.current} changes`}</span>
+          <div className="flex shrink-0 gap-2">
+            <Button type="button" variant="ghost" className="h-8 rounded-full px-3 text-muted-foreground max-[359px]:hidden" onClick={undo}>Undo</Button>
+            <Button type="submit" variant="outline" className="h-8 rounded-full px-3.5" disabled={busy}>Save</Button>
+            <Button type="button" className="h-8 rounded-full px-3.5" disabled={busy} onClick={() => void save(true)}>Save and restart</Button>
+          </div>
         </div>
       </div>
     </form>

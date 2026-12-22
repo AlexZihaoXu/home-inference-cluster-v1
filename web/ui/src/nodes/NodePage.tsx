@@ -29,6 +29,9 @@ export function NodePage({ id }: { id: string }) {
   const [open, setOpen] = useState<Open>(null);
   /** Why the last button didn't do what it says. */
   const [failed, setFailed] = useState<string | null>(null);
+  /** Its engine was seen: that part stays when the node can't be reached for a moment, with what was typed there. */
+  const known = useRef(false);
+  if (n?.engine.state) known.current = true;
   const connection = useRef<HTMLDivElement>(null);
   // It's gone once its last reply was written.
   const leaving = n?.after === "remove";
@@ -89,7 +92,7 @@ export function NodePage({ id }: { id: string }) {
             {(failed ?? n.trouble) && <Note tone="bad"><p>{failed ?? n.trouble}</p></Note>}
           </div>
           <Figures node={n} />
-          {n.state !== "web" && n.keys.inference && (
+          {known.current && n.state !== "web" && n.keys.inference && (
             n.keys.admin ? (
               <Engine node={n} onStart={() => void act(api.nodeEngine(id, "start", false))} onAsk={setAsk} />
             ) : (
@@ -109,7 +112,7 @@ export function NodePage({ id }: { id: string }) {
               </Part>
             )
           )}
-          {n.keys.admin && <Part title="Log"><div className="mt-3"><Log node={id} /></div></Part>}
+          {known.current && n.keys.admin && <Part title="Log"><div className="mt-3"><Log node={id} /></div></Part>}
           <div ref={connection} className="set-part">
             <Part title="Connection" description="How this server reaches the node.">
               <Connection node={n} open={open} setOpen={setOpen} onChange={async (c) => {
