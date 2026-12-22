@@ -90,6 +90,8 @@ class FakeNode {
   /** Answers before the next requests are looked at. */
   answers: Array<(body: J) => Response | null> = [];
   delay = 0;
+  /** Others use it too: this many of the next requests have to wait there first. */
+  full = 0;
   finish = "tool_calls";
   constructor(readonly script: J[]) {}
 
@@ -124,6 +126,7 @@ class FakeNode {
       try {
         yield enc.encode(": keep-alive\n\n");
         yield line({ choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: null }], ...(body.resume_id ? {} : { reasoning_effort: "low" }) });
+        if (self.full-- > 0) for (const queued of [true, false]) yield line({ choices: [], queued });
         let at = from.at;
         let paused = "";
         for (; at < from.script.length; at++) {
@@ -315,6 +318,16 @@ describe("slices", () => {
     expect(r.finishes).toEqual(["tool_calls"]);
     expect(node.requests.length).toBe(6);
     expect(waits).toEqual([true, false, true, false]);
+  });
+
+  test("a wait inside the node, behind others' requests, is one too, and nothing of it reaches the caller", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.full = 2;
+    const waits: boolean[] = [];
+    const r = await read(await ask(new NodeQueue(5, { fetch: node.fetch }), { chat: "a", onWait: (w) => waits.push(w) }));
+    expect(waits).toEqual([true, false, true, false]);
+    expect(r.deltas).toEqual([{ role: "assistant", content: "" }, ...SCRIPT]);
+    expect(r.chunks.some((c: J) => "queued" in c)).toBe(false);
   });
 
   test("the node's errors reach the caller as before", async () => {

@@ -305,6 +305,12 @@ export class NodeQueue {
         alive();
         for await (const e of readEvents(res, alive)) {
           if (e.error) return { error: e.error, clean };
+          if (typeof e.queued === "boolean") {
+            // The node's slots are busy with requests that don't come from here.
+            clearTimeout(silent);
+            wait(e.queued);
+            continue;
+          }
           const choice = e.choices?.[0];
           if (clean && (choice?.finish_reason || (choice && choice.delta?.role === undefined))) {
             clean = false;
