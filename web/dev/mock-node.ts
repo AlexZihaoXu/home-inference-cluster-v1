@@ -17,6 +17,7 @@
 // links it got. "/many" makes 26 calls in one go (one link not from results, two past the call limit).
 // The file scenarios ("/file", "/doc", "/deletefile", …) are in file-samples.ts. "/call NAME {json}" calls any tool of the
 // request with these arguments, then says what came back: for other programs (coding agents) with tools of their own.
+// Very long replies ("/big-code size=200 live=3000", …) are in long-samples.ts.
 // The tools themselves run in the web server (real or stub, per its web_tools).
 // Speed: MOCK_TOKENS_PER_S (default 80, ±30% jitter), MOCK_SLOW_TOKENS_PER_S (default 4, for "/slow"),
 // MOCK_STALL_S (default 15, for "/stall"), MOCK_THINK_SCALE (scales thinking length, default 1).
@@ -33,6 +34,7 @@
 // first), {"refuse":"engine_error"} (answers the next request with this error), {"trip":true} (the watchdog).
 
 import { FILE_PLANS } from "./file-samples.ts";
+import { longReply } from "./long-samples.ts";
 import { MockEngine } from "./mock-admin.ts";
 import { HELP, SAMPLES, THINK_FILLER, type Sample } from "./samples.ts";
 
@@ -357,10 +359,14 @@ function chat(req: Request, body: Record<string, unknown>): Response {
   let thinking: string;
   let answer: string;
   let plan: ToolPlan | null = null;
+  const long = isTitleRequest(text) ? null : longReply(text);
   if (isTitleRequest(text)) {
     sample = { key: "title", about: "", titles: [], think: [], answer: titleFor(text), behaviour: "instant", rotate: false };
     thinking = "";
     answer = sample.answer;
+  } else if (long) {
+    sample = { key: "/big", about: "", titles: [], think: [], answer: "", rotate: false };
+    ({ thinking, answer } = long);
   } else if (Array.isArray(body.tools) && (plan = toolPlan(messages, text) ?? filePlan(messages, text) ?? anyPlan(messages, text))) {
     sample = { key: "/search", about: "", titles: [], think: [], answer: "", rotate: false };
     thinking = level === "none" ? "" : "calls" in plan
@@ -469,7 +475,17 @@ function chat(req: Request, body: Record<string, unknown>): Response {
         const wait = due - performance.now();
         if (wait > 4) await sleep(wait);
       };
-      const emit = async (field: "reasoning_content" | "content", s: string) => {
+      let rush = long ? Math.max(0, thinking.length + answer.length - long.live) : 0; // characters that arrive at once
+      const emit = async (field: "reasoning_content" | "content", whole: string) => {
+        let s = whole;
+        while (rush > 0 && s && !signal.aborted) {
+          const part = s.slice(0, Math.min(rush, 4000));
+          controller.enqueue(chunk({ [field]: part }));
+          rush -= part.length;
+          s = s.slice(part.length);
+          await sleep(0);
+          due = performance.now();
+        }
         for (const t of tokens(s)) {
           if (!(await mayWrite())) return false;
           controller.enqueue(chunk({ [field]: t }));

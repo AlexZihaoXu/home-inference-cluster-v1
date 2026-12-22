@@ -9,8 +9,8 @@ WORKDIR /src/ui
 COPY ui/package.json ui/bun.lock ui/bunfig.toml ./
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY ui/ ./
-# Test data for the parser and the drawing: the mock's widget samples, and what counts as a <photos> tag.
-COPY dev/widget-samples.ts dev/photo-cases.ts /src/dev/
+# Test data for the parser and the drawing: the mock's samples, and what counts as a <photos> tag.
+COPY dev/ /src/dev/
 RUN bunx tsc --noEmit -p . && bun test src && bunx --bun vite build
 
 FROM ${BUN_IMAGE} AS server
@@ -39,7 +39,7 @@ USER ${APP_UID}:${APP_GID}
 
 # The mock node for UI work without a GPU (dev only; not in the runtime image).
 FROM base AS mock
-COPY dev/mock-node.ts dev/mock-admin.ts dev/samples.ts dev/widget-samples.ts dev/file-samples.ts /app/
+COPY dev/mock-node.ts dev/mock-admin.ts dev/samples.ts dev/widget-samples.ts dev/file-samples.ts dev/long-samples.ts /app/
 EXPOSE 8491
 CMD ["bun", "/app/mock-node.ts", "--host", "0.0.0.0", "--port", "8491"]
 
