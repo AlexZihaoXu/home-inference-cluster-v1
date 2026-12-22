@@ -13,7 +13,7 @@ import { applyEdits, prepareEditArguments } from "../src/files/edit-diff.ts";
 import { countLines, readLines } from "../src/files/lines.ts";
 import { cleanPath } from "../src/files/paths.ts";
 import { fileNote, Files, type FileRow } from "../src/files/state.ts";
-import { FileSpace, LIMITS, listFolder, makeFileTools, shortArgs, type FileLog, type Limits } from "../src/files/tools.ts";
+import { cleanTitle, FileSpace, LIMITS, listFolder, makeFileTools, shortArgs, type FileLog, type Limits } from "../src/files/tools.ts";
 import { systemPrompt, type HistoryItem, type NodeClient } from "../src/llm.ts";
 import { Run, type GenerateSink } from "../src/runs.ts";
 import { uiSteps, type FileView, type StoredSteps } from "../src/steps.ts";
@@ -125,7 +125,7 @@ function memory() {
   const rows: Array<FileRow & { content: string | null }> = [];
   const log = (message: string): FileLog => ({
     add: (c) => {
-      const row = { id: `r${rows.length + 1}`, message_id: message, seq: rows.length + 1, path: c.path, op: c.op, size: c.size, lines: c.lines, versions: c.versions === null ? null : +c.versions, ref: c.ref, created_at: rows.length + 1, content: c.content };
+      const row = { id: `r${rows.length + 1}`, message_id: message, seq: rows.length + 1, path: c.path, op: c.op, size: c.size, lines: c.lines, versions: c.versions === null ? null : +c.versions, title: c.title ?? null, ref: c.ref, created_at: rows.length + 1, content: c.content };
       rows.push(row);
       return row;
     },
@@ -501,6 +501,20 @@ describe("in the app", () => {
     expect(v.messages.at(-1).status).toBe("error");
     expect(v.messages.at(-1).files).toEqual([]);
     expect(v.files.map((f: any) => f.path)).toEqual(["a.md"]);
+  });
+
+  test("a title for people: given once, kept by edits and branches, changed by a new one", async () => {
+    const id = await newChat();
+    let v = await say(id, "make", [["write", { path: "snake_game.html", title: "  Snake\n Game ", content: "<p>1</p>" }]]);
+    expect(v.files[0]).toMatchObject({ path: "snake_game.html", title: "Snake Game" });
+    v = await say(id, "edit", [["edit", { path: "snake_game.html", edits: [{ oldText: "1", newText: "2" }] }]]);
+    expect(v.files[0].title).toBe("Snake Game");
+    v = await say(id, "again", [["write", { path: "snake_game.html", content: "<p>3</p>" }], ["write", { path: "plain.txt", content: "x" }]]);
+    expect(v.files.map((f: any) => [f.path, f.title])).toEqual([["snake_game.html", "Snake Game"], ["plain.txt", null]]);
+    v = await say(id, "rename", [["write", { path: "snake_game.html", title: "Snake Deluxe", content: "<p>3</p>" }]]);
+    expect(v.files[0].title).toBe("Snake Deluxe");
+    expect(cleanTitle("\u202Egnp\u0000 x".repeat(40))!.length).toBeLessThanOrEqual(80);
+    expect([cleanTitle(5), cleanTitle("  "), cleanTitle(undefined)]).toEqual([null, null, null]);
   });
 
   test("texts are only ever JSON, and go with their chat", async () => {

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { LayersIcon } from "lucide-react";
 import { useState } from "react";
 import { FileTile } from "./FileIcon";
-import { labelOf, linesLabel, type Target } from "./model";
+import { linesLabel, type Target, under } from "./model";
 
 export function FilesPill({ files, shown, toggle, list, onList }: { files: readonly FileInfo[]; shown: Target | null; toggle: (t: Target) => void; /** The phone's sheet is open. */ list: boolean; onList: (open: boolean) => void }) {
   const mobile = useIsMobile();
@@ -79,9 +79,9 @@ function Row({ f, on, big }: { f: FileInfo; on: boolean; big?: boolean }) {
     <>
       <FileTile path={f.path} small={!big} />
       <span className="min-w-0 flex-1">
-        <span className={cn("block truncate", big ? "text-[15px]" : "text-[14px]", "leading-5", on && "font-medium")}>{f.path}</span>
+        <span className={cn("block truncate", big ? "text-[15px]" : "text-[14px]", "leading-5", on && "font-medium")}>{f.title || f.path}</span>
         <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">
-          {labelOf(f.path)} · {linesLabel(f.lines)}{f.versions && f.v > 1 ? ` · version ${f.v}` : ""}
+          {under(f.path, f.title)} · {linesLabel(f.lines)}{f.versions && f.v > 1 ? ` · version ${f.v}` : ""}
         </span>
       </span>
       {on && <span className="mr-1 size-1.5 shrink-0 rounded-full bg-primary" aria-label="Open" />}

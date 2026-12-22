@@ -233,6 +233,11 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
       CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
   },
+  // 11: a file's name for people ("Snake Game"), on the change that gave it.
+  (db) => {
+    const cols = db.query<{ name: string }, []>("PRAGMA table_info(files)").all().map((c) => c.name);
+    if (!cols.includes("title")) db.exec("ALTER TABLE files ADD COLUMN title TEXT");
+  },
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */
@@ -447,17 +452,17 @@ export class Store {
 
   /** All changes in a chat, over all its branches, without the texts. */
   fileRows(chatId: string): FileRow[] {
-    return this.db.query<FileRow, [string]>("SELECT id, message_id, seq, path, op, size, lines, versions, ref, created_at FROM files WHERE chat_id = ? ORDER BY seq").all(chatId);
+    return this.db.query<FileRow, [string]>("SELECT id, message_id, seq, path, op, size, lines, versions, title, ref, created_at FROM files WHERE chat_id = ? ORDER BY seq").all(chatId);
   }
 
-  addFileRow(chatId: string, messageId: string, c: Pick<FileRow, "path" | "op" | "size" | "lines" | "ref"> & { content: string | null; versions: boolean | null; created_at?: number }): FileRow {
+  addFileRow(chatId: string, messageId: string, c: Pick<FileRow, "path" | "op" | "size" | "lines" | "ref"> & { content: string | null; versions: boolean | null; title?: string | null; created_at?: number }): FileRow {
     const seq = (this.db.query<{ n: number | null }, [string]>("SELECT MAX(seq) AS n FROM files WHERE chat_id = ?").get(chatId)?.n ?? 0) + 1;
     const row: FileRow = {
       id: newId(), message_id: messageId, seq, path: c.path, op: c.op, size: c.size, lines: c.lines,
-      versions: c.versions === null ? null : c.versions ? 1 : 0, ref: c.ref, created_at: c.created_at ?? Date.now(),
+      versions: c.versions === null ? null : c.versions ? 1 : 0, title: c.title ?? null, ref: c.ref, created_at: c.created_at ?? Date.now(),
     };
-    this.db.query(`INSERT INTO files (id, chat_id, message_id, seq, path, op, content, size, lines, versions, ref, created_at)
-      VALUES ($id, $chat_id, $message_id, $seq, $path, $op, $content, $size, $lines, $versions, $ref, $created_at)`).run(named({ ...row, chat_id: chatId, content: c.content }));
+    this.db.query(`INSERT INTO files (id, chat_id, message_id, seq, path, op, content, size, lines, versions, title, ref, created_at)
+      VALUES ($id, $chat_id, $message_id, $seq, $path, $op, $content, $size, $lines, $versions, $title, $ref, $created_at)`).run(named({ ...row, chat_id: chatId, content: c.content }));
     return row;
   }
 

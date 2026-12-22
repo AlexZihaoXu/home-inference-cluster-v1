@@ -15,7 +15,7 @@ import { SandboxFrame, useRunGuard } from "@/widgets/SandboxFrame";
 import { pageState } from "@/widgets/state";
 import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { hasPreview, kindOf, labelOf, langOf, linesLabel, nameOf, type Target } from "./model";
+import { hasPreview, kindOf, langOf, linesLabel, nameOf, type Target, under } from "./model";
 import { keepText, saveFile, useFileText } from "./text";
 import "./files.css";
 
@@ -58,6 +58,7 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
   const old = !!file && target.id !== null && target.id !== file.id && at > 0;
   const bar = old || !!file?.deleted;
   const name = nameOf(path);
+  const title = draft?.title ?? file?.title;
   const state = draft && target.id === null ? `${draft.name === "edit" ? "Editing" : "Writing"}${draft.lines ? ` · ${linesLabel(draft.lines)}` : "…"}` : null;
   const canReload = kindOf(path) === "page" && !asCode;
   const versions = !!file && file.versions && file.history.length > 1 && !state;
@@ -68,10 +69,11 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
       <header className="file-head">
         {compact ? <Tool label="Back" big onClick={onClose}><ArrowLeftIcon className="size-5" /></Tool> : viewSwitch}
         <div className="file-name">
-          <span className="file-name-title" title={path}>{name}</span>
+          <span className="file-name-title" title={path}>{title || name}</span>
+          {title && !compact && <span className="file-name-path">{name}</span>}
           {state ? <span className="file-name-line shimmer-text" role="status">{state}</span>
             : versions ? <VersionMenu file={file} at={at} compact={compact} onPick={(v) => onTarget({ path, id: v === file.id ? null : v })} />
-            : compact && <span className="file-name-line">{labelOf(path)}</span>}
+            : compact && <span className="file-name-line">{under(path, title)}</span>}
         </div>
         {compact ? (
           <>

@@ -253,7 +253,7 @@ export function createApp(
         };
       }),
       files: [...files.all.values()].map((f) => ({
-        path: f.path, id: f.id, size: f.size, lines: f.lines, versions: f.versions, v: f.history.length, ask: f.ask, deleted: f.deleted,
+        path: f.path, title: f.title, id: f.id, size: f.size, lines: f.lines, versions: f.versions, v: f.history.length, ask: f.ask, deleted: f.deleted,
         at: f.history[f.history.length - 1]!.at,
         history: f.versions ? f.history.map((h) => ({ id: h.id, at: h.at, ...(h.restored ? { restored: h.restored } : {}) })) : [],
       })),

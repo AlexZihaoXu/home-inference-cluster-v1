@@ -171,7 +171,7 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
         if (!cur) return;
         const old = cur.drafts.find((x) => x.id === d.id);
         const next: FileDraft = {
-          id: String(d.id), name: d.name === "edit" ? "edit" : "write", path: String(d.path ?? ""),
+          id: String(d.id), name: d.name === "edit" ? "edit" : "write", path: String(d.path ?? ""), title: typeof d.title === "string" ? d.title : old?.title,
           text: (old?.text ?? "").slice(0, Number(d.from) || 0) + String(d.d ?? ""), lines: Number(d.lines) || 0,
         };
         commit({ ...cur, phase: "tool", drafts: old ? cur.drafts.map((x) => (x === old ? next : x)) : [...cur.drafts, next] });

@@ -441,8 +441,11 @@
 /* "Waiting for its turn…" (TurnWait): out of the flow, it only fades. */
 .turn-wait {
   position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   top: 50%;
-  left: 1.4rem;
+  left: 0;
   translate: 0 -50%;
   font-size: 13px;
   line-height: 20px;
@@ -492,6 +495,71 @@
 @media (prefers-reduced-motion: reduce) {
   .glare[data-on] rect { animation: none; stroke-dasharray: none; stroke-opacity: 0.04; }
 }
+
+/* An hourglass that turns over, rests and turns on (HourglassIcon.tsx). The dot makes room for it. */
+.hourglass { transform-origin: 12px 12px; animation: hourglass 4s cubic-bezier(0.34, 1.25, 0.64, 1) infinite; }
+@keyframes hourglass { 0%, 10% { transform: rotate(0); } 35%, 60% { transform: rotate(180deg); } 85%, 100% { transform: rotate(360deg); } }
+.pending-dot[data-waits] { animation: none; opacity: 0; transition: opacity 300ms ease-out 500ms; }
+@media (prefers-reduced-motion: reduce) { .hourglass { animation: none; } }
+
+/* A palette that is drawn and gets its colours (PaletteIcon.tsx). */
+.palette-outline { stroke-dasharray: 1 1; animation: palette-outline 2.8s infinite; }
+.palette-dot { transform-box: fill-box; transform-origin: center; animation: palette-dot 2.8s infinite backwards; }
+@keyframes palette-outline {
+  0% { stroke-dashoffset: 1; opacity: 1; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  28%, 88% { stroke-dashoffset: 0; opacity: 1; }
+  97% { stroke-dashoffset: 0; opacity: 0; }
+  97.1%, 100% { stroke-dashoffset: 1; opacity: 0; }
+}
+@keyframes palette-dot {
+  0%, 26% { transform: scale(0); opacity: 1; animation-timing-function: cubic-bezier(0.34, 2.2, 0.64, 1); }
+  38%, 84% { transform: scale(1.15); opacity: 1; }
+  92%, 100% { transform: scale(1.15); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .palette-outline, .palette-dot { animation: none; } }
+
+/* A pen that writes (WritingIcon.tsx). */
+.writing-line { stroke-dasharray: 5 10; stroke-dashoffset: 4; }
+.writing-pen { transform-box: fill-box; transform-origin: 0% 100%; }
+[data-writes] .writing-line { animation: writing-line 1.8s ease-in-out infinite; }
+[data-writes] .writing-pen { animation: writing-pen 1.8s ease-in-out infinite; }
+/* The line grows under the pen, stands a moment and starts again. */
+@keyframes writing-line {
+  0% { stroke-dashoffset: 5; }
+  60%, 88% { stroke-dashoffset: 0; opacity: 1; }
+  96% { stroke-dashoffset: 0; opacity: 0; }
+  100% { stroke-dashoffset: 5; opacity: 0; }
+}
+@keyframes writing-pen {
+  0%, 100% { transform: translate(-4.6px, 0); }
+  10% { transform: translate(-3.9px, 0.7px) rotate(-3deg); }
+  20% { transform: translate(-3.1px, -0.5px) rotate(2deg); }
+  30% { transform: translate(-2.3px, 0.7px) rotate(-3deg); }
+  40% { transform: translate(-1.5px, -0.4px) rotate(2deg); }
+  50% { transform: translate(-0.7px, 0.5px) rotate(-2deg); }
+  60%, 80% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .writing-line, .writing-pen { animation: none !important; } .writing-line { stroke-dashoffset: 0; } }
+
+/* A magnifier that looks around while a web search runs; the movement is that of "search" of lucide-animated.com (icons/LICENSE). */
+.searching { overflow: visible; animation: searching 1.5s ease-in-out infinite; }
+@keyframes searching {
+  0%, 90%, 100% { transform: none; }
+  30% { transform: translate(0, -2.5px); }
+  60% { transform: translate(-2px, 0); }
+}
+@media (prefers-reduced-motion: reduce) { .searching { animation: none; } }
+
+/* The brain beside "Thinking": its lines draw themselves back and forth (BrainIcon.tsx). */
+[data-thinks] { overflow: visible; animation: brain-beat 2.8s ease-in-out infinite; }
+[data-thinks] :is(.brain-stem, .brain-side, .brain-top, .brain-low) { stroke-dasharray: 1 1; animation: brain-draw 2.8s ease-in-out infinite; }
+[data-thinks] .brain-stem { --draw: 0.4; --from: -0.25; }
+[data-thinks] .brain-side { --draw: 0.5; --from: -0.25; }
+[data-thinks] .brain-top { --draw: 0.8; --from: -0.07; }
+[data-thinks] .brain-low { --draw: 0.8; --from: -0.14; }
+@keyframes brain-draw { 50% { stroke-dasharray: var(--draw) 1; stroke-dashoffset: var(--from); } }
+@keyframes brain-beat { 50% { transform: scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { [data-thinks], [data-thinks] path { animation: none !important; } }
 
 /* The line under a reply while it's written, and what takes its place when it's done. */
 .live-stats > div, .live-stats-done { animation: live-stats-in 300ms ease-out; }

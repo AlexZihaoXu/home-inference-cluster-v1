@@ -64,12 +64,13 @@ describe("buildTimeline", () => {
   });
 });
 
+const line = (p: Parameters<typeof foldSummary>[0]) => foldSummary(p).map((x) => x.text).join(" · ");
 describe("foldSummary", () => {
   test("only the parts that apply, singular and plural", () => {
-    expect(foldSummary({ thought: true, thinkingMs: 6200, steps: STEPS })).toBe("Thought for 6 s · 1 search · 2 pages");
-    expect(foldSummary({ thought: false, thinkingMs: null, steps: [step("a", 0, 0), step("b", 0, 0), step("c", 0, 0)] })).toBe("3 searches");
-    expect(foldSummary({ thought: true, thinkingMs: 300, steps: [step("a", 0, 0, "open_page")] })).toBe("Thought for 1 s · 1 page");
-    expect(foldSummary({ thought: true, thinkingMs: null, steps: [step("a", 0, 0, "other_tool")] })).toBe("Thought · 1 step");
+    expect(line({ thought: true, thinkingMs: 6200, steps: STEPS })).toBe("Thought for 6 s · 1 search · 2 pages");
+    expect(line({ thought: false, thinkingMs: null, steps: [step("a", 0, 0), step("b", 0, 0), step("c", 0, 0)] })).toBe("3 searches");
+    expect(line({ thought: true, thinkingMs: 300, steps: [step("a", 0, 0, "open_page")] })).toBe("Thought for 1 s · 1 page");
+    expect(line({ thought: true, thinkingMs: null, steps: [step("a", 0, 0, "other_tool")] })).toBe("Thought · 1 step");
   });
 });
 
@@ -78,8 +79,8 @@ describe("foldSummary: only what worked", () => {
     const skipped: Step = { ...step("s", 0, 0), skipped: true };
     const failed: Step = { ...step("f", 0, 0, "open_page"), view: { kind: "page", url: "https://x.test", finalUrl: null, title: "", chars: 0, cut: false, error: "timeout" } };
     const err: Step = { ...step("e", 0, 0), status: "error" };
-    expect(foldSummary({ thought: true, thinkingMs: 9000, steps: [...STEPS, skipped, failed, err] })).toBe("Thought for 9 s · 1 search · 2 pages");
-    expect(foldSummary({ thought: false, thinkingMs: null, steps: [skipped, failed] })).toBe("2 steps");
+    expect(line({ thought: true, thinkingMs: 9000, steps: [...STEPS, skipped, failed, err] })).toBe("Thought for 9 s · 1 search · 2 pages");
+    expect(line({ thought: false, thinkingMs: null, steps: [skipped, failed] })).toBe("2 steps");
   });
 });
 

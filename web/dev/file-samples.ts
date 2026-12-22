@@ -195,7 +195,7 @@ const write = (path: string, content: string, versions?: boolean): FileCall => (
 const edit = (path: string, ...edits: Array<[string, string]>): FileCall => ({ name: "edit", args: { path, edits: edits.map(([oldText, newText]) => ({ oldText, newText })) } });
 
 export const FILE_PLANS: FilePlan[] = [
-  { key: "/file", about: "makes snake.html (keeps versions)", rounds: [{ calls: [write("snake.html", SNAKE, true)] }], answer: "I made a Snake game you can play with the arrow keys. It counts your score and has a restart button." },
+  { key: "/file", about: "makes snake.html (keeps versions)", rounds: [{ calls: [{ ...write("snake.html", SNAKE, true), args: { path: "snake.html", title: "Snake Game", content: SNAKE, versions: true } }] }], answer: "I made a Snake game you can play with the arrow keys. It counts your score and has a restart button." },
   { key: "/faster", about: "edits snake.html: speed (needs /file first)", rounds: [{ calls: [edit("snake.html", ["const SPEED = 120;", "const SPEED = 70;"])] }], answer: "The snake moves faster now." },
   { key: "/blue", about: "edits snake.html twice in one reply", rounds: [{ calls: [edit("snake.html", ['ctx.fillStyle = "#22c55e";', 'ctx.fillStyle = "#3b82f6";'])] }, { calls: [edit("snake.html", ["--cell: #22c55e", "--cell: #3b82f6"], ["<title>Snake</title>", "<title>Blue Snake</title>"])] }], answer: "The snake and the button are blue now." },
   { key: "/doc", about: "makes trip.md (keeps versions)", rounds: [{ calls: [write("trip.md", TRIP, true)] }], answer: "Your weekend plan is ready, with a budget and a packing list." },

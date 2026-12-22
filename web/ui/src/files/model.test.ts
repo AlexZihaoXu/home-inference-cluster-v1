@@ -38,11 +38,12 @@ test("what a card opens", () => {
   expect(sameTarget({ path: "a", id: null }, { path: "a", id: null })).toBe(true);
   expect(sameTarget({ path: "a", id: null }, null)).toBe(false);
   expect(cardLine({ path: "a.html", action: "edited", id: "r2", v: 2 }, f)).toBe("Page · edited · version 2");
+  expect(cardLine({ path: "a.html", action: "edited", id: "r2", v: 2 }, { ...f, title: "My Page" })).toBe("a.html · edited · version 2");
   expect(cardLine({ path: "a.html", action: "created", id: "r1", v: 1 }, { ...f, deleted: true })).toBe("Page · created · deleted since");
 });
 
 test("the folded line counts files, not calls", () => {
   const steps = [step("1", { id: "r1" }), step("2", { op: "edit", id: "r2" }), step("3", { op: "read", path: "b.md" }), step("4", { path: "../x", error: "no" }, "error")];
-  expect(foldSummary({ thought: true, thinkingMs: 2000, steps })).toBe("Thought for 2 s · 2 files");
-  expect(foldSummary({ thought: false, thinkingMs: null, steps: [step("1", { op: "ls", path: "" })] })).toBe("1 step");
+  expect(foldSummary({ thought: true, thinkingMs: 2000, steps }).map((x) => x.text).join(" · ")).toBe("Thought for 2 s · 2 files");
+  expect(foldSummary({ thought: false, thinkingMs: null, steps: [step("1", { op: "ls", path: "" })] }).map((x) => x.text).join(" · ")).toBe("1 step");
 });

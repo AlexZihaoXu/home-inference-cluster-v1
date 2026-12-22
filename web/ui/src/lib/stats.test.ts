@@ -93,10 +93,11 @@ describe("details", () => {
 
 describe("while a reply is written", () => {
   const p = { tokens: 0, input: null as number | null, tps: null as number | null, ms: 0, waiting: false, final: null };
-  const shown = (x: Partial<typeof p> & { final?: AnswerStats | null }) => Object.values(liveLine({ ...p, ...x })).join("|");
+  const shown = (x: Partial<typeof p> & { final?: AnswerStats | null; queued?: boolean }) => Object.values(liveLine({ ...p, ...x })).join("|");
   test("the line", () => {
     expect(shown({})).toBe("||||");
     expect(shown({ ms: 2400 })).toBe("|Reading…|||2 s");
+    expect(shown({ ms: 2400, queued: true })).toBe("||||2 s");
     expect(shown({ tokens: 1, ms: 900 })).toBe("||1||0 s");
     expect(shown({ tokens: 1240, input: 3196, tps: 88.6, ms: 65_300 })).toBe("|3,196|1,240|89 tok/s|1 min 5 s");
     expect(shown({ tokens: 1240, tps: 88.6, ms: 14_000, waiting: true })).toBe("Waiting for its turn…||1,240||14 s");

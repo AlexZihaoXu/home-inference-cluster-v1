@@ -55,7 +55,7 @@ export function withSteps(files: readonly FileInfo[], steps: readonly Step[]): F
     const versions = v.versions ?? old?.versions ?? false;
     const history = (old?.history ?? []).slice(0, at - 1);
     out.set(v.path, {
-      path: v.path, id: v.id, size: v.size ?? 0, lines: v.lines ?? 0, versions, v: at, ask: null, deleted: false, at: 0,
+      path: v.path, title: v.title ?? old?.title ?? null, id: v.id, size: v.size ?? 0, lines: v.lines ?? 0, versions, v: at, ask: null, deleted: false, at: 0,
       history: versions ? [...history, { id: v.id, at: 0 }] : [],
     });
   }
@@ -108,9 +108,12 @@ export function targetOf(card: Pick<FileCardInfo, "path" | "id">, files: readonl
   return { path: card.path, id: f && f.versions && f.id !== card.id && f.history.some((h) => h.id === card.id) ? card.id : null };
 }
 
+/** What comes first in the line under a title: the file's name, if the title isn't that already; else what kind it is. */
+export const under = (path: string, title: string | null | undefined) => (title ? nameOf(path) : labelOf(path));
+
 /** The line under a card's title. */
 export function cardLine(card: FileCardInfo, file: FileInfo | undefined): string {
-  const parts = [labelOf(card.path), card.action];
+  const parts = [under(card.path, file?.title), card.action];
   if (file?.versions && card.v > 1) parts.push(`version ${card.v}`);
   if (file?.deleted) parts.push("deleted since");
   return parts.join(" · ");

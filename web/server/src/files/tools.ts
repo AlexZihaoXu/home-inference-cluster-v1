@@ -20,7 +20,7 @@ export const LIMITS = {
 };
 export type Limits = typeof LIMITS;
 
-export interface NewChange { path: string; op: FileOp; content: string | null; versions: boolean | null; ref: string | null }
+export interface NewChange { path: string; op: FileOp; content: string | null; versions: boolean | null; title?: string | null; ref: string | null }
 /** The database, as far as the files need it. */
 export interface FileLog {
   add(change: NewChange & { size: number; lines: number }): FileRow;
@@ -48,7 +48,7 @@ export class FileSpace {
   }
 
   /** Stores a new text; null when nothing changed. */
-  put(path: string, op: "write" | "edit", content: string, versions: boolean | null): FileRow | null {
+  put(path: string, op: "write" | "edit", content: string, versions: boolean | null, title: string | null = null): FileRow | null {
     if (/\u0000/.test(content)) throw new Error(`${path} can only hold text.`);
     content = content.toWellFormed();
     const size = byteLength(content);
@@ -60,9 +60,9 @@ export class FileSpace {
       if (list.length >= this.limits.files) throw new Error(`This chat already has ${this.limits.files} files, the most it can hold. Change an existing file, or ask to delete one first.`);
       const clash = list.find((f) => f.path.startsWith(`${path}/`) || path.startsWith(`${f.path}/`));
       if (clash) throw new Error(`${path} can't be made: ${clash.path.startsWith(`${path}/`) ? `there is a folder with that name (${clash.path})` : `${clash.path} is a file, not a folder`}.`);
-    } else if (old.size === size && (versions === null || versions === old.versions) && !old.ask && this.text(old) === content) return null;
+    } else if (old.size === size && (versions === null || versions === old.versions) && (title === null || title === old.title) && !old.ask && this.text(old) === content) return null;
     if (this.log.stored() + size > this.limits.stored) throw new Error("The storage for this chat's files is full, so this change can't be saved. Tell the user to go on in a new chat.");
-    return this.change({ path, op, content, versions, ref: null }, size, countLines(content));
+    return this.change({ path, op, content, versions, title, ref: null }, size, countLines(content));
   }
 
   /** Asks the user; nothing is removed here. */
@@ -106,6 +106,12 @@ export function listFolder(paths: readonly string[], folder: string): string[] {
   return [...out].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
 }
 
+/** One line, without what could make it look like something else; null for none. */
+export function cleanTitle(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  return [...raw.normalize("NFC").toWellFormed().replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim()].slice(0, 80).join("").trim() || null;
+}
+
 const str = (description: string) => ({ type: "string", description });
 const num = (description: string) => ({ type: "number", description });
 
@@ -131,7 +137,7 @@ export function makeFileTools(space: FileSpace): AgentTool[] {
       }
     },
   });
-  const after = (f: FileState): Partial<FileView> => ({ path: f.path, id: f.id, size: f.size, lines: f.lines, versions: f.versions, v: f.history.length });
+  const after = (f: FileState): Partial<FileView> => ({ path: f.path, ...(f.title ? { title: f.title } : {}), id: f.id, size: f.size, lines: f.lines, versions: f.versions, v: f.history.length });
 
   return [
     tool("read", "Read a file", `Read the contents of a file. Output is truncated to ${READ_MAX_LINES} lines or ${READ_MAX_BYTES / 1024}KB. Use offset and limit for part of a long file.`,
@@ -143,13 +149,14 @@ export function makeFileTools(space: FileSpace): AgentTool[] {
     tool("write", "Write a file", "Write content to a file. Creates the file if it doesn't exist, overwrites if it does.",
       {
         path: str("Path to the file to write"),
+        title: str("Its name for people, in a few words, such as \"Snake Game\" for snake_game.html. Leave out for plain notes and code, and to keep an existing file's title."),
         content: str("Content to write to the file"),
         versions: { type: "boolean", description: "Keep old versions of this file so the user can go back. true for things likely to be reworked, such as apps, pages and longer documents; false for simple or throwaway files. Leave out to keep an existing file's setting." },
       }, ["path", "content"],
       (a) => {
         const path = cleanPath(a.path);
         const created = !space.files.get(path);
-        space.put(path, "write", a.content as string, typeof a.versions === "boolean" ? a.versions : null);
+        space.put(path, "write", a.content as string, typeof a.versions === "boolean" ? a.versions : null, cleanTitle(a.title));
         return { text: `Successfully wrote to ${path}`, view: { ...after(space.need(path)), created } };
       }),
     tool("edit", "Edit a file", "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit.",

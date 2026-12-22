@@ -5,9 +5,12 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import type { FileStepView, Source, Step } from "@/lib/api";
 import { fileSize } from "@/files/model";
 import { hostOf } from "@/lib/steps";
+import type { SummaryPart } from "@/lib/timeline";
+import { BrainIcon } from "./icons/BrainIcon";
+import { WritingIcon } from "./icons/WritingIcon";
 import { SiteIcon } from "./SourceChip";
 import { cn } from "@/lib/utils";
-import { ChevronRightIcon, CircleSlashIcon, FilePenIcon, FileTextIcon, FolderIcon, GlobeIcon, LoaderCircleIcon, SearchIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { ChevronRightIcon, CircleSlashIcon, FilePenIcon, FileTextIcon, FolderIcon, GlobeIcon, ListIcon, LoaderCircleIcon, SearchIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 const int = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -143,19 +146,22 @@ function StepDetails({ step }: { step: Step }) {
 export function StepLine({ step }: { step: Step }) {
   const { verb, what } = label(step);
   const running = step.status === "running";
-  const Icon = running
-    ? LoaderCircleIcon
-    : step.skipped
-      ? CircleSlashIcon
-      : step.status === "error"
-        ? TriangleAlertIcon
-        : step.name === "web_search"
-          ? SearchIcon
+  // What it does right now, as a moving icon.
+  const searching = running && step.name === "web_search";
+  const writing = running && (step.name === "write" || step.name === "edit");
+  const Icon = step.name === "web_search" && (searching || (!step.skipped && step.status !== "error"))
+    ? SearchIcon
+    : running
+      ? LoaderCircleIcon
+      : step.skipped
+        ? CircleSlashIcon
+        : step.status === "error"
+          ? TriangleAlertIcon
           : (FILE_ICONS[step.name as FileStepView["op"]] ?? GlobeIcon);
   return (
     <Collapsible className="not-prose min-w-0">
       <CollapsibleTrigger disabled={running} className={cn(ROW, "disabled:hover:text-muted-foreground")}>
-        <Icon className={cn("size-3.5 shrink-0", running && "animate-spin")} aria-hidden />
+        {writing ? <WritingIcon on className="size-3.5 shrink-0" /> : <Icon className={cn("size-3.5 shrink-0", searching ? "searching" : running && "animate-spin")} aria-hidden />}
         <span className={cn("shrink-0", running && "shimmer-text")}>{what ? `${verb}:` : verb}</span>
         <span className="min-w-0 truncate">{what}</span>
         {!running && <RowChevron />}
@@ -168,6 +174,23 @@ export function StepLine({ step }: { step: Step }) {
         </div>
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+const PART_ICONS: Record<SummaryPart["kind"], (p: { className: string }) => ReactNode> = {
+  thought: (p) => <BrainIcon {...p} />, search: (p) => <SearchIcon {...p} />, page: (p) => <GlobeIcon {...p} />, file: (p) => <FilePenIcon {...p} />, step: (p) => <ListIcon {...p} />,
+};
+/** What a finished reply did, in one line. */
+export function SummaryLine({ parts }: { parts: SummaryPart[] }) {
+  return (
+    <span className="mr-0.5 flex min-w-0 items-center gap-3.5 overflow-hidden whitespace-nowrap">
+      {parts.map(({ kind, text }) => (
+        <span key={kind} className="inline-flex items-center gap-1.5">
+          {PART_ICONS[kind]({ className: "size-3.5 shrink-0" })}
+          {text}
+        </span>
+      ))}
+    </span>
   );
 }
 

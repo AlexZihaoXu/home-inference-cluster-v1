@@ -14,12 +14,16 @@
 .file-card > :not(.file-card-button, .glare) { position: relative; }
 .file-card > :is(.file-tile, .file-card-text) { pointer-events: none; }
 .file-tile {
-  display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px;
+  display: inline-grid; flex-shrink: 0; place-items: center; width: 40px; height: 40px; border-radius: 10px;
   background: color-mix(in srgb, var(--ring) 13%, transparent); color: var(--link);
 }
 .file-tile-small { width: 34px; height: 34px; border-radius: 9px; }
 .file-tile svg { color: inherit !important; }
-.file-tile-busy svg { animation: pulse-dot 1.4s ease-in-out infinite; }
+/* While it's written: a pen instead of the file's own icon, and back again when it's done. */
+.file-tile > svg { grid-area: 1 / 1; transition: opacity 250ms ease-out; }
+.file-tile > .writing-icon { overflow: visible; opacity: 0; }
+.file-tile-busy > svg { opacity: 0; }
+.file-tile-busy > .writing-icon { opacity: 1; }
 .file-card-text { flex: 1 1 0; min-width: 0; }
 .file-card-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 21px; font-weight: 500; }
 .file-card-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 19px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
@@ -80,6 +84,7 @@
 .file-name { display: flex; flex: 1 1 0; align-items: center; gap: 6px; min-width: 0; padding-inline: 10px 6px; }
 .file-name:first-child { padding-left: 6px; } /* over the text below it */
 .file-name-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 21px; font-weight: 500; }
+.file-name-path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
 .file-name-line { flex-shrink: 0; font-size: 13px; line-height: 18px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .file-name-line.shimmer-text { color: transparent; }
 .file-view[data-compact] .file-name { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding-inline: 4px; }
@@ -149,6 +154,6 @@
   .file-card-ask .file-undo { flex: none; margin-block: -2px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .file-in, .file-undo, .file-wait, .file-cover[data-state], .file-tile-busy svg { animation: none; }
+  .file-in, .file-undo, .file-wait, .file-cover[data-state] { animation: none; }
   .file-ask, .file-bar, .file-switch-knob { transition: none; }
 }

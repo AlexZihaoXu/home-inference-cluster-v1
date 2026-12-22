@@ -361,7 +361,8 @@
 .wg-app-error > .wg-code { flex-basis: 100%; }
 .wg-code { margin-top: 10px; border-radius: 0.85rem; }
 .wg-code .markdown [data-streamdown="code-block"] { margin: 0; }
-.wg-building { position: relative; flex-direction: row; align-items: center; gap: 14px; min-height: 64px; }
+/* Like a file that is being written (files/files.css). */
+.wg-building { position: relative; flex-direction: row; align-items: center; gap: 12px; min-height: 64px; padding: 11px 12px; }
 
 /* New parts fade in while the answer is written; nothing moves when a finished answer opens. */
 .wg-in { animation: wg-in 420ms cubic-bezier(0.33, 1, 0.68, 1) backwards; }

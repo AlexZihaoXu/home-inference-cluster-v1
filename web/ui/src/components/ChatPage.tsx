@@ -19,7 +19,7 @@ import { AnswerActions } from "./AnswerActions";
 import { Composer } from "./Composer";
 import { ImagePreview } from "./ImagePreview";
 import { type PhotoSource, PhotosContext } from "./Photos";
-import { buildTimeline, foldSummary, groupRows, type TimelineItem } from "@/lib/timeline";
+import { buildTimeline, foldSummary, groupRows, type SummaryPart, type TimelineItem } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { FadeSource } from "@/components/FadeBlock";
@@ -29,7 +29,7 @@ import { LiveStats } from "./LiveStats";
 import { TurnWait } from "./TurnWait";
 import { type SourceIds, SourceIdsContext, type SourceMap, SourcesContext, sourceKey } from "./SourceChip";
 import { markersToLinks } from "@/lib/citations";
-import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine } from "./WebSteps";
+import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine, SummaryLine } from "./WebSteps";
 import { FileCards, type FilesApi } from "@/files/FileCards";
 import { FilesPill } from "@/files/FilesPill";
 import { FileView, type FileViewProps } from "@/files/FileView";
@@ -602,7 +602,7 @@ function AssistantMessage({
         )}
         {dot && (
           <div className="relative my-2">
-            <div className="pending-dot" aria-label="Writing" />
+            <div className="pending-dot" data-waits={waits || undefined} aria-label="Writing" />
             <TurnWait on={waits} />
           </div>
         )}
@@ -682,7 +682,7 @@ function sourcesOf(saved: Source[] | undefined, steps: Step[]): SourceMap {
  * come; once it's done (and used tools) they fold into one line that opens to the same list. A reply
  * seen live folds with a short height animation; one loaded from history starts folded.
  */
-function ReplySteps({ folded, summary, className, children }: { folded: boolean; summary: string; className?: string; children: ReactNode }) {
+function ReplySteps({ folded, summary, className, children }: { folded: boolean; summary: SummaryPart[]; className?: string; children: ReactNode }) {
   const [open, setOpen] = useState(!folded);
   const wasFolded = useRef(folded);
   useEffect(() => {
@@ -693,7 +693,7 @@ function ReplySteps({ folded, summary, className, children }: { folded: boolean;
     <Collapsible open={folded ? open : true} onOpenChange={setOpen} className={cn("not-prose min-w-0", className)}>
       {folded && (
         <CollapsibleTrigger className={ROW}>
-          <span className="min-w-0 truncate">{summary}</span>
+          <SummaryLine parts={summary} />
           <RowChevron />
         </CollapsibleTrigger>
       )}

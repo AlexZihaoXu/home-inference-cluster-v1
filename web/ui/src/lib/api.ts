@@ -168,6 +168,7 @@ export interface FileStepView {
   kind: "file";
   op: "read" | "write" | "edit" | "ls" | "delete";
   path: string;
+  title?: string;
   /** write, edit: the file after it. */
   id?: string;
   size?: number;
@@ -182,6 +183,8 @@ export interface FileStepView {
 /** A file of the chat, as it stands at the end of the messages shown (server: web/server/src/files/state.ts). */
 export interface FileInfo {
   path: string;
+  /** Its name for people, such as "Snake Game", if the model gave it one. */
+  title?: string | null;
   /** The change whose text is the current one; the text is loaded by it. */
   id: string;
   size: number;
@@ -213,6 +216,7 @@ export interface FileDraft {
   name: "write" | "edit";
   /** "" until it's known. */
   path: string;
+  title?: string;
   text: string;
   lines: number;
 }

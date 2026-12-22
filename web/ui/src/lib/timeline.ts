@@ -131,10 +131,16 @@ export function groupRows(items: TimelineItem[]): Array<{ key: string; kind: str
 /** "N s" for a thinking time, as the thinking blocks show it. */
 export const seconds = (ms: number) => `${Math.max(1, Math.round(ms / 1000))} s`;
 
-/** The folded line: "Thought for 6 s · 3 searches · 1 page", with only the parts that apply. */
-export function foldSummary(p: { thought: boolean; thinkingMs: number | null; steps: Step[] }): string {
-  const parts: string[] = [];
-  if (p.thought) parts.push(p.thinkingMs === null ? "Thought" : `Thought for ${seconds(p.thinkingMs)}`);
+/** One part of the folded line, with the icon it gets. */
+export interface SummaryPart {
+  kind: "thought" | "search" | "page" | "file" | "step";
+  text: string;
+}
+/** The folded line: "Thought for 6 s", "3 searches", "1 page", with only the parts that apply. */
+export function foldSummary(p: { thought: boolean; thinkingMs: number | null; steps: Step[] }): SummaryPart[] {
+  const parts: SummaryPart[] = [];
+  const add = (kind: SummaryPart["kind"], n: number, one: string, many: string) => n > 0 && parts.push({ kind, text: plural(n, one, many) });
+  if (p.thought) parts.push({ kind: "thought", text: p.thinkingMs === null ? "Thought" : `Thought for ${seconds(p.thinkingMs)}` });
   // Only what worked: a skipped or failed call isn't a search or a page read.
   const ok = p.steps.filter(worked);
   const searches = ok.filter((s) => s.name === "web_search").length;
@@ -142,11 +148,11 @@ export function foldSummary(p: { thought: boolean; thinkingMs: number | null; st
   // Files by name: writing one and changing it twice is one file.
   const onFiles = ok.filter((s) => s.view?.kind === "file" && s.view.path);
   const files = new Set(onFiles.map((s) => (s.view as FileStepView).path)).size;
-  const other = ok.length - searches - pages - onFiles.length;
-  if (searches) parts.push(plural(searches, "search", "searches"));
-  if (pages) parts.push(plural(pages, "page", "pages"));
-  if (files) parts.push(plural(files, "file", "files"));
-  if (other) parts.push(plural(other, "step", "steps"));
+  add("search", searches, "search", "searches");
+  add("page", pages, "page", "pages");
+  add("file", files, "file", "files");
+  add("step", ok.length - searches - pages - onFiles.length, "step", "steps");
   // Nothing worked and no thinking: still a line to open, to see what was tried.
-  return parts.length ? parts.join(" · ") : p.steps.length === 1 ? "1 step" : `${p.steps.length} steps`;
+  if (!parts.length) add("step", p.steps.length, "step", "steps");
+  return parts;
 }

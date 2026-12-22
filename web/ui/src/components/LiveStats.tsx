@@ -4,6 +4,7 @@
 import { glide, liveLine, type Glide, type LiveLine } from "@/lib/stats";
 import type { LiveRun } from "@/lib/use-run";
 import { useEffect, useRef } from "react";
+import { HourglassIcon } from "./icons/HourglassIcon";
 import { Flow } from "./InOut";
 
 /** A wait shorter than this isn't mentioned. */
@@ -36,17 +37,17 @@ export function LiveStats({ run, waits }: { run: LiveRun | null; waits: boolean 
       waitingSince = waits ? (waitingSince ?? at) : null;
       // A page opened in the middle starts with the numbers as they are.
       shown = glide(shown ?? p, p, at - p.at, dt, run.status === "running" && !waits && run.phase !== "waiting");
-      const parts = liveLine({ ...shown, tokens: Math.floor(shown.tokens + 0.01), ms: at - p.startedAt, waiting: waitingSince !== null && at - waitingSince > WAIT_MS, final: run.stats ?? null });
+      const parts = liveLine({ ...shown, tokens: Math.floor(shown.tokens + 0.01), ms: at - p.startedAt, waiting: waitingSince !== null && at - waitingSince > WAIT_MS, queued: run.waiting, final: run.stats ?? null });
       if (p.tokens !== tokens) {
         if (p.tokens > 0) tokenAt = p.at;
         tokens = p.tokens;
       }
       const running = run.status === "running" && !waits;
       const writing = running && at - tokenAt < WRITING_MS;
-      const reading = running && !writing && !run.steps.some((s) => s.status === "running");
+      const reading = running && !run.waiting && !writing && !run.steps.some((s) => s.status === "running");
       PARTS.forEach((name, i) => {
         const box = el.children[i] as HTMLElement;
-        const text = box.classList.contains("flow") ? box.lastElementChild! : box;
+        const text = box.lastElementChild ?? box; // beside its icon, if it has one
         if (text.textContent !== parts[name]) text.textContent = parts[name];
         box.hidden = !parts[name];
         box.toggleAttribute("data-on", (name === "input" && reading) || (name === "output" && writing));
@@ -58,7 +59,10 @@ export function LiveStats({ run, waits }: { run: LiveRun | null; waits: boolean 
   return (
     <div className="live-stats flex min-h-7 min-w-0 items-center text-[12px] text-muted-foreground" aria-hidden>
       <div ref={line} className="reply-stats">
-        <span hidden />
+        <span hidden className="inline-flex items-center gap-1.5">
+          <HourglassIcon className="size-3.5 shrink-0" />
+          <span />
+        </span>
         <Flow way="in" />
         <Flow way="out" />
         <span hidden />

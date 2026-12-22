@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { DownloadIcon } from "lucide-react";
 import { useState } from "react";
 import { FileTile } from "./FileIcon";
-import { cardLine, cardRows, labelOf, linesLabel, nameOf, sameTarget, targetOf, type Target } from "./model";
+import { cardLine, cardRows, linesLabel, nameOf, sameTarget, targetOf, type Target, under } from "./model";
 
 export interface FilesApi {
   files: readonly FileInfo[];
@@ -42,7 +42,8 @@ function FileCard({ path, card, draft, growing, live, api }: { path: string; car
   const file = api.files.find((f) => f.path === path);
   const target: Target = card ? targetOf(card, api.files) : { path, id: null };
   const open = !!path && sameTarget(api.shown, target);
-  const name = path ? nameOf(path) : "New file";
+  const title = draft?.title ?? file?.title;
+  const name = title || (path ? nameOf(path) : "New file");
   return (
     <div className={cn("file-card", appears && "file-in")} data-open={open || undefined}>
       <button type="button" className="file-card-button" disabled={!path} aria-pressed={open} aria-label={open ? `Close ${name}` : `Open ${name}`} onClick={() => api.toggle(target)} />
@@ -51,7 +52,7 @@ function FileCard({ path, card, draft, growing, live, api }: { path: string; car
       <span className="file-card-text">
         <span className="file-card-title" title={path || undefined}>{name}</span>
         <span className="file-card-line" role={growing ? "status" : undefined}>
-          {draft && !growing ? `${labelOf(path)} · ${linesLabel(draft.lines)}` : draft ? <><span className="shimmer-text">{draft.name === "edit" ? "Editing" : "Writing"}</span>{draft.lines > 0 && ` · ${linesLabel(draft.lines)}`}</> : cardLine(card!, file)}
+          {draft && !growing ? `${under(path, title)} · ${linesLabel(draft.lines)}` : draft ? <><span className="shimmer-text">{draft.name === "edit" ? "Editing" : "Writing"}{title && path && ` ${nameOf(path)}`}</span>{draft.lines > 0 && ` · ${linesLabel(draft.lines)}`}</> : cardLine(card!, file)}
         </span>
       </span>
       {card && !draft && (
@@ -70,7 +71,8 @@ function DeleteCard({ card, live, busy, api }: { card: FileCardInfo; live: boole
   const file = api.files.find((f) => f.path === card.path);
   const status = card.ask?.status ?? "gone";
   const asking = status === "open";
-  const name = nameOf(card.path);
+  const name = file?.title || nameOf(card.path);
+  const kind = under(card.path, file?.title);
   const target = targetOf(card, api.files);
   const open = sameTarget(api.shown, target);
   const act = async (f: () => Promise<boolean>) => {
@@ -79,8 +81,8 @@ function DeleteCard({ card, live, busy, api }: { card: FileCardInfo; live: boole
     setSending(false);
   };
   const line = asking
-    ? `${labelOf(card.path)}${file ? ` · ${linesLabel(file.lines)}` : ""}`
-    : status === "deleted" ? (file?.deleted ? `${labelOf(card.path)} · deleted` : `${labelOf(card.path)} · deleted, then brought back`) : status === "kept" ? `${labelOf(card.path)} · kept` : `${labelOf(card.path)} · changed since, so it stays`;
+    ? `${kind}${file ? ` · ${linesLabel(file.lines)}` : ""}`
+    : status === "deleted" ? (file?.deleted ? `${kind} · deleted` : `${kind} · deleted, then brought back`) : status === "kept" ? `${kind} · kept` : `${kind} · changed since, so it stays`;
   return (
     <div className={cn("file-card file-card-ask", appears && "file-in")} data-open={open || undefined} role="group" aria-label={asking ? `Delete ${name}?` : name}>
       <button type="button" className="file-card-button" aria-pressed={open} aria-label={open ? `Close ${name}` : `Open ${name}`} onClick={() => api.toggle(target)} />

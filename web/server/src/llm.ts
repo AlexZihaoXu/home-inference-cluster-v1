@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { FILES_PROMPT } from "./files/prompt.ts";
+import { cleanTitle as fileTitle } from "./files/tools.ts";
 import { NodeQueue } from "./node-queue.ts";
 import { PHOTOS_PROMPT } from "./photos/prompt.ts";
 import type { Count, Use } from "./usage/ledger.ts";
@@ -355,8 +356,8 @@ export class NodeClient {
           if (c?.type === "toolCall" && c.id && (c.name === "write" || c.name === "edit")) {
             const args = (c.arguments ?? {}) as Record<string, unknown>;
             // The arguments so far: the last one may be half written, and half a name isn't one.
-            const whole = a.type === "toolcall_end" || Object.keys(args).at(-1) !== "path";
-            opts.sink.fileDraft({ id: c.id, name: c.name, path: whole && typeof args.path === "string" ? args.path.slice(0, 200) : "", text: typeof args.content === "string" ? args.content : "" });
+            const whole = (k: string) => a.type === "toolcall_end" || Object.keys(args).at(-1) !== k;
+            opts.sink.fileDraft({ id: c.id, name: c.name, path: whole("path") && typeof args.path === "string" ? args.path.slice(0, 200) : "", title: whole("title") ? (fileTitle(args.title) ?? undefined) : undefined, text: typeof args.content === "string" ? args.content : "" });
           }
         }
       } else if (ev.type === "message_end" && ev.message.role === "assistant") {

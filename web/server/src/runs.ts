@@ -28,6 +28,8 @@ export interface FileDraft {
   name: "write" | "edit";
   /** "" until it's known. */
   path: string;
+  /** Its name for people, once the model has written it. */
+  title?: string;
   /** write: the text so far. */
   text: string;
 }
@@ -250,7 +252,7 @@ export class Run {
 
   private draftEvent(d: FileDraft, had: string): WireEvent {
     const from = d.text.startsWith(had) ? had.length : 0;
-    return { seq: 0, type: "file", data: { id: d.id, name: d.name, path: d.path, lines: countLines(d.text), from, d: d.text.slice(from) } };
+    return { seq: 0, type: "file", data: { id: d.id, name: d.name, path: d.path, title: d.title, lines: countLines(d.text), from, d: d.text.slice(from) } };
   }
 
   /** The files being written as events that start from nothing, for a browser that reconnects. */
@@ -388,7 +390,7 @@ export class Run {
       status: this.status, thinking: this.thinking, text: this.text, thinkingMs: this.thinkingMs, startedAt: this.startedAt,
       steps: uiSteps({ v: 1, turns: this.turns }, this.status === "running"),
       rounds: uiRounds({ v: 1, turns: this.turns }) ?? [],
-      drafts: [...this.drafts.values()].map(({ id, name, path, text }) => ({ id, name, path, text, lines: countLines(text) })),
+      drafts: [...this.drafts.values()].map(({ id, name, path, title, text }) => ({ id, name, path, title, text, lines: countLines(text) })),
       progress: this.progress(),
     };
   }

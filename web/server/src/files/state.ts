@@ -17,6 +17,8 @@ export interface FileRow {
   lines: number;
   /** Whether the file keeps versions from here on (write); null: as it was. */
   versions: number | null;
+  /** Its name for people from here on (write), such as "Snake Game"; null: as it was. */
+  title: string | null;
   /** delete and keep: the ask they answer. restore: the change that was brought back. */
   ref: string | null;
   created_at: number;
@@ -33,6 +35,8 @@ export interface FileVersion {
 
 export interface FileState {
   path: string;
+  /** Its name for people, if the model gave it one. */
+  title: string | null;
   /** The change that holds the current text. */
   id: string;
   size: number;
@@ -88,8 +92,9 @@ export class Files {
     const f = this.all.get(r.path);
     if (hasText(r.op)) {
       const isNew = !f || f.deleted;
-      const s: FileState = f ?? { path: r.path, id: r.id, size: 0, lines: 0, versions: true, history: [], ask: null, deleted: false };
+      const s: FileState = f ?? { path: r.path, title: null, id: r.id, size: 0, lines: 0, versions: true, history: [], ask: null, deleted: false };
       if (r.versions !== null) s.versions = r.versions === 1;
+      if (r.title !== null || (isNew && r.op !== "restore")) s.title = r.title;
       Object.assign(s, { id: r.id, size: r.size, lines: r.lines, deleted: false });
       this.settle(s, "gone"); // changed since: the question no longer stands
       const last = s.history[s.history.length - 1];

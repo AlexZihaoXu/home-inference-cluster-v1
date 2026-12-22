@@ -8,6 +8,7 @@
 // INF-1 r8: the trigger is a row like the tool steps (same size, height, chevron). While thinking streams, a
 // click switches between a short and a tall box instead of closing it; both are never the full text.
 
+import { BrainIcon } from "@/components/icons/BrainIcon";
 import { useControllableState } from "@radix-ui/react-use-controllable-state";
 import type { FadeSource } from "@/components/FadeBlock";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -127,6 +128,7 @@ export const ReasoningTrigger = memo(
       <CollapsibleTrigger className={cn(ROW, className)} {...props} aria-expanded={expanded}>
         {children ?? (
           <>
+            <BrainIcon on={isStreaming} className="size-3.5 shrink-0" />
             {getThinkingMessage(isStreaming, durationMs)}
             <RowChevron open={expanded} />
           </>

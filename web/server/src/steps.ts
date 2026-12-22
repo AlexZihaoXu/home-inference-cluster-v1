@@ -31,6 +31,8 @@ export interface FileView {
   kind: "file";
   op: "read" | "write" | "edit" | "ls" | "delete";
   path: string;
+  /** Its name for people. */
+  title?: string;
   /** write, edit: the file after it (its change's id, only valid in this chat). */
   id?: string;
   size?: number;
