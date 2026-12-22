@@ -3,7 +3,7 @@
 // load the first event is a snapshot of the reply so far.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AnswerStats, Phase, Round, RunSnapshot, Step, StepView } from "./api";
+import type { AnswerStats, FileDraft, Phase, Round, RunSnapshot, Step, StepView } from "./api";
 
 export interface LiveRun {
   runId: string;
@@ -17,6 +17,8 @@ export interface LiveRun {
   steps: Step[];
   /** The model turns so far, in order. */
   rounds: Round[];
+  /** Files being written right now. */
+  drafts: FileDraft[];
   /** Set when the reply ended (from the "end" event), until the chat reloads. */
   stats?: AnswerStats | null;
   stopReason?: string | null;
@@ -80,7 +82,7 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         pending.current = { thinking: "", text: "" };
         commit({
           runId: s.runId, messageId: s.messageId, phase: s.phase, status: s.status,
-          thinking: s.thinking, text: s.text, thinkingMs: s.thinkingMs, error: null, steps: s.steps ?? [], rounds: s.rounds ?? [],
+          thinking: s.thinking, text: s.text, thinkingMs: s.thinkingMs, error: null, steps: s.steps ?? [], rounds: s.rounds ?? [], drafts: s.drafts ?? [],
         });
       });
       es.addEventListener("start", (e) => {
@@ -88,7 +90,7 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         pending.current = { thinking: "", text: "" };
         commit({
           runId: String(d.runId), messageId: String(d.messageId), phase: "waiting", status: "running",
-          thinking: "", text: "", thinkingMs: null, error: null, steps: [], rounds: [],
+          thinking: "", text: "", thinkingMs: null, error: null, steps: [], rounds: [], drafts: [],
         });
       });
       es.addEventListener("turn", (e) => {
@@ -122,6 +124,19 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         if (liveRef.current && liveRef.current.phase !== "answering") commit({ ...liveRef.current, phase: "answering" });
         schedule();
       });
+      // A file being written: what's new since the last event, from position `from`.
+      es.addEventListener("file", (e) => {
+        flushNow();
+        const d = parse(e as MessageEvent);
+        const cur = liveRef.current;
+        if (!cur) return;
+        const old = cur.drafts.find((x) => x.id === d.id);
+        const next: FileDraft = {
+          id: String(d.id), name: d.name === "edit" ? "edit" : "write", path: String(d.path ?? ""),
+          text: (old?.text ?? "").slice(0, Number(d.from) || 0) + String(d.d ?? ""), lines: Number(d.lines) || 0,
+        };
+        commit({ ...cur, phase: "tool", drafts: old ? cur.drafts.map((x) => (x === old ? next : x)) : [...cur.drafts, next] });
+      });
       es.addEventListener("tool_start", (e) => {
         flushNow();
         const d = parse(e as MessageEvent);
@@ -142,7 +157,7 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
             ? { ...s, status: d.isError ? ("error" as const) : ("done" as const), view: (d.view as StepView | null) ?? null, ...(d.skipped ? { skipped: true as const } : {}) }
             : s,
         );
-        commit({ ...cur, steps });
+        commit({ ...cur, steps, drafts: cur.drafts.filter((x) => x.id !== d.id) });
       });
       es.addEventListener("end", (e) => {
         flushNow();
@@ -150,7 +165,7 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         const cur = liveRef.current;
         if (cur) {
           commit({
-            ...cur, phase: "ended", status: d.status as LiveRun["status"], error: (d.error as string | null) ?? null,
+            ...cur, drafts: [], phase: "ended", status: d.status as LiveRun["status"], error: (d.error as string | null) ?? null,
             thinkingMs: (d.thinkingMs as number | null) ?? cur.thinkingMs,
             stats: (d.stats as AnswerStats | null) ?? null,
             stopReason: ((d.usage as { stopReason?: string } | null)?.stopReason) ?? null,

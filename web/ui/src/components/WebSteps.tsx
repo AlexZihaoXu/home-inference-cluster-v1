@@ -2,11 +2,12 @@
 // sources under the answer (one line, "3 sources", that opens to the list). Links open in a new tab without a referrer or opener.
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import type { Source, Step } from "@/lib/api";
+import type { FileStepView, Source, Step } from "@/lib/api";
+import { fileSize } from "@/files/model";
 import { hostOf } from "@/lib/steps";
 import { SiteIcon } from "./SourceChip";
 import { cn } from "@/lib/utils";
-import { ChevronRightIcon, CircleSlashIcon, GlobeIcon, LoaderCircleIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
+import { ChevronRightIcon, CircleSlashIcon, FilePenIcon, FileTextIcon, FolderIcon, GlobeIcon, LoaderCircleIcon, SearchIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 const int = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -55,7 +56,32 @@ function label(step: Step): { verb: string; what: string } {
     const verb = step.skipped ? "Skipped" : step.status === "running" ? "Reading" : step.status === "error" ? "Couldn't read" : "Read";
     return { verb, what: hostOf(url) };
   }
+  const file = fileVerbs(step);
+  if (file) {
+    const verb = step.skipped ? "Skipped" : step.status === "running" ? file[0] : step.status === "error" ? (v ? file[2] : "Not finished") : file[1];
+    return { verb, what: v?.kind === "file" ? v.path : String(step.args.path ?? "") };
+  }
   return { verb: step.skipped ? "Skipped" : step.status === "running" ? "Running" : "Ran", what: step.name };
+}
+
+/** A file step: while it runs, done, and when it didn't work. */
+function fileVerbs(step: Step): [string, string, string] | null {
+  switch (step.name) {
+    case "write": return ["Writing", step.view?.kind === "file" && step.view.created === false ? "Rewrote" : "Created", "Couldn't write"];
+    case "edit": return ["Editing", "Edited", "Couldn't edit"];
+    case "read": return ["Reading", "Read", "Couldn't read"];
+    case "ls": return ["Listing files", "Listed files", "Couldn't list files"];
+    case "delete": return ["Asking to delete", "Asked to delete", "Couldn't ask to delete"];
+    default: return null;
+  }
+}
+const FILE_ICONS: Record<FileStepView["op"], typeof GlobeIcon> = { write: FilePenIcon, edit: FilePenIcon, read: FileTextIcon, ls: FolderIcon, delete: Trash2Icon };
+const some = (n: number, one: string, many: string) => `${int(n)} ${n === 1 ? one : many}`;
+
+function FileDetails({ v }: { v: FileStepView }) {
+  if (v.error) return <p className="break-words">{v.error}</p>;
+  const parts = [v.edits ? some(v.edits, "change", "changes") : null, v.lines !== undefined ? some(v.lines, "line", "lines") : null, v.size !== undefined ? fileSize(v.size) : null].filter(Boolean);
+  return <p>{v.op === "delete" ? "It stays until you say so." : parts.join(" · ") || "Done."}</p>;
 }
 
 /** A page that couldn't be read, in plain words. */
@@ -70,8 +96,9 @@ export function pageProblem(error: string): string {
 
 function StepDetails({ step }: { step: Step }) {
   const v = step.view;
-  if (step.skipped) return <p>Not run: this reply had used all its searches and page reads.</p>;
+  if (step.skipped) return <p>Not run: this reply had used all its steps.</p>;
   if (!v) return <p>{step.status === "running" ? "Working…" : "No details."}</p>;
+  if (v.kind === "file") return <FileDetails v={v} />;
   if (v.error) {
     if (v.kind === "search") return <p className="break-words">{`The search didn't work: ${v.error}.`}</p>;
     return (
@@ -124,12 +151,12 @@ export function StepLine({ step }: { step: Step }) {
         ? TriangleAlertIcon
         : step.name === "web_search"
           ? SearchIcon
-          : GlobeIcon;
+          : (FILE_ICONS[step.name as FileStepView["op"]] ?? GlobeIcon);
   return (
     <Collapsible className="not-prose min-w-0">
       <CollapsibleTrigger disabled={running} className={cn(ROW, "disabled:hover:text-muted-foreground")}>
         <Icon className={cn("size-3.5 shrink-0", running && "animate-spin")} aria-hidden />
-        <span className={cn("shrink-0", running && "shimmer-text")}>{verb}:</span>
+        <span className={cn("shrink-0", running && "shimmer-text")}>{what ? `${verb}:` : verb}</span>
         <span className="min-w-0 truncate">{what}</span>
         {!running && <RowChevron />}
       </CollapsibleTrigger>

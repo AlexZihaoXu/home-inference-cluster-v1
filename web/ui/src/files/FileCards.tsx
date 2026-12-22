@@ -1,0 +1,101 @@
+// The cards under a reply: one for each file it made or changed, live while it's written, and the question
+// whether to delete one (INF-6).
+
+import { Button } from "@/components/ui/button";
+import type { FileCardInfo, FileDraft, FileInfo } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { DownloadIcon } from "lucide-react";
+import { useState } from "react";
+import { FileTile } from "./FileIcon";
+import { cardLine, cardRows, labelOf, linesLabel, nameOf, sameTarget, targetOf, type Target } from "./model";
+
+export interface FilesApi {
+  files: readonly FileInfo[];
+  /** What the panel shows; null while it's closed. */
+  shown: Target | null;
+  /** Opens it, or closes it when it's what is shown. */
+  toggle: (t: Target) => void;
+  download: (id: string) => void;
+  answer: (path: string, ask: string, action: "delete" | "keep") => Promise<boolean>;
+  restore: (path: string, version: string) => Promise<boolean>;
+}
+
+export function FileCards({ cards, drafts, live, busy, api }: { cards: readonly FileCardInfo[]; drafts: readonly FileDraft[]; /** The reply is being written, or just was: new cards fade in. */ live: boolean; busy: boolean; api: FilesApi }) {
+  const rows = cardRows(cards, drafts);
+  if (!rows.length) return null;
+  return (
+    <div className="not-prose file-cards" data-many={rows.length > 1 || undefined}>
+      {rows.map((r) =>
+        r.card?.action === "delete" && !r.draft ? (
+          <DeleteCard key={`${r.key}?`} card={r.card} live={live} busy={busy} api={api} />
+        ) : (
+          <FileCard key={r.key} path={r.path} card={r.card} draft={r.draft} live={live} api={api} />
+        ),
+      )}
+    </div>
+  );
+}
+
+function FileCard({ path, card, draft, live, api }: { path: string; card: FileCardInfo | null; draft: FileDraft | null; live: boolean; api: FilesApi }) {
+  const [appears] = useState(live);
+  const file = api.files.find((f) => f.path === path);
+  const target: Target = card ? targetOf(card, api.files) : { path, id: null };
+  const open = !!path && sameTarget(api.shown, target);
+  const name = path ? nameOf(path) : "New file";
+  return (
+    <div className={cn("file-card", appears && "file-in")} data-open={open || undefined}>
+      <button type="button" className="file-card-button" disabled={!path} aria-pressed={open} aria-label={open ? `Close ${name}` : `Open ${name}`} onClick={() => api.toggle(target)} />
+      <FileTile path={path} busy={!!draft} />
+      <span className="file-card-text">
+        <span className="file-card-title" title={path || undefined}>{name}</span>
+        <span className="file-card-line" role={draft ? "status" : undefined}>
+          {draft ? <><span className="shimmer-text">{draft.name === "edit" ? "Editing" : "Writing"}</span>{draft.lines > 0 && ` · ${linesLabel(draft.lines)}`}</> : cardLine(card!, file)}
+        </span>
+      </span>
+      {card && !draft && (
+        <Button variant="ghost" size="icon-sm" className="file-card-download size-9 text-muted-foreground hover:text-foreground" aria-label={`Download ${name}`} title="Download" onClick={() => api.download(target.id ?? file?.id ?? card.id)}>
+          <DownloadIcon className="size-4" />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** "Delete …?" The file stays until Delete is pressed, also when nobody answers. */
+function DeleteCard({ card, live, busy, api }: { card: FileCardInfo; live: boolean; busy: boolean; api: FilesApi }) {
+  const [appears] = useState(live);
+  const [sending, setSending] = useState(false);
+  const file = api.files.find((f) => f.path === card.path);
+  const status = card.ask?.status ?? "gone";
+  const asking = status === "open";
+  const name = nameOf(card.path);
+  const target = targetOf(card, api.files);
+  const open = sameTarget(api.shown, target);
+  const act = async (f: () => Promise<boolean>) => {
+    setSending(true);
+    await f();
+    setSending(false);
+  };
+  const line = asking
+    ? `${labelOf(card.path)}${file ? ` · ${linesLabel(file.lines)}` : ""}`
+    : status === "deleted" ? (file?.deleted ? `${labelOf(card.path)} · deleted` : `${labelOf(card.path)} · deleted, then brought back`) : status === "kept" ? `${labelOf(card.path)} · kept` : `${labelOf(card.path)} · changed since, so it stays`;
+  return (
+    <div className={cn("file-card file-card-ask", appears && "file-in")} data-open={open || undefined} role="group" aria-label={asking ? `Delete ${name}?` : name}>
+      <button type="button" className="file-card-button" aria-pressed={open} aria-label={open ? `Close ${name}` : `Open ${name}`} onClick={() => api.toggle(target)} />
+      <FileTile path={card.path} trash={asking || status === "deleted"} />
+      <span className="file-card-text">
+        <span className="file-card-title" title={card.path}>{asking ? `Delete ${name}?` : name}</span>
+        <span className="file-card-line">{line}</span>
+      </span>
+      <div className="file-ask" data-open={asking} inert={!asking}>
+        <div>
+          <Button variant="outline" className="file-ask-button bg-transparent" disabled={busy || sending} onClick={() => void act(() => api.answer(card.path, card.ask!.id, "keep"))}>Keep</Button>
+          <Button variant="destructive" className="file-ask-button" disabled={busy || sending} onClick={() => void act(() => api.answer(card.path, card.ask!.id, "delete"))}>Delete</Button>
+        </div>
+      </div>
+      {status === "deleted" && file?.deleted && (
+        <Button variant="ghost" className="file-ask-button file-undo" disabled={busy || sending} onClick={() => void act(() => api.restore(card.path, file.id))}>Bring back</Button>
+      )}
+    </div>
+  );
+}

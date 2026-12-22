@@ -61,7 +61,61 @@ export interface AnswerStats {
 /** What a tool step shows (server: web/server/src/steps.ts). */
 export type StepView =
   | { kind: "search"; query: string; results: Array<{ title: string; url: string; published: string | null; snippet?: string; id?: string }>; error?: string }
-  | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string; id?: string };
+  | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string; id?: string }
+  | FileStepView;
+
+export interface FileStepView {
+  kind: "file";
+  op: "read" | "write" | "edit" | "ls" | "delete";
+  path: string;
+  /** write, edit: the file after it. */
+  id?: string;
+  size?: number;
+  lines?: number;
+  versions?: boolean;
+  v?: number;
+  created?: boolean;
+  edits?: number;
+  error?: string;
+}
+
+/** A file of the chat, as it stands at the end of the messages shown (server: web/server/src/files/state.ts). */
+export interface FileInfo {
+  path: string;
+  /** The change whose text is the current one; the text is loaded by it. */
+  id: string;
+  size: number;
+  lines: number;
+  /** The model decided that old versions are worth keeping. */
+  versions: boolean;
+  /** The current version's number. */
+  v: number;
+  /** The model asked to delete it, and nobody has answered yet. */
+  ask: string | null;
+  deleted: boolean;
+  at: number;
+  /** Oldest first; empty without versions. */
+  history: Array<{ id: string; at: number; restored?: number }>;
+}
+
+/** What a reply did with a file. */
+export interface FileCardInfo {
+  path: string;
+  action: "created" | "edited" | "delete";
+  id: string;
+  v: number;
+  ask?: { id: string; status: "open" | "deleted" | "kept" | "gone" };
+}
+
+/** A file while the model writes it. */
+export interface FileDraft {
+  id: string;
+  name: "write" | "edit";
+  /** "" until it's known. */
+  path: string;
+  text: string;
+  lines: number;
+}
 
 export interface Step {
   id: string;
@@ -126,6 +180,8 @@ export interface ChatMessage {
   widgetValues?: WidgetValues[] | null;
   versions: { index: number; ids: string[] };
   attachments: Attachment[];
+  /** Answers: the files it made, changed or asked to delete. */
+  files?: FileCardInfo[];
 }
 
 export type Phase = "waiting" | "thinking" | "answering" | "tool" | "ended";
@@ -143,11 +199,13 @@ export interface RunSnapshot {
   startedAt: number;
   steps: Step[];
   rounds?: Round[];
+  drafts?: FileDraft[];
 }
 
 export interface ChatView {
   chat: ChatSummary;
   messages: ChatMessage[];
+  files: FileInfo[];
   run: RunSnapshot | null;
 }
 
@@ -204,6 +262,10 @@ export const api = {
     call<{ messageId: string; runId: string }>("POST", `/api/chats/${id}/retry`, { messageId, effort, widgets }),
   switchVersion: (id: string, messageId: string) => call<ChatView>("POST", `/api/chats/${id}/switch`, { messageId }),
   branch: (id: string, messageId: string) => call<{ chat: ChatSummary }>("POST", `/api/chats/${id}/branch`, { messageId }),
+  fileText: (id: string, file: string) => call<{ id: string; path: string; content: string }>("GET", `/api/chats/${id}/files?id=${file}`),
+  /** `id`: the question for delete and keep, the version for restore. `messageId`: the last reply shown. */
+  fileAction: (id: string, body: { action: "delete" | "keep" | "restore"; path: string; id: string; messageId: string }) =>
+    call<ChatView>("POST", `/api/chats/${id}/files`, body),
   stop: (id: string) => call<{ stopped: boolean }>("POST", `/api/chats/${id}/stop`, {}),
   upload: (file: File) => {
     const fd = new FormData();

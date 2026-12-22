@@ -18,6 +18,7 @@ import { LinkDialogHost } from "./components/LinkDialog";
 import { Composer } from "./components/Composer";
 import { IncognitoIcon } from "./components/IncognitoIcon";
 import { CodePage, type Mode, modeOf } from "./components/ModeSwitch";
+import { PanelPlace } from "./files/panel-host";
 import { clamp, IconButton, ResizeHandle, Sidebar, SIDEBAR_DEFAULT } from "./components/Sidebar";
 
 const WIDTH_KEY = "sidebar-width";
@@ -92,6 +93,7 @@ function Shell() {
           </SheetContent>
         </Sheet>
       )}
+      <PanelPlace>
       <main className="flex min-w-0 flex-1 flex-col">
         <TopBar
           chat={chatId ? chat : null}
@@ -106,6 +108,7 @@ function Shell() {
         )}
         {mode === "code" ? <CodePage /> : chatId ? <ChatPage chatId={chatId} onChat={onChat} /> : <HomePage />}
       </main>
+      </PanelPlace>
       <AppDialogs />
       <InlineCodeCopy />
       <LinkDialogHost />

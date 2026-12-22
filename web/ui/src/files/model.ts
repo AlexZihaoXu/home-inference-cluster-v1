@@ -1,0 +1,114 @@
+// The files of a chat on the browser's side (INF-6): what kind they are, what a card says, and the state while a
+// reply is still running. No React here, so it can be tested with bun test.
+
+import type { FileCardInfo, FileDraft, FileInfo, Step } from "@/lib/api";
+
+export type Kind = "page" | "document" | "drawing" | "table" | "code" | "text";
+
+const KINDS: Record<Kind, { label: string }> = {
+  page: { label: "Page" }, document: { label: "Document" }, drawing: { label: "Drawing" }, table: { label: "Table" }, code: { label: "Code" }, text: { label: "Text" },
+};
+/** Extension → the highlighter's language. */
+const LANGS: Record<string, string> = {
+  html: "html", htm: "html", md: "markdown", markdown: "markdown", svg: "xml", xml: "xml", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "jsx", ts: "typescript", tsx: "tsx",
+  css: "css", scss: "scss", json: "json", yml: "yaml", yaml: "yaml", toml: "toml", py: "python", go: "go", rs: "rust", rb: "ruby", java: "java", kt: "kotlin", swift: "swift", c: "c", h: "c",
+  cpp: "cpp", hpp: "cpp", cs: "csharp", php: "php", sh: "bash", bash: "bash", zsh: "bash", fish: "fish", ps1: "powershell", sql: "sql", lua: "lua", r: "r", tex: "latex", vue: "vue", svelte: "svelte",
+};
+const extOf = (path: string) => /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
+export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+export const langOf = (path: string) => (nameOf(path).toLowerCase() === "dockerfile" ? "docker" : (LANGS[extOf(path)] ?? ""));
+
+export function kindOf(path: string): Kind {
+  const e = extOf(path);
+  if (e === "html" || e === "htm") return "page";
+  if (e === "md" || e === "markdown") return "document";
+  if (e === "svg") return "drawing";
+  if (e === "csv" || e === "tsv") return "table";
+  return langOf(path) ? "code" : "text";
+}
+export const labelOf = (path: string) => KINDS[kindOf(path)].label;
+/** Has something to show besides its text. */
+export const hasPreview = (path: string) => ["page", "document", "drawing"].includes(kindOf(path));
+
+export const linesLabel = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "line" : "lines"}`;
+export function fileSize(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`;
+  if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(bytes < 10_000 ? 1 : 0)} kB`;
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+/** A file step that changed something. */
+function changeOf(s: Step) {
+  const v = s.view;
+  return s.status === "done" && v?.kind === "file" && !v.error && (v.op === "write" || v.op === "edit") && v.id ? { ...v, id: v.id } : null;
+}
+
+/** The chat's files with what the running reply has done so far on top. */
+export function withSteps(files: readonly FileInfo[], steps: readonly Step[]): FileInfo[] {
+  const out = new Map(files.map((f) => [f.path, f]));
+  for (const s of steps) {
+    const v = changeOf(s);
+    if (!v) continue;
+    const old = out.get(v.path);
+    if (old?.id === v.id) continue;
+    const at = v.v ?? 1;
+    const versions = v.versions ?? old?.versions ?? false;
+    const history = (old?.history ?? []).slice(0, at - 1);
+    out.set(v.path, {
+      path: v.path, id: v.id, size: v.size ?? 0, lines: v.lines ?? 0, versions, v: at, ask: null, deleted: false, at: 0,
+      history: versions ? [...history, { id: v.id, at: 0 }] : [],
+    });
+  }
+  return [...out.values()];
+}
+
+/** The cards of a reply that is still running, from its steps (once it's saved, the server sends them). */
+export function cardsOf(steps: readonly Step[]): FileCardInfo[] {
+  const out = new Map<string, FileCardInfo>();
+  for (const s of steps) {
+    const v = changeOf(s);
+    if (!v) continue;
+    const created = v.created === true || out.get(v.path)?.action === "created";
+    out.set(v.path, { path: v.path, action: created ? "created" : "edited", id: v.id, v: v.v ?? 1 });
+  }
+  return [...out.values()];
+}
+
+export interface CardRow {
+  key: string;
+  path: string;
+  card: FileCardInfo | null;
+  draft: FileDraft | null;
+}
+/** One row for each file: those written so far, and those being written (a file that's being changed again keeps its row). */
+export function cardRows(cards: readonly FileCardInfo[], drafts: readonly FileDraft[]): CardRow[] {
+  const rows: CardRow[] = cards.map((card) => ({ key: card.path, path: card.path, card, draft: null }));
+  for (const d of drafts) {
+    if (!d.path && !d.text) continue; // the name comes in a moment
+    const row = d.path ? rows.find((r) => r.path === d.path) : undefined;
+    if (row) row.draft = d;
+    else rows.push({ key: d.path || `draft-${d.id}`, path: d.path, card: null, draft: d });
+  }
+  return rows;
+}
+
+/** What the panel shows: a file as it is now (`id: null`), or one of its older versions. */
+export interface Target {
+  path: string;
+  id: string | null;
+}
+export const sameTarget = (a: Target | null, b: Target | null) => !!a && !!b && a.path === b.path && a.id === b.id;
+
+/** What a card opens: the version its reply left, if the file keeps versions; else the file as it is now. */
+export function targetOf(card: Pick<FileCardInfo, "path" | "id">, files: readonly FileInfo[]): Target {
+  const f = files.find((x) => x.path === card.path);
+  return { path: card.path, id: f && f.versions && f.id !== card.id && f.history.some((h) => h.id === card.id) ? card.id : null };
+}
+
+/** The line under a card's title. */
+export function cardLine(card: FileCardInfo, file: FileInfo | undefined): string {
+  const parts = [labelOf(card.path), card.action];
+  if (file?.versions && card.v > 1) parts.push(`version ${card.v}`);
+  if (file?.deleted) parts.push("deleted since");
+  return parts.join(" · ");
+}

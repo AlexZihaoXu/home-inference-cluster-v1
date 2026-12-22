@@ -8,7 +8,7 @@ import { Conversation, ConversationContent, ConversationScrollButton } from "@/c
 import { Message, MessageActions, MessageContent } from "@/components/ai-elements/message";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { Button } from "@/components/ui/button";
-import { api, type ChatMessage, type ChatSummary, type ChatView, type Source, type Step } from "@/lib/api";
+import { api, type FileCardInfo, type FileDraft, type ChatMessage, type ChatSummary, type ChatView, type Source, type Step } from "@/lib/api";
 import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useRun, type LiveRun } from "@/lib/use-run";
 import { useSmoothText } from "@/lib/use-smooth-text";
@@ -27,6 +27,12 @@ import { CopyMessageButton } from "./CopyCode";
 import { type SourceIds, SourceIdsContext, type SourceMap, SourcesContext, sourceKey } from "./SourceChip";
 import { markersToLinks } from "@/lib/citations";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine } from "./WebSteps";
+import { FileCards, type FilesApi } from "@/files/FileCards";
+import { FilesPill } from "@/files/FilesPill";
+import { FileView, type FileViewProps } from "@/files/FileView";
+import { cardsOf, nameOf, sameTarget, type Target, withSteps } from "@/files/model";
+import { PanelHost } from "@/files/panel-host";
+import { loadText, saveFile } from "@/files/text";
 import { normalizeMath } from "@/lib/math";
 import { loadMath, mathRenderer } from "@/lib/math-loader";
 import { prefs } from "@/lib/prefs";
@@ -48,6 +54,9 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   const [view, setView] = useState<ChatView | null>(null);
   const [missing, setMissing] = useState(false);
   const [follow, setFollow] = useState(false);
+  /** The file in the panel, and the phone's list of files. */
+  const [target, setTarget] = useState<Target | null>(null);
+  const [fileList, setFileList] = useState(false);
   const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
@@ -87,6 +96,8 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   useEffect(() => {
     setView(null);
     setMissing(false);
+    setTarget(null);
+    setFileList(false);
     reset();
     setFollow(false);
     void load().then((v) => {
@@ -170,6 +181,49 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   sendNow.current = onSend;
   const ask = useCallback((text: string) => void sendNow.current(text, []), []);
 
+  const busy = running || !!view?.messages.some((m) => m.status === "streaming" && live?.messageId === m.id);
+  // Source numbers of the whole chat path: a reply may cite a page found in an earlier one.
+  const chatIds = useMemo(() => numberedSources(view?.messages ?? []), [view?.messages]);
+
+  // The chat's files, with what the running reply has done so far.
+  const liveSteps = live?.steps;
+  const files = useMemo(() => withSteps(view?.files ?? [], liveSteps ?? []), [view?.files, liveSteps]);
+  const drafts = live?.drafts ?? NO_DRAFTS;
+  // On another branch the file, or that version of it, may not be there.
+  const file = target ? (files.find((f) => f.path === target.path) ?? null) : null;
+  const draft = target ? (drafts.find((d) => d.path === target.path) ?? null) : null;
+  const shown = !view || !target || (!file && !draft) ? null
+    : target.id !== null && !file?.history.some((h) => h.id === target.id) ? { path: target.path, id: null } : target;
+  const fileAction = async (action: "delete" | "keep" | "restore", path: string, id: string) => {
+    const last = view?.messages[view.messages.length - 1];
+    if (!last) return false;
+    try {
+      const v = await api.fileAction(chatId, { action, path, id, messageId: last.id });
+      setView(v);
+      if (action === "delete") setTarget((t) => (t?.path === path ? null : t));
+      return true;
+    } catch (err) {
+      notify((err as Error).message);
+      return false;
+    }
+  };
+  const filesApi: FilesApi = {
+    files, shown,
+    toggle: (t) => {
+      setFileList(false);
+      setTarget(sameTarget(t, shown) ? null : t);
+    },
+    download: (id) => {
+      const path = files.find((f) => f.id === id || f.history.some((h) => h.id === id))?.path;
+      loadText(chatId, id).then((text) => saveFile(nameOf(path ?? "file.txt"), text), (err: Error) => notify(err.message));
+    },
+    answer: (path, ask, action) => fileAction(action, path, ask),
+    restore: (path, version) => fileAction("restore", path, version),
+  };
+  // While the panel closes it goes on showing what it showed.
+  const inPanel = useRef<Pick<FileViewProps, "target" | "file" | "draft"> | null>(null);
+  if (shown) inPanel.current = { target: shown, file, draft };
+
   if (missing) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
@@ -180,10 +234,6 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
       </div>
     );
   }
-
-  const busy = running || !!view?.messages.some((m) => m.status === "streaming" && live?.messageId === m.id);
-  // Source numbers of the whole chat path: a reply may cite a page found in an earlier one.
-  const chatIds = useMemo(() => numberedSources(view?.messages ?? []), [view?.messages]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -211,6 +261,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
                     onSwitch={onSwitch}
                     widgets={widgetState(m.id, view.chat.incognito)}
                     ask={busy ? null : ask}
+                    files={filesApi}
                   />
                 )}
               </Fragment>
@@ -219,15 +270,42 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
-      <div className="mx-auto w-full max-w-[810px] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
-        <p className="px-2 pb-2 text-center text-[12px] text-muted-foreground">
-          {boot?.product ?? "This assistant"} can make mistakes. Check important info.
-        </p>
+      <div className="below-chat mx-auto w-full max-w-[810px] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
+        <div className="below-chat-row">
+          <p className="px-2 text-center text-[12px] text-muted-foreground">{boot?.product ?? "This assistant"} can make mistakes. Check important info.</p>
+          {view && <FilesPill key={chatId} files={files.filter((f) => !f.deleted)} shown={shown} toggle={filesApi.toggle} list={fileList} onList={setFileList} />}
+        </div>
         <Composer onSend={onSend} onStop={onStop} running={busy} autoFocus />
       </div>
+      <PanelHost
+        open={!!shown}
+        label={inPanel.current ? nameOf(inPanel.current.target.path) : "File"}
+        covered={fileList}
+        onClose={() => {
+          setTarget(null);
+          setFileList(false);
+        }}
+      >
+        {(compact) => inPanel.current && (
+          <FileView
+            key={`${chatId}/${inPanel.current.target.path}`}
+            chatId={chatId}
+            incognito={view?.chat.incognito ?? false}
+            {...inPanel.current}
+            compact={compact}
+            busy={busy}
+            onTarget={setTarget}
+            onRestore={filesApi.restore}
+            onClose={() => setTarget(null)}
+          />
+        )}
+      </PanelHost>
     </div>
   );
 }
+
+const NO_DRAFTS: FileDraft[] = [];
+const NO_CARDS: FileCardInfo[] = [];
 
 function Versions({ m, onSwitch, disabled }: { m: ChatMessage; onSwitch: (id: string) => void; disabled?: boolean }) {
   const { index, ids } = m.versions;
@@ -375,7 +453,7 @@ function hidePartialFence(text: string) {
 }
 
 function AssistantMessage({
-  m, chatIds, live, following, disabled, onRetry, onBranch, onSwitch, widgets, ask,
+  m, chatIds, live, following, disabled, onRetry, onBranch, onSwitch, widgets, ask, files,
 }: {
   m: ChatMessage;
   chatIds: ReadonlyMap<string, Source>;
@@ -387,6 +465,7 @@ function AssistantMessage({
   onSwitch: (id: string) => void;
   widgets: WidgetState;
   ask: ((text: string) => void) | null;
+  files: FilesApi;
 }) {
   const fullThinking = live ? live.thinking : m.thinking;
   const fullText = live ? live.text : m.content;
@@ -450,6 +529,10 @@ function AssistantMessage({
   }, [allSteps, m.sources, chatIds]);
   // Copied: citations as links, widgets as plain text with their current values, not their tags.
   const toCopy = () => markersToLinks(mayHaveWidgets(answer.text) ? toMarkdown(parseAnswer(answer.text, true), widgets) : answer.text, byId);
+  // Seen while it was written: its file cards fade in. The saved ones replace the live ones in place.
+  const wasLive = useRef(false);
+  if (live) wasLive.current = true;
+  const cards = live ? cardsOf(allSteps) : (m.files ?? NO_CARDS);
   const thinkingClock = smoothThinking.clock;
   const textClock = smoothText.clock;
   const thinkingFade = useMemo(() => new Map<number, FadeSource>(), [thinkingClock]);
@@ -503,6 +586,7 @@ function AssistantMessage({
           />
         )}
         {sources.length > 0 && <SourceList sources={sources} />}
+        <FileCards cards={cards} drafts={live?.drafts ?? NO_DRAFTS} live={wasLive.current} busy={disabled} api={files} />
         {!revealing && <EndNotes m={m} live={live} status={status} error={error} text={text} />}
       </MessageContent>
       </SourceIdsContext.Provider>
@@ -615,7 +699,7 @@ function EndNotes({
             : "Cut off while thinking: the reply reached the length limit before it could answer. Try a lower effort, or Retry."}
         </p>
       )}
-      {status === "done" && !live && !text && m.stopReason !== "length" && (
+      {status === "done" && !live && !text && m.stopReason !== "length" && !m.files?.length && (
         <p className="text-[13px] text-muted-foreground">The model finished without an answer.</p>
       )}
       {status === "stopped" && <p className="text-[13px] text-muted-foreground">Stopped</p>}

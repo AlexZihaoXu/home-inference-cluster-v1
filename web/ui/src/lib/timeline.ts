@@ -3,7 +3,7 @@
 // into one line ("Thought for 6 s · 3 searches · 1 page") once the reply is done.
 // No React here, so it can be tested with bun test.
 
-import type { Round, Step } from "./api";
+import type { FileStepView, Round, Step } from "./api";
 import { segments } from "./steps";
 
 export type TimelineItem =
@@ -99,8 +99,9 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export const worked = (s: Step) => s.status === "done" && !s.skipped && !s.view?.error;
 
 /** The kind of row a step makes: searches, page reads ("Read" and "Couldn't read" alike), others. */
-export const stepKind = (s: Step): "search" | "page" | "other" =>
-  s.name === "web_search" ? "search" : s.name === "open_page" ? "page" : "other";
+export const stepKind = (s: Step): "search" | "page" | "file" | "other" =>
+  s.name === "web_search" ? "search" : s.name === "open_page" ? "page" : FILE_TOOLS.has(s.name) ? "file" : "other";
+const FILE_TOOLS = new Set(["read", "write", "edit", "ls", "delete"]);
 
 export type Row =
   | { type: "thinking"; item: Extract<TimelineItem, { kind: "thinking" }> }
@@ -138,9 +139,13 @@ export function foldSummary(p: { thought: boolean; thinkingMs: number | null; st
   const ok = p.steps.filter(worked);
   const searches = ok.filter((s) => s.name === "web_search").length;
   const pages = ok.filter((s) => s.name === "open_page").length;
-  const other = ok.length - searches - pages;
+  // Files by name: writing one and changing it twice is one file.
+  const onFiles = ok.filter((s) => s.view?.kind === "file" && s.view.path);
+  const files = new Set(onFiles.map((s) => (s.view as FileStepView).path)).size;
+  const other = ok.length - searches - pages - onFiles.length;
   if (searches) parts.push(plural(searches, "search", "searches"));
   if (pages) parts.push(plural(pages, "page", "pages"));
+  if (files) parts.push(plural(files, "file", "files"));
   if (other) parts.push(plural(other, "step", "steps"));
   // Nothing worked and no thinking: still a line to open, to see what was tried.
   return parts.length ? parts.join(" · ") : p.steps.length === 1 ? "1 step" : `${p.steps.length} steps`;

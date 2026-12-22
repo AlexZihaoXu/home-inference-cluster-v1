@@ -1,5 +1,6 @@
 // The page an app widget runs in (INF-5): /widget-frame. It's the same for everyone and holds nothing;
-// the app's HTML arrives by message from our own page, the only one that may frame it.
+// the app's HTML arrives by message from our own page, the only one that may frame it. An .html file of a chat
+// (INF-6) runs in it too, as a page of its own: `page` in the first message, only a matter of looks.
 //
 // The headers are the lock: no origin (sandbox without allow-same-origin) and no source of any kind from
 // a network. Scripts need the nonce of this one response, which only the script below knows: it runs the
@@ -182,6 +183,13 @@ const SCRIPT = `
   };
   HTMLFormElement.prototype.requestSubmit = function (by) { submit(this, by); };
   HTMLFormElement.prototype.submit = () => {};
+  // A link to somewhere else would only break the frame: nothing outside can load in it.
+  add.call(window, "click", (e) => {
+    const a = e.target instanceof Element ? e.target.closest("a[href],area[href]") : null;
+    if (a && !(a.getAttribute("href") ?? "").startsWith("#")) e.preventDefault();
+  });
+  // Files dropped here: the browser would leave the app to show them.
+  for (const type of ["dragover", "drop"]) add.call(window, type, (e) => { if (!e.defaultPrevented && e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; } });
   add.call(window, "click", (e) => {
     const by = e.target instanceof Element ? e.target.closest("button,input") : null;
     if (!by?.form || by.type !== "submit" || e.defaultPrevented) return;
@@ -205,6 +213,20 @@ const SCRIPT = `
     root.classList.toggle("dark", t.dark);
     window.dispatchEvent(new Event("themechange"));
   };
+  // A file looks here as it would in any browser: without our styles and colors, and on a solid ground.
+  let ground = null;
+  const asPage = () => {
+    document.querySelector("style").textContent = "html{scrollbar-width:thin}";
+    ground = make("style");
+    ground.textContent = "html{background:Canvas;color:CanvasText}";
+    document.head.append(ground);
+  };
+  const setGround = () => {
+    const bare = (el) => { const c = getComputedStyle(el); return c.backgroundImage === "none" && /^(transparent|rgba\\(0, 0, 0, 0\\))$/.test(c.backgroundColor); };
+    ground.disabled = true;
+    ground.disabled = !(bare(root) && bare(document.body));
+  };
+
   let sent = -1;
   const size = () => {
     const b = document.body, r = b.getBoundingClientRect(), c = getComputedStyle(b);
@@ -214,7 +236,7 @@ const SCRIPT = `
 
   const start = (m) => {
     data = Object.assign(Object.create(null), m.saved);
-    theme(m.theme);
+    m.page ? asPage() : theme(m.theme);
     // Read as a document of its own, then put in place; its scripts are made anew, one by one, to run.
     const doc = new DOMParser().parseFromString(m.html, "text/html");
     for (const el of doc.querySelectorAll("base,meta,link," + FRAMES)) el.remove();
@@ -225,6 +247,11 @@ const SCRIPT = `
     document.head.append(...doc.head.childNodes);
     document.body.replaceChildren(...doc.body.childNodes);
     wireAll(document.body);
+    if (ground) {
+      setGround();
+      for (const el of [root, document.body]) new MutationObserver(setGround).observe(el, { attributes: true });
+      new MutationObserver(setGround).observe(document.head, { childList: true });
+    }
     new ResizeObserver(size).observe(document.body);
     new MutationObserver(size).observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
     // One that can't be read doesn't stop the next.
@@ -242,7 +269,7 @@ const SCRIPT = `
     e.stopImmediatePropagation();
     const m = e.data;
     if (m.w === "init" && !started) { started = true; start(m); }
-    else if (m.w === "theme") theme(m.theme);
+    else if (m.w === "theme" && !ground) theme(m.theme);
     else if (m.w === "ping") send({ w: "pong", n: m.n });
   });
   send({ w: "ready" });

@@ -20,7 +20,7 @@ type Feedback = "idle" | "ok" | "fail";
 const FEEDBACK_MS = 1500;
 
 /** Copy `text` and show the result for 1.5 s. */
-function useCopy(): [Feedback, (text: string) => void] {
+export function useCopy(): [Feedback, (text: string) => void] {
   const [state, setState] = useState<Feedback>("idle");
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);

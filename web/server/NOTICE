@@ -11,7 +11,7 @@ Parts of the web tools in src/web/ are adapted from pi-web-access 0.49.0 (npm pa
 Each of these files says what it took and what it changed. Nothing else from the package is used.
 
 The model's file tools in src/files/ are adapted from pi's coding agent 1.10.0 (npm package
-"@earendil-works/pi-coding-agent", https://github.com/earendil-works/pi), MIT License, Copyright (c) 2025 Mario Zechner:
+"@earendil-works/pi-coding-agent", https://github.com/earendil-works/pi), MIT License:
 
 - src/files/edit-diff.ts from dist/core/tools/edit-diff.js and edit.js (matching and applying replacements, lenient arguments)
 - src/files/lines.ts     from dist/core/tools/truncate.js and read.js (cutting long files, the notices)
@@ -25,7 +25,7 @@ The license below applies to both, each with its own copyright line.
 MIT License
 
 Copyright (c) 2025 Nico Bailon (src/web/)
-Copyright (c) 2025 Mario Zechner (src/files/)
+Copyright (c) 2026 Earendil Inc. (src/files/)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
