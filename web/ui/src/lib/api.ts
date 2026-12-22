@@ -1,5 +1,7 @@
 // Typed calls to the web server's API.
 
+import type { Photo, PhotoSet } from "./photos";
+
 export interface EffortLevel {
   id: string;
   label: string;
@@ -209,6 +211,8 @@ export interface ChatMessage {
   attachments: Attachment[];
   /** Answers: the files it made, changed or asked to delete. */
   files?: FileCardInfo[];
+  /** Answers: the pictures found so far, by the query of their tag. */
+  photos?: PhotoSet[];
 }
 
 export type Phase = "waiting" | "thinking" | "answering" | "tool" | "ended";
@@ -316,6 +320,8 @@ export const api = {
   switchVersion: (id: string, messageId: string) => call<ChatView>("POST", `/api/chats/${id}/switch`, { messageId }),
   branch: (id: string, messageId: string) => call<{ chat: ChatSummary }>("POST", `/api/chats/${id}/branch`, { messageId }),
   fileText: (id: string, file: string) => call<{ id: string; path: string; content: string }>("GET", `/api/chats/${id}/files?id=${file}`),
+  /** The pictures of a <photos> tag; answers when they're there. */
+  photos: (id: string, message: string, query: string) => call<{ items: Photo[] }>("GET", `/api/chats/${id}/photos?${new URLSearchParams({ message, query })}`),
   /** `id`: the question for delete and keep, the version for restore. `messageId`: the last reply shown. */
   fileAction: (id: string, body: { action: "delete" | "keep" | "restore"; path: string; id: string; messageId: string }) =>
     call<ChatView>("POST", `/api/chats/${id}/files`, body),

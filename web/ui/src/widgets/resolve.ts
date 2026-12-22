@@ -2,6 +2,7 @@
 // for the current values. React draws the result (Widget.tsx); describeSet() reads the same for the note
 // that goes to the model with a follow-up.
 
+import { type Photo, photosMarkdown } from "@/lib/photos";
 import { CITE, coerce, specOf, type Bar, type Cell, type Option, type Part, type Series, type Tone } from "./catalog";
 import { bindScope, evaluate, HELPERS, NONE, num, money, Run, toText, toValue, type Node, type Pattern, type Scope, type Value } from "./expr";
 import { formulaTex } from "./formula";
@@ -409,8 +410,8 @@ export function describeSet(segments: Segment[], state: WidgetState): SetValues[
   return out;
 }
 
-/** An answer as plain Markdown, for copying: widgets as they stand now, without tags. */
-export function toMarkdown(segments: Segment[], state: WidgetState): string {
+/** An answer as plain Markdown, for copying: widgets as they stand now, without tags. `photos`: the pictures of a query. */
+export function toMarkdown(segments: Segment[], state: WidgetState, photos: (query: string) => Photo[] = () => []): string {
   const doc = makeDoc(segments, state);
   const code = (lang: string, s: string) => `~~~${lang}\n${s.replace(/^\n+|\s+$/g, "")}\n~~~`;
   const line = (label: string | undefined, value: string, note?: string) => `- ${label ? `${label}: ` : ""}${value}${note ? ` (${note})` : ""}`;
@@ -424,6 +425,7 @@ export function toMarkdown(segments: Segment[], state: WidgetState): string {
   const blocks = segments.map((s) => {
     if (s.kind === "md") return s.text.trim();
     if (s.kind === "app") return code("html", s.app.html);
+    if (s.kind === "photos") return photosMarkdown(photos(s.tag.query));
     w++;
     const run = new Run(600_000);
     const walk = (kids: WNode[], scope: WScope, path: string): string[] =>

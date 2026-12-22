@@ -18,6 +18,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { AnswerActions } from "./AnswerActions";
 import { Composer } from "./Composer";
 import { ImagePreview } from "./ImagePreview";
+import { type PhotoSource, PhotosContext } from "./Photos";
 import { buildTimeline, foldSummary, groupRows, type TimelineItem } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -34,6 +35,7 @@ import { FileView, type FileViewProps } from "@/files/FileView";
 import { cardsOf, nameOf, sameTarget, type Target, withSteps } from "@/files/model";
 import { PanelHost } from "@/files/panel-host";
 import { loadText, saveFile } from "@/files/text";
+import type { PhotoSet } from "@/lib/photos";
 import { normalizeMath } from "@/lib/math";
 import { loadMath, mathRenderer } from "@/lib/math-loader";
 import { prefs } from "@/lib/prefs";
@@ -262,6 +264,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
                 ) : (
                   <AssistantMessage
                     m={m}
+                    chatId={chatId}
                     chatIds={chatIds}
                     live={live && live.messageId === m.id ? live : null}
                     following={follow > 0}
@@ -464,9 +467,10 @@ function hidePartialFence(text: string) {
 }
 
 function AssistantMessage({
-  m, chatIds, live, following, disabled, onRetry, onBranch, onSwitch, widgets, ask, files,
+  m, chatId, chatIds, live, following, disabled, onRetry, onBranch, onSwitch, widgets, ask, files,
 }: {
   m: ChatMessage;
+  chatId: string;
   chatIds: ReadonlyMap<string, Source>;
   live: LiveRun | null;
   following: boolean;
@@ -541,8 +545,13 @@ function AssistantMessage({
     const own = numberedSources([{ steps: allSteps, sources: m.sources }]);
     return (id) => own.get(id) ?? chatIds.get(id);
   }, [allSteps, m.sources, chatIds]);
+  const latePhotos = useRef(new Map<string, PhotoSet["items"]>());
+  const photos = useMemo<PhotoSource>(
+    () => ({ chatId, messageId: m.id, saved: m.photos ?? [], found: (s) => latePhotos.current.set(s.query, s.items) }),
+    [chatId, m.id, m.photos],
+  );
   // Copied: citations as links, widgets as plain text with their current values, not their tags.
-  const toCopy = () => markersToLinks(mayHaveWidgets(answer.text) ? toMarkdown(parseAnswer(answer.text, true), widgets) : answer.text, byId);
+  const toCopy = () => markersToLinks(mayHaveWidgets(answer.text) ? toMarkdown(parseAnswer(answer.text, true), widgets, (q) => latePhotos.current.get(q) ?? photos.saved.find((s) => s.query === q)?.items ?? []) : answer.text, byId);
   // Seen while it was written: its file cards fade in. The saved ones replace the live ones in place.
   const wasLive = useRef(false);
   if (live) wasLive.current = true;
@@ -562,6 +571,7 @@ function AssistantMessage({
     <Message from="assistant" className="pt-1 pb-3">
       <SourcesContext.Provider value={sourceMap}>
       <SourceIdsContext.Provider value={byId}>
+      <PhotosContext.Provider value={photos}>
       <MessageContent className="relative">
         {items.length > 0 && (
           <ReplySteps folded={folded} summary={summary} className={answer.text.trim() || streaming ? "mb-3" : "mb-1"}>
@@ -609,6 +619,7 @@ function AssistantMessage({
         {running && !dot && <TurnWait on={waits} />}
         {!revealing && <EndNotes m={m} live={live} status={status} error={error} text={text} />}
       </MessageContent>
+      </PhotosContext.Provider>
       </SourceIdsContext.Provider>
       </SourcesContext.Provider>
       {!streaming && (

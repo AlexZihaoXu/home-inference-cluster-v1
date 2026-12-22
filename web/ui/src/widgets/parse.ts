@@ -14,6 +14,7 @@
 
 import { ALIASES, BARE, coerce, specOf } from "./catalog";
 import { matchBrace, parseExpr, parsePattern, Run, type Node, type Pattern } from "./expr";
+import { PHOTO_TAGS, type PhotoTag, readPhotoTag } from "@/lib/photos";
 import { looksLikePlot } from "./plot";
 
 export type Piece = string | Node;
@@ -49,7 +50,8 @@ export interface AppSource {
 export type Segment =
   | { kind: "md"; text: string; start: number; end: number }
   | { kind: "widget"; el: El; start: number; end: number; done: boolean; problems: Problem[] }
-  | { kind: "app"; app: AppSource; start: number; end: number; done: boolean };
+  | { kind: "app"; app: AppSource; start: number; end: number; done: boolean }
+  | { kind: "photos"; tag: PhotoTag; start: number; end: number; done: true };
 
 export interface Problem {
   /** "tag": an unknown tag; "prop": an unknown property or a value of the wrong type; "expr": an
@@ -559,11 +561,23 @@ export function parseAnswer(text: string, final: boolean): Segment[] {
     }
     const m = fence ? null : /^ {0,3}<([A-Za-z]*)(?=[\s/>]|$)/.exec(line);
     // "<", "<wid", "<widget" at the very end: maybe a widget soon.
-    if (m && !final && i + m[0].length === text.length && [...BARE, "widget", "app"].some((t) => t.startsWith(m[1]!.toLowerCase()))) {
+    if (m && !final && i + m[0].length === text.length && [...BARE, ...PHOTO_TAGS, "widget", "app"].some((t) => t.startsWith(m[1]!.toLowerCase()))) {
       md(i);
       return out;
     }
     const name = m?.[1]!.toLowerCase() ?? "";
+    if (PHOTO_TAGS.includes(name)) {
+      const tag = readPhotoTag(line);
+      if (tag) {
+        md(i);
+        i = mdFrom = i + tag.end;
+        out.push({ kind: "photos", tag: { query: tag.query, count: tag.count }, start: i - tag.end + line.indexOf("<"), end: i, done: true });
+      } else if (le === text.length && !line.includes(">")) {
+        md(i); // unfinished
+        return out;
+      } else i = next;
+      continue;
+    }
     if (name !== "widget" && name !== "app" && !BARE.has(name)) {
       i = next;
       continue;

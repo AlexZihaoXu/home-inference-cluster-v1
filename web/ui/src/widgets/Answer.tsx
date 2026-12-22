@@ -3,6 +3,7 @@
 
 import { MessageResponse } from "@/components/ai-elements/message";
 import type { FadeSource } from "@/components/FadeBlock";
+import { Photos } from "@/components/Photos";
 import { Component, memo, useMemo, type ReactNode } from "react";
 import { AppFrame } from "./AppFrame";
 import { HostContext, type WidgetHost } from "./host";
@@ -42,6 +43,7 @@ export const Answer = memo(function Answer({ text, streaming, fade, state, ask }
             </MessageResponse>
           );
         }
+        if (s.kind === "photos") return <Photos key={`p${s.start}`} tag={s.tag} alone={!streaming && segments.length === 1} />;
         return (
           <Guard key={`w${s.start}`} source={text.slice(s.start, s.end)}>
             {s.kind === "app" ? <AppFrame app={s.app} stateKey={`app:${s.start}`} /> : <WidgetPiece el={s.el} els={els} state={state} />}
