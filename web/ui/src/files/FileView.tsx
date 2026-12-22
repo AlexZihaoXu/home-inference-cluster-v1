@@ -225,7 +225,7 @@ function VersionMenu({ file, at, compact, onPick }: { file: FileInfo; at: number
                 <DropdownMenuItem key={h.id} className={cn("cursor-pointer gap-2 rounded-[10px] px-2.5", compact ? "min-h-[48px]" : "py-1.5")} onSelect={() => onPick(h.id)}>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[14px] leading-5">Version {n}{h.id === file.id && !file.deleted ? <span className="text-muted-foreground"> · current</span> : null}</span>
-                    <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">{h.at ? separatorLabel(h.at) : "Just now"}{h.restored ? ` · version ${h.restored} brought back` : ""}</span>
+                    <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">{h.at ? separatorLabel(h.at) : "Just now"}{h.restored ? ` · from version ${h.restored}` : ""}</span>
                   </span>
                   {n === at && <CheckIcon className="size-4" />}
                 </DropdownMenuItem>

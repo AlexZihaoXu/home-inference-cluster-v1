@@ -142,11 +142,11 @@
   .file-pill::after { content: ""; position: absolute; inset: -5px 0; }
 }
 @container (max-width: 460px) {
-  .file-card-ask { flex-wrap: wrap; }
-  .file-card-ask .file-ask { flex-basis: 100%; grid-template-columns: 1fr; grid-template-rows: 1fr; }
-  .file-card-ask .file-ask[data-open="false"] { grid-template-rows: 0fr; margin: -12px 0 0; }
+  .file-card-ask { flex-wrap: wrap; row-gap: 0; }
+  .file-card-ask .file-ask { flex-basis: 100%; grid-template-columns: 1fr; grid-template-rows: 1fr; margin-top: 12px; }
+  .file-card-ask .file-ask[data-open="false"] { grid-template-rows: 0fr; margin: 0; }
   .file-card-ask .file-ask-button { flex: 1; height: 44px; }
-  .file-card-ask .file-undo { flex: none; }
+  .file-card-ask .file-undo { flex: none; margin-block: -2px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .file-in, .file-undo, .file-wait, .file-cover[data-state], .file-tile-busy svg { animation: none; }

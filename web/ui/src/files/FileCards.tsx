@@ -87,15 +87,15 @@ function DeleteCard({ card, live, busy, api }: { card: FileCardInfo; live: boole
         <span className="file-card-title" title={card.path}>{asking ? `Delete ${name}?` : name}</span>
         <span className="file-card-line">{line}</span>
       </span>
+      {status === "deleted" && file?.deleted && (
+        <Button variant="ghost" className="file-ask-button file-undo" disabled={busy || sending} onClick={() => void act(() => api.restore(card.path, file.id))}>Bring back</Button>
+      )}
       <div className="file-ask" data-open={asking} inert={!asking}>
         <div>
           <Button variant="outline" className="file-ask-button bg-transparent" disabled={busy || sending} onClick={() => void act(() => api.answer(card.path, card.ask!.id, "keep"))}>Keep</Button>
           <Button variant="destructive" className="file-ask-button" disabled={busy || sending} onClick={() => void act(() => api.answer(card.path, card.ask!.id, "delete"))}>Delete</Button>
         </div>
       </div>
-      {status === "deleted" && file?.deleted && (
-        <Button variant="ghost" className="file-ask-button file-undo" disabled={busy || sending} onClick={() => void act(() => api.restore(card.path, file.id))}>Bring back</Button>
-      )}
     </div>
   );
 }
