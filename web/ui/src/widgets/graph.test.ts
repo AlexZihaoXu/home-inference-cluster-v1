@@ -148,6 +148,7 @@ const MACHINES: Record<string, Graph> = {
   "DFA for abb": parseMachine("A -> B: a\nA -> A: b\nB -> B: a\nB -> C: b\nC -> B: a\nC -> D: b\nD -> B: a\nD -> A: b", "A", "D"),
   Thompson: parseMachine("0 -> 1: ε\n0 -> 7: ε\n1 -> 2: ε\n1 -> 4: ε\n2 -> 3: a\n4 -> 5: b\n3 -> 6: ε\n5 -> 6: ε\n6 -> 1: ε\n6 -> 7: ε\n7 -> 8: a\n8 -> 9: b\n9 -> 10: b", "0", "10"),
   TCP: parseMachine(WIDGET_SAMPLES.find((s) => s.key === "/machine")!.answer.match(/CLOSED -> LISTEN[\s\S]*?(?=<\/machine)/)![0], "CLOSED", "CLOSED"),
+  "TCP, as written another time": parseMachine("closed -> listen: passive open\nclosed -> syn_sent: active open\nlisten -> syn_received: SYN\nsyn_sent -> syn_received: SYN\nsyn_sent -> established: SYN + ACK\nsyn_received -> established: ACK\nestablished -> fin_wait_1: local close / FIN\nfin_wait_1 -> fin_wait_2: ACK\nfin_wait_1 -> closing: FIN\nfin_wait_1 -> time_wait: FIN + ACK\nfin_wait_2 -> time_wait: FIN\nclosing -> time_wait: ACK\nestablished -> close_wait: remote FIN\nclose_wait -> last_ack: local close / FIN\nlast_ack -> closed: ACK\ntime_wait -> closed: 2 MSL timeout", "closed", "closed"),
   "all to all": parseMachine(["a", "b", "c", "d"].flatMap((x) => ["a", "b", "c", "d"].map((y) => `${x} -> ${y}: ${x}${y}`)).join("\n"), "a", "d"),
 };
 const FLOWS: Record<string, Graph> = {
@@ -181,6 +182,10 @@ describe("layout", () => {
       nodes.forEach((a, i) => nodes.slice(i + 1).forEach((b) => expect(hit(a, b)).toBe(false)));
       for (const t of texts) for (const b of nodes) expect(hit(t, b)).toBe(false);
       texts.forEach((a, i) => texts.slice(i + 1).forEach((b) => expect(hit(a, b)).toBe(false)));
+      // No arrow runs through a label, its own or another's.
+      l.edges.forEach((e) => {
+        for (const [x, y] of points(e.path)) for (const t of texts) expect(x > t.x0 + 2 && x < t.x1 - 2 && y > t.y0 + 2 && y < t.y1 - 2).toBe(false);
+      });
       // No arrow runs through a node that isn't its own.
       l.edges.forEach((e, i) => {
         for (const [x, y] of points(e.path)) {

@@ -19,9 +19,11 @@
 .wg-muted { color: var(--muted-foreground); }
 
 /* The card, and its rhythm: everything in it is 14 px apart. */
-/* No margins: the paragraphs around it bring theirs, and the message's gap. */
-.wg { font-size: 15px; line-height: 1.5; margin-block: 0; min-width: 0; }
-.wg + .wg { margin-top: 6px; }
+/* As far from the text around it as paragraphs are from each other: the message's own gap (0.5rem) is
+   part of that. */
+.wg { font-size: var(--answer-text); line-height: 1.5; margin-block: calc(var(--answer-gap) - 0.5rem); min-width: 0; }
+.wg + .wg { margin-top: 0; }
+.wg:first-child { margin-top: 0; }
 .wg-card { border: 1px solid var(--border); border-radius: 16px; background: var(--card); padding: 16px; }
 .wg-card, .wg-plain, .wg-tab, .wg-section, .wg-cell { display: flex; flex-direction: column; gap: 14px; }
 .wg-card > *, .wg-plain > *, .wg-tab > *, .wg-section > *, .wg-cell > * { min-width: 0; margin: 0; }
@@ -140,7 +142,7 @@
 /* Tables, as in the answers' Markdown. */
 .wg-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
 .wg-table .wg-caps { margin-bottom: 6px; }
-.wg-table table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+.wg-table table { width: 100%; border-collapse: collapse; font-size: var(--answer-table-text); line-height: 20px; }
 .wg-table :is(th, td) { padding: 8px 14px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 .wg-table :is(th, td):last-child { padding-right: 0; }
 .wg-table th { font-weight: 600; white-space: nowrap; border-bottom-color: var(--table-rule); }
@@ -206,6 +208,9 @@
 .wg-edge-label[data-on="true"] { fill: var(--link); font-weight: 600; }
 .wg-node[data-on="true"] :is(rect, path):not(.wg-inner) { fill: color-mix(in srgb, var(--ring) 20%, transparent); stroke: var(--ring); stroke-width: 2.25; }
 .wg-node[data-on="true"] .wg-inner { stroke: var(--ring); }
+/* While a string runs, what isn't active steps back, so the active part stands out in any accent. */
+[data-run="true"] :is(.wg-node, .wg-edge, .wg-edge-label):not([data-on="true"]) { opacity: 0.5; }
+.wg-node, .wg-edge, .wg-edge-label { transition: opacity 150ms; }
 .wg-wait { display: flex; min-height: 120px; align-items: center; justify-content: center; font-size: 14px; }
 .wg-run { border-top: 1px solid var(--border); padding-top: 14px; }
 .wg-run-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

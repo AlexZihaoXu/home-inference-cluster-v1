@@ -63,7 +63,7 @@ export function CodeBlockCopy({ code }: { code: string }) {
  * Copy a whole message, in the row under it: an icon button like its neighbours (size-7). The icon turns
  * into a check for 1.5 s; tooltip "Copy", then "Copied". Nothing around it moves.
  */
-export function CopyMessageButton({ text, className, iconClassName = "size-4", side = "bottom" }: { text: string; className?: string; iconClassName?: string; side?: "top" | "bottom" }) {
+export function CopyMessageButton({ text, className, iconClassName = "size-4", side = "bottom" }: { /** A function: worked out on the click. */ text: string | (() => string); className?: string; iconClassName?: string; side?: "top" | "bottom" }) {
   const [state, copy] = useCopy();
   const [hover, setHover] = useState(false);
   const Icon = state === "ok" ? CheckIcon : CopyIcon;
@@ -75,7 +75,7 @@ export function CopyMessageButton({ text, className, iconClassName = "size-4", s
           size="icon-sm"
           aria-label={state === "idle" ? "Copy message" : words[state]}
           className={cn("size-7 shrink-0 text-muted-foreground hover:text-foreground", className)}
-          onClick={() => copy(text)}
+          onClick={() => copy(typeof text === "string" ? text : text())}
         >
           <Icon className={iconClassName} aria-hidden />
         </Button>

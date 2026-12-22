@@ -353,9 +353,9 @@ function Table({ title, columns, rows }: { title?: string; columns: string[]; ro
   );
 }
 
-/** A cell's text; Markdown only when it has some (links, bold). */
+/** A cell's text; Markdown only when it has some (links, citations, bold). */
 function Inline({ text }: { text: string }) {
-  return /\[[^\]]+\]\(|\*\*|`/.test(text) ? <Words md={text} className="wg-inline" /> : <>{text}</>;
+  return /\[[^\]]+\]\(|\[S\d|\*\*|`/.test(text) ? <Words md={text} className="wg-inline" /> : <>{text}</>;
 }
 
 // ---- boxes and arrows ----

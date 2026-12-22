@@ -467,7 +467,7 @@ export function layoutGraph(input: LayoutInput): Layout {
       // Its middle must not run into the label beside it.
       const lo = Math.min(c0, c1) - 6;
       const hi = Math.max(c0, c1) + 6;
-      const free = !stop.label || (!right && mid <= stop.pos + 3 && mid >= stop.pos - 14);
+      const free = !stop.label || (!right && Math.max(c0, c1) - 0.24 * Math.abs(c0 - c1) <= stop.pos + 4 && mid >= stop.pos - 14);
       if (Math.abs(c0 - c1) < 0.5 || Math.abs(c0 - c1) > 44 || stop.pos < lo || stop.pos > hi || !free) return null;
       k0 = pt(m0 + (m1 - m0) * 0.5, c0);
       k1 = pt(m0 + (m1 - m0) * 0.5, c1);

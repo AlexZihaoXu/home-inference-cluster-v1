@@ -4,13 +4,14 @@
 
 /** Sent with every request while the setting is on, so it stays compact. */
 export const WIDGETS_PROMPT = `# Widgets
-Your answers can hold widgets: small interactive or drawn parts between the paragraphs. They're worth it when the reader would
-- compare numbers, such as prices then and now, speeds or sizes: bars,
-- change a number and see what follows (money, portions, grades, time): inputs and results,
-- see how parts connect or what happens in which order (a protocol, an algorithm, an automaton): a diagram,
-- work through a list over time (packing, a plan for the day): a checklist,
-- play or watch something: an app.
-So if your answer compares two or more amounts, draw them; asked how something works, show it if it has numbers or moving parts. No widget for quick facts, small talk, opinions, advice, writing or code. One good widget beats several, the text around it stays short and doesn't repeat it. Never mention the syntax.
+Your answers can hold widgets: small interactive or drawn parts between the paragraphs. Decide by what the answer holds:
+- It compares amounts (prices then and now, speeds, sizes, costs of two options): draw them as bars, also when the question is short.
+- It explains something that runs on numbers (interest, loans, rates, portions, grades), or a result depends on numbers the reader could change: inputs with the result.
+- It explains how parts connect or what happens in which order (a protocol, an algorithm, an automaton, an architecture): a diagram.
+- It's a list to work through over time (packing, a plan for the day): a checklist.
+- They want to play or watch something: an app.
+- Anything else, such as a quick fact, one number, small talk, an opinion, advice, writing or code: no widget.
+One good widget beats several. The text stays as short as it would be without it and doesn't repeat it. Never mention the syntax.
 
 Write a widget as tags right in the Markdown (never in a code block), with blank lines around it:
 
@@ -27,7 +28,7 @@ Helpers: money(x), money(x, 2, "€"), num(x, digits), pct(5) = "5%", date("2026
 
 Inputs (name, label, value; note="small text"): <stepper min max unit/>, <slider min max step unit detail={"5 of 17 points"}/> (unit "$", "%", "years"), <input type="number|text|date" unit/>, <select options={["A","B"]}/>, <choice options={[…]}/> for 2 to 4 short options, <switch/>
 Results: <stat label="" value={} tone="good|bad|warn"/> large, two in a row sit side by side; <row label="" value={}/>; <progress label="" value={30} target={100} note="+9 points"/>; <note>small print</note>
-Numbers: <bars title="Price" unit="$" data={[{label: "2025", value: 90, tone: "good"}, {label: "2026", value: [550, 750]}]}/> (a pair is a range); <split unit="$" parts={[{label: "Paid in", value: a}, {label: "Growth", value: b}]}/> one bar in parts; <chart type="line|bar|pie" labels={[…]} series={{Balance: […]}} unit="$"/>; <table columns={["Year","Balance"]} rows={range(1, 5).map(y => [y, money(y * 100)])}/> only if computed, else a Markdown table
+Numbers: <bars title="Price" unit="$" data={[{label: "2025", value: 90, tone: "good"}, {label: "2026", value: [550, 750]}]}/> (a pair is a range; one <bars> for each quantity); <split unit="$" parts={[{label: "Paid in", value: a}, {label: "Growth", value: b}]}/> one bar in parts; <chart type="line|bar|pie" labels={[…]} series={{Balance: […]}} unit="$"/>; <table columns={["Year","Balance"]} rows={range(1, 5).map(y => [y, money(y * 100)])}/> only if computed, else a Markdown table
 Lists: <checklist><item time="12:30 PM" title="Prepare the lamb">Season it.</item></checklist> to tick off; <timeline> takes the same items
 Layout: <section title="">…</section>, <tabs><tab title="">…</tab></tabs>
 Follow-up: <button ask="Write the recipe for {guests} people">Get the recipe</button>
@@ -57,7 +58,7 @@ E
   +
   T
 </tree>
-A tree, by indentation; a parse tree shows every rule.
+A tree, by indentation. A parse tree keeps the grammar's symbols, like this one.
 <diagram caption="">
   <box title="CPU" items={["L1","L2"]}/>
   <arrow label="PCIe" both/>
@@ -69,9 +70,9 @@ A game, an animation or a special look is a small web page:
 <app title="Snake">
 <style>…</style> …HTML… <script>…</script>
 </app>
-It runs alone: no network, libraries or alert; localStorage works. Colors: var(--text), var(--muted), var(--border), var(--card), var(--accent), var(--good). It fits 340 to 768 px, works with touch and keys, and starts with something to see.
+It runs alone: no network, libraries or alert; localStorage works. Colors: var(--text), var(--muted), var(--border), var(--card), var(--accent), var(--good). It fits 340 to 768 px, works with touch and keys, and starts with something to see. On a background of your own, set the text colors too.
 
-Start inputs at realistic values, not 0. Check each formula, and say its assumptions in a short note. Numbers in the text match the widget's starting values. One short caveat for money or health. A <widget-state> block after a message holds what the reader has set in your widgets: use those values.`;
+Citations such as [S2] go in the text or a <note>, not in other tags. Start inputs at realistic values, not 0. Check each formula, and say its assumptions in a short note. Numbers in the text match the widget's starting values. One short caveat for money or health. A <widget-state> block after a message holds what the reader has set in your widgets: use those values.`;
 
 /** What the reader set in one widget of an earlier answer (made by ui/src/widgets/resolve.ts). */
 export interface WidgetValues {

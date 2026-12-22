@@ -116,7 +116,7 @@ function SliderRow({ className, ...c }: Common & { className: string }) {
       {/* 0 to 100% needs no scale. */}
       {!(min === 0 && max === 100 && p.unit === "%") && <div className="wg-ends" aria-hidden>
         <span>{withUnit(min, p.unit, step)}</span>
-        {even && max > min && <span>{withUnit(Number(mid.toPrecision(12)), p.unit, step)}</span>}
+        {even && max > min && withUnit(max, p.unit, step).length <= 9 && <span>{withUnit(Number(mid.toPrecision(12)), p.unit, step)}</span>}
         <span>{withUnit(max, p.unit, step)}</span>
       </div>}
     </div>

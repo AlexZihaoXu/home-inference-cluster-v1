@@ -129,13 +129,16 @@ function attrValue(a: Attr, scope: Scope, run: Run): Value {
   return textPieces(a.parts, scope, run, false);
 }
 
+/** A citation ("[S2]", "[S2, S5]"): it becomes a chip in text; a label or a value can't hold one. */
+const CITE = /\s*\[S\d{1,6}(?:\s*[,;]\s*S\d{1,6})*\](?!\()/g;
+
 export function props(el: El, scope: Scope, run: Run): Props {
   const spec = specOf(el.tag)!;
   const out: Record<string, unknown> = {};
   for (const [k, a] of Object.entries(el.attrs)) {
     try {
       const v = coerce(spec.props[k]!, attrValue(a, scope, run), run);
-      if (v !== undefined) out[k] = v;
+      if (v !== undefined) out[k] = typeof v === "string" && spec.props[k] === "text" ? v.replace(CITE, "") : v;
     } catch {
       // an expression that failed: without this property
     }
@@ -335,4 +338,82 @@ export function describeSet(segments: Segment[], state: WidgetState): SetValues[
     if (one.set.length) out.push(one);
   }
   return out;
+}
+
+/** An answer as plain Markdown, for copying: widgets as they stand now, without tags. */
+export function toMarkdown(segments: Segment[], state: WidgetState): string {
+  const doc = makeDoc(segments, state);
+  const code = (lang: string, s: string) => `~~~${lang}\n${s.replace(/^\n+|\s+$/g, "")}\n~~~`;
+  const line = (label: string | undefined, value: string, note?: string) => `- ${label ? `${label}: ` : ""}${value}${note ? ` (${note})` : ""}`;
+  const table = (head: string[], rows: string[][]) => {
+    const cell = (c: string | undefined) => (c ?? "").replace(/\|/g, "\\|").replace(/\n/g, " ");
+    const n = Math.max(head.length, ...rows.map((r) => r.length));
+    const row = (r: string[]) => `| ${Array.from({ length: n }, (_, i) => cell(r[i])).join(" | ")} |`;
+    return [row(head), `|${" --- |".repeat(n)}`, ...rows.map(row)].join("\n");
+  };
+  let w = -1;
+  const blocks = segments.map((s) => {
+    if (s.kind === "md") return s.text.trim();
+    if (s.kind === "app") return code("html", s.app.html);
+    w++;
+    const run = new Run(600_000);
+    const walk = (kids: WNode[], scope: WScope, path: string): string[] =>
+      expand(kids, scope, path, run).flatMap((it): string[] => {
+        if (it.k === "text") return [it.md];
+        if (it.k === "app") return [code("html", it.app.html)];
+        const { el, p } = it;
+        const at = it.key.slice(it.scope.prefix.length);
+        const inside = () => walk(el.kids, it.scope, at);
+        if (specOf(el.tag)!.input) {
+          const { value } = inputValue(el, it.scope, stateKey(it.scope, el, at), run);
+          const opt = p.options?.find((o) => same(o.value, value));
+          return [line(p.label ?? p.name, opt ? opt.label : typeof value === "number" ? withUnit(value, p.unit, p.step) : typeof value === "boolean" ? (value ? "on" : "off") : toText(value, run))];
+        }
+        switch (el.tag) {
+          case "stat": case "row":
+            return [line(p.label, p.value === undefined ? "" : String(p.value) + (p.unit ? ` ${p.unit}` : ""), p.note)];
+          case "progress":
+            return [line(p.label, `${withUnit(p.value as number, p.unit ?? (p.max === undefined ? "%" : undefined))}${p.target !== undefined ? ` → ${withUnit(p.target, p.unit ?? "%")}` : p.max !== undefined ? ` of ${withUnit(p.max, p.unit)}` : ""}`, p.note)];
+          case "bars":
+            return [...(p.title ? [`**${p.title}**`] : []), ...p.data!.map((b) => line(b.label, b.text ?? (b.low === b.value ? withUnit(b.value, p.unit) : `${withUnit(b.low, p.unit)}–${withUnit(b.value, p.unit)}`)))];
+          case "split":
+            return [...(p.title ? [`**${p.title}**`] : []), ...p.parts!.map((b) => line(b.label, withUnit(b.value, p.unit)))];
+          case "table":
+            return [table(Array.isArray(p.columns) ? p.columns : [], p.rows!.map((r) => r.map((c) => c.text)))];
+          case "chart": {
+            const names = p.labels?.map((o) => o.label) ?? [];
+            const n = Math.max(...p.series!.map((x) => x.values.length));
+            return [table(["", ...p.series!.map((x) => x.name || "Value")], Array.from({ length: n }, (_, i) => [names[i] ?? String(i + 1), ...p.series!.map((x) => (Number.isFinite(x.values[i]) ? withUnit(x.values[i]!, p.unit) : ""))]))];
+          }
+          case "checklist": case "timeline": {
+            const list = el.tag === "checklist" ? ticks(it.scope, stateKey(it.scope, el, at)) : null;
+            const items = expand(el.kids, it.scope, at, run).flatMap((x) => (x.k === "el" && x.el.tag === "item" ? [x] : []));
+            return [
+              ...(p.title ? [`**${p.title}**`] : []),
+              ...items.map((x) => {
+                const more = walk(x.el.kids, x.scope, x.key.slice(x.scope.prefix.length)).join(" ").replace(/\n+/g, " ");
+                return `- ${list ? (isTicked(list, x.key, x.p.done === true) ? "[x] " : "[ ] ") : ""}${[x.p.time, x.p.title].filter(Boolean).join(" ")}${more ? `${x.p.title || x.p.time ? ": " : ""}${more}` : ""}`;
+              }),
+            ];
+          }
+          case "machine": case "graph": case "tree": case "sequence":
+            return [code("", el.source)];
+          case "box":
+            return [`- ${[p.title, p.items?.map((o) => o.label).join(", "), p.count ? `${p.count}×` : ""].filter(Boolean).join(": ")}`, ...inside()];
+          case "arrow":
+            return [`- ${p.both ? "↕" : "↓"} ${p.label ?? ""}`.trimEnd()];
+          case "button":
+            return [];
+          case "divider":
+            return ["---"];
+          default:
+            return [...(p.title ? [`**${p.title}**`] : []), ...inside()];
+        }
+      });
+    const title = props(s.el, doc.scopes[w]!, run).title;
+    const parts = [...(title ? [`**${title}**`] : []), ...walk(s.el.kids, doc.scopes[w]!, "0")];
+    // List lines stay together, other parts are paragraphs of their own.
+    return parts.reduce((o, x) => (o ? `${o}${o.split("\n").at(-1)!.startsWith("- ") && x.startsWith("- ") ? "\n" : "\n\n"}${x}` : x), "");
+  });
+  return blocks.filter(Boolean).join("\n\n");
 }

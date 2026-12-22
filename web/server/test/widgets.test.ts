@@ -35,7 +35,7 @@ test("the prompt has the widget part only when asked", () => {
   expect(systemPrompt(now, false, true).length).toBeLessThan(6_000);
 });
 
-test("an older database gets the new column and keeps its messages", () => {
+test("a database at version 3 is upgraded to 4 and keeps its messages", () => {
   const dir = mkdtempSync(join(tmpdir(), "web-mig-"));
   const path = join(dir, "web.sqlite");
   const s = new Store(path);
@@ -43,13 +43,20 @@ test("an older database gets the new column and keeps its messages", () => {
   const c = s.createChat(u.id, false, 60);
   s.insertMessage({ chat_id: c.id, parent_id: null, role: "user", content: "hello", thinking: "", thinking_ms: null, status: "done", error: null, effort: null, usage: null });
   s.close();
+  // As it was before this change: version 3 (the images' order), no column for the values.
   const raw = new Database(path);
-  raw.exec("ALTER TABLE messages DROP COLUMN widget_values; PRAGMA user_version = 2");
+  raw.exec("ALTER TABLE messages DROP COLUMN widget_values; PRAGMA user_version = 3");
+  expect(raw.query<{ name: string }, []>("PRAGMA table_info(attachments)").all().map((x) => x.name)).toContain("position");
   raw.close();
-  const again = new Store(path);
-  expect(again.messagesOf(c.id)).toMatchObject([{ content: "hello", widget_values: null }]);
-  expect(again.db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(MIGRATIONS.length);
-  again.close();
+  for (let i = 0; i < 2; i++) {
+    const again = new Store(path); // the second time: nothing left to do
+    expect(again.messagesOf(c.id)).toMatchObject([{ content: "hello", widget_values: null }]);
+    expect(again.db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(MIGRATIONS.length);
+    expect(again.insertMessage({ chat_id: c.id, parent_id: null, role: "user", content: "x", thinking: "", thinking_ms: null, status: "done", error: null, effort: null, usage: null, widget_values: "[]" }).widget_values).toBe("[]");
+    again.db.exec("DELETE FROM messages WHERE content = 'x'");
+    again.close();
+  }
+  expect(MIGRATIONS.length).toBeGreaterThanOrEqual(4);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -121,7 +128,10 @@ describe("in the app", () => {
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toContain("text/html");
     expect(r.headers.get("x-frame-options")).toBe(null);
-    const csp = r.headers.get("content-security-policy")!;
+    // Two policies, and everything must pass both (see widget-frame.ts).
+    const [csp, second, ...more] = r.headers.get("content-security-policy")!.split(", ") as [string, string];
+    expect(second).toBe(FRAME_INLINE_ONLY);
+    expect(more).toEqual([]);
     // Scripts only with this response's nonce, a new one each time.
     const nonce = /'nonce-([A-Za-z0-9+/=]{24})'/.exec(csp)![1]!;
     expect(csp).toBe(frameCsp(nonce));

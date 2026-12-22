@@ -136,7 +136,7 @@ function Drawing({ d, l, scale, seen, label, appear }: { d: Drawn; l: Layout & {
   const active = seen?.trace.active[seen.step];
   const taken = seen?.trace.taken[seen.step];
   return (
-    <svg width={l.w * scale} height={l.h * scale} viewBox={`0 0 ${l.w} ${l.h}`} role="img" aria-label={label} className={cn("wg-drawing", appear && "wg-in")} data-kind={kind}>
+    <svg width={l.w * scale} height={l.h * scale} viewBox={`0 0 ${l.w} ${l.h}`} role="img" aria-label={label} className={cn("wg-drawing", appear && "wg-in")} data-kind={kind} data-run={!!seen}>
       {g.edges.map((e, i) => {
         const pl = l.edges[i]!;
         return (

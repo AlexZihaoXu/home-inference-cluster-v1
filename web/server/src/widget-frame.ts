@@ -27,6 +27,7 @@ export const frameCsp = (nonce: string) => [
   "frame-ancestors 'self'",
 ].join("; ");
 
+/** Controls take their colours from where they are, so they can be read on an app's own background too. */
 const STYLE = `
 :root{--vh:6.4px}
 *,*::before,*::after{box-sizing:border-box}
@@ -34,10 +35,12 @@ html{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--border) transparen
 body{margin:0;padding:12px 16px 24px;display:flow-root;color:var(--text);font:15px/1.55 var(--font);overflow-wrap:break-word;-webkit-text-size-adjust:100%}
 h1,h2,h3{margin:0 0 .5em;line-height:1.3;font-weight:600}h1{font-size:22px}h2{font-size:18px}h3{font-size:16px}
 p{margin:0 0 .75em}canvas,svg,img{max-width:100%}canvas{display:block;touch-action:none}
-button{font:inherit;font-size:14px;color:var(--text);background:transparent;border:1px solid var(--border);border-radius:999px;padding:7px 15px;cursor:pointer;touch-action:manipulation}
-button:hover{background:var(--soft)}button:disabled{opacity:.5;cursor:default}
-button.primary{background:var(--accent);border-color:transparent;color:var(--accent-text)}
-input,select,textarea{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:10px;padding:7px 11px;max-width:100%}
+button,input,select,textarea{font:inherit;color:inherit;background:transparent;border:1px solid color-mix(in srgb,currentColor 26%,transparent);max-width:100%}
+button{font-size:14px;border-radius:999px;padding:7px 15px;cursor:pointer;touch-action:manipulation}
+button:hover:not(:disabled){background:color-mix(in srgb,currentColor 9%,transparent)}button:disabled{opacity:.5;cursor:default}
+button.primary,button.primary:hover:not(:disabled){background:var(--accent);border-color:transparent;color:var(--accent-text)}
+input,select,textarea{border-radius:10px;padding:7px 11px}
+option{color:CanvasText;background:Canvas}
 input[type=range],input[type=checkbox],input[type=radio]{padding:0;accent-color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}

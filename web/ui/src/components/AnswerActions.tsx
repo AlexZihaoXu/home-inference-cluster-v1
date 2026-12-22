@@ -35,11 +35,13 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
 }
 
 export function AnswerActions({
-  m, answer, disabled, onRetry, onBranch,
+  m, answer, toCopy, disabled, onRetry, onBranch,
 }: {
   m: ChatMessage;
   /** The answer's Markdown as stored (the last round's text: no thinking, steps or sources); "" for none. */
   answer: string;
+  /** What Copy gives: the answer with its widgets as plain text. */
+  toCopy: () => string;
   disabled: boolean;
   onRetry: (m: ChatMessage) => void;
   onBranch: (m: ChatMessage) => void;
@@ -56,7 +58,7 @@ export function AnswerActions({
 
   return (
     <>
-      {answer.trim() && <CopyMessageButton text={answer} />}
+      {answer.trim() && <CopyMessageButton text={toCopy} />}
       <IconButton label="Retry" onClick={() => onRetry(m)} disabled={disabled}>
         <RefreshCwIcon className="size-4" />
       </IconButton>

@@ -31,6 +31,8 @@ import { normalizeMath } from "@/lib/math";
 import { loadMath, mathRenderer } from "@/lib/math-loader";
 import { prefs } from "@/lib/prefs";
 import { Answer } from "@/widgets/Answer";
+import { mayHaveWidgets, parseAnswer } from "@/widgets/parse";
+import { toMarkdown } from "@/widgets/resolve";
 import { widgetState, type WidgetState } from "@/widgets/state";
 import { valuesToSend } from "@/widgets/values";
 
@@ -446,6 +448,8 @@ function AssistantMessage({
     const own = numberedSources([{ steps: allSteps, sources: m.sources }]);
     return (id) => own.get(id) ?? chatIds.get(id);
   }, [allSteps, m.sources, chatIds]);
+  // Copied: citations as links, widgets as plain text with their current values, not their tags.
+  const toCopy = () => markersToLinks(mayHaveWidgets(answer.text) ? toMarkdown(parseAnswer(answer.text, true), widgets) : answer.text, byId);
   const thinkingClock = smoothThinking.clock;
   const textClock = smoothText.clock;
   const thinkingFade = useMemo(() => new Map<number, FadeSource>(), [thinkingClock]);
@@ -507,7 +511,8 @@ function AssistantMessage({
         <MessageActions className="-ml-1.5 min-h-7 min-w-0 gap-0.5">
           <Versions m={m} onSwitch={onSwitch} disabled={disabled} />
           <AnswerActions
-            answer={markersToLinks(answer.text, byId)}
+            answer={answer.text}
+            toCopy={toCopy}
             m={live ? { ...m, status, thinkingMs, stats: live.stats ?? m.stats, stopReason: live.stopReason ?? m.stopReason } : m}
             disabled={disabled}
             onRetry={onRetry}

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { WIDGET_SAMPLES } from "../../../dev/widget-samples.ts";
 import { parseAnswer, type El, type Segment, type WNode } from "./parse";
-import { describeSet, expand, makeDoc } from "./resolve";
+import { describeSet, expand, makeDoc, toMarkdown } from "./resolve";
 import { Run } from "./expr";
 import { WidgetState } from "./state";
 import { widgetSpans, maskWidgets } from "./spans";
@@ -225,4 +225,35 @@ test("describeSet: a changed widget with all its inputs and results", () => {
   expect(v).toMatchObject({ widget: "ECE 351 final exam", changed: true });
   expect(v!.set).toEqual([["Multiple choice", "30%"], ["Grammars and parsing", "50%"], ["Regex and automata", "50%"], ["LL(1) proof", "75%"], ["Optimization and dataflow", "50%"], ["GC and visitor", "50%"]]);
   expect(v!.shows[0]).toEqual(["Predicted final exam grade", "49.9%"]); // 5.1 + 7.5 + 6.5 + 9.75 + 14.5 + 6.5 = 49.85
+});
+
+test("citations stay in text and never show in labels or values", () => {
+  const text = 'Up a lot [S3].\n\n<widget title="RAM [S1]">\n<bars unit="$" data={[{label: "Now", value: 650}]}/>\n<row label="Now [S3, S5]" value="$650 [S3]"/>\n<note>From shops [S3, S5] and {"[S9]"}.</note>\nPlain [S2] text\n</widget>\n\n[S3]';
+  const out = resolved(text) as [string, Array<{ p: Record<string, string>; kids: string[] }>, string];
+  expect(out[0]).toContain("[S3]");
+  expect(out[1][1]!.p).toEqual({ label: "Now", value: "$650" });
+  expect(out[1][2]!.kids[0]).toBe("From shops [S3, S5] and \\[S9\\]."); // a value isn't a citation
+  expect(out[1][3] as unknown).toBe("Plain [S2] text");
+  expect(out[2]).toContain("[S3]");
+});
+
+describe("copied as plain Markdown", () => {
+  const copy = (key: string, state = new WidgetState("m", null)) => toMarkdown(parseAnswer(WIDGET_SAMPLES.find((s) => s.key === key)!.answer, true), state);
+  test("no tags, the current values, every sample", () => {
+    for (const s of WIDGET_SAMPLES) if (!/hang|game|clipboard/.test(s.key)) expect(copy(s.key)).not.toMatch(/<\/?(widget|row|slider|note|item|machine|graph|tree)\b|\{[#@/]/);
+    const st = new WidgetState("m", null);
+    st.set("guests", 10);
+    st.set("#0.4", ["+0.4.0"]);
+    const t = copy("/widget", st);
+    expect(t).toContain("**Sunday lamb roast**\n\n- People: 10\n- Leg of lamb: 4.0 kg");
+    expect(t).toContain("- [x] 15:45 Prep the lamb: Rub with olive oil");
+    expect(t).toContain("- [ ] 16:15 Roast the lamb");
+  });
+  test("numbers as lists and tables, drawings as their lines", () => {
+    expect(copy("/bars")).toContain("**Token generation (tokens/s)**\n\n- Strata: 41.6\n- llama.cpp: 9.1");
+    expect(copy("/bars")).toContain("- Summer 2025: $100–$130");
+    expect(copy("/chart")).toContain("| Rent | $1,450 | $1,450 |");
+    expect(copy("/machine")).toContain("~~~\nq0 -> q0: a, b");
+  });
+  test("without widgets it's the text itself", () => expect(toMarkdown(parseAnswer("a\n\n**b**", true), new WidgetState("m", null))).toBe("a\n\n**b**"));
 });
