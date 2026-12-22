@@ -68,6 +68,17 @@ export function Composer({
   // Typing anywhere starts a message, also after a click elsewhere on the page.
   useEffect(() => typeToFocus(() => area.current), []);
 
+  // A widget's suggestion for the next question: into the field, for the reader to send or change.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const draft = String((e as CustomEvent<unknown>).detail ?? "");
+      setText((old) => (old.trim() ? old : draft));
+      area.current?.focus();
+    };
+    window.addEventListener("composer-draft", on);
+    return () => window.removeEventListener("composer-draft", on);
+  }, []);
+
   useEffect(() => () => images.forEach((i) => URL.revokeObjectURL(i.preview)), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addFiles = useCallback(

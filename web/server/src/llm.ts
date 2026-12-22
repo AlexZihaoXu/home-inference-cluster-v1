@@ -20,6 +20,7 @@ import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
 import { TOOL_LIMIT_TEXT, type StepView, type StoredSteps } from "./steps.ts";
 import { TOOLS_PROMPT } from "./web/tools.ts";
+import { WIDGETS_PROMPT } from "./widgets.ts";
 
 /** Tool calls allowed in one reply; later calls get an error result asking for the answer. */
 export const MAX_TOOL_CALLS = 24;
@@ -165,9 +166,9 @@ const STYLE_PROMPT =
   "Use headings only for long answers with separate parts, never for one or two sections. " +
   "When asked to compare or choose, say what you would pick and why. No introductions, summaries or conclusions that repeat the answer.";
 
-export function systemPrompt(now = new Date(), tools = false): string {
+export function systemPrompt(now = new Date(), tools = false, widgets = false): string {
   const base = `You are a helpful assistant. ${STYLE_PROMPT} Current date: ${now.toISOString().slice(0, 10)}.`;
-  return tools ? `${base}\n\n${TOOLS_PROMPT}` : base;
+  return [base, ...(widgets ? [WIDGETS_PROMPT] : []), ...(tools ? [TOOLS_PROMPT] : [])].join("\n\n");
 }
 
 export class NodeClient {
@@ -250,6 +251,8 @@ export class NodeClient {
     signal: AbortSignal;
     sink: GenerateSink;
     tools?: AgentTool[];
+    /** Teach the model to answer with widgets. */
+    widgets?: boolean;
   }): Promise<GenerateResult> {
     await this.refresh();
     const model = this.model!;
@@ -262,7 +265,7 @@ export class NodeClient {
     let turns = 0;
     const agent = new Agent({
       initialState: {
-        systemPrompt: systemPrompt(new Date(), tools.length > 0),
+        systemPrompt: systemPrompt(new Date(), tools.length > 0, opts.widgets === true),
         model,
         thinkingLevel: toPiLevel(opts.effort),
         tools,

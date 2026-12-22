@@ -1,6 +1,8 @@
 // Sample replies for the mock node: a UI test bench. All content is written for this file (no downloads).
 // Pick one by putting its keyword in the message (e.g. "/table"); "/help" lists them; anything else rotates.
 
+import { WIDGET_SAMPLES } from "./widget-samples.ts";
+
 export type Behaviour =
   | "error" // node error after some text
   | "stall" // no tokens for a while, then resumes
@@ -725,6 +727,7 @@ export const SAMPLES: Sample[] = [
   { key: "/truncated", about: "hits max_tokens while still thinking", titles: ["Truncated while thinking", "Ran out of tokens", "Thinking cut off"], think: ["This is a hard problem; I will need to think for a long time before answering."], answer: "", behaviour: "truncated", thinkAtLeast: "high", rotate: false },
   { key: "/slow", about: "very slow stream (~4 tokens/s): try refresh, reattach and Stop", titles: ["Slow answer", "Slow stream test", "Answer at a crawl"], think: ["Take it slowly."], answer: SLOW, behaviour: "slow", rotate: false },
   { key: "/instant", about: "instant tiny reply, no thinking", titles: ["Instant reply", "Quick ping", "Ping"], think: [], answer: "Pong.", behaviour: "instant", rotate: false },
+  ...WIDGET_SAMPLES,
 ];
 
 export const HELP = md([

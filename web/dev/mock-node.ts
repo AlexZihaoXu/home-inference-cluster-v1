@@ -167,6 +167,13 @@ function lastUserText(messages: Msg[]): { text: string; images: number } {
   return { text: "", images: 0 };
 }
 
+// MOCK_REPLAY: a JSON file { "name": "answer", … } with answers of the real model; "/r-name" plays one.
+if (process.env.MOCK_REPLAY) {
+  for (const [name, answer] of Object.entries((await Bun.file(process.env.MOCK_REPLAY).json()) as Record<string, string>)) {
+    SAMPLES.push({ key: `/r-${name}`, about: "replay", titles: [name], think: ["Replaying a recorded answer."], answer, rotate: false });
+  }
+}
+
 const rotation = SAMPLES.filter((s) => s.rotate);
 let turn = 0; // rotation position for messages without a keyword
 let titleTurn = 0;

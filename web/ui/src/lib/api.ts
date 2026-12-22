@@ -94,6 +94,14 @@ export interface Source {
   id?: string;
 }
 
+/** The current values of an earlier answer's widget, sent with a message (server: web/server/src/widgets.ts). */
+export interface WidgetValues {
+  message: string;
+  widget: string;
+  set: Array<[string, string]>;
+  shows: Array<[string, string]>;
+}
+
 export interface ChatMessage {
   id: string;
   parentId: string | null;
@@ -114,6 +122,8 @@ export interface ChatMessage {
   /** The model turns in order; null for replies without tools or saved before turns were recorded. */
   rounds?: Round[] | null;
   sources?: Source[];
+  /** User messages: the widget values that went to the model with it. */
+  widgetValues?: WidgetValues[] | null;
   versions: { index: number; ids: string[] };
   attachments: Attachment[];
 }
@@ -187,11 +197,11 @@ export const api = {
   deleteChat: (id: string) => call<{ ok: true }>("DELETE", `/api/chats/${id}`),
   send: (
     id: string,
-    body: { text: string; parentId: string | null; attachments: string[]; effort: string; edit?: boolean; copyAttachmentsFrom?: string },
+    body: { text: string; parentId: string | null; attachments: string[]; effort: string; edit?: boolean; copyAttachmentsFrom?: string; widgets: boolean; widgetValues?: WidgetValues[] },
   ) =>
     call<{ userMessageId: string; messageId: string; runId: string }>("POST", `/api/chats/${id}/messages`, body),
-  retry: (id: string, messageId: string, effort: string) =>
-    call<{ messageId: string; runId: string }>("POST", `/api/chats/${id}/retry`, { messageId, effort }),
+  retry: (id: string, messageId: string, effort: string, widgets: boolean) =>
+    call<{ messageId: string; runId: string }>("POST", `/api/chats/${id}/retry`, { messageId, effort, widgets }),
   switchVersion: (id: string, messageId: string) => call<ChatView>("POST", `/api/chats/${id}/switch`, { messageId }),
   branch: (id: string, messageId: string) => call<{ chat: ChatSummary }>("POST", `/api/chats/${id}/branch`, { messageId }),
   stop: (id: string) => call<{ stopped: boolean }>("POST", `/api/chats/${id}/stop`, {}),

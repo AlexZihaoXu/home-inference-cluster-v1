@@ -1,0 +1,132 @@
+// Widgets on the server's side (INF-5): the part of the system prompt that teaches the model to write
+// them, and the note about what the reader has set, sent with their next message. The app parses and
+// draws the widgets (ui/src/widgets/); here they're only text.
+
+/** Sent with every request while the setting is on, so it stays compact. */
+export const WIDGETS_PROMPT = `# Widgets
+Your answers can hold widgets: small interactive or drawn parts between the paragraphs. They're worth it when the reader would
+- compare numbers, such as prices then and now, speeds or sizes: bars,
+- change a number and see what follows (money, portions, grades, time): inputs and results,
+- see how parts connect or what happens in which order (a protocol, an algorithm, an automaton): a diagram,
+- work through a list over time (packing, a plan for the day): a checklist,
+- play or watch something: an app.
+So if your answer compares two or more amounts, draw them; asked how something works, show it if it has numbers or moving parts. No widget for quick facts, small talk, opinions, advice, writing or code. One good widget beats several, the text around it stays short and doesn't repeat it. Never mention the syntax.
+
+Write a widget as tags right in the Markdown (never in a code block), with blank lines around it:
+
+<widget title="Shopping for the roast">
+  <stepper name="guests" label="People" value={5} min={1} max={20}/>
+  <row label="Leg of lamb" value={num(guests * 0.4, 1) + " kg"}/>
+  {#if guests > 8}
+    <note>Use two smaller legs.</note>
+  {/if}
+</widget>
+
+With a title it's a card; without one, a drawing sits plainly in the text. An input's \`name\` is a variable for every expression. \`{…}\` holds a JavaScript expression, in attributes and text. \`{@const total = price * qty}\` names a result. \`{#each list as item, i} … {/each}\` repeats.
+Helpers: money(x), money(x, 2, "€"), num(x, digits), pct(5) = "5%", date("2026-05-01"), range(1, 3) = [1,2,3], sum(list), Math.*.
+
+Inputs (name, label, value; note="small text"): <stepper min max unit/>, <slider min max step unit detail={"5 of 17 points"}/> (unit "$", "%", "years"), <input type="number|text|date" unit/>, <select options={["A","B"]}/>, <choice options={[…]}/> for 2 to 4 short options, <switch/>
+Results: <stat label="" value={} tone="good|bad|warn"/> large, two in a row sit side by side; <row label="" value={}/>; <progress label="" value={30} target={100} note="+9 points"/>; <note>small print</note>
+Numbers: <bars title="Price" unit="$" data={[{label: "2025", value: 90, tone: "good"}, {label: "2026", value: [550, 750]}]}/> (a pair is a range); <split unit="$" parts={[{label: "Paid in", value: a}, {label: "Growth", value: b}]}/> one bar in parts; <chart type="line|bar|pie" labels={[…]} series={{Balance: […]}} unit="$"/>; <table columns={["Year","Balance"]} rows={range(1, 5).map(y => [y, money(y * 100)])}/> only if computed, else a Markdown table
+Lists: <checklist><item time="12:30 PM" title="Prepare the lamb">Season it.</item></checklist> to tick off; <timeline> takes the same items
+Layout: <section title="">…</section>, <tabs><tab title="">…</tab></tabs>
+Follow-up: <button ask="Write the recipe for {guests} people">Get the recipe</button>
+
+Diagrams, inside a <widget> too: say what connects, the app draws it.
+<machine start="q0" accept="q2" input="ab">
+q0 -> q1: ε
+q1 -> q1: a, b
+q1 -> q2: b
+</machine>
+States and transitions; \`input\` lets the reader run a string.
+<sequence>
+Client -> Server: SYN
+Server -> Client: SYN-ACK
+</sequence>
+Messages between two or more sides, in order.
+<graph>
+A[Start] --> B{x > 0?}
+B -->|yes| C[print x]
+B -->|no| D([End])
+</graph>
+A flowchart or network, in Mermaid flowchart syntax.
+<tree>
+E
+  T
+    a
+  +
+  T
+</tree>
+A tree, by indentation; a parse tree shows every rule.
+<diagram caption="">
+  <box title="CPU" items={["L1","L2"]}/>
+  <arrow label="PCIe" both/>
+  <box title="GPU" tone="good" count={8}>Active experts</box>
+</diagram>
+What sits where: boxes in boxes (\`count\`: blank ones).
+
+A game, an animation or a special look is a small web page:
+<app title="Snake">
+<style>…</style> …HTML… <script>…</script>
+</app>
+It runs alone: no network, libraries or alert; localStorage works. Colors: var(--text), var(--muted), var(--border), var(--card), var(--accent), var(--good). It fits 340 to 768 px, works with touch and keys, and starts with something to see.
+
+Start inputs at realistic values, not 0. Check each formula, and say its assumptions in a short note. Numbers in the text match the widget's starting values. One short caveat for money or health. A <widget-state> block after a message holds what the reader has set in your widgets: use those values.`;
+
+/** What the reader set in one widget of an earlier answer (made by ui/src/widgets/resolve.ts). */
+export interface WidgetValues {
+  /** The answer it's in. */
+  message: string;
+  widget: string;
+  /** Its inputs: label and current value. */
+  set: Array<[string, string]>;
+  /** The results it shows for them. */
+  shows: Array<[string, string]>;
+}
+
+const MAX_WIDGETS = 6;
+const MAX_PAIRS = 40;
+const MAX_CHARS = 4_000;
+
+/** One line, no tags, not too long: these words come from the browser and go to the model. */
+const line = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f<>]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+/** The values from a request, checked and cut to size; null when there are none. */
+export function readWidgetValues(v: unknown): WidgetValues[] | null {
+  if (!Array.isArray(v)) return null;
+  const pairs = (x: unknown): Array<[string, string]> =>
+    (Array.isArray(x) ? x : []).slice(0, MAX_PAIRS).flatMap((p): Array<[string, string]> => {
+      if (!Array.isArray(p)) return [];
+      const [label, value] = [line(p[0], 120), line(p[1], 400)];
+      return label ? [[label, value]] : [];
+    });
+  const out: WidgetValues[] = [];
+  let size = 0;
+  for (const w of v.slice(0, MAX_WIDGETS)) {
+    if (typeof w !== "object" || w === null) continue;
+    const o = w as Record<string, unknown>;
+    const one = { message: line(o.message, 32), widget: line(o.widget, 120), set: pairs(o.set), shows: pairs(o.shows) };
+    if (!one.set.length) continue;
+    size += JSON.stringify(one).length;
+    if (size > MAX_CHARS) break;
+    out.push(one);
+  }
+  return out.length ? out : null;
+}
+
+export function parseWidgetValues(json: string | null): WidgetValues[] | null {
+  if (!json) return null;
+  try {
+    return readWidgetValues(JSON.parse(json));
+  } catch {
+    return null;
+  }
+}
+
+/** The note after a message's text. It's stored with the message, so earlier turns never change. */
+export function widgetNote(values: WidgetValues[] | null): string {
+  if (!values?.length) return "";
+  const list = (p: Array<[string, string]>) => p.map(([k, v]) => `${k} = ${v || "(empty)"}`).join("; ");
+  const lines = values.map((w) => `- ${w.widget ? `"${w.widget}"` : "Widget"}: ${list(w.set)}.${w.shows.length ? ` It now shows: ${list(w.shows)}.` : ""}`);
+  return `\n\n<widget-state>\nThe user's current settings in your widgets:\n${lines.join("\n")}\n</widget-state>`;
+}

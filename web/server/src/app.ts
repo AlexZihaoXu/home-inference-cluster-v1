@@ -17,6 +17,8 @@ import { ExaProvider, KeenableProvider, ParallelProvider, StubSearchProvider, ty
 import { makeWebTools, SafePageReader, StubPageReader, type PageReader } from "./web/tools.ts";
 import { NodeWebProxy, proxiedFetch, proxiedSafeFetch } from "./web/node-proxy.ts";
 import { checkHost, mentionsHost, SiteIcons } from "./web/site-icon.ts";
+import { frameResponse } from "./widget-frame.ts";
+import { parseWidgetValues, readWidgetValues, widgetNote } from "./widgets.ts";
 
 export interface App {
   fetch(req: Request, server: Server<unknown>): Promise<Response>;
@@ -75,18 +77,20 @@ const CSP = [
   "img-src 'self' blob: data:",
   "font-src 'self'",
   "connect-src 'self'",
+  "frame-src 'self'", // only /widget-frame, which app widgets run in (widget-frame.ts); they can't leave it
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
 
-function withSecurityHeaders(res: Response): Response {
+function withSecurityHeaders(res: Response, framed = false): Response {
   const h = res.headers;
   if (!h.has("Content-Security-Policy")) h.set("Content-Security-Policy", CSP);
   h.set("X-Content-Type-Options", "nosniff");
   h.set("Referrer-Policy", "no-referrer");
-  h.set("X-Frame-Options", "DENY");
+  // The widget frame says itself who may frame it (frame-ancestors); nothing else may be framed at all.
+  if (!framed) h.set("X-Frame-Options", "DENY");
   return res;
 }
 
@@ -226,6 +230,7 @@ export function createApp(
           steps: uiSteps(steps, m.status === "streaming"), // a call saved before its result is still running
           rounds: uiRounds(steps),
           sources: m.role === "assistant" ? sourcesOf(steps, m.content, before) : [],
+          widgetValues: parseWidgetValues(m.widget_values),
           versions: { index: sib.findIndex((s) => s.id === m.id), ids: sib.map((s) => s.id) },
           attachments: (atts.get(m.id) ?? []).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime })),
         };
@@ -237,7 +242,7 @@ export function createApp(
   async function historyFor(path: MessageRow[]): Promise<HistoryItem[]> {
     const items: HistoryItem[] = [];
     for (const m of path) {
-      const item: HistoryItem = { role: m.role, text: m.content, timestamp: m.created_at };
+      const item: HistoryItem = { role: m.role, text: m.content + widgetNote(parseWidgetValues(m.widget_values)), timestamp: m.created_at };
       if (m.role === "assistant") item.steps = parseSteps(m.steps);
       if (m.role === "user") {
         const atts = store.attachmentsOfMessage(m.id);
@@ -261,7 +266,7 @@ export function createApp(
   }
 
   /** Start writing the reply `a` (already stored with status streaming). */
-  function beginRun(chat: ChatRow, a: MessageRow, effort: NodeLevel): Run {
+  function beginRun(chat: ChatRow, a: MessageRow, effort: NodeLevel, widgets: boolean): Run {
     const path = new Tree(store.messagesOf(chat.id)).pathTo(a.parent_id);
     const generate: Generate = async (signal, sink) => {
       const history = await historyFor(path);
@@ -281,7 +286,7 @@ export function createApp(
         }
         tools = makeWebTools({ search: web.search, pages: web.pages, allowed, ids });
       }
-      return node.generate({ history, effort, sessionId: chat.id, signal, sink, tools });
+      return node.generate({ history, effort, sessionId: chat.id, signal, sink, tools, widgets });
     };
     const run = runs.start(chat.id, a.id, effort, generate);
     store.insertRun({ id: run.id, chat_id: chat.id, message_id: a.id, effort });
@@ -348,9 +353,10 @@ export function createApp(
       if (!a || a.message_id) throw new HttpError(400, "unknown attachment");
     }
     const effort = node.pickEffort(body.effort);
+    const values = readWidgetValues(body.widgetValues);
     const u = store.insertMessage({
       chat_id: chat.id, parent_id: parentId, role: "user", content: text, thinking: "", thinking_ms: null,
-      status: "done", error: null, effort: null, usage: null,
+      status: "done", error: null, effort: null, usage: null, widget_values: values && JSON.stringify(values),
     });
     if (attIds.length) store.attachToMessage(attIds, user.id, chat.id, u.id);
     // Editing a message keeps its images.
@@ -362,7 +368,7 @@ export function createApp(
     });
     showLeaf(chat.id, a.id);
     store.touchChat(chat.id, ttl);
-    const run = beginRun(chat, a, effort);
+    const run = beginRun(chat, a, effort, body.widgets === true);
     return json({ userMessageId: u.id, messageId: a.id, runId: run.id }, 202);
   }
 
@@ -379,7 +385,7 @@ export function createApp(
     });
     showLeaf(chat.id, a.id);
     store.touchChat(chat.id, ttl);
-    const run = beginRun(chat, a, effort);
+    const run = beginRun(chat, a, effort, body.widgets === true);
     return json({ messageId: a.id, runId: run.id }, 202);
   }
 
@@ -408,7 +414,7 @@ export function createApp(
           const row: MessageRow = store.insertMessage({
             chat_id: copy.id, parent_id: parent, role: src.role, content: src.content, thinking: src.thinking,
             thinking_ms: src.thinking_ms, status: src.status, error: src.error, effort: src.effort, usage: src.usage,
-            stats: src.stats, steps: src.steps,
+            stats: src.stats, steps: src.steps, widget_values: src.widget_values,
           });
           copied.push(...copyAttachments(src.id, copy.id, row.id));
           parent = row.id;
@@ -687,6 +693,7 @@ export function createApp(
       if (new URL(req.url).pathname === "/healthz") return json({ status: "up" });
       const blocked = guard(req);
       if (blocked) return withSecurityHeaders(blocked);
+      if (new URL(req.url).pathname === "/widget-frame" && req.method === "GET") return withSecurityHeaders(frameResponse(), true);
       try {
         return withSecurityHeaders(await route(req, server));
       } catch (err) {

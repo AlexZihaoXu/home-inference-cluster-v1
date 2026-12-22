@@ -37,6 +37,8 @@ export interface MessageRow {
   stats: string | null;
   /** Tool steps (JSON, see steps.ts); null for replies without tool calls. */
   steps: string | null;
+  /** What the user had set in earlier answers' widgets when sending (JSON, see widgets.ts); else null. */
+  widget_values: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -155,6 +157,11 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   (db) => {
     const cols = db.query<{ name: string }, []>("PRAGMA table_info(attachments)").all().map((c) => c.name);
     if (!cols.includes("position")) db.exec("ALTER TABLE attachments ADD COLUMN position INTEGER NOT NULL DEFAULT 0");
+  },
+  // 4: the widget values sent along with a user's message. Older messages keep NULL.
+  (db) => {
+    const cols = db.query<{ name: string }, []>("PRAGMA table_info(messages)").all().map((c) => c.name);
+    if (!cols.includes("widget_values")) db.exec("ALTER TABLE messages ADD COLUMN widget_values TEXT");
   },
 ];
 
@@ -297,13 +304,13 @@ export class Store {
     return this.db.query<MessageRow, [string]>("SELECT * FROM messages WHERE id = ?").get(id);
   }
 
-  insertMessage(m: Omit<MessageRow, "id" | "created_at" | "updated_at" | "selected_child_id" | "stats" | "steps"> & { id?: string; created_at?: number; stats?: string | null; steps?: string | null }): MessageRow {
+  insertMessage(m: Omit<MessageRow, "id" | "created_at" | "updated_at" | "selected_child_id" | "stats" | "steps" | "widget_values"> & { id?: string; created_at?: number; stats?: string | null; steps?: string | null; widget_values?: string | null }): MessageRow {
     // created_at must be strictly increasing within a chat so versions and paths sort stably.
     const last = this.db.query<{ t: number | null }, [string]>("SELECT MAX(created_at) AS t FROM messages WHERE chat_id = ?").get(m.chat_id)?.t ?? 0;
     const now = Math.max(m.created_at ?? Date.now(), last + 1);
-    const row: MessageRow = { ...m, id: m.id ?? newId(), selected_child_id: null, stats: m.stats ?? null, steps: m.steps ?? null, created_at: now, updated_at: now };
-    this.db.query(`INSERT INTO messages (id, chat_id, parent_id, selected_child_id, role, content, thinking, thinking_ms, status, error, effort, usage, stats, steps, created_at, updated_at)
-      VALUES ($id, $chat_id, $parent_id, $selected_child_id, $role, $content, $thinking, $thinking_ms, $status, $error, $effort, $usage, $stats, $steps, $created_at, $updated_at)`).run(named(row));
+    const row: MessageRow = { ...m, id: m.id ?? newId(), selected_child_id: null, stats: m.stats ?? null, steps: m.steps ?? null, widget_values: m.widget_values ?? null, created_at: now, updated_at: now };
+    this.db.query(`INSERT INTO messages (id, chat_id, parent_id, selected_child_id, role, content, thinking, thinking_ms, status, error, effort, usage, stats, steps, widget_values, created_at, updated_at)
+      VALUES ($id, $chat_id, $parent_id, $selected_child_id, $role, $content, $thinking, $thinking_ms, $status, $error, $effort, $usage, $stats, $steps, $widget_values, $created_at, $updated_at)`).run(named(row));
     return row;
   }
 

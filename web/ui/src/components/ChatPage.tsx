@@ -5,7 +5,7 @@
 // the composer with the disclaimer. A running reply is followed live and survives a refresh.
 
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
-import { Message, MessageActions, MessageContent, MessageResponse } from "@/components/ai-elements/message";
+import { Message, MessageActions, MessageContent } from "@/components/ai-elements/message";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { Button } from "@/components/ui/button";
 import { api, type ChatMessage, type ChatSummary, type ChatView, type Source, type Step } from "@/lib/api";
@@ -29,6 +29,10 @@ import { markersToLinks } from "@/lib/citations";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine } from "./WebSteps";
 import { normalizeMath } from "@/lib/math";
 import { loadMath, mathRenderer } from "@/lib/math-loader";
+import { prefs } from "@/lib/prefs";
+import { Answer } from "@/widgets/Answer";
+import { widgetState, type WidgetState } from "@/widgets/state";
+import { valuesToSend } from "@/widgets/values";
 
 /** Load KaTeX first if a reply in the chat has math, so formulas don't show as source and then jump. */
 async function mathFor(v: ChatView) {
@@ -104,7 +108,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     if (!view) return false;
     const last = view.messages[view.messages.length - 1];
     try {
-      await api.send(chatId, { text, attachments, parentId: last?.id ?? null, effort });
+      await api.send(chatId, { text, attachments, parentId: last?.id ?? null, effort, widgets: prefs().widgets, widgetValues: valuesToSend(view.messages, view.chat.incognito) });
       await afterStart();
       return true;
     } catch (err) {
@@ -114,8 +118,10 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   };
 
   const onEdit = async (m: ChatMessage, text: string) => {
+    if (!view) return false;
+    const before = view.messages.slice(0, view.messages.findIndex((x) => x.id === m.id));
     try {
-      await api.send(chatId, { text, attachments: [], parentId: m.parentId, effort, edit: true, copyAttachmentsFrom: m.id });
+      await api.send(chatId, { text, attachments: [], parentId: m.parentId, effort, edit: true, copyAttachmentsFrom: m.id, widgets: prefs().widgets, widgetValues: valuesToSend(before, view.chat.incognito) });
       await afterStart();
       return true;
     } catch (err) {
@@ -126,7 +132,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
 
   const onRetry = async (m: ChatMessage) => {
     try {
-      await api.retry(chatId, m.id, effort);
+      await api.retry(chatId, m.id, effort, prefs().widgets);
       await afterStart();
     } catch (err) {
       notify((err as Error).message);
@@ -156,6 +162,11 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   const onStop = () => {
     api.stop(chatId).catch((err: Error) => notify(err.message));
   };
+
+  // A widget's follow-up button: the same as typing its question. Stable, or every answer would redraw.
+  const sendNow = useRef(onSend);
+  sendNow.current = onSend;
+  const ask = useCallback((text: string) => void sendNow.current(text, []), []);
 
   if (missing) {
     return (
@@ -196,6 +207,8 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
                     onRetry={onRetry}
                     onBranch={onBranch}
                     onSwitch={onSwitch}
+                    widgets={widgetState(m.id, view.chat.incognito)}
+                    ask={busy ? null : ask}
                   />
                 )}
               </Fragment>
@@ -360,7 +373,7 @@ function hidePartialFence(text: string) {
 }
 
 function AssistantMessage({
-  m, chatIds, live, following, disabled, onRetry, onBranch, onSwitch,
+  m, chatIds, live, following, disabled, onRetry, onBranch, onSwitch, widgets, ask,
 }: {
   m: ChatMessage;
   chatIds: ReadonlyMap<string, Source>;
@@ -370,6 +383,8 @@ function AssistantMessage({
   onRetry: (m: ChatMessage) => void;
   onBranch: (m: ChatMessage) => void;
   onSwitch: (id: string) => void;
+  widgets: WidgetState;
+  ask: ((text: string) => void) | null;
 }) {
   const fullThinking = live ? live.thinking : m.thinking;
   const fullText = live ? live.text : m.content;
@@ -465,7 +480,7 @@ function AssistantMessage({
                   }
                   return (
                     <div key={it.key} className={cn("min-w-0 transition-colors", folded && "text-muted-foreground")}>
-                      <MessageResponse fade={fadeFor(textClock, it.offset, textFade)}>{it.text}</MessageResponse>
+                      <Answer text={it.text} streaming={false} fade={fadeFor(textClock, it.offset, textFade)} state={widgets} ask={ask} />
                     </div>
                   );
                 })}
@@ -475,9 +490,13 @@ function AssistantMessage({
         )}
         {streaming && !answer.text.trim() && !anyThinking && phase !== "tool" && <div className="pending-dot my-2" aria-label="Writing" />}
         {answer.text.trim() && (
-          <MessageResponse isAnimating={streaming} fade={fadeFor(textClock, answer.offset, textFade)}>
-            {streaming ? hidePartialFence(answer.text) : answer.text}
-          </MessageResponse>
+          <Answer
+            text={streaming ? hidePartialFence(answer.text) : answer.text}
+            streaming={streaming}
+            fade={fadeFor(textClock, answer.offset, textFade)}
+            state={widgets}
+            ask={ask}
+          />
         )}
         {sources.length > 0 && <SourceList sources={sources} />}
         {!revealing && <EndNotes m={m} live={live} status={status} error={error} text={text} />}

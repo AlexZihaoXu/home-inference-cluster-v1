@@ -6,14 +6,16 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { resetAppearance, setAppearance, useAppearance } from "@/lib/appearance";
 import { parseHex } from "@/lib/color";
+import { setPrefs, usePrefs } from "@/lib/prefs";
 import { presetById, PRESETS, SWATCHES, tokens, type Mode, type Preset, type PresetId } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
-import { DropdownMenu as MenuPrimitive, RadioGroup } from "radix-ui";
+import { DropdownMenu as MenuPrimitive, RadioGroup, Switch } from "radix-ui";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 const SECTIONS: { id: string; title: string; description: string; Body: () => ReactNode }[] = [
   { id: "appearance", title: "Appearance", description: "Choose the colors you see. Saved in this browser.", Body: AppearanceSettings },
+  { id: "answers", title: "Answers", description: "How replies are written. Saved in this browser.", Body: AnswerSettings },
 ];
 
 /** The id of the button that opens this. */
@@ -43,7 +45,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         </header>
         <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-3 sm:px-6">
           {SECTIONS.map(({ id, title, description, Body }) => (
-            <section key={id} aria-labelledby={`settings-${id}`}>
+            <section key={id} aria-labelledby={`settings-${id}`} className="not-first:mt-5">
               <h3 id={`settings-${id}`} className="text-base leading-6 font-semibold">
                 {title}
               </h3>
@@ -96,6 +98,18 @@ function AppearanceSettings() {
         </Button>
       </Row>
     </>
+  );
+}
+
+function AnswerSettings() {
+  const { widgets } = usePrefs();
+  const id = useId();
+  return (
+    <Row id={`${id}-widgets`} title="Widgets" description="Calculators, checklists, charts, diagrams and small apps inside answers, where they help">
+      <Switch.Root checked={widgets} onCheckedChange={(on) => setPrefs({ widgets: on })} aria-labelledby={`${id}-widgets`} className="wg-switch">
+        <Switch.Thumb className="wg-switch-thumb" />
+      </Switch.Root>
+    </Row>
   );
 }
 

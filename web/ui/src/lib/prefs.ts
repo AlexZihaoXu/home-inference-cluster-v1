@@ -1,0 +1,55 @@
+// Choices about answers, saved in this browser like the appearance. They go to the server with each request.
+
+import { useSyncExternalStore } from "react";
+
+const KEY = "answers";
+export interface Prefs {
+  /** The model may answer with widgets. Off: it isn't told about them; old ones still show. */
+  widgets: boolean;
+}
+export const DEFAULT_PREFS: Prefs = { widgets: true };
+
+export function parsePrefs(raw: string | null): Prefs {
+  try {
+    const v = JSON.parse(raw ?? "null") as Partial<Prefs> | null;
+    return { widgets: typeof v?.widgets === "boolean" ? v.widgets : DEFAULT_PREFS.widgets };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+const load = () => {
+  try {
+    return parsePrefs(localStorage.getItem(KEY));
+  } catch {
+    return DEFAULT_PREFS; // storage is blocked
+  }
+};
+let current = load();
+const listeners = new Set<() => void>();
+const show = (p: Prefs) => {
+  current = p;
+  listeners.forEach((l) => l());
+};
+window.addEventListener("storage", (e) => {
+  if (e.key === KEY || e.key === null) show(load());
+});
+
+export const prefs = () => current;
+export function setPrefs(patch: Partial<Prefs>) {
+  const next = { ...current, ...patch };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    // storage is blocked or full: the choice lasts until the page closes
+  }
+  show(next);
+}
+export const usePrefs = (): Prefs =>
+  useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => current,
+  );

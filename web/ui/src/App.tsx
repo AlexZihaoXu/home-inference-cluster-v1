@@ -6,6 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { api, type ChatSummary } from "@/lib/api";
+import { prefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
 import { AppProvider, useApp } from "@/state";
 import { ChevronDownIcon, PanelLeftIcon, SquarePenIcon } from "lucide-react";
@@ -207,7 +208,7 @@ function HomePage() {
   const onSend = async (text: string, attachments: string[]) => {
     try {
       const { chat } = await api.createChat(incognito);
-      await api.send(chat.id, { text, attachments, parentId: null, effort });
+      await api.send(chat.id, { text, attachments, parentId: null, effort, widgets: prefs().widgets });
       setEffort(effort, chat.id); // the chat keeps the effort it was started with
       void refreshChats();
       navigate(`/c/${chat.id}`);

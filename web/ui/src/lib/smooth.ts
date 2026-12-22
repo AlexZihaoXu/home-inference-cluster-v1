@@ -14,6 +14,7 @@
 import { FADE_EASING, SMOOTH, type SmoothConfig } from "./smooth-config";
 import { maskMath, mathReady, scanMathCached, type MathSpan } from "./math";
 import { findMarkers, markerHold } from "./citations";
+import { maskWidgets, widgetSpans } from "@/widgets/spans";
 
 // ---------------------------------------------------------------------------------------------------
 // 1. The spring
@@ -137,9 +138,20 @@ export function graphemeCut(t: string, cut: number): number {
  * when the text after it has arrived; otherwise holds back to before it. With `final` (the text won't
  * grow) nothing is held back. Always returns a value in [0, t.length].
  */
-export function safeCut(text: string, n: number, final: boolean): number {
-  const len = text.length;
+export function safeCut(whole: string, n: number, final: boolean): number {
+  const len = whole.length;
   let cut = Math.max(0, Math.min(Math.floor(n), len));
+  // Widgets (INF-5) aren't Markdown: their parser copes with any cut, and an app shows nothing until
+  // it's complete, so it's passed at once. The rules below see widgets as plain letters.
+  const widgets = widgetSpans(whole);
+  for (const w of widgets) {
+    if (cut <= w.start || cut >= w.end) continue;
+    if (w.app) return w.end;
+    let at = graphemeCut(whole, cut);
+    if (!final) while (at > w.start && INLINE.has(whole[at - 1]!)) at--;
+    return at;
+  }
+  const text = widgets.length ? maskWidgets(whole, widgets) : whole;
   // Formulas (lib/math.ts): wait at the opener of one that's still arriving; a complete one shows
   // whole. The other rules see formulas as plain letters, so syntax inside them ("_", "[") is ignored.
   const math = text.includes("$") || text.includes("\\") ? scanMathCached(text, final) : null;
