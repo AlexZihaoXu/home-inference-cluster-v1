@@ -105,7 +105,7 @@ function AnswerSettings() {
   const { widgets } = usePrefs();
   const id = useId();
   return (
-    <Row id={`${id}-widgets`} title="Widgets" description="Calculators, checklists, charts, diagrams and small apps inside answers, where they help">
+    <Row id={`${id}-widgets`} title="Widgets" description="Calculators, graphs, charts, checklists, diagrams, quizzes and small apps inside answers, where they help">
       <Switch.Root checked={widgets} onCheckedChange={(on) => setPrefs({ widgets: on })} aria-labelledby={`${id}-widgets`} className="wg-switch">
         <Switch.Thumb className="wg-switch-thumb" />
       </Switch.Root>
