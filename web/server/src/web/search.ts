@@ -1,6 +1,6 @@
-// web_search's provider. One provider today: Exa's keyless MCP endpoint, called as plain JSON-RPC
-// over HTTPS (no MCP SDK, no session). A keyed Exa or a Brave provider can be added later behind the
-// same SearchProvider interface.
+// web_search's providers. Exa's MCP endpoint (keyless, or with an account key), called as plain JSON-RPC
+// over HTTPS (no MCP SDK, no session); when it is rate-limited or fails, DuckDuckGo's HTML page (ddg.ts,
+// FallbackSearchProvider). Other providers can be added behind the same SearchProvider interface.
 //
 // The request and the reply parsing follow pi-web-access 0.49.0 (exa.ts: callExaMcp and
 // parseMcpResults), MIT License, Copyright (c) 2025 Nico Bailon; see web/server/NOTICE. Left out: the

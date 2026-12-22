@@ -12,6 +12,7 @@ import { parseSteps, searchUrlsOf, sourcesOf, uiSteps } from "./steps.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
 import { AllowedLinks } from "./web/links.ts";
 import { ExaKeylessProvider, StubSearchProvider, type SearchProvider } from "./web/search.ts";
+import { DuckDuckGoProvider, FallbackSearchProvider } from "./web/ddg.ts";
 import { makeWebTools, SafePageReader, StubPageReader, type PageReader } from "./web/tools.ts";
 
 export interface App {
@@ -113,7 +114,12 @@ export function createApp(
   const web =
     opts.webTools ??
     (config.webTools === "real"
-      ? { search: new ExaKeylessProvider({ apiKey: config.exaKey }), pages: new SafePageReader() }
+      ? {
+          search: new FallbackSearchProvider([new ExaKeylessProvider({ apiKey: config.exaKey }), new DuckDuckGoProvider()], {
+            onFallback: (from, to, why) => console.log(`web_search: ${from} failed (${why.slice(0, 120)}); trying ${to}`),
+          }),
+          pages: new SafePageReader(),
+        }
       : config.webTools === "stub"
         ? { search: new StubSearchProvider(700), pages: new StubPageReader(700) }
         : null);
