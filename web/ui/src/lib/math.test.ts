@@ -188,3 +188,11 @@ describe("maskMath", () => {
     expect(m).toBe("a xxxxx b\nxx\nx\nxx");
   });
 });
+
+describe("real replies", () => {
+  test("the node's quadratic-formula reply (r9 check, 2026-12-22)", () => {
+    const t = "\\(x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\\)\n\n\\[ x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a} \\]\n\nThe price is $5.";
+    expect(scanMath(t, true).spans.map((s) => s.kind)).toEqual(["\\(", "\\["]);
+    expect(norm(t)).toBe("$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$\n\n$$\nx = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a} \n$$\n\nThe price is $5.");
+  });
+});
