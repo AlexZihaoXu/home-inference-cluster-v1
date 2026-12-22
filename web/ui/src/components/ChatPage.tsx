@@ -17,6 +17,7 @@ import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnswerActions } from "./AnswerActions";
 import { Composer } from "./Composer";
+import { ImagePreview } from "./ImagePreview";
 import { buildTimeline, foldSummary, groupRows, type TimelineItem } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -251,6 +252,7 @@ function UserMessage({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(m.content);
+  const [preview, setPreview] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -266,11 +268,18 @@ function UserMessage({
     <Message from="user" className="pt-2 pb-0">
       {m.attachments.length > 0 && (
         <div className="flex flex-wrap justify-end gap-2">
-          {m.attachments.map((a) => (
-            <a key={a.id} href={a.url} target="_blank" rel="noreferrer">
+          {m.attachments.map((a, i) => (
+            <button
+              key={a.id}
+              type="button"
+              aria-label="Show the image large"
+              onClick={() => setPreview(i)}
+              className="rounded-2xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
               <img src={a.url} alt="Attached image" className="max-h-56 max-w-[min(18rem,70vw)] rounded-2xl border object-cover" />
-            </a>
+            </button>
           ))}
+          <ImagePreview images={m.attachments.map((a) => ({ src: a.url, alt: "Attached image" }))} at={preview} onAt={setPreview} />
         </div>
       )}
       {editing ? (
@@ -486,6 +495,8 @@ function AssistantMessage({
 function sourcesOf(saved: Source[] | undefined, steps: Step[]): SourceMap {
   const map = new Map<string, Source>();
   for (const s of saved ?? []) map.set(sourceKey(s.url), s);
+  // Once saved, only the reply's own sources: raw results can hold the same page twice (tracking queries).
+  if (map.size > 0) return map;
   for (const st of steps) {
     const v = st.view;
     if (v?.kind === "search" && !v.error) {

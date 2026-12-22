@@ -11,6 +11,7 @@ import { ArrowUpIcon, ImagePlusIcon, LoaderIcon, Maximize2Icon, Minimize2Icon, P
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EffortPicker } from "./EffortPicker";
+import { ImagePreview } from "./ImagePreview";
 
 export interface PendingImage {
   key: string;
@@ -40,6 +41,7 @@ export function Composer({
   const [multiline, setMultiline] = useState(false);
   const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const [preview, setPreview] = useState<number | null>(null);
   const wrapAt = useRef<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const touch = typeof window !== "undefined" && window.matchMedia("(hover: none)").matches;
@@ -179,10 +181,13 @@ export function Composer({
       {dragged && <DropHint main={area.current?.closest("main") ?? null} what={dragged} />}
       {images.length > 0 && (
         <div className="flex flex-wrap gap-2 px-3 pt-3">
-          {images.map((img) => (
+          <ImagePreview images={images.map((i) => ({ src: i.preview, alt: "Image to send" }))} at={preview} onAt={setPreview} />
+          {images.map((img, i) => (
             <div key={img.key} className="relative size-16 overflow-hidden rounded-xl border bg-muted">
               {img.preview ? (
-                <img src={img.preview} alt="" className={cn("size-full object-cover", !img.id && "opacity-50")} />
+                <button type="button" aria-label="Show the image large" onClick={() => setPreview(i)} className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+                  <img src={img.preview} alt="" className={cn("size-full object-cover", !img.id && "opacity-50")} />
+                </button>
               ) : (
                 <div className="size-full animate-pulse bg-muted" aria-label="Preparing image" />
               )}
