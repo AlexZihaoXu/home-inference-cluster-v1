@@ -45,14 +45,29 @@ function Shell() {
   }, [chatId]);
   const onChat = useCallback((c: ChatSummary | null) => setChat(c), []);
 
-  const sidebarShown = !mobile && open;
+  // Opening and closing slides (index.css .slide-*); only then, so dragging the edge follows the pointer.
+  const [sliding, setSliding] = useState(false);
+  const slideTo = (next: boolean) => {
+    setSliding(true);
+    setOpen(next);
+  };
 
   return (
     <div className="flex h-dvh w-full overflow-hidden">
-      {sidebarShown && (
-        <aside className="relative shrink-0 border-r" style={{ width }}>
-          <Sidebar onCollapse={() => setOpen(false)} />
-          <ResizeHandle width={width} onWidth={setWidth} />
+      {!mobile && (
+        <aside
+          className={cn("relative shrink-0", sliding && "slide-width")}
+          style={{ width: open ? width : 0 }}
+          inert={!open}
+          onTransitionEnd={(e) => e.target === e.currentTarget && setSliding(false)}
+        >
+          {/* The panel keeps its width and hangs on the right edge, so it slides out instead of being squeezed. */}
+          <div className="absolute inset-0 overflow-hidden">
+            <div className="absolute inset-y-0 right-0 border-r" style={{ width }}>
+              <Sidebar onCollapse={() => slideTo(false)} />
+            </div>
+          </div>
+          {open && <ResizeHandle width={width} onWidth={setWidth} />}
         </aside>
       )}
       {mobile && (
@@ -69,7 +84,7 @@ function Shell() {
           chat={chatId ? chat : null}
           inChat={!!chatId}
           showSidebarButton={mobile || !open}
-          onSidebar={() => (mobile ? setDrawer(true) : setOpen(true))}
+          onSidebar={() => (mobile ? setDrawer(true) : slideTo(true))}
           mobile={mobile}
         />
         {bootError && (
@@ -100,16 +115,24 @@ function TopBar({
   const minutes = Math.round((boot?.incognitoTtlS ?? 600) / 60);
   return (
     <header className="flex h-14 shrink-0 items-center gap-1 px-2 md:px-3">
-      {showSidebarButton && (
+      {/* On a desktop these two slide in as the sidebar slides out; hidden, they take no room (nor the row's gap). */}
+      <div
+        inert={!showSidebarButton}
+        className={cn(
+          "flex shrink-0 gap-1 [overflow-clip-margin:4px] overflow-clip", // the margin keeps focus rings whole
+          !mobile && "slide-buttons",
+          !mobile && (showSidebarButton ? "w-19 opacity-100" : "-mr-1 w-0 opacity-0"),
+        )}
+      >
         <IconButton label="Open sidebar" onClick={onSidebar}>
           <PanelLeftIcon />
         </IconButton>
-      )}
-      {showSidebarButton && (inChat || !mobile) && (
-        <IconButton label="New chat" onClick={() => navigate("/")}>
-          <SquarePenIcon />
-        </IconButton>
-      )}
+        {(inChat || !mobile) && (
+          <IconButton label="New chat" onClick={() => navigate("/")}>
+            <SquarePenIcon />
+          </IconButton>
+        )}
+      </div>
       {chat && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

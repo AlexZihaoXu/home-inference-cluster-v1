@@ -36,7 +36,7 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
         <button
           type="button"
           onClick={() => go("/")}
-          className="mr-auto truncate rounded-lg px-2 py-1 text-[1.15rem] font-semibold tracking-tight hover:bg-sidebar-hover"
+          className="mr-auto truncate rounded-lg px-2 py-1 text-[1.15rem] font-semibold tracking-tight transition-colors hover:bg-sidebar-hover"
         >
           {boot?.product ?? "\u00a0"}
         </button>
@@ -53,7 +53,7 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
           type="button"
           onClick={() => go("/")}
           className={cn(
-            "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left hover:bg-sidebar-hover",
+            "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-sidebar-hover",
             path === "/" && "bg-sidebar-active",
           )}
         >
@@ -120,7 +120,7 @@ function ChatRow({ chat, active, go }: { chat: ChatSummary; active: boolean; go:
   return (
     <div
       className={cn(
-        "group/row relative flex h-9 items-center rounded-lg hover:bg-sidebar-hover",
+        "group/row relative flex h-9 items-center rounded-lg transition-colors hover:bg-sidebar-hover",
         (active || menuOpen) && "bg-sidebar-active hover:bg-sidebar-active",
       )}
       onMouseEnter={() => requestAnimationFrame(measure)}
