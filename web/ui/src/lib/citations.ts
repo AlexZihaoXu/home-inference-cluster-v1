@@ -192,7 +192,7 @@ function uniq(list: Source[]): Source[] {
 // Fences, copying and streaming
 
 /** Code (fenced blocks and `spans`) in a Markdown text: markers there are text. */
-function codeRanges(md: string): Array<[number, number]> {
+export function codeRanges(md: string): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
   for (const b of fenceBlocks(md)) ranges.push([b.start, b.end]);
   const span = /(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g;

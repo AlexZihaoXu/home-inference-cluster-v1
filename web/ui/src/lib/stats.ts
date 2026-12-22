@@ -25,18 +25,21 @@ export function duration(ms: number): string {
   return `${Math.floor(whole / 60)} min ${whole % 60} s`;
 }
 
-/** Tokens read and written: "↑ 3,196 · ↓ 412". */
-export function inOut(input: number | null, output: number | null): string {
-  return [...(input !== null ? [`↑ ${int(input)}`] : []), ...(output !== null ? [`↓ ${int(output)}`] : [])].join(" · ");
+/** The one-line summary next to the buttons: tokens read and written, speed, time to the first token (not on phones). */
+export interface Summary {
+  input: string | null;
+  output: string | null;
+  speed: string | null;
+  ttft: string | null;
 }
-
-/** The one-line summary next to the buttons; `short` drops the time to first token (phones). */
-export function summaryParts(s: AnswerStats | null): { main: string[]; ttft: string | null } {
-  if (!s) return { main: [], ttft: null };
-  const main: string[] = [];
-  if (s.outputTokens !== null) main.push(inOut(s.promptTokens, s.outputTokens));
-  if (s.generationTps !== null) main.push(`${rate(s.generationTps)} tok/s`);
-  return { main, ttft: s.ttftMs !== null ? `${duration(s.ttftMs)} to first token` : null };
+export function summaryParts(s: AnswerStats | null): Summary {
+  const written = s?.outputTokens ?? null;
+  return {
+    input: written !== null && s?.promptTokens != null ? int(s.promptTokens) : null,
+    output: written !== null ? int(written) : null,
+    speed: s?.generationTps != null ? `${rate(s.generationTps)} tok/s` : null,
+    ttft: s?.ttftMs != null ? `${duration(s.ttftMs)} to first token` : null,
+  };
 }
 
 /** Seconds that count up: "7 s", "1 min 5 s". */
@@ -45,17 +48,30 @@ const clock = (ms: number) => {
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
 };
 
-/** The line under a reply while it's written. `final`: the node's own numbers, once it has ended. */
-export function liveLine(p: { tokens: number; input: number | null; tps: number | null; ms: number; waiting: boolean; final: AnswerStats | null }): string {
-  if (p.final) return summaryParts(p.final).main.join(" · ");
+/** The line under a reply while it's written, in parts; "" for one that isn't shown. */
+export interface LiveLine {
+  note: string;
+  input: string;
+  output: string;
+  speed: string;
+  time: string;
+}
+/** `final`: the node's own numbers, once it has ended. */
+export function liveLine(p: { tokens: number; input: number | null; tps: number | null; ms: number; waiting: boolean; final: AnswerStats | null }): LiveLine {
+  const none = { note: "", input: "", output: "", speed: "", time: "" };
+  if (p.final) {
+    const f = summaryParts(p.final);
+    return { ...none, input: f.input ?? "", output: f.output ?? "", speed: f.speed ?? "" };
+  }
   // A second without a token: say that something is going on.
-  if (p.tokens < 1 && p.input === null) return p.ms < 1000 ? "" : `↑ Reading… · ${clock(p.ms)}`;
-  return [
-    ...(p.waiting ? ["Waiting for its turn…"] : []),
-    inOut(p.input, p.tokens),
-    ...(p.tps !== null && !p.waiting ? [`${int(p.tps)} tok/s`] : []),
-    clock(p.ms),
-  ].join(" · ");
+  if (p.tokens < 1 && p.input === null) return p.ms < 1000 ? none : { ...none, input: "Reading…", time: clock(p.ms) };
+  return {
+    note: p.waiting ? "Waiting for its turn…" : "",
+    input: p.input !== null ? int(p.input) : "",
+    output: int(p.tokens),
+    speed: p.tps !== null && !p.waiting ? `${int(p.tps)} tok/s` : "",
+    time: clock(p.ms),
+  };
 }
 
 /** The numbers come a few times a second; in between, the shown ones glide towards them. */

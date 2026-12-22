@@ -8,6 +8,7 @@ import type { ChatMessage } from "@/lib/api";
 import { detailRows, summaryParts } from "@/lib/stats";
 import { dateTimeLabel } from "@/lib/time";
 import { useApp } from "@/state";
+import { Flow } from "./InOut";
 import { CopyMessageButton } from "./CopyCode";
 import { GitBranchIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -48,13 +49,14 @@ export function AnswerActions({
 }) {
   const { boot } = useApp();
   const stats = m.stats ?? null;
-  const { main, ttft } = summaryParts(stats);
+  const { input, output, speed, ttft } = summaryParts(stats);
   const effortId = stats?.effort ?? m.effort;
   const effortLabel = effortId
     ? (boot?.node.effort.levels.find((l) => l.id === effortId)?.label ?? EFFORT_LABELS[effortId] ?? effortId)
     : null;
   const rows = detailRows({ stats, thinkingMs: m.thinkingMs, effortLabel, status: m.status, stopReason: m.stopReason });
-  const hasSummary = main.length > 0 || ttft !== null;
+  const main = output !== null || speed !== null;
+  const hasSummary = main || ttft !== null;
 
   return (
     <>
@@ -73,15 +75,12 @@ export function AnswerActions({
               aria-label="Answer details"
               className="ml-0.5 flex h-7 min-w-0 items-center overflow-hidden rounded-md px-1.5 text-[12px] whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-accent data-[state=open]:text-foreground"
             >
-              <span className="truncate">
-                {main.join(" · ")}
-                {ttft && (
-                  // Phones show tokens and speed only; the time to first token is in the details.
-                  <span className={main.length ? "hidden sm:inline" : undefined}>
-                    {main.length ? " · " : ""}
-                    {ttft}
-                  </span>
-                )}
+              <span className="reply-stats">
+                {input && <Flow way="in">{input}</Flow>}
+                {output && <Flow way="out">{output}</Flow>}
+                {speed && <span>{speed}</span>}
+                {/* Phones show tokens and speed only; the time to first token is in the details. */}
+                {ttft && <span className={main ? "hidden sm:inline" : undefined}>{ttft}</span>}
               </span>
             </button>
           ) : (

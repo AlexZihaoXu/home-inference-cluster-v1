@@ -1,16 +1,20 @@
 // The line under a reply while it's written: tokens so far, speed and time, counting up smoothly. It has the place and
 // height of the row with the buttons and the final stats, which follows it, so nothing moves at the end.
 
-import { glide, liveLine, type Glide } from "@/lib/stats";
+import { glide, liveLine, type Glide, type LiveLine } from "@/lib/stats";
 import type { LiveRun } from "@/lib/use-run";
 import { useEffect, useRef } from "react";
+import { Flow } from "./InOut";
 
 /** A wait shorter than this isn't mentioned. */
 const WAIT_MS = 500;
+/** Without a token for this long it isn't writing. */
+const WRITING_MS = 700;
+const PARTS = ["note", "input", "output", "speed", "time"] as const satisfies ReadonlyArray<keyof LiveLine>;
 
 /** `waits`: it paused, and others are being answered. */
 export function LiveStats({ run, waits }: { run: LiveRun | null; waits: boolean }) {
-  const line = useRef<HTMLSpanElement>(null);
+  const line = useRef<HTMLDivElement>(null);
   const now = useRef({ run, waits });
   now.current = { run, waits };
   useEffect(() => {
@@ -18,6 +22,8 @@ export function LiveStats({ run, waits }: { run: LiveRun | null; waits: boolean 
     let shown: Glide | null = null;
     let last = performance.now();
     let waitingSince: number | null = null;
+    let tokens = -1;
+    let tokenAt = -Infinity;
     let frame = requestAnimationFrame(function step(t) {
       frame = requestAnimationFrame(step);
       const { run, waits } = now.current;
@@ -30,14 +36,34 @@ export function LiveStats({ run, waits }: { run: LiveRun | null; waits: boolean 
       waitingSince = waits ? (waitingSince ?? at) : null;
       // A page opened in the middle starts with the numbers as they are.
       shown = glide(shown ?? p, p, at - p.at, dt, run.status === "running" && !waits && run.phase !== "waiting");
-      const text = liveLine({ ...shown, tokens: Math.floor(shown.tokens + 0.01), ms: at - p.startedAt, waiting: waitingSince !== null && at - waitingSince > WAIT_MS, final: run.stats ?? null });
-      if (el.textContent !== text) el.textContent = text;
+      const parts = liveLine({ ...shown, tokens: Math.floor(shown.tokens + 0.01), ms: at - p.startedAt, waiting: waitingSince !== null && at - waitingSince > WAIT_MS, final: run.stats ?? null });
+      if (p.tokens !== tokens) {
+        if (p.tokens > 0) tokenAt = p.at;
+        tokens = p.tokens;
+      }
+      const running = run.status === "running" && !waits;
+      const writing = running && at - tokenAt < WRITING_MS;
+      const reading = running && !writing && !run.steps.some((s) => s.status === "running");
+      PARTS.forEach((name, i) => {
+        const box = el.children[i] as HTMLElement;
+        const text = box.classList.contains("flow") ? box.lastElementChild! : box;
+        if (text.textContent !== parts[name]) text.textContent = parts[name];
+        box.hidden = !parts[name];
+        box.toggleAttribute("data-on", (name === "input" && reading) || (name === "output" && writing));
+      });
     });
     return () => cancelAnimationFrame(frame);
   }, []);
+  // The parts in the order of PARTS.
   return (
-    <div className="live-stats flex min-h-7 min-w-0 items-center text-[12px] whitespace-nowrap text-muted-foreground tabular-nums" aria-hidden>
-      <span ref={line} className="truncate" />
+    <div className="live-stats flex min-h-7 min-w-0 items-center text-[12px] text-muted-foreground" aria-hidden>
+      <div ref={line} className="reply-stats">
+        <span hidden />
+        <Flow way="in" />
+        <Flow way="out" />
+        <span hidden />
+        <span hidden />
+      </div>
     </div>
   );
 }

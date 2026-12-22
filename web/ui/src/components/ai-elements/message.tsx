@@ -15,6 +15,7 @@ import { FadeBlock, FadeContext, type FadeContextValue, type FadeSource } from "
 import { LinkDialogRequest } from "@/components/LinkDialog";
 import { SourceGroup } from "@/components/SourceChip";
 import { citeMarkers, fenceMarkers } from "@/lib/citations";
+import { literalStars } from "@/lib/literal-stars";
 import { normalizeMath } from "@/lib/math";
 import { loadMath, mathRenderer, subscribeMath } from "@/lib/math-loader";
 import { tableCells } from "@/lib/table-cells";
@@ -111,18 +112,19 @@ const currentPlugins = () => {
 // (lib/math mathHold), and a $$ that's never closed stays text.
 const remendOptions = { katex: false };
 
-/** normalizeMath after fenceMarkers, with one map back to the text as received. */
+/** literalStars, fenceMarkers and normalizeMath, with one map back to the text as received. */
 function normalizeAnswer(t: string) {
-  const f = fenceMarkers(t);
+  const s = literalStars(t);
+  const f = fenceMarkers(s.text);
   const m = normalizeMath(f.text);
-  if (f.inserted.length === 0) return m;
-  const ins = f.inserted;
-  // Position in the fixed text → in the received text: minus the newlines inserted before it.
-  const back = (i: number) => {
+  if (f.inserted.length === 0 && s.inserted.length === 0) return m;
+  // Position in a fixed text → in the one before: minus what was inserted before it.
+  const minus = (ins: readonly number[], i: number) => {
     let n = 0;
     while (n < ins.length && ins[n]! < i) n++;
     return i - n;
   };
+  const back = (i: number) => minus(s.inserted, minus(f.inserted, i));
   const toMath = m.toSource;
   return { ...m, toSource: toMath ? (i: number) => back(toMath(i)) : back };
 }

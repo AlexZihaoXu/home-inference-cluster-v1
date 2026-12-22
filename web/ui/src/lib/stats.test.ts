@@ -26,12 +26,12 @@ describe("numbers", () => {
 
 describe("summary line", () => {
   test("tokens · speed, and the time to first token separately (phones hide it)", () => {
-    expect(summaryParts(FULL)).toEqual({ main: ["↑ 1,200 · ↓ 412", "38.2 tok/s"], ttft: "1.9 s to first token" });
+    expect(summaryParts(FULL)).toEqual({ input: "1,200", output: "412", speed: "38.2 tok/s", ttft: "1.9 s to first token" });
   });
   test("a stopped reply has only its time to first token; older answers nothing", () => {
     const stopped: AnswerStats = { ...FULL, outputTokens: null, generationTps: null, generationSource: null, promptTokens: null, cachedTokens: null, promptTps: null };
-    expect(summaryParts(stopped)).toEqual({ main: [], ttft: "1.9 s to first token" });
-    expect(summaryParts(null)).toEqual({ main: [], ttft: null });
+    expect(summaryParts(stopped)).toEqual({ input: null, output: null, speed: null, ttft: "1.9 s to first token" });
+    expect(summaryParts(null)).toEqual({ input: null, output: null, speed: null, ttft: null });
   });
 });
 
@@ -92,14 +92,15 @@ describe("details", () => {
 });
 
 describe("while a reply is written", () => {
-  const p = { tokens: 0, input: null, tps: null, ms: 0, waiting: false, final: null };
+  const p = { tokens: 0, input: null as number | null, tps: null as number | null, ms: 0, waiting: false, final: null };
+  const shown = (x: Partial<typeof p> & { final?: AnswerStats | null }) => Object.values(liveLine({ ...p, ...x })).join("|");
   test("the line", () => {
-    expect(liveLine(p)).toBe("");
-    expect(liveLine({ ...p, ms: 2400 })).toBe("↑ Reading… · 2 s");
-    expect(liveLine({ ...p, tokens: 1, ms: 900 })).toBe("↓ 1 · 0 s");
-    expect(liveLine({ ...p, tokens: 1240, input: 3196, tps: 88.6, ms: 65_300 })).toBe("↑ 3,196 · ↓ 1,240 · 89 tok/s · 1 min 5 s");
-    expect(liveLine({ ...p, tokens: 1240, tps: 88.6, ms: 14_000, waiting: true })).toBe("Waiting for its turn… · ↓ 1,240 · 14 s");
-    expect(liveLine({ ...p, tokens: 400, ms: 9000, final: FULL })).toBe("↑ 1,200 · ↓ 412 · 38.2 tok/s");
+    expect(shown({})).toBe("||||");
+    expect(shown({ ms: 2400 })).toBe("|Reading…|||2 s");
+    expect(shown({ tokens: 1, ms: 900 })).toBe("||1||0 s");
+    expect(shown({ tokens: 1240, input: 3196, tps: 88.6, ms: 65_300 })).toBe("|3,196|1,240|89 tok/s|1 min 5 s");
+    expect(shown({ tokens: 1240, tps: 88.6, ms: 14_000, waiting: true })).toBe("Waiting for its turn…||1,240||14 s");
+    expect(shown({ tokens: 400, ms: 9000, final: FULL })).toBe("|1,200|412|38.2 tok/s|");
   });
   test("numbers glide: never back, never far ahead, and they arrive", () => {
     let s = { tokens: 100, input: null as number | null, tps: 90 as number | null };

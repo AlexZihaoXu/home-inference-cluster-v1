@@ -459,11 +459,12 @@
   transition: opacity 300ms ease-out 500ms, visibility 0s 500ms;
 }
 
-/* A light that runs clockwise around a card's border while it's being made (Glare.tsx): a bright point with a tail along
-   the edge, and a faint glow that lights the card from there. */
+/* A light that runs clockwise around a card's border while it's being made (Glare.tsx): a quiet streak that fades out
+   behind, as thin as the border itself. */
 .glare {
-  --glare-time: 3s;
-  --glare-width: 1.5px;
+  --glare-time: 4s;
+  --glare-width: 1px;
+  --glare-strength: 0.11; /* of each of its strokes; they add up towards the front */
   position: absolute;
   inset: -1px; /* on the border */
   overflow: hidden;
@@ -483,34 +484,30 @@
   fill: none;
   stroke: var(--primary);
   stroke-width: var(--glare-width);
-  stroke-opacity: 0.3;
-}
-.glare .glare-head { stroke: color-mix(in oklab, var(--primary) 30%, white); stroke-opacity: 0.9; stroke-linecap: round; }
-.glare::before {
-  content: "";
-  position: absolute;
-  width: 150px;
-  aspect-ratio: 1;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--primary) 22%, transparent), transparent);
-  offset-path: rect(0 auto auto 0 round 16px);
-  offset-rotate: 0deg;
+  stroke-opacity: var(--glare-strength);
 }
 .glare[data-on] rect { animation: glare-run var(--glare-time) linear infinite; }
-.glare[data-on]::before { animation: glare-glow var(--glare-time) linear infinite; }
 @keyframes glare-run { from { stroke-dashoffset: var(--length); } to { stroke-dashoffset: calc(var(--length) - 100px); } }
-@keyframes glare-glow { from { offset-distance: 0%; } to { offset-distance: 100%; } }
 /* Without the movement: the whole border is lit. */
 @media (prefers-reduced-motion: reduce) {
-  .glare[data-on] rect, .glare[data-on]::before { animation: none; }
-  .glare::before { display: none; }
-  .glare rect { stroke-dasharray: none; stroke-opacity: 0.12; }
-  .glare .glare-head { display: none; }
+  .glare[data-on] rect { animation: none; stroke-dasharray: none; stroke-opacity: 0.04; }
 }
 
 /* The line under a reply while it's written, and what takes its place when it's done. */
-.live-stats > span, .live-stats-done { animation: live-stats-in 300ms ease-out; }
+.live-stats > div, .live-stats-done { animation: live-stats-in 300ms ease-out; }
+.reply-stats { display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 18px; }
+.reply-stats > [hidden] { display: none; }
+/* Tokens in or out. While they flow, the arrow takes its colour and breathes. */
+.flow { --flow: var(--wg-s1); display: inline-flex; align-items: center; gap: 3px; }
+.flow-out { --flow: var(--primary); }
+.flow > svg { flex-shrink: 0; width: 13px; height: 13px; stroke-width: 2.25; transition: color 300ms; }
+.flow[data-on] > svg { color: var(--flow); animation: flow-breathe 1.6s ease-in-out infinite; }
+@keyframes flow-breathe {
+  from, to { opacity: 0.5; filter: drop-shadow(0 0 0 transparent); }
+  50% { opacity: 1; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--flow) 85%, transparent)); }
+}
 @keyframes live-stats-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .live-stats > span, .live-stats-done { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .live-stats > div, .live-stats-done, .flow[data-on] > svg { animation: none; } }
 
 /* Sidebar titles that don't fit fade out at the end, and scroll left on hover (set by ChatRow). */
 .title-box[data-overflow="true"] { mask-image: linear-gradient(to left, transparent, #000 20px); }
