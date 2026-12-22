@@ -526,6 +526,11 @@
 @keyframes scan-line { 0%, 70%, 100% { stroke-dashoffset: 0; opacity: 1; } 25%, 35% { stroke-dashoffset: 1; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { [data-scans] .scan-line { animation: none; } }
 
+/* A tree of folders that is drawn once (FolderTreeIcon.tsx). */
+.tree-part { stroke-dasharray: 1 1; animation: tree-part 350ms ease-in-out backwards; }
+@keyframes tree-part { from { stroke-dashoffset: 1; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tree-part { animation: none; } }
+
 /* A pen that writes (WritingIcon.tsx). */
 .writing-line { stroke-dasharray: 5 10; stroke-dashoffset: 4; }
 .writing-pen { transform-box: fill-box; transform-origin: 0% 100%; }

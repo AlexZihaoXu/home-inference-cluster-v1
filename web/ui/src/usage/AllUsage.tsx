@@ -16,11 +16,12 @@ import { Amount } from "./Amount";
 import { colourOf, nameOf, stacked } from "./categories";
 import { useReport } from "./data";
 import { Failed } from "./Failed";
-import { money, percent } from "./format";
+import { exact, money, percent, short } from "./format";
 import { daysLabel } from "./period";
 import { PeriodPicker } from "./PeriodPicker";
 import { type Order, orderIn, orderText, ranked, type Sort } from "./ranking";
-import { TimeChart } from "./TimeChart";
+import { CostMark, hasCost, TimeChart } from "./TimeChart";
+import { Flow } from "@/components/InOut";
 import { Estimated, Headline, Nothing, UsageView } from "./UsageView";
 import { usePeriod } from "./use-period";
 import "./usage.css";
@@ -51,7 +52,7 @@ function Everyone() {
           <Headline report={data} period={period} />
           <div>
             <TimeChart report={data} height={150} />
-            {data.categories.length > 1 && (
+            {(data.categories.length > 1 || hasCost(data)) && (
               <ul className="use-keys mt-3" aria-hidden>
                 {stacked(data.categories).map((c) => (
                   <li key={c.id}>
@@ -59,6 +60,7 @@ function Everyone() {
                     {nameOf(c)}
                   </li>
                 ))}
+                <CostMark report={data} />
               </ul>
             )}
           </div>
@@ -183,7 +185,7 @@ const Person = ({ p, all, prices, onOpen }: { p: PersonUsage; all: number; price
 );
 
 function Line({ to, onOpen, avatar, name, tag, under, u, all, prices }: {
-  to: string; onOpen: () => void; avatar: ReactNode; name: string; tag?: string; under: string; u: Pick<PersonUsage, "tokens" | "value" | "lastUse">; all: number; prices: boolean;
+  to: string; onOpen: () => void; avatar: ReactNode; name: string; tag?: string; under: string; u: Pick<PersonUsage, "tokens" | "input" | "output" | "value" | "lastUse">; all: number; prices: boolean;
 }) {
   const { settings } = useApp();
   const link = useLink(`${PAGE}/${to}${settings?.search ?? ""}`, onOpen);
@@ -204,7 +206,13 @@ function Line({ to, onOpen, avatar, name, tag, under, u, all, prices }: {
           </div>
         </div>
       </div>
-      <div role="cell" className="use-num text-sm font-medium"><Amount n={u.tokens} inLink /></div>
+      <div role="cell" className="use-num text-sm font-medium" title={`${exact(u.tokens)} tokens`}>
+        <span className="use-pair use-in-out">
+          <Flow way="in">{short(u.input)}</Flow>
+          <Flow way="out">{short(u.output)}</Flow>
+        </span>
+        <span className="use-small"><Amount n={u.tokens} inLink /></span>
+      </div>
       {u.tokens > 0 ? (
         <div role="cell" className="use-share">
           <div className="use-bar" aria-hidden>

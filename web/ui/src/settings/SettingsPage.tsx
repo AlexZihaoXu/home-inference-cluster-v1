@@ -8,13 +8,14 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { SETTINGS_PATH, useApp } from "@/state";
 import { AllUsage } from "@/usage/AllUsage";
 import { OwnUsage } from "@/usage/OwnUsage";
-import { ArrowLeftIcon, BoxIcon, ChartColumnIcon, ChevronRightIcon, ServerIcon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
+import { ArrowLeftIcon, BoxIcon, ChartColumnIcon, ChevronRightIcon, SearchIcon, ServerIcon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AccountSettings } from "./Account";
 import { GeneralSettings } from "./General";
 import { ModelSettings } from "./Models";
 import { forgetPlaces, Head, SETTINGS_BUTTON, useLink } from "./parts";
 import { PeopleSettings } from "./People";
+import { findSettings, reveal } from "./search";
 import { ServerSettings } from "./Server";
 import "./settings.css";
 
@@ -53,7 +54,8 @@ export function SettingsLayer() {
   const layer = useRef<HTMLDivElement>(null);
   const was = useRef(open);
   useEffect(() => {
-    if (open) layer.current?.focus({ preventScroll: true });
+    // Typing finds a setting right away; on a phone that would open the keyboard.
+    if (open) (window.matchMedia("(min-width: 768px) and (hover: hover)").matches ? (layer.current?.querySelector<HTMLElement>("[data-settings-search]") ?? layer.current) : layer.current)?.focus({ preventScroll: true });
     else if (was.current) document.getElementById(SETTINGS_BUTTON)?.focus({ preventScroll: true });
     was.current = open;
     if (open) return;
@@ -98,6 +100,9 @@ function Pages({ path }: { path: string }) {
   // On a desktop the list isn't a page: the first section is open beside it.
   const now = asked ?? (mobile ? null : YOURS[0]!);
   const unknown = id !== "" && !asked;
+  const [query, setQuery] = useState("");
+  const find = <SearchField query={query} onQuery={setQuery} onEscape={closeSettings} />;
+  const found = query.trim() ? <Results query={query} sections={groups.flatMap((g) => g.sections)} now={now} /> : null;
   useEffect(() => {
     if (unknown) navigate(SETTINGS_PATH, true);
   }, [unknown, navigate]);
@@ -122,7 +127,8 @@ function Pages({ path }: { path: string }) {
           <SectionPage key={now.id} section={now} rest={rest} />
         ) : (
           <nav aria-label="Settings" className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-2 pb-8">
-            {groups.map((g) => (
+            <div className="px-1 pt-1 pb-3">{find}</div>
+            {found ?? groups.map((g) => (
               <section key={g.title ?? ""} className="mt-1 not-first:mt-5">
                 {g.title && <h2 className="px-2.5 pb-1 text-[13px] leading-5 text-muted-foreground">{g.title}</h2>}
                 {g.sections.map((s) => (
@@ -147,7 +153,8 @@ function Pages({ path }: { path: string }) {
       </header>
       <div className="flex min-h-0 flex-1">
         <nav aria-label="Settings" className="set-side thin-scroll">
-          {groups.map((g) => (
+          {find}
+          {found ?? groups.map((g) => (
             <section key={g.title ?? ""}>
               {g.title && <h2>{g.title}</h2>}
               {g.sections.map((s) => (
@@ -159,6 +166,66 @@ function Pages({ path }: { path: string }) {
         {now && <SectionPage key={now.id} section={now} rest={rest} />}
       </div>
     </div>
+  );
+}
+
+function SearchField({ query, onQuery, onEscape }: { query: string; onQuery: (q: string) => void; onEscape: () => void }) {
+  return (
+    <label className="set-find">
+      <SearchIcon aria-hidden />
+      <input
+        type="search"
+        value={query}
+        placeholder="Search"
+        aria-label="Search settings"
+        autoComplete="off"
+        spellCheck={false}
+        data-settings-search
+        onChange={(e) => onQuery(e.target.value)}
+        onKeyDown={(e) => {
+          const results = [...(e.currentTarget.closest("nav")?.querySelectorAll<HTMLElement>("a") ?? [])];
+          if (e.key === "Escape") {
+            e.preventDefault();
+            if (query) onQuery("");
+            else onEscape();
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            results[0]?.focus();
+          } else if (e.key === "Enter" && query.trim()) (results.find((a) => a.dataset.row !== undefined) ?? results[0])?.click();
+        }}
+      />
+    </label>
+  );
+}
+
+/** The sections with something that fits, and those settings under them. */
+function Results({ query, sections, now }: { query: string; sections: Section[]; now: Section | null }) {
+  const found = findSettings(query, sections);
+  if (!found.length) return <p className="px-2.5 py-2 text-[13px] leading-[18px] text-muted-foreground">Nothing found for “{query.trim()}”.</p>;
+  return found.map(({ section, titles }) => {
+    const s = sections.find((x) => x.id === section)!;
+    return (
+      <div key={section} className="set-result">
+        <SectionLink section={ADMIN.includes(s) && s.title === "Usage" ? { ...s, title: "Usage of everyone" } : s} className={cn("h-8 gap-2.5 hover:bg-sidebar-hover [&_svg]:size-4 max-md:h-11 max-md:text-[15px]", s === now && !titles.length && "bg-sidebar-active")} />
+        {titles.map((t) => <SettingLink key={t} section={section} title={t} />)}
+      </div>
+    );
+  });
+}
+function SettingLink({ section, title }: { section: string; title: string }) {
+  const link = useLink(`${SETTINGS_PATH}/${section}`, forgetPlaces);
+  return (
+    <a
+      {...link}
+      data-row
+      onClick={(e) => {
+        link.onClick(e);
+        if (e.defaultPrevented) reveal(title);
+      }}
+      className="flex h-8 items-center truncate rounded-lg pr-2.5 pl-9 text-[13px] text-muted-foreground transition-colors outline-none hover:bg-sidebar-hover hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset max-md:h-10 max-md:text-[14px]"
+    >
+      {title}
+    </a>
   );
 }
 

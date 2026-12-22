@@ -7,12 +7,13 @@ import { fileSize } from "@/files/model";
 import { hostOf } from "@/lib/steps";
 import type { SummaryPart } from "@/lib/timeline";
 import { BrainIcon } from "./icons/BrainIcon";
+import { FolderTreeIcon } from "./icons/FolderTreeIcon";
 import { ScanTextIcon } from "./icons/ScanTextIcon";
 import { WritingIcon } from "./icons/WritingIcon";
 import { SiteIcon } from "./SourceChip";
 import { cn } from "@/lib/utils";
 import { ChevronRightIcon, CircleSlashIcon, FilePenIcon, FileTextIcon, FolderIcon, GlobeIcon, ListIcon, LoaderCircleIcon, SearchIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 const int = (n: number) => Math.round(n).toLocaleString("en-US");
 
@@ -144,7 +145,10 @@ function StepDetails({ step }: { step: Step }) {
   );
 }
 
-export function StepLine({ step }: { step: Step }) {
+/** `live`: its reply is being written right now. */
+export function StepLine({ step, live }: { step: Step; live?: boolean }) {
+  const [appears] = useState(!!live);
+  const lists = step.name === "ls" && !step.skipped && step.status !== "error";
   const { verb, what } = label(step);
   const running = step.status === "running";
   // What it does right now, as a moving icon.
@@ -163,7 +167,7 @@ export function StepLine({ step }: { step: Step }) {
   return (
     <Collapsible className="not-prose min-w-0">
       <CollapsibleTrigger disabled={running} className={cn(ROW, "disabled:hover:text-muted-foreground")}>
-        {writing ? <WritingIcon on className="size-3.5 shrink-0" /> : reading ? <ScanTextIcon on className="size-3.5 shrink-0" /> : <Icon className={cn("size-3.5 shrink-0", searching ? "searching" : running && "animate-spin")} aria-hidden />}
+        {writing ? <WritingIcon on className="size-3.5 shrink-0" /> : reading ? <ScanTextIcon on className="size-3.5 shrink-0" /> : lists ? <FolderTreeIcon draws={appears} className="size-3.5 shrink-0" /> : <Icon className={cn("size-3.5 shrink-0", searching ? "searching" : running && "animate-spin")} aria-hidden />}
         <span className={cn("shrink-0", running && "shimmer-text")}>{what ? `${verb}:` : verb}</span>
         <span className="min-w-0 truncate">{what}</span>
         {!running && <RowChevron />}

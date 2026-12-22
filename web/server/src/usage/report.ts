@@ -11,7 +11,7 @@ export type Scope = { person: string } | "everyone" | "removed";
 /** The id that stands for removed accounts (account ids are 16 characters long). */
 export const REMOVED = "removed";
 
-interface Sums { requests: number; input: number; cached: number; output: number; estimated: number }
+interface Sums { requests: number; input: number; cached: number; /** Part of `cached`. */ disk: number; output: number; estimated: number }
 interface LineSum extends Sums { user_id: string | null; category: Category; key_id: string | null; key_name: string | null; model: string }
 
 /** An estimate from today's prices. `usd` null: no model that was used has prices. */
@@ -22,14 +22,15 @@ export interface Value {
 }
 export interface Total extends Sums { tokens: number; value: Value }
 export interface CategoryUse { id: string; kind: Category; name: string | null; tokens: number; requests: number; value: Value }
-export interface PersonUse { id: string; tokens: number; requests: number; value: Value }
+export interface PersonUse { id: string; tokens: number; input: number; output: number; requests: number; value: Value }
 
 export interface Usage {
   total: Total;
   /** Tokens in the period before; null when there is nothing fair to compare with. */
   before: number | null;
   categories: CategoryUse[];
-  series: Array<Span & { tokens: Record<string, number> }>;
+  /** `usd`: what this stretch would have cost; null without prices. */
+  series: Array<Span & { tokens: Record<string, number>; usd: number | null }>;
   /** Everyone's: who used something. */
   people: PersonUse[];
 }
@@ -37,7 +38,7 @@ export interface Usage {
 /** Adds up tokens and their value. */
 class Adding {
   tokens = 0;
-  readonly sums: Sums = { requests: 0, input: 0, cached: 0, output: 0, estimated: 0 };
+  readonly sums: Sums = { requests: 0, input: 0, cached: 0, disk: 0, output: 0, estimated: 0 };
   private usd = 0;
   private priced = false;
   private unpriced = 0;
@@ -72,7 +73,7 @@ export class Reports {
     const [where, who] = this.where(s);
     return this.db.query<LineSum, [string | null, number, number]>(`
       SELECT l.user_id, l.category, l.key_id, l.key_name, l.model, COUNT(*) AS requests,
-        SUM(u.input) AS input, SUM(u.cached) AS cached, SUM(u.output) AS output, SUM(u.estimated) AS estimated
+        SUM(u.input) AS input, SUM(u.cached) AS cached, ifnull(SUM(u.disk), 0) AS disk, SUM(u.output) AS output, SUM(u.estimated) AS estimated
       FROM usage_lines l CROSS JOIN usage u ON u.line = l.id AND u.at >= ?2 AND u.at < ?3
       WHERE ${where} GROUP BY l.id`).all(who, span.start, span.end);
   }
@@ -104,6 +105,7 @@ export class Reports {
     const idOf = (l: LineSum) => (keys && l.category === "key" && l.key_id ? `key:${l.key_id}` : l.category);
     for (const span of period.spans) {
       const tokens: Record<string, number> = {};
+      const cost = new Adding(this.prices);
       for (const l of this.sums(s, span)) {
         const id = idOf(l);
         tokens[id] = (tokens[id] ?? 0) + l.input + l.output;
@@ -112,9 +114,9 @@ export class Reports {
         const who = l.user_id ?? REMOVED;
         let p = people.get(who);
         if (!p) people.set(who, (p = new Adding(this.prices)));
-        for (const x of [total, c, p]) x.add(l);
+        for (const x of [total, c, p, cost]) x.add(l);
       }
-      series.push({ ...span, tokens });
+      series.push({ ...span, tokens, usd: cost.value.usd });
       await breath();
     }
     // Someone who has only just begun didn't use less before: they weren't there.
@@ -125,7 +127,7 @@ export class Reports {
       before: before || null,
       categories: [...categories].map(([id, c]) => ({ id, kind: c.kind, name: c.name, tokens: c.tokens, requests: c.sums.requests, value: c.value })).sort((a, b) => b.tokens - a.tokens),
       series,
-      people: s === "everyone" ? [...people].map(([id, p]) => ({ id, tokens: p.tokens, requests: p.sums.requests, value: p.value })).sort((a, b) => b.tokens - a.tokens) : [],
+      people: s === "everyone" ? [...people].map(([id, p]) => ({ id, tokens: p.tokens, input: p.sums.input, output: p.sums.output, requests: p.sums.requests, value: p.value })).sort((a, b) => b.tokens - a.tokens) : [],
     };
   }
 }

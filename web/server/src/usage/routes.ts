@@ -68,7 +68,7 @@ export function usageRoutes(d: UsageDeps): Route[] {
       const { usage, page } = await report(c, who, "everyone");
       const last = reports.lastUse();
       const used = new Map(usage.people.map((p) => [p.id, p]));
-      const none = { tokens: 0, requests: 0, value: { usd: null, unpriced: 0 } };
+      const none = { tokens: 0, input: 0, output: 0, requests: 0, value: { usd: null, unpriced: 0 } };
       const people = accounts.people().map((u) => ({ ...person(u), ...(used.get(u.id) ?? none), lastUse: last.get(u.id) ?? null }));
       return json({ ...page, people, removed: used.has(REMOVED) ? { ...used.get(REMOVED), lastUse: last.get(REMOVED) ?? null } : null });
     }),

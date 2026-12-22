@@ -1,4 +1,4 @@
-BrainIcon.tsx, HourglassIcon.tsx, PaletteIcon.tsx, ScanTextIcon.tsx, WritingIcon.tsx and the movement of the search icon (../../index.css) are adapted from https://github.com/pqoqubbw/icons (icons/brain.tsx, icons/hourglass.tsx, icons/palette.tsx, icons/scan-text.tsx, icons/file-pen-line.tsx, icons/search.tsx):
+BrainIcon.tsx, FolderTreeIcon.tsx, HourglassIcon.tsx, PaletteIcon.tsx, ScanTextIcon.tsx, WritingIcon.tsx and the movement of the search icon (../../index.css) are adapted from https://github.com/pqoqubbw/icons (icons/brain.tsx, icons/folder-tree.tsx, icons/hourglass.tsx, icons/palette.tsx, icons/scan-text.tsx, icons/file-pen-line.tsx, icons/search.tsx):
 
 MIT License
 

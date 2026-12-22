@@ -4,13 +4,15 @@
 import type { UsageReport, UsageValue } from "@/lib/api";
 import { SETTINGS_PATH, useApp } from "@/state";
 import { useLink } from "@/settings/parts";
-import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, HardDriveIcon, MemoryStickIcon } from "lucide-react";
+import { Flow } from "@/components/InOut";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ReactNode } from "react";
 import { Amount } from "./Amount";
 import { colourOf, nameOf } from "./categories";
 import { change, exact, money, percent, short } from "./format";
 import { beforeLabel, type Period } from "./period";
-import { TimeChart } from "./TimeChart";
+import { CostKey, TimeChart } from "./TimeChart";
 import "./usage.css";
 
 export function Headline({ report, period }: { report: UsageReport; period: Period }) {
@@ -39,14 +41,44 @@ export function Headline({ report, period }: { report: UsageReport; period: Peri
           </div>
         </div>
         <dl className="use-figures">
-          <Figure name="Input"><Amount n={t.input} focusable /></Figure>
-          <Figure name="Cached" title="Input the model had read before and didn't have to read again"><Amount n={t.cached} focusable /></Figure>
-          <Figure name="Output"><Amount n={t.output} focusable /></Figure>
+          <Figure name="In and out">
+            <span className="use-pair">
+              <Flow way="in"><Amount n={t.input} focusable /></Flow>
+              <Flow way="out"><Amount n={t.output} focusable /></Flow>
+            </span>
+          </Figure>
+          <CacheRate t={t} />
           <Figure name="Requests"><Amount n={t.requests} focusable /></Figure>
         </dl>
       </div>
       <Elsewhere value={t.value} report={report} />
     </section>
+  );
+}
+
+/** How much of the input the model knew already: from memory at once, or loaded from the node's disk. */
+function CacheRate({ t }: { t: UsageReport["total"] }) {
+  if (t.input === 0) return null;
+  const part = (n: number, Icon: typeof HardDriveIcon, where: string) => (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="use-cache" tabIndex={0}>
+          <Icon aria-hidden />
+          <span className="sr-only">{where}: </span>
+          {percent(n / t.input)}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{exact(n)} tokens {where}</TooltipContent>
+    </Tooltip>
+  );
+  return (
+    <Figure name="Cache rate" title="Input the model had read before and didn't have to read again">
+      <span className="use-pair">
+        <span title={`${exact(t.cached)} of ${exact(t.input)} tokens`}>{percent(t.cached / t.input)}</span>
+        {part(t.cached - t.disk, MemoryStickIcon, "still in memory (hot)")}
+        {part(t.disk, HardDriveIcon, "loaded from disk (cold)")}
+      </span>
+    </Figure>
   );
 }
 
@@ -114,7 +146,10 @@ export function UsageView({ report, period, stale, empty }: { report: UsageRepor
   return (
     <div className="use-page animate-in duration-150 fade-in-0 motion-reduce:animate-none" data-stale={stale} aria-busy={stale}>
       <Headline report={report} period={period} />
-      <TimeChart report={report} />
+      <div>
+        <TimeChart report={report} />
+        <CostKey report={report} />
+      </div>
       <Categories report={report} />
       <Estimated n={report.total.estimated} />
     </div>

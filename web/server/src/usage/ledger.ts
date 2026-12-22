@@ -23,6 +23,8 @@ export interface Count {
   /** All of the prompt, of which `cached` were still known to the node. */
   input: number;
   cached: number;
+  /** Of the cached ones, those the node loaded from its disk; the others were still in memory. Null: the node doesn't say. */
+  disk?: number | null;
   /** Everything written: thinking, answer and tool calls. */
   output: number;
   /** The thinking in it, if the node says. */
@@ -57,6 +59,13 @@ export function migrateUsage(db: Database) {
   `);
 }
 
+/** Migration 12: cached tokens that came from the node's disk. Rows from before keep NULL and count as from memory. */
+export function migrateDisk(db: Database) {
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(usage)").all().map((c) => c.name);
+  if (!cols.includes("disk")) db.exec("ALTER TABLE usage ADD COLUMN disk INTEGER");
+  db.exec("DROP INDEX IF EXISTS usage_sums; CREATE INDEX usage_sums ON usage(line, at, input, cached, disk, output, estimated)");
+}
+
 const whole = (n: number | null) => (n !== null && Number.isFinite(n) && n > 0 ? Math.round(n) : 0);
 
 export class Ledger {
@@ -66,16 +75,16 @@ export class Ledger {
   open(use: Use): (c: Count) => void {
     let row: number | null = null;
     return (c) => {
-      const n = { input: whole(c.input), cached: Math.min(whole(c.cached), whole(c.input)), output: whole(c.output), thinking: c.thinking === null ? null : whole(c.thinking), estimated: c.estimated ? 1 : 0 };
+      const n = { input: whole(c.input), cached: Math.min(whole(c.cached), whole(c.input)), disk: c.disk == null ? null : Math.min(whole(c.disk), whole(c.cached), whole(c.input)), output: whole(c.output), thinking: c.thinking === null ? null : whole(c.thinking), estimated: c.estimated ? 1 : 0 };
       if (row === null) row = this.insert(use, n);
-      else this.db.query("UPDATE usage SET input = $input, cached = $cached, output = $output, thinking = $thinking, estimated = $estimated WHERE id = $id").run({ ...n, id: row });
+      else this.db.query("UPDATE usage SET input = $input, cached = $cached, disk = $disk, output = $output, thinking = $thinking, estimated = $estimated WHERE id = $id").run({ ...n, id: row });
     };
   }
 
   private insert(use: Use, n: Record<string, number | null>): number {
     return this.db.transaction(() => {
       const line = this.line(use);
-      return Number(this.db.query("INSERT INTO usage (line, at, input, cached, output, thinking, estimated) VALUES ($line, $at, $input, $cached, $output, $thinking, $estimated)").run({ ...n, line, at: this.now() }).lastInsertRowid);
+      return Number(this.db.query("INSERT INTO usage (line, at, input, cached, disk, output, thinking, estimated) VALUES ($line, $at, $input, $cached, $disk, $output, $thinking, $estimated)").run({ ...n, line, at: this.now() }).lastInsertRowid);
     })();
   }
 

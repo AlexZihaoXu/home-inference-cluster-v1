@@ -150,7 +150,7 @@ function PriceFields({ model: m, onChange }: { model: ModelCard; onChange: Chang
   };
   return (
     <form
-      className="set-prices"
+      className="set-prices" data-setting="Prices"
       noValidate
       onSubmit={(e) => {
         e.preventDefault();

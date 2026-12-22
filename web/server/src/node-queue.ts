@@ -431,6 +431,7 @@ class Joined {
     return {
       input: u ? Number(u.prompt_tokens) || 0 : (Number(this.prompt?.tokens) || guessInput()),
       cached: Number(u ? u.prompt_tokens_details?.cached_tokens : this.prompt?.cached_tokens) || 0,
+      disk: ((n: unknown) => (typeof n === "number" ? n : null))(u ? u.prompt_tokens_details?.disk_tokens : this.prompt?.disk_tokens),
       output: (Number(u?.completion_tokens) || 0) + open,
       thinking: typeof thinking === "number" ? thinking : null,
       estimated: !u || open > 0,

@@ -7,7 +7,7 @@ import { useWidth } from "@/widgets/host";
 import { textWidth } from "@/widgets/measure";
 import { useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { colourOf, nameOf, stacked } from "./categories";
-import { exact, short } from "./format";
+import { exact, money, short } from "./format";
 import { spanLabels } from "./period";
 
 const TOP = 8;
@@ -17,6 +17,14 @@ const GAP = 2;
 /** Thinner parts than this would only be a blur. */
 const THINNEST = 0.75;
 
+/** Whether there is an estimate to draw. */
+export const hasCost = (r: UsageReport) => (r.total.value.usd ?? 0) > 0;
+/** The line's entry in the legend. */
+export const CostMark = ({ report }: { report: UsageReport }) => (hasCost(report) ? <li><i className="use-line-mark" />Estimated cost, adding up</li> : null);
+export const CostKey = ({ report }: { report: UsageReport }) => (hasCost(report) ? <ul className="use-keys mt-3" aria-hidden><CostMark report={report} /></ul> : null);
+/** Room above the line's highest point, for its label. */
+const LABEL = 18;
+
 export function TimeChart({ report, height = 200 }: { report: UsageReport; height?: number }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [at, setAt] = useState<number | null>(null);
@@ -24,6 +32,14 @@ export function TimeChart({ report, height = 200 }: { report: UsageReport; heigh
   const categories = useMemo(() => stacked(report.categories), [report.categories]);
   const labels = useMemo(() => series.map((s) => spanLabels(s, unit, tz)), [series, unit, tz]);
   const sums = useMemo(() => series.map((s) => Object.values(s.tokens).reduce((a, b) => a + b, 0)), [series]);
+  // What it would have cost, added up over the period, up to now: it ends at the sum in the headline. It has no axis (its
+  // scale has nothing to do with the tokens'), only its end is labelled; the rest is a hover away.
+  const cost = useMemo(() => {
+    if (!hasCost(report)) return [];
+    let sum = 0;
+    const now = Date.now();
+    return series.filter((s) => s.start <= now).map((s) => (sum += s.usd ?? 0));
+  }, [report, series]);
   useEffect(() => setAt(null), [series]);
   // A tap elsewhere takes the numbers away.
   useEffect(() => {
@@ -96,6 +112,7 @@ export function TimeChart({ report, height = 200 }: { report: UsageReport; heigh
                 return <path key={c.id} d={shape(middle(i) - column / 2, high, column, from - high, k === parts.length - 1 || high - y(sum + s.tokens[parts[k + 1]!.id]!) < 2 * THINNEST)} fill={colourOf(c)} />;
               });
             })}
+            {cost.length > 0 && <CostLine points={cost.map((c, i) => [middle(i), bottom - (c / cost.at(-1)!) * (bottom - TOP - LABEL)] as const)} at={at} label={money(cost.at(-1)!)} width={width} />}
             {most === 0 && <text className="use-empty" x={width / 2} y={(TOP + bottom) / 2 + 5} textAnchor="middle">Nothing used in this period</text>}
           </svg>
         )}
@@ -114,6 +131,12 @@ export function TimeChart({ report, height = 200 }: { report: UsageReport; heigh
                 </li>
               ))}
             </ul>
+            {cost[at] !== undefined && (
+              <ul className="use-tip-cost">
+                <li><i className="use-line-mark" /><span className="text-muted-foreground">Estimated cost</span><b>{money(series[at].usd ?? 0)}</b></li>
+                <li><i /><span className="text-muted-foreground">So far</span><b>{money(cost[at]!)}</b></li>
+              </ul>
+            )}
           </div>
         )}
       </div>
@@ -124,6 +147,7 @@ export function TimeChart({ report, height = 200 }: { report: UsageReport; heigh
             <th scope="col">When</th>
             <th scope="col">All</th>
             {categories.map((c) => <th key={c.id} scope="col">{nameOf(c)}</th>)}
+            {cost.length > 0 && <th scope="col">Estimated cost</th>}
           </tr>
         </thead>
         <tbody>
@@ -132,11 +156,27 @@ export function TimeChart({ report, height = 200 }: { report: UsageReport; heigh
               <th scope="row">{labels[i]!.full}</th>
               <td>{exact(sums[i]!)}</td>
               {categories.map((c) => <td key={c.id}>{exact(s.tokens[c.id] ?? 0)}</td>)}
+              {cost.length > 0 && <td>{money(s.usd ?? 0)}</td>}
             </tr>
           ))}
         </tbody>
       </table>
     </figure>
+  );
+}
+
+function CostLine({ points, at, label, width }: { points: ReadonlyArray<readonly [number, number]>; at: number | null; label: string; width: number }) {
+  const [x, y] = points.at(-1)!;
+  const half = textWidth(label, 12) / 2;
+  const on = at !== null ? points[at] : undefined;
+  return (
+    <g className="use-cost">
+      {points.length > 1 && <path d={`M${points.map((p) => p.join(",")).join("L")}`} />}
+      {points.length > 1 && <circle cx={points[0]![0]} cy={points[0]![1]} r={3.5} />}
+      {on && on !== points[0] && <circle cx={on[0]} cy={on[1]} r={3.5} />}
+      <circle cx={x} cy={y} r={3.5} />
+      <text x={Math.min(width - half, x)} y={y - 9} textAnchor="middle">{label}</text>
+    </g>
   );
 }
 

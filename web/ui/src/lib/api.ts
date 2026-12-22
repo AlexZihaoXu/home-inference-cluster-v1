@@ -63,6 +63,8 @@ export interface UsageSpan {
   end: number;
   /** By category id; one without use is missing. */
   tokens: Record<string, number>;
+  /** What it would have cost; null without prices. */
+  usd: number | null;
 }
 export interface UsageReport {
   /** The first and the last day ("2026-12-22"), in the time zone `tz`. */
@@ -71,8 +73,8 @@ export interface UsageReport {
   days: number;
   unit: "hour" | "day" | "week" | "month";
   tz: string;
-  /** `tokens`: input and output. `cached` is part of the input. `estimated`: requests counted without the node's numbers. */
-  total: { tokens: number; input: number; cached: number; output: number; requests: number; estimated: number; value: UsageValue };
+  /** `tokens`: input and output. `cached` is part of the input, `disk` the part of it that came from the node's disk. `estimated`: requests counted without the node's numbers. */
+  total: { tokens: number; input: number; cached: number; disk: number; output: number; requests: number; estimated: number; value: UsageValue };
   /** Tokens in the period before; null: nothing to compare with. */
   before: number | null;
   categories: UsageCategory[];
@@ -81,9 +83,9 @@ export interface UsageReport {
   anyPrices: boolean;
 }
 interface PersonFacts { id: string; name: string; email: string; role: Account["role"]; disabled: boolean; createdAt: number; lastUse: number | null }
-export interface PersonUsage extends PersonFacts { tokens: number; requests: number; value: UsageValue }
+export interface PersonUsage extends PersonFacts { tokens: number; input: number; output: number; requests: number; value: UsageValue }
 /** `removed`: what accounts that are gone have used. */
-export type AllUsageReport = UsageReport & { people: PersonUsage[]; removed: Pick<PersonUsage, "tokens" | "requests" | "value" | "lastUse"> | null };
+export type AllUsageReport = UsageReport & { people: PersonUsage[]; removed: Pick<PersonUsage, "tokens" | "input" | "output" | "requests" | "value" | "lastUse"> | null };
 export type PersonReport = UsageReport & { person: PersonFacts | null };
 
 /** US dollars for a million tokens. */

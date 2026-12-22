@@ -23,13 +23,23 @@
 .use-figures { display: flex; gap: 32px; }
 .use-figures dt { font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
 .use-figures dd { font-size: var(--use-figure); line-height: 26px; font-weight: 600; }
+/* Two or three numbers that belong together */
+.use-pair { display: inline-flex; align-items: baseline; gap: 10px; }
+.use-pair .flow { gap: 2px; }
+.use-pair .flow > svg { align-self: center; color: var(--muted-foreground); }
+.use-figures .flow > svg { width: 15px; height: 15px; }
+.use-cache { display: inline-flex; align-items: center; gap: 4px; border-radius: 4px; outline: none; font-size: 13px; font-weight: 400; color: var(--muted-foreground); }
+.use-cache:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.use-cache > svg { width: 13px; height: 13px; }
 .use-value { font-size: 14px; line-height: 21px; color: var(--muted-foreground); text-wrap: pretty; }
 .use-value strong { font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
 @media (max-width: 767px) {
   .use-head { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .use-figures { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 12px; }
+  .use-figures { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 12px; }
   .use-figures dd { font-size: 16px; line-height: 24px; }
 }
+/* A very small phone: the requests go below. */
+@media (max-width: 379px) { .use-figures { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 12px 24px; } }
 .use-value-row { margin-top: 18px; }
 
 /* The exact number of a shortened one. */
@@ -47,6 +57,14 @@
 .use-chart .use-base { stroke: var(--table-rule); }
 .use-chart .use-hover { fill: color-mix(in srgb, var(--foreground) 6%, transparent); }
 .use-chart .use-empty { font-size: 14px; }
+/* The estimated cost, over the columns; a rim of the ground keeps it apart from them. */
+.use-cost > path { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.use-cost > circle { fill: var(--primary); stroke: var(--dialog); stroke-width: 2; }
+.use-chart .use-cost > text { fill: var(--foreground); font-weight: 600; paint-order: stroke; stroke: var(--dialog); stroke-width: 4px; stroke-linejoin: round; }
+.use-line-mark { flex-shrink: 0; width: 12px; height: 2px; border-radius: 2px; background: var(--primary); }
+.use-tip .use-tip-cost { margin-top: 5px; border-top: 1px solid var(--border); padding-top: 5px; }
+.use-tip .use-tip-cost li, .use-tip .use-tip-cost li b { font-weight: 400; }
+.use-tip .use-tip-cost li > i { width: 12px; }
 .use-tip { position: absolute; top: 0; z-index: 1; min-width: 150px; border: 1px solid var(--border); border-radius: 12px; background: var(--popover); padding: 8px 12px 9px; font-size: 13px; line-height: 20px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.12); pointer-events: none; white-space: nowrap; }
 .use-tip li { display: flex; align-items: center; gap: 7px; }
 .use-tip b { margin-left: auto; padding-left: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -64,8 +82,8 @@
 .use-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* The ranking. Columns: who, tokens, share, value, last use. */
-.use-people { --cols: minmax(0, 1fr) 72px 132px 76px 104px; }
-.use-people[data-value="false"] { --cols: minmax(0, 1fr) 72px 132px 104px; }
+.use-people { --cols: minmax(0, 1fr) 138px 116px 64px 84px; }
+.use-people[data-value="false"] { --cols: minmax(0, 1fr) 138px 116px 84px; }
 .use-people [role="row"] { position: relative; display: grid; grid-template-columns: var(--cols); align-items: center; gap: 0 20px; }
 .use-people [role="row"].use-person { isolation: isolate; min-height: 57px; padding-block: 10px; border-top: 1px solid var(--border); }
 .use-people .use-person::before { content: ""; position: absolute; z-index: -1; inset: 0 -12px; border-radius: 10px; transition: background-color 120ms; }
@@ -85,10 +103,11 @@
 .use-sort svg { width: 13px; height: 13px; }
 .use-sort[data-on="false"] svg { opacity: 0; }
 .use-small { display: none; }
+@media (max-width: 767px) { .use-in-out { display: none; } }
 /* A narrow window: without the share, which the order shows as well. */
 @media (min-width: 768px) and (max-width: 979px) {
-  .use-people { --cols: minmax(0, 1fr) 72px 76px 96px; }
-  .use-people[data-value="false"] { --cols: minmax(0, 1fr) 72px 96px; }
+  .use-people { --cols: minmax(0, 1fr) 138px 64px 84px; }
+  .use-people[data-value="false"] { --cols: minmax(0, 1fr) 138px 84px; }
   .use-people [role="row"] > :nth-child(3) { display: none; }
   .use-head { grid-template-columns: minmax(0, 1fr); gap: 20px; }
 }

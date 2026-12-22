@@ -581,7 +581,7 @@ function AssistantMessage({
             {groupRows(items).map((g) => (
               <div key={g.key} className="flex min-w-0 flex-col gap-0.5">
                 {g.rows.map((r) => {
-                  if (r.type === "step") return <StepLine key={r.step.id} step={r.step} />;
+                  if (r.type === "step") return <StepLine key={r.step.id} step={r.step} live={!!live} />;
                   const it = r.item;
                   if (it.kind === "thinking") {
                     const active = thinkingActive(it);

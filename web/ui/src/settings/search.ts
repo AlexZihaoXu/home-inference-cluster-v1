@@ -1,0 +1,68 @@
+// Finding a setting by what it's called or about, and showing it (settings/SettingsPage.tsx).
+
+export interface Entry {
+  /** The section's id. */
+  section: string;
+  /** As it's called there (data-setting); without it the entry stands for the whole section. */
+  title?: string;
+  /** Other words people may look for. */
+  words: string;
+}
+
+/** Each section and each setting. A new <Row> gets an entry here. */
+export const ENTRIES: Entry[] = [
+  { section: "general", words: "look appearance answers" },
+  { section: "general", title: "Color mode", words: "dark light system night appearance" },
+  { section: "general", title: "Theme", words: "colors colours neutral black preset appearance" },
+  { section: "general", title: "Accent", words: "color colour buttons links appearance" },
+  { section: "general", title: "Reset to defaults", words: "undo original colors appearance" },
+  { section: "general", title: "Model", words: "ai llm" },
+  { section: "general", title: "Widgets", words: "graphs charts calculators quizzes diagrams apps interactive answers" },
+  { section: "account", words: "profile me" },
+  { section: "account", title: "Name", words: "rename profile" },
+  { section: "account", title: "Email", words: "mail address sign in" },
+  { section: "account", title: "Password", words: "change security login" },
+  { section: "account", title: "Sign out everywhere", words: "log out logout devices sessions security" },
+  { section: "usage", words: "my tokens cost price statistics cache requests chart" },
+  { section: "all-usage", words: "everyone all people tokens cost price statistics cache requests ranking chart" },
+  { section: "people", words: "users accounts admin members" },
+  { section: "people", title: "Add person", words: "new user create account invite temporary password" },
+  { section: "models", words: "context thinking node" },
+  { section: "models", title: "Prices", words: "cost dollars input output cached savings" },
+  { section: "server", words: "configuration" },
+  { section: "server", title: "Slice length", words: "tokens turns queue waiting fair" },
+];
+
+const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
+
+/** What fits every word of `query`, best first within the sections' order: those that have it in their name, then the others. */
+export function findSettings(query: string, sections: ReadonlyArray<{ id: string; title: string }>): Array<{ section: string; titles: string[] }> {
+  const asked = plain(query).split(/\s+/).filter(Boolean);
+  if (!asked.length) return [];
+  return sections.flatMap(({ id, title }) => {
+    const own = ENTRIES.filter((e) => e.section === id);
+    const fits = (text: string) => asked.every((w) => plain(text).split(/[^\p{L}\p{N}]+/u).some((x) => x.startsWith(w)));
+    const rows = own.filter((e) => e.title && fits(`${e.title} ${e.words}`));
+    const named = (e: Entry) => (fits(e.title!) ? 0 : 1);
+    const whole = own.some((e) => !e.title && fits(`${title} ${e.words}`));
+    return rows.length || whole ? [{ section: id, titles: rows.sort((a, b) => named(a) - named(b)).map((e) => e.title!) }] : [];
+  });
+}
+
+let looking = 0;
+/** Scrolls to a setting and lights it up for a moment, once its section is there. */
+export function reveal(title: string) {
+  const mine = ++looking;
+  const until = performance.now() + 3000;
+  const look = () => {
+    if (mine !== looking) return;
+    const el = document.querySelector<HTMLElement>(`.set-scroll [data-setting="${CSS.escape(title)}"]`);
+    if (!el) return void (performance.now() < until && requestAnimationFrame(look));
+    el.scrollIntoView({ block: "center" });
+    el.classList.remove("set-found");
+    void el.offsetWidth; // so that it lights up again
+    el.classList.add("set-found");
+    el.addEventListener("animationend", () => el.classList.remove("set-found"), { once: true });
+  };
+  requestAnimationFrame(look);
+}

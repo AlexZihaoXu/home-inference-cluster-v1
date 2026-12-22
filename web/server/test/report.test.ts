@@ -77,12 +77,12 @@ describe("one's own use", () => {
     const s = new Site();
     const [ada, bo] = [s.as("Ada"), s.as("Bo")];
     s.use("2026-12-22T04:59:00Z", { person: ada.id }); // 23:59 the day before in Toronto
-    s.use("2026-12-22T05:00:00Z", { person: ada.id }, { input: 1000, cached: 400, output: 50 }); // 0:00
+    s.use("2026-12-22T05:00:00Z", { person: ada.id }, { input: 1000, cached: 400, disk: 150, output: 50 }); // 0:00
     s.use("2026-12-22T19:00:00Z", { person: ada.id, category: "title" }, { input: 30, output: 5, estimated: true }); // 14:00
     s.use("2026-12-22T19:00:00Z", { person: bo.id }, { input: 7777 });
     const { body: day } = await ada.get(`/api/usage?period=today&${TZ}`);
     expect(day).toMatchObject({ from: "2026-12-22", to: "2026-12-22", unit: "hour", tz: "America/Toronto", everUsed: true, anyPrices: false });
-    expect(day.total).toEqual({ tokens: 1085, requests: 2, input: 1030, cached: 400, output: 55, estimated: 1, value: { usd: null, unpriced: 1085 } });
+    expect(day.total).toEqual({ tokens: 1085, requests: 2, input: 1030, cached: 400, disk: 150, output: 55, estimated: 1, value: { usd: null, unpriced: 1085 } });
     expect(day.categories.map((c: any) => [c.id, c.tokens, c.requests])).toEqual([["chat", 1050, 1], ["title", 35, 1]]);
     expect(day.series).toHaveLength(24);
     expect(day.series.map((x: any, i: number) => [i, x.tokens]).filter((x: any) => Object.keys(x[1]).length)).toEqual([[0, { chat: 1050 }], [14, { title: 35 }]]);
@@ -151,6 +151,9 @@ describe("what it would have cost", () => {
     expect(await value()).toEqual({ usd: expect.closeTo(0.8 + 0.3 + 1, 9), unpriced: 1000 });
     await boss.patch("/api/admin/models", { id: MODEL, prices: { input: 4, cached: 0.5, output: 10 } });
     expect((await value()).usd).toBeCloseTo(1.6 + 0.3 + 1, 9);
+    // The stretches of the chart add up to it.
+    const all = (await ada.get("/api/usage?period=all")).body;
+    expect(all.series.reduce((n: number, x: any) => n + (x.usd ?? 0), 0)).toBeCloseTo(all.total.value.usd, 9);
     await boss.patch("/api/admin/models", { id: MODEL, prices: null });
     expect((await value()).usd).toBeNull();
   });

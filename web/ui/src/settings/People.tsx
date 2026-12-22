@@ -44,7 +44,7 @@ export function PeopleSettings() {
   return (
     <>
       <Head title="People" action={
-        <Button variant="outline" className={PILL} onClick={() => setAdding(true)}>
+        <Button variant="outline" className={PILL} data-setting="Add person" onClick={() => setAdding(true)}>
           <PlusIcon aria-hidden />
           Add person
         </Button>
