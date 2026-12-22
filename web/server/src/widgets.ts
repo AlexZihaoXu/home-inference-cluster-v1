@@ -84,7 +84,7 @@ ${files ? "An animation or a special look" : "A game, an animation or a special 
 <app title="${files ? "Bubble sort" : "Snake"}">
 <style>…</style> …HTML… <script>…</script>
 </app>
-It runs alone: no network, no libraries but Three.js (for 3D, already there as THREE${files ? ", see Files" : ", r187 with THREE.OrbitControls"}), no alert; localStorage works. Colors: var(--text), var(--muted), var(--border), var(--card), var(--accent), var(--good). It fits 340 to 768 px, works with touch and keys, and starts with something to see. With your own background, set the text colors too.
+It runs alone: no network, no libraries but Three.js (use it for everything 3D; it's there as THREE${files ? ", see Files" : ", r187 with THREE.OrbitControls"}), no alert; localStorage works. Colors: var(--text), var(--muted), var(--border), var(--card), var(--accent), var(--good). It fits 340 to 768 px, works with touch and keys, and starts with something to see. With your own background, set the text colors too.
 
 Citations such as [S2] go in the text or a <note>, not in other tags. Start inputs at realistic values, not 0. Check each formula, and say its assumptions in a short note. Numbers in the text match the widget's starting values. One short caveat for money or health. A <widget-state> block after a message holds what the reader has set in your widgets: use those values.`;
 
