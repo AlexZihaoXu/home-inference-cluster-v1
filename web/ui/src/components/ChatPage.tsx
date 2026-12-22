@@ -26,7 +26,7 @@ import type { FadeSource } from "@/components/FadeBlock";
 import type { ReactNode } from "react";
 import { CopyMessageButton } from "./CopyCode";
 import { LiveStats } from "./LiveStats";
-import { TurnWait } from "./TurnWait";
+import { BeforeWriting } from "./BeforeWriting";
 import { type SourceIds, SourceIdsContext, type SourceMap, SourcesContext, sourceKey } from "./SourceChip";
 import { markersToLinks } from "@/lib/citations";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine, SummaryLine } from "./WebSteps";
@@ -534,6 +534,8 @@ function AssistantMessage({
     thinking.length < it.end || (running && phase === "thinking" && it.round === lastIndex);
   // Its turn is over for now, and all that was written is shown.
   const waits = running && live.waiting && !revealing;
+  // Its first tokens are still to come: the model reads the chat.
+  const reads = running && !live.waiting && phase === "waiting";
   const anyThinking = items.some((it) => it.kind === "thinking" && thinkingActive(it));
   const dot = streaming && !answer.text.trim() && !anyThinking && phase !== "tool";
   // Done and fully shown: what came before the answer folds into one line, if tools were used.
@@ -602,8 +604,8 @@ function AssistantMessage({
         )}
         {dot && (
           <div className="relative my-2">
-            <div className="pending-dot" data-waits={waits || undefined} aria-label="Writing" />
-            <TurnWait on={waits} />
+            <div className="pending-dot" data-hides={waits || reads || undefined} aria-label="Writing" />
+            <BeforeWriting state={waits ? "waits" : reads ? "reads" : null} />
           </div>
         )}
         {answer.text.trim() && (

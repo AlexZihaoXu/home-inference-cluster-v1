@@ -37,7 +37,7 @@ export function LiveStats({ run, waits }: { run: LiveRun | null; waits: boolean 
       waitingSince = waits ? (waitingSince ?? at) : null;
       // A page opened in the middle starts with the numbers as they are.
       shown = glide(shown ?? p, p, at - p.at, dt, run.status === "running" && !waits && run.phase !== "waiting");
-      const parts = liveLine({ ...shown, tokens: Math.floor(shown.tokens + 0.01), ms: at - p.startedAt, waiting: waitingSince !== null && at - waitingSince > WAIT_MS, queued: run.waiting, final: run.stats ?? null });
+      const parts = liveLine({ ...shown, tokens: Math.floor(shown.tokens + 0.01), ms: at - p.startedAt, waiting: waitingSince !== null && at - waitingSince > WAIT_MS, final: run.stats ?? null });
       if (p.tokens !== tokens) {
         if (p.tokens > 0) tokenAt = p.at;
         tokens = p.tokens;

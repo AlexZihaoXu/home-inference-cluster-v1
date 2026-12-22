@@ -56,15 +56,15 @@ export interface LiveLine {
   speed: string;
   time: string;
 }
-/** `queued`: it hasn't had a turn yet, which is said elsewhere. `final`: the node's own numbers, once it has ended. */
-export function liveLine(p: { tokens: number; input: number | null; tps: number | null; ms: number; waiting: boolean; queued?: boolean; final: AnswerStats | null }): LiveLine {
+/** `final`: the node's own numbers, once it has ended. */
+export function liveLine(p: { tokens: number; input: number | null; tps: number | null; ms: number; waiting: boolean; final: AnswerStats | null }): LiveLine {
   const none = { note: "", input: "", output: "", speed: "", time: "" };
   if (p.final) {
     const f = summaryParts(p.final);
     return { ...none, input: f.input ?? "", output: f.output ?? "", speed: f.speed ?? "" };
   }
-  // A second without a token: say that something is going on.
-  if (p.tokens < 1 && p.input === null) return p.ms < 1000 ? none : { ...none, input: p.queued ? "" : "Reading…", time: clock(p.ms) };
+  // What goes on before the first token stands above (BeforeWriting).
+  if (p.tokens < 1 && p.input === null) return p.ms < 1000 ? none : { ...none, time: clock(p.ms) };
   return {
     note: p.waiting ? "Waiting for its turn…" : "",
     input: p.input !== null ? int(p.input) : "",

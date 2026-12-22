@@ -7,6 +7,7 @@ import { fileSize } from "@/files/model";
 import { hostOf } from "@/lib/steps";
 import type { SummaryPart } from "@/lib/timeline";
 import { BrainIcon } from "./icons/BrainIcon";
+import { ScanTextIcon } from "./icons/ScanTextIcon";
 import { WritingIcon } from "./icons/WritingIcon";
 import { SiteIcon } from "./SourceChip";
 import { cn } from "@/lib/utils";
@@ -148,6 +149,7 @@ export function StepLine({ step }: { step: Step }) {
   const running = step.status === "running";
   // What it does right now, as a moving icon.
   const searching = running && step.name === "web_search";
+  const reading = running && (step.name === "open_page" || step.name === "read");
   const writing = running && (step.name === "write" || step.name === "edit");
   const Icon = step.name === "web_search" && (searching || (!step.skipped && step.status !== "error"))
     ? SearchIcon
@@ -161,7 +163,7 @@ export function StepLine({ step }: { step: Step }) {
   return (
     <Collapsible className="not-prose min-w-0">
       <CollapsibleTrigger disabled={running} className={cn(ROW, "disabled:hover:text-muted-foreground")}>
-        {writing ? <WritingIcon on className="size-3.5 shrink-0" /> : <Icon className={cn("size-3.5 shrink-0", searching ? "searching" : running && "animate-spin")} aria-hidden />}
+        {writing ? <WritingIcon on className="size-3.5 shrink-0" /> : reading ? <ScanTextIcon on className="size-3.5 shrink-0" /> : <Icon className={cn("size-3.5 shrink-0", searching ? "searching" : running && "animate-spin")} aria-hidden />}
         <span className={cn("shrink-0", running && "shimmer-text")}>{what ? `${verb}:` : verb}</span>
         <span className="min-w-0 truncate">{what}</span>
         {!running && <RowChevron />}
