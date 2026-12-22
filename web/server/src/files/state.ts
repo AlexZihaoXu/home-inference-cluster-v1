@@ -70,11 +70,20 @@ export class Files {
   /** By message. */
   readonly cards = new Map<string, FileCard[]>();
   readonly userRows = new Map<string, FileRow[]>();
+  /** For each change of a file that was there: the change before it, whose text it started from. */
+  readonly was = new Map<string, string>();
+  /** The model's changes by message and file, as they came. */
+  private readonly changes = new Map<string, string[]>();
   private readonly asks = new Map<string, FileCard>();
 
   constructor(rows: readonly FileRow[], messageIds: readonly string[]) {
     const place = new Map(messageIds.map((id, i) => [id, i]));
     for (const r of rows.filter((r) => place.has(r.message_id)).sort((a, b) => place.get(a.message_id)! - place.get(b.message_id)! || a.seq - b.seq)) this.apply(r);
+  }
+
+  /** What a reply did to a file, change by change. */
+  changesOf(message: string, path: string): readonly string[] {
+    return this.changes.get(`${message} ${path}`) ?? [];
   }
 
   /** Files that exist, by name. */
@@ -93,6 +102,11 @@ export class Files {
     if (hasText(r.op)) {
       const isNew = !f || f.deleted;
       const s: FileState = f ?? { path: r.path, title: null, id: r.id, size: 0, lines: 0, versions: true, history: [], ask: null, deleted: false };
+      if (!isNew) this.was.set(r.id, s.id);
+      if (r.op !== "restore") {
+        const key = `${r.message_id} ${r.path}`;
+        this.changes.set(key, [...(this.changes.get(key) ?? []), r.id]);
+      }
       if (r.versions !== null) s.versions = r.versions === 1;
       if (r.title !== null || (isNew && r.op !== "restore")) s.title = r.title;
       Object.assign(s, { id: r.id, size: r.size, lines: r.lines, deleted: false });

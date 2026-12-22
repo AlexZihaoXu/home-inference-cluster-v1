@@ -7,6 +7,7 @@ import type { FileCardInfo, FileDraft, FileInfo } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { DownloadIcon } from "lucide-react";
 import { useState } from "react";
+import { Changes, type Counts } from "./Changes";
 import { FileTile } from "./FileIcon";
 import { cardLine, cardRows, linesLabel, nameOf, sameTarget, targetOf, type Target, under } from "./model";
 
@@ -37,6 +38,8 @@ export function FileCards({ cards, drafts, live, busy, api }: { cards: readonly 
   );
 }
 
+const countsOf = (x: Counts | null): Counts => ({ added: x?.added, removed: x?.removed });
+
 function FileCard({ path, card, draft, growing, live, api }: { path: string; card: FileCardInfo | null; draft: FileDraft | null; growing: boolean; live: boolean; api: FilesApi }) {
   const [appears] = useState(live);
   const file = api.files.find((f) => f.path === path);
@@ -52,7 +55,7 @@ function FileCard({ path, card, draft, growing, live, api }: { path: string; car
       <span className="file-card-text">
         <span className="file-card-title" title={path || undefined}>{name}</span>
         <span className="file-card-line" role={growing ? "status" : undefined}>
-          {draft && !growing ? `${under(path, title)} · ${linesLabel(draft.lines)}` : draft ? <><span className="shimmer-text">{draft.name === "edit" ? "Editing" : "Writing"}{title && path && ` ${nameOf(path)}`}</span>{draft.lines > 0 && ` · ${linesLabel(draft.lines)}`}</> : cardLine(card!, file)}
+          {draft && !growing ? <>{under(path, title)}{draft.lines > 0 && ` · ${linesLabel(draft.lines)}`}<Changes {...countsOf(draft)} /></> : draft ? <><span className="shimmer-text">{draft.name === "edit" ? "Editing" : "Writing"}{title && path && ` ${nameOf(path)}`}</span>{draft.lines > 0 && ` · ${linesLabel(draft.lines)}`}<Changes {...countsOf(draft)} /></> : <>{cardLine(card!, file)}<Changes {...countsOf(card)} /></>}
         </span>
       </span>
       {card && !draft && (

@@ -331,7 +331,7 @@ export class NodeClient {
             const args = (c.arguments ?? {}) as Record<string, unknown>;
             // The arguments so far: the last one may be half written, and half a name isn't one.
             const whole = (k: string) => a.type === "toolcall_end" || Object.keys(args).at(-1) !== k;
-            opts.sink.fileDraft({ id: c.id, name: c.name, path: whole("path") && typeof args.path === "string" ? args.path.slice(0, 200) : "", title: whole("title") ? (fileTitle(args.title) ?? undefined) : undefined, text: typeof args.content === "string" ? args.content : "" });
+            opts.sink.fileDraft({ id: c.id, name: c.name, path: whole("path") && typeof args.path === "string" ? args.path.slice(0, 200) : "", title: whole("title") ? (fileTitle(args.title) ?? undefined) : undefined, text: typeof args.content === "string" ? args.content : "", edits: args.edits, whole: a.type === "toolcall_end" });
           }
         }
       } else if (ev.type === "message_end" && ev.message.role === "assistant") {

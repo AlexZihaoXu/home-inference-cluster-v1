@@ -17,11 +17,11 @@ import { SourceGroup } from "@/components/SourceChip";
 import { citeMarkers, fenceMarkers } from "@/lib/citations";
 import { literalStars } from "@/lib/literal-stars";
 import { normalizeMath } from "@/lib/math";
+import { codePlugin } from "@/lib/code-plugin";
 import { loadMath, mathRenderer, subscribeMath } from "@/lib/math-loader";
 import { tableCells } from "@/lib/table-cells";
 import { animateLetters } from "@/lib/smooth";
 import { cn } from "@/lib/utils";
-import { createCodePlugin } from "@streamdown/code";
 import type { ComponentProps, HTMLAttributes, ReactNode } from "react";
 import { isValidElement, memo, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { CodeBlock, defaultComponents, defaultRehypePlugins, Streamdown, useIsCodeFenceIncomplete } from "streamdown/core";
@@ -95,10 +95,7 @@ export const hardenedRehypePlugins = [
   citeMarkers,
 ] as ComponentProps<typeof Streamdown>["rehypePlugins"];
 
-// The -default themes: every code token is >= 4.5:1 on the code background, unlike github-light (#e36209 at
-// 3.5:1). Measured against the theme files (INF-1 log). Each token carries both colours, and Streamdown
-// picks with `dark:`, so switching the mode needs no new highlighting.
-const code = createCodePlugin({ themes: ["github-light-default", "github-dark-default"] });
+const code = codePlugin;
 const plainPlugins = { code };
 // With math once KaTeX and the math parser are loaded (lib/math-loader, lib/katex-render).
 let mathPlugins: { code: typeof code; math: NonNullable<ReturnType<typeof mathRenderer>>["mathPlugin"] } | null = null;

@@ -3,6 +3,7 @@
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { FileStepView, Source, Step } from "@/lib/api";
+import { Changes } from "@/files/Changes";
 import { fileSize } from "@/files/model";
 import { hostOf } from "@/lib/steps";
 import type { SummaryPart } from "@/lib/timeline";
@@ -170,6 +171,7 @@ export function StepLine({ step, live }: { step: Step; live?: boolean }) {
         {writing ? <WritingIcon on className="size-3.5 shrink-0" /> : reading ? <ScanTextIcon on className="size-3.5 shrink-0" /> : lists ? <FolderTreeIcon draws={appears} className="size-3.5 shrink-0" /> : <Icon className={cn("size-3.5 shrink-0", searching ? "searching" : running && "animate-spin")} aria-hidden />}
         <span className={cn("shrink-0", running && "shimmer-text")}>{what ? `${verb}:` : verb}</span>
         <span className="min-w-0 truncate">{what}</span>
+        {step.view?.kind === "file" && <Changes added={step.view.added} removed={step.view.removed} className="shrink-0" />}
         {!running && <RowChevron />}
       </CollapsibleTrigger>
       <CollapsibleContent className={FOLD}>

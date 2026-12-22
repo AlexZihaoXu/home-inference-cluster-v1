@@ -6,6 +6,7 @@
 // Persistence goes through a small interface: the partial reply and the new events are saved
 // about once a second, and the final message when the run ends.
 
+import { type Delta, deltaSoFar } from "./files/delta.ts";
 import { deriveStats, type NodeFinal, type StoredStats } from "./stats.ts";
 import { countLines } from "./files/lines.ts";
 import { shortArgs } from "./files/tools.ts";
@@ -32,7 +33,12 @@ export interface FileDraft {
   title?: string;
   /** write: the text so far. */
   text: string;
+  /** edit: the replacements so far, and whether that's all of them. */
+  edits?: unknown;
+  whole?: boolean;
 }
+
+const deltaOf = (d: FileDraft): Partial<Delta> => (d.name === "edit" ? deltaSoFar(d.edits, d.whole === true) : {});
 
 export interface Snapshot {
   runId: string;
@@ -50,7 +56,7 @@ export interface Snapshot {
   steps: UiStep[];
   /** The model turns so far, in order (where each one's thinking and text start). */
   rounds: UiRound[];
-  drafts: Array<FileDraft & { lines: number }>;
+  drafts: Array<Pick<FileDraft, "id" | "name" | "path" | "title" | "text"> & { lines: number } & Partial<Delta>>;
   progress: Progress;
 }
 
@@ -145,7 +151,7 @@ export class Run {
   private thinkingSep = false;
   private textSep = false;
   /** Files being written, by call. Kept here only: neither the events nor the database hold them. */
-  private readonly drafts = new Map<string, FileDraft & { sent: string | null; sentPath: string }>();
+  private readonly drafts = new Map<string, FileDraft & { sent: string | null; sentPath: string; sentDelta?: string }>();
   private draftTimer: ReturnType<typeof setTimeout> | null = null;
   private tokens = 0;
   private input: number | null = null;
@@ -237,7 +243,7 @@ export class Run {
     this.phase = "tool";
     const old = this.drafts.get(d.id);
     // (A call that is broken off ends with empty arguments.)
-    this.drafts.set(d.id, { ...d, path: d.path || (old?.path ?? ""), text: d.text || (old?.text ?? ""), sent: old?.sent ?? null, sentPath: old?.sentPath ?? "" });
+    this.drafts.set(d.id, { ...d, path: d.path || (old?.path ?? ""), text: d.text || (old?.text ?? ""), sent: old?.sent ?? null, sentPath: old?.sentPath ?? "", sentDelta: old?.sentDelta, edits: d.edits ?? old?.edits });
     if (!old) this.sendDrafts();
     else this.draftTimer ??= setTimeout(() => this.sendDrafts(), DRAFT_MS);
   }
@@ -247,7 +253,9 @@ export class Run {
     this.draftTimer = null;
     for (const d of this.drafts.values()) {
       const e = this.draftEvent(d, d.sent ?? "");
-      if (d.sent === d.text && d.sentPath === d.path) continue;
+      const counts = `${e.data.added} ${e.data.removed}`;
+      if (d.sent === d.text && d.sentPath === d.path && d.sentDelta === counts) continue;
+      d.sentDelta = counts;
       d.sent = d.text;
       d.sentPath = d.path;
       this.tell(e);
@@ -256,7 +264,7 @@ export class Run {
 
   private draftEvent(d: FileDraft, had: string): WireEvent {
     const from = d.text.startsWith(had) ? had.length : 0;
-    return { seq: 0, type: "file", data: { id: d.id, name: d.name, path: d.path, title: d.title, lines: countLines(d.text), from, d: d.text.slice(from) } };
+    return { seq: 0, type: "file", data: { id: d.id, name: d.name, path: d.path, title: d.title, lines: countLines(d.text), ...deltaOf(d), from, d: d.text.slice(from) } };
   }
 
   /** The files being written as events that start from nothing, for a browser that reconnects. */
@@ -397,7 +405,7 @@ export class Run {
       status: this.status, thinking: this.thinking, text: this.text, thinkingMs: this.thinkingMs, startedAt: this.startedAt,
       steps: uiSteps({ v: 1, turns: this.turns }, this.status === "running"),
       rounds: uiRounds({ v: 1, turns: this.turns }) ?? [],
-      drafts: [...this.drafts.values()].map(({ id, name, path, title, text }) => ({ id, name, path, title, text, lines: countLines(text) })),
+      drafts: [...this.drafts.values()].map((d) => ({ id: d.id, name: d.name, path: d.path, title: d.title, text: d.text, lines: countLines(d.text), ...deltaOf(d) })),
       progress: this.progress(),
     };
   }

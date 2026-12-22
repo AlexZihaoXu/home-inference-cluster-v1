@@ -42,6 +42,9 @@ export interface FileView {
   created?: boolean;
   /** How many replacements an edit made. */
   edits?: number;
+  /** Lines it added and removed, for a file that was there. */
+  added?: number;
+  removed?: number;
   error?: string;
 }
 

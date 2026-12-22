@@ -5,6 +5,7 @@
 
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { FileView } from "../steps.ts";
+import { delta } from "./delta.ts";
 import { applyEdits, prepareEditArguments, type Edit } from "./edit-diff.ts";
 import { byteLength, countLines, formatSize, readLines, READ_MAX_BYTES, READ_MAX_LINES } from "./lines.ts";
 import { checkTextName, cleanPath } from "./paths.ts";
@@ -155,9 +156,10 @@ export function makeFileTools(space: FileSpace): AgentTool[] {
       }, ["path", "content"],
       (a) => {
         const path = cleanPath(a.path);
-        const created = !space.files.get(path);
+        const old = space.files.get(path);
+        const before = old ? space.text(old) : null;
         space.put(path, "write", a.content as string, typeof a.versions === "boolean" ? a.versions : null, cleanTitle(a.title));
-        return { text: `Successfully wrote to ${path}`, view: { ...after(space.need(path)), created } };
+        return { text: `Successfully wrote to ${path}`, view: { ...after(space.need(path)), created: before === null, ...(before === null ? {} : delta(before, a.content as string)) } };
       }),
     tool("edit", "Edit a file", "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit.",
       {
@@ -171,8 +173,10 @@ export function makeFileTools(space: FileSpace): AgentTool[] {
         const edits = a.edits as Edit[];
         if (!Array.isArray(edits) || edits.length === 0) throw new Error("Edit tool input is invalid. edits must contain at least one replacement.");
         const f = space.need(cleanPath(a.path));
-        space.put(f.path, "edit", applyEdits(space.text(f), edits, f.path), null);
-        return { text: `Successfully replaced ${edits.length} block(s) in ${f.path}.`, view: { ...after(space.need(f.path)), edits: edits.length } };
+        const before = space.text(f);
+        const now = applyEdits(before, edits, f.path);
+        space.put(f.path, "edit", now, null);
+        return { text: `Successfully replaced ${edits.length} block(s) in ${f.path}.`, view: { ...after(space.need(f.path)), edits: edits.length, ...delta(before, now) } };
       }, prepareEditArguments as AgentTool["prepareArguments"]),
     tool("ls", "List files", "List this chat's files, or those in a folder. Folders end with '/'.",
       { path: str("Folder to list (default: all top-level entries)"), limit: num("Maximum number of entries to return (default: 500)") }, [],

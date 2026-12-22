@@ -8,6 +8,7 @@ import { Accounts } from "./accounts/store.ts";
 import type { Config } from "./config.ts";
 import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from "./db.ts";
 import { fileNote, Files } from "./files/state.ts";
+import { type Delta, delta, sum } from "./files/delta.ts";
 import { FileSpace, makeFileTools } from "./files/tools.ts";
 import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
@@ -231,6 +232,21 @@ export function createApp(
     };
   }
 
+  /** Lines added and removed between two states of a file. Neither ever changes, so it's worked out once. */
+  const deltas = new Map<string, Delta>();
+  function deltaOf(chatId: string, from: string | undefined, to: string): Partial<Delta> {
+    if (from === undefined) return {};
+    const key = `${from} ${to}`;
+    let d = deltas.get(key);
+    if (!d) {
+      const [a, b] = [store.fileText(chatId, from), store.fileText(chatId, to)];
+      if (!a || !b) return {};
+      deltas.set(key, (d = delta(a.content, b.content)));
+      if (deltas.size > 5000) deltas.delete(deltas.keys().next().value!);
+    }
+    return d;
+  }
+
   function chatView(c: ChatRow) {
     const rows = store.messagesOf(c.id);
     const tree = new Tree(rows);
@@ -259,20 +275,21 @@ export function createApp(
           thinkingMs: m.thinking_ms, status: m.status, error: m.error, effort: m.effort, createdAt: m.created_at,
           stopReason: stopReasonOf(m.usage),
           stats: m.role === "assistant" ? deriveStats(parseStats(m.stats)) : null,
-          steps: uiSteps(steps, m.status === "streaming"), // a call saved before its result is still running
+          // (A call saved before its result is still running. Edits from before their lines were counted get them here.)
+          steps: uiSteps(steps, m.status === "streaming").map((s) => (s.view?.kind === "file" && (s.view.op === "write" || s.view.op === "edit") && s.view.id && s.view.added === undefined ? { ...s, view: { ...s.view, ...deltaOf(c.id, files.was.get(s.view.id), s.view.id) } } : s)),
           rounds: uiRounds(steps),
           sources: m.role === "assistant" ? sourcesOf(steps, m.content, before) : [],
           widgetValues: parseWidgetValues(m.widget_values),
           versions: { index: sib.findIndex((s) => s.id === m.id), ids: sib.map((s) => s.id) },
           attachments: (atts.get(m.id) ?? []).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime })),
-          files: files.cards.get(m.id) ?? [],
+          files: (files.cards.get(m.id) ?? []).map((k) => (k.action === "edited" ? { ...k, ...sum(files.changesOf(m.id, k.path).map((id) => ({ added: 0, removed: 0, ...deltaOf(c.id, files.was.get(id), id) }))) } : k)),
           photos: pictures.get(m.id) ?? [],
         };
       }),
       files: [...files.all.values()].map((f) => ({
         path: f.path, title: f.title, id: f.id, size: f.size, lines: f.lines, versions: f.versions, v: f.history.length, ask: f.ask, deleted: f.deleted,
         at: f.history[f.history.length - 1]!.at,
-        history: f.versions ? f.history.map((h) => ({ id: h.id, at: h.at, ...(h.restored ? { restored: h.restored } : {}) })) : [],
+        history: f.versions ? f.history.map((h, i) => ({ id: h.id, at: h.at, ...deltaOf(c.id, f.history[i - 1]?.id, h.id), ...(h.restored ? { restored: h.restored } : {}) })) : [],
       })),
       run: run && !run.closed ? run.snapshot() : null,
     };

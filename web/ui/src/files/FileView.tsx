@@ -16,6 +16,7 @@ import { SandboxFrame, useRunGuard } from "@/widgets/SandboxFrame";
 import { pageState } from "@/widgets/state";
 import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, RotateCwIcon, Share2Icon, XIcon } from "lucide-react";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { Changes } from "./Changes";
 import { LiveCode } from "./LiveCode";
 import { hasPreview, kindOf, langOf, linesLabel, nameOf, type Target, under } from "./model";
 import { keepText, saveFile, useFileText } from "./text";
@@ -61,7 +62,7 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
   const bar = old || !!file?.deleted;
   const name = nameOf(path);
   const title = draft?.title ?? file?.title;
-  const state = draft && target.id === null ? `${draft.name === "edit" ? "Editing" : "Writing"}${draft.lines ? ` · ${linesLabel(draft.lines)}` : "…"}` : null;
+  const state = draft && target.id === null ? `${draft.name === "edit" ? "Editing" : "Writing"}${draft.lines ? ` · ${linesLabel(draft.lines)}` : draft.added || draft.removed ? "" : "…"}` : null;
   const canReload = kindOf(path) === "page" && !asCode;
   const versions = !!file && file.versions && file.history.length > 1 && !state;
   const share = useSharing({ chatId, path, name: title || name, file: state ? null : id, old, deleted: !!file?.deleted, incognito });
@@ -74,7 +75,7 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
         <div className="file-name">
           <span className="file-name-title" title={path}>{title || name}</span>
           {title && !compact && <span className="file-name-path">{name}</span>}
-          {state ? <span className="file-name-line shimmer-text" role="status">{state}</span>
+          {state ? <><span className="file-name-line shimmer-text" role="status">{state}</span><Changes added={draft?.added} removed={draft?.removed} className="file-name-line" /></>
             : versions ? <VersionMenu file={file} at={at} compact={compact} onPick={(v) => onTarget({ path, id: v === file.id ? null : v })} />
             : compact && <span className="file-name-line">{under(path, title)}</span>}
         </div>
@@ -101,7 +102,7 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
       </div>
       {share?.window}
       <div className="file-body">
-        {writing ? <LiveCode text={writing.text} />
+        {writing ? <LiveCode text={writing.text} language={langOf(path)} />
           : error ? (
             <div className="file-note">
               <p>Couldn&apos;t load this file: {error}</p>
@@ -242,6 +243,7 @@ function VersionMenu({ file, at, compact, onPick }: { file: FileInfo; at: number
                     <span className="block text-[14px] leading-5">Version {n}{h.id === file.id && !file.deleted ? <span className="text-muted-foreground"> · current</span> : null}</span>
                     <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">{h.at ? separatorLabel(h.at) : "Just now"}{h.restored ? ` · from version ${h.restored}` : ""}</span>
                   </span>
+                  <Changes bars added={h.added} removed={h.removed} />
                   {n === at && <CheckIcon className="size-4" />}
                 </DropdownMenuItem>
               );

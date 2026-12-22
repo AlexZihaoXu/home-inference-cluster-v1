@@ -135,9 +135,23 @@
 .file-wait { display: flex; justify-content: center; padding-top: 20vh; animation: file-in 200ms 300ms backwards; }
 .file-note { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18vh 24px 0; text-align: center; font-size: 15px; }
 
+/* Lines added and removed: as numbers, or as two small bars. */
+.changes { display: inline-flex; align-items: baseline; gap: 6px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.file-card-line .changes { margin-left: 10px; }
+.changes > .changes-added { color: var(--wg-good); }
+.changes > .changes-removed { color: var(--wg-bad); }
+.changes-bars { flex-shrink: 0; align-items: center; gap: 3px; }
+.changes-bars > i { height: 4px; border-radius: 999px; }
+.changes-bars > .changes-added { background: var(--wg-good-fill); }
+.changes-bars > .changes-removed { background: var(--wg-bad-fill); }
+
 /* Code fills the panel: one scroll area for both directions, no box, no header. Plain and coloured text sit alike. */
 .file-code { background: var(--code); }
 .file-plain, .file-code .markdown [data-streamdown="code-block-body"] { font-family: var(--font-mono); font-size: 13px; line-height: 1.6; }
+/* While it's written: a word of code in its colour (LiveCode), and a part of the lines, skipped while out of sight. */
+.live-tk { color: var(--c); }
+.dark .live-tk { color: var(--shiki-dark, var(--c)); }
+.live-part { content-visibility: auto; }
 .file-plain { width: max-content; min-width: 100%; margin: 0; padding: 14px 18px 32px; white-space: pre; tab-size: 2; }
 .file-code .markdown [data-streamdown="code-block"] { width: max-content; min-width: 100%; margin: 0; border: 0; border-radius: 0; background: transparent; overflow: visible; content-visibility: visible; contain: none; }
 .file-code .markdown [data-streamdown="code-block-header"], .file-code .markdown [data-streamdown="code-block"] > div:has(> [data-streamdown="code-block-actions"]) { display: none; }

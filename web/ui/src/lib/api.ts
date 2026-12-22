@@ -310,6 +310,9 @@ export interface FileStepView {
   v?: number;
   created?: boolean;
   edits?: number;
+  /** Lines added and removed, for a file that was there. */
+  added?: number;
+  removed?: number;
   error?: string;
 }
 
@@ -331,7 +334,7 @@ export interface FileInfo {
   deleted: boolean;
   at: number;
   /** Oldest first; empty without versions. */
-  history: Array<{ id: string; at: number; restored?: number }>;
+  history: Array<{ id: string; at: number; restored?: number; added?: number; removed?: number }>;
 }
 
 /** What a reply did with a file. */
@@ -340,6 +343,9 @@ export interface FileCardInfo {
   action: "created" | "edited" | "delete";
   id: string;
   v: number;
+  /** Edited: lines added and removed in this reply. */
+  added?: number;
+  removed?: number;
   ask?: { id: string; status: "open" | "deleted" | "kept" | "gone" };
 }
 
@@ -352,6 +358,9 @@ export interface FileDraft {
   title?: string;
   text: string;
   lines: number;
+  /** edit: lines added and removed so far. */
+  added?: number;
+  removed?: number;
 }
 
 export interface Step {

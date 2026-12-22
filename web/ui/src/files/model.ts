@@ -56,7 +56,7 @@ export function withSteps(files: readonly FileInfo[], steps: readonly Step[]): F
     const history = (old?.history ?? []).slice(0, at - 1);
     out.set(v.path, {
       path: v.path, title: v.title ?? old?.title ?? null, id: v.id, size: v.size ?? 0, lines: v.lines ?? 0, versions, v: at, ask: null, deleted: false, at: 0,
-      history: versions ? [...history, { id: v.id, at: 0 }] : [],
+      history: versions ? [...history, { id: v.id, at: 0, ...(v.added !== undefined ? { added: v.added, removed: v.removed } : {}) }] : [],
     });
   }
   return [...out.values()];
@@ -68,8 +68,10 @@ export function cardsOf(steps: readonly Step[]): FileCardInfo[] {
   for (const s of steps) {
     const v = changeOf(s);
     if (!v) continue;
-    const created = v.created === true || out.get(v.path)?.action === "created";
-    out.set(v.path, { path: v.path, action: created ? "created" : "edited", id: v.id, v: v.v ?? 1 });
+    const old = out.get(v.path);
+    const created = v.created === true || old?.action === "created";
+    const counts = created || (v.added === undefined && old?.added === undefined) ? {} : { added: (old?.added ?? 0) + (v.added ?? 0), removed: (old?.removed ?? 0) + (v.removed ?? 0) };
+    out.set(v.path, { path: v.path, action: created ? "created" : "edited", id: v.id, v: v.v ?? 1, ...counts });
   }
   return [...out.values()];
 }
