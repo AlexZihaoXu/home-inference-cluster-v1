@@ -80,7 +80,7 @@ A tree, by indentation. A parse tree keeps the grammar's symbols, like this one.
 </diagram>
 What sits where: boxes in boxes (\`count\`: blank ones).
 
-${files ? "An animation or a special look" : "A game, an animation or a special look"} is a small web page:
+${files ? "An animation or a special look" : "A game, an animation or a special look"} is a small web page, always in <app>:
 <app title="${files ? "Bubble sort" : "Snake"}">
 <style>…</style> …HTML… <script>…</script>
 </app>

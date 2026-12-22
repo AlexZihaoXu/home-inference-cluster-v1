@@ -518,13 +518,23 @@ function tidy(raw: string): { text: string; lead: number | null } {
 const fixedText = (a: Attr | undefined) =>
   !a ? "" : "parts" in a ? a.parts.filter((p) => typeof p === "string").join("") : "expr" in a && a.expr.t === "lit" ? String(a.expr.v ?? "") : "";
 
-/** An app's HTML, from the end of its opening tag. */
+/** What only a web page has. The model sometimes writes one in <widget> instead of <app>. */
+const PAGE_START = /^\s*(?:`{3,}[a-z]*[ \t]*\n\s*)?(?:<!--[\s\S]*?-->\s*)*<(?:!doctype|html|head|body|style|script|meta|link)\b/i;
+const PAGE_PART = /^[ \t]*<(?:style|script)\b/im;
+/** Whether what follows a <widget> tag is a web page. */
+function isPage(s: string, from: number): boolean {
+  if (PAGE_START.test(s.slice(from, from + 2000))) return true;
+  const end = s.slice(from).search(/<\/widget\s*>/i);
+  return PAGE_PART.test(end < 0 ? s.slice(from) : s.slice(from, from + end));
+}
+
+/** An app's HTML, from the end of its opening tag (<app>, or <widget> around a web page). */
 function readApp(s: string, from: number, end: number, t: Tag): { app: AppSource; end: number } {
   const title = (fixedText(t.attrs.title) || fixedText(t.attrs.name) || fixedText(t.attrs.label)).slice(0, 120);
   const h = Number.parseFloat(fixedText(t.attrs.height));
   const height = Number.isFinite(h) && h > 0 ? h : null;
   if (t.self) return { app: { title, height, html: "", done: true }, end: from };
-  const re = /<\/app\s*>/gi;
+  const re = t.name === "widget" ? /<\/(?:widget|app)\s*>/gi : /<\/app\s*>/gi;
   re.lastIndex = from;
   const m = re.exec(s);
   const done = !!m && m.index + m[0].length <= end;
@@ -585,7 +595,20 @@ export function parseAnswer(text: string, final: boolean): Segment[] {
     const at = i + line.indexOf("<");
     const p = new WidgetParser(text, at, text.length, final);
     let seg: Segment | null = null;
-    if (name === "app") {
+    let page = name === "app";
+    if (name === "widget") {
+      const peek = new WidgetParser(text, at, text.length, final);
+      const t = peek.tag();
+      if (t && t !== "cut" && !t.self) {
+        page = isPage(text, peek.pos);
+        // Its first tag decides: wait for it.
+        if (!page && !final && /^\s*(?:<[a-z!]*)?$/i.test(text.slice(peek.pos))) {
+          md(i);
+          return out;
+        }
+      }
+    }
+    if (page) {
       const t = p.tag();
       if (t && t !== "cut") {
         const r = readApp(text, p.pos, text.length, t);

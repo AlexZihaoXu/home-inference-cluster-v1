@@ -49,6 +49,17 @@ describe("finding widgets", () => {
     expect(s[0]).toMatchObject({ kind: "app", done: true, app: { title: "Game", height: 300, html } });
     expect(s[1]).toMatchObject({ kind: "md", text: "\nDone." });
   });
+  test("a web page in <widget> is an app: the model mixes them up", () => {
+    const html = "<style>.a{color:red}</style>\n<div class=\"a\">Hi</div>\n<script>let n = 1;</script>";
+    const s = parseAnswer(`Text.\n\n<widget title="Spring">\n${html}\n</widget>\nDone.`, true);
+    expect(s.map((x) => x.kind)).toEqual(["md", "app", "md"]);
+    expect(s[1]).toMatchObject({ done: true, app: { title: "Spring", html } });
+    expect(parseAnswer(`<widget title="S">\n<div>\n<canvas id="c"></canvas>\n</div>\n<script>\nrun()\n</script>\n</widget>`, true)[0]).toMatchObject({ kind: "app", app: { title: "S" } });
+    // While it's written it's never a widget first.
+    const whole = `<widget title="Spring">\n${html}\n</widget>`;
+    for (let i = 1; i < whole.length; i++) for (const p of parseAnswer(whole.slice(0, i), false)) expect(p.kind).toBe("app");
+    expect(parseAnswer('<widget title="W">\n<note>About &lt;style> and <b>scripts</b></note>\n</widget>', true)[0]).toMatchObject({ kind: "widget" });
+  });
   test("an app in a code block inside its tag", () => expect(parseAnswer("<app title='x'>\n```html\n<p>hi</p>\n```\n</app>", true)[0]).toMatchObject({ app: { html: "<p>hi</p>" } }));
   test("cut off for good: what's there is used", () => {
     expect(parseAnswer("<widget title=\"A\">\n<note>half a", true)[0]).toMatchObject({ kind: "widget", done: false });
