@@ -32,9 +32,8 @@ const withDark = (a: Appearance): AppearanceNow => ({ ...a, dark: isDark(a, syst
 
 let current = withDark(load());
 const listeners = new Set<() => void>();
-/** The colors themselves are set before the page shows (theme-boot.ts). */
-const icon = () => showIcon(document, document.documentElement.style.getPropertyValue("--primary").trim());
-icon();
+/** The tab's icon in the accent color. The colors themselves are set before the page shows (theme-boot.ts). */
+export const tabIcon = () => showIcon(document, document.documentElement.style.getPropertyValue("--primary").trim());
 
 /** Transitions are off while the colors change, or every button would fade at its own pace. */
 function show(a: Appearance) {
@@ -42,7 +41,7 @@ function show(a: Appearance) {
   const root = document.documentElement;
   root.classList.add("theme-switching");
   applyAppearance(document, current, systemDark.matches);
-  icon();
+  tabIcon();
   void root.offsetHeight; // makes the browser work out every element's new colors now, before transitions are back
   root.classList.remove("theme-switching");
   listeners.forEach((l) => l());
