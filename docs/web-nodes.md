@@ -1,0 +1,56 @@
+# Nodes in the web UI
+
+An admin adds, configures, pauses and removes nodes under **Settings > Nodes**. The web server spreads the replies over them.
+
+## The first start
+
+- `node` and `web_proxy` in the web server's config file are read **once**: they become the first entries in the database. From
+  then on the database counts, and the server says in its log that it ignores them. Removed nodes don't come back.
+- `node.admin_key_file` (optional) is the node's admin key. Without it the node can be used, but not configured from the web
+  UI; the key can also be entered there later.
+- A server without any node starts too, and says so on its page.
+
+## The nodes' keys
+
+- They are encrypted in the database (AES-256-GCM) with a key of the web server's own, in the file `server_key_file` (default:
+  `server.key` in the data folder, mode 600). It is made on the first start.
+- **Back that file up, but not next to the database.** Together they give the nodes' keys away; the database alone doesn't.
+- Without the file the server makes a new one and starts, but the stored keys can't be read: enter them again on each node's
+  page. A file that is there but damaged stops the server instead, so that nothing is lost by accident.
+- Keys never leave the server. The web UI only learns whether each one is set. They are only sent to the address they were
+  entered for: a new address needs them again.
+
+| Key | Needed for |
+|---|---|
+| inference | writing replies |
+| admin | starting, stopping and configuring the engine, its log |
+| web (a key with the `web` permission) | web searches and pages through the node ([node-api.md, section 12](node-api.md#12-web-proxy)) |
+
+A node with only a web key gets no replies.
+
+## Which node writes a reply
+
+1. Only nodes that are ready, not paused, and have the model.
+2. The node that wrote in the chat last, because it still knows the conversation. Exception: waiting there would take longer
+   than reading the conversation anew on another one (plus 5 seconds).
+3. Else the node where it's soonest its turn; among equals the one with the most free slots.
+
+The reply stays there, with all its slices and tool calls. If the node fails before anything was written, the next one gets it,
+each once. After that, what was written stays and the reply ends with a note.
+
+**Which model:** the one an admin chose under Settings > Models. Without a choice: the first known one that can be used now. A
+model on several nodes is one model; effort levels, pictures, tools and context are what all of its nodes can do.
+
+**Health:** every node is asked every 12 s, sooner while its engine starts or stops, less often (up to 30 s) while it can't be
+reached. A reply asks its node again right before it's sent.
+
+## Pausing, stopping, removing
+
+All of them let running replies finish first, over all their slices, and give the node nothing new meanwhile. "Now" cuts them
+off. A pause outlives a restart of the web server; a stop or restart that still waits doesn't.
+
+What admins do to nodes is kept in a list (who, when, what), the last 1,000 entries.
+
+## Trying it without a GPU
+
+Several mock nodes make a small platform; see the head of `web/dev/mock-node.ts`.

@@ -10,7 +10,7 @@ A small self-hosted inference platform.
   names to node model IDs, and holds user API keys.
 
 Docs: [`docs/node-api.md`](docs/node-api.md) (the node contract), [`spec/node.openapi.yaml`](spec/node.openapi.yaml)
-(OpenAPI 3.1).
+(OpenAPI 3.1), [`docs/web-nodes.md`](docs/web-nodes.md) (nodes in the web UI: choosing one, keys, configuring).
 
 ## Node quick start
 

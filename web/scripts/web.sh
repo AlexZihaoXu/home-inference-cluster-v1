@@ -48,8 +48,8 @@ ensure_mock_key() {
 start() {
   local env="$1" mock="${2:-}"
   [ "$env" = dev ] || [ "$env" = prod ] || die "start dev|prod"
-  # Folders mounted read-only into the container: optional keys (Exa, node web proxies). They must exist.
-  for d in exa web-proxy; do
+  # Folders mounted read-only into the container: optional keys (Exa, node web proxies, a node's admin key). They must exist.
+  for d in exa web-proxy node-admin; do
     [ -d "$web/secrets/$d" ] || { mkdir -p "$web/secrets/$d" && chmod 700 "$web/secrets" "$web/secrets/$d"; }
   done
   if running "$(other "$env")"; then

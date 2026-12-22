@@ -520,7 +520,7 @@ set `allowed_sources` where you can.
 
 ## 11. Notes for the web UI
 
-Not built yet; this is what it needs from the node.
+How the web UI uses all this (choosing a node, configuring one, where the keys are): [web-nodes.md](web-nodes.md).
 
 - **Display models** map to a list of node model IDs. A display model offers only the thinking levels that **all**
   its node models support (`thinking.levels` intersection), and its default is the most common node default that

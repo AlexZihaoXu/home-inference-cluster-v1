@@ -1,7 +1,7 @@
 {
   "listen": { "host": "0.0.0.0", "port": 8480 },
   "allowed_hosts": ["127.0.0.1:8480"],
-  "node": { "url": "http://<node address>:<port>", "key_file": "/run/secrets/node_key" },
+  "node": { "url": "http://<node address>:<port>", "key_file": "/run/secrets/node_key", "admin_key_file": "/run/secrets/node-admin/node.key" },
   "data_dir": "/data",
   "ui_dir": "/app/public",
   "product_name": "Placeholder",

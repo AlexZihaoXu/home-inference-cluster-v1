@@ -29,6 +29,9 @@ services:
       - ../../secrets/exa:/run/secrets/exa:ro
       # Optional node web proxies (web_proxy in the config): one key file per node in secrets/web-proxy/.
       - ../../secrets/web-proxy:/run/secrets/web-proxy:ro
+      # Optional admin key of the config's node (admin_key_file), to configure it from the app: node-admin/node.key.
+      # All of these node keys are only read on the first start; after that nodes are managed in the app.
+      - ../../secrets/node-admin:/run/secrets/node-admin:ro
     mem_limit: 1g
     pids_limit: 256
 
