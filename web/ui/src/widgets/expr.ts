@@ -795,6 +795,8 @@ const asList = (v: Value): Value[] => (Array.isArray(v) ? v : []);
 const spreadList = (a: Value[]) => (a.length === 1 && Array.isArray(a[0]) ? a[0] : a);
 
 const fn = (f: (args: Value[], run: Run) => Value) => new Fn(f);
+/** A formatter: in list.map(money) the index and the list aren't its options. */
+const format = (f: (args: Value[]) => Value) => new Fn((a) => f(a.length === 3 && Array.isArray(a[2]) ? [a[0]] : a));
 const math1 = (f: (x: number) => number) => fn((a) => f(toNumber(a[0])));
 
 const MATH = new Map<string, Value>([
@@ -857,14 +859,14 @@ const NUMBERS = ns(new Map<string, Value>([
 const NAMESPACES = new Map<string, Map<string, Value>>([["Math", MATH], ["Object", OBJECT], ["Array", ARRAY], ["Number", NUMBERS]]);
 
 export const HELPERS = new Map<string, Value>([
-  ["money", fn((a) => {
+  ["money", format((a) => {
     // money(x, digits, symbol); money(x, "€") too
     const sym = typeof a[1] === "string" ? a[1] : typeof a[2] === "string" ? a[2] : "$";
     const digits = typeof a[1] === "number" ? clampInt(a[1], 0, 0, 6) : typeof a[2] === "number" ? clampInt(a[2], 0, 0, 6) : undefined;
     return money(toNumber(a[0]), digits, sym);
   })],
-  ["num", fn((a) => num(toNumber(a[0]), a[1] === undefined ? undefined : clampInt(a[1], 0, 0, 10)))],
-  ["pct", fn((a) => {
+  ["num", format((a) => num(toNumber(a[0]), a[1] === undefined ? undefined : clampInt(a[1], 0, 0, 10)))],
+  ["pct", format((a) => {
     const x = toNumber(a[0]);
     return Number.isFinite(x) ? `${a[1] === undefined ? num(x) : num(x, clampInt(a[1], 0, 0, 10))}%` : "–";
   })],
@@ -873,7 +875,7 @@ export const HELPERS = new Map<string, Value>([
   ["daysBetween", fn((a) => dayNumber(a[1]) - dayNumber(a[0]))],
   ["range", range],
   ["sum", fn((a, r) => r.list(spreadList(a)).reduce<number>((s, x) => s + toNumber(x), 0))],
-  ["min", MATH.get("min")], ["max", MATH.get("max")], ["round", fn((a) => {
+  ["min", MATH.get("min")], ["max", MATH.get("max")], ["round", format((a) => {
     const d = clampInt(a[1], 0, 0, 10);
     return Math.round(toNumber(a[0]) * 10 ** d) / 10 ** d;
   })],
@@ -972,7 +974,7 @@ const TEXT_METHODS = new Map<string, Method<string>>([
   ["endsWith", (s, a, r) => r.text(s).endsWith(toText(a[0], r))],
   ["indexOf", (s, a, r) => r.text(s).indexOf(toText(a[0], r))],
   ["repeat", (s, a, r) => {
-    const n = clampInt(a[0], 0, 0, MAX_TEXT);
+    const n = clampInt(a[0], 0, 0, MAX_TEXT + 1);
     if (s.length * n > MAX_TEXT) throw new ExprError("text too long");
     return r.text(s.repeat(n));
   }],

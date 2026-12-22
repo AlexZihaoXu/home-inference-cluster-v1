@@ -25,14 +25,16 @@ export function InputView({ it, id, run, large }: { it: ElItem; id: string; run:
   const labelId = useId();
   const { value } = inputValue(it.el, it.scope, id, run);
   const c: Common = { p: it.p, id, value, set: (v) => state.set(id, v), labelId };
-  const tag = it.el.tag;
+  // Hundreds of steps are no job for two buttons: a field instead.
+  const far = it.el.tag === "stepper" && it.p.max !== undefined && (it.p.max - (it.p.min ?? 0)) / (it.p.step || 1) > 100;
+  const tag = far ? "input" : it.el.tag;
   if (tag === "stepper") return <Stepper {...c} large={large} className={appear} />;
   if (tag === "slider") return <SliderRow {...c} className={appear} />;
   if (tag === "choice") return <Choice {...c} className={appear} />;
   return (
-    <div className={cn("wg-field", tag === "input" && !isNumberInput(it.p) && it.p.type !== "date" && "wg-field-wide", appear)}>
+    <div className={cn("wg-field", tag === "input" && !far && !isNumberInput(it.p) && it.p.type !== "date" && "wg-field-wide", appear)}>
       <Label {...c} htmlFor={tag === "input" ? `${labelId}-in` : undefined} />
-      {tag === "input" ? <TextInput {...c} saved={state.get(id)} /> : tag === "select" ? <SelectInput {...c} /> : <SwitchInput {...c} />}
+      {tag === "input" ? <TextInput {...c} p={far ? { ...it.p, type: "number" } : it.p} saved={state.get(id)} /> : tag === "select" ? <SelectInput {...c} /> : <SwitchInput {...c} />}
     </div>
   );
 }

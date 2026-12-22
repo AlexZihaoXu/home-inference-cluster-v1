@@ -30,7 +30,8 @@ export function parseStore(raw: string | null): Store {
 export function packStore(s: Store, limits = LIMITS): string {
   const kept: Store = {};
   let size = 2;
-  for (const [id, e] of Object.entries(s).sort((a, b) => b[1].t - a[1].t).slice(0, limits.messages)) {
+  for (const [id, e] of Object.entries(s).sort((a, b) => b[1].t - a[1].t)) {
+    if (Object.keys(kept).length >= limits.messages) break;
     const n = JSON.stringify(e).length + id.length + 4;
     if (n > limits.message || size + n > limits.total) continue;
     kept[id] = e;

@@ -263,6 +263,9 @@ export function withUnit(n: number, unit: string | undefined, step = 1): string 
   const u = unit?.trim();
   if (!u) return plain;
   if (/^(?:[A-Z]{0,2}[$€£¥₹]|USD|EUR|GBP|CAD|AUD|JPY|INR)$/.test(u)) return money(n, Number.isInteger(n) || (Math.abs(n) >= 1000 && !digits) ? 0 : 2, u);
+  // "$/kWh": $0.17/kWh
+  const per = /^([$€£¥₹])\s*(\/.+)$/.exec(u);
+  if (per) return money(n, Number.isInteger(n) && !digits ? 0 : Math.max(2, digits), per[1]!) + per[2]!;
   if (/^[%°×x″"']|^°/.test(u) && u.length <= 2) return `${plain}${u === "x" ? "×" : u}`;
   return `${plain} ${n === 1 && /[a-z]{2,}s$/.test(u) && !/ss$/.test(u) ? u.slice(0, -1) : u}`;
 }

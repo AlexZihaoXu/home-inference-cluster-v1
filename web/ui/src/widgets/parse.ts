@@ -295,7 +295,8 @@ class WidgetParser {
           const own = `/${ALIASES[t.name]?.tag ?? t.name}`;
           if (stop.includes(own)) return { kids: out, ended: own };
           if (outer(own, at, `</${t.name}>`)) return { kids: out, ended: null };
-          if (!specOf(own.slice(1))?.single) this.note("shape", `stray </${t.name}>`);
+          const known = specOf(own.slice(1));
+          if (known && !known.single) this.note("shape", `stray </${t.name}>`);
           continue;
         }
         if (t.name === "widget") {
