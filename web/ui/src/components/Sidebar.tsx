@@ -1,4 +1,4 @@
-// The sidebar: product name, search, collapse, New chat, Pinned, Recents and the account.
+// The sidebar: collapse, the mode (Chat or Code) and its switch, New chat, Search, Pinned, Recents and the account.
 // On a desktop it is resizable (drag the right edge); on a phone it opens as a drawer.
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { useApp } from "@/state";
 import { EllipsisIcon, PanelLeftIcon, PinIcon, PinOffIcon, SearchIcon, SettingsIcon, SquarePenIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ChatMenuItems } from "./ChatMenu";
+import { modeOf, ModeName, ModeSwitch } from "./ModeSwitch";
 import { SETTINGS_BUTTON } from "./Settings";
 
 export const SIDEBAR_MIN = 200;
@@ -18,6 +19,7 @@ export const SIDEBAR_DEFAULT = 260;
 
 export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; onNavigate?: () => void }) {
   const { boot, chats, path, navigate, setDialog } = useApp();
+  const mode = modeOf(path);
   const pinned = chats.filter((c) => c.pinned);
   const recents = chats.filter((c) => !c.pinned);
   const go = (to: string) => {
@@ -33,45 +35,56 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar">
-      <div className="flex h-14 shrink-0 items-center gap-1 px-3">
-        <button
-          type="button"
-          onClick={() => go("/")}
-          className="mr-auto truncate rounded-lg px-2 py-1 text-[1.15rem] font-semibold tracking-tight transition-colors hover:bg-sidebar-hover"
-        >
-          {boot?.product ?? "\u00a0"}
-        </button>
-        <IconButton label="Search chats" onClick={() => setDialog({ kind: "search" })}>
-          <SearchIcon />
-        </IconButton>
+      {/* px-2 puts the collapse icon above the rows' icons, and in the same place as the top bar's when closed. */}
+      <div className="flex h-14 shrink-0 items-center px-2">
         <IconButton label="Close sidebar" onClick={onCollapse}>
           <PanelLeftIcon />
         </IconButton>
+        <div className="flex min-w-0 flex-1 pr-1">
+          <ModeName mode={mode} />
+        </div>
+        <ModeSwitch />
       </div>
 
-      <div className="px-2 pb-2">
-        <button
-          type="button"
-          onClick={() => go("/")}
-          className={cn(
-            "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-sidebar-hover",
-            path === "/" && "bg-sidebar-active",
-          )}
-        >
-          <SquarePenIcon className="size-4" />
-          New chat
-        </button>
-      </div>
+      {mode === "chat" && (
+        <div className="px-2 pb-2">
+          <button
+            type="button"
+            onClick={() => go("/")}
+            className={cn(
+              "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-sidebar-hover",
+              path === "/" && "bg-sidebar-active",
+            )}
+          >
+            <SquarePenIcon className="size-4" />
+            New chat
+          </button>
+          <button
+            type="button"
+            onClick={() => setDialog({ kind: "search" })}
+            className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-sidebar-hover"
+          >
+            <SearchIcon className="size-4" />
+            Search
+          </button>
+        </div>
+      )}
 
       {/* A 6 px scrollbar in a space kept for it, plus 1 px: the same 7 px as px-2, so the rows' "..." stay
           under the gear whether the list scrolls or not. */}
       <nav className="fade-end thin-scroll sidebar-scroll min-h-0 flex-1 overflow-y-auto pb-5 pl-2 pr-px" aria-label="Chats">
-        {pinned.length > 0 && <Section title="Pinned" chats={pinned} path={path} go={go} />}
-        <Section title="Recents" chats={recents} path={path} go={go} empty="No chats yet" />
+        {mode === "chat" ? (
+          <>
+            {pinned.length > 0 && <Section title="Pinned" chats={pinned} path={path} go={go} />}
+            <Section title="Recents" chats={recents} path={path} go={go} empty="No chats yet" />
+          </>
+        ) : (
+          <p className="px-2.5 pt-2 text-muted-foreground">Nothing here yet</p>
+        )}
       </nav>
 
-      {/* The account row opens the settings. The avatar starts where the chat titles do; the gear is centred
-          under "Close sidebar" and the rows' "..." buttons (26.25px from the sidebar's edge). */}
+      {/* The account row opens the settings. The avatar starts where the chat titles do; the gear lines up
+          with the rows' "..." buttons (26.25px from the sidebar's edge). */}
       <div className="shrink-0 px-2 pb-2">
         <button
           type="button"

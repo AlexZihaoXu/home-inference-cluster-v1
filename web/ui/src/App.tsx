@@ -14,6 +14,7 @@ import { AppDialogs, ChatMenuItems } from "./components/ChatMenu";
 import { ChatPage } from "./components/ChatPage";
 import { Composer } from "./components/Composer";
 import { IncognitoIcon } from "./components/IncognitoIcon";
+import { CodePage, type Mode, modeOf } from "./components/ModeSwitch";
 import { clamp, IconButton, ResizeHandle, Sidebar, SIDEBAR_DEFAULT } from "./components/Sidebar";
 
 const WIDTH_KEY = "sidebar-width";
@@ -37,6 +38,7 @@ function Shell() {
   const [drawer, setDrawer] = useState(false);
   const [chat, setChat] = useState<ChatSummary | null>(null);
   const chatId = /^\/c\/([A-Za-z0-9]{1,32})$/.exec(path)?.[1] ?? null;
+  const mode = modeOf(path);
 
   useEffect(() => localStorage.setItem(WIDTH_KEY, String(width)), [width]);
   useEffect(() => localStorage.setItem(OPEN_KEY, open ? "1" : "0"), [open]);
@@ -72,7 +74,15 @@ function Shell() {
       )}
       {mobile && (
         <Sheet open={drawer} onOpenChange={setDrawer}>
-          <SheetContent side="left" className="w-[85vw] max-w-[320px] gap-0 border-r-0 p-0 dark:border-r [&>button.absolute]:hidden">
+          <SheetContent
+            side="left"
+            className="w-[85vw] max-w-[320px] gap-0 border-r-0 p-0 outline-none dark:border-r [&>button.absolute]:hidden"
+            onOpenAutoFocus={(e) => {
+              // Focus the drawer, not its first button, whose tooltip would pop up.
+              e.preventDefault();
+              (e.currentTarget as HTMLElement).focus();
+            }}
+          >
             <SheetTitle className="sr-only">Chats</SheetTitle>
             <SheetDescription className="sr-only">Your chats and the new chat button.</SheetDescription>
             <Sidebar onCollapse={() => setDrawer(false)} onNavigate={() => setDrawer(false)} />
@@ -83,6 +93,7 @@ function Shell() {
         <TopBar
           chat={chatId ? chat : null}
           inChat={!!chatId}
+          mode={mode}
           showSidebarButton={mobile || !open}
           onSidebar={() => (mobile ? setDrawer(true) : slideTo(true))}
           mobile={mobile}
@@ -90,7 +101,7 @@ function Shell() {
         {bootError && (
           <div className="mx-auto mt-2 rounded-lg bg-destructive/8 px-3 py-2 text-destructive">Can't reach the server: {bootError}</div>
         )}
-        {chatId ? <ChatPage chatId={chatId} onChat={onChat} /> : <HomePage />}
+        {mode === "code" ? <CodePage /> : chatId ? <ChatPage chatId={chatId} onChat={onChat} /> : <HomePage />}
       </main>
       <AppDialogs />
       {notice && (
@@ -103,10 +114,11 @@ function Shell() {
 }
 
 function TopBar({
-  chat, inChat, showSidebarButton, onSidebar, mobile,
+  chat, inChat, mode, showSidebarButton, onSidebar, mobile,
 }: {
   chat: ChatSummary | null;
   inChat: boolean;
+  mode: Mode;
   showSidebarButton: boolean;
   onSidebar: () => void;
   mobile: boolean;
@@ -114,7 +126,7 @@ function TopBar({
   const { navigate, incognito, setIncognito, boot } = useApp();
   const minutes = Math.round((boot?.incognitoTtlS ?? 600) / 60);
   return (
-    <header className="flex h-14 shrink-0 items-center gap-1 px-2 md:px-3">
+    <header className="flex h-14 shrink-0 items-center gap-1 px-2 md:pr-3">
       {/* On a desktop these two slide in as the sidebar slides out; hidden, they take no room (nor the row's gap). */}
       <div
         inert={!showSidebarButton}
@@ -150,7 +162,7 @@ function TopBar({
         </DropdownMenu>
       )}
       <div className="flex-1" />
-      {inChat ? (
+      {mode === "code" ? null : inChat ? (
         chat?.incognito && (
           <Tooltip>
             <TooltipTrigger asChild>
