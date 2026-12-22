@@ -87,7 +87,7 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
           <>
             {canReload && <Tool label="Start again" onClick={() => setReloads((n) => n + 1)}><RotateCwIcon className="size-4" /></Tool>}
             <CopyTool text={text} />
-            <Tool label="Download" disabled={text === null || !!writing} onClick={() => text !== null && saveFile(name, text)}><DownloadIcon className="size-4" /></Tool>
+            <Tool label="Download" disabled={text === null || !!writing} onClick={() => text !== null && void saveFile(name, text)}><DownloadIcon className="size-4" /></Tool>
             {share && <Tool label={share.on ? "Shared" : "Share"} disabled={share.disabled} onClick={share.open}><ShareMark on={share.on} /></Tool>}
             <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>
           </>
@@ -193,7 +193,7 @@ export function More({ text, name, reload, share, save }: { text: string | null;
         <DropdownMenuItem className={item} disabled={text === null} onSelect={(e) => { e.preventDefault(); if (text !== null) copy(text); }}>
           {state === "ok" ? <CheckIcon /> : <CopyIcon />}{state === "ok" ? "Copied" : state === "fail" ? "Couldn't copy" : "Copy"}
         </DropdownMenuItem>
-        <DropdownMenuItem className={item} disabled={text === null} onSelect={() => (save ? save() : text !== null && saveFile(name, text))}><DownloadIcon />Download</DropdownMenuItem>
+        <DropdownMenuItem className={item} disabled={text === null} onSelect={() => (save ? save() : text !== null && void saveFile(name, text))}><DownloadIcon />Download</DropdownMenuItem>
         {share && <DropdownMenuItem className={item} disabled={share.disabled} onSelect={share.open}><ShareMark on={share.on} />{share.on ? "Shared" : "Share"}</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -255,6 +255,7 @@ function VersionMenu({ file, at, compact, onPick }: { file: FileInfo; at: number
 
 export function Page({ chatId, incognito, path, id, html, onEscape, onCode }: { chatId: string; incognito: boolean; path: string; id: string; html: string; onEscape?: () => void; onCode: () => void }) {
   const guard = useRunGuard(`file:${id}`, true, false);
+  const [problem, setProblem] = useState<string | null>(null);
   // What the page keeps in localStorage belongs to the file, over all its versions.
   const store = pageState(chatId, path, incognito);
   if (guard.phase !== "run") {
@@ -268,7 +269,17 @@ export function Page({ chatId, incognito, path, id, html, onEscape, onCode }: { 
       </div>
     );
   }
-  return <SandboxFrame key={guard.turn} page html={html} id={`file:${id}`} title={nameOf(path)} saved={() => store.get("page")} onSave={(d) => store.set("page", d)} onStuck={guard.stuck} onEscape={onEscape} className="file-page" />;
+  return (
+    <>
+      <SandboxFrame key={guard.turn} page html={html} id={`file:${id}`} title={nameOf(path)} saved={() => store.get("page")} onSave={(d) => store.set("page", d)} onStuck={guard.stuck} onEscape={onEscape} onProblem={(m) => setProblem((first) => first ?? m)} className="file-page" />
+      {problem && (
+        <div className="file-problem" role="status">
+          <span>{problem}</span>
+          <Button variant="ghost" size="icon-sm" className="size-8 shrink-0" aria-label="Dismiss" onClick={() => setProblem(null)}><XIcon className="size-4" /></Button>
+        </div>
+      )}
+    </>
+  );
 }
 
 /** Highlighting a very long text would hold up the page. */

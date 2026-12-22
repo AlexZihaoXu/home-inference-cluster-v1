@@ -72,6 +72,7 @@ function Frame({ app, id, stateKey, onStuck, onRestart }: { app: AppSource; id: 
   const box = useRef<HTMLDialogElement>(null);
   const [height, setHeight] = useState(Math.min(MAX_H, Math.max(MIN_H, app.height ?? 160)));
   const [error, setError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [code, setCode] = useState(false);
   const [full, setFull] = useState(false);
   const fullNow = useRef(false);
@@ -121,6 +122,7 @@ function Frame({ app, id, stateKey, onStuck, onRestart }: { app: AppSource; id: 
           onStuck={onStuck}
           onHeight={onHeight}
           onError={setError}
+          onProblem={(m) => setProblem((first) => first ?? m)}
           onEscape={() => setFullScreen(false)}
           style={full ? undefined : { height }}
         />
@@ -129,11 +131,11 @@ function Frame({ app, id, stateKey, onStuck, onRestart }: { app: AppSource; id: 
           <BarButton label={full ? "Leave full screen" : "Full screen"} full onClick={() => setFullScreen(!full)}><Icon className="size-4" /></BarButton>
         </div>
       </dialog>
-      {error && (
+      {(error || problem) && (
         <div className="wg-app-error">
-          <span className="wg-label">Something in this didn&apos;t work.</span>
+          <span className="wg-label">{problem ?? "Something in this didn't work."}</span>
           <Button variant="ghost" className="h-8 rounded-full px-3" aria-expanded={code} onClick={() => setCode(!code)}>{code ? "Hide code" : "Show code"}</Button>
-          {code && <Code html={`<!-- ${error.replace(/--/g, "- -")} -->\n${app.html}`} />}
+          {code && <Code html={`<!-- ${(error ?? problem)!.replace(/--/g, "- -")} -->\n${app.html}`} />}
         </div>
       )}
     </div>

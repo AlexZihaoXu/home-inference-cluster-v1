@@ -8,6 +8,9 @@
 // run any code, and with that WebRTC is out of reach: no CSP covers it, the script below takes it away
 // from this window, but a new frame would bring its own.
 //
+// Three.js (ui/src/three/): the frame can't load it either. Our page sends its text along in the first message (`lib`),
+// and it runs like one of the app's own scripts, before them.
+//
 // Two policies, and everything must pass both: a module that a script with the nonce imports has the
 // nonce as well, from any address. The second policy knows no nonce and no address, only inline code.
 
@@ -73,7 +76,8 @@ const SCRIPT = `
   /** Runs code as a script of this page. */
   const run = (code, type, at) => {
     const s = make("script");
-    if (type === "module") s.type = "module";
+    // Modules run a little later, but one after the other.
+    if (type === "module") { s.type = "module"; s.async = false; }
     s.textContent = code;
     setNonce.call(s, nonce);
     at ? at.replaceWith(s) : (document.head.append(s), s.remove());
@@ -244,6 +248,16 @@ const SCRIPT = `
     for (const a of doc.documentElement.attributes) if (a.name !== "style" && !/^on/i.test(a.name)) setAttribute.call(root, a.name, a.value);
     for (const a of doc.body.attributes) /^on/i.test(a.name) ? wire(document.body, a.name, a.value) : setAttribute.call(document.body, a.name, a.value);
     const scripts = [...doc.querySelectorAll("script")].filter((s) => !s.type || /javascript|module/.test(s.type));
+    if (m.lib && !m.page) {
+      // 3D scenes are usually made as large as the window. Here the window is as high as what's in it, so it would
+      // grow for ever: it counts as 100 "vh", which stand for a fixed height too, and there is no space beside it.
+      if (/\\binnerHeight\\b/.test(m.html)) Object.defineProperty(window, "innerHeight", { configurable: true, get: () => 640 });
+      if (/\\binnerWidth\\b/.test(m.html)) {
+        const flush = make("style");
+        flush.textContent = "body{padding:0 0 24px}"; // the buttons under it reach in
+        document.head.append(flush);
+      }
+    }
     document.head.append(...doc.head.childNodes);
     document.body.replaceChildren(...doc.body.childNodes);
     wireAll(document.body);
@@ -254,14 +268,23 @@ const SCRIPT = `
     }
     new ResizeObserver(size).observe(document.body);
     new MutationObserver(size).observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+    if (m.lib) run(m.lib);
     // One that can't be read doesn't stop the next.
     for (const old of scripts) try { run(old.textContent, old.type, old); } catch (e) { error(e.message); }
-    // What usually happens once the scripts of a page have run.
-    document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
-    window.dispatchEvent(new Event("load"));
-    size();
-    // Not on an animation frame: those wait while the frame is out of view.
-    setTimeout(() => { size(); send({ w: "loaded" }); }, 30);
+    const done = () => {
+      // What usually happens once the scripts of a page have run.
+      document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+      window.dispatchEvent(new Event("load"));
+      size();
+      // Not on an animation frame: those wait while the frame is out of view.
+      setTimeout(() => { size(); send({ w: "loaded" }); }, 30);
+    };
+    if (!scripts.some((s) => s.type === "module")) return done();
+    // A module at the end of the line: it runs after the others.
+    const id = "w" + n++, last = make("script");
+    window[id] = () => { delete window[id]; done(); };
+    document.head.append(last);
+    run("window." + id + "()", "module", last);
   };
   let started = false;
   add.call(window, "message", (e) => {

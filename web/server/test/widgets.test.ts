@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -32,6 +32,10 @@ test("the prompt has the widget part only when asked", () => {
   expect(systemPrompt(now, true, false)).not.toContain("widget");
   expect(systemPrompt(now, false, true)).toContain("<widget title=");
   expect(systemPrompt(now, true, true)).toContain("web_search");
+  // Three.js is named once, with its addons where files are.
+  expect(systemPrompt(now, false, true)).toContain("already there as THREE, r187");
+  expect(systemPrompt(now, false, true, true)).toContain("already there as THREE, see Files");
+  expect(systemPrompt(now, false, false, true)).toContain("THREE.OrbitControls");
   // It goes with every request.
   expect(systemPrompt(now, false, true).length).toBeLessThan(7_000);
 });
@@ -156,6 +160,20 @@ describe("in the app", () => {
       expect(c).toContain("script-src 'self';");
       expect(c).toContain("frame-ancestors 'none'");
     }
+  });
+  test("the Three.js file: a script for a long time, with the page's own headers, and nothing new in them", async () => {
+    mkdirSync(join(dir, "assets"), { recursive: true });
+    writeFileSync(join(dir, "assets", "three-0123456789.js"), "globalThis.THREE = {}");
+    const r = await globalThis.fetch(`${base}/assets/three-0123456789.js`); // also without signing in: it's the same for everyone
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toContain("javascript");
+    expect(r.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(r.headers.get("access-control-allow-origin")).toBe(null); // so the frame, which has no origin, can't read it
+    expect(r.headers.get("content-security-policy")).toContain("script-src 'self';");
+    // The frame's lock, word for word: a change here needs a new look at the attacks (INF-5).
+    expect(frameCsp("N")).toBe("sandbox allow-scripts; default-src 'none'; script-src 'nonce-N'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
+    expect(FRAME_INLINE_ONLY).toBe("script-src 'unsafe-inline'");
   });
   test("another site's Host doesn't get the frame page either", async () => {
     const strict = createApp(parseConfig({ node: { url: "http://127.0.0.1:1", key_file: "k" }, data_dir: join(dir, "d2"), ui_dir: dir, web_tools: "off", allowed_hosts: ["chat.example"] }, () => "test-key-0123456789"), { node: { refresh: async () => {} } as unknown as NodeClient });

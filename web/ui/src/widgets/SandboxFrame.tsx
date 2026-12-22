@@ -4,10 +4,13 @@
 // nothing from any network, and whose sandbox gives it no origin: it can't read this page, its storage
 // or cookies, open windows, submit forms or navigate the tab. This page's CSP (frame-src 'self') keeps
 // the frame from going anywhere else. The HTML goes in by message; only the few messages in
-// frame-protocol.ts come out. A frame that stops answering is taken away.
+// frame-protocol.ts come out. A frame that stops answering is taken away. When the HTML uses Three.js, the library's
+// text goes in with it (three/).
 
 import { useAppearance } from "@/lib/appearance";
 import { cn } from "@/lib/utils";
+import { needs, prepare } from "@/three/prepare";
+import { threeSource } from "@/three/source";
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { markEnded, markRunning, MAX_SAVED, MAX_SAVED_PAGE, prepareHtml, readFrameMessage, wasStuck } from "./frame-protocol";
@@ -59,6 +62,8 @@ export interface SandboxFrameProps {
   onHeight?: (h: number) => void;
   /** An error before it was up. */
   onError?: (message: string) => void;
+  /** A reason to tell the reader why it doesn't work. */
+  onProblem?: (message: string) => void;
   onEscape?: () => void;
   className?: string;
   style?: CSSProperties;
@@ -93,6 +98,8 @@ export function SandboxFrame({ html, id, title, page = false, className, style, 
     const post = (m: Record<string, unknown>) => el.contentWindow?.postMessage(m, "*"); // it has no origin to name
     let started = false;
     let loaded = false;
+    let three = false;
+    let gone = false;
     let answered = performance.now();
     markRunning(id);
     const onMessage = (e: MessageEvent) => {
@@ -104,14 +111,30 @@ export function SandboxFrame({ html, id, title, page = false, className, style, 
         // Once: a frame that loads again (it navigated) gets nothing more.
         if (started) return on.current.onStuck();
         started = true;
-        const saved = on.current.saved();
-        post({ w: "init", html: page ? html : prepareHtml(html), page, theme: theme(), saved: saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {} });
+        const ready = prepare(html);
+        three = ready.three;
+        if (ready.missing.length) on.current.onProblem?.(needs(ready.missing));
+        const init = (lib?: string) => {
+          if (gone) return;
+          const saved = on.current.saved();
+          post({ w: "init", html: page ? ready.html : prepareHtml(ready.html), page, lib, theme: theme(), saved: saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {} });
+        };
+        if (!three) init();
+        else {
+          threeSource().then(init, () => {
+            if (!gone) on.current.onProblem?.("The 3D library couldn't be loaded. Start it again to retry.");
+            init();
+          });
+        }
       } else if (m.w === "loaded") {
         loaded = true;
         setShown(true);
       } else if (m.w === "height") on.current.onHeight?.(m.h);
       else if (m.w === "error") {
-        if (!loaded) on.current.onError?.(m.message);
+        if (loaded) return;
+        on.current.onError?.(m.message);
+        // A 3D page that fails at the start is mostly an empty one. About missing WebGL it says something itself.
+        if (three && !/WebGL context/.test(m.message)) on.current.onProblem?.(`This 3D view has an error: ${m.message.replace(/^(?:Uncaught )?(?:\w*Error: )?/, "")}`);
       } else if (m.w === "ask") {
         // Only after a real click, and only as a draft: the app decided the words, the reader sends them.
         if (navigator.userActivation?.isActive && document.activeElement === el) window.dispatchEvent(new CustomEvent("composer-draft", { detail: m.text }));
@@ -133,6 +156,7 @@ export function SandboxFrame({ html, id, title, page = false, className, style, 
     const onHide = () => markEnded(id);
     window.addEventListener("pagehide", onHide);
     return () => {
+      gone = true;
       clearInterval(watch);
       window.removeEventListener("message", onMessage);
       window.removeEventListener("pagehide", onHide);
