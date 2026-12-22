@@ -2,7 +2,7 @@
 // for the current values. React draws the result (Widget.tsx); describeSet() reads the same for the note
 // that goes to the model with a follow-up.
 
-import { coerce, specOf, type Bar, type Cell, type Option, type Part, type Series, type Tone } from "./catalog";
+import { CITE, coerce, specOf, type Bar, type Cell, type Option, type Part, type Series, type Tone } from "./catalog";
 import { bindScope, evaluate, HELPERS, NONE, num, money, Run, toText, toValue, type Node, type Pattern, type Scope, type Value } from "./expr";
 import type { Attr, El, Piece, Segment, WNode, AppSource } from "./parse";
 import type { WidgetState } from "./state";
@@ -128,9 +128,6 @@ function attrValue(a: Attr, scope: Scope, run: Run): Value {
   if (a.parts.length === 1) return evaluate(a.parts[0] as Node, scope, run);
   return textPieces(a.parts, scope, run, false);
 }
-
-/** A citation ("[S2]", "[S2, S5]"): it becomes a chip in text; a label or a value can't hold one. */
-const CITE = /\s*\[S\d{1,6}(?:\s*[,;]\s*S\d{1,6})*\](?!\()/g;
 
 export function props(el: El, scope: Scope, run: Run): Props {
   const spec = specOf(el.tag)!;

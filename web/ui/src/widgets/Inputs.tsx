@@ -209,7 +209,7 @@ function SelectInput({ p, set, value, labelId }: Common) {
       </Select.Trigger>
       <Select.Portal>
         <Select.Content position="popper" sideOffset={6} align="end" className="wg-menu z-50 rounded-2xl border bg-popover p-1.5 text-popover-foreground shadow-md">
-          <Select.Viewport className="thin-scroll max-h-[min(320px,var(--radix-select-content-available-height))]">
+          <Select.Viewport className="no-scrollbar max-h-[min(320px,var(--radix-select-content-available-height))]">
             {options.map((o, i) => (
               <Select.Item key={i} value={String(i)} className="flex min-h-9 cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm outline-none select-none data-[highlighted]:bg-accent">
                 <Select.ItemText>{o.label}</Select.ItemText>

@@ -145,10 +145,17 @@ export function safeCut(whole: string, n: number, final: boolean): number {
   // it's complete, so it's passed at once. The rules below see widgets as plain letters.
   const widgets = widgetSpans(whole);
   for (const w of widgets) {
-    if (cut <= w.start || cut >= w.end) continue;
+    if (cut <= w.start || cut > w.end || (cut === w.end && !w.open)) continue;
     if (w.app) return w.end;
     let at = graphemeCut(whole, cut);
     if (!final) while (at > w.start && INLINE.has(whole[at - 1]!)) at--;
+    // A citation in its text shows whole, or not yet.
+    const cite = /\[S[\dS,; ]*$/.exec(whole.slice(Math.max(w.start, at - 40), at));
+    if (cite) {
+      const close = whole.indexOf("]", at);
+      if (close >= 0 && close - at < 40) at = close + 1;
+      else if (!final) at -= cite[0].length;
+    }
     return at;
   }
   const text = widgets.length ? maskWidgets(whole, widgets) : whole;

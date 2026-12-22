@@ -228,9 +228,10 @@ test("describeSet: a changed widget with all its inputs and results", () => {
 });
 
 test("citations stay in text and never show in labels or values", () => {
-  const text = 'Up a lot [S3].\n\n<widget title="RAM [S1]">\n<bars unit="$" data={[{label: "Now", value: 650}]}/>\n<row label="Now [S3, S5]" value="$650 [S3]"/>\n<note>From shops [S3, S5] and {"[S9]"}.</note>\nPlain [S2] text\n</widget>\n\n[S3]';
+  const text = 'Up a lot [S3].\n\n<widget title="RAM [S1]">\n<bars unit="$" data={[{label: "Now [S1]", value: 650}]}/>\n<row label="Now [S3, S5]" value="$650 [S3]"/>\n<note>From shops [S3, S5] and {"[S9]"}.</note>\nPlain [S2] text\n</widget>\n\n[S3]';
   const out = resolved(text) as [string, Array<{ p: Record<string, string>; kids: string[] }>, string];
   expect(out[0]).toContain("[S3]");
+  expect(out[1][0]!.p.data as unknown).toMatchObject([{ label: "Now" }]);
   expect(out[1][1]!.p).toEqual({ label: "Now", value: "$650" });
   expect(out[1][2]!.kids[0]).toBe("From shops [S3, S5] and \\[S9\\]."); // a value isn't a citation
   expect(out[1][3] as unknown).toBe("Plain [S2] text");

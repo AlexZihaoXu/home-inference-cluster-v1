@@ -382,3 +382,29 @@ describe("wrapYoungText", () => {
     expect(faded(tree).map((n) => `${n.tagName}:${textOf(n)}`)).toEqual(["sd-0:a ", "sd-4:bc", "sd-8: d"]);
   });
 });
+
+describe("safeCut and widgets", () => {
+  const head = "Hi.\n\n";
+  test("an app is passed as a whole, also while it's written", () => {
+    const t = `${head}<app title="x">\n<p>**a** [b`;
+    expect(safeCut(t, head.length + 3, false)).toBe(t.length);
+    const done = `${t}</p>\n</app>\n\nMore`;
+    expect(safeCut(done, head.length + 3, false)).toBe(done.length - "\n\nMore".length);
+  });
+  test("inside a widget any place will do, but not after half a marker", () => {
+    const t = `${head}<widget>\n<note>So **bold** it is</note>`;
+    const at = t.indexOf("**bold");
+    expect(safeCut(t, at + 1, false)).toBe(at);
+    expect(safeCut(t, at + 4, false)).toBe(at + 4);
+  });
+  test("a citation in a widget waits until it's complete", () => {
+    const t = `${head}<widget>\n<note>From shops [S3, S`;
+    const at = t.indexOf("[S3");
+    for (let n = at; n <= t.length; n++) expect(safeCut(t, n, false)).toBe(at);
+    expect(safeCut(`${t}5].`, at + 2, false)).toBe(t.length + 2);
+  });
+  test("signs in a widget don't hold the text after it", () => {
+    const t = `${head}<widget>\n<row label="$" value={"$" + [1, 2][0]}/>\n</widget>\n\nThen this.`;
+    expect(safeCut(t, t.length - 3, false)).toBe(t.length - 3);
+  });
+});

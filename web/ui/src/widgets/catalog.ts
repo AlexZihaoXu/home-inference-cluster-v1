@@ -114,6 +114,10 @@ export interface Cell {
   tone: Tone | null;
 }
 
+/** A citation ("[S2]", "[S2, S5]"): it becomes a chip in text; a label or a value can't hold one. */
+export const CITE = /\s*\[S\d{1,6}(?:\s*[,;]\s*S\d{1,6})*\](?!\()/g;
+const name = (v: Value, run: Run) => toText(v, run).replace(CITE, "");
+
 const field = (r: Rec, ...keys: string[]): Value => {
   for (const k of keys) if (Object.hasOwn(r, k)) return r[k];
   return undefined;
@@ -170,17 +174,17 @@ export function coerce(type: PropType, v: Value, run: Run): unknown {
       if (!list || list.length === 0) return undefined;
       return list.slice(0, 1000).flatMap((x): Option[] => {
         run.spend();
-        if (Array.isArray(x)) return [{ value: x[0], label: toText(x[1] ?? x[0], run) }];
+        if (Array.isArray(x)) return [{ value: x[0], label: name(x[1] ?? x[0], run) }];
         if (isRecord(x)) {
           const value = field(x, "value", "id", "key", "label", "name", "title");
-          return value === undefined ? [] : [{ value, label: toText(field(x, "label", "name", "title", "text", "value"), run) }];
+          return value === undefined ? [] : [{ value, label: name(field(x, "label", "name", "title", "text", "value"), run) }];
         }
-        return [{ value: x, label: toText(x, run) }];
+        return [{ value: x, label: name(x, run) }];
       });
     }
     case "columns": {
       const list = typeof v === "string" ? v.split(/[,|]/).map((s) => s.trim()) : Array.isArray(v) ? v : null;
-      return list?.slice(0, 20).map((x) => (isRecord(x) ? toText(field(x, "label", "title", "header", "name", "key"), run) : toText(x, run)));
+      return list?.slice(0, 20).map((x) => (isRecord(x) ? name(field(x, "label", "title", "header", "name", "key"), run) : name(x, run)));
     }
     case "rows": {
       if (!Array.isArray(v)) return undefined;
@@ -190,7 +194,7 @@ export function coerce(type: PropType, v: Value, run: Run): unknown {
     }
     case "parts": {
       const ok = entries(v).slice(0, 12)
-        .map((x): Part => ({ label: toText(field(x, "label", "name", "title"), run), value: Math.max(0, looseNumber(field(x, "value", "amount", "size"))), tone: toneOf(field(x, "tone", "color")) }))
+        .map((x): Part => ({ label: name(field(x, "label", "name", "title"), run), value: Math.max(0, looseNumber(field(x, "value", "amount", "size"))), tone: toneOf(field(x, "tone", "color")) }))
         .filter((p) => Number.isFinite(p.value));
       return ok.length ? ok : undefined;
     }
@@ -205,7 +209,7 @@ export function coerce(type: PropType, v: Value, run: Run): unknown {
         if (!nums.every(Number.isFinite) && !(Number.isFinite(low0) && Number.isFinite(high0))) return [];
         const all = nums.every(Number.isFinite) ? nums : [low0, high0];
         const text = field(x, "text", "display");
-        return [{ label: toText(field(x, "label", "name", "title"), run), low: Math.min(...all), value: Math.max(...all), tone: toneOf(field(x, "tone", "color")), text: text === undefined ? null : toText(text, run) }];
+        return [{ label: name(field(x, "label", "name", "title"), run), low: Math.min(...all), value: Math.max(...all), tone: toneOf(field(x, "tone", "color")), text: text === undefined ? null : toText(text, run) }];
       });
       return ok.length ? ok : undefined;
     }
@@ -214,7 +218,7 @@ export function coerce(type: PropType, v: Value, run: Run): unknown {
       let out: Series[];
       if (Array.isArray(v)) {
         out = v.some((x) => isRecord(x) && ["values", "data"].some((k) => Object.hasOwn(x, k)))
-          ? v.filter(isRecord).map((x) => ({ name: toText(field(x, "name", "label", "title"), run), values: nums(field(x, "values", "data")) }))
+          ? v.filter(isRecord).map((x) => ({ name: name(field(x, "name", "label", "title"), run), values: nums(field(x, "values", "data")) }))
           : [{ name: "", values: nums(v) }];
       } else if (isRecord(v)) {
         const flat = Object.values(v).every((x) => typeof x === "number");

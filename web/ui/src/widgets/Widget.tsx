@@ -15,6 +15,7 @@ import { useAppear, useHost } from "./host";
 import { InputView } from "./Inputs";
 import type { El } from "./parse";
 import { expand, isTicked, props, stateKey, ticks, type Item, type WScope } from "./resolve";
+import { SideScroll } from "./SideScroll";
 import type { WidgetState } from "./state";
 
 type ElItem = Extract<Item, { k: "el" }>;
@@ -331,7 +332,7 @@ function Table({ title, columns, rows }: { title?: string; columns: string[]; ro
   return (
     <div className={cn("wg-table", appear)}>
       {title && <h5 className="wg-caps">{title}</h5>}
-      <div className="wg-scroll thin-scroll" tabIndex={-1}>
+      <SideScroll>
         <table>
           {columns.length > 0 && (
             <thead>
@@ -348,7 +349,7 @@ function Table({ title, columns, rows }: { title?: string; columns: string[]; ro
             ))}
           </tbody>
         </table>
-      </div>
+      </SideScroll>
     </div>
   );
 }

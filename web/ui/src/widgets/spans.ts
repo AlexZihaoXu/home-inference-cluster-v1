@@ -6,13 +6,15 @@ export interface Span {
   start: number;
   end: number;
   app: boolean;
+  /** Still being written. */
+  open: boolean;
 }
 
 let last: { text: string; spans: Span[] } | null = null;
 
 export function widgetSpans(text: string): Span[] {
   if (last?.text === text) return last.spans;
-  const spans = mayHaveWidgets(text) ? parseAnswer(text, false).flatMap((s) => (s.kind === "md" ? [] : [{ start: s.start, end: s.end, app: s.kind === "app" }])) : [];
+  const spans = mayHaveWidgets(text) ? parseAnswer(text, false).flatMap((s) => (s.kind === "md" ? [] : [{ start: s.start, end: s.end, app: s.kind === "app", open: !s.done }])) : [];
   last = { text, spans };
   return spans;
 }

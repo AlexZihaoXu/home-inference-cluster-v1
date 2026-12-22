@@ -11,6 +11,7 @@ import { useAppear, useHost, useWidth } from "./host";
 import { ARROW, layoutGraph, layoutSequence, layoutTree, type Layout, type Point, type Size } from "./layout";
 import type { El } from "./parse";
 import type { Props } from "./resolve";
+import { SideScroll } from "./SideScroll";
 
 const FONT = 14;
 const LABEL = 13;
@@ -116,13 +117,13 @@ export function GraphView({ el, p, id, framed }: { el: El; p: Props; id: string;
   return (
     <figure className={cn("wg-graph", framed && "wg-framed")}>
       {p.title && <figcaption className="wg-caps">{p.title}</figcaption>}
-      <div ref={ref} className="wg-scroll thin-scroll">
+      <SideScroll inner={ref}>
         {!el.done && <div className="wg-wait"><span className="shimmer-text">Drawing…</span></div>}
         {sequence && width > 0 && <SequenceDrawing s={sequence} width={width} appear={waited} />}
         {drawn && layout && (
           <Drawing d={drawn} l={layout} scale={scale} seen={seen} label={describe(drawn.graph, drawn.kind)} appear={waited} />
         )}
-      </div>
+      </SideScroll>
       {runs && drawn && <Runner graph={drawn.graph} first={p.input ?? ""} id={id} onStep={setSeen} />}
     </figure>
   );

@@ -140,7 +140,11 @@
 .wg-list > .wg-caps { margin-bottom: 12px; }
 
 /* Tables, as in the answers' Markdown. */
-.wg-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.wg-scroll {
+  overflow-x: auto; overscroll-behavior-x: contain; outline: none; border-radius: 6px;
+  mask-image: linear-gradient(to right, transparent, black var(--more-left, 0px), black calc(100% - var(--more-right, 0px)), transparent);
+}
+.wg-scroll:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
 .wg-table .wg-caps { margin-bottom: 6px; }
 .wg-table table { width: 100%; border-collapse: collapse; font-size: var(--answer-table-text); line-height: 20px; }
 .wg-table :is(th, td) { padding: 8px 14px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
@@ -202,6 +206,9 @@
 [data-kind="graph"] .wg-edge path { stroke: var(--muted-foreground); }
 [data-kind="graph"] .wg-edge .wg-head { fill: var(--muted-foreground); }
 [data-kind="sequence"] .wg-node rect { fill: color-mix(in srgb, var(--foreground) 4%, var(--card)); stroke: color-mix(in srgb, var(--foreground) 45%, transparent); }
+/* The words cover the side lines they cross. */
+[data-kind="sequence"] .wg-edge-label { paint-order: stroke; stroke: var(--background); stroke-width: 6px; stroke-linejoin: round; }
+.wg-card [data-kind="sequence"] .wg-edge-label { stroke: var(--card); }
 [data-kind="sequence"] .wg-node .wg-life { fill: none; stroke: var(--table-rule); stroke-width: 1.5; }
 .wg-edge[data-on="true"] path { stroke: var(--ring); stroke-width: 2.25; opacity: 1; }
 .wg-edge[data-on="true"] .wg-head { fill: var(--ring); stroke: none; }
@@ -256,7 +263,7 @@
 .wg-stage::backdrop { background: var(--background); }
 .wg-app-error { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .wg-app-error > .wg-code { flex-basis: 100%; }
-.wg-code { max-height: min(60dvh, 480px); overflow: auto; margin-top: 10px; }
+.wg-code { margin-top: 10px; border-radius: 0.85rem; }
 .wg-code .markdown [data-streamdown="code-block"] { margin: 0; }
 .wg-building { flex-direction: row; align-items: center; gap: 14px; min-height: 64px; }
 

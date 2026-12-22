@@ -7,6 +7,7 @@
 // frame-protocol.ts come out. A frame that stops answering is taken away.
 
 import { MessageResponse } from "@/components/ai-elements/message";
+import { ScrollFade } from "@/components/ScrollFade";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAppearance } from "@/lib/appearance";
@@ -83,7 +84,7 @@ function Stopped({ app, text, children }: { app: AppSource; text: string; childr
       <p className="wg-label">{text}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         {children}
-        {app.html && <Button variant="ghost" className="h-8 rounded-full px-3.5" aria-expanded={code} onClick={() => setCode(!code)}>{code ? "Hide code" : "Show code"}</Button>}
+        {app.html && <Button variant={children ? "ghost" : "outline"} className="h-8 rounded-full px-3.5" aria-expanded={code} onClick={() => setCode(!code)}>{code ? "Hide code" : "Show code"}</Button>}
       </div>
       {code && <Code html={app.html} />}
     </div>
@@ -91,8 +92,10 @@ function Stopped({ app, text, children }: { app: AppSource; text: string; childr
 }
 
 const Code = ({ html }: { html: string }) => (
-  <div className="wg-code thin-scroll">
-    <MessageResponse>{`~~~~html\n${html.replace(/^~~~~/gm, "~~~")}\n~~~~`}</MessageResponse>
+  <div className="wg-code">
+    <ScrollFade from="from-(--code)" className="max-h-[min(60dvh,480px)]">
+      <MessageResponse>{`~~~~html\n${html.replace(/^~~~~/gm, "~~~")}\n~~~~`}</MessageResponse>
+    </ScrollFade>
   </div>
 );
 
