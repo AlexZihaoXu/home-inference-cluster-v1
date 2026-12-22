@@ -159,8 +159,11 @@ export function toPiMessages(items: HistoryItem[], model: Model<"openai-completi
 
 /** How answers are written (kept short: it is part of every request). */
 const STYLE_PROMPT =
-  "Start with the direct answer in a sentence or two, then add only the detail that helps. Write short paragraphs. " +
-  "In longer answers use Markdown headings; use a table to compare things and a list for steps or options. Keep small talk and simple questions to plain sentences.";
+  "Talk like a knowledgeable friend: plain words, contractions, no report. Give the answer first, in a sentence or two, then only what helps with this question, and stop. " +
+  "Match the length to the question: a casual one-line question gets a short reply. " +
+  "Prefer short paragraphs; use a list for steps or several options, and a small table only when several things are compared on several points. " +
+  "Use headings only for long answers with separate parts, never for one or two sections. " +
+  "When asked to compare or choose, say what you would pick and why. No introductions, summaries or conclusions that repeat the answer.";
 
 export function systemPrompt(now = new Date(), tools = false): string {
   const base = `You are a helpful assistant. ${STYLE_PROMPT} Current date: ${now.toISOString().slice(0, 10)}.`;
