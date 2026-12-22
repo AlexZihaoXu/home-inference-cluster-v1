@@ -18,6 +18,7 @@ import {
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { FILES_PROMPT } from "./files/prompt.ts";
 import { NodeQueue } from "./node-queue.ts";
+import { PHOTOS_PROMPT } from "./photos/prompt.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
 import { TOOL_LIMIT_TEXT, type StepView, type StoredSteps } from "./steps.ts";
@@ -175,7 +176,7 @@ const STYLE_PROMPT =
 /** `web`, `widgets`, `files`: which of them this request can use. */
 export function systemPrompt(now = new Date(), web = false, widgets = false, files = false): string {
   const base = `You are a helpful assistant. ${STYLE_PROMPT} Current date: ${now.toISOString().slice(0, 10)}.`;
-  return [base, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(web ? [TOOLS_PROMPT] : [])].join("\n\n");
+  return [base, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : [])].join("\n\n");
 }
 
 export class NodeClient {

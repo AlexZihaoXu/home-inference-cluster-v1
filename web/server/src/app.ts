@@ -11,6 +11,9 @@ import { fileNote, Files } from "./files/state.ts";
 import { FileSpace, makeFileTools } from "./files/tools.ts";
 import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
+import { Photos, type PictureFetch } from "./photos/photos.ts";
+import { type ImageSearch, ParallelImageSearch } from "./photos/search.ts";
+import { StubImageSearch, stubPicture } from "./photos/stub.ts";
 import { errorText, parseEventId, RunManager, type Generate, type Run, type WireEvent } from "./runs.ts";
 import { deriveStats, parseStats } from "./stats.ts";
 import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type UiSource } from "./steps.ts";
@@ -100,6 +103,7 @@ export function createApp(
   config: Config,
   opts: {
     node?: NodeClient; flushMs?: number; keepMs?: number; webTools?: { search: SearchProvider; pages: PageReader };
+    images?: { search: ImageSearch; fetch: PictureFetch };
     /** The time of day, and ms that are never set back; tests bring their own. */
     now?: () => number; clock?: () => number;
   } = {},
@@ -142,8 +146,14 @@ export function createApp(
         ? { search: new StubSearchProvider(700), pages: new StubPageReader(700) }
         : null);
 
+  // Pictures in answers. Their hosts are asked for pictures only, and what comes is checked by its bytes.
+  const picture: PictureFetch = (u, o) => proxiedSafeFetch(proxy, u, { ...o, maxRedirects: 3, accept: "image/avif,image/webp,image/jpeg,image/png,image/gif;q=0.8,*/*;q=0.1" });
+  const images = opts.images ?? (config.webTools === "stub" ? { search: new StubImageSearch(700), fetch: stubPicture } : { search: web ? new ParallelImageSearch({ fetch: searchFetch }) : null, fetch: picture });
+  const photos = new Photos({ store, dir: join(config.dataDir, "photos"), ...images });
+
   const runs = new RunManager({
     newId: () => newId(12),
+    onText: (run, d) => d.includes(">") && photos.follow(run.chatId, run.messageId, run.text),
     flushMs: opts.flushMs,
     keepMs: opts.keepMs,
     persistence: {
@@ -206,6 +216,7 @@ export function createApp(
       atts.set(a.message_id, l);
     }
     const run = runs.get(c.id);
+    const pictures = photos.ofChat(c.id);
     const files = new Files(store.fileRows(c.id), path.map((m) => m.id));
     /** Sources by number from the replies so far on the path: a later reply may cite them again. */
     let numbered = new Map<string, UiSource>();
@@ -228,6 +239,7 @@ export function createApp(
           versions: { index: sib.findIndex((s) => s.id === m.id), ids: sib.map((s) => s.id) },
           attachments: (atts.get(m.id) ?? []).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime })),
           files: files.cards.get(m.id) ?? [],
+          photos: pictures.get(m.id) ?? [],
         };
       }),
       files: [...files.all.values()].map((f) => ({
@@ -314,6 +326,11 @@ export function createApp(
     }
   }
 
+  function deleteChat(id: string) {
+    removeFiles(store.deleteChat(id));
+    photos.removeOrphans();
+  }
+
   /** Images of deleted accounts: also those that a stop of the server left behind. */
   function removeLeftFiles() {
     for (const f of accounts.filesToRemove()) {
@@ -335,6 +352,7 @@ export function createApp(
     for (const id of chats) runs.forget(id);
     sessionsEnded();
     removeLeftFiles();
+    photos.removeOrphans();
   }
 
   /** What an open stream does when its session has ended, by session. */
@@ -456,12 +474,13 @@ export function createApp(
           messages.set(src.id, row.id);
         }
         store.copyFileRows(chat.id, copy.id, messages);
+        photos.copy(chat.id, copy.id, messages);
         if (parent) showLeaf(copy.id, parent);
         if (chat.title) store.setTitle(copy.id, chat.title);
       })();
     } catch (err) {
       removeFiles(copied);
-      store.deleteChat(copy.id);
+      deleteChat(copy.id);
       throw err;
     }
     store.touchChat(copy.id, ttl);
@@ -566,6 +585,33 @@ export function createApp(
         ...cache,
         "Content-Disposition": "inline",
         "Content-Security-Policy": "default-src 'none'; sandbox",
+      },
+    });
+  }
+
+  /** The pictures of one <photos> tag in a reply: waits for them, some seconds at most. */
+  async function photosFor(chat: ChatRow, q: URLSearchParams, me: Me): Promise<Response> {
+    const m = store.getMessage(q.get("message") ?? "");
+    if (!m || m.chat_id !== chat.id || m.role !== "assistant") return fail(404, "not found");
+    const run = runs.get(chat.id);
+    const items = await photos.get(chat.id, m.id, run?.messageId === m.id ? run.text : m.content, q.get("query") ?? "");
+    me.check();
+    return json({ items });
+  }
+
+  async function photo(req: Request, id: string, n: string, me: Me): Promise<Response> {
+    const p = /^\d$/.test(n) ? await photos.picture(id, Number(n), me.user.id) : null;
+    me.check();
+    if (!p) return fail(404, "not found");
+    const cache = { "Cache-Control": "private, no-cache", ETag: `"${id}-${n}"` }; // as for attachments
+    if (req.headers.get("if-none-match") === cache.ETag) return new Response(null, { status: 304, headers: cache });
+    return new Response(p.body, {
+      headers: {
+        "Content-Type": p.mime,
+        ...cache,
+        "Content-Disposition": "inline",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cross-Origin-Resource-Policy": "same-origin",
       },
     });
   }
@@ -719,6 +765,7 @@ export function createApp(
     signedIn("GET", "/api/site-icon", (c, me) => siteIcon(c.url.searchParams.get("host") ?? "", me)),
     signedIn("POST", "/api/attachments", (c, me) => upload(c.req, me), true),
     signedIn("GET", "/api/attachments/:id", (c, me) => attachment(c.req, c.params.id!, me)),
+    signedIn("GET", "/api/photos/:id/:n", (c, me) => photo(c.req, c.params.id!, c.params.n!, me)),
 
     ownChat("GET", "/api/chats/:chat", (_c, chat) => {
       if (chat.incognito) store.extendIncognito(chat.id, ttl);
@@ -735,7 +782,7 @@ export function createApp(
     }),
     ownChat("DELETE", "/api/chats/:chat", (_c, chat) => {
       runs.forget(chat.id);
-      removeFiles(store.deleteChat(chat.id));
+      deleteChat(chat.id);
       return json({ ok: true });
     }),
     ownChat("POST", "/api/chats/:chat/messages", (c, chat) => send(chat, c.body)),
@@ -743,6 +790,7 @@ export function createApp(
     ownChat("POST", "/api/chats/:chat/switch", (c, chat) => switchVersion(chat, c.body)),
     ownChat("POST", "/api/chats/:chat/branch", (c, chat) => branch(chat, c.body)),
     ownChat("GET", "/api/chats/:chat/files", (c, chat) => fileText(chat, c.url.searchParams.get("id") ?? "")),
+    ownChat("GET", "/api/chats/:chat/photos", (c, chat, me) => photosFor(chat, c.url.searchParams, me)),
     ownChat("POST", "/api/chats/:chat/files", (c, chat) => fileAction(chat, c.body)),
     ownChat("POST", "/api/chats/:chat/stop", (_c, chat) => json({ stopped: runs.stop(chat.id) })),
     ownChat("GET", "/api/chats/:chat/stream", (c, chat, me) => stream(c.req, c.server, chat, me)),
@@ -813,10 +861,10 @@ export function createApp(
           continue;
         }
         runs.forget(id);
-        removeFiles(store.deleteChat(id));
+        deleteChat(id);
       }
       for (const id of store.emptyChatsOlderThan(now - 3600_000)) {
-        if (!runs.isBusy(id)) removeFiles(store.deleteChat(id));
+        if (!runs.isBusy(id)) deleteChat(id);
       }
       removeFiles(store.deleteOrphanAttachments(now - 3600_000));
       accounts.sweep();
@@ -824,6 +872,7 @@ export function createApp(
     },
     async shutdown() {
       setup.stop();
+      photos.shutdown();
       clearInterval(streamCheck);
       runs.shutdown();
       await node.queue?.shutdown(); // (tests bring their own node)

@@ -365,6 +365,8 @@ export interface RunManagerOptions {
   keepMs?: number;
   /** Runs after the reply ended, before the run closes (for example, writing the chat title). `endNow` aborts it. */
   afterEnd?: (run: Run, signal: AbortSignal) => Promise<void>;
+  /** The answer grew by `delta`. */
+  onText?: (run: Run, delta: string) => void;
   newId: () => string;
 }
 
@@ -400,7 +402,10 @@ export class RunManager {
     const sink: GenerateSink = {
       waiting: (on) => run.onWaiting(on),
       thinking: (d) => run.onThinking(d),
-      text: (d) => run.onText(d),
+      text: (d) => {
+        run.onText(d);
+        this.opt.onText?.(run, d);
+      },
       turnStart: () => run.onTurnStart(),
       turnEnd: (calls) => run.onTurnEnd(calls),
       fileDraft: (d) => run.onFileDraft(d),

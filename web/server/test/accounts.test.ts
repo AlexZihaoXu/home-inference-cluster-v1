@@ -14,6 +14,7 @@ import { createApp, type App } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import type { NodeClient } from "../src/llm.ts";
+import { drawPng } from "../src/photos/stub.ts";
 
 const DAY = 86_400_000;
 const PW = "correct horse battery";
@@ -580,6 +581,7 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "admin"; body?: object
   "POST /api/attachments": { rule: "own-data" },
   // A thing with an id: for others it doesn't exist.
   "GET /api/attachments/:id": { rule: "own-thing" },
+  "GET /api/photos/:id/:n": { rule: "own-thing" },
   "GET /api/chats/:chat": { rule: "own-thing" },
   "PATCH /api/chats/:chat": { rule: "own-thing", body: { title: "taken" } },
   "POST /api/chats/:chat/messages": { rule: "own-thing", body: { text: "hello", parentId: "MESSAGE" } },
@@ -587,6 +589,7 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "admin"; body?: object
   "POST /api/chats/:chat/switch": { rule: "own-thing", body: { messageId: "MESSAGE" } },
   "POST /api/chats/:chat/branch": { rule: "own-thing", body: { messageId: "MESSAGE" } },
   "GET /api/chats/:chat/files": { rule: "own-thing" },
+  "GET /api/chats/:chat/photos": { rule: "own-thing" },
   "POST /api/chats/:chat/files": { rule: "own-thing", body: { action: "keep", path: "a.md", id: "x", messageId: "MESSAGE" } },
   "POST /api/chats/:chat/stop": { rule: "own-thing", body: {} },
   "GET /api/chats/:chat/stream": { rule: "own-thing" },
@@ -604,26 +607,30 @@ describe("every route", () => {
   let b: Browser & { id: string };
   let c: { id: string; userMessageId: string; messageId: string };
   let image = "";
+  let picture = "";
   /** The path and body of a route, filled in with Ada's things. */
   const real = (key: string, body?: object) => {
     const [method, path] = key.split(" ") as [string, string];
-    const id = path.includes("attachments") ? image : a.id;
-    const query = path.endsWith("search") ? "?q=secret" : path.endsWith("site-icon") ? "?host=example.com" : path.endsWith("/files") ? "?id=x" : "";
-    return { method, path: path.replace(":chat", c.id).replace(":id", id) + query, body: body && JSON.parse(JSON.stringify(body).replace("MESSAGE", c.messageId)) };
+    const id = path.includes("attachments") ? image : path.includes("/api/photos") ? picture : a.id;
+    const query = path.endsWith("search") ? "?q=secret" : path.endsWith("site-icon") ? "?host=example.com" : path.endsWith("/files") ? "?id=x" : path.endsWith("/photos") ? `?message=${c.messageId}&query=x` : "";
+    return { method, path: path.replace(":chat", c.id).replace(":id", id).replace(":n", "0") + query, body: body && JSON.parse(JSON.stringify(body).replace("MESSAGE", c.messageId)) };
   };
-  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "invites", "runs", "files"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
+  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "invites", "runs", "files", "photo_sets"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
   const setUp = async () => {
     s = new Site();
     a = await s.admin();
     b = await s.guest(a, "Bo");
     c = await a.chat("secret");
     image = (await a.get(`/api/chats/${c.id}`)).body.messages[0].attachments[0].id;
+    const item = { url: "https://example.org/a.png", title: "A", page: "https://example.org/", width: 400, height: 300 };
+    picture = s.app.store.addPhotoSet({ chat_id: c.id, message_id: c.messageId, query: "a", items: JSON.stringify([item]) }).id;
+    writeFileSync(join(s.dir, "photos", `${picture}-0`), drawPng(400, 300));
   };
 
   test("has a rule here, the same as in the code", async () => {
     await setUp();
     const inCode: Record<string, string> = Object.fromEntries(s.app.routes.map((r) => [`${r.method} ${r.path}`, r.rule]));
-    const here = Object.fromEntries(Object.entries(ROUTES).map(([k, r]) => [k, r.rule === "own-data" || k === "GET /api/attachments/:id" ? "signed-in" : r.rule === "own-thing" ? "own-chat" : r.rule]));
+    const here = Object.fromEntries(Object.entries(ROUTES).map(([k, r]) => [k, r.rule === "own-data" || k === "GET /api/attachments/:id" || k === "GET /api/photos/:id/:n" ? "signed-in" : r.rule === "own-thing" ? "own-chat" : r.rule]));
     expect(inCode).toEqual(here);
   });
 
@@ -656,7 +663,7 @@ describe("every route", () => {
       const got = await b.ask(q.method, q.path, q.body);
       expect([key, got.status]).toEqual([key, r.rule === "admin" ? 403 : 404]);
       // The same as for something that never was.
-      if (r.rule === "own-thing") expect(got.body).toEqual((await b.ask(q.method, q.path.replace(c.id, "nothing").replace(image, "nothing"), q.body)).body);
+      if (r.rule === "own-thing") expect(got.body).toEqual((await b.ask(q.method, q.path.replace(c.id, "nothing").replace(image, "nothing").replace(picture, "nothing"), q.body)).body);
     }
     expect(dump()).toBe(before);
     // The owner gets all of them.

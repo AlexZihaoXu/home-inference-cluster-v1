@@ -695,6 +695,31 @@ const MATH = md([
   "$$",
 ]);
 
+// ---------------------------------------------------------------------------------------------------------
+// Pictures (INF-5). With web_tools "stub" the server draws them itself (server/src/photos/stub.ts).
+
+const photos = (key: string, about: string, answer: string): Sample => ({ key, about, titles: ["Pictures in an answer"], think: ["Pictures help here."], answer, rotate: false });
+const PHOTOS = md([
+  "A red panda is a small, fox-sized animal with **rusty-red fur**, a black belly and legs, and a long bushy tail with rings. It lives in the mountain forests of the eastern Himalayas.",
+  "",
+  '<photos query="red panda in a tree" count="2"/>',
+  "",
+  "It spends most of the day asleep on a branch and comes down at dusk to look for bamboo. Despite the name it isn't a close relative of the giant panda.",
+]);
+
+const PHOTO_SAMPLES: Sample[] = [
+  photos("/photos", "two pictures between paragraphs", PHOTOS),
+  photos("/photo", "one picture at the end", 'It\'s a tall concrete tower with a pod near the top, lit in changing colours at night.\n\n<photos query="CN Tower at night" count="1"/>'),
+  photos("/photos3", "only three pictures, no text", '<photos query="lighthouse" count="3"/>'),
+  photos("/photos4", "four pictures, then a list", 'Four that are worth the drive:\n\n<photos query="mountain lake" count="4"/>\n\n- Go early, before the car park fills up.\n- Take something warm.'),
+  photos("/twophotos", "two rows, to compare", 'The **XM5** is smoother and rounder, the **XM4** has more edges.\n\n<photos query="round headphones" count="2"/>\n\n<photos query="angular headphones" count="2"/>\n\nBoth fold flat.'),
+  photos("/nophotos", "nothing is found, or nothing loads: the space folds away", 'Before the first one.\n\n<photos query="nothing like it" count="2"/>\n\nBetween them.\n\n<photos query="broken pictures" count="3"/>\n\nAfter the last one.'),
+  photos("/onlynophotos", "nothing is found and there's no text", '<photos query="nothing at all" count="2"/>'),
+  photos("/slowphotos", "a slow search: the reply is over before the pictures come", PHOTOS.replace("red panda in a tree", "slow red panda")),
+  photos("/photowidget", "pictures next to a widget", 'Ties the knot, then a list to tick off.\n\n<photos query="bowline knot steps" count="2"/>\n\n<widget title="Bowline">\n  <checklist>\n    <item title="Make a small loop"/>\n    <item title="Bring the end up through it"/>\n    <item title="Around the rope and back down"/>\n  </checklist>\n</widget>'),
+  photos("/photocode", "the tag in code stays code", 'Write it like this:\n\n```html\n<photos query="red panda" count="2"/>\n```\n\nInline it\'s `<photos query="x"/>`.'),
+];
+
 export const SAMPLES: Sample[] = [
   { key: "/short", about: "one-liner", titles: ["Quick question", "Short answer", "One-line reply"], think: ["A one-line answer is enough here."], answer: "Yes — a 7-day release-age delay blocks most freshly published malicious package versions.", rotate: true },
   { key: "/explain", about: "medium explanation with headings and paragraphs", titles: ["How HTTPS works", "HTTPS handshake explained", "Why HTTPS keeps data private"], think: ["The user wants an explanation of HTTPS. Structure: handshake, after the handshake, limits.", "Keep it concrete and avoid too much jargon; define certificate and forward secrecy briefly."], answer: EXPLAIN, rotate: true },
@@ -739,6 +764,7 @@ export const SAMPLES: Sample[] = [
   { key: "/turns", about: "waits for its turn before the first word, in the middle of thinking and of the answer", titles: ["Taking turns", "Waiting for a turn", "Written in parts"], think: ["Others are being answered at the same time, so this comes in parts."], answer: TURNS, behaviour: "turns", rotate: false },
   { key: "/instant", about: "instant tiny reply, no thinking", titles: ["Instant reply", "Quick ping", "Ping"], think: [], answer: "Pong.", behaviour: "instant", rotate: false },
   ...WIDGET_SAMPLES,
+  ...PHOTO_SAMPLES,
 ];
 
 export const HELP = md([

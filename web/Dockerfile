@@ -9,8 +9,8 @@ WORKDIR /src/ui
 COPY ui/package.json ui/bun.lock ui/bunfig.toml ./
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY ui/ ./
-# The mock's widget samples are test data for the parser and the drawing.
-COPY dev/widget-samples.ts /src/dev/
+# Test data for the parser and the drawing: the mock's widget samples, and what counts as a <photos> tag.
+COPY dev/widget-samples.ts dev/photo-cases.ts /src/dev/
 RUN bunx tsc --noEmit -p . && bun test src && bunx --bun vite build
 
 FROM ${BUN_IMAGE} AS server

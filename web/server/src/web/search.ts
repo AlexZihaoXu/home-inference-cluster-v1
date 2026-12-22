@@ -154,7 +154,36 @@ export interface McpSearchOptions {
   fetch?: typeof fetch;
 }
 
-/** One tools/call to a search service's MCP endpoint. */
+/** One tools/call to a search service's MCP endpoint: the text of its result. Throws SearchError. */
+export async function callMcpTool(
+  service: string, url: string, params: { name: string; arguments: Record<string, unknown> },
+  opt: { signal?: AbortSignal; timeoutMs?: number; fetch?: typeof fetch } = {},
+): Promise<string> {
+  const timeoutMs = opt.timeoutMs ?? 12_000;
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const signal = opt.signal ? AbortSignal.any([opt.signal, deadline]) : deadline;
+  let res: Response;
+  let body: string;
+  try {
+    res = await (opt.fetch ?? fetch)(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "User-Agent": SEARCH_USER_AGENT },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }),
+      redirect: "error",
+      signal,
+    });
+    body = await readText(res, MAX_BODY);
+  } catch (err) {
+    if (opt.signal?.aborted) throw new SearchError("failed", "cancelled");
+    if (deadline.aborted) throw new SearchError("timeout", `${service} timed out after ${Math.round(timeoutMs / 1000)} s`);
+    throw new SearchError("failed", `could not reach ${service}: ${(err as Error).message?.slice(0, 200) ?? String(err)}`);
+  }
+  if (res.status === 429) throw new SearchError("rate_limited", `${service} is rate-limited right now (HTTP 429)`);
+  if (!res.ok) throw new SearchError("failed", `${service} answered HTTP ${res.status}`);
+  return parseToolReply(body, service);
+}
+
+/** A search service called through its MCP endpoint. */
 abstract class McpSearchProvider implements SearchProvider {
   abstract readonly name: string;
   protected abstract readonly service: string;
@@ -178,28 +207,7 @@ abstract class McpSearchProvider implements SearchProvider {
   }
 
   private async request(query: string, o: { signal?: AbortSignal; numResults: number }): Promise<SearchResult[]> {
-    const timeoutMs = this.opt.timeoutMs ?? 12_000;
-    const deadline = AbortSignal.timeout(timeoutMs);
-    const signal = o.signal ? AbortSignal.any([o.signal, deadline]) : deadline;
-    let res: Response;
-    let body: string;
-    try {
-      res = await (this.opt.fetch ?? fetch)(this.endpoint(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "User-Agent": SEARCH_USER_AGENT },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: this.call(query, o.numResults) }),
-        redirect: "error",
-        signal,
-      });
-      body = await readText(res, MAX_BODY);
-    } catch (err) {
-      if (o.signal?.aborted) throw new SearchError("failed", "cancelled");
-      if (deadline.aborted) throw new SearchError("timeout", `${this.service} timed out after ${Math.round(timeoutMs / 1000)} s`);
-      throw new SearchError("failed", `could not reach ${this.service}: ${(err as Error).message?.slice(0, 200) ?? String(err)}`);
-    }
-    if (res.status === 429) throw new SearchError("rate_limited", `${this.service} is rate-limited right now (HTTP 429)`);
-    if (!res.ok) throw new SearchError("failed", `${this.service} answered HTTP ${res.status}`);
-    const text = parseToolReply(body, this.service);
+    const text = await callMcpTool(this.service, this.endpoint(), this.call(query, o.numResults), { ...this.opt, signal: o.signal });
     return text ? this.parse(text, o.numResults) : [];
   }
 }

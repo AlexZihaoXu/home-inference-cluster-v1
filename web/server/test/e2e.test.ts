@@ -474,4 +474,17 @@ describe("web server against the mock node", () => {
     expect(v.messages[3].content).toContain("`/table`");
     expect(v.messages[3].thinking).toBe("");
   });
+
+  test("pictures: chosen while the reply is written, served from here", async () => {
+    const { chat } = await api("/api/chats", { method: "POST", json: {} });
+    const sent = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "/photos", effort: "low" } });
+    const v = await waitIdle(chat.id);
+    const query = "red panda in a tree";
+    const { items } = await api(`/api/chats/${chat.id}/photos?${new URLSearchParams({ message: sent.messageId, query })}`);
+    expect(items).toHaveLength(2);
+    expect(v.messages[1].content).toContain(`<photos query="${query}"`);
+    expect((await api(`/api/chats/${chat.id}`)).messages[1].photos).toEqual([{ query, items }]);
+    const r = await fetch(base + items[0].src);
+    expect([r.status, r.headers.get("content-type")]).toEqual([200, "image/png"]);
+  });
 });

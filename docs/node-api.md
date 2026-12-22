@@ -549,7 +549,7 @@ Not built yet; this is what it needs from the node.
 
 ## 12. Web proxy
 
-Optional, off by default. The web UI's chat tools (`web_search`, `open_page`) can send their HTTP requests through a
+Optional, off by default. The web UI's chat tools (`web_search`, `open_page`, and the pictures in answers) can send their HTTP requests through a
 node, so websites see the node's connection instead of the web server's. **The logic stays on the web server**
 (search parsing, page extraction, which links may be opened); the node only makes the request and returns the raw
 reply.

@@ -56,6 +56,17 @@ export interface AttachmentRow {
   position: number;
 }
 
+/** What one <photos> tag of an answer shows. */
+export interface PhotoSetRow {
+  id: string;
+  chat_id: string;
+  message_id: string;
+  query: string;
+  /** JSON: StoredPhoto[] (photos/photos.ts), in the order shown; empty when nothing was found. */
+  items: string;
+  created_at: number;
+}
+
 const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 /** Random URL-safe id (base62, ~95 bits for 16 chars). */
 export function newId(len = 16): string {
@@ -187,6 +198,21 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   },
   // 6: accounts (accounts/store.ts).
   migrateAccounts,
+  // 7: the pictures chosen for an answer (photos/photos.ts): one row for each <photos> tag, also when none was found.
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS photo_sets (
+        id TEXT PRIMARY KEY,
+        chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        query TEXT NOT NULL,
+        items TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        UNIQUE (message_id, query)
+      );
+      CREATE INDEX IF NOT EXISTS photo_sets_chat ON photo_sets(chat_id);
+    `);
+  },
 ];
 
 export function migrate(db: Database): number {
@@ -432,6 +458,27 @@ export class Store {
       const copy = this.addFileRow(toChat, message, { ...r, content, versions: r.versions === null ? null : r.versions === 1, ref: r.ref && (ids.get(r.ref) ?? null) });
       ids.set(r.id, copy.id);
     }
+  }
+
+  // ---- the pictures in answers (their files: photos/photos.ts) ----
+
+  photoSets(chatId: string): PhotoSetRow[] {
+    return this.db.query<PhotoSetRow, [string]>("SELECT * FROM photo_sets WHERE chat_id = ? ORDER BY created_at, id").all(chatId);
+  }
+
+  photoSet(id: string, userId: string): PhotoSetRow | null {
+    return this.db.query<PhotoSetRow, [string, string]>("SELECT p.* FROM photo_sets p JOIN chats c ON c.id = p.chat_id WHERE p.id = ? AND c.user_id = ?").get(id, userId);
+  }
+
+  photoSetIds(): Set<string> {
+    return new Set(this.db.query<{ id: string }, []>("SELECT id FROM photo_sets").all().map((r) => r.id));
+  }
+
+  /** Fails when the message is gone. */
+  addPhotoSet(p: Pick<PhotoSetRow, "chat_id" | "message_id" | "query" | "items">): PhotoSetRow {
+    const row: PhotoSetRow = { id: newId(), ...p, created_at: Date.now() };
+    this.db.query("INSERT INTO photo_sets (id, chat_id, message_id, query, items, created_at) VALUES ($id, $chat_id, $message_id, $query, $items, $created_at)").run(named(row));
+    return row;
   }
 
   // ---- runs ----
