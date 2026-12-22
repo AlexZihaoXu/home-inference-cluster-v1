@@ -115,7 +115,7 @@ export function makeWebTools(opts: { search: SearchProvider; pages: PageReader; 
     label: "Open a web page",
     description:
       "Open a web page and read its main text as Markdown (HTML and plain text only, no PDFs). " +
-      "Only URLs from your search results or from the user's messages can be opened.",
+      "Only URLs from your search results or from the user's messages can be opened, and their parent pages (such as a project's main page).",
     parameters: {
       type: "object",
       properties: { url: { type: "string", description: "The full http(s) URL to open." } },
@@ -127,7 +127,7 @@ export function makeWebTools(opts: { search: SearchProvider; pages: PageReader; 
       const fail = (msg: string, error: string) => text(msg, { kind: "page", url, finalUrl: null, title: "", chars: 0, cut: false, error }, true);
       if (!opts.allowed.has(url)) {
         return fail(
-          "This URL can't be opened: only URLs from your search results or from the user's messages are allowed. Search for it first if you need it.",
+          "This URL can't be opened: only URLs from your search results or from the user's messages, and their parent pages, are allowed. Search for it first if you need it.",
           "not from search results or the user's messages",
         );
       }

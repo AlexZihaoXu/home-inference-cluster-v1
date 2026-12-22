@@ -248,6 +248,16 @@ describe("allowed links", () => {
     expect(a.has("https://evil.example/?q=secret")).toBe(false);
     expect(a.has("http://100.100.1.2:8090/")).toBe(false);
   });
+
+  test("a listed link's parent pages are allowed, nothing beside or below it", () => {
+    const a = new AllowedLinks();
+    a.add("https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md?plain=1");
+    for (const ok of ["https://github.com/Niko1221/Strata", "https://github.com/Niko1221/", "https://github.com", "https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md"]) expect(a.has(ok)).toBe(true);
+    for (const no of [
+      "https://github.com/Niko1221/Strata?q=secret", "https://github.com/Niko1221/Strata/issues", "https://github.com/Niko1221/Str", "https://github.com/other",
+      "https://gist.github.com/Niko1221", "https://github.com:8443/Niko1221", "https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md?plain=2",
+    ]) expect(a.has(no)).toBe(false);
+  });
 });
 
 const EXA_SSE = `event: message

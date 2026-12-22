@@ -6,6 +6,10 @@
 // URLs are compared after normalising: http and https count as the same, the host is lowercased and
 // a leading "www." dropped, the default port, the fragment and a trailing slash are ignored. The
 // query string must match.
+//
+// A listed URL's parent pages are allowed too, without a query ("github.com/a/b" when
+// "github.com/a/b/blob/main/README.md" is listed): a parent holds nothing that isn't already in the
+// listed URL, so it can't carry anything new out.
 
 export function linkKey(raw: string): string | null {
   let u: URL;
@@ -38,12 +42,24 @@ export function urlsInText(text: string): string[] {
   return out;
 }
 
+/** The keys of a URL's parent pages, down to the site's root. */
+function parentKeys(key: string): string[] {
+  const path = key.split("?")[0]!;
+  const parts = path.split("/");
+  const out: string[] = [];
+  if (path !== key) out.push(path); // the page itself, without its query
+  for (let n = parts.length - 1; n >= 1; n--) out.push(parts.slice(0, n).join("/").replace(/\/+$/, ""));
+  return out;
+}
+
 export class AllowedLinks {
   private readonly keys = new Set<string>();
 
   add(url: string) {
     const k = linkKey(url);
-    if (k) this.keys.add(k);
+    if (!k) return;
+    this.keys.add(k);
+    for (const p of parentKeys(k)) this.keys.add(p);
   }
 
   addText(text: string) {
