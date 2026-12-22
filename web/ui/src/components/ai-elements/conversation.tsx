@@ -1,26 +1,69 @@
 // Copied from vercel/ai-elements@3f8282d packages/elements/src/conversation.tsx
 // (registry sha256 ac2589ea88b2a231…, Apache-2.0, see ./LICENSE).
 // Changes: import paths; ConversationEmptyState, ConversationDownload and the `ai` UIMessage type removed;
-// the scroll button restyled; `initial` scroll is instant.
+// the scroll button restyled; `initial` scroll is instant; soft fades at the top and bottom edge (EdgeFades).
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ArrowDownIcon } from "lucide-react";
 import type { ComponentProps } from "react";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
 
-export const Conversation = ({ className, ...props }: ConversationProps) => (
+export const Conversation = ({ className, children, ...props }: ConversationProps) => (
   <StickToBottom
     className={cn("relative flex-1 overflow-y-hidden", className)}
     initial="instant"
     resize="smooth"
     role="log"
     {...props}
-  />
+  >
+    {(context) => (
+      <>
+        {typeof children === "function" ? children(context) : children}
+        <EdgeFades />
+      </>
+    )}
+  </StickToBottom>
 );
+
+/** Pixels of hidden text over which a fade comes in fully, so it never pops in or out. */
+const FADE_IN_PX = 32;
+
+/** Text fades out at the edges of the scroll area instead of being cut off, only where there is more to scroll to.
+ * Set directly on scroll, without rendering. They stop short of the scrollbar (right-3). */
+function EdgeFades() {
+  const { scrollRef, contentRef } = useStickToBottomContext();
+  const top = useRef<HTMLDivElement>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () => {
+      const above = el.scrollTop;
+      const below = el.scrollHeight - el.clientHeight - el.scrollTop;
+      if (top.current) top.current.style.opacity = String(Math.min(1, Math.max(0, above / FADE_IN_PX)));
+      if (bottom.current) bottom.current.style.opacity = String(Math.min(1, Math.max(0, below / FADE_IN_PX)));
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const size = new ResizeObserver(update);
+    size.observe(el);
+    if (contentRef.current) size.observe(contentRef.current);
+    return () => {
+      el.removeEventListener("scroll", update);
+      size.disconnect();
+    };
+  }, [scrollRef, contentRef]);
+  return (
+    <>
+      <div ref={top} aria-hidden style={{ opacity: 0 }} className="pointer-events-none absolute top-0 right-3 left-0 h-10 bg-linear-to-b from-background to-transparent" />
+      <div ref={bottom} aria-hidden style={{ opacity: 0 }} className="pointer-events-none absolute right-3 bottom-0 left-0 h-14 bg-linear-to-t from-background to-transparent" />
+    </>
+  );
+}
 
 export type ConversationContentProps = ComponentProps<typeof StickToBottom.Content>;
 
@@ -41,7 +84,7 @@ export const ConversationScrollButton = ({ className, ...props }: ConversationSc
     !isAtBottom && (
       <Button
         className={cn(
-          "absolute bottom-4 left-[50%] translate-x-[-50%] rounded-full bg-background shadow-md hover:bg-muted",
+          "absolute bottom-4 left-[50%] z-10 translate-x-[-50%] rounded-full bg-background shadow-md hover:bg-muted",
           className,
         )}
         onClick={handleScrollToBottom}
