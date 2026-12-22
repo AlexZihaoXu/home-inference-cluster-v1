@@ -9,6 +9,7 @@ import { canRun, run, type Trace } from "./automaton";
 import { describe, describeSequence, parseFlow, parseMachine, parseSequence, parseTree, type Graph, type Sequence } from "./graph";
 import { useAppear, useHost, useWidth } from "./host";
 import { ARROW, layoutGraph, layoutSequence, layoutTree, type Layout, type Point, type Size } from "./layout";
+import { textWidth } from "./measure";
 import type { El } from "./parse";
 import type { Props } from "./resolve";
 import { SideScroll } from "./SideScroll";
@@ -17,15 +18,6 @@ const FONT = 14;
 const LABEL = 13;
 const LINE_H = 19;
 const RADIUS = 26;
-
-let pen: CanvasRenderingContext2D | null | undefined;
-function textWidth(s: string, size: number, mono = false): number {
-  pen ??= typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
-  if (!pen) return s.length * size * 0.56;
-  const css = getComputedStyle(document.documentElement);
-  pen.font = `${size}px ${mono ? css.getPropertyValue("--font-mono") || "monospace" : getComputedStyle(document.body).fontFamily}`;
-  return pen.measureText(s).width;
-}
 
 /** Lines no wider than `max`, broken at spaces. */
 function wrap(s: string, max: number, size: number): string[] {

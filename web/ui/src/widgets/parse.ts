@@ -14,6 +14,7 @@
 
 import { ALIASES, BARE, coerce, specOf } from "./catalog";
 import { matchBrace, parseExpr, parsePattern, Run, type Node, type Pattern } from "./expr";
+import { looksLikePlot } from "./plot";
 
 export type Piece = string | Node;
 /** A property: text with expressions in it (`label="For {n} people"`), one expression (`value={n * 2}`),
@@ -210,6 +211,8 @@ class WidgetParser {
   }
 
   private element(name: string, raw: Record<string, Attr>): El | null {
+    // <card> is a section, but one with two sides is a flashcard.
+    if (name === "card" && ("front" in raw || "back" in raw)) name = "flashcard";
     const alias = Object.hasOwn(ALIASES, name) ? ALIASES[name] : undefined;
     const tag = alias?.tag ?? name;
     const spec = specOf(tag);
@@ -333,6 +336,8 @@ class WidgetParser {
           el.source = s.slice(next, to);
           el.done = !!m || this.final;
           if (!m && this.final) this.note("shape", `<${t.name}> is never closed`);
+          // Equations in a <graph>: meant for the x/y plane.
+          if (el.tag === "graph" && looksLikePlot(el.source)) out[out.length - 1] = { ...this.element("plot", t.attrs)!, source: el.source, done: el.done };
           this.i = from = m && m.index < end ? m.index + m[0].length : to;
           continue;
         }

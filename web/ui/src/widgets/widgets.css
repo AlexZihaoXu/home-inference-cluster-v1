@@ -51,8 +51,8 @@
 /* Rows that follow each other are a list with thin lines between. */
 .wg-row + .wg-row { border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent); padding-top: 11px; margin-top: -3px !important; }
 /* Results, inputs and what follows read as groups: more air where one kind meets the other. */
-:is(.wg-stats, .wg-progress, .wg-bars, .wg-split, .wg-chart, .wg-row) + :is(.wg-slider, .wg-field, .wg-choice, .wg-stepper-large),
-:is(.wg-slider, .wg-field, .wg-choice, .wg-stepper-large) + :is(.wg-stats, .wg-progress, .wg-bars, .wg-split, .wg-chart, .wg-row, .wg-list) { margin-top: 10px !important; }
+:is(.wg-stats, .wg-progress, .wg-bars, .wg-split, .wg-chart, .wg-row, .wg-plot, .wg-formula) + :is(.wg-slider, .wg-field, .wg-choice, .wg-stepper-large),
+:is(.wg-slider, .wg-field, .wg-choice, .wg-stepper-large) + :is(.wg-stats, .wg-progress, .wg-bars, .wg-split, .wg-chart, .wg-row, .wg-list, .wg-plot, .wg-formula) { margin-top: 10px !important; }
 .wg-slider + .wg-slider { margin-top: 4px !important; }
 .wg-note { font-size: 14px; line-height: 1.5; color: var(--muted-foreground); }
 .wg-callout { border-radius: 12px; padding: 10px 13px; font-size: 14px; line-height: 1.5; background: color-mix(in srgb, var(--wg-tone) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wg-tone) 28%, transparent); }
@@ -232,6 +232,102 @@
 .wg-symbols [data-read="true"] { color: var(--muted-foreground); }
 .wg-symbols [data-now="true"] { background: color-mix(in srgb, var(--ring) 22%, transparent); color: var(--foreground); }
 
+/* Graphs on an x/y plane, number lines (INF-5). The surface behind them: for rims around labels and dots. */
+.wg { --wg-surface: var(--background); }
+.wg-card { --wg-surface: var(--card); }
+.wg-plot { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.wg-plane { position: relative; }
+.wg-plane-svg { display: block; overflow: visible; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.wg-plane-svg[data-move="true"] { cursor: crosshair; }
+.wg-plane-svg[data-held="true"] { cursor: grabbing; }
+.wg-fineline { stroke: color-mix(in srgb, var(--border) 45%, transparent); fill: none; }
+.wg-axisline { stroke: color-mix(in srgb, var(--foreground) 55%, transparent); fill: none; }
+.wg-cross { stroke: color-mix(in srgb, var(--foreground) 28%, transparent); stroke-dasharray: 3 3; fill: none; }
+.wg-stroke { stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
+.wg-stroke-fine { stroke-width: 1.5; }
+.wg-stroke-quiet { stroke-width: 1.5; }
+.wg-shade { opacity: 0.17; }
+.dark .wg-shade { opacity: 0.24; }
+.wg-shade[data-many="true"] { opacity: 0.1; }
+.dark .wg-shade[data-many="true"] { opacity: 0.16; }
+.wg-plot-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.wg-plot-head .wg-title + .wg-keys { margin-top: 4px; }
+.wg-plot-keys { min-height: 30px; align-content: center; }
+.wg-plane-svg text, .wg-numbers text { font-variant-numeric: tabular-nums; }
+.wg-ticks text, .wg-numbers text { font-size: 12px; fill: var(--muted-foreground); }
+.wg-ticks text, .wg-note-text { paint-order: stroke; stroke: var(--wg-surface); stroke-width: 4px; stroke-linejoin: round; }
+.wg-ticks .wg-var { font-style: italic; font-size: 13px; }
+.wg-plane-svg .wg-note-text, .wg-numbers .wg-note-text { font-size: 13px; fill: var(--foreground); }
+.wg-note-text.wg-strong { font-weight: 600; }
+.wg-numbers .wg-axisline { stroke-width: 1.25; }
+.wg-drop { stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.6; fill: none; }
+.wg-plot-keys { margin-bottom: 0; color: var(--foreground); gap: 4px 20px; font-size: 14px; }
+.wg-plot-keys li { display: flex; align-items: center; gap: 7px; min-width: 0; line-height: 1.5; }
+.wg-plot-keys li > span { min-width: 0; overflow-wrap: anywhere; }
+.wg-plot-keys sup, .wg-tip sup { font-size: 0.75em; line-height: 0; position: relative; top: -0.5em; vertical-align: baseline; }
+.wg-swatch { flex-shrink: 0; }
+.wg-plane .wg-tip { min-width: 0; z-index: 3; }
+.wg-tip-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.wg-plot-tools { display: flex; flex-shrink: 0; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--wg-surface) 88%, transparent); overflow: hidden; }
+.wg-plot-tools[data-corner="true"] { position: absolute; top: 4px; right: 4px; z-index: 1; }
+.wg-plot-tools button { display: flex; width: 32px; height: 28px; align-items: center; justify-content: center; color: var(--muted-foreground); outline: none; transition: background-color 150ms, color 150ms, width 160ms ease-out, opacity 160ms; touch-action: manipulation; }
+.wg-plot-tools button + button { border-left: 1px solid var(--border); }
+.wg-plot-tools button:hover:not(:disabled) { background: var(--accent); color: var(--foreground); }
+.wg-plot-tools button:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); border-radius: 8px; }
+.wg-plot-tools button[data-shown="false"] { width: 0; opacity: 0; }
+.wg-plot-tools button[data-shown="false"] + button { border-left-color: transparent; }
+.wg-drag { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; outline: none; z-index: 2; user-select: none; -webkit-user-select: none; }
+.wg-drag[data-on="true"] { cursor: grabbing; }
+.wg-drag-dot { width: 14px; height: 14px; border-radius: 999px; background: currentColor; border: 2px solid var(--wg-surface); box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 25%, transparent), 0 1px 3px rgb(0 0 0 / 0.3); transition: box-shadow 150ms; }
+.wg-drag:hover .wg-drag-dot { box-shadow: 0 0 0 6px color-mix(in srgb, currentColor 22%, transparent), 0 1px 3px rgb(0 0 0 / 0.3); }
+.wg-drag:is([data-on="true"], :focus-visible) .wg-drag-dot { box-shadow: 0 0 0 8px color-mix(in srgb, currentColor 28%, transparent), 0 1px 3px rgb(0 0 0 / 0.3); }
+.wg-drag-place { position: absolute; left: 50%; bottom: calc(100% - 4px); translate: -50% 0; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); color: var(--foreground); padding: 2px 8px; font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); opacity: 0; transition: opacity 120ms; pointer-events: none; }
+.wg-drag-place[data-side="below"] { bottom: auto; top: calc(100% - 4px); }
+.wg-drag:is(:hover, [data-on="true"], :focus-visible) .wg-drag-place { opacity: 1; }
+.wg-formula { display: flex; flex-direction: column; gap: 4px; }
+.wg-tex { padding-block: 2px; width: max-content; }
+.wg-tex .katex-display { margin: 0; text-align: left; }
+.wg-tex .katex-display > .katex { text-align: left; font-size: 1.15em; }
+.wg-formula-wait { height: 32px; }
+
+/* Quizzes and flashcards */
+.wg-quiz { display: flex; flex-direction: column; gap: 14px; }
+.wg-quiz-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.wg-quiz-dots { display: flex; gap: 4px; }
+.wg-quiz-dots span { height: 4px; flex: 1; max-width: 64px; border-radius: 999px; background: var(--wg-track); transition: background-color 200ms; }
+.wg-quiz-dots [data-now="true"] { background: var(--wg-quiet); }
+.wg-quiz-dots [data-state="good"] { background: var(--wg-good-fill); }
+.wg-quiz-dots [data-state="bad"] { background: var(--wg-bad-fill); }
+.wg-quiz-one { display: flex; flex-direction: column; gap: 14px; animation: wg-in 260ms cubic-bezier(0.33, 1, 0.68, 1) backwards; }
+.wg-quiz-ask { font-weight: 600; font-size: 16px; line-height: 1.5; }
+.wg-answer { transition: background-color 150ms, border-color 150ms, opacity 200ms; }
+.wg-answer:disabled { cursor: default; background: transparent; }
+.wg-letter { display: inline-flex; width: 24px; height: 24px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 7px; border: 1px solid var(--border); font-size: 13px; color: var(--muted-foreground); transition: background-color 150ms; }
+.wg-answer[data-mark="other"] { opacity: 0.65; }
+.wg-answer[data-mark="good"] { border-color: var(--wg-good-fill); background: color-mix(in srgb, var(--wg-good-fill) 10%, transparent); }
+.wg-answer[data-mark="bad"] { border-color: var(--wg-bad-fill); background: color-mix(in srgb, var(--wg-bad-fill) 9%, transparent); }
+.wg-answer[data-mark="good"] .wg-letter { background: var(--wg-good-fill); border-color: transparent; color: #fff; }
+.wg-answer[data-mark="bad"] .wg-letter { background: var(--wg-bad-fill); border-color: transparent; color: #fff; }
+.wg-quiz-why { animation: wg-in 260ms cubic-bezier(0.33, 1, 0.68, 1) backwards; }
+.wg-quiz-why > strong { font-weight: 600; }
+.wg-quiz-foot { display: flex; gap: 8px; justify-content: flex-end; }
+.wg-quiz-foot .wg-tool { min-width: 84px; justify-content: center; }
+.wg-quiz-score { display: flex; flex-direction: column; gap: 2px; }
+.wg-quiz-missed { list-style: none; margin: 0; padding: 0; }
+.wg-quiz-missed li + li { border-top: 1px solid var(--border); }
+.wg-quiz-missed button { display: flex; width: 100%; align-items: flex-start; gap: 10px; padding: 10px 6px; text-align: left; border-radius: 8px; outline: none; transition: background-color 150ms; }
+.wg-quiz-missed svg { margin-top: 3px; }
+.wg-quiz-missed button:hover { background: var(--accent); }
+.wg-option:disabled { cursor: default; }
+.wg-tool:focus-visible, .wg-flip:focus-visible .wg-side, .wg-quiz-missed button:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 45%, transparent); }
+.wg-cards-meter { height: 4px; margin-block: 0; }
+.wg-flip { display: block; width: 100%; perspective: 1200px; outline: none; text-align: center; animation: wg-in 260ms cubic-bezier(0.33, 1, 0.68, 1) backwards; }
+.wg-flip-in { display: grid; min-height: 168px; transform-style: preserve-3d; transition: transform 380ms cubic-bezier(0.4, 0, 0.2, 1); }
+.wg-flip[data-flipped="true"] .wg-flip-in { transform: rotateX(180deg); }
+.wg-side { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border: 1px solid var(--border); border-radius: 14px; padding: 22px 20px; font-size: 17px; line-height: 1.5; font-weight: 500; background: color-mix(in srgb, var(--foreground) 3%, var(--wg-surface)); backface-visibility: hidden; transition: border-color 150ms; }
+.wg-flip:hover .wg-side { border-color: var(--wg-quiet); }
+.wg-side-back { transform: rotateX(180deg); font-weight: 400; font-size: 16px; }
+
 /* Boxes in boxes */
 .wg-diagram { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0; }
 .wg-diagram > .wg-box { width: min(100%, 560px); }
@@ -277,6 +373,7 @@
   .wg-tool { flex: 1; justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wg-in, .wg-stage-full { animation: none; }
+  .wg-in, .wg-stage-full, .wg-quiz-one, .wg-quiz-why, .wg-flip { animation: none; }
+  .wg-flip-in, .wg-plot-tools button { transition: none; }
   .wg-bar > span, .wg-meter > span, .wg-iframe, .wg-switch, .wg-switch-thumb { transition: none; }
 }

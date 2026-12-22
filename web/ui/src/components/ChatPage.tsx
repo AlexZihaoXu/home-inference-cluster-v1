@@ -45,7 +45,7 @@ import { valuesToSend } from "@/widgets/values";
 /** Load KaTeX first if a reply in the chat has math, so formulas don't show as source and then jump. */
 async function mathFor(v: ChatView) {
   if (mathRenderer()) return;
-  const has = v.messages.some((m) => m.role === "assistant" && (normalizeMath(m.content).hasMath || normalizeMath(m.thinking).hasMath));
+  const has = v.messages.some((m) => m.role === "assistant" && (m.content.includes("<formula") || normalizeMath(m.content).hasMath || normalizeMath(m.thinking).hasMath));
   if (has) await loadMath().catch(() => {});
 }
 

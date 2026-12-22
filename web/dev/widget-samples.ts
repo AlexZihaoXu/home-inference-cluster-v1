@@ -892,6 +892,234 @@ With standard precedence, \`b * c\` groups first:
   render();
 </script>
 </app>`),
+  sample("/plot", "a parabola with sliders, its turning point and roots", ["Quadratic function"], `The three numbers do different jobs: **a** opens or closes the curve, **b** shifts it sideways, **c** moves it up and down.
+
+<widget title="Play with the parabola">
+  <slider name="a" label="a" value={1} min={-3} max={3} step={0.1}/>
+  <slider name="b" label="b" value={-2} min={-5} max={5} step={0.5}/>
+  <slider name="c" label="c" value={-3} min={-6} max={6} step={0.5}/>
+  <formula>y = \${a}x^2 + \${b}x + \${c}</formula>
+  <plot x={[-5, 5]} y={[-8, 8]}>
+  f(x) = a*x^2 + b*x + c
+  roots f
+  extrema f
+  </plot>
+</widget>
+
+It crosses the x-axis where y is 0.`),
+  sample("/calculus", "a tangent at a point to drag, an area, poles", ["Derivative and integral"], `Drag the point along the curve: the slope of the line is the derivative there.
+
+<widget title="Slope at a point">
+  <plot x={[-4, 4]} y={[-5, 9]}>
+  f(x) = x^3/3 - x + 1
+  drag P = (1.5, f(1.5)) on f
+  tangent f at P.x
+  </plot>
+  <row label="Slope at P" value={num(P.x^2 - 1, 2)}/>
+</widget>
+
+The area under it is the integral:
+
+<widget>
+  <plot x={[-1, 4]} y={[-1, 10]}>
+  y = x^2 "y = x²"
+  area x^2 from 0 to 3
+  </plot>
+</widget>
+
+And between two curves:
+
+<widget>
+  <plot>
+  f(x) = x + 2
+  g(x) = x^2
+  area f, g from -1 to 2
+  intersections
+  </plot>
+</widget>`),
+  sample("/poles", "curves with poles, jumps and pieces", ["Where functions break"], `Near 0 the curve runs off in both directions:
+
+<widget>
+  <plot x={[-5, 5]} y={[-5, 5]}>
+  y = 1/x
+  asymptote x = 0 "asymptote"
+  </plot>
+</widget>
+
+The tangent does it again and again:
+
+<widget>
+  <plot x={[-2*pi, 2*pi]} y={[-4, 4]}>
+  y = tan(x)
+  y = sin(x) dashed
+  </plot>
+</widget>
+
+And one in pieces:
+
+<widget>
+  <plot x={[-4, 5]} y={[-2, 6]}>
+  y = {x < 0: -x, x < 2: x^2, 1}
+  y = floor(x) - 1 for 3 <= x < 5
+  </plot>
+</widget>`),
+  sample("/regions", "a system of inequalities, circles, a polar rose, a vector field", ["Curves of all kinds"], `Every point that fits all three lies where the colors overlap.
+
+<widget title="System of inequalities">
+  <plot x={[-2, 8]} y={[-2, 8]}>
+  y <= -x + 6
+  y > x/2 - 1
+  x >= 0
+  </plot>
+</widget>
+
+<widget>
+  <plot>
+  x^2/9 + y^2/4 = 1 "ellipse"
+  (x - 1)^2 + y^2 < 1 "inside the circle"
+  y = x/2 + 1
+  intersections
+  </plot>
+</widget>
+
+<widget title="Rose">
+  <slider name="k" label="Petals" value={3} min={1} max={7} step={2}/>
+  <plot>
+  r = 3cos(k*theta)
+  </plot>
+</widget>
+
+<widget>
+  <plot x={[-4, 4]} y={[-3, 3]}>
+  field (y, -x) "rotation"
+  (2cos(t), 2sin(t)) for 0 <= t <= pi
+  </plot>
+</widget>`),
+  sample("/circle", "the unit circle with a point to drag", ["Unit circle"], `Drag P around: its x is the cosine of the angle, its y the sine.
+
+<widget title="Unit circle">
+  <plot x={[-1.5, 1.5]} y={[-1.5, 1.5]}>
+  circle (0, 0) 1
+  drag P = (0.8, 0.6) on x^2 + y^2 = 1
+  segment (0, 0) P "1"
+  segment (P.x, 0) P "sin θ"
+  segment (0, 0) (P.x, 0) "cos θ"
+  angle (1, 0) (0, 0) P "θ"
+  </plot>
+  <stat label="cos θ" value={num(P.x, 3)}/>
+  <stat label="sin θ" value={num(P.y, 3)}/>
+</widget>`),
+  sample("/geometry", "a right triangle with sliders, and angles", ["Pythagoras"], `In a right triangle the squares over the short sides add up to the square over the long one.
+
+<widget title="Right triangle">
+  <slider name="a" label="Side a" value={4} min={1} max={8} step={0.5}/>
+  <slider name="b" label="Side b" value={3} min={1} max={8} step={0.5}/>
+  <geometry>
+  polygon A(0, 0) B(a, 0) C(0, b)
+  angle B A C
+  angle A B C
+  angle A C B
+  segment A B "a = {a}"
+  segment A C "b = {b}"
+  segment B C "c = {num(sqrt(a^2 + b^2), 2)}"
+  </geometry>
+  <formula>c = \\sqrt{\${a}^2 + \${b}^2} = \${num(sqrt(a^2 + b^2), 2)}</formula>
+</widget>`),
+  sample("/stats", "a bell curve, a scatter plot with a trend, a histogram", ["Distributions"], `About two thirds of all values lie within one standard deviation.
+
+<widget title="IQ scores">
+  <slider name="s" label="Standard deviations" value={1} min={0.5} max={3} step={0.5}/>
+  <plot xlabel="IQ">
+  f(x) = normal(x, 100, 15)
+  area f from 100 - 15s to 100 + 15s "Share within {s}σ"
+  </plot>
+</widget>
+
+<widget title="Hours studied and score">
+  <plot x={[0, 9]} y={[40, 100]} xlabel="Hours" ylabel="Score">
+  points (1, 52) (2, 55) (2.5, 61) (3, 58) (4, 68) (5, 71) (6, 74) (6.5, 83) (7, 80) (8, 91)
+  trend
+  </plot>
+</widget>
+
+<widget>
+  <chart type="histogram" title="Heights in cm" series={[158, 162, 164, 165, 167, 168, 169, 170, 170, 171, 172, 172, 173, 174, 175, 176, 178, 180, 183, 188]}/>
+</widget>`),
+  sample("/numberline", "sets on a number line", ["Inequalities"], `Solving 2x + 1 > 5 gives x > 2, so everything to the right of 2, without 2 itself:
+
+<widget>
+  <numberline>
+  x > 2
+  -1 <= x < 1 "half open"
+  x < -3 or x = 0
+  </numberline>
+</widget>`),
+  sample("/decay", "applied graphs with units: decay and Ohm's law", ["Decay"], `Each half-life leaves half of what was there.
+
+<widget title="Radioactive decay">
+  <slider name="T" label="Half-life" value={5} min={1} max={12} unit="years"/>
+  <formula>N(t) = 100 \\cdot 0.5^{t/\${T}}</formula>
+  <plot x={[0, 30]} y={[0, 110]} xlabel="Years" ylabel="% left">
+  N(t) = 100 * 0.5^(t/T)
+  point (T, 50) "one half-life"
+  point (2T, 25) "two"
+  </plot>
+</widget>
+
+<widget title="Ohm's law">
+  <slider name="V" label="Voltage" value={12} min={0} max={24} unit="V"/>
+  <slider name="R" label="Resistance" value={4} min={1} max={20} unit="Ω"/>
+  <formula>I = \\frac{V}{R} = \\frac{\${V}\\,\\text{V}}{\${R}\\,\\Omega} = \${num(V / R, 2)}\\,\\text{A}</formula>
+</widget>`),
+  sample("/quiz", "a quiz and flashcards", ["Photosynthesis quiz"], `Four questions, no rush.
+
+<widget title="Photosynthesis">
+  <quiz>
+    <question ask="Where in the cell does photosynthesis happen?" options={["In the mitochondria", "In the chloroplasts", "In the nucleus"]} answer="In the chloroplasts">Chloroplasts hold the chlorophyll that catches the light.</question>
+    <question ask="Which gas does a plant take in for it?" options={["Oxygen", "Nitrogen", "Carbon dioxide", "Hydrogen"]} answer="Carbon dioxide">It enters through the stomata, small openings in the leaf.</question>
+    <question ask="What is $6 \\cdot 7$, the number of atoms it moves around, by the way?" options={["$36$", "$42$"]} answer="$42$">$6 \\cdot 7 = 42$.</question>
+    <question ask="What does it release?" options={["Oxygen", "Methane"]} answer="Oxygen">It comes from splitting water.</question>
+  </quiz>
+</widget>
+
+And three words to learn:
+
+<widget title="Spanish">
+  <flashcards>
+    <card front="la manzana" back="the apple"/>
+    <card front="el perro" back="the dog"/>
+    <card front="la biblioteca" back="the library (not the bookshop, that's *la librería*)"/>
+  </flashcards>
+</widget>`),
+  sample("/curves", "four curves that follow two sliders, for speed", ["Four curves"], `Move a slider and all four follow.
+
+<widget title="Four curves">
+  <slider name="a" label="a" value={1} min={-3} max={3} step={0.01}/>
+  <slider name="k" label="k" value={2} min={0.5} max={6} step={0.01}/>
+  <plot x={[-6, 6]} y={[-4, 4]}>
+  f(x) = a*sin(k*x)
+  g(x) = a*x^2/4 - k
+  y = tan(k*x/2) "tan"
+  x^2/k + y^2 = 4*abs(a) + 1
+  area f, g from -1 to 1
+  intersections f g
+  </plot>
+</widget>`),
+  sample("/brokenplot", "a graph with lines that can't be read", ["Partly broken"], `<widget>
+  <plot x="-5..5" y="-4 to 6">
+  y = x^2 - 2
+  y = +* x
+  circle (0, 0)
+  y = q*x
+  point (1, -1) "A"
+  </plot>
+</widget>
+
+<widget>
+<graph>
+y = 2x + 1
+</graph>
+</widget>`),
   sample("/brokenwidget", "mistakes of every kind; must stay readable", ["Broken widget"], `This one is full of mistakes, and should still be readable.
 
 <widget title="Broken on purpose" color="red">

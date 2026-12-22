@@ -4,7 +4,11 @@
 
 import { CITE, coerce, specOf, type Bar, type Cell, type Option, type Part, type Series, type Tone } from "./catalog";
 import { bindScope, evaluate, HELPERS, NONE, num, money, Run, toText, toValue, type Node, type Pattern, type Scope, type Value } from "./expr";
+import { formulaTex } from "./formula";
+import { short } from "./numeric";
 import type { Attr, El, Piece, Segment, WNode, AppSource } from "./parse";
+import { definedBy, definedValue, describePlot, dragPlace, parsePlot, readStrips, resolvePlot, spanText, type Definer } from "./plot";
+import { readCards, readQuiz, rightOption } from "./quiz";
 import type { WidgetState } from "./state";
 
 /** The values of an element's properties; what's missing or invalid isn't there. */
@@ -12,6 +16,8 @@ export interface Props {
   title?: string; label?: string; value?: unknown; note?: string; unit?: string; detail?: string; tone?: Tone; name?: string;
   min?: number; max?: number; step?: number; target?: number; count?: number; columns?: number | string[]; options?: Option[]; items?: Option[];
   type?: string; placeholder?: string; time?: string; done?: boolean; both?: boolean; caption?: string; ask?: string; direction?: string;
+  x?: unknown; y?: unknown; xlabel?: string; ylabel?: string; axes?: boolean; equal?: boolean; bins?: number;
+  answer?: string; why?: string; front?: string; back?: string;
   rows?: Cell[][]; data?: Bar[]; parts?: Part[]; labels?: Option[]; series?: Series[]; start?: string; accept?: string; input?: string;
 }
 
@@ -33,6 +39,8 @@ const patternNames = (p: Pattern): string[] =>
 export class WScope implements Scope {
   private inputs = new Map<string, El>();
   private consts = new Map<string, Extract<WNode, { k: "const" }>>();
+  /** What the lines of its graphs define: functions, points. */
+  private lines = new Map<string, Definer>();
   private memo = new Map<string, Value>();
   private busy = new Set<string>();
 
@@ -51,6 +59,7 @@ export class WScope implements Scope {
         else if (n.k === "el") {
           const name = specOf(n.tag)?.input || n.tag === "checklist" ? fixedName(n.attrs.name) : null;
           if (name && !this.inputs.has(name)) this.inputs.set(name, n);
+          if (n.tag === "plot") for (const [k, l] of definedBy(parsePlot(n.source, n.done))) if (!this.lines.has(k)) this.lines.set(k, l);
           walk(n.kids);
         }
       }
@@ -59,7 +68,7 @@ export class WScope implements Scope {
   }
 
   has(name: string) {
-    return this.inputs.has(name) || this.consts.has(name);
+    return this.inputs.has(name) || this.consts.has(name) || this.lines.has(name);
   }
 
   get(name: string, run: Run): Value | typeof NONE {
@@ -76,6 +85,7 @@ export class WScope implements Scope {
       let v: Value;
       const input = this.inputs.get(name);
       if (input) v = input.tag === "checklist" ? ticks(this, stateKey(this, input, "")).length : inputValue(input, this, stateKey(this, input, ""), run).value;
+      else if (!this.consts.has(name)) v = definedValue(this.lines.get(name)!, this, run, this.doc.state.get(this.prefix + name));
       else {
         const c = this.consts.get(name)!;
         const s = bindScope(c.p, evaluate(c.v, this, run), this, run);
@@ -100,6 +110,16 @@ const fixedName = (a: Attr | undefined): string | null => {
   const s = a && "parts" in a && a.parts.length === 1 && typeof a.parts[0] === "string" ? a.parts[0] : a && "expr" in a && (a.expr.t === "lit" || a.expr.t === "id") ? String(a.expr.t === "lit" ? a.expr.v : a.expr.name) : null;
   return s?.trim() || null;
 };
+
+/** What to draw for a graph now. `near`: the stretch of x in which roots and crossings are looked for. */
+export function plotOf(el: El, scope: WScope, near: { x0: number; x1: number } | null = null) {
+  return resolvePlot(parsePlot(el.source, el.done), scope, (name) => scope.doc.state.get(scope.prefix + name), near);
+}
+const pointText = (p: [number, number]) => `(${short(p[0], 3)}, ${short(p[1], 3)})`;
+
+export type ElItem = Extract<Item, { k: "el" }>;
+/** The questions of a quiz, the cards of a set. */
+export const children = (it: ElItem, tag: string, at: string, run: Run): ElItem[] => expand(it.el.kids, it.scope, at, run).filter((x): x is ElItem => x.k === "el" && x.el.tag === tag);
 
 /** Where an element's value is kept: under its name, else under its place in the widget. */
 export function stateKey(scope: WScope, el: El, path: string): string {
@@ -270,6 +290,28 @@ export function withUnit(n: number, unit: string | undefined, step = 1): string 
   return `${plain} ${n === 1 && /[a-z]{2,}s$/.test(u) && !/ss$/.test(u) ? u.slice(0, -1) : u}`;
 }
 
+/** Values counted in ranges of a round width, for a histogram. */
+export function binsOf(values: number[], wish?: number): Array<{ from: number; to: number; n: number }> {
+  const v = values.filter(Number.isFinite);
+  if (!v.length) return [];
+  const [lo, hi] = [Math.min(...v), Math.max(...v)];
+  const n = Math.min(40, Math.max(1, Math.round(wish ?? Math.min(20, Math.max(5, Math.ceil(Math.log2(v.length) + 1))))));
+  if (hi === lo) return [{ from: lo - 0.5, to: lo + 0.5, n: v.length }];
+  const raw = (hi - lo) / n;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw * 0.999)!;
+  const from = Math.floor(lo / step + 1e-9);
+  const count = Math.max(1, Math.floor(hi / step + 1e-9) - from + 1);
+  const out = Array.from({ length: count }, (_, i) => ({ from: Number(((from + i) * step).toPrecision(12)), to: Number(((from + i + 1) * step).toPrecision(12)), n: 0 }));
+  for (const x of v) out[Math.min(count - 1, Math.max(0, Math.floor(x / step + 1e-9) - from))]!.n++;
+  // A last range that holds only the top value itself joins the one before.
+  if (count > 1 && Math.abs(hi / step - Math.round(hi / step)) < 1e-9) {
+    const last = out.pop()!;
+    out.at(-1)!.n += last.n;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------------
 // The whole message
 
@@ -320,10 +362,40 @@ export function describeSet(segments: Segment[], state: WidgetState): SetValues[
             const done = items.filter((x) => isTicked(list, x.key, x.p.done === true));
             one.set.push([p.title ?? "Checklist", `${done.length} of ${items.length} ticked${done.length ? `: ${done.map((x) => x.p.title ?? "item").join("; ")}` : ""}`]);
           }
+        } else if (el.tag === "plot") {
+          const drags = parsePlot(el.source).filter((l) => l.op === "drag");
+          for (const l of drags) {
+            try {
+              const d = dragPlace(l, it.scope, run, it.scope.doc.state.get(it.scope.prefix + l.name));
+              if (d.moved) one.changed = true;
+              one.set.push([`Point ${l.name}`, pointText(d.at)]);
+            } catch {
+              // a point that can't be placed
+            }
+          }
+          // The numbers it works out (slope, area).
+          for (const s of plotOf(el, it.scope).shapes) if (s.legend && "text" in s.legend && /: /.test(s.legend.text)) one.shows.push([s.legend.text.replace(/: [^:]*$/, ""), s.legend.text.replace(/^.*: /, "")]);
+        } else if (el.tag === "quiz") {
+          const qs = children(it, "question", at, run);
+          const st = readQuiz(it.scope.doc.state.get(stateKey(it.scope, el, at)), qs.map((q) => q.p.options!.length));
+          const done = st.picks.filter((x) => x !== null).length;
+          if (done) {
+            one.changed = true;
+            const wrong = qs.flatMap((q, i) => (st.picks[i] !== null && st.picks[i] !== rightOption(q.p.options!, q.p.answer) ? [`${q.p.ask} (picked ${q.p.options![st.picks[i]!]!.label})`] : []));
+            one.set.push([p.title ?? "Quiz", `${done - wrong.length} of ${done} answered right, ${qs.length} questions${wrong.length ? `; wrong: ${wrong.join("; ")}` : ""}`]);
+          }
+        } else if (el.tag === "flashcards") {
+          const cs = children(it, "flashcard", at, run);
+          const st = readCards(it.scope.doc.state.get(stateKey(it.scope, el, at)), cs.length);
+          if (st.known.length || st.again.length) {
+            one.changed = true;
+            const hard = st.again.flatMap((i) => (cs[i] ? [cs[i]!.p.front!] : []));
+            one.set.push([p.title ?? "Flashcards", `${st.known.length} of ${cs.length} known${hard.length ? `; had to see again: ${hard.join("; ")}` : ""}`]);
+          }
         } else if (el.tag === "stat" || (el.tag === "progress" && p.label)) {
           one.shows.push([p.label ?? "Result", el.tag === "stat" ? String(p.value) : withUnit(p.value as number, p.unit ?? (p.max === undefined ? "%" : undefined))]);
         }
-        if (el.kids.length && el.tag !== "checklist") walk(el.kids, it.scope, at);
+        if (el.kids.length && el.tag !== "checklist" && el.tag !== "quiz" && el.tag !== "flashcards") walk(el.kids, it.scope, at);
       }
     };
     try {
@@ -378,6 +450,10 @@ export function toMarkdown(segments: Segment[], state: WidgetState): string {
           case "table":
             return [table(Array.isArray(p.columns) ? p.columns : [], p.rows!.map((r) => r.map((c) => c.text)))];
           case "chart": {
+            if (p.type === "histogram") {
+              const h = binsOf(p.series!.flatMap((x) => x.values), p.bins);
+              return [table([p.unit ?? "Range", "Count"], h.map((b) => [`${short(b.from)}–${short(b.to)}`, String(b.n)]))];
+            }
             const names = p.labels?.map((o) => o.label) ?? [];
             const n = Math.max(...p.series!.map((x) => x.values.length));
             return [table(["", ...p.series!.map((x) => x.name || "Value")], Array.from({ length: n }, (_, i) => [names[i] ?? String(i + 1), ...p.series!.map((x) => (Number.isFinite(x.values[i]) ? withUnit(x.values[i]!, p.unit) : ""))]))];
@@ -395,6 +471,26 @@ export function toMarkdown(segments: Segment[], state: WidgetState): string {
           }
           case "machine": case "graph": case "tree": case "sequence":
             return [code("", el.source)];
+          case "plot": {
+            // What it shows, in words and numbers.
+            const words = describePlot(plotOf(el, it.scope).shapes);
+            return [...(p.title ? [`**${p.title}**`] : []), ...words.map((x) => `- ${x.replace(/([*_])/g, "\\$1")}`)];
+          }
+          case "numberline":
+            return [...(p.title ? [`**${p.title}**`] : []), ...readStrips(el.source, it.scope, run).strips.map((x) => `- ${x.label ? `${x.label}: ` : ""}${x.src}, that is ${x.spans.map(spanText).join(" ∪ ")}`)];
+          case "formula":
+            return [`$$\n${formulaTex(el.source, it.scope, run)}\n$$`];
+          case "quiz":
+            return [
+              ...(p.title ? [`**${p.title}**`] : []),
+              ...children(it, "question", at, run).map((q, i) => {
+                const right = q.p.options![rightOption(q.p.options!, q.p.answer)]?.label;
+                const why = q.p.why ?? walk(q.el.kids, q.scope, q.key.slice(q.scope.prefix.length)).join(" ");
+                return `${i + 1}. ${q.p.ask}\n${q.p.options!.map((o) => `   - ${o.label}`).join("\n")}${right ? `\n\n   Answer: ${right}${why ? `. ${why}` : ""}` : ""}`;
+              }),
+            ];
+          case "flashcards":
+            return [...(p.title ? [`**${p.title}**`] : []), table(["Front", "Back"], children(it, "flashcard", at, run).map((c) => [c.p.front!, c.p.back ?? walk(c.el.kids, c.scope, c.key.slice(c.scope.prefix.length)).join(" ")]))];
           case "box":
             return [`- ${[p.title, p.items?.map((o) => o.label).join(", "), p.count ? `${p.count}×` : ""].filter(Boolean).join(": ")}`, ...inside()];
           case "arrow":

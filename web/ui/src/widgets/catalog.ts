@@ -15,6 +15,7 @@ export type PropType =
   | "parts" // a list of { label, value }, or a record of numbers
   | "bars" // like parts, and a value may be a range [low, high]
   | "series" // a record of number lists, a list of { name, values }, or one list of numbers
+  | "range" // two numbers, or a text such as "-5..5" (readRange in plot.ts)
   | "any"
   | readonly string[]; // one of these words
 
@@ -63,8 +64,20 @@ export const CATALOG: Record<string, TagSpec> = {
   bars: { props: { data: "bars", unit: "text", title: "text", max: "number" }, also: { bars: "data", items: "data", parts: "data", label: "title" }, needs: ["data"], single: true },
   split: { props: { parts: "parts", unit: "text", title: "text" }, also: { data: "parts", segments: "parts", items: "parts", label: "title" }, needs: ["parts"], single: true },
   progress: { props: { label: "text", value: "number", target: "number", max: "number", unit: "text", note: "text", tone: TONES }, also: { title: "label" }, needs: ["value"], single: true },
-  chart: { props: { type: ["line", "bar", "pie"], labels: "options", series: "series", unit: "text", title: "text" }, also: { x: "labels", data: "series", values: "series", label: "title" }, needs: ["series"], single: true },
+  chart: { props: { type: ["line", "bar", "pie", "histogram"], bins: "number", labels: "options", series: "series", unit: "text", title: "text" }, also: { x: "labels", data: "series", values: "series", label: "title" }, needs: ["series"], single: true },
   button: { props: { ask: "text", label: "text" }, also: { prompt: "ask", text: "label" } },
+
+  plot: {
+    props: { title: "text", x: "range", y: "range", xlabel: "text", ylabel: "text", axes: "bool", equal: "bool" },
+    also: { label: "title", caption: "title", xrange: "x", yrange: "y", xRange: "x", yRange: "y", domain: "x", range: "y", xlim: "x", ylim: "y", xLabel: "xlabel", yLabel: "ylabel", axis: "axes" },
+    raw: true,
+  },
+  numberline: { props: { title: "text", x: "range", min: "number", max: "number" }, also: { label: "title", caption: "title", from: "min", to: "max", range: "x" }, raw: true },
+  formula: { props: { title: "text" }, also: { label: "title", caption: "title" }, raw: true },
+  quiz: { props: { title: "text", name: "name" }, also: { label: "title" } },
+  question: { props: { ask: "text", options: "options", answer: "text", why: "text" }, also: { question: "ask", text: "ask", q: "ask", title: "ask", label: "ask", prompt: "ask", choices: "options", correct: "answer", explanation: "why" }, needs: ["ask", "options"] },
+  flashcards: { props: { title: "text", name: "name" }, also: { label: "title" } },
+  flashcard: { props: { front: "text", back: "text" }, also: { question: "front", term: "front", q: "front", answer: "back", definition: "back", a: "back" }, needs: ["front"] },
 
   machine: { props: { start: "text", accept: "text", input: "text", title: "text" }, also: { final: "accept", accepting: "accept", initial: "start", caption: "title", label: "title" }, raw: true },
   graph: { props: { direction: ["down", "right"], title: "text" }, also: { dir: "direction", caption: "title", label: "title" }, raw: true },
@@ -81,11 +94,13 @@ export const ALIASES: Record<string, { tag: string; props?: Record<string, strin
   metric: { tag: "stat" }, kpi: { tag: "stat" }, number: { tag: "input", props: { type: "number" } }, date: { tag: "input", props: { type: "date" } },
   textarea: { tag: "input" }, radio: { tag: "choice" }, segmented: { tag: "choice" }, toggle: { tag: "switch" }, checkbox: { tag: "switch" },
   callout: { tag: "note", props: { tone: "info" } }, alert: { tag: "note", props: { tone: "warn" } }, steps: { tag: "timeline" }, step: { tag: "item" }, li: { tag: "item" },
+  plane: { tag: "plot" }, coordinates: { tag: "plot" }, cartesian: { tag: "plot" }, axes: { tag: "plot" }, function: { tag: "plot" }, functionplot: { tag: "plot" }, mathgraph: { tag: "plot" }, desmos: { tag: "plot" }, scatter: { tag: "plot" },
+  geometry: { tag: "plot", props: { axes: "false" } }, "number-line": { tag: "numberline" }, interval: { tag: "numberline" }, equation: { tag: "formula" }, math: { tag: "formula" }, latex: { tag: "formula" }, katex: { tag: "formula" },
   bar: { tag: "bars" }, flowchart: { tag: "graph" }, sequencediagram: { tag: "sequence" }, statemachine: { tag: "machine" }, automaton: { tag: "machine" }, fsm: { tag: "machine" }, dfa: { tag: "machine" }, nfa: { tag: "machine" },
 };
 
 /** Names only a widget would use: on a line of their own they start one even without <widget>. */
-export const BARE = new Set(["tabs", "stat", "stepper", "slider", "choice", "checklist", "timeline", "chart", "bars", "split", "progress", "machine", "graph", "tree", "sequence", "diagram"]);
+export const BARE = new Set(["tabs", "stat", "stepper", "slider", "choice", "checklist", "timeline", "chart", "bars", "split", "progress", "machine", "graph", "tree", "sequence", "diagram", "plot", "geometry", "numberline", "formula", "quiz", "flashcards"]);
 
 export const specOf = (tag: string): TagSpec | undefined => (Object.hasOwn(CATALOG, tag) ? CATALOG[tag] : undefined);
 
@@ -167,6 +182,8 @@ export function coerce(type: PropType, v: Value, run: Run): unknown {
     }
     case "bool":
       return typeof v === "string" ? !/^(false|no|off|0|)$/i.test(v.trim()) : !!v;
+    case "range":
+      return typeof v === "object" && !Array.isArray(v) ? undefined : v;
     case "any":
       return typeof v === "object" ? undefined : v;
     case "options": {

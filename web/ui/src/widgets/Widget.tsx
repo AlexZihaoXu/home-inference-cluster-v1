@@ -13,6 +13,10 @@ import { Run } from "./expr";
 import { GraphView } from "./GraphView";
 import { useAppear, useHost } from "./host";
 import { InputView } from "./Inputs";
+import { FormulaView } from "./FormulaView";
+import { NumberLine } from "./NumberLine";
+import { PlotView } from "./PlotView";
+import { Flashcards, Quiz } from "./Practice";
 import type { El } from "./parse";
 import { expand, isTicked, props, stateKey, ticks, type Item, type WScope } from "./resolve";
 import { SideScroll } from "./SideScroll";
@@ -24,7 +28,7 @@ type ElItem = Extract<Item, { k: "el" }>;
 const BUDGET = 600_000;
 
 /** Tags that only show something; a widget with nothing else and no title needs no card. */
-const PLAIN = new Set(["stat", "row", "note", "table", "bars", "split", "progress", "chart", "machine", "graph", "tree", "sequence", "diagram", "divider", "grid"]);
+const PLAIN = new Set(["stat", "row", "note", "table", "bars", "split", "progress", "chart", "machine", "graph", "tree", "sequence", "diagram", "divider", "grid", "plot", "numberline", "formula"]);
 /** Drawings get a thin frame of their own when there's no card. */
 const DRAWING = new Set(["machine", "graph", "tree", "sequence"]);
 
@@ -44,7 +48,7 @@ export function WidgetView({ el, state, makeScope }: { el: El; state: WidgetStat
   const inputs = els.filter((i) => i.p && ["stepper", "slider", "input", "select", "choice", "switch"].includes(i.el.tag));
   const lone = inputs.length === 1 && inputs[0]!.el.tag === "stepper" ? inputs[0]!.key : null;
   // A checklist that's all there is shows the widget's title next to its count.
-  const only = els.length > 0 && els[0]!.el.tag === "checklist" && items[0] === els[0] && !els[0]!.p.title?.trim() ? els[0]!.key : null;
+  const only = els.length > 0 && ["checklist", "quiz", "flashcards"].includes(els[0]!.el.tag) && items[0] === els[0] && !els[0]!.p.title?.trim() ? els[0]!.key : null;
   return (
     <section className={cn("wg", card ? "wg-card" : "wg-plain", appear)} aria-label={title || undefined}>
       {title && !only && <h4 className="wg-title">{title}</h4>}
@@ -131,6 +135,18 @@ function One({ it, run, ctx }: { it: Item; run: Run; ctx: Ctx }) {
       return <Chart p={p} />;
     case "machine": case "graph": case "tree": case "sequence":
       return <GraphView el={el} p={p} id={stateKey(it.scope, el, at)} framed={!!ctx.framed && DRAWING.has(el.tag)} />;
+    case "plot":
+      return <PlotView it={it} framed={!!ctx.framed} />;
+    case "numberline":
+      return <NumberLine it={it} framed={!!ctx.framed} />;
+    case "formula":
+      return <FormulaView it={it} />;
+    case "quiz": case "flashcards": {
+      const Practice = el.tag === "quiz" ? Quiz : Flashcards;
+      return <Practice it={it} id={stateKey(it.scope, el, at)} at={at} run={run} title={p.title?.trim() || ctx.title} words={(md) => <Words md={md} className="wg-inline" />} inside={(x) => <Kids items={expand(x.el.kids, x.scope, x.key.slice(x.scope.prefix.length), run)} run={run} />} />;
+    }
+    case "question": case "flashcard":
+      return null;
     case "diagram":
       return (
         <figure className={cn("wg-diagram", ctx.framed && "wg-framed")}>

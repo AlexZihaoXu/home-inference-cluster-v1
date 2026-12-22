@@ -6,7 +6,8 @@ import { cn } from "@/lib/utils";
 import { useState, type PointerEvent } from "react";
 import type { Bar, Part, Series, Tone } from "./catalog";
 import { useAppear, useWidth } from "./host";
-import { withUnit, type Props } from "./resolve";
+import { short } from "./numeric";
+import { binsOf, withUnit, type Props } from "./resolve";
 
 /** Series colours in a fixed order (checked for colour-blind readers on our surfaces, light and dark). */
 const series = (i: number) => `var(--wg-s${(i % 6) + 1})`;
@@ -139,9 +140,12 @@ export function Chart({ p }: { p: Props }) {
   const appear = useAppear();
   const [ref, width] = useWidth<HTMLDivElement>();
   const [at, setAt] = useState<number | null>(null);
-  const all = p.series!;
-  const type = p.type ?? "line";
-  const labels = (p.labels ?? []).map((o) => o.label);
+  // A histogram: the values counted in ranges, bars that touch, numbers at the ranges' ends.
+  const bins = p.type === "histogram" ? binsOf(p.series!.flatMap((s) => s.values), p.bins) : null;
+  const all = bins ? [{ name: "Count", values: bins.map((b) => b.n) }] : p.series!;
+  const type = bins ? "bar" : p.type ?? "line";
+  const labels = bins ? bins.map((b) => `${short(b.from)}–${short(b.to)}`) : (p.labels ?? []).map((o) => o.label);
+  const unit = bins ? undefined : p.unit;
   if (type === "pie") return <Pie p={p} />;
 
   const n = Math.max(...all.map((s) => s.values.length));
@@ -153,9 +157,9 @@ export function Chart({ p }: { p: Props }) {
   const near = type === "line" && Math.min(...values) > 0 && Math.min(...values) > (hi - Math.min(...values)) * 1.5;
   const yt = ticks(near ? Math.min(...values) : lo, hi === lo ? lo + 1 : hi);
   const [y0, y1] = [yt[0]!, yt[yt.length - 1]!];
-  const yText = yt.map((v) => axisText(v, y1, p.unit));
+  const yText = yt.map((v) => axisText(v, y1, unit));
   const left = Math.max(...yText.map((t) => t.length)) * 7.2 + 10;
-  const plot = Math.max(40, width - left - 6);
+  const plot = Math.max(40, width - left - (bins ? 14 : 6));
   const top = 8;
   const bottom = H - 26;
   const y = (v: number) => bottom - ((v - y0) / (y1 - y0 || 1)) * (bottom - top);
@@ -168,7 +172,7 @@ export function Chart({ p }: { p: Props }) {
   const every = Math.max(1, Math.ceil((n * widest) / plot));
   const shown = (i: number) => i % every === 0 && (i === 0 || i === n - 1 || n - 1 - i >= every * 0.6 || (n - 1) % every === 0);
 
-  const barW = Math.min(24, (band * 0.72 - 2 * (all.length - 1)) / all.length);
+  const barW = bins ? band - 2 : Math.min(24, (band * 0.72 - 2 * (all.length - 1)) / all.length);
   const move = (e: PointerEvent<SVGSVGElement>) => {
     const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
     const i = type === "bar" ? Math.floor((px - left) / band) : Math.round(((px - left - INSET) / Math.max(1, plot - 2 * INSET)) * (n - 1));
@@ -210,11 +214,13 @@ export function Chart({ p }: { p: Props }) {
           <svg width={width} height={H} aria-hidden onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(null)} className="block touch-pan-y">
             {yt.map((v, i) => (
               <g key={v}>
-                <line x1={left} x2={width - 6} y1={y(v)} y2={y(v)} className={v === 0 || (i === 0 && near) ? "wg-axis" : "wg-gridline"} />
+                <line x1={left} x2={left + plot} y1={y(v)} y2={y(v)} className={v === 0 || (i === 0 && near) ? "wg-axis" : "wg-gridline"} />
                 <text x={left - 8} y={y(v) + 4} textAnchor="end">{yText[i]}</text>
               </g>
             ))}
-            {Array.from({ length: n }, (_, i) => shown(i) && (
+            {bins ? [...bins.map((b) => b.from), bins.at(-1)!.to].map((v, i, ends) => (i % Math.max(1, Math.ceil((ends.length * 44) / plot)) === 0) && (
+              <text key={i} x={left + band * i} y={H - 6} textAnchor="middle">{short(v)}</text>
+            )) : Array.from({ length: n }, (_, i) => shown(i) && (
               <text key={i} x={x(i)} y={H - 6} textAnchor="middle">{name(i)}</text>
             ))}
             {type === "bar" ? (
@@ -241,13 +247,13 @@ export function Chart({ p }: { p: Props }) {
               <div key={k} className="flex items-center gap-2">
                 {all.length > 1 && <i style={{ background: color(k) }} />}
                 {s.name && all.length > 1 && <span className="text-muted-foreground">{s.name}</span>}
-                <span className="wg-value ml-auto">{withUnit(s.values[at]!, p.unit)}</span>
+                <span className="wg-value ml-auto">{withUnit(s.values[at]!, unit)}</span>
               </div>
             ))}
           </div>
         )}
       </div>
-      <Data caption={p.title} head={["", ...all.map((s) => s.name || "Value")]} rows={Array.from({ length: n }, (_, i) => [name(i), ...all.map((s) => (Number.isFinite(s.values[i]) ? withUnit(s.values[i]!, p.unit) : ""))])} />
+      <Data caption={p.title} head={["", ...all.map((s) => s.name || "Value")]} rows={Array.from({ length: n }, (_, i) => [name(i), ...all.map((s) => (Number.isFinite(s.values[i]) ? withUnit(s.values[i]!, unit) : ""))])} />
     </figure>
   );
 }
