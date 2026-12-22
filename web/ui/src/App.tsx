@@ -12,6 +12,8 @@ import { ChevronDownIcon, PanelLeftIcon, SquarePenIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AppDialogs, ChatMenuItems } from "./components/ChatMenu";
 import { ChatPage } from "./components/ChatPage";
+import { InlineCodeCopy } from "./components/CopyCode";
+import { LinkDialogHost } from "./components/LinkDialog";
 import { Composer } from "./components/Composer";
 import { IncognitoIcon } from "./components/IncognitoIcon";
 import { CodePage, type Mode, modeOf } from "./components/ModeSwitch";
@@ -104,6 +106,8 @@ function Shell() {
         {mode === "code" ? <CodePage /> : chatId ? <ChatPage chatId={chatId} onChat={onChat} /> : <HomePage />}
       </main>
       <AppDialogs />
+      <InlineCodeCopy />
+      <LinkDialogHost />
       {notice && (
         <div role="status" className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-background shadow-lg">
           {notice}

@@ -7,16 +7,20 @@
 // INF-1 smooth streaming: MessageResponse takes a `fade` source and renders blocks through FadeBlock.
 // INF-1 r9: math. Formulas are rewritten into one form (lib/math normalizeMath); the parser and KaTeX
 // load on demand (lib/math-loader) and render through lib/rehype-math.
+// INF-1 r10: our own copy button on code blocks (works on plain HTTP; inline code gets the floating one
+// in ../CopyCode), inline code is focusable, and our own link dialog (../LinkDialog).
 
+import { CodeBlockCopy } from "@/components/CopyCode";
 import { FadeBlock, FadeContext, type FadeContextValue, type FadeSource } from "@/components/FadeBlock";
+import { LinkDialogRequest } from "@/components/LinkDialog";
 import { normalizeMath } from "@/lib/math";
 import { loadMath, mathRenderer, subscribeMath } from "@/lib/math-loader";
 import { animateLetters } from "@/lib/smooth";
 import { cn } from "@/lib/utils";
 import { createCodePlugin } from "@streamdown/code";
-import type { ComponentProps, HTMLAttributes } from "react";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { defaultRehypePlugins, Streamdown } from "streamdown/core";
+import type { ComponentProps, HTMLAttributes, ReactNode } from "react";
+import { isValidElement, memo, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { CodeBlock, defaultComponents, defaultRehypePlugins, Streamdown, useIsCodeFenceIncomplete } from "streamdown/core";
 
 export type MessageRole = "user" | "assistant";
 
@@ -124,7 +128,49 @@ export type MessageResponseProps = ComponentProps<typeof Streamdown> & {
   fade?: FadeSource | null;
 };
 
-const linkSafety = { enabled: true };
+// Our dialog, shown by one LinkDialogHost (App) so it outlives the link (LinkDialog).
+const linkSafety = { enabled: true, renderModal: (p: ComponentProps<typeof LinkDialogRequest>) => <LinkDialogRequest {...p} /> };
+
+type CodeProps = HTMLAttributes<HTMLElement> & { node?: { properties?: { metastring?: string } }; children?: ReactNode };
+const DefaultCode = defaultComponents.code as (p: CodeProps) => ReactNode;
+
+/** The code text of a fenced block, as Streamdown takes it (a string, or a string inside one element). */
+function codeOf(children: ReactNode): string {
+  if (typeof children === "string") return children;
+  if (isValidElement<{ children?: unknown }>(children) && typeof children.props.children === "string") return children.props.children;
+  return "";
+}
+
+/** Streamdown's code, with our copy button in a block's header (none while the fence is still open). */
+function BlockCode({ node, className, children, ...rest }: CodeProps) {
+  const incomplete = useIsCodeFenceIncomplete();
+  const language = className?.match(/language-(\S+)/)?.[1] ?? "";
+  const meta = node?.properties?.metastring;
+  const start = Number.parseInt(meta?.match(/startLine=(\d+)/)?.[1] ?? "", 10);
+  const code = codeOf(children);
+  delete (rest as Record<string, unknown>)["data-block"];
+  return (
+    <CodeBlock
+      className={className}
+      code={code}
+      language={language}
+      isIncomplete={incomplete}
+      lineNumbers={!(meta && /\bnoLineNumbers\b/.test(meta))}
+      startLine={start >= 1 ? start : undefined}
+      {...rest}
+    >
+      {/* What the block shows: without the final newline(s) Streamdown drops for display. */}
+      {incomplete ? null : <CodeBlockCopy code={code.replace(/\n+$/, "")} />}
+    </CodeBlock>
+  );
+}
+
+function MarkdownCode(props: CodeProps) {
+  if ("data-block" in props) return <BlockCode {...props} />;
+  // Inline code: focusable, so the floating copy button (CopyCode) can be reached with the keyboard.
+  return <DefaultCode {...props} tabIndex={0} />;
+}
+const markdownComponents = { code: MarkdownCode } as ComponentProps<typeof Streamdown>["components"];
 
 export const MessageResponse = memo(
   ({ className, fade = null, children, ...props }: MessageResponseProps) => {
@@ -164,6 +210,7 @@ export const MessageResponse = memo(
             rehypePlugins={hardenedRehypePlugins}
             controls={false}
             linkSafety={linkSafety}
+            components={markdownComponents}
             remend={remendOptions}
             BlockComponent={FadeBlock}
             {...props}

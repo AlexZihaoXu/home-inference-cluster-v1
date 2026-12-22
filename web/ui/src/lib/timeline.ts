@@ -95,6 +95,38 @@ export function buildTimeline(p: TimelineInput): Timeline {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** A step that ran and worked (not skipped, no error). */
+export const worked = (s: Step) => s.status === "done" && !s.skipped && !s.view?.error;
+
+/** The kind of row a step makes: searches, page reads ("Read" and "Couldn't read" alike), others. */
+export const stepKind = (s: Step): "search" | "page" | "other" =>
+  s.name === "web_search" ? "search" : s.name === "open_page" ? "page" : "other";
+
+export type Row =
+  | { type: "thinking"; item: Extract<TimelineItem, { kind: "thinking" }> }
+  | { type: "text"; item: Extract<TimelineItem, { kind: "text" }> }
+  | { type: "step"; step: Step };
+
+/**
+ * The opened list's rows in groups: rows next to each other of the same kind belong together
+ * (searches, page reads, other steps); a thought and the text between rounds are groups of their own.
+ */
+export function groupRows(items: TimelineItem[]): Array<{ key: string; kind: string; rows: Row[] }> {
+  const groups: Array<{ key: string; kind: string; rows: Row[] }> = [];
+  for (const it of items) {
+    if (it.kind === "steps") {
+      for (const s of it.steps) {
+        const kind = stepKind(s);
+        const last = groups[groups.length - 1];
+        if (last && last.kind === kind) last.rows.push({ type: "step", step: s });
+        else groups.push({ key: `g-${s.id}`, kind, rows: [{ type: "step", step: s }] });
+      }
+    } else if (it.kind === "thinking") groups.push({ key: `g-${it.key}`, kind: "thinking", rows: [{ type: "thinking", item: it }] });
+    else groups.push({ key: `g-${it.key}`, kind: "text", rows: [{ type: "text", item: it }] });
+  }
+  return groups;
+}
+
 /** "N s" for a thinking time, as the thinking blocks show it. */
 export const seconds = (ms: number) => `${Math.max(1, Math.round(ms / 1000))} s`;
 
@@ -102,11 +134,14 @@ export const seconds = (ms: number) => `${Math.max(1, Math.round(ms / 1000))} s`
 export function foldSummary(p: { thought: boolean; thinkingMs: number | null; steps: Step[] }): string {
   const parts: string[] = [];
   if (p.thought) parts.push(p.thinkingMs === null ? "Thought" : `Thought for ${seconds(p.thinkingMs)}`);
-  const searches = p.steps.filter((s) => s.name === "web_search").length;
-  const pages = p.steps.filter((s) => s.name === "open_page").length;
-  const other = p.steps.length - searches - pages;
+  // Only what worked: a skipped or failed call isn't a search or a page read.
+  const ok = p.steps.filter(worked);
+  const searches = ok.filter((s) => s.name === "web_search").length;
+  const pages = ok.filter((s) => s.name === "open_page").length;
+  const other = ok.length - searches - pages;
   if (searches) parts.push(plural(searches, "search", "searches"));
   if (pages) parts.push(plural(pages, "page", "pages"));
   if (other) parts.push(plural(other, "step", "steps"));
-  return parts.join(" · ");
+  // Nothing worked and no thinking: still a line to open, to see what was tried.
+  return parts.length ? parts.join(" · ") : p.steps.length === 1 ? "1 step" : `${p.steps.length} steps`;
 }

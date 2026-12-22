@@ -14,7 +14,8 @@
 // Tools: when the request carries `tools`, "/search" makes the mock call web_search (streamed as
 // delta.tool_calls with finish_reason "tool_calls", like the real node), and "/read" searches, then
 // opens the first result with open_page; after the tool results come back it answers citing the
-// links it got. The tools themselves run in the web server (real or stub, per its web_tools).
+// links it got. "/many" makes 26 calls in one go (one link not from results, two past the call limit).
+// The tools themselves run in the web server (real or stub, per its web_tools).
 // Speed: MOCK_TOKENS_PER_S (default 80, ±30% jitter), MOCK_SLOW_TOKENS_PER_S (default 4, for "/slow"),
 // MOCK_STALL_S (default 15, for "/stall"), MOCK_THINK_SCALE (scales thinking length, default 1).
 
@@ -88,8 +89,9 @@ type ToolPlan = { calls: Array<{ name: string; args: Record<string, unknown> }>;
 
 /** "/search" and "/read": which tool to call next, or the final answer once the results are in. */
 function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
+  const wantsMany = /(^|\s)\/many\b/i.test(userText);
   const wantsRead = /(^|\s)\/read\b/i.test(userText);
-  const wantsSearch = wantsRead || /(^|\s)\/search\b/i.test(userText);
+  const wantsSearch = wantsMany || wantsRead || /(^|\s)\/search\b/i.test(userText);
   if (!wantsSearch) return null;
   // Tool results since the last user message.
   let i = messages.length - 1;
@@ -97,7 +99,19 @@ function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
   const after = messages.slice(i + 1);
   const results = after.filter((m) => m.role === "tool").map((m) => (typeof m.content === "string" ? m.content : ""));
   const opened = after.some((m) => m.tool_calls?.some((c) => c.function?.name === "open_page"));
-  const query = userText.replace(/(^|\s)\/(search|read|one)\b/gi, " ").replace(/\s+/g, " ").trim() || "latest news";
+  const query = userText.replace(/(^|\s)\/(search|read|one|many)\b/gi, " ").replace(/\s+/g, " ").trim() || "latest news";
+  // "/many": a link that wasn't in any results (not opened), 23 searches, then 2 page reads past the
+  // server's 24-call limit (skipped).
+  if (wantsMany && results.length === 0) {
+    return {
+      calls: [
+        { name: "open_page", args: { url: "https://example.com/not-in-results" } },
+        ...Array.from({ length: 23 }, (_, k) => ({ name: "web_search", args: { query: `${query} part ${k + 1}` } })),
+        { name: "open_page", args: { url: "https://example.com/one" } },
+        { name: "open_page", args: { url: "https://example.com/two" } },
+      ],
+    };
+  }
   if (results.length === 0) return { calls: [{ name: "web_search", args: { query: query.slice(0, 120) } }] };
   const urls = [...results.join("\n").matchAll(/^\s*URL: (\S+)/gm)].map((m) => m[1]!);
   const titles = [...results.join("\n").matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]!);

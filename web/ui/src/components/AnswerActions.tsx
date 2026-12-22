@@ -1,4 +1,4 @@
-// The row under a finished answer: versions, Retry, Branch in new chat, and the answer's stats
+// The row under a finished answer: versions, Copy, Retry, Branch in new chat, and the answer's stats
 // (a one-line summary; tap or click it for the details, with the answer's date and time).
 
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import type { ChatMessage } from "@/lib/api";
 import { detailRows, summaryParts } from "@/lib/stats";
 import { dateTimeLabel } from "@/lib/time";
 import { useApp } from "@/state";
+import { CopyMessageButton } from "./CopyCode";
 import { GitBranchIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -34,9 +35,11 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
 }
 
 export function AnswerActions({
-  m, disabled, onRetry, onBranch,
+  m, answer, disabled, onRetry, onBranch,
 }: {
   m: ChatMessage;
+  /** The answer's Markdown as stored (the last round's text: no thinking, steps or sources); "" for none. */
+  answer: string;
   disabled: boolean;
   onRetry: (m: ChatMessage) => void;
   onBranch: (m: ChatMessage) => void;
@@ -53,6 +56,7 @@ export function AnswerActions({
 
   return (
     <>
+      {answer.trim() && <CopyMessageButton text={answer} />}
       <IconButton label="Retry" onClick={() => onRetry(m)} disabled={disabled}>
         <RefreshCwIcon className="size-4" />
       </IconButton>

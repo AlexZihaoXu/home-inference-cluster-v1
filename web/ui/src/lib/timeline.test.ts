@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import type { Round, Step } from "./api";
-import { buildTimeline, foldSummary, type TimelineItem } from "./timeline";
+import { buildTimeline, foldSummary, groupRows, type TimelineItem } from "./timeline";
 
 const step = (id: string, turn: number, at: number, name = "web_search"): Step => ({ id, name, args: {}, at, status: "done", view: null, turn });
 const show = (items: TimelineItem[]) =>
@@ -70,5 +70,48 @@ describe("foldSummary", () => {
     expect(foldSummary({ thought: false, thinkingMs: null, steps: [step("a", 0, 0), step("b", 0, 0), step("c", 0, 0)] })).toBe("3 searches");
     expect(foldSummary({ thought: true, thinkingMs: 300, steps: [step("a", 0, 0, "open_page")] })).toBe("Thought for 1 s · 1 page");
     expect(foldSummary({ thought: true, thinkingMs: null, steps: [step("a", 0, 0, "other_tool")] })).toBe("Thought · 1 step");
+  });
+});
+
+describe("foldSummary: only what worked", () => {
+  test("skipped and failed calls aren't counted", () => {
+    const skipped: Step = { ...step("s", 0, 0), skipped: true };
+    const failed: Step = { ...step("f", 0, 0, "open_page"), view: { kind: "page", url: "https://x.test", finalUrl: null, title: "", chars: 0, cut: false, error: "timeout" } };
+    const err: Step = { ...step("e", 0, 0), status: "error" };
+    expect(foldSummary({ thought: true, thinkingMs: 9000, steps: [...STEPS, skipped, failed, err] })).toBe("Thought for 9 s · 1 search · 2 pages");
+    expect(foldSummary({ thought: false, thinkingMs: null, steps: [skipped, failed] })).toBe("2 steps");
+  });
+});
+
+describe("groupRows", () => {
+  const th = (k: number): TimelineItem => ({ kind: "thinking", key: `th${k}`, round: k, text: "t", offset: 0, end: 1, ms: 1 });
+  const tx = (k: number): TimelineItem => ({ kind: "text", key: `tx${k}`, round: k, text: "x", offset: 0 });
+  const st = (k: number, ...s: Step[]): TimelineItem => ({ kind: "steps", key: `s${s[0]!.id}`, round: k, steps: s });
+  const shape = (items: TimelineItem[]) =>
+    groupRows(items).map((g) => `${g.kind}:${g.rows.map((r) => (r.type === "step" ? r.step.id : r.item.key)).join(",")}`);
+
+  test("next-to-each-other rows of the same kind group, across rounds", () => {
+    const items = [
+      th(0),
+      st(0, step("a", 0, 0), step("b", 0, 0), step("c", 0, 0, "open_page")),
+      st(1, step("d", 1, 0, "open_page"), step("e", 1, 0)),
+      th(2),
+      tx(2),
+      st(2, step("f", 2, 0)),
+    ];
+    expect(shape(items)).toEqual(["thinking:th0", "search:a,b", "page:c,d", "search:e", "thinking:th2", "text:tx2", "search:f"]);
+  });
+
+  test("thoughts and texts are groups of their own; failed page reads group with reads", () => {
+    const bad: Step = { ...step("p2", 0, 0, "open_page"), status: "error" };
+    expect(shape([th(0), th(1), tx(1), tx(2), st(2, step("p1", 2, 0, "open_page"), bad)])).toEqual([
+      "thinking:th0", "thinking:th1", "text:tx1", "text:tx2", "page:p1,p2",
+    ]);
+  });
+
+  test("keys stay the same as rows are added", () => {
+    const a = groupRows([th(0), st(0, step("a", 0, 0))]).map((g) => g.key);
+    const b = groupRows([th(0), st(0, step("a", 0, 0), step("b", 0, 0))]).map((g) => g.key);
+    expect(b).toEqual(a);
   });
 });

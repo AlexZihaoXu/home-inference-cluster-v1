@@ -73,6 +73,8 @@ export interface Step {
   view: StepView | null;
   /** The model turn that made the call. */
   turn?: number;
+  /** Not run: the reply had used all its tool calls. */
+  skipped?: true;
 }
 
 /** One model turn: where its thinking and text start in the reply, and its own thinking time. */

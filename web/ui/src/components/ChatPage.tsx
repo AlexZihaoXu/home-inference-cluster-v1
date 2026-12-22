@@ -17,11 +17,12 @@ import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnswerActions } from "./AnswerActions";
 import { Composer } from "./Composer";
-import { buildTimeline, foldSummary, type TimelineItem } from "@/lib/timeline";
+import { buildTimeline, foldSummary, groupRows, type TimelineItem } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { FadeSource } from "@/components/FadeBlock";
 import type { ReactNode } from "react";
+import { CopyMessageButton } from "./CopyCode";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine } from "./WebSteps";
 import { normalizeMath } from "@/lib/math";
 import { loadMath, mathRenderer } from "@/lib/math-loader";
@@ -310,6 +311,14 @@ function UserMessage({
       )}
       {!editing && (
         <MessageActions className="min-h-6">
+          {m.content && (
+            <CopyMessageButton
+              text={m.content}
+              side="bottom"
+              iconClassName="size-3.5"
+              className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=delayed-open]:opacity-100 data-[state=instant-open]:opacity-100 [@media(hover:none)]:opacity-100"
+            />
+          )}
           <Button
             variant="ghost"
             size="icon-sm"
@@ -417,23 +426,28 @@ function AssistantMessage({
       <MessageContent>
         {items.length > 0 && (
           <ReplySteps folded={folded} summary={summary} className={answer.text.trim() || streaming ? "mb-3" : "mb-1"}>
-            {items.map((it) => {
-              if (it.kind === "steps") return it.steps.map((s) => <StepLine key={s.id} step={s} />);
-              if (it.kind === "thinking") {
-                const active = thinkingActive(it);
-                return (
-                  <Reasoning key={`${m.id}-${it.key}`} isStreaming={active} durationMs={it.ms} defaultOpen={active}>
-                    <ReasoningTrigger />
-                    <ReasoningContent fade={fadeFor(thinkingClock, it.offset, thinkingFade)}>{it.text}</ReasoningContent>
-                  </Reasoning>
-                );
-              }
-              return (
-                <div key={it.key} className={cn("my-1.5 min-w-0 transition-colors", folded && "text-muted-foreground")}>
-                  <MessageResponse fade={fadeFor(textClock, it.offset, textFade)}>{it.text}</MessageResponse>
-                </div>
-              );
-            })}
+            {groupRows(items).map((g) => (
+              <div key={g.key} className="flex min-w-0 flex-col gap-0.5">
+                {g.rows.map((r) => {
+                  if (r.type === "step") return <StepLine key={r.step.id} step={r.step} />;
+                  const it = r.item;
+                  if (it.kind === "thinking") {
+                    const active = thinkingActive(it);
+                    return (
+                      <Reasoning key={`${m.id}-${it.key}`} isStreaming={active} durationMs={it.ms} defaultOpen={active}>
+                        <ReasoningTrigger />
+                        <ReasoningContent fade={fadeFor(thinkingClock, it.offset, thinkingFade)}>{it.text}</ReasoningContent>
+                      </Reasoning>
+                    );
+                  }
+                  return (
+                    <div key={it.key} className={cn("min-w-0 transition-colors", folded && "text-muted-foreground")}>
+                      <MessageResponse fade={fadeFor(textClock, it.offset, textFade)}>{it.text}</MessageResponse>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </ReplySteps>
         )}
         {streaming && !answer.text.trim() && !anyThinking && phase !== "tool" && <div className="pending-dot my-2" aria-label="Writing" />}
@@ -449,6 +463,7 @@ function AssistantMessage({
         <MessageActions className="-ml-1.5 min-h-7 min-w-0 gap-0.5">
           <Versions m={m} onSwitch={onSwitch} disabled={disabled} />
           <AnswerActions
+            answer={answer.text}
             m={live ? { ...m, status, thinkingMs, stats: live.stats ?? m.stats, stopReason: live.stopReason ?? m.stopReason } : m}
             disabled={disabled}
             onRetry={onRetry}
@@ -481,8 +496,12 @@ function ReplySteps({ folded, summary, className, children }: { folded: boolean;
         </CollapsibleTrigger>
       )}
       <CollapsibleContent className={FOLD}>
-        {/* Folded into the summary: the opened list has the height cap, its items don't. */}
-        <div className={cn("flex min-w-0 flex-col gap-0.5", folded && CAP)}>{children}</div>
+        {/* Groups of rows, 10.5 px apart (2 px inside a group). Folded into the summary, the opened list
+            sits under it with a line down its left side, like an opened thought, and has the height cap.
+            Same elements folded or not, so nothing remounts when the reply folds. */}
+        <div className={cn(folded && ["pt-1.5", CAP])}>
+          <div className={cn("flex min-w-0 flex-col gap-3", folded && "ml-[7px] border-l-2 border-border pl-4")}>{children}</div>
+        </div>
       </CollapsibleContent>
     </Collapsible>
   );

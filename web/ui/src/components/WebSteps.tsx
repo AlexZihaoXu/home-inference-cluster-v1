@@ -5,7 +5,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import type { Source, Step } from "@/lib/api";
 import { hostOf } from "@/lib/steps";
 import { cn } from "@/lib/utils";
-import { ChevronRightIcon, GlobeIcon, LoaderCircleIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
+import { ChevronRightIcon, CircleSlashIcon, GlobeIcon, LoaderCircleIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 const int = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -46,22 +46,39 @@ function label(step: Step): { verb: string; what: string } {
   const v = step.view;
   if (step.name === "web_search") {
     const q = v?.kind === "search" ? v.query : String(step.args.query ?? "");
-    const verb = step.status === "running" ? "Searching" : step.status === "error" ? "Search failed" : "Searched";
+    const verb = step.skipped ? "Skipped" : step.status === "running" ? "Searching" : step.status === "error" ? "Search failed" : "Searched";
     return { verb, what: q };
   }
   if (step.name === "open_page") {
     const url = v?.kind === "page" ? (v.finalUrl ?? v.url) : String(step.args.url ?? "");
-    const verb = step.status === "running" ? "Reading" : step.status === "error" ? "Couldn't read" : "Read";
+    const verb = step.skipped ? "Skipped" : step.status === "running" ? "Reading" : step.status === "error" ? "Couldn't read" : "Read";
     return { verb, what: hostOf(url) };
   }
-  return { verb: step.status === "running" ? "Running" : "Ran", what: step.name };
+  return { verb: step.skipped ? "Skipped" : step.status === "running" ? "Running" : "Ran", what: step.name };
+}
+
+/** A page that couldn't be read, in plain words. */
+export function pageProblem(error: string): string {
+  if (/not from search results/i.test(error)) return "Not opened: this link wasn't in the search results.";
+  if (/timed? ?out|timeout/i.test(error)) return "Not read: the page took too long to answer.";
+  if (/too (large|big)|size/i.test(error)) return "Not read: the page is too large.";
+  if (/\b(401|403)\b|forbidden|blocked|denied/i.test(error)) return "Not read: the site refused the request.";
+  if (/\b404\b|not found/i.test(error)) return "Not read: the page wasn't found.";
+  return `Not read: ${error.replace(/\.$/, "")}.`;
 }
 
 function StepDetails({ step }: { step: Step }) {
   const v = step.view;
+  if (step.skipped) return <p>Not run: this reply had used all its searches and page reads.</p>;
   if (!v) return <p>{step.status === "running" ? "Working…" : "No details."}</p>;
   if (v.error) {
-    return <p className="break-words">{v.kind === "search" ? `The search didn't work: ${v.error}.` : `${v.url}: ${v.error}.`}</p>;
+    if (v.kind === "search") return <p className="break-words">{`The search didn't work: ${v.error}.`}</p>;
+    return (
+      <div className="min-w-0 space-y-0.5">
+        <p className="break-words">{pageProblem(v.error)}</p>
+        <span className="block truncate text-[12px]">{v.url}</span>
+      </div>
+    );
   }
   if (v.kind === "search") {
     if (v.results.length === 0) return <p>No results.</p>;
@@ -98,7 +115,15 @@ function StepDetails({ step }: { step: Step }) {
 export function StepLine({ step }: { step: Step }) {
   const { verb, what } = label(step);
   const running = step.status === "running";
-  const Icon = running ? LoaderCircleIcon : step.status === "error" ? TriangleAlertIcon : step.name === "web_search" ? SearchIcon : GlobeIcon;
+  const Icon = running
+    ? LoaderCircleIcon
+    : step.skipped
+      ? CircleSlashIcon
+      : step.status === "error"
+        ? TriangleAlertIcon
+        : step.name === "web_search"
+          ? SearchIcon
+          : GlobeIcon;
   return (
     <Collapsible className="not-prose min-w-0">
       <CollapsibleTrigger disabled={running} className={cn(ROW, "disabled:hover:text-muted-foreground")}>
@@ -108,7 +133,7 @@ export function StepLine({ step }: { step: Step }) {
         {!running && <RowChevron />}
       </CollapsibleTrigger>
       <CollapsibleContent className={FOLD}>
-        <div className={cn("pt-1 pb-1.5", CAP)}>
+        <div className={cn("pt-1 pb-1", CAP)}>
           <div className="ml-[7px] border-l-2 border-border pl-4 text-[13px] text-muted-foreground">
             <StepDetails step={step} />
           </div>

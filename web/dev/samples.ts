@@ -582,6 +582,28 @@ const ERROR_TEXT = md([
 
 // Math (INF-1 r9): every delimiter, in every container, the money cases, broken LaTeX, and a formula
 // too wide for a phone. The first lines are the user's real reply that showed as raw text.
+const COPY = md([
+  "Copy buttons (INF-1 r10). Inline: `a < b && \"c\"`, and `npm i --ignore-scripts` in a sentence that runs on long enough to wrap onto the next line on a phone, with `x` at the end.",
+  "",
+  "A link with code inside: [`streamdown` on GitHub](https://github.com/vercel/streamdown), and a plain [example link](https://example.com/some/long/path/that/keeps/going?with=query&and=more#fragment).",
+  "",
+  "```ts",
+  "const greet = (name: string) => `Hello, ${name}!`;",
+  "console.log(greet(\"world\")); // a long comment so that this line is wider than a phone screen and the block scrolls sideways",
+  "```",
+  "",
+  "A block without a language:",
+  "",
+  "```",
+  "plain text block",
+  "  indented line",
+  "```",
+  "",
+  "1. In a list: `ls -la`",
+  "",
+  "> In a quote: `git status`",
+]);
+
 const MATH = md([
   String.raw`Inline math: \(E = mc^2\)`,
   "",
@@ -693,6 +715,9 @@ export const SAMPLES: Sample[] = [
     String.raw`\[ \hat{y} = \operatorname{softmax}(W x + b) \]`,
     "A price like $5 stays text here as well.",
   ], answer: MATH, rotate: false },
+  { key: "/copy", about: "copy buttons: code blocks (with and without a language), inline code, links, code in thinking", titles: ["Copy buttons", "Copying code", "Code to copy"], think: [
+    "Thinking with `inline code` and a [link](https://example.com/thinking) to check the copy button and the link dialog here too.",
+  ], answer: COPY, rotate: false },
   // Edge cases.
   { key: "/error", about: "node error mid-stream, after some text", titles: ["Interrupted answer", "Stream failure test", "Answer that fails"], think: ["Start answering normally."], answer: ERROR_TEXT, behaviour: "error", rotate: false },
   { key: "/stall", about: "no tokens for ~15 s mid-answer, then resumes", titles: ["Paused answer", "Stall test", "Answer with a long pause"], think: ["Answer in two parts."], answer: STALL, behaviour: "stall", rotate: false },
@@ -710,6 +735,7 @@ export const HELP = md([
   ...SAMPLES.map((s) => `| \`${s.key}\` | ${s.about} | ${s.rotate ? "✓" : ""} |`),
   "| `/search` | calls web_search, then answers with the links | |",
   "| `/read` | web_search, then open_page on the first result, then the answer | |",
+  "| `/many` | 26 calls at once: a link not from results, 23 searches, 2 page reads past the limit (skipped) | |",
   "| `/help` | this list | |",
   "",
   "Effort sets the thinking length: Instant = no thinking, Low = short, High = longer, Max = very long. `[mock-error]` fails the request before streaming starts.",

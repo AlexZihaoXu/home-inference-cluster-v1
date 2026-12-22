@@ -138,7 +138,9 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         const cur = liveRef.current;
         if (!cur) return;
         const steps = cur.steps.map((s) =>
-          s.id === d.id ? { ...s, status: d.isError ? ("error" as const) : ("done" as const), view: (d.view as StepView | null) ?? null } : s,
+          s.id === d.id
+            ? { ...s, status: d.isError ? ("error" as const) : ("done" as const), view: (d.view as StepView | null) ?? null, ...(d.skipped ? { skipped: true as const } : {}) }
+            : s,
         );
         commit({ ...cur, steps });
       });

@@ -240,6 +240,22 @@
   color: var(--muted-foreground);
 }
 .markdown [data-streamdown="code-block-header"] > span { margin: 0; }
+/* The copy button (CopyCode): at the right of the header row, no box of its own. It sits outside the
+   scrolling body, so it stays put when a wide block scrolls. The header keeps its height without a language. */
+.markdown [data-streamdown="code-block-header"] { min-height: calc(0.75rem + 1.5 * var(--font-code)); }
+.markdown [data-streamdown="code-block"] > div:has(> [data-streamdown="code-block-actions"]) { top: 0.3rem; right: 0.45rem; }
+.markdown [data-streamdown="code-block-actions"] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
+/* Code inside a link keeps the link's colour, so it goes without the code background (too little contrast). */
+.markdown [data-streamdown="link"] code { background: transparent; padding-inline: 0; }
+/* The floating copy button over inline code: a quick fade in. */
+.copy-floating { animation: copy-in 120ms ease-out; }
+@keyframes copy-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .copy-floating { animation: none; } }
 .markdown [data-streamdown="code-block-body"] {
   border: 0;
   border-radius: 0;
