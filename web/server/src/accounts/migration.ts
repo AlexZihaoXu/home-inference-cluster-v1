@@ -1,0 +1,46 @@
+import type { Database } from "bun:sqlite";
+
+/** Migration 6: accounts. Existing users keep their row, without an email. */
+export function migrateAccounts(db: Database) {
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(users)").all().map((c) => c.name);
+  const add = {
+    email: "TEXT",
+    email_key: "TEXT",
+    role: "TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user'))",
+    disabled: "INTEGER NOT NULL DEFAULT 0",
+    last_used_at: "INTEGER",
+  };
+  for (const [name, type] of Object.entries(add)) if (!cols.includes(name)) db.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`);
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email_key);
+    -- How someone signs in. kind 'password': secret is the argon2id hash. An outside provider (later): kind is its name
+    -- and subject the person's id there.
+    CREATE TABLE IF NOT EXISTS sign_in_methods (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      subject TEXT,
+      secret TEXT,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, kind),
+      UNIQUE (kind, subject)
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+    CREATE TABLE IF NOT EXISTS invites (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      email TEXT,
+      created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+    -- Images of removed accounts, until they're gone from the disk too.
+    CREATE TABLE IF NOT EXISTS files_to_remove (file TEXT PRIMARY KEY);
+    CREATE INDEX IF NOT EXISTS attachments_user ON attachments(user_id);
+  `);
+}

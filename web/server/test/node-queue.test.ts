@@ -358,3 +358,18 @@ describe("slices", () => {
     await Promise.allSettled([a.then(read), b.then(read)]);
   });
 });
+
+test("people take turns, however many chats each has", async () => {
+  const turns = new Turns(1);
+  const order: string[] = [];
+  const never = new AbortController().signal;
+  // "a1x": person a, chat a1.
+  const take = (name: string) => turns.take({ chat: name.slice(0, 2), person: name[0], short: false, goesOn: false }, never, () => {}).then(() => void order.push(name));
+  for (const n of ["a1x", "a2x", "a3x", "a1y", "b1x", "c1x"]) void take(n);
+  await Bun.sleep(0);
+  for (let i = 0; i < 5; i++) {
+    turns.give(order.at(-1)!.slice(0, 2));
+    await Bun.sleep(0);
+  }
+  expect(order).toEqual(["a1x", "b1x", "c1x", "a2x", "a3x", "a1y"]);
+});

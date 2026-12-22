@@ -5,6 +5,7 @@
 #   scripts/web.sh start prod           prod on 127.0.0.1:8480 (not in use yet)
 #   scripts/web.sh stop dev|prod
 #   scripts/web.sh status | logs dev|prod | test | mock-key
+#   scripts/web.sh reset-password dev|prod [email]   new password for someone who lost it (no email: the only admin)
 #
 # Dev and prod never run at the same time: each refuses to start while the other runs.
 # After a start, the listening ports are checked: ours must not be on 0.0.0.0 or [::].
@@ -84,6 +85,21 @@ stop() {
   compose "$env" --profile mock down
 }
 
+reset_password() {
+  local env="$1" email="${2:-}" pw again
+  [ "$env" = dev ] || [ "$env" = prod ] || die "reset-password dev|prod [email]"
+  running "$env" || die "$env isn't running"
+  if [ -t 0 ]; then
+    read -rsp "New password (at least 10 characters): " pw; echo
+    read -rsp "Once more: " again; echo
+    [ "$pw" = "$again" ] || die "these two differ; nothing was changed"
+  else
+    IFS= read -r pw || [ -n "$pw" ] || die "no password on standard input"
+  fi
+  # Through standard input: arguments show in the process list. (printf is part of bash, not a program of its own.)
+  printf '%s' "$pw" | compose "$env" exec -T web bun /app/index.js reset-password ${email:+"$email"}
+}
+
 case "${1:-}" in
   start) start "${2:-}" "${3:-}" ;;
   stop) stop "${2:-}" ;;
@@ -96,5 +112,6 @@ case "${1:-}" in
   logs) compose "${2:-dev}" --profile mock logs --tail=200 -f ;;
   test) docker build --target test -t inference-v1-web:test "$web" ;;
   mock-key) ensure_mock_key ;;
-  *) sed -n '2,12p' "$0"; exit 2 ;;
+  reset-password) reset_password "${2:-}" "${3:-}" ;;
+  *) sed -n '2,11p' "$0"; exit 2 ;;
 esac

@@ -9,6 +9,7 @@ import { MIGRATIONS, Store } from "../src/db.ts";
 import { systemPrompt, type HistoryItem, type NodeClient } from "../src/llm.ts";
 import { FRAME_INLINE_ONLY, frameCsp } from "../src/widget-frame.ts";
 import { readWidgetValues, widgetNote } from "../src/widgets.ts";
+import { addUser, fetchAs } from "./helpers.ts";
 
 const values = [{ message: "abc", widget: "Exam", set: [["LL(1)", "75%"], ["Regex", "50%"]], shows: [["Grade", "62.5%"]] }];
 
@@ -39,7 +40,7 @@ test("a database at version 3 is upgraded to 4 and keeps its messages", () => {
   const dir = mkdtempSync(join(tmpdir(), "web-mig-"));
   const path = join(dir, "web.sqlite");
   const s = new Store(path);
-  const u = s.ensureDefaultUser("U");
+  const u = addUser(s);
   const c = s.createChat(u.id, false, 60);
   s.insertMessage({ chat_id: c.id, parent_id: null, role: "user", content: "hello", thinking: "", thinking_ms: null, status: "done", error: null, effort: null, usage: null });
   s.close();
@@ -61,6 +62,7 @@ test("a database at version 3 is upgraded to 4 and keeps its messages", () => {
 });
 
 describe("in the app", () => {
+  let fetch = globalThis.fetch; // signed in, once the app runs
   let app: App;
   let server: ReturnType<typeof Bun.serve>;
   let base = "";
@@ -82,6 +84,7 @@ describe("in the app", () => {
     app = createApp(parseConfig({ node: { url: "http://127.0.0.1:1", key_file: "k" }, data_dir: join(dir, "data"), ui_dir: dir, web_tools: "off" }, () => "test-key-0123456789"), { node, flushMs: 5, keepMs: 5 });
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req, srv) => app.fetch(req, srv) });
     base = `http://127.0.0.1:${server.port}`;
+    fetch = fetchAs(app);
   });
   afterAll(() => {
     server.stop(true);

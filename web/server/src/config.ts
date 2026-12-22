@@ -10,7 +10,13 @@ export interface Config {
   node: { url: string; key: string; model?: string };
   dataDir: string;
   productName: string;
-  userName: string;
+  /** How long after the start the first admin can be created, in seconds. */
+  adminSetupWindowS: number;
+  /** People reach the page over HTTPS (a proxy in front): the cookie is then sent over HTTPS only. */
+  https: boolean;
+  /** The header a proxy in front puts the visitor's address in. Without it (undefined) the connection's own is used:
+   * visitors can send any header themselves. */
+  clientAddressHeader?: string;
   incognitoTtlS: number;
   /** Most tokens one model turn may write, thinking included. The model's own context can make it less. */
   maxOutputTokens: number;
@@ -36,7 +42,11 @@ type RawConfig = {
   node?: { url?: string; key_file?: string; model?: string };
   data_dir?: string;
   product_name?: string;
+  /** Until accounts there was one user with this name. Ignored; still allowed so that older files load. */
   user_name?: string;
+  admin_setup_window_s?: number;
+  https?: boolean;
+  client_address_header?: string;
   incognito_ttl_s?: number;
   max_output_tokens?: number;
   slice_tokens?: number;
@@ -51,7 +61,7 @@ type RawConfig = {
 };
 
 const KNOWN = new Set([
-  "listen", "allowed_hosts", "node", "data_dir", "product_name", "user_name", "incognito_ttl_s", "max_output_tokens", "slice_tokens", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file", "web_proxy",
+  "listen", "allowed_hosts", "node", "data_dir", "product_name", "user_name", "admin_setup_window_s", "https", "client_address_header", "incognito_ttl_s", "max_output_tokens", "slice_tokens", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file", "web_proxy",
 ]);
 
 export function parseConfig(
@@ -71,6 +81,10 @@ export function parseConfig(
   if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 1) throw new Error("config: max_output_tokens must be a whole number above 0");
   const sliceTokens = raw.slice_tokens ?? 8192;
   if (!Number.isInteger(sliceTokens) || sliceTokens < 1) throw new Error("config: slice_tokens must be a whole number above 0");
+  const adminSetupWindowS = raw.admin_setup_window_s ?? 300;
+  if (!Number.isInteger(adminSetupWindowS) || adminSetupWindowS < 0 || adminSetupWindowS > 3600) throw new Error("config: admin_setup_window_s must be a whole number from 0 to 3600");
+  if (raw.https !== undefined && typeof raw.https !== "boolean") throw new Error("config: https must be true or false");
+  if (raw.client_address_header !== undefined && !/^[A-Za-z0-9-]{1,64}$/.test(raw.client_address_header)) throw new Error("config: client_address_header must be a header name");
   const webTools = raw.web_tools ?? "real";
   if (webTools !== "real" && webTools !== "stub" && webTools !== "off") throw new Error('config: web_tools must be "real", "stub" or "off"');
   let exaKey: string | undefined;
@@ -97,7 +111,9 @@ export function parseConfig(
     node: { url: url.replace(/\/+$/, ""), key, model: raw.node.model },
     dataDir: raw.data_dir ?? "./data",
     productName: raw.product_name ?? "Placeholder",
-    userName: raw.user_name ?? "Default User",
+    adminSetupWindowS,
+    https: raw.https ?? false,
+    clientAddressHeader: raw.client_address_header,
     incognitoTtlS: raw.incognito_ttl_s ?? 600,
     maxOutputTokens,
     sliceTokens,

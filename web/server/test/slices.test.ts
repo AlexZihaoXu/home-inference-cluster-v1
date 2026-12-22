@@ -10,8 +10,11 @@ import { parseConfig } from "../src/config.ts";
 import { CUT_OFF } from "../src/node-queue.ts";
 import { Run } from "../src/runs.ts";
 import { deriveStats, type NodeFinal } from "../src/stats.ts";
+import { fetchAs } from "./helpers.ts";
 
 const KEY = "test-key-0123456789abcdef";
+/** Signed in (set once the app runs). */
+let fetch = globalThis.fetch;
 let mock: Subprocess;
 let nodeUrl = "";
 let dir = "";
@@ -39,6 +42,7 @@ beforeAll(async () => {
   app = createApp(config, { flushMs: 50, keepMs: 200 });
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req, srv) => app.fetch(req, srv) });
   await app.node.refresh();
+  fetch = fetchAs(app);
 });
 
 afterAll(async () => {

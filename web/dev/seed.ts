@@ -1,6 +1,8 @@
 // Seed a dev database with sample chats through the web API (not SQL), so the sidebar looks lived-in.
 // Needs the mock node behind the web server (the chats use its /keywords).
 //
+// It signs in with SEED_EMAIL and SEED_PASSWORD (from the environment) and seeds that account.
+//
 //   bun web/dev/seed.ts http://100.100.1.3:8490          remove earlier seeded chats, then seed
 //   bun web/dev/seed.ts http://100.100.1.3:8490 --clear  only remove earlier seeded chats
 //
@@ -40,12 +42,14 @@ const SEEDS: Seed[] = [
 ];
 const TITLES = new Set([...SEEDS.map((s) => s.title), ...SEEDS.flatMap((s) => (s.branch ? [s.branch.title] : []))]);
 
+let cookie = "";
 async function api<T = any>(path: string, method = "GET", body?: unknown): Promise<T> {
   const res = await fetch(base + path, {
     method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
+    headers: { cookie, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  cookie = res.headers.get("set-cookie")?.split(";")[0] ?? cookie;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${JSON.stringify(data)}`);
   return data as T;
@@ -90,6 +94,12 @@ async function seedOne(s: Seed) {
   console.log(`seeded: ${s.title}`);
 }
 
+const { SEED_EMAIL: email, SEED_PASSWORD: password } = process.env;
+if (!email || !password) {
+  console.error("set SEED_EMAIL and SEED_PASSWORD");
+  process.exit(2);
+}
+await api("/api/sign-in", "POST", { email, password });
 const { chats } = await api<{ chats: Array<{ id: string; title: string | null }> }>("/api/chats");
 const old = chats.filter((c) => c.title && TITLES.has(c.title));
 for (const c of old) await api(`/api/chats/${c.id}`, "DELETE");
@@ -100,7 +110,8 @@ if (!clearOnly) {
   const failed = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
   for (const f of failed) console.error("failed:", f.reason instanceof Error ? f.reason.message : f.reason);
   console.log(`seeded ${SEEDS.length - failed.length}/${SEEDS.length} chats (+${SEEDS.filter((s) => s.branch).length} branch)`);
-  if (failed.length) process.exit(1);
+  if (failed.length) process.exitCode = 1;
 }
+await api("/api/sign-out", "POST", {});
 
 export {}; // a module, for top-level await

@@ -63,17 +63,20 @@ async function main() {
   await waitFor(web, /listening on/);
 
   const base = `http://127.0.0.1:${port}`;
+  let cookie = "";
   const post = async (path: string, body: unknown) => {
-    const res = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const res = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
+    cookie = res.headers.get("set-cookie")?.split(";")[0] ?? cookie;
     return res.json() as Promise<any>;
   };
+  await post("/api/setup", { name: "Admin", email: "admin@example.com", password: "first password" });
   const { chat } = await post("/api/chats", {});
   const sent = await post(`/api/chats/${chat.id}/messages`, { text: "Show me a table /table", parentId: null, attachments: [], effort: "low" });
 
   const deadline = Date.now() + 20_000;
   for (;;) {
-    const data = (await (await fetch(`${base}/api/chats/${chat.id}`)).json()) as any;
+    const data = (await (await fetch(`${base}/api/chats/${chat.id}`, { headers: { cookie } })).json()) as any;
     const reply = data.messages.find((m: any) => m.id === sent.messageId);
     if (reply && reply.status !== "streaming" && data.chat.title) {
       if (reply.status !== "done") throw new Error(`reply ended with ${reply.status}: ${reply.error}`);
@@ -89,7 +92,7 @@ async function main() {
   // Tools through the bundled agent: search, open a page (stub tools: no network), answer.
   const tools = await post(`/api/chats/${chat.id}/messages`, { text: "RISC-V news /read", parentId: sent.messageId, attachments: [], effort: "low" });
   for (const end = Date.now() + 20_000; ; ) {
-    const data = (await (await fetch(`${base}/api/chats/${chat.id}`)).json()) as any;
+    const data = (await (await fetch(`${base}/api/chats/${chat.id}`, { headers: { cookie } })).json()) as any;
     const reply = data.messages.find((m: any) => m.id === tools.messageId);
     if (reply && reply.status !== "streaming") {
       const names = reply.steps.map((s: any) => `${s.name}:${s.status}`).join(",");
@@ -102,6 +105,13 @@ async function main() {
     if (Date.now() > end) throw new Error(`tool reply timed out: ${JSON.stringify(reply)}`);
     await Bun.sleep(100);
   }
+
+  // The reset command, next to the running server.
+  const reset = Bun.spawn(["bun", bundle, "reset-password"], { env: { ...process.env, WEB_CONFIG: join(dir, "config.json") }, stdin: new Blob(["second password\n"]), stdout: "pipe", stderr: "pipe" });
+  if ((await reset.exited) !== 0) throw new Error(`reset-password failed: ${await new Response(reset.stderr).text()}`);
+  if ((await fetch(`${base}/api/chats`, { headers: { cookie } })).status !== 401) throw new Error("reset-password left the old session");
+  await post("/api/sign-in", { email: "admin@example.com", password: "second password" });
+  console.log("bundle smoke: reset-password ok");
 
   // The page reader's libraries (linkedom, Readability, Turndown) after bundling.
   const out = join(dir, "extract");

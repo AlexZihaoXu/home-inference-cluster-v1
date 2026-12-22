@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Store } from "../src/db.ts";
 import { checkHost, iconCandidates, mentionsHost, registrableHost, SiteIcons, sniffIcon } from "../src/web/site-icon.ts";
+import { addUser } from "./helpers.ts";
 
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3]);
 const ico = new Uint8Array([0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0]);
@@ -79,7 +80,7 @@ describe("site icons", () => {
     expect(mentionsHost(steps, "en.wikipedia.or")).toBe(false);
 
     const store = new Store(":memory:");
-    const me = store.ensureDefaultUser("me");
+    const me = addUser(store);
     const chat = store.createChat(me.id, false, 60);
     store.insertMessage({ chat_id: chat.id, parent_id: null, role: "assistant", content: "", thinking: "", thinking_ms: null, status: "done", error: null, effort: null, usage: null, steps });
     expect(store.stepsMentioning(me.id, "www.npr.org").length).toBe(1);

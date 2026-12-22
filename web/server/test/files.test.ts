@@ -17,6 +17,7 @@ import { FileSpace, LIMITS, listFolder, makeFileTools, shortArgs, type FileLog, 
 import { systemPrompt, type HistoryItem, type NodeClient } from "../src/llm.ts";
 import { Run, type GenerateSink } from "../src/runs.ts";
 import { uiSteps, type FileView, type StoredSteps } from "../src/steps.ts";
+import { addUser, fetchAs } from "./helpers.ts";
 
 test("the file code can't reach a file system, a process or the network", () => {
   const dir = join(import.meta.dir, "../src/files");
@@ -330,7 +331,7 @@ test("a database at version 4 is upgraded to 5 and keeps its messages", () => {
   const dir = mkdtempSync(join(tmpdir(), "web-mig5-"));
   const path = join(dir, "web.sqlite");
   const s = new Store(path);
-  const u = s.ensureDefaultUser("U");
+  const u = addUser(s);
   const c = s.createChat(u.id, false, 60);
   const m = s.insertMessage({ chat_id: c.id, parent_id: null, role: "user", content: "hello", thinking: "", thinking_ms: null, status: "done", error: null, effort: null, usage: null });
   s.close();
@@ -353,6 +354,7 @@ test("a database at version 4 is upgraded to 5 and keeps its messages", () => {
 });
 
 describe("in the app", () => {
+  let fetch = globalThis.fetch; // signed in, once the app runs
   let app: App;
   let server: ReturnType<typeof Bun.serve>;
   let base = "";
@@ -388,6 +390,7 @@ describe("in the app", () => {
     app = createApp(config, { node, flushMs: 20, keepMs: 10 });
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r, s) => app.fetch(r, s) });
     base = `http://127.0.0.1:${server.port}`;
+    fetch = fetchAs(app);
   });
   afterAll(() => {
     server.stop(true);

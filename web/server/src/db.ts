@@ -1,6 +1,7 @@
 // SQLite storage (bun:sqlite): users, chats, the message tree, attachments, runs and run events.
 
 import { Database } from "bun:sqlite";
+import { migrateAccounts } from "./accounts/migration.ts";
 import type { FileRow } from "./files/state.ts";
 
 /** Named parameters for bun:sqlite (strict mode: "$id" binds to key "id"). */
@@ -9,7 +10,6 @@ const named = (o: object) => o as Record<string, string | number | null>;
 export type Role = "user" | "assistant";
 export type MessageStatus = "done" | "streaming" | "stopped" | "interrupted" | "error";
 
-export interface UserRow { id: string; name: string; created_at: number }
 export interface ChatRow {
   id: string;
   user_id: string;
@@ -185,6 +185,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
       CREATE INDEX IF NOT EXISTS files_message ON files(message_id);
     `);
   },
+  // 6: accounts (accounts/store.ts).
+  migrateAccounts,
 ];
 
 export function migrate(db: Database): number {
@@ -212,17 +214,6 @@ export class Store {
     this.db.close();
   }
 
-  // ---- users ----
-
-  /** The single user of this version, created on first start. */
-  ensureDefaultUser(name: string): UserRow {
-    const existing = this.db.query<UserRow, []>("SELECT * FROM users ORDER BY created_at LIMIT 1").get();
-    if (existing) return existing;
-    const row: UserRow = { id: newId(), name, created_at: Date.now() };
-    this.db.query("INSERT INTO users (id, name, created_at) VALUES ($id, $name, $created_at)").run(named(row));
-    return row;
-  }
-
   // ---- chats ----
 
   createChat(userId: string, incognito: boolean, ttlS: number): ChatRow {
@@ -239,6 +230,11 @@ export class Store {
 
   getChat(id: string, userId: string): ChatRow | null {
     return this.db.query<ChatRow, [string, string]>("SELECT * FROM chats WHERE id = ? AND user_id = ?").get(id, userId);
+  }
+
+  /** Whoever it belongs to: only for the server's own work, never to answer a request. */
+  chatOfAnyone(id: string): ChatRow | null {
+    return this.db.query<ChatRow, [string]>("SELECT * FROM chats WHERE id = ?").get(id);
   }
 
   /** Non-incognito chats that have at least one message: pinned first (newest pin first), then recent. */

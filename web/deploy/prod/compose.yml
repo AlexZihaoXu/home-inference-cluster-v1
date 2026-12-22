@@ -1,4 +1,5 @@
-# Prod (not in use yet): loopback only (127.0.0.1:8480), behind the tunnel later.
+# Prod (not in use yet): loopback only (127.0.0.1:8480), behind the tunnel later. The config's "https" and
+# "client_address_header" are for that tunnel; without one (plain HTTP) set https to false and leave out the header.
 name: inference-v1-web-prod
 
 services:

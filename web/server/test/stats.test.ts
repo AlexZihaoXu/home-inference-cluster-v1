@@ -151,7 +151,7 @@ describe("migration: messages.stats", () => {
     const cols = store.db.query<{ name: string }, []>("PRAGMA table_info(messages)").all().map((c) => c.name);
     expect(cols).toContain("stats");
     expect(cols).toContain("steps");
-    expect(store.ensureDefaultUser("x").id).toBe("u1");
+    expect(store.db.query("SELECT id, email, role, disabled FROM users").all()).toEqual([{ id: "u1", email: null, role: "user", disabled: 0 }]);
     const msgs = store.messagesOf("c1");
     expect(msgs.map((m) => m.content)).toEqual(["hello", "hi there"]);
     expect(msgs[1]!.stats).toBeNull();

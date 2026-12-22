@@ -24,6 +24,9 @@ import { TOOL_LIMIT_TEXT, type StepView, type StoredSteps } from "./steps.ts";
 import { TOOLS_PROMPT } from "./web/tools.ts";
 import { widgetsPrompt } from "./widgets.ts";
 
+/** The node can't be reached at all: it's off, or the way to it is. The UI shows it as it is. */
+export const NODE_OFFLINE = "The model is offline right now. Your message is saved; use Retry when it's back.";
+
 /** Tool calls allowed in one reply; later calls get an error result asking for the answer. */
 export const MAX_TOOL_CALLS = 24;
 /** Model turns in one reply, as a backstop. */
@@ -203,6 +206,8 @@ export class NodeClient {
         const res = await fetch(`${this.url}/v1/models`, {
           headers: { Authorization: `Bearer ${this.key}` },
           signal: AbortSignal.timeout(5000),
+        }).catch((err) => {
+          throw new Error(NODE_OFFLINE, { cause: err });
         });
         if (!res.ok) throw new Error(`node /v1/models answered ${res.status}`);
         const body = (await res.json()) as { data?: NodeModelInfo[] };
@@ -259,6 +264,8 @@ export class NodeClient {
     history: HistoryItem[];
     effort: NodeLevel;
     sessionId: string;
+    /** Whose reply it is: people take turns at the node, however many chats they have. */
+    person?: string;
     signal: AbortSignal;
     sink: GenerateSink;
     tools?: AgentTool[];
@@ -266,6 +273,7 @@ export class NodeClient {
     widgets?: boolean;
   }): Promise<GenerateResult> {
     await this.refresh();
+    let unreachable = false;
     const model = this.model!;
     const tools = opts.tools?.length && this.takesTools() ? opts.tools : [];
     // pi keeps usage but not the node's `timings` (or the applied effort): read them from the raw
@@ -275,7 +283,7 @@ export class NodeClient {
     let toolCalls = 0;
     let turns = 0;
     let cutOff = 0;
-    const fetch = this.queue.caller({ chat: opts.sessionId, onWait: opts.sink.waiting });
+    const fetch = this.queue.caller({ chat: opts.sessionId, person: opts.person, onWait: opts.sink.waiting, onReached: (ok) => (unreachable = !ok) });
     const has = (name: string) => tools.some((t) => t.name === name);
     const agent = new Agent({
       initialState: {
@@ -349,15 +357,15 @@ export class NodeClient {
       opts.signal.removeEventListener("abort", onAbort);
     }
     const msg = final as AssistantMessage | null;
-    if (!msg) return opts.signal.aborted ? { status: "stopped" } : { status: "error", error: agent.state.errorMessage ?? "no reply" };
+    if (!msg) return opts.signal.aborted ? { status: "stopped" } : { status: "error", error: unreachable ? NODE_OFFLINE : (agent.state.errorMessage ?? "no reply") };
     const usage = { input: msg.usage.input, output: msg.usage.output, cacheRead: msg.usage.cacheRead, stopReason: msg.stopReason, durationMs: msg.durationMs ?? null };
     if (msg.stopReason === "aborted" || opts.signal.aborted) return { status: "stopped", usage, nodeTurns };
-    if (msg.stopReason === "error") return { status: "error", error: msg.errorMessage ?? "the node reported an error", usage, nodeTurns };
+    if (msg.stopReason === "error") return { status: "error", error: unreachable ? NODE_OFFLINE : (msg.errorMessage ?? "the node reported an error"), usage, nodeTurns };
     return { status: "done", usage, nodeTurns };
   }
 
   /** A short chat title from the first exchange. Thinking off where the model allows it. */
-  async title(user: string, assistant: string, chat: string, signal: AbortSignal): Promise<string | null> {
+  async title(user: string, assistant: string, whose: { chat: string; person?: string }, signal: AbortSignal): Promise<string | null> {
     await this.refresh();
     // A minute to write it; the time it waits for its turn is extra.
     const late = new AbortController();
@@ -379,7 +387,7 @@ export class NodeClient {
     const msg = await this.models.completeSimple(model, {
       systemPrompt: "You write short, specific chat titles.",
       messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    }, { maxTokens: 256, signal: AbortSignal.any([signal, late.signal]), fetch: this.queue.caller({ chat, short: true, onWait }) })
+    }, { maxTokens: 256, signal: AbortSignal.any([signal, late.signal]), fetch: this.queue.caller({ ...whose, short: true, onWait }) })
       .finally(() => clearTimeout(timer));
     if (msg.stopReason === "error" || msg.stopReason === "aborted") return null;
     const text = msg.content.filter((c): c is TextContent => c.type === "text").map((c) => c.text).join("");

@@ -1,12 +1,15 @@
 // HTTP API, SSE and static files for the web UI.
 
-import { copyFileSync, mkdirSync, unlinkSync } from "node:fs";
+import { copyFileSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import type { Server } from "bun";
+import { accountRoutes, SessionCookie, Setup } from "./accounts/routes.ts";
+import { Accounts } from "./accounts/store.ts";
 import type { Config } from "./config.ts";
 import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from "./db.ts";
 import { fileNote, Files } from "./files/state.ts";
 import { FileSpace, makeFileTools } from "./files/tools.ts";
+import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
 import { errorText, parseEventId, RunManager, type Generate, type Run, type WireEvent } from "./runs.ts";
 import { deriveStats, parseStats } from "./stats.ts";
@@ -27,24 +30,11 @@ export interface App {
   sweep(): void;
   shutdown(): Promise<void>;
   store: Store;
+  accounts: Accounts;
   runs: RunManager;
   node: NodeClient;
-}
-
-const JSON_HEADERS = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
-
-class HttpError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
-  }
-}
-
-function json(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
-}
-
-function fail(status: number, message: string): Response {
-  return json({ error: { message } }, status);
+  /** Every route of the API, with who may use it. */
+  routes: readonly Route[];
 }
 
 const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.slice(from, to));
@@ -108,7 +98,11 @@ export function snippetAround(text: string | null, q: string, width = 60): strin
 
 export function createApp(
   config: Config,
-  opts: { node?: NodeClient; flushMs?: number; keepMs?: number; webTools?: { search: SearchProvider; pages: PageReader } } = {},
+  opts: {
+    node?: NodeClient; flushMs?: number; keepMs?: number; webTools?: { search: SearchProvider; pages: PageReader };
+    /** The time of day, and ms that are never set back; tests bring their own. */
+    now?: () => number; clock?: () => number;
+  } = {},
 ): App {
   mkdirSync(config.dataDir, { recursive: true });
   const filesDir = join(config.dataDir, "attachments");
@@ -116,7 +110,10 @@ export function createApp(
   const store = new Store(join(config.dataDir, "web.sqlite"));
   const interrupted = store.markInterrupted();
   if (interrupted > 0) console.log(`marked ${interrupted} unfinished repl${interrupted === 1 ? "y" : "ies"} as interrupted`);
-  const user = store.ensureDefaultUser(config.userName);
+  const accounts = new Accounts(store.db, opts.now);
+  const clock = opts.clock ?? (() => performance.now());
+  const setup = new Setup(accounts, config.adminSetupWindowS, clock);
+  const cookie = new SessionCookie(config.https);
   const node = opts.node ?? new NodeClient(config.node.url, config.node.key, config.node.model, config.maxOutputTokens, config.sliceTokens);
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
@@ -167,32 +164,26 @@ export function createApp(
     },
     // Chat titles are written by the model after the first good reply.
     afterEnd: async (run, signal) => {
-      const chat = store.getChat(run.chatId, user.id);
+      const chat = store.chatOfAnyone(run.chatId);
       if (!chat || chat.title || run.status !== "done") return;
       const msg = store.getMessage(run.messageId);
       const parent = msg?.parent_id ? store.getMessage(msg.parent_id) : null;
       if (!msg || !parent) return;
       try {
-        const title = await node.title(parent.content || "(an image)", msg.content, run.chatId, signal);
-        if (title && store.getChat(run.chatId, user.id)) {
+        const title = await node.title(parent.content || "(an image)", msg.content, { chat: run.chatId, person: chat.user_id }, signal);
+        if (title && store.chatOfAnyone(run.chatId)) {
           store.setTitle(run.chatId, title);
           run.emit("title", { title });
         }
       } catch (err) {
-        console.warn("title: failed:", errorText(err));
+        console.warn("title: failed:", errorText((err as Error).cause ?? err));
       }
     },
   });
 
-  node.refresh().catch((err) => console.warn("node: /v1/models failed:", errorText(err)));
+  node.refresh().catch((err) => console.warn("node: /v1/models failed:", errorText(err.cause ?? err)));
 
   // ---- helpers ----
-
-  function chatOr404(id: string): ChatRow {
-    const c = store.getChat(id, user.id);
-    if (!c) throw new HttpError(404, "chat not found");
-    return c;
-  }
 
   const attachmentUrl = (a: AttachmentRow) => `/api/attachments/${a.id}`;
 
@@ -306,24 +297,11 @@ export function createApp(
         }
         tools.push(...makeWebTools({ search: web.search, pages: web.pages, allowed, ids }));
       }
-      return node.generate({ history, effort, sessionId: chat.id, signal, sink, tools, widgets });
+      return node.generate({ history, effort, sessionId: chat.id, person: chat.user_id, signal, sink, tools, widgets });
     };
     const run = runs.start(chat.id, a.id, effort, generate);
     store.insertRun({ id: run.id, chat_id: chat.id, message_id: a.id, effort });
     return run;
-  }
-
-  async function readJson(req: Request): Promise<Record<string, unknown>> {
-    const ct = req.headers.get("content-type") ?? "";
-    if (!ct.startsWith("application/json")) throw new HttpError(415, "send JSON");
-    let v: unknown;
-    try {
-      v = await req.json();
-    } catch {
-      throw new HttpError(400, "invalid JSON");
-    }
-    if (!v || typeof v !== "object" || Array.isArray(v)) throw new HttpError(400, "expected a JSON object");
-    return v as Record<string, unknown>;
   }
 
   function removeFiles(files: string[]) {
@@ -335,6 +313,41 @@ export function createApp(
       }
     }
   }
+
+  /** Images of deleted accounts: also those that a stop of the server left behind. */
+  function removeLeftFiles() {
+    for (const f of accounts.filesToRemove()) {
+      try {
+        unlinkSync(join(filesDir, f));
+      } catch (err) {
+        if ((err as { code?: string }).code !== "ENOENT") {
+          console.error("an image of a deleted account can't be removed yet:", (err as { code?: string }).code);
+          continue;
+        }
+      }
+      accounts.fileRemoved(f);
+    }
+  }
+
+  function removeAccount(userId: string) {
+    const chats = accounts.chatIds(userId);
+    accounts.remove(userId);
+    for (const id of chats) runs.forget(id);
+    sessionsEnded();
+    removeLeftFiles();
+  }
+
+  /** What an open stream does when its session has ended, by session. */
+  const streams = new Map<() => void, string>();
+  function sessionsEnded() {
+    const ok = new Map<string, boolean>();
+    for (const [close, session] of streams) {
+      if (!ok.has(session)) ok.set(session, accounts.sessionUser(session) !== null);
+      if (!ok.get(session)) close();
+    }
+  }
+  // A session can also end by itself, or by the reset command, which is another process.
+  const streamCheck = setInterval(() => streams.size > 0 && sessionsEnded(), 2000);
 
   /** Copy a message's images (files too) to another message. Returns the new file names. */
   function copyAttachments(fromMessageId: string, toChatId: string, toMessageId: string): string[] {
@@ -370,7 +383,7 @@ export function createApp(
       throw new HttpError(400, "parentId is required in a chat with messages");
     }
     for (const id of attIds) {
-      const a = store.getAttachment(id, user.id);
+      const a = store.getAttachment(id, chat.user_id);
       if (!a || a.message_id) throw new HttpError(400, "unknown attachment");
     }
     const effort = node.pickEffort(body.effort);
@@ -379,7 +392,7 @@ export function createApp(
       chat_id: chat.id, parent_id: parentId, role: "user", content: text, thinking: "", thinking_ms: null,
       status: "done", error: null, effort: null, usage: null, widget_values: values && JSON.stringify(values),
     });
-    if (attIds.length) store.attachToMessage(attIds, user.id, chat.id, u.id);
+    if (attIds.length) store.attachToMessage(attIds, chat.user_id, chat.id, u.id);
     // Editing a message keeps its images.
     const from = typeof body.copyAttachmentsFrom === "string" ? store.getMessage(body.copyAttachmentsFrom) : null;
     if (from && from.chat_id === chat.id && from.role === "user") copyAttachments(from.id, chat.id, u.id);
@@ -417,7 +430,7 @@ export function createApp(
     const tree = new Tree(store.messagesOf(chat.id));
     showLeaf(chat.id, tree.leafFrom(id));
     store.extendIncognito(chat.id, ttl);
-    return json(chatView(store.getChat(chat.id, user.id)!));
+    return json(chatView(store.getChat(chat.id, chat.user_id)!));
   }
 
   function branch(chat: ChatRow, body: Record<string, unknown>) {
@@ -426,7 +439,7 @@ export function createApp(
     if (!m || m.chat_id !== chat.id) throw new HttpError(400, "unknown message");
     if (m.status === "streaming") throw new HttpError(409, "that reply is still being written");
     const path = new Tree(store.messagesOf(chat.id)).pathTo(id);
-    const copy = store.createChat(user.id, chat.incognito === 1, ttl);
+    const copy = store.createChat(chat.user_id, chat.incognito === 1, ttl);
     const copied: string[] = [];
     try {
       store.db.transaction(() => {
@@ -452,7 +465,7 @@ export function createApp(
       throw err;
     }
     store.touchChat(copy.id, ttl);
-    return json({ chat: chatSummary(store.getChat(copy.id, user.id)!) }, 201);
+    return json({ chat: chatSummary(store.getChat(copy.id, chat.user_id)!) }, 201);
   }
 
   /** A file's text, by the change that made it (any version of any branch of this chat). As JSON, always: what the
@@ -482,10 +495,10 @@ export function createApp(
       throw new HttpError(409, errorText(err));
     }
     store.extendIncognito(chat.id, ttl);
-    return json(chatView(store.getChat(chat.id, user.id)!));
+    return json(chatView(store.getChat(chat.id, chat.user_id)!));
   }
 
-  async function upload(req: Request) {
+  async function upload(req: Request, me: Me) {
     const len = Number(req.headers.get("content-length") ?? "0");
     if (len > config.maxUploadBytes + 64 * 1024) throw new HttpError(413, "image too large");
     let form: Awaited<ReturnType<Request["formData"]>>;
@@ -502,14 +515,15 @@ export function createApp(
     if (!kind) throw new HttpError(415, "only PNG and JPEG images (the page converts other formats before upload)");
     const id = newId();
     const name = `${id}.${kind.ext}`;
-    await Bun.write(join(filesDir, name), bytes);
-    const row: AttachmentRow = { id, user_id: user.id, chat_id: null, message_id: null, mime: kind.mime, size: bytes.length, file: name, created_at: Date.now(), position: 0 };
+    me.check();
+    writeFileSync(join(filesDir, name), bytes);
+    const row: AttachmentRow = { id, user_id: me.user.id, chat_id: null, message_id: null, mime: kind.mime, size: bytes.length, file: name, created_at: Date.now(), position: 0 };
     store.insertAttachment(row);
     return json({ id, url: attachmentUrl(row), mime: kind.mime, size: bytes.length }, 201);
   }
 
   /** A site's icon, for a host found in the user's own replies' steps; 204 when there's none (the chip shows a letter). */
-  async function siteIcon(raw: string): Promise<Response> {
+  async function siteIcon(raw: string, me: Me): Promise<Response> {
     let host: string;
     try {
       host = checkHost(raw);
@@ -517,7 +531,7 @@ export function createApp(
       return noIcon("no-store");
     }
     if (config.webTools !== "real") return noIcon("no-store");
-    const known = () => store.stepsMentioning(user.id, host).some((t) => mentionsHost(t, host));
+    const known = () => store.stepsMentioning(me.user.id, host).some((t) => mentionsHost(t, host));
     if (!known()) {
       // A reply that's running saves its steps every second: save now and look again.
       runs.flushAll();
@@ -529,6 +543,7 @@ export function createApp(
       headers: {
         "Content-Type": icon.mime,
         "Cache-Control": "private, max-age=604800",
+        Vary: "Cookie", // the next person on this browser doesn't get it from the cache
         "Content-Disposition": "inline",
         "Content-Security-Policy": "default-src 'none'; sandbox",
       },
@@ -536,16 +551,19 @@ export function createApp(
   }
   // 204, not 404: a missing icon is normal (the letter stays), and the browser logs no error for it.
   function noIcon(cache: string): Response {
-    return new Response(null, { status: 204, headers: { "Cache-Control": cache } });
+    return new Response(null, { status: 204, headers: { "Cache-Control": cache, Vary: "Cookie" } });
   }
 
-  function attachment(id: string): Response {
-    const a = store.getAttachment(id, user.id);
+  function attachment(req: Request, id: string, me: Me): Response {
+    const a = store.getAttachment(id, me.user.id);
     if (!a) return fail(404, "not found");
+    // An image never changes, but the browser has to ask each time: whoever is signed in then may not see it.
+    const cache = { "Cache-Control": "private, no-cache", ETag: `"${a.id}"` };
+    if (req.headers.get("if-none-match") === cache.ETag) return new Response(null, { status: 304, headers: cache });
     return new Response(Bun.file(join(filesDir, a.file)), {
       headers: {
         "Content-Type": a.mime,
-        "Cache-Control": "private, max-age=31536000, immutable",
+        ...cache,
         "Content-Disposition": "inline",
         "Content-Security-Policy": "default-src 'none'; sandbox",
       },
@@ -555,9 +573,9 @@ export function createApp(
   /**
    * SSE for a chat's run. Reconnects send Last-Event-ID ("<runId>:<seq>"); the missed events are
    * replayed when the run still matches, else the client gets a snapshot. A disconnect only
-   * detaches the listener.
+   * detaches the listener. The end of the session closes it.
    */
-  function stream(req: Request, server: Server<unknown>, chat: ChatRow): Response {
+  function stream(req: Request, server: Server<unknown>, chat: ChatRow, me: Me): Response {
     server.timeout(req, 0); // Bun closes idle connections after 10 s by default, even mid-stream.
     const url = new URL(req.url);
     const last = parseEventId(req.headers.get("last-event-id") ?? url.searchParams.get("last"));
@@ -581,6 +599,7 @@ export function createApp(
           }
         };
         cleanup = () => {
+          streams.delete(close);
           detach();
           if (ping) clearInterval(ping);
         };
@@ -596,6 +615,7 @@ export function createApp(
           write(`${e.seq ? `id: ${r.id}:${e.seq}\n` : ""}event: ${e.type}\ndata: ${JSON.stringify(e.data)}\n\n`);
           if (e.type === "closed") close();
         };
+        streams.set(close, me.session);
         write("retry: 1500\n\n");
         if (!run) {
           write("event: idle\ndata: {}\n\n");
@@ -660,102 +680,128 @@ export function createApp(
       if (origin !== null) {
         let same = false;
         try {
-          same = new URL(origin).host === host;
+          const o = new URL(origin);
+          same = o.host === host && (!config.https || o.protocol === "https:");
         } catch {
           same = false;
         }
         if (!same) return fail(403, "cross-site request refused");
-      } else if (req.headers.get("sec-fetch-site") === "cross-site") {
+      } else if (!["same-origin", "none", null].includes(req.headers.get("sec-fetch-site"))) {
         return fail(403, "cross-site request refused");
       }
     }
     return null;
   }
 
-  async function route(req: Request, server: Server<unknown>): Promise<Response> {
-    const url = new URL(req.url);
-    const p = url.pathname;
-    const m = req.method;
+  // ---- the API's routes ----
 
-    if (p === "/healthz") return json({ status: "up" });
-    if (!p.startsWith("/api/")) {
-      if (m !== "GET" && m !== "HEAD") return fail(405, "method not allowed");
-      return staticFile(p);
-    }
+  const routes: readonly Route[] = [
+    ...accountRoutes({
+      config, accounts, cookie, setup, clock, sessionsEnded, removeAccount, removeLeftFiles,
+      stopReplies: (userId) => accounts.chatIds(userId).forEach((id) => runs.stop(id)),
+    }),
 
-    if (p === "/api/bootstrap" && m === "GET") {
+    signedIn("GET", "/api/bootstrap", async () => {
       try {
         await node.refresh();
       } catch {
         // shown through node.reachable
       }
-      return json({ product: config.productName, user: { name: user.name }, node: node.status(), incognitoTtlS: ttl });
-    }
-    if (p === "/api/chats" && m === "GET") return json({ chats: store.listChats(user.id).map(chatSummary) });
-    if (p === "/api/chats/search" && m === "GET") {
-      const q = (url.searchParams.get("q") ?? "").trim().slice(0, 200);
+      return json({ node: node.status(), incognitoTtlS: ttl });
+    }),
+    signedIn("GET", "/api/chats", (_c, me) => json({ chats: store.listChats(me.user.id).map(chatSummary) })),
+    signedIn("GET", "/api/chats/search", (c, me) => {
+      const q = (c.url.searchParams.get("q") ?? "").trim().slice(0, 200);
       if (!q) return json({ results: [] });
-      return json({ results: store.searchChats(user.id, q).map((c) => ({ ...chatSummary(c), snippet: snippetAround(c.snippet, q) })) });
-    }
-    if (p === "/api/chats" && m === "POST") {
-      const body = await readJson(req);
-      return json({ chat: chatSummary(store.createChat(user.id, body.incognito === true, ttl)) }, 201);
-    }
-    if (p === "/api/site-icon" && m === "GET") return siteIcon(url.searchParams.get("host") ?? "");
-    if (p === "/api/attachments" && m === "POST") return upload(req);
-    const att = /^\/api\/attachments\/([A-Za-z0-9]{1,32})$/.exec(p);
-    if (att && m === "GET") return attachment(att[1]!);
+      return json({ results: store.searchChats(me.user.id, q).map((r) => ({ ...chatSummary(r), snippet: snippetAround(r.snippet, q) })) });
+    }),
+    signedIn("POST", "/api/chats", (c, me) => json({ chat: chatSummary(store.createChat(me.user.id, c.body.incognito === true, ttl)) }, 201)),
+    signedIn("GET", "/api/site-icon", (c, me) => siteIcon(c.url.searchParams.get("host") ?? "", me)),
+    signedIn("POST", "/api/attachments", (c, me) => upload(c.req, me), true),
+    signedIn("GET", "/api/attachments/:id", (c, me) => attachment(c.req, c.params.id!, me)),
 
-    const cm = /^\/api\/chats\/([A-Za-z0-9]{1,32})(?:\/([a-z]+))?$/.exec(p);
-    if (cm) {
-      const chat = chatOr404(cm[1]!);
-      const action = cm[2] ?? "";
-      if (action === "" && m === "GET") {
-        if (chat.incognito) store.extendIncognito(chat.id, ttl);
-        return json(chatView(chat));
+    ownChat("GET", "/api/chats/:chat", (_c, chat) => {
+      if (chat.incognito) store.extendIncognito(chat.id, ttl);
+      return json(chatView(chat));
+    }),
+    ownChat("PATCH", "/api/chats/:chat", ({ body }, chat) => {
+      if (typeof body.title === "string") {
+        const t = body.title.trim().slice(0, 200);
+        if (!t) throw new HttpError(400, "empty title");
+        store.setTitle(chat.id, t);
       }
-      if (action === "" && m === "PATCH") {
-        const body = await readJson(req);
-        if (typeof body.title === "string") {
-          const t = body.title.trim().slice(0, 200);
-          if (!t) throw new HttpError(400, "empty title");
-          store.setTitle(chat.id, t);
-        }
-        if (typeof body.pinned === "boolean") store.setPinned(chat.id, body.pinned);
-        return json({ chat: chatSummary(store.getChat(chat.id, user.id)!) });
-      }
-      if (action === "" && m === "DELETE") {
-        runs.forget(chat.id);
-        removeFiles(store.deleteChat(chat.id));
-        return json({ ok: true });
-      }
-      if (action === "messages" && m === "POST") return send(chat, await readJson(req));
-      if (action === "retry" && m === "POST") return retry(chat, await readJson(req));
-      if (action === "switch" && m === "POST") return switchVersion(chat, await readJson(req));
-      if (action === "branch" && m === "POST") return branch(chat, await readJson(req));
-      if (action === "files" && m === "GET") return fileText(chat, url.searchParams.get("id") ?? "");
-      if (action === "files" && m === "POST") return fileAction(chat, await readJson(req));
-      if (action === "stop" && m === "POST") return json({ stopped: runs.stop(chat.id) });
-      if (action === "stream" && m === "GET") return stream(req, server, chat);
+      if (typeof body.pinned === "boolean") store.setPinned(chat.id, body.pinned);
+      return json({ chat: chatSummary(store.getChat(chat.id, chat.user_id)!) });
+    }),
+    ownChat("DELETE", "/api/chats/:chat", (_c, chat) => {
+      runs.forget(chat.id);
+      removeFiles(store.deleteChat(chat.id));
+      return json({ ok: true });
+    }),
+    ownChat("POST", "/api/chats/:chat/messages", (c, chat) => send(chat, c.body)),
+    ownChat("POST", "/api/chats/:chat/retry", (c, chat) => retry(chat, c.body)),
+    ownChat("POST", "/api/chats/:chat/switch", (c, chat) => switchVersion(chat, c.body)),
+    ownChat("POST", "/api/chats/:chat/branch", (c, chat) => branch(chat, c.body)),
+    ownChat("GET", "/api/chats/:chat/files", (c, chat) => fileText(chat, c.url.searchParams.get("id") ?? "")),
+    ownChat("POST", "/api/chats/:chat/files", (c, chat) => fileAction(chat, c.body)),
+    ownChat("POST", "/api/chats/:chat/stop", (_c, chat) => json({ stopped: runs.stop(chat.id) })),
+    ownChat("GET", "/api/chats/:chat/stream", (c, chat, me) => stream(c.req, c.server, chat, me)),
+  ];
+
+  /** Checks who is asking, by the route's rule, and only then runs it. */
+  async function answer(req: Request, server: Server<unknown>, url: URL): Promise<Response> {
+    const match = matchRoute(routes, req.method, url.pathname);
+    if (match === 404) return fail(404, "not found");
+    if (match === 405) return fail(405, "method not allowed");
+    const { route, params } = match;
+
+    const who = (): Me => {
+      const s = accounts.session(cookie.read(req));
+      if (!s) throw new HttpError(401, "Your session has ended. Sign in to go on.");
+      return { ...s, check: () => void who() };
+    };
+    const open = route.rule === "anyone";
+    if (!open) who();
+    const body = route.raw || (req.method !== "POST" && req.method !== "PATCH") ? {} : await readJson(req, open ? 10_000 : undefined);
+    const call = { req, server, url, params, body };
+    if (open) return route.run(call, null, null);
+
+    const me = who(); // now, not when the request began: its body can take a long time to arrive
+    if (route.rule === "admin" && me.user.role !== "admin") return fail(403, "Only for admins.");
+    let chat: ChatRow | null = null;
+    if (route.rule === "own-chat") {
+      chat = store.getChat(params.chat!, me.user.id);
+      if (!chat) return fail(404, "chat not found");
     }
-    return fail(404, "not found");
+    const renewed = accounts.touch(me.user, me.session);
+    const res = await route.run(call, me, chat);
+    if (renewed && !res.headers.has("Set-Cookie") && accounts.sessionUser(me.session)) res.headers.set("Set-Cookie", cookie.header(cookie.read(req)));
+    return res;
   }
+
+  removeLeftFiles();
 
   return {
     store,
+    accounts,
     runs,
     node,
+    routes,
     async fetch(req, server) {
       // The container health check calls /healthz on 127.0.0.1, which isn't an allowed host.
       if (new URL(req.url).pathname === "/healthz") return json({ status: "up" });
       const blocked = guard(req);
       if (blocked) return withSecurityHeaders(blocked);
-      if (new URL(req.url).pathname === "/widget-frame" && req.method === "GET") return withSecurityHeaders(frameResponse(), true);
+      const url = new URL(req.url);
+      if (url.pathname === "/widget-frame" && req.method === "GET") return withSecurityHeaders(frameResponse(), true);
       try {
-        return withSecurityHeaders(await route(req, server));
+        if (url.pathname.startsWith("/api/")) return withSecurityHeaders(await answer(req, server, url));
+        // The page itself and its files: the same for everyone, nothing of anyone's.
+        if (req.method !== "GET" && req.method !== "HEAD") return withSecurityHeaders(fail(405, "method not allowed"));
+        return withSecurityHeaders(await staticFile(url.pathname));
       } catch (err) {
-        if (err instanceof HttpError) return withSecurityHeaders(fail(err.status, err.message));
-        console.error("request failed:", req.method, new URL(req.url).pathname, errorText(err));
+        if (err instanceof HttpError) return withSecurityHeaders(fail(err.status, err.message, err.field, err.headers));
+        console.error("request failed:", req.method, url.pathname, errorText(err));
         return withSecurityHeaders(fail(500, "internal error"));
       }
     },
@@ -773,8 +819,12 @@ export function createApp(
         if (!runs.isBusy(id)) removeFiles(store.deleteChat(id));
       }
       removeFiles(store.deleteOrphanAttachments(now - 3600_000));
+      accounts.sweep();
+      removeLeftFiles();
     },
     async shutdown() {
+      setup.stop();
+      clearInterval(streamCheck);
       runs.shutdown();
       await node.queue?.shutdown(); // (tests bring their own node)
       store.close();

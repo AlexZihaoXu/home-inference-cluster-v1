@@ -1,0 +1,266 @@
+// The account part of the API (INF-8): the first admin, signing in and out, invites, one's own account, and for admins
+// everyone's. Emails, passwords and tokens never go into the log.
+
+import type { Config } from "../config.ts";
+import { admin, anyone, type Call, HttpError, json, type Me, type Route, signedIn } from "../http.ts";
+import { parseIPv4, parseIPv6 } from "../web/ip.ts";
+import { Busy, checkPassword, Passwords } from "./passwords.ts";
+import { type Accounts, checkEmail, checkName, emailKey, INVITE_GONE, type InviteRow, Refused, SESSION_IDLE_MS, type UserRow } from "./store.ts";
+import { Throttle } from "./throttle.ts";
+
+/** While there is no admin, whoever opens the page first can become it: only for a while after the start. */
+export class Setup {
+  private readonly started: number;
+  private readonly timer: ReturnType<typeof setTimeout> | undefined;
+
+  /** `clock`: ms, never set back (not the time of day, which can be). */
+  constructor(private readonly accounts: Accounts, private readonly windowS: number, private readonly clock: () => number) {
+    this.started = clock();
+    if (accounts.hasAdmin()) return;
+    if (windowS === 0) {
+      console.log("setup: there is no admin account, and admin_setup_window_s is 0: it can't be created");
+      return;
+    }
+    console.log(`setup: OPEN for ${windowS} s: there is no admin account yet, and whoever opens the page can create it`);
+    this.timer = setTimeout(() => {
+      if (!accounts.hasAdmin()) console.log("setup: CLOSED: no admin account was created in time; restart the service to open it again");
+    }, windowS * 1000);
+    this.timer.unref?.();
+  }
+
+  private leftMs = () => this.started + this.windowS * 1000 - this.clock();
+  isOpen = () => this.leftMs() > 0;
+
+  state(): { state: "open"; secondsLeft: number } | { state: "closed" | "done" } {
+    if (this.accounts.hasAdmin()) return { state: "done" };
+    return this.isOpen() ? { state: "open", secondsLeft: Math.ceil(this.leftMs() / 1000) } : { state: "closed" };
+  }
+
+  stop() {
+    clearTimeout(this.timer);
+  }
+}
+
+/** The session cookie. Over HTTPS the browser itself makes sure (`__Host-`) that no other site on the domain can set it. */
+export class SessionCookie {
+  private readonly name: string;
+  constructor(private readonly https: boolean) {
+    this.name = https ? "__Host-chat-session" : "chat-session";
+  }
+  read(req: Request): string | null {
+    for (const part of (req.headers.get("cookie") ?? "").split(";")) {
+      const i = part.indexOf("=");
+      if (i > 0 && part.slice(0, i).trim() === this.name) return part.slice(i + 1).trim();
+    }
+    return null;
+  }
+  /** Null: remove it. */
+  header(token: string | null): string {
+    return `${this.name}=${token ?? ""}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${token ? SESSION_IDLE_MS / 1000 : 0}${this.https ? "; Secure" : ""}`;
+  }
+}
+
+/** Who is guessing passwords. An IPv6 user has a whole /64. */
+export function clientAddress(req: Request, connection: string | undefined, header: string | undefined): string {
+  // The proxy's own entry is the last one; those before it came with the request.
+  const raw = (header && req.headers.get(header)?.split(",").at(-1)?.trim()) || connection || "";
+  if (parseIPv4(raw)) return raw;
+  const b = parseIPv6(raw.replace(/%.*$/, ""));
+  if (!b) return "unknown";
+  if (b.slice(0, 10).every((x) => x === 0) && b[10] === 0xff && b[11] === 0xff) return b.slice(12).join(".");
+  return `${Buffer.from(b.slice(0, 8)).toString("hex")}/64`;
+}
+
+const me = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, role: u.role });
+const inviteView = (i: InviteRow) => ({ id: i.id, email: i.email, createdAt: i.created_at, expiresAt: i.expires_at });
+const person = (u: UserRow) => ({ ...me(u), disabled: u.disabled === 1, createdAt: u.created_at, lastUsedAt: u.last_used_at });
+
+export interface AccountDeps {
+  config: Config;
+  accounts: Accounts;
+  cookie: SessionCookie;
+  setup: Setup;
+  /** ms, never set back. */
+  clock: () => number;
+  /** Sessions have ended: close their streams. */
+  sessionsEnded(): void;
+  /** Stops the replies being written for someone. */
+  stopReplies(userId: string): void;
+  /** Deletes an account with all its data. */
+  removeAccount(userId: string): void;
+  /** Image files of deleted accounts are still on the disk. */
+  removeLeftFiles(): void;
+}
+
+export function accountRoutes(d: AccountDeps): Route[] {
+  const { accounts, cookie, setup, config } = d;
+  const passwords = new Passwords();
+  const throttle = new Throttle(d.clock);
+
+  /** Signs in on this browser. A session it already has ends. */
+  function enter(c: Call, user: UserRow, status = 200): Response {
+    const old = accounts.session(cookie.read(c.req));
+    if (old) accounts.endSession(old.session);
+    const token = accounts.startSession(user.id);
+    d.sessionsEnded();
+    return json({ user: me(user) }, status, { "Set-Cookie": cookie.header(token) });
+  }
+
+  /** Is this the account's password? Counts as a try for its email from this address. */
+  async function tryPassword(c: Call, email: string, password: string, hash: string | null): Promise<boolean> {
+    const address = clientAddress(c.req, c.server.requestIP(c.req)?.address, config.clientAddressHeader);
+    const t = throttle.begin(emailKey(email).slice(0, 254), address);
+    if (t.waitMs > 0) {
+      const s = Math.ceil(t.waitMs / 1000);
+      const wait = s < 90 ? `${s} second${s === 1 ? "" : "s"}` : `${Math.ceil(s / 60)} minutes`;
+      throw new HttpError(429, `Too many wrong tries. Try again in ${wait}.`, undefined, { "Retry-After": String(s) });
+    }
+    if (!("passed" in t)) return false;
+    try {
+      const ok = await passwords.matches(password, hash);
+      if (ok) t.passed();
+      return ok;
+    } catch (err) {
+      t.undo();
+      throw err;
+    }
+  }
+
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+
+  /** Turns the reasons of the account code into answers. */
+  const guarded = (r: Route): Route => ({
+    ...r,
+    async run(c, who, chat) {
+      try {
+        return await r.run(c, who, chat);
+      } catch (err) {
+        if (err instanceof Refused) throw new HttpError(err.field ? 400 : 409, err.message, err.field);
+        if (err instanceof Busy) throw new HttpError(503, "Many people are signing in right now. Try again in a moment.");
+        throw err;
+      }
+    },
+  });
+
+  /** Someone else's account, for an admin to change. */
+  function other(c: Call, who: Me): UserRow {
+    const u = accounts.user(c.params.id!);
+    if (!u) throw new HttpError(404, "This account doesn't exist any more.");
+    if (u.id === who.user.id) throw new HttpError(409, "Another admin has to do this for your own account.");
+    return u;
+  }
+
+  return [
+    anyone("GET", "/api/session", (c) => {
+      const s = accounts.session(cookie.read(c.req));
+      return json({ product: config.productName, user: s && me(s.user), setup: setup.state() });
+    }),
+
+    anyone("POST", "/api/setup", async (c) => {
+      const now = setup.state().state;
+      if (now === "done") throw new Refused("The admin account exists already. Sign in instead.");
+      if (now === "closed") throw new Refused("Setup is closed. Restart the service to open it again.");
+      const [name, email] = [checkName(c.body.name), checkEmail(c.body.email)];
+      const passwordHash = await passwords.hash(checkPassword(c.body.password));
+      const user = accounts.createFirstAdmin({ name, email, passwordHash }, setup.isOpen);
+      setup.stop();
+      console.log("setup: DONE: the admin account was created; data from before accounts was deleted");
+      d.removeLeftFiles();
+      return enter(c, user, 201);
+    }),
+
+    anyone("POST", "/api/sign-in", async (c) => {
+      const [email, password] = [text(c.body.email), text(c.body.password)];
+      if (!email.trim()) throw new Refused("Enter your email address.", "email");
+      if (!password) throw new Refused("Enter your password.", "password");
+      const user = accounts.byEmail(email);
+      const hash = user && accounts.passwordHash(user.id);
+      const ok = await tryPassword(c, email, password, hash);
+      // Looked up again: the password or the account may have changed meanwhile.
+      const now = ok && user ? accounts.user(user.id) : null;
+      if (!now || accounts.passwordHash(now.id) !== hash) throw new HttpError(403, "Wrong email or password.", "password");
+      if (now.disabled) throw new HttpError(403, "This account is disabled. Ask the admin.");
+      return enter(c, now);
+    }),
+
+    anyone("POST", "/api/sign-out", (c) => {
+      const s = accounts.session(cookie.read(c.req));
+      if (s) accounts.endSession(s.session);
+      d.sessionsEnded();
+      return json({ ok: true }, 200, { "Set-Cookie": cookie.header(null) });
+    }),
+
+    // The token comes in the body: in an address it would end up in logs.
+    anyone("POST", "/api/invite/check", (c) => {
+      const invite = accounts.invite(c.body.token);
+      if (!invite) throw new HttpError(404, INVITE_GONE);
+      return json({ email: invite.email, expiresAt: invite.expires_at });
+    }),
+
+    anyone("POST", "/api/invite/accept", async (c) => {
+      const invite = accounts.invite(c.body.token);
+      if (!invite) throw new HttpError(404, INVITE_GONE);
+      const [name, email] = [checkName(c.body.name), checkEmail(invite.email ?? c.body.email)];
+      const passwordHash = await passwords.hash(checkPassword(c.body.password));
+      return enter(c, accounts.acceptInvite(c.body.token, { name, email, passwordHash }), 201);
+    }),
+
+    // ---- one's own account ----
+
+    signedIn("PATCH", "/api/account", (c, who) => {
+      accounts.rename(who.user.id, checkName(c.body.name));
+      return json({ user: me(accounts.user(who.user.id)!) });
+    }),
+
+    signedIn("POST", "/api/account/password", async (c, who) => {
+      const current = text(c.body.current);
+      if (!current) throw new Refused("Enter your current password.", "current");
+      const next = checkPassword(c.body.password);
+      const hash = accounts.passwordHash(who.user.id);
+      if (!(await tryPassword(c, who.user.email ?? "", current, hash))) throw new HttpError(403, "This isn't your current password.", "current");
+      const nextHash = await passwords.hash(next);
+      who.check();
+      if (accounts.passwordHash(who.user.id) !== hash) throw new HttpError(409, "The password was changed elsewhere just now.");
+      accounts.setPassword(who.user.id, nextHash); // ends all sessions, this one gets a new token
+      return enter(c, who.user);
+    }),
+
+    signedIn("POST", "/api/account/sign-out-everywhere", (_c, who) => {
+      accounts.endSessions(who.user.id);
+      d.sessionsEnded();
+      return json({ ok: true }, 200, { "Set-Cookie": cookie.header(null) });
+    }),
+
+    // ---- for admins ----
+
+    admin("GET", "/api/admin/people", () => json({ people: accounts.people().map(person), invites: accounts.invites().map(inviteView) })),
+
+    admin("PATCH", "/api/admin/people/:id", (c, who) => {
+      const u = other(c, who);
+      const { disabled, role } = c.body;
+      if (typeof disabled === "boolean") {
+        accounts.setDisabled(u.id, disabled);
+        if (disabled) d.stopReplies(u.id);
+      } else if (role === "admin" || role === "user") accounts.setRole(u.id, role);
+      else throw new HttpError(400, "nothing to change");
+      d.sessionsEnded();
+      return json({ person: person(accounts.user(u.id)!) });
+    }),
+
+    admin("DELETE", "/api/admin/people/:id", (c, who) => {
+      d.removeAccount(other(c, who).id);
+      return json({ ok: true });
+    }),
+
+    admin("POST", "/api/admin/invites", (c, who) => {
+      const email = text(c.body.email).trim() ? checkEmail(c.body.email) : null;
+      const { invite, token } = accounts.createInvite(who.user.id, email);
+      return json({ invite: inviteView(invite), token }, 201);
+    }),
+
+    admin("DELETE", "/api/admin/invites/:id", (c) => {
+      if (!accounts.withdrawInvite(c.params.id!)) throw new HttpError(404, "This invite has been used or withdrawn already.");
+      return json({ ok: true });
+    }),
+  ].map(guarded);
+}

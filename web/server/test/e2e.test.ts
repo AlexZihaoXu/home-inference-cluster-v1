@@ -7,8 +7,11 @@ import { join, resolve } from "node:path";
 import type { Subprocess } from "bun";
 import { createApp, type App } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
+import { fetchAs } from "./helpers.ts";
 
 const KEY = "test-key-0123456789abcdef";
+/** Signed in (set once the app runs). */
+let fetch = globalThis.fetch;
 let mock: Subprocess;
 let app: App;
 let server: ReturnType<typeof Bun.serve>;
@@ -47,6 +50,7 @@ beforeAll(async () => {
   app = createApp(config, { flushMs: 50, keepMs: 500 });
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req, srv) => app.fetch(req, srv) });
   base = `http://127.0.0.1:${server.port}`;
+  fetch = fetchAs(app);
 });
 
 afterAll(() => {
@@ -127,9 +131,8 @@ async function waitIdle(chatId: string) {
 }
 
 describe("web server against the mock node", () => {
-  test("bootstrap shows the user, effort stops (default Low) and the model", async () => {
+  test("bootstrap shows the effort stops (default Low) and the model", async () => {
     const b = await api("/api/bootstrap");
-    expect(b.user.name).toBe("Default User");
     expect(b.node.effort.levels.map((l: any) => l.id)).toEqual(["none", "low", "high", "xhigh"]);
     expect(b.node.effort.levels.map((l: any) => l.label)).toEqual(["Instant", "Low", "High", "Max"]);
     expect(b.node.effort.default).toBe("low");

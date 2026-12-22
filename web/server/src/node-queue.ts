@@ -10,14 +10,20 @@
 export interface Caller {
   /** Requests of the same chat share its turn: they don't get more by being many. */
   chat: string;
+  /** People take turns too: someone with many chats doesn't get more than someone with one. Without it, each chat counts
+   * as a person. */
+  person?: string;
   /** Short work (a title) goes before replies. */
   short?: boolean;
   /** true: it now waits for its turn; false: it's writing (again). Only called when it has to wait. */
   onWait?: (waiting: boolean) => void;
+  /** Whether the node answered a request at all (false: no connection). */
+  onReached?: (reached: boolean) => void;
 }
 
 interface Ticket {
   chat: string;
+  person: string;
   short: boolean;
   /** Its turn isn't used up: a reply that comes back from running a tool. */
   goesOn: boolean;
@@ -27,7 +33,7 @@ interface Ticket {
 /** Whose turn it is. */
 export class Turns {
   private busy = 0;
-  private readonly writing = new Map<string, number>();
+  private writing: Array<Pick<Ticket, "chat" | "person">> = [];
   private waiting: Ticket[] = [];
 
   constructor(private slots = Infinity) {}
@@ -42,10 +48,11 @@ export class Turns {
   }
 
   /** Resolves when it may write; `give` ends the turn. Rejects when the signal aborts first. */
-  take(t: Pick<Ticket, "chat" | "short" | "goesOn">, signal: AbortSignal, onWait: () => void): Promise<void> {
+  take(asked: Pick<Ticket, "chat" | "short" | "goesOn"> & { person?: string }, signal: AbortSignal, onWait: () => void): Promise<void> {
     if (signal.aborted) return Promise.reject(aborted());
+    const t = { ...asked, person: asked.person ?? asked.chat };
     if (this.busy < this.slots) {
-      this.begin(t.chat);
+      this.begin(t);
       return Promise.resolve();
     }
     onWait();
@@ -68,37 +75,45 @@ export class Turns {
 
   give(chat: string) {
     this.busy--;
-    const n = this.writing.get(chat)! - 1;
-    if (n > 0) this.writing.set(chat, n);
-    else this.writing.delete(chat);
-    // What else this chat asked for goes to the back: it just had a turn.
-    this.waiting = [...this.waiting.filter((t) => t.chat !== chat), ...this.waiting.filter((t) => t.chat === chat)];
+    const [{ person }] = this.writing.splice(this.writing.findIndex((w) => w.chat === chat), 1) as [Pick<Ticket, "person">];
+    // What else this person asked for goes to the back, this chat's last: they just had a turn.
+    const place = (t: Ticket) => (t.chat === chat ? 2 : t.person === person ? 1 : 0);
+    this.waiting.sort((a, b) => place(a) - place(b));
     this.next();
   }
 
-  private begin(chat: string) {
+  private begin({ chat, person }: Pick<Ticket, "chat" | "person">) {
     this.busy++;
-    this.writing.set(chat, (this.writing.get(chat) ?? 0) + 1);
+    this.writing.push({ chat, person });
   }
 
   /**
-   * Short work first, then a reply whose turn isn't used up, then the others in the order they came. A chat with several
-   * requests counts once: a second one at the same time goes behind the first one of every other chat.
+   * Short work first, then a reply whose turn isn't used up, then the others in the order they came. A person with several
+   * requests counts once: a second one at the same time goes behind the first one of everyone else. So does a chat, among
+   * the same person's.
    */
   private next() {
     while (this.busy < this.slots && this.waiting.length > 0) {
-      const seen = new Map(this.writing);
-      let best = 0;
-      let bestRank = Infinity;
-      this.waiting.forEach((t, i) => {
-        const before = seen.get(t.chat) ?? 0;
-        seen.set(t.chat, before + 1);
-        const rank = t.short ? -2 : t.goesOn ? -1 : before;
-        if (rank < bestRank) [best, bestRank] = [i, rank];
+      const counter = (key: "chat" | "person") => {
+        const n = new Map<string, number>();
+        const before = (t: Pick<Ticket, "chat" | "person">) => {
+          const had = n.get(t[key]) ?? 0;
+          n.set(t[key], had + 1);
+          return had;
+        };
+        this.writing.forEach(before);
+        return before;
+      };
+      const [ofChat, ofPerson] = [counter("chat"), counter("person")];
+      const list = this.waiting.map((t) => ({ t, chat: ofChat(t) })).sort((a, b) => a.chat - b.chat);
+      const ranked = list.map(({ t }) => {
+        const before = ofPerson(t);
+        return { t, rank: t.short ? -2 : t.goesOn ? -1 : before };
       });
-      const [t] = this.waiting.splice(best, 1);
-      this.begin(t!.chat);
-      t!.start();
+      const { t } = ranked.reduce((best, x) => (x.rank < best.rank ? x : best));
+      this.waiting.splice(this.waiting.indexOf(t), 1);
+      this.begin(t);
+      t.start();
     }
   }
 }
@@ -175,7 +190,11 @@ export class NodeQueue {
       const ask = resumeId ? { model: body.model, resume_id: resumeId } : body;
       const res = await post(url, {
         ...init, signal, body: JSON.stringify({ ...ask, stream: true, stream_options: { include_usage: true }, pause_after: turn.left }),
+      }).catch((err) => {
+        if (!signal.aborted) c.onReached?.(false);
+        throw err;
       });
+      c.onReached?.(true);
       if (!res.ok) return { error: await errorOf(res), status: res.status, clean: true };
       out.open();
       let clean = true;
@@ -212,7 +231,7 @@ export class NodeQueue {
       let busySince: number | null = null;
       for (;;) {
         if (!writing) {
-          await this.turns.take({ chat: c.chat, short: c.short === true, goesOn: turn.left > 0 }, signal, () => wait(true));
+          await this.turns.take({ chat: c.chat, person: c.person, short: c.short === true, goesOn: turn.left > 0 }, signal, () => wait(true));
           writing = true;
           if (!resumeId) wait(false);
         }
