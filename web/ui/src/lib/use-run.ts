@@ -3,7 +3,7 @@
 // load the first event is a snapshot of the reply so far.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AnswerStats, Phase, RunSnapshot } from "./api";
+import type { AnswerStats, Phase, RunSnapshot, Step, StepView } from "./api";
 
 export interface LiveRun {
   runId: string;
@@ -14,6 +14,7 @@ export interface LiveRun {
   text: string;
   thinkingMs: number | null;
   error: string | null;
+  steps: Step[];
   /** Set when the reply ended (from the "end" event), until the chat reloads. */
   stats?: AnswerStats | null;
   stopReason?: string | null;
@@ -77,7 +78,7 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         pending.current = { thinking: "", text: "" };
         commit({
           runId: s.runId, messageId: s.messageId, phase: s.phase, status: s.status,
-          thinking: s.thinking, text: s.text, thinkingMs: s.thinkingMs, error: null,
+          thinking: s.thinking, text: s.text, thinkingMs: s.thinkingMs, error: null, steps: s.steps ?? [],
         });
       });
       es.addEventListener("start", (e) => {
@@ -85,12 +86,16 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         pending.current = { thinking: "", text: "" };
         commit({
           runId: String(d.runId), messageId: String(d.messageId), phase: "waiting", status: "running",
-          thinking: "", text: "", thinkingMs: null, error: null,
+          thinking: "", text: "", thinkingMs: null, error: null, steps: [],
         });
       });
       es.addEventListener("thinking", (e) => {
         pending.current.thinking += String(parse(e as MessageEvent).d ?? "");
-        if (liveRef.current && liveRef.current.phase === "waiting") commit({ ...liveRef.current, phase: "thinking" });
+        // Thinking starts again after each round of tool calls.
+        if (liveRef.current && liveRef.current.phase !== "thinking") {
+          flushNow();
+          commit({ ...liveRef.current!, phase: "thinking" });
+        }
         schedule();
       });
       es.addEventListener("thinking_end", (e) => {
@@ -102,6 +107,26 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         pending.current.text += String(parse(e as MessageEvent).d ?? "");
         if (liveRef.current && liveRef.current.phase !== "answering") commit({ ...liveRef.current, phase: "answering" });
         schedule();
+      });
+      es.addEventListener("tool_start", (e) => {
+        flushNow();
+        const d = parse(e as MessageEvent);
+        const cur = liveRef.current;
+        if (!cur || cur.steps.some((s) => s.id === d.id)) return;
+        const step: Step = {
+          id: String(d.id), name: String(d.name), args: (d.args as Record<string, unknown>) ?? {}, at: Number(d.at) || 0,
+          status: "running", view: null,
+        };
+        commit({ ...cur, phase: "tool", steps: [...cur.steps, step] });
+      });
+      es.addEventListener("tool_end", (e) => {
+        const d = parse(e as MessageEvent);
+        const cur = liveRef.current;
+        if (!cur) return;
+        const steps = cur.steps.map((s) =>
+          s.id === d.id ? { ...s, status: d.isError ? ("error" as const) : ("done" as const), view: (d.view as StepView | null) ?? null } : s,
+        );
+        commit({ ...cur, steps });
       });
       es.addEventListener("end", (e) => {
         flushNow();

@@ -61,8 +61,15 @@ export function detailRows(opts: {
 }): DetailRow[] {
   const s = opts.stats;
   const rows: DetailRow[] = [];
-  if (s?.outputTokens != null) rows.push({ label: "Output tokens", value: int(s.outputTokens), hint: "thinking and answer" });
-  if (s?.generationTps != null) rows.push({ label: "Generation speed", value: `${rate(s.generationTps)} tokens/s`, hint: "after the first token" });
+  // A reply that used tools ran the model several times; token counts and speeds cover all runs.
+  const turns = s?.modelTurns ?? 1;
+  const multi = turns > 1;
+  if (s?.outputTokens != null) {
+    rows.push({ label: "Output tokens", value: int(s.outputTokens), hint: multi ? `thinking, tool calls and answer, ${turns} model turns` : "thinking and answer" });
+  }
+  if (s?.generationTps != null) {
+    rows.push({ label: "Generation speed", value: `${rate(s.generationTps)} tokens/s`, hint: multi ? "engine timing over all turns, tools excluded" : "after the first token" });
+  }
   if (s?.ttftMs != null) {
     rows.push({
       label: "Time to first token",
@@ -71,12 +78,15 @@ export function detailRows(opts: {
     });
   }
   if (opts.thinkingMs != null) rows.push({ label: "Thinking time", value: duration(opts.thinkingMs) });
-  if (s?.totalMs != null) rows.push({ label: "Total time", value: duration(s.totalMs), hint: "from sending to the end" });
+  if (s?.totalMs != null) rows.push({ label: "Total time", value: duration(s.totalMs), hint: multi ? "from sending to the end, tools included" : "from sending to the end" });
+  if (multi) rows.push({ label: "Model turns", value: int(turns), hint: "the model ran again after each round of tool calls" });
+  if (s?.toolMs != null) rows.push({ label: "Tool time", value: duration(s.toolMs), hint: "searching and reading pages" });
   if (s?.promptTokens != null) {
+    const cached = s.cachedTokens != null ? `${int(s.cachedTokens)} cached` : null;
     rows.push({
       label: "Prompt tokens",
       value: int(s.promptTokens),
-      hint: s.cachedTokens != null ? `${int(s.cachedTokens)} cached` : undefined,
+      hint: multi ? `last turn${cached ? `; ${cached}` : ""}` : (cached ?? undefined),
     });
   }
   if (s?.promptTps != null) {
@@ -84,7 +94,7 @@ export function detailRows(opts: {
     rows.push({
       label: "Prompt processing",
       value: `${rate(s.promptTps)} tokens/s`,
-      hint: read !== null && s.promptMs != null ? `${int(read)} new ${read === 1 ? "token" : "tokens"} in ${duration(s.promptMs)}` : undefined,
+      hint: read !== null && s.promptMs != null ? `${int(read)} new ${read === 1 ? "token" : "tokens"} in ${duration(s.promptMs)}${multi ? ", all turns" : ""}` : undefined,
     });
   }
   if (opts.effortLabel) rows.push({ label: "Effort", value: opts.effortLabel });

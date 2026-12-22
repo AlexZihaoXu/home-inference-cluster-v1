@@ -1,4 +1,5 @@
-// The chat view: date separators, user bubbles with edit, answers with thinking and Markdown,
+// The chat view: date separators, user bubbles with edit, answers with thinking, tool steps
+// ("Searched: …", "Read: …"), Markdown and sources,
 // versions ("< 1/2 >"), the row under answers (Retry, Branch in new chat, stats and details), and
 // the composer with the disclaimer. A running reply is followed live and survives a refresh.
 
@@ -14,6 +15,8 @@ import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { AnswerActions } from "./AnswerActions";
 import { Composer } from "./Composer";
+import { segments } from "@/lib/steps";
+import { SourceList, StepList } from "./WebSteps";
 
 export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatSummary | null) => void }) {
   const { boot, effort, navigate, refreshChats, patchChat, notify, chatVersion } = useApp();
@@ -335,6 +338,10 @@ function AssistantMessage({
   const error = live?.error ?? m.error;
   const isThinking = phase === "thinking";
   const streaming = status === "streaming";
+  const steps = live ? live.steps : (m.steps ?? []);
+  const parts = segments(text, steps);
+  const lastText = parts[parts.length - 1] as { kind: "text"; text: string }; // segments() always ends with text
+  const sources = !live && status !== "streaming" ? (m.sources ?? []) : [];
 
   return (
     <Message from="assistant" className="pt-1 pb-3">
@@ -345,8 +352,18 @@ function AssistantMessage({
             <ReasoningContent>{thinking}</ReasoningContent>
           </Reasoning>
         )}
-        {streaming && !text && !isThinking && <div className="pending-dot my-2" aria-label="Writing" />}
-        {text && <MessageResponse isAnimating={streaming}>{streaming ? hidePartialFence(text) : text}</MessageResponse>}
+        {parts.map((p, i) =>
+          p.kind === "steps" ? (
+            <StepList key={`s${p.steps[0]!.id}`} steps={p.steps} />
+          ) : p === lastText ? null : (
+            p.text.trim() && <MessageResponse key={`t${i}`}>{p.text}</MessageResponse>
+          ),
+        )}
+        {streaming && !lastText.text.trim() && !isThinking && phase !== "tool" && <div className="pending-dot my-2" aria-label="Writing" />}
+        {lastText.text.trim() && (
+          <MessageResponse isAnimating={streaming}>{streaming ? hidePartialFence(lastText.text) : lastText.text}</MessageResponse>
+        )}
+        {sources.length > 0 && <SourceList sources={sources} />}
         {status === "error" && (
           <p className="text-destructive">The reply failed{error ? `: ${error.trim()}${/[.!?]$/.test(error.trim()) ? "" : "."}` : "."} Use Retry below to try again.</p>
         )}

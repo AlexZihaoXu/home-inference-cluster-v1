@@ -7,6 +7,7 @@ import { detailRows, duration, rate, stopReasonLabel, summaryParts, tokensLabel 
 const FULL: AnswerStats = {
   outputTokens: 412, promptTokens: 1200, cachedTokens: 1100, promptTps: 1452.6, promptReadTokens: 100, promptMs: 68.8,
   generationTps: 38.24, generationSource: "engine", ttftMs: 1934, queueMs: 0, totalMs: 12_310, effort: "low",
+  modelTurns: 1, toolMs: null,
 };
 
 describe("numbers", () => {
@@ -59,6 +60,24 @@ describe("details", () => {
     const rows = detailRows({ stats: null, thinkingMs: 1200, effortLabel: "High", status: "done", stopReason: "length" });
     expect(rows.map((r) => r.label)).toEqual(["Thinking time", "Effort", "Stop reason"]);
     expect(rows[2]!.value).toBe("Hit the length limit");
+  });
+  test("a reply that used tools: totals over the model turns, tool time, prompt size of the last turn", () => {
+    const multi: AnswerStats = { ...FULL, modelTurns: 3, toolMs: 2100 };
+    const rows = detailRows({ stats: multi, thinkingMs: 4200, effortLabel: "Low", status: "done", stopReason: "stop" });
+    expect(rows.map((r) => [r.label, r.value, r.hint ?? ""])).toEqual([
+      ["Output tokens", "412", "thinking, tool calls and answer, 3 model turns"],
+      ["Generation speed", "38.2 tokens/s", "engine timing over all turns, tools excluded"],
+      ["Time to first token", "1.9 s", "from sending; no queue wait"],
+      ["Thinking time", "4.2 s", ""],
+      ["Total time", "12.3 s", "from sending to the end, tools included"],
+      ["Model turns", "3", "the model ran again after each round of tool calls"],
+      ["Tool time", "2.1 s", "searching and reading pages"],
+      ["Prompt tokens", "1,200", "last turn; 1,100 cached"],
+      ["Prompt processing", "1,453 tokens/s", "100 new tokens in 69 ms, all turns"],
+      ["Effort", "Low", ""],
+      ["Stop reason", "Finished", ""],
+    ]);
+    expect(summaryParts(multi)).toEqual(summaryParts(FULL));
   });
   test("stop reasons in plain words", () => {
     expect(stopReasonLabel("done", "stop")).toBe("Finished");

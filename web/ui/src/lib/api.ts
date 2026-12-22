@@ -12,6 +12,7 @@ export interface Bootstrap {
     model: string | null;
     maxContext: number | null;
     images: boolean;
+    tools: boolean;
     effort: { levels: EffortLevel[]; default: string };
     reachable: boolean;
   };
@@ -51,6 +52,30 @@ export interface AnswerStats {
   queueMs: number | null;
   totalMs: number | null;
   effort: string | null;
+  /** Model turns in the reply: 1 without tools, one more after each round of tool calls. */
+  modelTurns: number;
+  /** Time spent running tools; null without tools. */
+  toolMs: number | null;
+}
+
+/** What a tool step shows (server: web/server/src/steps.ts). */
+export type StepView =
+  | { kind: "search"; query: string; results: Array<{ title: string; url: string; published: string | null }>; error?: string }
+  | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string };
+
+export interface Step {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  /** How much of the reply's text came before this step. */
+  at: number;
+  status: "running" | "done" | "error";
+  view: StepView | null;
+}
+
+export interface Source {
+  title: string;
+  url: string;
 }
 
 export interface ChatMessage {
@@ -68,11 +93,14 @@ export interface ChatMessage {
   stopReason?: string | null;
   /** Answers only; null for older answers and user messages. */
   stats?: AnswerStats | null;
+  /** Tool steps (web search, opened pages); empty without tools. */
+  steps?: Step[];
+  sources?: Source[];
   versions: { index: number; ids: string[] };
   attachments: Attachment[];
 }
 
-export type Phase = "waiting" | "thinking" | "answering" | "ended";
+export type Phase = "waiting" | "thinking" | "answering" | "tool" | "ended";
 
 export interface RunSnapshot {
   runId: string;
@@ -85,6 +113,7 @@ export interface RunSnapshot {
   text: string;
   thinkingMs: number | null;
   startedAt: number;
+  steps: Step[];
 }
 
 export interface ChatView {
