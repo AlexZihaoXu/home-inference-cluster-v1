@@ -436,9 +436,23 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		sse.event("", c)
 	}
 	t0 := time.Now()
+	// Whether it waits for a slot, only for callers that also expect chunks without choices: they can't tell it from reading.
+	waited := false
+	sayQueued := func(on bool) {
+		if !p.usage {
+			return
+		}
+		c := base()
+		c["choices"], c["queued"] = []any{}, on
+		sse.event("", c)
+	}
 	var onQueue func()
 	if p.stream {
-		onQueue = openStream
+		onQueue = func() {
+			openStream()
+			waited = true
+			sayQueued(true)
+		}
 	}
 	rctx, release, err := s.Engine.Acquire(ctx, onQueue)
 	if err != nil {
@@ -458,6 +472,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	if p.stream {
 		openStream()
 		defer sse.close()
+		if waited {
+			sayQueued(false)
+		}
 		var content, reasoning bool
 		tools := false
 		final, err := s.Engine.Adapter.Chat(rctx, &p.req, func(d engine.Delta) error {

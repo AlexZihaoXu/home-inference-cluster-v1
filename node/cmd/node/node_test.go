@@ -756,6 +756,41 @@ func TestQueueFull(t *testing.T) {
 	}
 }
 
+// A caller can't tell a wait for a slot from the reading of its prompt: the node says it.
+func TestQueuedIsSaid(t *testing.T) {
+	h := newHarness(t, opts{settings: map[string]any{"slots": 1.0}})
+	ask := func(content string, usage bool) string {
+		extra := map[string]any{"stream": true}
+		if usage {
+			extra["stream_options"] = map[string]any{"include_usage": true}
+		}
+		b, _ := json.Marshal(chatBody(content, extra))
+		req, _ := http.NewRequest("POST", h.srv.URL+"/v1/chat/completions", bytes.NewReader(b))
+		req.Header.Set("Authorization", "Bearer "+h.inf)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return err.Error()
+		}
+		defer resp.Body.Close()
+		out, _ := io.ReadAll(resp.Body)
+		return string(out)
+	}
+	if s := ask("hi", true); strings.Contains(s, "queued") || !strings.Contains(s, "[DONE]") {
+		t.Fatalf("no wait, but: %s", s)
+	}
+	for _, usage := range []bool{true, false} {
+		done := make(chan string)
+		go func() { done <- ask("slow:600", true) }()
+		time.Sleep(150 * time.Millisecond)
+		s := ask("hi", usage)
+		on, off := strings.Index(s, `"queued":true`), strings.Index(s, `"queued":false`)
+		if usage && (on < 0 || off < on || strings.Index(s, `"prompt"`) < off) || !usage && (on >= 0 || off >= 0) || !strings.Contains(s, "[DONE]") {
+			t.Fatalf("usage %v: %s", usage, s)
+		}
+		<-done
+	}
+}
+
 func TestSettingsValidationAndRollback(t *testing.T) {
 	h := newHarness(t, opts{env: map[string]string{"FAKE_FAIL_CTX": "12288"}})
 	resp, m := h.do("GET", "/v1/admin/settings", h.adm, nil)
