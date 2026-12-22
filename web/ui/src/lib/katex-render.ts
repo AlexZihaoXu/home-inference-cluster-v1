@@ -26,6 +26,12 @@ export const KATEX_OPTIONS = {
   output: "htmlAndMathml",
 } as const;
 
+/** Numbered environments without their "(1)" (as ChatGPT shows them), unless the formula has a \tag. */
+const NUMBERED = /\\(begin|end)\{(equation|align|alignat|gather|multline|eqnarray)\}/g;
+export function unnumbered(tex: string): string {
+  return /\\tag\b/.test(tex) ? tex : tex.replace(NUMBERED, (_, be: string, env: string) => `\\${be}{${env}*}`);
+}
+
 const cache = new Map<string, HNode[]>();
 const CACHE_MAX = 400;
 
@@ -35,7 +41,14 @@ export function renderTex(tex: string, display: boolean): HNode[] | null {
   let nodes = cache.get(key);
   if (nodes === undefined) {
     try {
-      const html = katex.renderToString(tex, { ...KATEX_OPTIONS, displayMode: display });
+      const plain = unnumbered(tex);
+      let html: string;
+      try {
+        html = katex.renderToString(plain, { ...KATEX_OPTIONS, displayMode: display });
+      } catch (err) {
+        if (plain === tex) throw err;
+        html = katex.renderToString(tex, { ...KATEX_OPTIONS, displayMode: display }); // no starred form
+      }
       nodes = fromHtmlIsomorphic(html, { fragment: true }).children as HNode[];
     } catch {
       nodes = [];

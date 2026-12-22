@@ -68,3 +68,17 @@ describe("rehypeMath", () => {
     expect(a[0]).not.toBe(b[0]);
   });
 });
+
+describe("equation numbers", () => {
+  test("numbered environments render without (1), unless there's a \\tag", async () => {
+    const { unnumbered } = await import("./katex-render");
+    expect(unnumbered("\\begin{align}a&=b\\end{align}")).toBe("\\begin{align*}a&=b\\end{align*}");
+    expect(unnumbered("\\begin{align}a&=b \\tag{3}\\end{align}")).toBe("\\begin{align}a&=b \\tag{3}\\end{align}");
+    for (const env of ["equation", "align", "alignat", "gather"]) {
+      const body = env === "alignat" ? "{2}a&=b&c&=d" : env === "equation" ? "a=b" : env === "eqnarray" ? "a&=&b" : "a&=b";
+      const tex = `\\begin{${env}}${body}\\end{${env}}`;
+      const n = renderTex(tex, true);
+      expect(n === null ? `${env}: failed` : JSON.stringify(n).includes('"eqn-num"') ? `${env}: numbered` : "ok").toBe("ok");
+    }
+  });
+});
