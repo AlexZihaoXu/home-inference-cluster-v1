@@ -22,7 +22,7 @@ const server = Bun.serve({
   fetch: (req, srv) => app.fetch(req, srv),
 });
 
-console.log(`web: listening on http://${server.hostname}:${server.port} (node ${new URL(config.node.url).host})`);
+console.log(`web: listening on http://${server.hostname}:${server.port}`);
 
 const sweeper = setInterval(() => {
   try {

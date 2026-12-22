@@ -1,13 +1,26 @@
 // Server configuration: a JSON file (path from WEB_CONFIG, default ./config.json).
-// The node key lives in its own file (node.key_file), never in the config or the repo.
+// Keys live in files of their own, never in the config or the repo.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { checkAddress } from "./nodes/address.ts";
+
+/** The nodes to begin with (nodes/first.ts). */
+export interface FirstNodes {
+  node?: { url: string; key: string; adminKey?: string; model?: string };
+  /** Nodes whose web proxy the web tools use. */
+  webProxy: Array<{ url: string; key: string }>;
+}
 
 export interface Config {
   listen: { host: string; port: number };
   /** Host headers the server answers to (DNS-rebinding guard). Empty: any. */
   allowedHosts: string[];
-  node: { url: string; key: string; model?: string };
+  /** `node` and `web_proxy`, for the first start only: later, admins change nodes in the app. The key files are read when
+   * this is called, so they can go once that has happened. Null: the config names no node. */
+  firstNodes: (() => FirstNodes) | null;
+  /** The key that encrypts the nodes' keys in the database; made on the first start. */
+  serverKeyFile: string;
   dataDir: string;
   productName: string;
   /** How long after the start the first admin can be created, in seconds. */
@@ -32,15 +45,14 @@ export interface Config {
   /** Exa API key for web search (from exa_key_file). With it, Exa is tried first; without it, search uses
    * the keyless services (search.ts). */
   exaKey?: string;
-  /** Nodes whose web proxy the web tools use, in order (first available). Empty: this server's own connection. */
-  webProxy: Array<{ name: string; url: string; key: string }>;
 }
 
 type RawConfig = {
   listen?: { host?: string; port?: number };
   allowed_hosts?: string[];
-  node?: { url?: string; key_file?: string; model?: string };
+  node?: { url?: string; key_file?: string; admin_key_file?: string; model?: string };
   data_dir?: string;
+  server_key_file?: string;
   product_name?: string;
   /** Until accounts there was one user with this name. Ignored; still allowed so that older files load. */
   user_name?: string;
@@ -56,12 +68,12 @@ type RawConfig = {
   /** Optional file holding an Exa API key. A missing file is not an error: search falls back to keyless. */
   exa_key_file?: string;
   /** Node web proxies (docs/node-api.md §12), each with its own key file (a key with the node's "web" permission).
-   * A missing key file skips that node with a warning: the tools then use this server's own connection. */
+   * A missing key file skips that node with a warning. For the first start, like `node`. */
   web_proxy?: { nodes?: Array<{ url?: string; key_file?: string }> };
 };
 
 const KNOWN = new Set([
-  "listen", "allowed_hosts", "node", "data_dir", "product_name", "user_name", "admin_setup_window_s", "https", "client_address_header", "incognito_ttl_s", "max_output_tokens", "slice_tokens", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file", "web_proxy",
+  "listen", "allowed_hosts", "node", "data_dir", "server_key_file", "product_name", "user_name", "admin_setup_window_s", "https", "client_address_header", "incognito_ttl_s", "max_output_tokens", "slice_tokens", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file", "web_proxy",
 ]);
 
 export function parseConfig(
@@ -70,11 +82,11 @@ export function parseConfig(
   readOptionalKey: (path: string, what?: string) => string | undefined = () => undefined,
 ): Config {
   for (const k of Object.keys(raw)) if (!KNOWN.has(k)) throw new Error(`config: unknown field "${k}"`);
-  const url = raw.node?.url;
-  if (!url || !/^https?:\/\//.test(url)) throw new Error("config: node.url must be an http(s) URL");
-  if (!raw.node?.key_file) throw new Error("config: node.key_file is required");
-  const key = readKey(raw.node.key_file).trim();
-  if (key.length < 16) throw new Error("config: the node key file looks empty");
+  if (raw.node !== undefined) {
+    for (const k of Object.keys(raw.node)) if (!["url", "key_file", "admin_key_file", "model"].includes(k)) throw new Error(`config: unknown field "node.${k}"`);
+    if (!raw.node.url || !/^https?:\/\//.test(raw.node.url)) throw new Error("config: node.url must be an http(s) URL");
+    if (!raw.node.key_file) throw new Error("config: node.key_file is required");
+  }
   const port = raw.listen?.port ?? 8480;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("config: listen.port is invalid");
   const maxOutputTokens = raw.max_output_tokens ?? 65536;
@@ -92,24 +104,48 @@ export function parseConfig(
     exaKey = readOptionalKey(raw.exa_key_file)?.trim() || undefined;
     if (exaKey !== undefined && !/^[A-Za-z0-9_-]{16,200}$/.test(exaKey)) throw new Error("config: the Exa key file does not hold a valid key");
   }
-  const webProxy: Config["webProxy"] = [];
   if (raw.web_proxy !== undefined) {
     for (const k of Object.keys(raw.web_proxy ?? {})) if (k !== "nodes") throw new Error(`config: unknown field "web_proxy.${k}"`);
     for (const [i, n] of (raw.web_proxy?.nodes ?? []).entries()) {
       for (const k of Object.keys(n ?? {})) if (k !== "url" && k !== "key_file") throw new Error(`config: unknown field "web_proxy.nodes[${i}].${k}"`);
       if (!n?.url || !/^https?:\/\//.test(n.url)) throw new Error(`config: web_proxy.nodes[${i}].url must be an http(s) URL`);
       if (!n.key_file) throw new Error(`config: web_proxy.nodes[${i}].key_file is required`);
-      const key = readOptionalKey(n.key_file, "web proxy")?.trim();
-      if (!key) continue;
-      if (!/^[\x21-\x7e]{32,512}$/.test(key)) throw new Error(`config: the key file of web_proxy.nodes[${i}] does not hold a valid key`);
-      webProxy.push({ name: new URL(n.url).host, url: n.url.replace(/\/+$/, ""), key });
     }
   }
+  const proxies = raw.web_proxy?.nodes ?? [];
+  const firstNodes = (): FirstNodes => {
+    const address = (url: string, what: string) => {
+      try {
+        return checkAddress(url);
+      } catch (err) {
+        throw new Error(`config: ${what}: ${(err as Error).message}`);
+      }
+    };
+    const checked = (key: string, what: string) => {
+      if (!/^[\x21-\x7e]{16,512}$/.test(key)) throw new Error(`config: the key file of ${what} does not hold a valid key`);
+      return key;
+    };
+    const first: FirstNodes = { webProxy: [] };
+    if (raw.node) {
+      const admin = raw.node.admin_key_file ? readOptionalKey(raw.node.admin_key_file, "admin")?.trim() : undefined;
+      first.node = {
+        url: address(raw.node.url!, "node.url"), key: checked(readKey(raw.node.key_file!).trim(), "node"),
+        adminKey: admin ? checked(admin, "node (admin)") : undefined, model: raw.node.model,
+      };
+    }
+    for (const [i, n] of proxies.entries()) {
+      const key = readOptionalKey(n.key_file!, "web proxy")?.trim();
+      if (key) first.webProxy.push({ url: address(n.url!, `web_proxy.nodes[${i}].url`), key: checked(key, `web_proxy.nodes[${i}]`) });
+    }
+    return first;
+  };
+  const dataDir = raw.data_dir ?? "./data";
   return {
     listen: { host: raw.listen?.host ?? "127.0.0.1", port },
     allowedHosts: raw.allowed_hosts ?? [],
-    node: { url: url.replace(/\/+$/, ""), key, model: raw.node.model },
-    dataDir: raw.data_dir ?? "./data",
+    firstNodes: raw.node || proxies.length > 0 ? firstNodes : null,
+    serverKeyFile: raw.server_key_file ?? join(dataDir, "server.key"),
+    dataDir,
     productName: raw.product_name ?? "Placeholder",
     adminSetupWindowS,
     https: raw.https ?? false,
@@ -121,7 +157,6 @@ export function parseConfig(
     uiDir: raw.ui_dir ?? "./public",
     webTools,
     exaKey,
-    webProxy,
   };
 }
 
@@ -137,7 +172,9 @@ export function loadConfig(path = process.env.WEB_CONFIG ?? "./config.json"): Co
       console.log(
         what === "exa"
           ? `config: no Exa key at ${p}; web search uses the keyless services only`
-          : `config: no ${what} key at ${p}; that node is not used as a web proxy`,
+          : what === "admin"
+            ? `config: no admin key at ${p}; the node can be used, but not configured from here`
+            : `config: no ${what} key at ${p}; that node is not used as a web proxy`,
       );
       return undefined;
     }

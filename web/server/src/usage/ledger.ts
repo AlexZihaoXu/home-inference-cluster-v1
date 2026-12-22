@@ -1,7 +1,7 @@
 // Who used how many tokens (INF-9): one row for each model request that reached the node, written by node-queue.ts.
 // Numbers only: nothing here says what a request was about, or which chat it came from.
 //
-// What rows have in common (person, category, key, model) is a line of its own, `usage_lines`. A report adds up one line
+// What rows have in common (person, category, key, model, node) is a line of its own, `usage_lines`. A report adds up one line
 // after the other through one index, which stays fast with a million rows; and a removed account is a few lines to change.
 
 import type { Database } from "bun:sqlite";
@@ -16,6 +16,8 @@ export interface Use {
   /** Category "key": the API key it came with. */
   key?: { id: string; name: string };
   model: string;
+  /** The id of the node that did the work. */
+  node?: string;
 }
 
 /** What a request has used so far. */
@@ -92,10 +94,10 @@ export class Ledger {
     // The account can have been removed since the request was sent.
     const person = use.person === undefined ? null : (this.db.query<{ id: string }, [string]>("SELECT id FROM users WHERE id = ?").get(use.person)?.id ?? null);
     const key = person === null ? null : (use.key ?? null);
-    const found = this.db.query<{ id: number; key_name: string | null }, [string | null, string, string, string]>(
-      "SELECT id, key_name FROM usage_lines WHERE user_id IS ? AND category = ? AND model = ? AND ifnull(key_id, '') = ?",
-    ).get(person, use.category, use.model, key?.id ?? "");
-    if (!found) return Number(this.db.query("INSERT INTO usage_lines (user_id, category, key_id, key_name, model) VALUES (?, ?, ?, ?, ?)").run(person, use.category, key?.id ?? null, key?.name ?? null, use.model).lastInsertRowid);
+    const found = this.db.query<{ id: number; key_name: string | null }, [string | null, string, string, string, string]>(
+      "SELECT id, key_name FROM usage_lines WHERE user_id IS ? AND category = ? AND model = ? AND ifnull(key_id, '') = ? AND ifnull(node_id, '') = ?",
+    ).get(person, use.category, use.model, key?.id ?? "", use.node ?? "");
+    if (!found) return Number(this.db.query("INSERT INTO usage_lines (user_id, category, key_id, key_name, model, node_id) VALUES (?, ?, ?, ?, ?, ?)").run(person, use.category, key?.id ?? null, key?.name ?? null, use.model, use.node ?? null).lastInsertRowid);
     if (key && key.name !== found.key_name) this.db.query("UPDATE usage_lines SET key_name = ? WHERE id = ?").run(key.name, found.id);
     return found.id;
   }

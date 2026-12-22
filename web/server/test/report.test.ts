@@ -1,5 +1,6 @@
 // The usage pages' API (INF-9): sums, comparisons, prices, who may see what; the models' cards and the server's settings.
 
+import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -221,7 +222,8 @@ describe("the models' cards", () => {
     const { body } = await boss.get("/api/admin/models");
     expect(body.shareDays).toBe(30);
     expect(body.models).toHaveLength(2);
-    expect(body.models[0]).toEqual({ id: MODEL, name: null, maxContext: 204800, images: true, tools: true, thinking: ["Instant", "Low", "High", "Max"], prices: null, state: "online", tokens: 300, share: 0.75 });
+    expect(body.models[0]).toEqual({ id: MODEL, name: null, maxContext: 204800, images: true, tools: true, thinking: ["Instant", "Low", "High", "Max"], prices: null, state: "online", nodes: ["mock-node"], tokens: 300, share: 0.75 });
+    expect(body).toMatchObject({ chosen: MODEL, current: MODEL });
     expect(body.models[1]).toMatchObject({ id: SMALL, images: false, tools: true, thinking: [], state: "offline", tokens: 0, share: 0 });
 
     const r = await boss.patch("/api/admin/models", { id: MODEL, name: "  Big  one ", prices: { input: 0.3, cached: 0.03, output: 1.2 } });
@@ -233,7 +235,11 @@ describe("the models' cards", () => {
     await boss.patch("/api/admin/models", { id: MODEL, name: "Big one" });
     await s.stop();
 
-    const off = new Site({ node: { url: "http://127.0.0.1:1", key_file: join(root, "key") } }, s.dir);
+    // The config's node only counted the first time.
+    const db = new Database(join(s.dir, "web.sqlite"));
+    db.exec("UPDATE nodes SET address = 'http://127.0.0.1:1', place = '127.0.0.1:1'");
+    db.close();
+    const off = new Site({}, s.dir);
     const again = (await off.as("Other", "admin").get("/api/admin/models")).body.models;
     expect(again.map((m: any) => [m.name, m.state, m.prices?.input])).toEqual([["Big one", "offline", 0.4], [null, "offline", undefined]]);
   });

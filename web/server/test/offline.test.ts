@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
-import { NODE_OFFLINE } from "../src/llm.ts";
+import { NODE_OFFLINE } from "../src/nodes/pool.ts";
 import { fetchAs } from "./helpers.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "web-offline-"));

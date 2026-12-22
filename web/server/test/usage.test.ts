@@ -223,7 +223,7 @@ describe("what is counted", () => {
     expect(kept).not.toContain(id);
     expect(kept).not.toMatch(/secret|incognito/);
     expect(app.store.db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('usage') UNION SELECT name FROM pragma_table_info('usage_lines') ORDER BY 1").all().map((c) => c.name))
-      .toEqual(["at", "cached", "category", "disk", "estimated", "id", "input", "key_id", "key_name", "line", "model", "output", "thinking", "user_id"]);
+      .toEqual(["at", "cached", "category", "disk", "estimated", "id", "input", "key_id", "key_name", "line", "model", "node_id", "output", "thinking", "user_id"]);
   });
 });
 

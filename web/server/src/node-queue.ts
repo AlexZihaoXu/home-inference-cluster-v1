@@ -22,8 +22,21 @@ export interface Caller {
   key?: Use["key"];
   /** true: it now waits for its turn; false: it's writing (again). Only called when it has to wait. */
   onWait?: (waiting: boolean) => void;
-  /** Whether the node answered a request at all (false: no connection). */
-  onReached?: (reached: boolean) => void;
+  /** Whether another node could take the request as well. Asked when this one is full. */
+  elsewhere?: () => boolean;
+  /** Aborts when the node is taken away at once: what it was writing is over. */
+  gone?: AbortSignal;
+}
+
+/** Why a request came to nothing. Nothing was written, so another node can have it. */
+export interface Failed {
+  error: Json;
+  /** The node's HTTP status, if it answered with one. */
+  status?: number;
+  /** There was no answer, or it broke off. */
+  cause?: unknown;
+  /** It was sent away while it waited: the node takes nothing new any more. */
+  moved?: boolean;
 }
 
 interface Ticket {
@@ -32,8 +45,14 @@ interface Ticket {
   short: boolean;
   /** Its turn isn't used up: a reply that comes back from running a tool. */
   goesOn: boolean;
+  /** Nothing of it was written yet: it can still go to another node. */
+  fresh: boolean;
   start: () => void;
+  leave: (why: Error) => void;
 }
+
+/** Sent away while waiting. */
+class Moved extends Error {}
 
 /** Whose turn it is. */
 export class Turns {
@@ -52,26 +71,39 @@ export class Turns {
     return this.waiting.length > 0;
   }
 
+  /** How many write now, and how many wait. */
+  get count(): { writing: number; waiting: number } {
+    return { writing: this.busy, waiting: this.waiting.length };
+  }
+
+  /** Sends away those who wait and haven't begun. */
+  sendAway() {
+    for (const t of this.waiting.filter((t) => t.fresh)) t.leave(new Moved("sent to another node"));
+  }
+
   /** Resolves when it may write; `give` ends the turn. Rejects when the signal aborts first. */
-  take(asked: Pick<Ticket, "chat" | "short" | "goesOn"> & { person?: string }, signal: AbortSignal, onWait: () => void): Promise<void> {
+  take(asked: Pick<Ticket, "chat" | "short" | "goesOn"> & { person?: string; fresh?: boolean }, signal: AbortSignal, onWait: () => void): Promise<void> {
     if (signal.aborted) return Promise.reject(aborted());
-    const t = { ...asked, person: asked.person ?? asked.chat };
+    const t = { ...asked, person: asked.person ?? asked.chat, fresh: asked.fresh === true };
     if (this.busy < this.slots) {
       this.begin(t);
       return Promise.resolve();
     }
     onWait();
     return new Promise((resolve, reject) => {
-      const onAbort = () => {
+      const leave = (why: Error) => {
+        signal.removeEventListener("abort", onAbort);
         this.waiting.splice(this.waiting.indexOf(ticket), 1);
-        reject(aborted());
+        reject(why);
       };
+      const onAbort = () => leave(aborted());
       const ticket: Ticket = {
         ...t,
         start: () => {
           signal.removeEventListener("abort", onAbort);
           resolve();
         },
+        leave,
       };
       signal.addEventListener("abort", onAbort, { once: true });
       this.waiting.push(ticket);
@@ -127,6 +159,8 @@ const aborted = () => new DOMException("The operation was aborted.", "AbortError
 
 /** What a reply that can't go on ends with. The UI shows it as it is. */
 export const CUT_OFF = "Cut off: the node lost the rest of this reply (it may have restarted).";
+/** The same when an admin didn't want to wait for it. */
+export const CUT_OFF_BY_ADMIN = "Cut off: the node writing this was stopped by an admin. Use Retry to have it written again.";
 
 type Json = Record<string, any>;
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -136,6 +170,8 @@ const KEEP_ALIVE_MS = 5000;
 const BUSY_FOR_MS = 10 * 60_000;
 /** A resumed reply that is silent for this long is waiting at the node (others use it too). */
 const SILENT_MS = 1500;
+/** A node that sends nothing at all for this long is gone: it sends a sign of life every 5 s, from the very start. */
+const DEAD_MS = 60_000;
 /** How often what a running reply has used is saved, in case the server is killed. */
 const COUNT_MS = 1000;
 /** The speed is an average over about this many tokens, the newest. */
@@ -149,12 +185,14 @@ export class NodeQueue {
   private readonly slice: () => number;
   /** Saves the use of each reply being written. */
   private readonly counting = new Set<() => void>();
+  /** Requests the node hasn't answered at all yet. */
+  private readonly unanswered = new Set<AbortController>();
   private stopped = false;
   private readonly written = { tokens: 0, ms: 0 };
 
   constructor(
     slice: number | (() => number),
-    private readonly opt: { fetch?: Fetch; retryMs?: number; silentMs?: number; count?: (use: Use) => (c: Count) => void } = {},
+    private readonly opt: { fetch?: Fetch; retryMs?: number; silentMs?: number; deadMs?: number; count?: (use: Use) => (c: Count) => void } = {},
   ) {
     this.slice = typeof slice === "number" ? () => slice : slice;
   }
@@ -177,23 +215,31 @@ export class NodeQueue {
     await Promise.all([...this.paused.values()].map((free) => free()));
   }
 
+  /** The node turned out to be gone: what it hasn't answered yet, it won't. */
+  giveUp() {
+    for (const r of [...this.unanswered]) r.abort(new Error("the node can't be reached any more"));
+  }
+
   /** The `fetch` for one caller's requests to /v1/chat/completions. */
   caller(c: Caller): typeof fetch {
-    const turn = { left: 0 }; // tokens left of this caller's turn
+    const turn: Turn = { left: 0 };
     return ((input: string | URL | Request, init: RequestInit) =>
       new Promise<Response>((resolve, reject) => {
-        this.reply(c, turn, String(input), init, resolve).catch(reject);
+        const out = new Out(resolve, c.onWait);
+        this.write(c, turn, String(input), init, out).then((failed) => failed && out.refuse(failed, reject), reject).finally(() => out.wait(false));
       })) as typeof fetch;
   }
 
-  /** Writes one reply, slice by slice, into the one response given to `answer`. Rejects like fetch would. */
-  private async reply(c: Caller, turn: { left: number }, url: string, init: RequestInit, answer: (r: Response) => void) {
+  /**
+   * Writes one reply, slice by slice, into `out`. When it comes to nothing before anything was written, it says why and
+   * leaves `out` as it is, for another try. Rejects when it was stopped.
+   */
+  async write(c: Caller, turn: Turn, url: string, init: RequestInit, out: Out): Promise<Failed | null> {
     const post: Fetch = this.opt.fetch ?? fetch;
     const body = JSON.parse(init.body as string) as Json;
-    const closed = new AbortController();
-    const signal = init.signal ? AbortSignal.any([init.signal, closed.signal]) : closed.signal;
-    const out = new Out(answer, () => closed.abort());
-    const all = new Joined((n, ms) => this.measured(n, ms));
+    const signal = AbortSignal.any([out.closed, ...(init.signal ? [init.signal] : []), ...(c.gone ? [c.gone] : [])]);
+    const stopped = () => out.closed.aborted || init.signal?.aborted === true;
+    const all = new Joined(out, (n, ms) => this.measured(n, ms));
 
     // What it uses. The row is written with the first token, so that nothing is lost if the server is killed.
     const count = this.opt.count?.({ person: c.person, category: c.category ?? "chat", key: c.key, model: String(body.model) });
@@ -201,7 +247,7 @@ export class NodeQueue {
     let begun = false; // something was written
     let countedAt = -Infinity;
     const save = () => {
-      if (!count || this.stopped || !(begun || (accepted && signal.aborted))) return;
+      if (!count || this.stopped || !(begun || (accepted && stopped()))) return;
       countedAt = performance.now();
       try {
         count(all.count(() => guessInput(body)));
@@ -216,13 +262,8 @@ export class NodeQueue {
       if (writing) this.turns.give(c.chat);
       writing = false;
     };
-    let waiting = false;
-    const wait = (on: boolean) => {
-      if (on) out.open(); // keep-alives
-      if (waiting !== on) c.onWait?.((waiting = on));
-    };
+    const wait = (on: boolean) => out.wait(on);
 
-    const started = performance.now();
     let resumeId: string | null = null; // null: the first slice
     let last: string | null = null; // the newest resume id
     const free = (id: string) => {
@@ -233,13 +274,21 @@ export class NodeQueue {
     /** One slice. `error`: the node's error; `clean`: nothing was written before it. */
     const part = async (): Promise<{ error?: Json; status?: number; clean?: boolean; next?: string; ended?: boolean }> => {
       const ask = resumeId ? { model: body.model, resume_id: resumeId } : body;
+      const dead = new AbortController();
+      const deadMs = this.opt.deadMs ?? DEAD_MS;
+      let life = setTimeout(() => dead.abort(new Error("the node went silent")), deadMs);
+      const alive = () => {
+        clearTimeout(life);
+        life = setTimeout(() => dead.abort(new Error("the node went silent")), deadMs);
+      };
+      this.unanswered.add(dead);
       const res = await post(url, {
-        ...init, signal, body: JSON.stringify({ ...ask, stream: true, stream_options: { include_usage: true }, pause_after: turn.left }),
-      }).catch((err) => {
-        if (!signal.aborted) c.onReached?.(false);
-        throw err;
+        ...init, redirect: "manual", signal: AbortSignal.any([signal, dead.signal]),
+        body: JSON.stringify({ ...ask, stream: true, stream_options: { include_usage: true }, pause_after: turn.left }),
+      }).finally(() => {
+        clearTimeout(life);
+        this.unanswered.delete(dead);
       });
-      c.onReached?.(true);
       if (!res.ok) return { error: await errorOf(res), status: res.status, clean: true };
       accepted = true;
       out.open();
@@ -248,7 +297,8 @@ export class NodeQueue {
       let ended = false;
       const silent = resumeId ? setTimeout(() => wait(true), this.opt.silentMs ?? SILENT_MS) : undefined;
       try {
-        for await (const e of readEvents(res)) {
+        alive();
+        for await (const e of readEvents(res, alive)) {
           if (e.error) return { error: e.error, clean };
           const choice = e.choices?.[0];
           if (clean && (choice?.finish_reason || (choice && choice.delta?.role === undefined))) {
@@ -271,6 +321,7 @@ export class NodeQueue {
         }
       } finally {
         clearTimeout(silent);
+        clearTimeout(life);
       }
       return { next, ended };
     };
@@ -279,15 +330,15 @@ export class NodeQueue {
       let busySince: number | null = null;
       for (;;) {
         if (!writing) {
-          await this.turns.take({ chat: c.chat, person: c.person, short: c.short === true, goesOn: turn.left > 0 }, signal, () => wait(true));
+          await this.turns.take({ chat: c.chat, person: c.person, short: c.short === true, goesOn: turn.left > 0, fresh: !begun && !!c.elsewhere }, signal, () => wait(true));
           writing = true;
           if (!resumeId) wait(false);
         }
         if (turn.left <= 0) turn.left = this.slice();
-        if (!resumeId) all.queuedMs = performance.now() - started;
+        if (!resumeId) all.queuedMs = performance.now() - out.since;
         const r = await part();
         const busy = r.error && r.clean && (r.error.code === "queue_full" || r.error.code === "queue_timeout");
-        if (busy && Date.now() - (busySince ??= Date.now()) < BUSY_FOR_MS) {
+        if (busy && !(!begun && c.elsewhere?.()) && Date.now() - (busySince ??= Date.now()) < BUSY_FOR_MS) {
           // The node is full with others' requests and has not looked at this one: ask again.
           accepted = begun;
           wait(true);
@@ -296,8 +347,9 @@ export class NodeQueue {
         }
         if (r.error) {
           if (resumeId) throw new Error(CUT_OFF);
-          out.error(r.error, r.status);
-          return;
+          if (r.clean) return { error: r.error, status: r.status };
+          out.error(r.error);
+          return null;
         }
         busySince = null;
         turn.left -= all.partTokens;
@@ -308,7 +360,7 @@ export class NodeQueue {
           if (all.usage && body.stream_options?.include_usage) out.send(all.usage);
           if (r.ended) out.write("data: [DONE]\n\n");
           out.end();
-          return;
+          return null;
         }
         save();
         all.pausedAt = performance.now();
@@ -318,40 +370,67 @@ export class NodeQueue {
         if (this.turns.someoneWaits) give();
       }
     } catch (err) {
-      if (signal.aborted || !resumeId) {
+      if (stopped()) {
         out.fail(err);
         throw err;
       }
+      if (!begun) return { error: { code: "no_answer", type: "server_error", message: "the node didn't answer" }, cause: err, moved: err instanceof Moved || c.gone?.aborted };
       // What was written stays; it is never written again.
       if (all.usage) out.send(all.usage);
-      out.error({ code: "cut_off", type: "server_error", message: CUT_OFF });
+      out.error({ code: "cut_off", type: "server_error", message: c.gone?.aborted ? CUT_OFF_BY_ADMIN : CUT_OFF });
+      return null;
     } finally {
       save();
       this.counting.delete(save);
       give();
-      wait(false);
       if (last && this.paused.has(last)) void free(last); // stopped or cut off: it won't be resumed
     }
   }
 }
 
+/** What is left of a caller's turn, in tokens: its next request goes on with it. */
+export interface Turn { left: number }
+
 /** The response of a joined reply: opened when there is something to say, kept alive while there isn't. */
-class Out {
+export class Out {
   private controller!: ReadableStreamDefaultController<Uint8Array>;
   private readonly body: ReadableStream<Uint8Array>;
   private readonly enc = new TextEncoder();
   private timer: ReturnType<typeof setInterval> | undefined;
   private last = 0;
   private done = false;
+  private waiting = false;
+  private readonly left = new AbortController();
+  readonly since = performance.now();
+  /** The id of the whole, from its first chunk, whichever node sent that. */
+  head: { id: unknown; created: unknown } | null = null;
 
-  constructor(private readonly answer: (r: Response) => void, onCancel: () => void) {
+  constructor(private readonly answer: (r: Response) => void, private readonly onWait?: (waiting: boolean) => void) {
     this.body = new ReadableStream({
       start: (c) => void (this.controller = c),
       cancel: () => {
         this.close();
-        onCancel();
+        this.left.abort();
       },
     });
+  }
+
+  /** Aborts when nobody reads it any more. */
+  get closed(): AbortSignal {
+    return this.left.signal;
+  }
+
+  /** It waits for a turn, or no longer does. */
+  wait(on: boolean) {
+    if (on) this.open(); // keep-alives
+    if (this.waiting !== on) this.onWait?.((this.waiting = on));
+  }
+
+  /** Nobody wrote anything: ends it with the reason, as fetch and the node would. */
+  refuse(f: Failed, reject: (err: unknown) => void) {
+    if (f.cause === undefined) return this.error(f.error, f.status);
+    this.fail(f.cause);
+    reject(f.cause);
   }
 
   open() {
@@ -411,7 +490,6 @@ class Joined {
   /** The usage chunk over all parts so far. */
   usage: Json | null = null;
   private pausedMs = 0;
-  private head: { id: unknown; created: unknown } | null = null;
   /** Something other than thinking was written. */
   private said = false;
   /** What this part has written, until the node says how many tokens that was. */
@@ -420,7 +498,7 @@ class Joined {
   /** The prompt's size, which the node says once it has read it. */
   private prompt: Json | null = null;
 
-  constructor(private readonly measured: (tokens: number, ms: number) => void) {}
+  constructor(private readonly out: Pick<Out, "head">, private readonly measured: (tokens: number, ms: number) => void) {}
 
   /** What the reply has used so far. Input that a later part read again isn't the person's: the first part's counts. */
   count(guessInput: () => number): Count {
@@ -453,7 +531,7 @@ class Joined {
       return null;
     }
     const choice = e.choices?.[0];
-    if (!this.head) this.head = { id: e.id, created: e.created };
+    if (!this.out.head) this.out.head = { id: e.id, created: e.created };
     else if (choice?.delta?.role !== undefined) return null;
     if (choice?.delta?.content || choice?.delta?.tool_calls) this.said = true;
     const n = lengthOf(choice?.delta);
@@ -461,7 +539,7 @@ class Joined {
     this.chars += n;
     // The node saw the last part only.
     if (choice?.truncated_in_thinking && this.said) delete choice.truncated_in_thinking;
-    return { ...e, ...this.head };
+    return { ...e, ...this.out.head };
   }
 
   private addUsage(e: Json) {
@@ -469,7 +547,7 @@ class Joined {
     this.pieces = this.chars = 0;
     if (e.timings?.predicted_n > 0 && e.timings.predicted_ms > 0) this.measured(e.timings.predicted_n, e.timings.predicted_ms);
     if (!this.usage) {
-      this.usage = { ...e, ...this.head };
+      this.usage = { ...e, ...this.out.head };
       if (e.timings) this.usage.timings = { ...e.timings, queue_ms: Math.round((Number(e.timings.queue_ms) || 0) + this.queuedMs) };
       return;
     }
@@ -501,7 +579,7 @@ function lengthOf(m: Json | undefined): number {
 }
 
 /** About how many tokens a request's prompt has. */
-function guessInput(body: Json): number {
+export function guessInput(body: Json): number {
   let chars = body.tools ? JSON.stringify(body.tools).length : 0;
   let images = 0;
   for (const m of (body.messages ?? []) as Json[]) {
@@ -523,10 +601,11 @@ async function errorOf(res: Response): Promise<Json> {
 }
 
 /** The JSON events of a stream, up to [DONE]. */
-async function* readEvents(res: Response): AsyncGenerator<Json> {
+async function* readEvents(res: Response, alive: () => void): AsyncGenerator<Json> {
   const dec = new TextDecoder();
   let rest = "";
   for await (const bytes of res.body as unknown as AsyncIterable<Uint8Array>) {
+    alive();
     const lines = (rest + dec.decode(bytes, { stream: true })).split("\n");
     rest = lines.pop()!;
     for (const line of lines) {

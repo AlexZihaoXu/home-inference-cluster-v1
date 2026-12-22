@@ -40,6 +40,7 @@ const node = (onFetch: (body: any) => Reply | Promise<Reply>, webFetch = true): 
 
 const N = (host: string): ProxyNode => ({ name: host, url: `http://${host}`, key: "k".repeat(40) });
 const quiet = { log: () => {} };
+const all = (nodes: ProxyNode[]) => () => nodes;
 
 describe("node web proxy", () => {
   test("uses the first node that offers the proxy; sends the key; checks capability once", async () => {
@@ -50,7 +51,7 @@ describe("node web proxy", () => {
         return path === "/v1/node/info" ? info(true) : page(body);
       },
     });
-    const p = new NodeWebProxy([N("a:8090"), N("b:8090")], { fetch: f, ...quiet });
+    const p = new NodeWebProxy(all([N("a:8090"), N("b:8090")]), { fetch: f, ...quiet });
     const r = await p.fetch({ url: "https://example.com/x", maxBytes: 1000, timeoutMs: 5000 });
     expect(r.via).toBe("b:8090");
     expect(r.status).toBe(200);
@@ -68,7 +69,7 @@ describe("node web proxy", () => {
       "http://a:8090": node((b) => (aDown ? err(503, "web_unavailable", "the web fetcher is not running on this node") : page(b))),
       "http://b:8090": node((b) => page(b)),
     });
-    const p = new NodeWebProxy([N("a:8090"), N("b:8090")], { fetch: f, now: () => t, downMs: 60_000, ...quiet });
+    const p = new NodeWebProxy(all([N("a:8090"), N("b:8090")]), { fetch: f, now: () => t, downMs: 60_000, ...quiet });
     expect((await p.fetch({ url: "https://example.com/" })).via).toBe("b:8090");
     aDown = false;
     t = 30_000;
@@ -77,9 +78,21 @@ describe("node web proxy", () => {
     expect((await p.fetch({ url: "https://example.com/" })).via).toBe("a:8090");
     expect(calls.filter((c) => c.node === "http://a:8090" && c.path === "/v1/web/fetch")).toHaveLength(2);
 
-    const none = new NodeWebProxy([N("gone:8090")], { fetch: f, ...quiet });
+    const none = new NodeWebProxy(all([N("gone:8090")]), { fetch: f, ...quiet });
     await expect(none.fetch({ url: "https://example.com/" })).rejects.toThrow(ProxyUnavailable);
-    await expect(new NodeWebProxy([], quiet).fetch({ url: "https://example.com/" })).rejects.toThrow(ProxyUnavailable);
+    await expect(new NodeWebProxy(all([]), quiet).fetch({ url: "https://example.com/" })).rejects.toThrow(ProxyUnavailable);
+  });
+
+  test("the nodes take turns, and what changes counts at once", async () => {
+    const { f } = fakeNodes(Object.fromEntries(["a", "b", "c"].map((h) => [`http://${h}:8090`, node((b) => page(b))])));
+    let nodes = [N("a:8090"), N("b:8090"), N("c:8090")];
+    const p = new NodeWebProxy(() => nodes, { fetch: f, ...quiet });
+    const via = async () => (await p.fetch({ url: "https://example.com/" })).via;
+    expect([await via(), await via(), await via(), await via()]).toEqual(["a:8090", "b:8090", "c:8090", "a:8090"]);
+    nodes = [nodes[2]!];
+    expect([await via(), await via()]).toEqual(["c:8090", "c:8090"]);
+    nodes = [];
+    expect(p.any).toBe(false);
   });
 
   test("a refusal by the node's address rules is final; a site failure is unavailable without skipping the node", async () => {
@@ -91,7 +104,7 @@ describe("node web proxy", () => {
       ),
       "http://b:8090": node((b) => page(b)),
     });
-    const p = new NodeWebProxy([N("a:8090"), N("b:8090")], { fetch: f, ...quiet });
+    const p = new NodeWebProxy(all([N("a:8090")]), { fetch: f, ...quiet });
     await expect(p.fetch({ url: "https://rebind.example.com/" })).rejects.toThrow(ProxyBlocked);
     await expect(p.fetch({ url: "https://dead.example.com/" })).rejects.toThrow(ProxyUnavailable);
     // Node a was not skipped: the next request goes to it again.
@@ -106,7 +119,7 @@ describe("search providers through the proxy", () => {
     const direct: typeof fetch = (async () => {
       throw new Error("direct should not be used");
     }) as any;
-    const exa = new ExaProvider({ fetch: proxiedFetch(new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), direct) });
+    const exa = new ExaProvider({ fetch: proxiedFetch(new NodeWebProxy(all([N("a:8090")]), { fetch: f, ...quiet }), direct) });
     const results = await exa.search("bun", { numResults: 3 });
     expect(results[0]!.url).toBe("https://bun.sh/");
     const sent = calls.find((c) => c.path === "/v1/web/fetch")!.body;
@@ -126,7 +139,7 @@ describe("search providers through the proxy", () => {
       expect(init.redirect).toBe("error");
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: '{"results":[]}' }] } }));
     }) as any;
-    const p = new ParallelProvider({ fetch: proxiedFetch(new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), direct) });
+    const p = new ParallelProvider({ fetch: proxiedFetch(new NodeWebProxy(all([N("a:8090")]), { fetch: f, ...quiet }), direct) });
     expect(await p.search("x", { numResults: 3 })).toEqual([]);
     expect(directCalls).toBe(1);
   });
@@ -138,7 +151,7 @@ describe("search providers through the proxy", () => {
       directCalls++;
       return new Response("{}");
     }) as any;
-    const exa = new ExaProvider({ fetch: proxiedFetch(new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), direct) });
+    const exa = new ExaProvider({ fetch: proxiedFetch(new NodeWebProxy(all([N("a:8090")]), { fetch: f, ...quiet }), direct) });
     await expect(exa.search("x", { numResults: 3 })).rejects.toThrow(/refused/);
     expect(directCalls).toBe(0);
   });
@@ -155,7 +168,7 @@ describe("open_page through the proxy", () => {
       direct++;
       return new Response("x");
     };
-    const reader = new SafePageReader({ proxy: new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), lookup, fetch: directFetch });
+    const reader = new SafePageReader({ proxy: new NodeWebProxy(all([N("a:8090")]), { fetch: f, ...quiet }), lookup, fetch: directFetch });
     const r = await reader.read("https://example.com/start#frag");
     expect(r.finalUrl).toBe("https://example.com/final");
     expect(r.markdown).toContain("Hello from the node proxy");
@@ -172,7 +185,7 @@ describe("open_page through the proxy", () => {
         b.url.includes("blocked") ? err(403, "blocked", "redirected to http://127.0.0.1:8090, which is not allowed") : page(b, undefined, undefined, 200, "http://10.0.0.1/"),
       ),
     });
-    const reader = new SafePageReader({ proxy: new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), lookup });
+    const reader = new SafePageReader({ proxy: new NodeWebProxy(all([N("a:8090")]), { fetch: f, ...quiet }), lookup });
     await expect(reader.read("http://100.100.1.2:8090/v1/models")).rejects.toThrow(BlockedError);
     expect(calls.filter((c) => c.path === "/v1/web/fetch")).toHaveLength(0); // never sent
     await expect(reader.read("https://blocked.example.com/")).rejects.toThrow(/127.0.0.1:8090/);
@@ -183,7 +196,7 @@ describe("open_page through the proxy", () => {
     const { f } = fakeNodes({
       "http://a:8090": node((b) => (b.url.includes("pdf") ? page(b, "%PDF-1.7", "application/pdf") : page(b, "gone", "text/plain", 404))),
     });
-    const reader = new SafePageReader({ proxy: new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), lookup });
+    const reader = new SafePageReader({ proxy: new NodeWebProxy(all([N("a:8090")]), { fetch: f, ...quiet }), lookup });
     await expect(reader.read("https://x.example.com/doc.pdf")).rejects.toThrow(/PDF/);
     await expect(reader.read("https://x.example.com/gone")).rejects.toThrow(FetchFailed);
     await expect(reader.read("https://x.example.com/gone")).rejects.toThrow(/HTTP 404/);
@@ -196,7 +209,7 @@ describe("open_page through the proxy", () => {
       seen.push(`${url} host=${new Headers(init.headers).get("host")}`);
       return new Response("<html><head><title>Direct</title></head><body><p>Directly fetched page text.</p></body></html>", { headers: { "content-type": "text/html" } });
     };
-    const reader = new SafePageReader({ proxy: new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), lookup, fetch: directFetch });
+    const reader = new SafePageReader({ proxy: new NodeWebProxy(all([N("a:8090")]), { fetch: f, ...quiet }), lookup, fetch: directFetch });
     const r = await reader.read("https://example.com/p");
     expect(r.markdown).toContain("Directly fetched");
     expect(seen).toEqual([`https://${PUBLIC_V4}/p host=example.com`]);
@@ -205,20 +218,22 @@ describe("open_page through the proxy", () => {
 
 describe("config", () => {
   const base = { node: { url: "http://n:8090", key_file: "/k" } };
+  const proxies = (raw: Parameters<typeof parseConfig>[0]) => parseConfig(raw, read, readOpt).firstNodes!().webProxy;
   const keys: Record<string, string | undefined> = { "/k": "x".repeat(40), "/web.key": "nk_web_" + "y".repeat(43), "/bad.key": "short" };
   const read = (p: string) => keys[p]!;
   const readOpt = (p: string) => keys[p];
 
   test("web_proxy nodes with their own key files; a missing key file skips the node", () => {
-    const c = parseConfig({ ...base, web_proxy: { nodes: [{ url: "http://100.100.1.2:8090/", key_file: "/web.key" }, { url: "http://p2:8090", key_file: "/missing.key" }] } }, read, readOpt);
-    expect(c.webProxy).toEqual([{ name: "100.100.1.2:8090", url: "http://100.100.1.2:8090", key: "nk_web_" + "y".repeat(43) }]);
-    expect(parseConfig(base, read, readOpt).webProxy).toEqual([]);
+    expect(proxies({ ...base, web_proxy: { nodes: [{ url: "http://192.0.2.7:8090/", key_file: "/web.key" }, { url: "http://p2:8090", key_file: "/missing.key" }] } })).toEqual([{ url: "http://192.0.2.7:8090", key: "nk_web_" + "y".repeat(43) }]);
+    expect(proxies(base)).toEqual([]);
+    expect(parseConfig({}, read, readOpt).firstNodes).toBeNull();
   });
 
   test("bad web_proxy entries are refused", () => {
     expect(() => parseConfig({ ...base, web_proxy: { nodes: [{ url: "ftp://x", key_file: "/web.key" }] } }, read, readOpt)).toThrow(/url/);
     expect(() => parseConfig({ ...base, web_proxy: { nodes: [{ url: "http://x:1" }] } } as any, read, readOpt)).toThrow(/key_file/);
-    expect(() => parseConfig({ ...base, web_proxy: { nodes: [{ url: "http://x:1", key_file: "/bad.key" }] } }, read, readOpt)).toThrow(/valid key/);
+    expect(() => proxies({ ...base, web_proxy: { nodes: [{ url: "http://x:1", key_file: "/bad.key" }] } })).toThrow(/valid key/);
+    expect(() => proxies({ ...base, web_proxy: { nodes: [{ url: "http://me:secret@x:1", key_file: "/web.key" }] } })).toThrow(/user name/);
     expect(() => parseConfig({ ...base, web_proxy: { nodes: [], extra: 1 } } as any, read, readOpt)).toThrow(/unknown/);
   });
 });

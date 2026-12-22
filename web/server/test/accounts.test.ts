@@ -656,6 +656,19 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "admin"; body?: object
   "GET /api/admin/usage/:id": { rule: "admin" },
   "GET /api/admin/models": { rule: "admin" },
   "PATCH /api/admin/models": { rule: "admin", body: { id: "a-model", name: "Taken" } },
+  "POST /api/admin/models/default": { rule: "admin", body: { id: null } },
+  "GET /api/admin/nodes": { rule: "admin" },
+  "GET /api/admin/node-changes": { rule: "admin" },
+  "POST /api/admin/node-check": { rule: "admin", body: { address: "http://127.0.0.1:1", keys: { inference: "a key that is long enough".replaceAll(" ", "") } } },
+  "POST /api/admin/nodes": { rule: "admin", body: { name: "Mine", address: "http://127.0.0.1:1", keys: { inference: "akeythatislongenough" } } },
+  "GET /api/admin/nodes/:id": { rule: "admin" },
+  "PATCH /api/admin/nodes/:id": { rule: "admin", body: { paused: true } },
+  "DELETE /api/admin/nodes/:id": { rule: "admin" },
+  "POST /api/admin/nodes/:id/cancel": { rule: "admin", body: {} },
+  "POST /api/admin/nodes/:id/engine": { rule: "admin", body: { action: "stop", now: true } },
+  "GET /api/admin/nodes/:id/settings": { rule: "admin" },
+  "PATCH /api/admin/nodes/:id/settings": { rule: "admin", body: { version: 1, settings: { slots: 8 } } },
+  "GET /api/admin/nodes/:id/logs": { rule: "admin" },
   "GET /api/admin/settings": { rule: "admin" },
   "PATCH /api/admin/settings": { rule: "admin", body: { sliceTokens: 512 } },
   "POST /api/admin/people": { rule: "admin", body: { name: "C", email: "c@example.com" } },
@@ -674,11 +687,11 @@ describe("every route", () => {
   /** The path and body of a route, filled in with Ada's things. */
   const real = (key: string, body?: object) => {
     const [method, path] = key.split(" ") as [string, string];
-    const id = path.includes("attachments") ? image : path.includes("/api/photos") ? picture : a.id;
+    const id = path.includes("attachments") ? image : path.includes("/api/photos") ? picture : path.includes("/nodes/") ? s.app.nodes.all()[0]!.id : a.id;
     const query = path.endsWith("search") ? "?q=secret" : path.endsWith("site-icon") ? "?host=example.com" : path.endsWith("/files") ? "?id=x" : path.endsWith("/photos") ? `?message=${c.messageId}&query=x` : "";
     return { method, path: path.replace(":chat", c.id).replace(":id", id).replace(":n", "0") + query, body: body && JSON.parse(JSON.stringify(body).replace("MESSAGE", c.messageId)) };
   };
-  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "usage", "usage_lines", "models", "settings"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
+  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "usage", "usage_lines", "models", "settings", "nodes", "node_changes"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
   const setUp = async () => {
     s = new Site();
     a = await s.admin();

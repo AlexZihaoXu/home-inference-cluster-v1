@@ -3,6 +3,7 @@
 import { Database } from "bun:sqlite";
 import { migrateAccounts, migrateTemporaryPasswords } from "./accounts/migration.ts";
 import type { FileRow } from "./files/state.ts";
+import { migrateNodes } from "./nodes/migration.ts";
 import { migrateDisk, migrateUsage } from "./usage/ledger.ts";
 
 /** Named parameters for bun:sqlite (strict mode: "$id" binds to key "id"). */
@@ -21,6 +22,8 @@ export interface ChatRow {
   pinned_at: number | null;
   created_at: number;
   updated_at: number;
+  /** The node that wrote here last. */
+  node_id: string | null;
 }
 export interface MessageRow {
   id: string;
@@ -240,6 +243,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   },
   // 12: which cached tokens came from the node's disk (usage/ledger.ts).
   migrateDisk,
+  // 13: compute nodes (nodes/store.ts).
+  migrateNodes,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */
@@ -275,10 +280,10 @@ export class Store {
     const row: ChatRow = {
       id: newId(), user_id: userId, title: null, incognito: incognito ? 1 : 0,
       expires_at: incognito ? now + ttlS * 1000 : null, current_leaf_id: null, pinned_at: null,
-      created_at: now, updated_at: now,
+      created_at: now, updated_at: now, node_id: null,
     };
-    this.db.query(`INSERT INTO chats (id, user_id, title, incognito, expires_at, current_leaf_id, pinned_at, created_at, updated_at)
-      VALUES ($id, $user_id, $title, $incognito, $expires_at, $current_leaf_id, $pinned_at, $created_at, $updated_at)`).run(named(row));
+    this.db.query(`INSERT INTO chats (id, user_id, title, incognito, expires_at, current_leaf_id, pinned_at, created_at, updated_at, node_id)
+      VALUES ($id, $user_id, $title, $incognito, $expires_at, $current_leaf_id, $pinned_at, $created_at, $updated_at, $node_id)`).run(named(row));
     return row;
   }
 
@@ -327,6 +332,11 @@ export class Store {
 
   setTitle(id: string, title: string) {
     this.db.query("UPDATE chats SET title = ? WHERE id = ?").run(title, id);
+  }
+
+  /** Which node wrote in it last (null: forget that). Nothing when the chat or the node is gone. */
+  setChatNode(id: string, nodeId: string | null) {
+    this.db.query("UPDATE chats SET node_id = (SELECT id FROM nodes WHERE id = ?) WHERE id = ?").run(nodeId, id);
   }
 
   setPinned(id: string, pinned: boolean) {

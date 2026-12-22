@@ -61,14 +61,25 @@ export interface NodeWebProxyOptions {
   log?: (line: string) => void;
 }
 
-/** The node proxies from the config, in order: the first available one is used. */
+/** The nodes the web tools may use, in turn: each request goes to the next one, or to the one after it when that fails. */
 export class NodeWebProxy {
-  private readonly state = new Map<ProxyNode, NodeState>();
+  private readonly states = new WeakMap<ProxyNode, NodeState>();
+  private turn = 0;
+  /** `nodes`: the ones there are now. The same node must be the same object, as long as nothing about it changes. */
   constructor(
-    readonly nodes: ProxyNode[],
+    private readonly nodes: () => ProxyNode[],
     private readonly opt: NodeWebProxyOptions = {},
-  ) {
-    for (const n of nodes) this.state.set(n, { downUntil: 0, probedAt: -Infinity, capable: false });
+  ) {}
+
+  /** There is a node to try. */
+  get any(): boolean {
+    return this.nodes().length > 0;
+  }
+
+  private state(n: ProxyNode): NodeState {
+    let s = this.states.get(n);
+    if (!s) this.states.set(n, (s = { downUntil: 0, probedAt: -Infinity, capable: false }));
+    return s;
   }
 
   private now(): number {
@@ -82,18 +93,19 @@ export class NodeWebProxy {
   }
 
   private markDown(n: ProxyNode, why: string, ms = this.opt.downMs ?? 60_000): void {
-    const s = this.state.get(n)!;
+    const s = this.state(n);
     if (s.downUntil <= this.now()) this.log(`web proxy: ${n.name} skipped for ${Math.round(ms / 1000)} s (${why})`);
     s.downUntil = this.now() + ms;
   }
 
   /** GET /v1/node/info: does the node offer the web proxy? Cached for probeMs. */
   private async capable(n: ProxyNode, signal?: AbortSignal): Promise<boolean> {
-    const s = this.state.get(n)!;
+    const s = this.state(n);
     if (this.now() - s.probedAt < (this.opt.probeMs ?? 5 * 60_000)) return s.capable;
     const t = AbortSignal.timeout(3000);
     const res = await this.doFetch(`${n.url}/v1/node/info`, {
       headers: { Authorization: `Bearer ${n.key}` },
+      redirect: "manual",
       signal: signal ? AbortSignal.any([signal, t]) : t,
     });
     const info = (await res.json().catch(() => null)) as { capabilities?: { web_fetch?: unknown } } | null;
@@ -102,11 +114,13 @@ export class NodeWebProxy {
     return s.capable;
   }
 
-  /** Make one request through the first available node. Throws ProxyBlocked, ProxyUnavailable, or the caller's abort. */
+  /** Make one request through a node. Throws ProxyBlocked, ProxyUnavailable, or the caller's abort. */
   async fetch(req: ProxyRequest, signal?: AbortSignal): Promise<ProxyResult> {
     const reasons: string[] = [];
-    for (const n of this.nodes) {
-      const s = this.state.get(n)!;
+    const all = this.nodes();
+    const from = all.length ? this.turn++ % all.length : 0;
+    for (const n of [...all.slice(from), ...all.slice(0, from)]) {
+      const s = this.state(n);
       if (s.downUntil > this.now()) {
         reasons.push(`${n.name}: skipped after a failure`);
         continue;
@@ -130,6 +144,7 @@ export class NodeWebProxy {
       try {
         res = await this.doFetch(`${n.url}/v1/web/fetch`, {
           method: "POST",
+          redirect: "manual",
           headers: { Authorization: `Bearer ${n.key}`, "Content-Type": "application/json" },
           body: JSON.stringify({
             url: req.url,
@@ -198,7 +213,7 @@ export function proxiedFetch(proxy: NodeWebProxy, direct: FetchFn = (u, i) => fe
       if (v) headers[k] = v;
     }
     const method = (init.method ?? "GET").toUpperCase();
-    if ((method === "GET" || method === "POST") && (init.body === undefined || init.body === null || typeof init.body === "string")) {
+    if (proxy.any && (method === "GET" || method === "POST") && (init.body === undefined || init.body === null || typeof init.body === "string")) {
       try {
         const r = await proxy.fetch(
           {
@@ -233,7 +248,7 @@ export async function proxiedSafeFetch(
   rawUrl: string,
   opt: SafeFetchOptions & { timeoutMs: number; maxBytes: number },
 ): Promise<SafeResponse & { via?: string }> {
-  if (proxy) {
+  if (proxy?.any) {
     const url = checkUrl(rawUrl);
     let r: ProxyResult | null = null;
     try {

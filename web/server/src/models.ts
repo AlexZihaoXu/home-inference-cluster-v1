@@ -1,5 +1,5 @@
-// The models the node offers, as cards (INF-9): what the node says about them, and what admins add, a name and prices.
-// They stay when the node is off or a model goes away: past use still needs its name and prices.
+// The models the nodes offer, as cards (INF-9): what the nodes say about them, and what admins add, a name and prices. A
+// model that several nodes have is one card. They stay when a node is off or a model goes away: past use still needs its name and prices.
 
 import type { Database } from "bun:sqlite";
 import { HttpError } from "./http.ts";
@@ -25,15 +25,35 @@ export interface ModelCard {
 const MAX_NAME = 60;
 const MAX_PRICE = 10_000;
 const PRICES = ["input", "cached", "output"] as const;
+/** The row in `settings` that names the model replies use. */
+const CHOSEN = "defaultModel";
 
 export class Models {
   private readonly cards = new Map<string, ModelRow>();
+  /** The model an admin chose for replies; null: the first one that can be used (nodes/pool.ts). */
+  chosen: string | null;
 
   constructor(private readonly db: Database) {
     for (const r of db.query<ModelRow, []>("SELECT * FROM models ORDER BY rowid").all()) this.cards.set(r.id, r);
+    this.chosen = db.query<{ value: string }, [string]>("SELECT value FROM settings WHERE id = ?").get(CHOSEN)?.value ?? null;
   }
 
-  /** The node has listed its models. */
+  /** Null: none in particular. */
+  choose(id: string | null) {
+    if (id === null) this.db.query("DELETE FROM settings WHERE id = ?").run(CHOSEN);
+    else this.db.query("INSERT INTO settings (id, value) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET value = ?2").run(CHOSEN, id);
+    this.chosen = id;
+  }
+
+  has = (id: string): boolean => this.cards.has(id);
+
+  /** In the order they became known; new ones last. */
+  sorted(ids: string[]): string[] {
+    const place = new Map([...this.cards.keys()].map((id, i) => [id, i]));
+    return ids.map((id, i) => ({ id, at: place.get(id) ?? place.size + i })).sort((a, b) => a.at - b.at).map((x) => x.id);
+  }
+
+  /** The nodes have listed their models. */
   seen(list: NodeModelInfo[]) {
     for (const m of list) {
       const { id, max_context, capabilities, thinking } = m;

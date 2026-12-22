@@ -12,6 +12,12 @@ import { FileSpace, makeFileTools } from "./files/tools.ts";
 import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
 import { Models } from "./models.ts";
+import { bringFirstNodes } from "./nodes/first.ts";
+import type { NodeTimes } from "./nodes/node.ts";
+import { NodePool } from "./nodes/pool.ts";
+import { nodeRoutes } from "./nodes/routes.ts";
+import { KeyBox } from "./nodes/secrets.ts";
+import { NodeStore } from "./nodes/store.ts";
 import { Photos, type PictureFetch } from "./photos/photos.ts";
 import { type ImageSearch, ParallelImageSearch } from "./photos/search.ts";
 import { StubImageSearch, stubPicture } from "./photos/stub.ts";
@@ -41,6 +47,7 @@ export interface App {
   accounts: Accounts;
   runs: RunManager;
   node: NodeClient;
+  nodes: NodePool;
   /** Every route of the API, with who may use it. */
   routes: readonly Route[];
 }
@@ -111,6 +118,8 @@ export function createApp(
     images?: { search: ImageSearch; fetch: PictureFetch };
     /** The time of day, and ms that are never set back; tests bring their own. */
     now?: () => number; clock?: () => number;
+    /** How often nodes are asked, and for how long. */
+    nodeTimes?: NodeTimes;
   } = {},
 ): App {
   mkdirSync(config.dataDir, { recursive: true });
@@ -126,14 +135,19 @@ export function createApp(
   const ledger = new Ledger(store.db, opts.now);
   const models = new Models(store.db);
   const settings = new Settings(store.db, config);
-  const node = opts.node ?? new NodeClient(config.node.url, config.node.key, config.node.model, config.maxOutputTokens, {
-    slice: () => settings.get("sliceTokens"), count: (use) => ledger.open(use), onModels: (list) => models.seen(list),
+  const { box, made } = KeyBox.open(config.serverKeyFile);
+  if (made) console.log(`nodes: made the key that encrypts the nodes' keys (${config.serverKeyFile}); back it up apart from the database`);
+  const nodeStore = new NodeStore(store.db, box, opts.now);
+  bringFirstNodes(config, nodeStore, models);
+  const nodes = new NodePool({
+    store: nodeStore, models, slice: () => settings.get("sliceTokens"), count: (use) => ledger.open(use), times: opts.nodeTimes,
+    lastNode: (chat) => store.chatOfAnyone(chat)?.node_id ?? null, setLastNode: (chat, id) => store.setChatNode(chat, id),
   });
+  const node = opts.node ?? new NodeClient(nodes, config.maxOutputTokens);
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
-  // The web tools send their requests through a node's web proxy when one is configured and works, else from here.
-  const proxy = config.webTools === "real" && config.webProxy.length > 0 ? new NodeWebProxy(config.webProxy) : null;
-  if (proxy) console.log(`web tools: through the web proxy of ${config.webProxy.map((n) => n.name).join(", ")} (own connection as fallback)`);
+  // The web tools send their requests through the nodes that have web access switched on and working, else from here.
+  const proxy = config.webTools === "real" ? new NodeWebProxy(nodes.proxies) : null;
   const searchFetch = proxy ? proxiedFetch(proxy) : undefined;
   // Site icons for the source chips (web/site-icon.ts): the same safe fetch as open_page, small limits.
   const siteIcons = new SiteIcons({
@@ -200,8 +214,6 @@ export function createApp(
       }
     },
   });
-
-  node.refresh().catch((err) => console.warn("node: /v1/models failed:", errorText(err.cause ?? err)));
 
   // ---- helpers ----
 
@@ -366,12 +378,13 @@ export function createApp(
   }
 
   /** What an open stream does when its session has ended, by session. */
-  const streams = new Map<() => void, string>();
+  const streams = new Map<() => void, { session: string; admin?: boolean }>();
   function sessionsEnded() {
-    const ok = new Map<string, boolean>();
-    for (const [close, session] of streams) {
-      if (!ok.has(session)) ok.set(session, accounts.sessionUser(session) !== null);
-      if (!ok.get(session)) close();
+    const users = new Map<string, ReturnType<Accounts["sessionUser"]>>();
+    for (const [close, { session, admin }] of streams) {
+      if (!users.has(session)) users.set(session, accounts.sessionUser(session));
+      const user = users.get(session);
+      if (!user || (admin && user.role !== "admin")) close();
     }
   }
   // A session can also end by itself, or by the reset command, which is another process.
@@ -487,6 +500,7 @@ export function createApp(
         photos.copy(chat.id, copy.id, messages);
         if (parent) showLeaf(copy.id, parent);
         if (chat.title) store.setTitle(copy.id, chat.title);
+        store.setChatNode(copy.id, chat.node_id); // it knows this conversation too
       })();
     } catch (err) {
       removeFiles(copied);
@@ -671,7 +685,7 @@ export function createApp(
           write(`${e.seq ? `id: ${r.id}:${e.seq}\n` : ""}event: ${e.type}\ndata: ${JSON.stringify(e.data)}\n\n`);
           if (e.type === "closed") close();
         };
-        streams.set(close, me.session);
+        streams.set(close, { session: me.session });
         write("retry: 1500\n\n");
         if (!run) {
           write("event: idle\ndata: {}\n\n");
@@ -757,14 +771,18 @@ export function createApp(
       stopReplies: (userId) => accounts.chatIds(userId).forEach((id) => runs.stop(id)),
     }),
 
-    ...usageRoutes({ accounts, reports: new Reports(store.db, models.prices), models, settings, node, now: opts.now ?? Date.now }),
+    ...usageRoutes({ accounts, reports: new Reports(store.db, models.prices), models, settings, nodes, now: opts.now ?? Date.now }),
+    ...nodeRoutes({
+      pool: nodes, store: nodeStore, models,
+      follow: (me, close) => {
+        streams.set(close, { session: me.session, admin: true });
+        return () => void streams.delete(close);
+      },
+    }),
 
     signedIn("GET", "/api/bootstrap", async () => {
-      try {
-        await node.refresh();
-      } catch {
-        // shown through node.reachable
-      }
+      // Only right after the start is there anything to wait for, and not for long: a node can be dead.
+      if (nodes.all().some((n) => n.unknown)) await Promise.race([nodes.look(60_000), Bun.sleep(1500)]);
       const status = node.status();
       return json({ node: { ...status, modelName: status.model && models.nameOf(status.model) }, incognitoTtlS: ttl });
     }),
@@ -819,6 +837,7 @@ export function createApp(
     const who = (): Me => {
       const s = accounts.session(cookie.read(req));
       if (!s) throw new HttpError(401, "Your session has ended. Sign in to go on.");
+      if (route.rule === "admin" && s.user.role !== "admin") throw new HttpError(403, "Only for admins.");
       return { ...s, check: () => void who() };
     };
     const open = route.rule === "anyone";
@@ -829,7 +848,6 @@ export function createApp(
 
     const me = who(); // now, not when the request began: its body can take a long time to arrive
     if (me.user.must_change_password && !route.temporaryPassword) return fail(403, "Choose your own password first.");
-    if (route.rule === "admin" && me.user.role !== "admin") return fail(403, "Only for admins.");
     let chat: ChatRow | null = null;
     if (route.rule === "own-chat") {
       chat = store.getChat(params.chat!, me.user.id);
@@ -848,6 +866,7 @@ export function createApp(
     accounts,
     runs,
     node,
+    nodes,
     routes,
     async fetch(req, server) {
       // The container health check calls /healthz on 127.0.0.1, which isn't an allowed host.
@@ -889,7 +908,7 @@ export function createApp(
       photos.shutdown();
       clearInterval(streamCheck);
       runs.shutdown();
-      await node.queue?.shutdown(); // (tests bring their own node)
+      await nodes.shutdown();
       store.close();
     },
   };

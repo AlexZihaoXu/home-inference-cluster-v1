@@ -1,5 +1,6 @@
-// The model side: our node as an OpenAI-compatible provider for pi (pi-ai + pi-agent-core), with
-// the web tools when the node's model takes tools. Effort levels come from the node's /v1/models.
+// The model side: our nodes as one OpenAI-compatible provider for pi (pi-ai + pi-agent-core), with
+// the web tools when the model takes tools. Effort levels come from the nodes' /v1/models. Which node
+// writes a reply is decided below pi, in nodes/pool.ts.
 
 import { Agent, type AgentTool } from "@earendil-works/pi-agent-core";
 import {
@@ -18,17 +19,13 @@ import {
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { FILES_PROMPT } from "./files/prompt.ts";
 import { cleanTitle as fileTitle } from "./files/tools.ts";
-import { NodeQueue } from "./node-queue.ts";
+import type { NodePool, Reply } from "./nodes/pool.ts";
 import { PHOTOS_PROMPT } from "./photos/prompt.ts";
-import type { Count, Use } from "./usage/ledger.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
 import { TOOL_LIMIT_TEXT, type StepView, type StoredSteps } from "./steps.ts";
 import { TOOLS_PROMPT } from "./web/tools.ts";
 import { widgetsPrompt } from "./widgets.ts";
-
-/** The node can't be reached at all: it's off, or the way to it is. The UI shows it as it is. */
-export const NODE_OFFLINE = "The model is offline right now. Your message is saved; use Retry when it's back.";
 
 /** Tool calls allowed in one reply; later calls get an error result asking for the answer. */
 export const MAX_TOOL_CALLS = 24;
@@ -187,91 +184,56 @@ function hasToken(chunk: unknown): boolean {
   return !!d && !!(d.content || d.reasoning_content || d.tool_calls);
 }
 
+/** Stands for whichever node writes: the pool puts its address and key in. */
+const SOME_NODE = "http://node.invalid";
+
 export class NodeClient {
-  private info: NodeModelInfo | null = null;
-  private model: Model<"openai-completions"> | null = null;
-  private listed: NodeModelInfo[] = [];
-  private fetchedAt = 0;
-  private pending: Promise<void> | null = null;
+  private made: { info: NodeModelInfo; model: Model<"openai-completions"> } | null = null;
   readonly models: MutableModels = createModels({ identity: { attribution: null } });
-  /** Every model request to the node goes through here: use its `caller(…)` as the request's fetch. */
-  readonly queue: NodeQueue;
 
-  constructor(
-    private readonly url: string,
-    private readonly key: string,
-    private readonly modelId?: string,
-    private readonly maxOutput?: number,
-    private readonly opt: {
-      /** Tokens a reply writes before others get a turn. */
-      slice?: number | (() => number);
-      /** Counts what each request uses. */
-      count?: (use: Use) => (c: Count) => void;
-      /** The node has listed its models. */
-      onModels?: (list: NodeModelInfo[]) => void;
-    } = {},
-  ) {
-    this.queue = new NodeQueue(opt.slice ?? 2048, { count: opt.count });
+  constructor(private readonly pool: NodePool, private readonly maxOutput?: number) {}
+
+  /** What the model replies use can do. */
+  private get info(): NodeModelInfo | null {
+    return this.pool.current();
   }
 
-  /** Read /v1/models (cached for a minute). Throws when the node can't be reached. */
+  /** The nodes' state is known (from the last minute, unless `force`). Throws when no node can write now. */
   async refresh(force = false): Promise<void> {
-    if (!force && this.info && Date.now() - this.fetchedAt < 60_000) return;
-    if (this.pending) return this.pending;
-    this.pending = (async () => {
-      try {
-        const res = await fetch(`${this.url}/v1/models`, {
-          headers: { Authorization: `Bearer ${this.key}` },
-          signal: AbortSignal.timeout(5000),
-        }).catch((err) => {
-          throw new Error(NODE_OFFLINE, { cause: err });
-        });
-        if (!res.ok) throw new Error(`node /v1/models answered ${res.status}`);
-        const body = (await res.json()) as { data?: NodeModelInfo[] };
-        const list = body.data ?? [];
-        const pick = (this.modelId ? list.find((m) => m.id === this.modelId) : undefined)
-          ?? list.find((m) => m.status === "ready") ?? list[0];
-        if (!pick) throw new Error("the node lists no models");
-        this.listed = list;
-        this.opt.onModels?.(list);
-        this.info = pick;
-        this.model = buildModel(pick, this.url, this.maxOutput);
-        this.fetchedAt = Date.now();
-        this.queue.turns.setSlots(pick.slots && pick.slots > 0 ? pick.slots : Infinity);
-        const key = this.key;
-        this.models.setProvider(createProvider({
-          id: "node",
-          name: "node",
-          baseUrl: `${this.url}/v1`,
-          auth: { apiKey: { name: "node key", resolve: async () => ({ auth: { apiKey: key }, source: "config" }) } },
-          models: [this.model],
-          api: openAICompletionsApi(),
-        }));
-      } finally {
-        this.pending = null;
-      }
-    })();
-    return this.pending;
+    await this.pool.look(force ? 0 : 60_000);
+    const info = this.info;
+    if (!info || !this.pool.canUse(info.id)) throw new Error(this.pool.why(info?.id ?? null));
   }
 
-  /** All models the node listed when it was last asked. */
-  offered(): readonly NodeModelInfo[] {
-    return this.listed;
+  /** The model for pi, as the nodes offer it now. */
+  private current(): Model<"openai-completions"> {
+    const info = this.info;
+    if (!info) throw new Error(this.pool.why(null));
+    if (this.made && JSON.stringify(this.made.info) === JSON.stringify(info)) return this.made.model;
+    const model = buildModel(info, SOME_NODE, this.maxOutput);
+    this.models.setProvider(createProvider({
+      id: "node",
+      name: "node",
+      baseUrl: `${SOME_NODE}/v1`,
+      auth: { apiKey: { name: "node key", resolve: async () => ({ auth: { apiKey: "set-by-the-pool" }, source: "config" }) } },
+      models: [model],
+      api: openAICompletionsApi(),
+    }));
+    this.made = { info, model };
+    return model;
   }
 
-  /** Whether the node's model takes tools. */
-  takesTools(): boolean {
-    return this.info?.capabilities?.tools === true;
-  }
-
-  status(): { model: string | null; maxContext: number | null; images: boolean; tools: boolean; effort: EffortInfo; reachable: boolean } {
+  /** `none`: no node was added yet. */
+  status(): { model: string | null; maxContext: number | null; images: boolean; tools: boolean; effort: EffortInfo; reachable: boolean; none: boolean } {
+    const info = this.info;
     return {
-      model: this.info?.id ?? null,
-      maxContext: this.info?.max_context ?? null,
-      images: this.info?.capabilities?.images ?? false,
-      tools: this.takesTools(),
-      effort: effortInfo(this.info),
-      reachable: this.info !== null && Date.now() - this.fetchedAt < 5 * 60_000,
+      model: info?.id ?? null,
+      maxContext: info?.max_context ?? null,
+      images: info?.capabilities?.images ?? false,
+      tools: info?.capabilities?.tools === true,
+      effort: effortInfo(info),
+      reachable: info !== null && this.pool.canUse(info.id),
+      none: this.pool.empty,
     };
   }
 
@@ -296,12 +258,10 @@ export class NodeClient {
     /** Teach the model to answer with widgets. */
     widgets?: boolean;
   }): Promise<GenerateResult> {
-    // Asked anew: a node that was switched off a moment ago would leave the reply waiting for many minutes, because nothing
-    // refuses the connection. This gives up after 5 s.
-    await this.refresh(Date.now() - this.fetchedAt > 2000);
-    let unreachable = false;
-    const model = this.model!;
-    const tools = opts.tools?.length && this.takesTools() ? opts.tools : [];
+    // Just after the start, or while nothing is known yet: what do the nodes say?
+    if (!this.info) await this.pool.look();
+    const model = this.current();
+    const tools = opts.tools?.length && this.info?.capabilities?.tools === true ? opts.tools : [];
     // pi keeps usage but not the node's `timings` (or the applied effort): read them from the raw
     // chunks, which pi hands to this hook before it parses each one. One report per model turn.
     let node: NodeFinal | null = null;
@@ -309,7 +269,7 @@ export class NodeClient {
     let toolCalls = 0;
     let turns = 0;
     let cutOff = 0;
-    const fetch = this.queue.caller({ chat: opts.sessionId, person: opts.person, category: "chat", onWait: opts.sink.waiting, onReached: (ok) => (unreachable = !ok) });
+    const reply: Reply = this.pool.open({ chat: opts.sessionId, person: opts.person, category: "chat", onWait: opts.sink.waiting });
     const has = (name: string) => tools.some((t) => t.name === name);
     const agent = new Agent({
       initialState: {
@@ -319,7 +279,7 @@ export class NodeClient {
         tools,
         messages: toPiMessages(opts.history, model),
       },
-      streamFn: (m, ctx, o) => this.models.streamSimple(m, ctx, { ...o, fetch }),
+      streamFn: (m, ctx, o) => this.models.streamSimple(m, ctx, { ...o, fetch: reply.fetch }),
       sessionId: opts.sessionId,
       identity: { attribution: null },
       toolExecution: "sequential",
@@ -384,18 +344,18 @@ export class NodeClient {
       await agent.waitForIdle();
     } finally {
       opts.signal.removeEventListener("abort", onAbort);
+      reply.end();
     }
     const msg = final as AssistantMessage | null;
-    if (!msg) return opts.signal.aborted ? { status: "stopped" } : { status: "error", error: unreachable ? NODE_OFFLINE : (agent.state.errorMessage ?? "no reply") };
+    if (!msg) return opts.signal.aborted ? { status: "stopped" } : { status: "error", error: reply.refused ?? agent.state.errorMessage ?? "no reply" };
     const usage = { input: msg.usage.input, output: msg.usage.output, cacheRead: msg.usage.cacheRead, stopReason: msg.stopReason, durationMs: msg.durationMs ?? null };
     if (msg.stopReason === "aborted" || opts.signal.aborted) return { status: "stopped", usage, nodeTurns };
-    if (msg.stopReason === "error") return { status: "error", error: unreachable ? NODE_OFFLINE : (msg.errorMessage ?? "the node reported an error"), usage, nodeTurns };
+    if (msg.stopReason === "error") return { status: "error", error: reply.refused ?? msg.errorMessage ?? "the node reported an error", usage, nodeTurns };
     return { status: "done", usage, nodeTurns };
   }
 
   /** A short chat title from the first exchange. Thinking off where the model allows it. */
   async title(user: string, assistant: string, whose: { chat: string; person?: string }, signal: AbortSignal): Promise<string | null> {
-    await this.refresh();
     // A minute to write it; the time it waits for its turn is extra.
     const late = new AbortController();
     const limit = (ms: number) => setTimeout(() => late.abort(), ms);
@@ -404,7 +364,8 @@ export class NodeClient {
       clearTimeout(timer);
       timer = limit(waiting ? 15 * 60_000 : 60_000);
     };
-    const model = this.model!;
+    const model = this.current();
+    const reply = this.pool.open({ ...whose, category: "title", short: true, onWait });
     const prompt = [
       "Write a short title (2 to 6 words) for a conversation that starts like this.",
       "Reply with the title only: no quotes, no punctuation at the end.",
@@ -416,8 +377,11 @@ export class NodeClient {
     const msg = await this.models.completeSimple(model, {
       systemPrompt: "You write short, specific chat titles.",
       messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    }, { maxTokens: 256, signal: AbortSignal.any([signal, late.signal]), fetch: this.queue.caller({ ...whose, category: "title", short: true, onWait }) })
-      .finally(() => clearTimeout(timer));
+    }, { maxTokens: 256, signal: AbortSignal.any([signal, late.signal]), fetch: reply.fetch })
+      .finally(() => {
+        clearTimeout(timer);
+        reply.end();
+      });
     if (msg.stopReason === "error" || msg.stopReason === "aborted") return null;
     const text = msg.content.filter((c): c is TextContent => c.type === "text").map((c) => c.text).join("");
     return cleanTitle(text);

@@ -3,8 +3,8 @@
 
 import type { Accounts, UserRow } from "../accounts/store.ts";
 import { admin, type Call, HttpError, json, type Me, type Route, signedIn } from "../http.ts";
-import type { NodeClient } from "../llm.ts";
 import type { Models } from "../models.ts";
+import type { NodePool } from "../nodes/pool.ts";
 import type { Settings } from "../settings.ts";
 import { daysBetween, isDay, type Period, PERIODS, resolve, Zone } from "./calendar.ts";
 import { REMOVED, Reports, type Scope, type Usage } from "./report.ts";
@@ -13,7 +13,7 @@ const DAY = 86_400_000;
 const MAX_DAYS = 3660;
 /** Over how many days a model's share is shown. */
 const SHARE_DAYS = 30;
-/** How long the models page waits for a node that may be off. */
+/** How long the models page waits for nodes that may be off. */
 const NODE_WAIT_MS = 1500;
 
 export interface UsageDeps {
@@ -21,7 +21,7 @@ export interface UsageDeps {
   reports: Reports;
   models: Models;
   settings: Settings;
-  node: NodeClient;
+  nodes: NodePool;
   now: () => number;
 }
 
@@ -83,14 +83,22 @@ export function usageRoutes(d: UsageDeps): Route[] {
 
     admin("GET", "/api/admin/models", async (_c, who) => {
       // Asked anew, but a node that is switched off doesn't answer at all.
-      const reached = await Promise.race([d.node.refresh(true).then(() => true, () => false), Bun.sleep(NODE_WAIT_MS).then(() => false)]);
+      await Promise.race([d.nodes.look(0), Bun.sleep(NODE_WAIT_MS)]);
       who.check();
-      return json({ ...cards(reached), shareDays: SHARE_DAYS });
+      return json({ ...cards(), shareDays: SHARE_DAYS });
     }),
 
     admin("PATCH", "/api/admin/models", (c) => {
       models.change(String(c.body.id ?? ""), { name: c.body.name, prices: c.body.prices });
-      return json(cards(d.node.status().reachable));
+      return json(cards());
+    }),
+
+    // The model replies use. Null: whichever can be used.
+    admin("POST", "/api/admin/models/default", (c) => {
+      const id = c.body.id;
+      if (id !== null && (typeof id !== "string" || !models.has(id))) throw new HttpError(404, "This model isn't known here.");
+      models.choose(id);
+      return json(cards());
     }),
 
     admin("GET", "/api/admin/settings", () => json(server())),
@@ -101,20 +109,24 @@ export function usageRoutes(d: UsageDeps): Route[] {
     }),
   ];
 
-  function cards(reached: boolean) {
+  function cards() {
     const used = reports.byModel(d.now() - SHARE_DAYS * DAY);
     const all = [...used.values()].reduce((a, b) => a + b, 0);
-    const offered = new Map(d.node.offered().map((m) => [m.id, m]));
+    const offered = new Set(d.nodes.models().map((m) => m.id));
+    // While a node can't be asked, what it has is still there as far as anyone knows.
+    const silent = d.nodes.all().some((n) => (n.unknown || n.problem) && !n.row.paused && n.row.keys.inference);
     return {
+      chosen: models.chosen,
+      current: d.nodes.current()?.id ?? null,
       models: models.all().map((m) => {
-        const o = offered.get(m.id);
         const tokens = used.get(m.id) ?? 0;
-        return { ...m, state: !reached ? "offline" : !o ? "gone" : o.status === undefined || o.status === "ready" ? "online" : "offline", tokens, share: all > 0 ? tokens / all : 0 };
+        const state = d.nodes.canUse(m.id) ? "online" : offered.has(m.id) || silent ? "offline" : "gone";
+        return { ...m, state, nodes: d.nodes.nodesOf(m.id), tokens, share: all > 0 ? tokens / all : 0 };
       }),
     };
   }
 
   function server() {
-    return { settings: d.settings.view(), tokensPerS: d.node.queue?.tokensPerS ?? null };
+    return { settings: d.settings.view(), tokensPerS: d.nodes.tokensPerS };
   }
 }
