@@ -25,6 +25,8 @@ services:
       - web-dev-data:/data
       - ./${WEB_CONFIG_FILE:-config.mock.json}:/config/config.json:ro
       - ../../secrets/${WEB_NODE_KEY:-dev-mock-node.key}:/run/secrets/node_key:ro
+      # Optional Exa API key for web search: put it in secrets/exa/exa.key (the folder must exist).
+      - ../../secrets/exa:/run/secrets/exa:ro
     mem_limit: 1g
     pids_limit: 256
 

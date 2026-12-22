@@ -117,13 +117,32 @@ export function parseExaReply(body: string, max: number): SearchResult[] {
   return parseExaText(text, max);
 }
 
+/** Exa search through its MCP endpoint. Without `apiKey` it uses the shared keyless allowance, which is often
+ * rate-limited; with a (free) account key it uses that account's allowance. Exa documents the key as the
+ * `exaApiKey` URL parameter; it is redacted from every error message. */
 export class ExaKeylessProvider implements SearchProvider {
-  readonly name = "exa-keyless";
+  readonly name: string;
   constructor(
-    private readonly opt: { url?: string; timeoutMs?: number; fetch?: typeof fetch } = {},
-  ) {}
+    private readonly opt: { url?: string; timeoutMs?: number; fetch?: typeof fetch; apiKey?: string } = {},
+  ) {
+    this.name = opt.apiKey ? "exa" : "exa-keyless";
+  }
+
+  private redact(text: string): string {
+    const k = this.opt.apiKey;
+    return k ? text.split(k).join("[key]").split(encodeURIComponent(k)).join("[key]") : text;
+  }
 
   async search(query: string, o: { signal?: AbortSignal; numResults: number }): Promise<SearchResult[]> {
+    try {
+      return await this.searchInner(query, o);
+    } catch (err) {
+      if (err instanceof SearchError) throw new SearchError(err.kind, this.redact(err.message));
+      throw new SearchError("failed", this.redact(String((err as Error)?.message ?? err)));
+    }
+  }
+
+  private async searchInner(query: string, o: { signal?: AbortSignal; numResults: number }): Promise<SearchResult[]> {
     const timeoutMs = this.opt.timeoutMs ?? 20_000;
     const deadline = AbortSignal.timeout(timeoutMs);
     const signal = o.signal ? AbortSignal.any([o.signal, deadline]) : deadline;
@@ -131,7 +150,8 @@ export class ExaKeylessProvider implements SearchProvider {
     let res: Response;
     let body: string;
     try {
-      res = await doFetch(`${this.opt.url ?? EXA_MCP_URL}?tools=web_search_exa`, {
+      const keyParam = this.opt.apiKey ? `&exaApiKey=${encodeURIComponent(this.opt.apiKey)}` : "";
+      res = await doFetch(`${this.opt.url ?? EXA_MCP_URL}?tools=web_search_exa${keyParam}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
         body: JSON.stringify({

@@ -301,6 +301,21 @@ describe("Exa replies", () => {
     expect(headers.get("x-exa-source")).toBeNull();
     expect(headers.get("accept")).toContain("text/event-stream");
 
+    const keyed = new ExaKeylessProvider({
+      url: "https://mcp.test/mcp",
+      apiKey: "abcDEF123_secret-key",
+      fetch: (async (url: string) => {
+        seen = { url };
+        throw new Error(`connect failed for ${url}`);
+      }) as unknown as typeof fetch,
+    });
+    expect(keyed.name).toBe("exa");
+    const err = await keyed.search("q", { numResults: 5 }).catch((e) => e);
+    expect(seen.url).toBe("https://mcp.test/mcp?tools=web_search_exa&exaApiKey=abcDEF123_secret-key");
+    expect(err).toBeInstanceOf(SearchError);
+    expect(err.message).not.toContain("abcDEF123_secret-key");
+    expect(err.message).toContain("[key]");
+
     const limited = new ExaKeylessProvider({ fetch: (async () => new Response("slow down", { status: 429 })) as unknown as typeof fetch });
     await expect(limited.search("q", { numResults: 5 })).rejects.toMatchObject({ kind: "rate_limited" });
 

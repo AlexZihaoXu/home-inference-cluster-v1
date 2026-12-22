@@ -19,6 +19,8 @@ services:
       - web-prod-data:/data
       - ./config.json:/config/config.json:ro
       - ../../secrets/prod-node.key:/run/secrets/node_key:ro
+      # Optional Exa API key for web search: put it in secrets/exa/exa.key (the folder must exist).
+      - ../../secrets/exa:/run/secrets/exa:ro
     mem_limit: 1g
     pids_limit: 256
     logging:

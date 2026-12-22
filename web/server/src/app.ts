@@ -113,7 +113,7 @@ export function createApp(
   const web =
     opts.webTools ??
     (config.webTools === "real"
-      ? { search: new ExaKeylessProvider(), pages: new SafePageReader() }
+      ? { search: new ExaKeylessProvider({ apiKey: config.exaKey }), pages: new SafePageReader() }
       : config.webTools === "stub"
         ? { search: new StubSearchProvider(700), pages: new StubPageReader(700) }
         : null);
