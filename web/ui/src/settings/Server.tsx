@@ -2,6 +2,7 @@
 // the server (server/src/settings.ts).
 
 import { api, type NumberSetting, type ServerSettings as All } from "@/lib/api";
+import { Switch } from "radix-ui";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FormError } from "@/components/fields";
 import { Row } from "./Row";
@@ -28,7 +29,20 @@ export function ServerSettings() {
           </>
         )}
       />
+      <PublicLinks on={all.settings.publicLinks.value === 1} onChange={(on) => change({ publicLinks: on ? 1 : 0 })} />
     </div>
+  );
+}
+
+function PublicLinks({ on, onChange }: { on: boolean; onChange: (on: boolean) => Promise<void> }) {
+  const id = useId();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Row id={id} title="Public links" description={error ? <span className="text-destructive" role="alert">{error}</span> : "People can share artifacts with anyone who has the link, without signing in. Off: these links stop working at once, for everyone but their owner. They work again when you turn this back on."}>
+      <Switch.Root checked={on} onCheckedChange={(v) => void onChange(v).then(() => setError(null), (err: Error) => setError(err.message))} aria-labelledby={id} className="wg-switch">
+        <Switch.Thumb className="wg-switch-thumb" />
+      </Switch.Root>
+    </Row>
   );
 }
 

@@ -24,6 +24,7 @@ export const ENTRIES: Entry[] = [
   { section: "account", title: "Password", words: "change security login" },
   { section: "account", title: "Sign out everywhere", words: "log out logout devices sessions security" },
   { section: "usage", words: "my tokens cost price statistics cache requests chart" },
+  { section: "shared", words: "sharing artifacts files public private people access open turn off stop" },
   { section: "all-usage", words: "everyone all people tokens cost price statistics cache requests ranking chart" },
   { section: "requests", words: "all every log history calls api keys tokens cache hot cold prefill first token time speed failed running" },
   { section: "people", words: "users accounts admin members" },
@@ -34,6 +35,7 @@ export const ENTRIES: Entry[] = [
   { section: "nodes", words: "machines computers gpu engine context slots restart stop start log keys address web access memory temperature" },
   { section: "server", words: "configuration" },
   { section: "server", title: "Slice length", words: "tokens turns queue waiting fair" },
+  { section: "server", title: "Public links", words: "share sharing shared artifacts anyone turn off" },
 ];
 
 const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");

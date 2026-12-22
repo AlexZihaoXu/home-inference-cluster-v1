@@ -10,7 +10,7 @@ import { Nodes } from "@/nodes/Nodes";
 import { AllUsage } from "@/usage/AllUsage";
 import { OwnUsage } from "@/usage/OwnUsage";
 import { Requests } from "@/usage/Requests";
-import { ArrowLeftIcon, BoxIcon, ChartColumnIcon, ChevronRightIcon, CpuIcon, LogsIcon, SearchIcon, ServerIcon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
+import { ArrowLeftIcon, BoxIcon, ChartColumnIcon, ChevronRightIcon, CpuIcon, LogsIcon, SearchIcon, ServerIcon, Share2Icon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AccountSettings } from "./Account";
 import { GeneralSettings } from "./General";
@@ -19,6 +19,7 @@ import { forgetPlaces, Head, SETTINGS_BUTTON, useLink } from "./parts";
 import { PeopleSettings } from "./People";
 import { findSettings, reveal } from "./search";
 import { ServerSettings } from "./Server";
+import { SharedSettings } from "./Shared";
 import "./settings.css";
 
 interface Section {
@@ -36,6 +37,7 @@ const YOURS: Section[] = [
   { id: "general", title: "General", Icon: SlidersHorizontalIcon, description: "How the app looks and answers.", Body: GeneralSettings },
   { id: "account", title: "Account", Icon: UserRoundIcon, description: "You, on all your devices.", Body: AccountSettings },
   { id: "usage", title: "Usage", Icon: ChartColumnIcon, Body: OwnUsage },
+  { id: "shared", title: "Shared links", Icon: Share2Icon, description: "Artifacts that others can open. A link that is turned off never works again.", Body: SharedSettings },
 ];
 /** Only admins have these; the server refuses everyone else too. */
 const ADMIN: Section[] = [

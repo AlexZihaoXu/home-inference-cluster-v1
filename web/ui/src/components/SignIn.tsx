@@ -9,7 +9,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { FormError, PasswordField, TextField, useForm, UsernameHint } from "./fields";
 
 /** Near the top instead of in the middle, so that nothing moves when an error appears. */
-function Page({ title, text, children }: { title: string; text?: ReactNode; children?: ReactNode }) {
+export function EntryPage({ title, text, children }: { title: string; text?: ReactNode; children?: ReactNode }) {
   return (
     <main className="mx-auto w-full max-w-[380px] animate-in px-5 pt-[max(2.5rem,15dvh)] pb-10 duration-200 fade-in-0 motion-reduce:animate-none">
       <h1 className="text-center text-[1.75rem] leading-tight tracking-tight text-balance">{title}</h1>
@@ -20,7 +20,7 @@ function Page({ title, text, children }: { title: string; text?: ReactNode; chil
 }
 
 const FORM = "flex flex-col gap-5";
-const WIDE = "h-11 w-full rounded-full text-[15px]";
+export const WIDE = "h-11 w-full rounded-full text-[15px]";
 
 function Submit({ busy, children }: { busy: boolean; children: string }) {
   return (
@@ -39,18 +39,18 @@ const NewPassword = ({ error }: { error?: string }) => (
 const NameField = ({ error }: { error?: string }) => <TextField label="Name" name="name" autoComplete="name" maxLength={80} autoFocus={focusFirst()} error={error} />;
 const EMAIL = { name: "email", type: "email", inputMode: "email", autoComplete: "username", autoCapitalize: "none", spellCheck: false } as const;
 
-/** `ended`: whose session has just ended. */
-export function SignIn({ product, ended }: { product: string; ended?: Account }) {
+/** `ended`: whose session has just ended. `title`: instead of the product's name. */
+export function SignIn({ product, title, ended }: { product?: string; title?: string; ended?: Account }) {
   const { errors, busy, form } = useForm(async (v) => entered((await api.signIn(v.email!, v.password!)).user));
   return (
-    <Page title={ended ? "Sign in to go on" : `Sign in to ${product}`} text={ended && "Your session has ended. What you typed is kept."}>
+    <EntryPage title={title ?? (ended ? "Sign in to go on" : `Sign in to ${product}`)} text={ended && "Your session has ended. What you typed is kept."}>
       <form {...form} className={FORM}>
         <TextField label="Email" {...EMAIL} defaultValue={ended?.email} autoFocus={!ended && focusFirst()} error={errors.email} />
         <PasswordField label="Password" name="password" autoComplete="current-password" autoFocus={!!ended && focusFirst()} error={errors.password} />
         <FormError>{errors[""]}</FormError>
         <Submit busy={busy}>Sign in</Submit>
       </form>
-    </Page>
+    </EntryPage>
   );
 }
 
@@ -83,7 +83,7 @@ export function CreateAdmin({ until }: { until: number }) {
     }
   });
   return (
-    <Page title="Create the admin account" text="It's the first account here. With it you make the accounts of other people.">
+    <EntryPage title="Create the admin account" text="It's the first account here. With it you make the accounts of other people.">
       <form {...form} className={FORM}>
         <NameField error={errors.name} />
         <TextField label="Email" {...EMAIL} error={errors.email} />
@@ -94,7 +94,7 @@ export function CreateAdmin({ until }: { until: number }) {
       <p className="mt-5 text-center text-[13px] leading-[18px] text-muted-foreground" role="timer" aria-live="off">
         This page closes in <span className="tabular-nums">{left}</span>
       </p>
-    </Page>
+    </EntryPage>
   );
 }
 
@@ -114,15 +114,15 @@ function AskAgain({ children }: { children: string }) {
 }
 
 export const SetupClosed = () => (
-  <Page title="Setup is closed" text="No admin account was created in the first minutes after the service started. Restart the service to open it again.">
+  <EntryPage title="Setup is closed" text="No admin account was created in the first minutes after the service started. Restart the service to open it again.">
     <AskAgain>Check again</AskAgain>
-  </Page>
+  </EntryPage>
 );
 
 export const Unreachable = ({ message }: { message: string }) => (
-  <Page title="Can't reach the server" text={message}>
+  <EntryPage title="Can't reach the server" text={message}>
     <AskAgain>Try again</AskAgain>
-  </Page>
+  </EntryPage>
 );
 
 /** After signing in with a temporary password, before anything else. */
@@ -130,7 +130,7 @@ export function ChooseOwnPassword({ user }: { user: Account }) {
   const { errors, busy, form } = useForm(async (v) => entered((await api.firstPassword(v.password!)).user));
   const [failed, setFailed] = useState<string>();
   return (
-    <Page title="Choose your password" text={`Hello ${user.name}. The one you got was only for the first time.`}>
+    <EntryPage title="Choose your password" text={`Hello ${user.name}. The one you got was only for the first time.`}>
       <form {...form} className={FORM}>
         <UsernameHint email={user.email} />
         <PasswordField label="Your new password" name="password" autoComplete="new-password" autoFocus={focusFirst()} error={errors.password} hint="At least 10 characters. A few words work well." />
@@ -140,6 +140,6 @@ export function ChooseOwnPassword({ user }: { user: Account }) {
           Sign out
         </Button>
       </form>
-    </Page>
+    </EntryPage>
   );
 }

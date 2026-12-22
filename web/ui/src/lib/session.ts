@@ -90,6 +90,8 @@ if (typeof window !== "undefined") {
     if (e.persisted && kept !== undefined && kept !== ("user" in now ? now.user.id : null)) startOver();
   });
   const look = () => {
+    // The page of a shared file never asks, and the app does so by itself when it starts.
+    if (now.kind === "loading") return;
     if (!document.hidden && Date.now() - checkedAt > (now.kind === "in" ? 60_000 : 2_000)) void checkSession();
   };
   document.addEventListener("visibilitychange", look);

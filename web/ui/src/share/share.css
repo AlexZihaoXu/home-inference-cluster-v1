@@ -1,0 +1,38 @@
+/* Sharing a file: the window, and the page at a link. */
+
+.share-window { max-height: calc(100dvh - 2rem); overflow-y: auto; }
+.share-choices { display: grid; gap: 8px; }
+.share-choice {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 10px 14px 10px 12px; border: 1px solid var(--border); border-radius: 14px;
+  text-align: left; outline: none; transition: background-color 150ms, border-color 150ms;
+}
+.share-choice:hover:enabled { background: color-mix(in srgb, var(--foreground) 3%, transparent); }
+.share-choice[aria-pressed="true"] { border-color: var(--ring); background: color-mix(in srgb, var(--ring) 7%, transparent); }
+.share-choice:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+.share-choice:disabled > span { opacity: 0.6; }
+.share-choice > svg { color: var(--link); }
+.share-choice-icon { display: inline-grid; flex-shrink: 0; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--muted); color: var(--muted-foreground); transition: background-color 150ms, color 150ms; }
+.share-choice[aria-pressed="true"] > .share-choice-icon { background: color-mix(in srgb, var(--ring) 13%, transparent); color: var(--link); }
+
+.share-link { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 5px 0 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); }
+.share-link:focus-within:has(> input:focus-visible) { border-color: var(--ring); }
+.share-link > input { flex: 1; min-width: 0; background: transparent; font-family: var(--font-mono); font-size: 13px; line-height: 20px; text-overflow: ellipsis; outline: none; }
+.share-note { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 8px 8px 14px; border-radius: 14px; background: color-mix(in srgb, var(--ring) 9%, transparent); font-size: 14px; line-height: 20px; }
+.share-note > button { border-color: color-mix(in srgb, var(--foreground) 22%, transparent); }
+.share-person { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.share-person + .share-person { border-top: 1px solid var(--border); }
+
+/* The dot on the Share button while the file is shared. */
+.share-mark { position: relative; display: inline-flex; }
+.share-mark[data-on]::after { content: ""; position: absolute; top: -3px; right: -4px; width: 7px; height: 7px; border-radius: 999px; background: var(--ring); box-shadow: 0 0 0 1.5px var(--card); }
+
+/* The page */
+.shared-page { height: 100dvh; }
+.shared-page .file-head { padding-inline: 14px 10px; }
+.shared-page[data-compact] .file-head { padding-inline: 14px 6px; } /* over the text below it */
+.shared-page .file-name:first-child { padding-left: 4px; }
+
+@media (max-width: 767px) {
+  .share-link > input { font-size: 16px; } /* iOS zooms into smaller ones */
+}
+@media (prefers-reduced-motion: reduce) { .share-choice, .share-choice-icon { transition: none; } }

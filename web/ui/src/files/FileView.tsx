@@ -11,9 +11,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { FileDraft, FileInfo } from "@/lib/api";
 import { separatorLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { useSharing, type Sharing } from "@/share/use-share";
 import { SandboxFrame, useRunGuard } from "@/widgets/SandboxFrame";
 import { pageState } from "@/widgets/state";
-import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, RotateCwIcon, Share2Icon, XIcon } from "lucide-react";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { LiveCode } from "./LiveCode";
 import { hasPreview, kindOf, langOf, linesLabel, nameOf, type Target, under } from "./model";
@@ -63,6 +64,7 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
   const state = draft && target.id === null ? `${draft.name === "edit" ? "Editing" : "Writing"}${draft.lines ? ` · ${linesLabel(draft.lines)}` : "…"}` : null;
   const canReload = kindOf(path) === "page" && !asCode;
   const versions = !!file && file.versions && file.history.length > 1 && !state;
+  const share = useSharing({ chatId, path, name: title || name, file: state ? null : id, old, deleted: !!file?.deleted, incognito });
   const viewSwitch = preview && <ViewSwitch code={asCode} disabled={!!writing} compact={compact} onCode={setCode} />;
 
   return (
@@ -79,13 +81,14 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
         {compact ? (
           <>
             {viewSwitch}
-            <More text={text} name={name} reload={canReload ? () => setReloads((n) => n + 1) : null} />
+            <More text={text} name={name} reload={canReload ? () => setReloads((n) => n + 1) : null} share={share} />
           </>
         ) : (
           <>
             {canReload && <Tool label="Start again" onClick={() => setReloads((n) => n + 1)}><RotateCwIcon className="size-4" /></Tool>}
             <CopyTool text={text} />
             <Tool label="Download" disabled={text === null || !!writing} onClick={() => text !== null && saveFile(name, text)}><DownloadIcon className="size-4" /></Tool>
+            {share && <Tool label={share.on ? "Shared" : "Share"} disabled={share.disabled} onClick={share.open}><ShareMark on={share.on} /></Tool>}
             <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>
           </>
         )}
@@ -96,6 +99,7 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
             onRestore={async () => { if (file && id && (await onRestore(path, id))) onTarget({ path, id: null }); }} />
         </div>
       </div>
+      {share?.window}
       <div className="file-body">
         {writing ? <LiveCode text={writing.text} />
           : error ? (
@@ -106,12 +110,19 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
           ) : text === null ? <div className="file-wait"><span className="pending-dot" aria-label="Loading" /></div>
           : asCode ? <CodeText path={path} text={text} />
           : kindOf(path) === "page" ? <Page key={`${loaded!.id}-${reloads}`} chatId={chatId} incognito={incognito} path={path} id={loaded!.id} html={text} onEscape={compact ? onClose : undefined} onCode={() => setCode(true)} />
-          : kindOf(path) === "drawing" ? <div className="file-drawing"><img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`} alt={name} /></div>
+          : kindOf(path) === "drawing" ? <Drawing text={text} name={name} />
           : <div className="thin-scroll file-scroll"><div className="file-doc text-content"><MessageResponse>{text}</MessageResponse></div></div>}
       </div>
     </div>
   );
 }
+
+/** As an image: nothing in it can run or load. */
+export const Drawing = ({ text, name }: { text: string; name: string }) => (
+  <div className="file-drawing"><img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`} alt={name} /></div>
+);
+
+const ShareMark = ({ on, className = "size-4" }: { on: boolean; className?: string }) => <span className="share-mark" data-on={on || undefined}><Share2Icon className={className} aria-hidden /></span>;
 
 /** What the bar says stays while it folds away. */
 function OldBar({ file, at, deleted, busy, onLatest, onRestore }: { file: FileInfo | null; at: number; deleted: boolean; busy: boolean; onLatest: () => void; onRestore: () => Promise<void> }) {
@@ -130,7 +141,7 @@ function OldBar({ file, at, deleted, busy, onLatest, onRestore }: { file: FileIn
   );
 }
 
-function Tool({ label, onClick, disabled, big, children }: { label: string; onClick: () => void; disabled?: boolean; big?: boolean; children: ReactNode }) {
+export function Tool({ label, onClick, disabled, big, children }: { label: string; onClick: () => void; disabled?: boolean; big?: boolean; children: ReactNode }) {
   const button = (
     <Button variant="ghost" size="icon-sm" className={cn("shrink-0", big ? "size-[44px]" : "size-9 text-muted-foreground hover:text-foreground")} aria-label={label} disabled={disabled} onClick={onClick}>
       {children}
@@ -145,7 +156,7 @@ function Tool({ label, onClick, disabled, big, children }: { label: string; onCl
   );
 }
 
-function CopyTool({ text }: { text: string | null }) {
+export function CopyTool({ text }: { text: string | null }) {
   const [state, copy] = useCopy();
   const [hover, setHover] = useState(false);
   const words = { idle: "Copy", ok: "Copied", fail: "Couldn't copy" }[state];
@@ -162,8 +173,8 @@ function CopyTool({ text }: { text: string | null }) {
   );
 }
 
-/** The phone's menu for what doesn't fit in the bar. */
-function More({ text, name, reload }: { text: string | null; name: string; reload: (() => void) | null }) {
+/** The phone's menu for what doesn't fit in the bar. `save`: its own way to download. */
+export function More({ text, name, reload, share, save }: { text: string | null; name: string; reload: (() => void) | null; share?: Sharing | null; save?: () => void }) {
   const [open, setOpen] = useState(false);
   const [state, copy] = useCopy();
   useEffect(() => {
@@ -182,13 +193,14 @@ function More({ text, name, reload }: { text: string | null; name: string; reloa
         <DropdownMenuItem className={item} disabled={text === null} onSelect={(e) => { e.preventDefault(); if (text !== null) copy(text); }}>
           {state === "ok" ? <CheckIcon /> : <CopyIcon />}{state === "ok" ? "Copied" : state === "fail" ? "Couldn't copy" : "Copy"}
         </DropdownMenuItem>
-        <DropdownMenuItem className={item} disabled={text === null} onSelect={() => text !== null && saveFile(name, text)}><DownloadIcon />Download</DropdownMenuItem>
+        <DropdownMenuItem className={item} disabled={text === null} onSelect={() => (save ? save() : text !== null && saveFile(name, text))}><DownloadIcon />Download</DropdownMenuItem>
+        {share && <DropdownMenuItem className={item} disabled={share.disabled} onSelect={share.open}><ShareMark on={share.on} />{share.on ? "Shared" : "Share"}</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-function ViewSwitch({ code, disabled, compact, onCode }: { code: boolean; disabled: boolean; compact: boolean; onCode: (code: boolean) => void }) {
+export function ViewSwitch({ code, disabled, compact, onCode }: { code: boolean; disabled: boolean; compact: boolean; onCode: (code: boolean) => void }) {
   const parts = [{ on: !code, label: "Preview", Icon: EyeIcon, to: false }, { on: code, label: "Code", Icon: CodeXmlIcon, to: true }];
   return (
     <div role="group" aria-label="View" className="file-switch" data-code={code}>
@@ -241,7 +253,7 @@ function VersionMenu({ file, at, compact, onPick }: { file: FileInfo; at: number
   );
 }
 
-function Page({ chatId, incognito, path, id, html, onEscape, onCode }: { chatId: string; incognito: boolean; path: string; id: string; html: string; onEscape?: () => void; onCode: () => void }) {
+export function Page({ chatId, incognito, path, id, html, onEscape, onCode }: { chatId: string; incognito: boolean; path: string; id: string; html: string; onEscape?: () => void; onCode: () => void }) {
   const guard = useRunGuard(`file:${id}`, true, false);
   // What the page keeps in localStorage belongs to the file, over all its versions.
   const store = pageState(chatId, path, incognito);
@@ -261,7 +273,7 @@ function Page({ chatId, incognito, path, id, html, onEscape, onCode }: { chatId:
 
 /** Highlighting a very long text would hold up the page. */
 const MAX_COLORED = 120_000;
-const CodeText = memo(function CodeText({ path, text }: { path: string; text: string }) {
+export const CodeText = memo(function CodeText({ path, text }: { path: string; text: string }) {
   const lang = langOf(path);
   if (!lang || text.length > MAX_COLORED) return <div className="thin-scroll file-scroll file-code" tabIndex={0}><pre className="file-plain">{text}</pre></div>;
   // A fence longer than any in the text.

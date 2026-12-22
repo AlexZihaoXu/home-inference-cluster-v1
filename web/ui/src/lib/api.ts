@@ -241,7 +241,8 @@ export interface NumberSetting {
   max: number;
 }
 export interface ServerSettings {
-  settings: { sliceTokens: NumberSetting };
+  /** `publicLinks`: 1 or 0. */
+  settings: { sliceTokens: NumberSetting; publicLinks: NumberSetting };
   /** How fast a reply is written, measured; null when nothing was written since the server started. */
   tokensPerS: number | null;
 }
@@ -484,7 +485,8 @@ export const onSignedOut = (f: () => void) => {
   signedOut = f;
 };
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** One request to the API. Throws an ApiError when it's refused. */
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, headers: {} };
   if (body instanceof FormData) {
     init.body = body;
