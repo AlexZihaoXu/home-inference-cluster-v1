@@ -139,10 +139,20 @@
 /* The chat list fades out just above the account row. */
 .fade-end { mask-image: linear-gradient(to bottom, black calc(100% - 18px), transparent); }
 
-/* ---- Markdown in messages (content 15 px, code 12 px) ---- */
+/* ---- Markdown in messages (INF-1 r11: ChatGPT's measures) ----
+   The spacing lives in variables so other renderers of answer text (widgets) can reuse it:
+   15/26 px text, 16 px between paragraphs, headings 20/18/16 px with more room above than below. */
+:root {
+  --answer-text: var(--font-content);
+  --answer-leading: 26px;
+  --answer-gap: 16px;
+  --answer-heading-gap: 28px 10px;
+  --answer-table-text: 14px;
+  --answer-table-row: 37px;
+}
 .markdown {
-  font-size: var(--font-content);
-  line-height: 1.7;
+  font-size: var(--answer-text);
+  line-height: var(--answer-leading);
 }
 .markdown p,
 .markdown ul,
@@ -150,7 +160,7 @@
 .markdown blockquote,
 .markdown pre,
 .markdown table {
-  margin-block: 0.75em;
+  margin-block: var(--answer-gap);
 }
 .markdown h1,
 .markdown h2,
@@ -158,19 +168,56 @@
 .markdown h4 {
   font-weight: 600;
   line-height: 1.35;
-  margin-block: 1.1em 0.5em;
+  margin-block: var(--answer-heading-gap);
 }
-.markdown h1 { font-size: 1.45em; }
-.markdown h2 { font-size: 1.25em; }
-.markdown h3 { font-size: 1.1em; }
-.markdown ul { list-style: disc; padding-left: 1.5em; }
-.markdown ol { list-style: decimal; padding-left: 1.5em; }
+.markdown h1 { font-size: 22px; }
+.markdown h2 { font-size: 20px; }
+.markdown h3 { font-size: 18px; }
+.markdown h4 { font-size: 16px; }
+.markdown ul { list-style: disc; padding-left: 1.6em; }
+.markdown ol { list-style: decimal; padding-left: 1.6em; }
 /* Normal reading spacing; Streamdown adds py-1 per item and loose lists wrap items in <p>. */
-.markdown li { margin-block: 0.3em; padding-block: 0; }
+.markdown li { margin-block: 4px; padding-block: 0; }
+.markdown li::marker { color: var(--muted-foreground); }
 .markdown li > p { margin-block: 0; }
 .markdown strong { font-weight: 600; }
-.markdown a { text-decoration: underline; text-underline-offset: 2px; }
-.markdown a, .markdown [data-streamdown="link"] { color: var(--link); } /* Streamdown's links are buttons */
+/* Plain links read as text with a dotted underline (the accent on hover); Streamdown's links are buttons.
+   Links to a reply's sources show as chips instead (SourceChip). */
+.markdown a,
+.markdown [data-streamdown="link"] {
+  color: inherit;
+  font-weight: inherit;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: color-mix(in oklab, currentColor 60%, transparent);
+  text-underline-offset: 4px;
+  transition: color 120ms, text-decoration-color 120ms;
+}
+.markdown a:hover,
+.markdown [data-streamdown="link"]:hover { color: var(--link); text-decoration-color: currentColor; }
+/* A source chip: a small pill after the sentence, table or list it backs. */
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 12rem;
+  height: 20px;
+  margin-inline-start: 4px;
+  padding: 0 7px 0 3px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  vertical-align: 1px;
+  white-space: nowrap;
+  transition: background-color 120ms, color 120ms;
+}
+.source-chip:hover, .source-chip:focus-visible, .source-chip[data-state="open"] { background: var(--accent); color: var(--foreground); }
+/* A chip alone on its line (after a table or list) sits at the start. */
+.markdown p > .source-chip:only-child { margin-inline-start: 0; }
 .markdown blockquote { border-left: 3px solid var(--border); padding-left: 1em; color: var(--muted-foreground); }
 .markdown hr { border-color: var(--border); margin-block: 1.5em; }
 .markdown :not(pre) > code {
@@ -190,7 +237,7 @@
 /* Tables like the reference: no box, full width, bold header row, thin separators between rows.
    Streamdown wraps the table in two boxes (padding, borders, backgrounds); flatten both. */
 .markdown [data-streamdown="table-wrapper"] {
-  margin-block: 1em;
+  margin-block: var(--answer-gap);
   padding: 0;
   gap: 0;
   border: 0;
@@ -205,18 +252,20 @@
   overflow-y: visible;
   overflow-x: auto;
 }
-.markdown table { width: 100%; margin: 0; border-collapse: collapse; font-size: 0.93em; line-height: 1.55; }
+.markdown table { width: 100%; margin: 0; border-collapse: collapse; font-size: var(--answer-table-text); line-height: 20px; }
 .markdown table :is(thead, tbody, tr) { border: 0; background: transparent; }
+/* 37 px rows: 20 px line + 2 × 8 px padding + the 1 px line. */
 .markdown th,
 .markdown td {
-  padding: 0.6em 0.9em;
+  padding: 8px 12px;
   font-size: inherit;
   text-align: left;
   vertical-align: top;
   border-bottom: 1px solid var(--border);
 }
-.markdown :is(td, th).cell-nowrap { white-space: nowrap; } /* set by keepShortCellsWhole (message.tsx) */
+.markdown :is(td, th).cell-nowrap { white-space: nowrap; } /* set by lib/table-cells */
 .markdown :is(td, th):not(.cell-nowrap) { min-width: 12rem; } /* longer text wraps, but not into a narrow tower */
+.markdown :is(td, th).cell-num { text-align: right; font-variant-numeric: tabular-nums; } /* numbers, prices, percentages */
 .markdown th { font-weight: 600; white-space: nowrap; border-bottom-color: var(--table-rule); }
 .markdown :is(th, td):first-child { padding-left: 0; }
 .markdown :is(th, td):last-child { padding-right: 0; }
@@ -225,7 +274,7 @@
 /* Code blocks: one rounded box, a slim header with the language, the code right below.
    Every token colour is >= 4.5:1 on --code: github-light-default on white, github-dark-default in dark themes. */
 .markdown [data-streamdown="code-block"] {
-  margin-block: 1em;
+  margin-block: var(--answer-gap);
   padding: 0;
   gap: 0;
   border: 1px solid var(--border);

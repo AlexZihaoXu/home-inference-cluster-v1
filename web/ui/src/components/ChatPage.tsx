@@ -8,7 +8,7 @@ import { Conversation, ConversationContent, ConversationScrollButton } from "@/c
 import { Message, MessageActions, MessageContent, MessageResponse } from "@/components/ai-elements/message";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { Button } from "@/components/ui/button";
-import { api, type ChatMessage, type ChatSummary, type ChatView } from "@/lib/api";
+import { api, type ChatMessage, type ChatSummary, type ChatView, type Source, type Step } from "@/lib/api";
 import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useRun, type LiveRun } from "@/lib/use-run";
 import { useSmoothText } from "@/lib/use-smooth-text";
@@ -23,6 +23,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import type { FadeSource } from "@/components/FadeBlock";
 import type { ReactNode } from "react";
 import { CopyMessageButton } from "./CopyCode";
+import { type SourceMap, SourcesContext, sourceKey } from "./SourceChip";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine } from "./WebSteps";
 import { normalizeMath } from "@/lib/math";
 import { loadMath, mathRenderer } from "@/lib/math-loader";
@@ -410,6 +411,7 @@ function AssistantMessage({
   const folded = !streaming && allSteps.length > 0;
   const summary = foldSummary({ thought: items.some((it) => it.kind === "thinking"), thinkingMs, steps: allSteps });
   const sources = !live && !streaming ? (m.sources ?? []) : [];
+  const sourceMap = useMemo(() => sourcesOf(m.sources, allSteps), [m.sources, allSteps]);
   const thinkingClock = smoothThinking.clock;
   const textClock = smoothText.clock;
   const thinkingFade = useMemo(() => new Map<number, FadeSource>(), [thinkingClock]);
@@ -423,6 +425,7 @@ function AssistantMessage({
 
   return (
     <Message from="assistant" className="pt-1 pb-3">
+      <SourcesContext.Provider value={sourceMap}>
       <MessageContent>
         {items.length > 0 && (
           <ReplySteps folded={folded} summary={summary} className={answer.text.trim() || streaming ? "mb-3" : "mb-1"}>
@@ -459,6 +462,7 @@ function AssistantMessage({
         {sources.length > 0 && <SourceList sources={sources} />}
         {!revealing && <EndNotes m={m} live={live} status={status} error={error} text={text} />}
       </MessageContent>
+      </SourcesContext.Provider>
       {!streaming && (
         <MessageActions className="-ml-1.5 min-h-7 min-w-0 gap-0.5">
           <Versions m={m} onSwitch={onSwitch} disabled={disabled} />
@@ -473,6 +477,24 @@ function AssistantMessage({
       )}
     </Message>
   );
+}
+
+/**
+ * The reply's sources by URL, for the source chips: the saved list once the reply is done, and while it runs
+ * the search results and pages read so far (so a link turns into a chip as it streams).
+ */
+function sourcesOf(saved: Source[] | undefined, steps: Step[]): SourceMap {
+  const map = new Map<string, Source>();
+  for (const s of saved ?? []) map.set(sourceKey(s.url), s);
+  for (const st of steps) {
+    const v = st.view;
+    if (v?.kind === "search" && !v.error) {
+      for (const r of v.results) if (!map.has(sourceKey(r.url))) map.set(sourceKey(r.url), r);
+    } else if (v?.kind === "page" && !v.error && !map.has(sourceKey(v.url))) {
+      map.set(sourceKey(v.url), { title: v.title, url: v.url });
+    }
+  }
+  return map;
 }
 
 /**

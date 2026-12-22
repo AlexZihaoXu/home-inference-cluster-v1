@@ -13,8 +13,10 @@
 import { CodeBlockCopy } from "@/components/CopyCode";
 import { FadeBlock, FadeContext, type FadeContextValue, type FadeSource } from "@/components/FadeBlock";
 import { LinkDialogRequest } from "@/components/LinkDialog";
+import { SourceChip, textOfChildren, useSource } from "@/components/SourceChip";
 import { normalizeMath } from "@/lib/math";
 import { loadMath, mathRenderer, subscribeMath } from "@/lib/math-loader";
+import { tableCells } from "@/lib/table-cells";
 import { animateLetters } from "@/lib/smooth";
 import { cn } from "@/lib/utils";
 import { createCodePlugin } from "@streamdown/code";
@@ -45,7 +47,7 @@ export const MessageContent = ({ children, className, ...props }: MessageContent
   <div
     className={cn(
       "flex min-w-0 max-w-full flex-col gap-2 text-content",
-      "group-[.is-user]:w-fit group-[.is-user]:max-w-[min(70ch,85%)] group-[.is-user]:rounded-3xl group-[.is-user]:bg-bubble group-[.is-user]:px-4 group-[.is-user]:py-2.5 group-[.is-user]:text-foreground",
+      "group-[.is-user]:w-fit group-[.is-user]:max-w-[min(70ch,85%)] group-[.is-user]:rounded-[23px] group-[.is-user]:bg-bubble group-[.is-user]:px-4 group-[.is-user]:py-[10px] group-[.is-user]:leading-[26px] group-[.is-user]:text-foreground",
       "group-[.is-assistant]:w-full group-[.is-assistant]:text-foreground",
       className,
     )}
@@ -68,22 +70,6 @@ export const MessageActions = ({ className, children, ...props }: MessageActions
 const hardenEntry = defaultRehypePlugins.harden;
 const hardenFn = Array.isArray(hardenEntry) ? hardenEntry[0] : hardenEntry;
 
-type HastNode = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HastNode[] };
-const textOf = (n: HastNode): string => (n.type === "text" ? (n.value ?? "") : (n.children ?? []).map(textOf).join(""));
-
-/** Short table cells ("Alpha-7B", "2025-03", "KV heads") don't wrap: a squeezed table otherwise breaks
- * them at the hyphen or space. Longer text still wraps; a table too wide for the column scrolls sideways. */
-function keepShortCellsWhole() {
-  const walk = (n: HastNode) => {
-    if ((n.tagName === "td" || n.tagName === "th") && textOf(n).trim().length <= 20) {
-      const cls = n.properties?.className;
-      n.properties = { ...n.properties, className: [...(Array.isArray(cls) ? cls : cls ? [cls] : []), "cell-nowrap"] };
-    }
-    n.children?.forEach(walk);
-  };
-  return (tree: HastNode) => walk(tree);
-}
-
 /** sanitize (GitHub schema) → harden with: no images from model output, only http(s)/mailto links. */
 export const hardenedRehypePlugins = [
   ...Object.entries(defaultRehypePlugins)
@@ -103,7 +89,7 @@ export const hardenedRehypePlugins = [
       allowDataImages: false,
     },
   ],
-  keepShortCellsWhole,
+  tableCells,
 ] as ComponentProps<typeof Streamdown>["rehypePlugins"];
 
 // The -default themes: every code token is >= 4.5:1 on the code background, unlike github-light (#e36209 at
@@ -170,7 +156,15 @@ function MarkdownCode(props: CodeProps) {
   // Inline code: focusable, so the floating copy button (CopyCode) can be reached with the keyboard.
   return <DefaultCode {...props} tabIndex={0} />;
 }
-const markdownComponents = { code: MarkdownCode } as ComponentProps<typeof Streamdown>["components"];
+const DefaultLink = defaultComponents.a as (p: HTMLAttributes<HTMLElement> & { href?: string; node?: unknown; children?: ReactNode }) => ReactNode;
+
+/** A link to one of the reply's sources shows as a source chip (SourceChip); other links as usual. */
+function MarkdownLink(props: HTMLAttributes<HTMLElement> & { href?: string; node?: unknown; children?: ReactNode }) {
+  const source = useSource(props.href);
+  if (source) return <SourceChip source={source} label={textOfChildren(props.children)} />;
+  return <DefaultLink {...props} />;
+}
+const markdownComponents = { code: MarkdownCode, a: MarkdownLink } as ComponentProps<typeof Streamdown>["components"];
 
 export const MessageResponse = memo(
   ({ className, fade = null, children, ...props }: MessageResponseProps) => {

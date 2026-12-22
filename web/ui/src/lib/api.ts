@@ -60,7 +60,7 @@ export interface AnswerStats {
 
 /** What a tool step shows (server: web/server/src/steps.ts). */
 export type StepView =
-  | { kind: "search"; query: string; results: Array<{ title: string; url: string; published: string | null }>; error?: string }
+  | { kind: "search"; query: string; results: Array<{ title: string; url: string; published: string | null; snippet?: string }>; error?: string }
   | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string };
 
 export interface Step {
@@ -87,6 +87,9 @@ export interface Round {
 export interface Source {
   title: string;
   url: string;
+  /** From the search results (replies saved since 2026-12-22). */
+  published?: string | null;
+  snippet?: string;
 }
 
 export interface ChatMessage {

@@ -4,6 +4,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { Source, Step } from "@/lib/api";
 import { hostOf } from "@/lib/steps";
+import { SiteLetter } from "./SourceChip";
 import { cn } from "@/lib/utils";
 import { ChevronRightIcon, CircleSlashIcon, GlobeIcon, LoaderCircleIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -157,6 +158,7 @@ export function SourceList({ sources }: { sources: Source[] }) {
           {sources.map((s, i) => (
             <li key={s.url} className="flex min-w-0 items-baseline gap-2">
               <span className="w-4 shrink-0 text-right text-[12px] text-muted-foreground tabular-nums">{i + 1}.</span>
+              <SiteLetter url={s.url} className="self-center" />
               <ExternalLink href={s.url} className="min-w-0 truncate underline-offset-2 hover:underline">
                 {s.title || hostOf(s.url)}
               </ExternalLink>

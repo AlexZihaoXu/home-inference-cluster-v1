@@ -27,6 +27,12 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
+/** Open the dialog for a URL from anywhere (the source chips). */
+export function openLinkDialog(url: string) {
+  returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  set({ open: true, url, onClose: null });
+}
+
 /** What Streamdown renders for each link (renderModal): asks the host to open when the link is clicked. */
 export function LinkDialogRequest({ url, isOpen, onClose }: { url: string; isOpen: boolean; onClose: () => void; onConfirm?: () => void }) {
   useEffect(() => {
