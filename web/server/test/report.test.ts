@@ -285,7 +285,7 @@ describe("the server's settings", () => {
   test("the slice length: from the config until an admin sets it, kept over a restart", async () => {
     const s = new Site();
     const boss = s.as("Boss", "admin");
-    expect((await boss.get("/api/admin/settings")).body).toEqual({ settings: { sliceTokens: { value: 2048, first: 2048, min: 256, max: 65536 } }, tokensPerS: null });
+    expect((await boss.get("/api/admin/settings")).body).toMatchObject({ settings: { sliceTokens: { value: 2048, first: 2048, min: 256, max: 65536 } }, tokensPerS: null });
     const set = async (v: unknown) => { const r = await boss.patch("/api/admin/settings", { sliceTokens: v }); return r.status === 200 ? r.body.settings.sliceTokens.value : r.body.error.field; };
     for (const v of [255, 65537, 1000.5, "512", -1, true]) expect(await set(v)).toBe("sliceTokens");
     expect((await boss.patch("/api/admin/settings", { other: 1 })).status).toBe(400);

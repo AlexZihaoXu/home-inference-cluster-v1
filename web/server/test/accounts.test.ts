@@ -348,7 +348,7 @@ describe("accounts made by the admin", () => {
     const a = await s.admin();
     for (const p of ["/api/invite/check", "/api/invite/accept", "/api/admin/invites", "/api/sign-up"]) expect((await a.post(p, {})).status).toBe(404);
     expect(s.app.store.db.query("SELECT 1 FROM sqlite_master WHERE name = 'invites'").get()).toBeNull();
-    expect(s.app.routes.filter((r) => r.rule === "anyone").map((r) => r.path)).toEqual(["/api/session", "/api/setup", "/api/sign-in", "/api/sign-out"]);
+    expect(s.app.routes.filter((r) => r.rule === "anyone").map((r) => r.path)).toEqual(["/api/session", "/api/setup", "/api/sign-in", "/api/sign-out", "/api/shared/:token", "/api/shared/:token/download"]);
   });
 
   test("an admin who stops being one while the password is made doesn't make the account", async () => {
@@ -650,6 +650,16 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "admin"; body?: object
   "POST /api/chats/:chat/stop": { rule: "own-thing", body: {} },
   "GET /api/chats/:chat/stream": { rule: "own-thing" },
   "DELETE /api/chats/:chat": { rule: "own-thing" },
+  // Shared files (the visitors' two routes: shares.test.ts).
+  "GET /api/shared/:token": { rule: "anyone" },
+  "GET /api/shared/:token/download": { rule: "anyone" },
+  "GET /api/shares": { rule: "own-data" },
+  "GET /api/chats/:chat/shares": { rule: "own-thing" },
+  "POST /api/chats/:chat/shares": { rule: "own-thing", body: { file: "FILE", access: "anyone" } },
+  "PATCH /api/shares/:id": { rule: "own-thing", body: { access: "anyone" } },
+  "POST /api/shares/:id/people": { rule: "own-thing", body: { email: "bo@example.com" } },
+  "DELETE /api/shares/:id/people/:person": { rule: "own-thing" },
+  "DELETE /api/shares/:id": { rule: "own-thing" },
   "GET /api/admin/people": { rule: "admin" },
   "GET /api/usage": { rule: "own-data" },
   "GET /api/admin/usage": { rule: "admin" },
@@ -685,14 +695,16 @@ describe("every route", () => {
   let c: { id: string; userMessageId: string; messageId: string };
   let image = "";
   let picture = "";
+  let share = { id: "", person: "" };
+  let file = "";
   /** The path and body of a route, filled in with Ada's things. */
   const real = (key: string, body?: object) => {
     const [method, path] = key.split(" ") as [string, string];
-    const id = path.includes("attachments") ? image : path.includes("/api/photos") ? picture : path.includes("/nodes/") ? s.app.nodes.all()[0]!.id : a.id;
+    const id = path.includes("attachments") ? image : path.includes("/api/photos") ? picture : path.includes("/api/shares") ? share.id : path.includes("/nodes/") ? s.app.nodes.all()[0]!.id : a.id;
     const query = path.endsWith("search") ? "?q=secret" : path.endsWith("site-icon") ? "?host=example.com" : path.endsWith("/files") ? "?id=x" : path.endsWith("/photos") ? `?message=${c.messageId}&query=x` : "";
-    return { method, path: path.replace(":chat", c.id).replace(":id", id).replace(":n", "0") + query, body: body && JSON.parse(JSON.stringify(body).replace("MESSAGE", c.messageId)) };
+    return { method, path: path.replace(":chat", c.id).replace(":id", id).replace(":n", "0").replace(":person", share.person) + query, body: body && JSON.parse(JSON.stringify(body).replace("MESSAGE", c.messageId).replace("FILE", file)) };
   };
-  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "usage", "usage_lines", "models", "settings", "nodes", "node_changes"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
+  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "shares", "share_people", "usage", "usage_lines", "models", "settings", "nodes", "node_changes"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
   const setUp = async () => {
     s = new Site();
     a = await s.admin();
@@ -702,12 +714,16 @@ describe("every route", () => {
     const item = { url: "https://example.org/a.png", title: "A", page: "https://example.org/", width: 400, height: 300 };
     picture = s.app.store.addPhotoSet({ chat_id: c.id, message_id: c.messageId, query: "a", items: JSON.stringify([item]) }).id;
     writeFileSync(join(s.dir, "photos", `${picture}-0`), drawPng(400, 300));
+    const add = (path: string) => s.app.store.addFileRow(c.id, c.messageId, { path, op: "write", content: "secret text", size: 11, lines: 1, versions: true, ref: null }).id;
+    const { body } = await a.post(`/api/chats/${c.id}/shares`, { file: add("a.md"), access: "people" });
+    share = { id: body.share.id, person: (await a.post(`/api/shares/${body.share.id}/people`, { email: "cleo@example.com" })).body.share.people[0].id };
+    file = add("b.md");
   };
 
   test("has a rule here, the same as in the code", async () => {
     await setUp();
     const inCode: Record<string, string> = Object.fromEntries(s.app.routes.map((r) => [`${r.method} ${r.path}`, r.rule]));
-    const here = Object.fromEntries(Object.entries(ROUTES).map(([k, r]) => [k, r.rule === "own-data" || k === "GET /api/attachments/:id" || k === "GET /api/photos/:id/:n" ? "signed-in" : r.rule === "own-thing" ? "own-chat" : r.rule]));
+    const here = Object.fromEntries(Object.entries(ROUTES).map(([k, r]) => [k, r.rule === "own-data" || (r.rule === "own-thing" && !k.includes(":chat")) ? "signed-in" : r.rule === "own-thing" ? "own-chat" : r.rule]));
     expect(inCode).toEqual(here);
   });
 
@@ -740,7 +756,7 @@ describe("every route", () => {
       const got = await b.ask(q.method, q.path, q.body);
       expect([key, got.status]).toEqual([key, r.rule === "admin" ? 403 : 404]);
       // The same as for something that never was.
-      if (r.rule === "own-thing") expect(got.body).toEqual((await b.ask(q.method, q.path.replace(c.id, "nothing").replace(image, "nothing").replace(picture, "nothing"), q.body)).body);
+      if (r.rule === "own-thing") expect(got.body).toEqual((await b.ask(q.method, q.path.replace(c.id, "nothing").replace(image, "nothing").replace(picture, "nothing").replace(share.id, "nothing"), q.body)).body);
     }
     expect(dump()).toBe(before);
     // The owner gets all of them.

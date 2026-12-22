@@ -23,6 +23,8 @@ import { type ImageSearch, ParallelImageSearch } from "./photos/search.ts";
 import { StubImageSearch, stubPicture } from "./photos/stub.ts";
 import { errorText, parseEventId, RunManager, type Generate, type Run, type WireEvent } from "./runs.ts";
 import { Settings } from "./settings.ts";
+import { isShared, shareRoutes, unlisted, withoutToken } from "./shares/routes.ts";
+import { Shares } from "./shares/store.ts";
 import { deriveStats, parseStats } from "./stats.ts";
 import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type UiSource } from "./steps.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
@@ -137,6 +139,7 @@ export function createApp(
   ledger.settle();
   const models = new Models(store.db);
   const settings = new Settings(store.db, config);
+  const shares = new Shares(store.db, opts.now);
   const { box, made } = KeyBox.open(config.serverKeyFile);
   if (made) console.log(`nodes: made the key that encrypts the nodes' keys (${config.serverKeyFile}); back it up apart from the database`);
   const nodeStore = new NodeStore(store.db, box, opts.now);
@@ -533,8 +536,10 @@ export function createApp(
     const space = fileSpace(chat.id, path, leaf.id);
     const [name, id] = [String(body.path ?? ""), String(body.id ?? "")];
     try {
-      if (body.action === "delete" || body.action === "keep") space.answer(name, id, body.action);
-      else if (body.action === "restore") space.restore(name, id);
+      if (body.action === "delete" || body.action === "keep") {
+        space.answer(name, id, body.action);
+        if (body.action === "delete") shares.endFile(chat.id, name);
+      } else if (body.action === "restore") space.restore(name, id);
       else throw new HttpError(400, "unknown action");
     } catch (err) {
       if (err instanceof HttpError) throw err;
@@ -782,6 +787,7 @@ export function createApp(
         return () => void streams.delete(close);
       },
     }),
+    ...shareRoutes({ config, store, shares, accounts, cookie, settings, clock }),
 
     signedIn("GET", "/api/bootstrap", async () => {
       // Only right after the start is there anything to wait for, and not for long: a node can be dead.
@@ -877,16 +883,17 @@ export function createApp(
       const blocked = guard(req);
       if (blocked) return withSecurityHeaders(blocked);
       const url = new URL(req.url);
+      const secured = (r: Response) => withSecurityHeaders(isShared(url.pathname) ? unlisted(r) : r);
       if (url.pathname === "/widget-frame" && req.method === "GET") return withSecurityHeaders(frameResponse(), true);
       try {
-        if (url.pathname.startsWith("/api/")) return withSecurityHeaders(await answer(req, server, url));
+        if (url.pathname.startsWith("/api/")) return secured(await answer(req, server, url));
         // The page itself and its files: the same for everyone, nothing of anyone's.
-        if (req.method !== "GET" && req.method !== "HEAD") return withSecurityHeaders(fail(405, "method not allowed"));
-        return withSecurityHeaders(await staticFile(url.pathname));
+        if (req.method !== "GET" && req.method !== "HEAD") return secured(fail(405, "method not allowed"));
+        return secured(await staticFile(url.pathname));
       } catch (err) {
-        if (err instanceof HttpError) return withSecurityHeaders(fail(err.status, err.message, err.field, err.headers));
-        console.error("request failed:", req.method, url.pathname, errorText(err));
-        return withSecurityHeaders(fail(500, "internal error"));
+        if (err instanceof HttpError) return secured(fail(err.status, err.message, err.field, err.headers));
+        console.error("request failed:", req.method, withoutToken(url.pathname), errorText(err));
+        return secured(fail(500, "internal error"));
       }
     },
     sweep() {

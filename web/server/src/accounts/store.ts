@@ -6,6 +6,7 @@
 
 import type { Database } from "bun:sqlite";
 import { newId } from "../db.ts";
+import { forgetSharePerson } from "../shares/store.ts";
 import { detachUsage } from "../usage/ledger.ts";
 
 export type AccountRole = "admin" | "user";
@@ -185,6 +186,7 @@ export class Accounts {
   private deleteRows(id: string) {
     this.db.query("INSERT OR IGNORE INTO files_to_remove (file) SELECT file FROM attachments WHERE user_id = ?").run(id);
     detachUsage(this.db, id);
+    forgetSharePerson(this.db, id);
     this.db.query("DELETE FROM users WHERE id = ?").run(id); // the rest hangs on it (ON DELETE CASCADE)
   }
 
