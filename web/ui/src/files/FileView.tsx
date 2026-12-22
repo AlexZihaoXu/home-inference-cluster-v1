@@ -14,7 +14,8 @@ import { cn } from "@/lib/utils";
 import { SandboxFrame, useRunGuard } from "@/widgets/SandboxFrame";
 import { pageState } from "@/widgets/state";
 import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, RotateCwIcon, XIcon } from "lucide-react";
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { LiveCode } from "./LiveCode";
 import { hasPreview, kindOf, langOf, linesLabel, nameOf, type Target, under } from "./model";
 import { keepText, saveFile, useFileText } from "./text";
 import "./files.css";
@@ -267,18 +268,3 @@ const CodeText = memo(function CodeText({ path, text }: { path: string; text: st
   const fence = "~".repeat(Math.max(3, ...[...text.matchAll(/~{3,}/g)].map((m) => m[0].length)) + 1);
   return <div className="thin-scroll file-scroll file-code" tabIndex={0}><MessageResponse>{`${fence}${lang} noLineNumbers\n${text.replace(/\n$/, "")}\n${fence}`}</MessageResponse></div>;
 });
-
-/** The text while it's written: stays at the end unless the reader scrolled up. */
-function LiveCode({ text }: { text: string }) {
-  const box = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [text]);
-  return (
-    <div ref={box} className="thin-scroll file-scroll file-code" onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
-      <pre className="file-plain">{text}</pre>
-    </div>
-  );
-}
