@@ -21,6 +21,7 @@ import { Composer } from "./components/Composer";
 import { ChooseOwnPassword, CreateAdmin, SetupClosed, SignIn, Unreachable } from "./components/SignIn";
 import { IncognitoIcon } from "./components/IncognitoIcon";
 import { CodePage, type Mode, modeOf } from "./components/ModeSwitch";
+import { setTabTitle } from "./lib/tab-title";
 import { PanelPlace } from "./files/panel-host";
 import { clamp, IconButton, ResizeHandle, Sidebar, SIDEBAR_DEFAULT } from "./components/Sidebar";
 
@@ -31,6 +32,11 @@ const OPEN_KEY = "sidebar-open";
 export function App() {
   const s = useSession();
   useEffect(() => void checkSession(), []);
+  // Signed out: no chat's name stays behind in the tab.
+  const outside = s.kind === "out" || s.kind === "ended";
+  useEffect(() => {
+    if (outside) setTabTitle("Chat");
+  }, [outside]);
   if (s.kind === "loading") return null;
   if (s.kind === "unreachable") return <Unreachable message={s.message} />;
   if (s.kind === "ended") return <SignIn product={s.product} ended={s.user} />;
@@ -46,7 +52,7 @@ export function App() {
 }
 
 function Shell() {
-  const { path, settings, notice, bootError } = useApp();
+  const { path, settings, notice, bootError, chats } = useApp();
   const mobile = useIsMobile();
   const [width, setWidth] = useState(() => clamp(Number(localStorage.getItem(WIDTH_KEY)) || SIDEBAR_DEFAULT));
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== "0");
@@ -55,8 +61,12 @@ function Shell() {
   const chatId = /^\/c\/([A-Za-z0-9]{1,32})$/.exec(path)?.[1] ?? null;
   const mode = modeOf(path);
   // The tab says where one is. An incognito chat's name stays out of it: the browser's history keeps titles.
-  const here = chat && chat.id === chatId && !chat.incognito ? (chat.title ?? "New chat") : "Chat";
-  useEffect(() => void (document.title = mode === "code" ? "Code" : here), [mode, here]);
+  // While a chat loads, the list knows its name; if that doesn't either, the tab stays as it is.
+  const shown = chat?.id === chatId ? chat : chats.find((c) => c.id === chatId);
+  const here = mode === "code" ? "Code" : !chatId ? "Chat" : !shown ? null : shown.incognito ? "Chat" : (shown.title ?? "New chat");
+  useEffect(() => {
+    if (here !== null) setTabTitle(here);
+  }, [here, path]);
 
   useEffect(() => localStorage.setItem(WIDTH_KEY, String(width)), [width]);
   useEffect(() => localStorage.setItem(OPEN_KEY, open ? "1" : "0"), [open]);
