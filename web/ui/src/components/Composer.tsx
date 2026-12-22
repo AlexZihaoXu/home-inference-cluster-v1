@@ -206,9 +206,10 @@ export function Composer({
           ))}
         </div>
       )}
-      <div className={cn("flex items-end gap-1 p-2", multiline && "flex-col items-stretch gap-0")}>
+      <div className={cn("flex items-center gap-1 p-2", multiline && "flex-col items-stretch gap-0")}>
         {!multiline && plusButton}
         <div className={cn("relative flex min-w-0 flex-1", multiline && "px-2 pt-1")}>
+          {/* One line is as tall as the buttons (py-1.5 + leading-6 = h-9 in rem), so the row stays centred. */}
           <textarea
             ref={area}
             value={text}
@@ -230,7 +231,7 @@ export function Composer({
               }
             }}
             className={cn(
-              "thin-scroll block max-h-[60vh] min-h-9 w-full resize-none bg-transparent px-1.5 py-[7px] text-[15px] leading-6 outline-none placeholder:text-muted-foreground",
+              "thin-scroll block max-h-[60vh] min-h-9 w-full resize-none bg-transparent px-1.5 py-1.5 text-[15px] leading-6 outline-none placeholder:text-muted-foreground",
               multiline && "pr-9",
               expanded && "min-h-[40vh]",
             )}
