@@ -223,10 +223,13 @@ describe("animateLetters", () => {
   // A minimal stand-in for the DOM: blocks with letter elements that record their animation.
   type Anim = { duration: number; startTime: number | null };
   const letter = (i: number) => {
-    const el = { tagName: `SD-${i}`, anims: [] as Anim[], animate: (_k: unknown, o: { duration: number }) => { const a = { duration: o.duration, startTime: null }; el.anims.push(a); return a; } };
+    const el = { tagName: `SD-${i}`, classList: { contains: () => true }, lastElementChild: null, previousElementSibling: null as unknown, anims: [] as Anim[], animate: (_k: unknown, o: { duration: number }) => { const a = { duration: o.duration, startTime: null }; el.anims.push(a); return a; } };
     return el;
   };
-  const block = (els: ReturnType<typeof letter>[], prev: unknown = null) => ({ querySelectorAll: () => els, previousElementSibling: prev });
+  const block = (els: ReturnType<typeof letter>[]) => {
+    els.forEach((e, i) => (e.previousElementSibling = els[i - 1] ?? null));
+    return { classList: { contains: () => false }, lastElementChild: els.at(-1) ?? null, previousElementSibling: null };
+  };
   test("each new letter fades once, starting when it appeared", () => {
     const c = new FadeClock(300, 50, 1);
     c.add(0, 4, 0, 16);

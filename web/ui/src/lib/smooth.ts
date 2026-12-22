@@ -146,19 +146,29 @@ export function safeCut(whole: string, n: number, final: boolean): number {
   const widgets = widgetSpans(whole);
   for (const w of widgets) {
     if (cut <= w.start || cut > w.end || (cut === w.end && !w.open)) continue;
-    if (w.app) return w.end;
-    let at = graphemeCut(whole, cut);
-    if (!final) while (at > w.start && INLINE.has(whole[at - 1]!)) at--;
-    // A citation in its text shows whole, or not yet.
-    const cite = /\[S[\dS,; ]*$/.exec(whole.slice(Math.max(w.start, at - 40), at));
-    if (cite) {
-      const close = whole.indexOf("]", at);
-      if (close >= 0 && close - at < 40) at = close + 1;
-      else if (!final) at -= cite[0].length;
-    }
-    return at;
+    return widgetCut(whole, w, cut, final);
   }
-  const text = widgets.length ? maskWidgets(whole, widgets) : whole;
+  return markdownCut(widgets.length ? maskWidgets(whole, widgets) : whole, cut, final);
+}
+
+/** safeCut inside a widget. */
+export function widgetCut(whole: string, w: { start: number; end: number; app: boolean }, cut: number, final: boolean): number {
+  if (w.app) return w.end;
+  let at = graphemeCut(whole, cut);
+  if (!final) while (at > w.start && INLINE.has(whole[at - 1]!)) at--;
+  // A citation in its text shows whole, or not yet.
+  const cite = /\[S[\dS,; ]*$/.exec(whole.slice(Math.max(w.start, at - 40), at));
+  if (cite) {
+    const close = whole.indexOf("]", at);
+    if (close >= 0 && close - at < 40) at = close + 1;
+    else if (!final) at -= cite[0].length;
+  }
+  return at;
+}
+
+/** safeCut in Markdown, with widgets as plain letters. */
+export function markdownCut(text: string, cut: number, final: boolean): number {
+  const len = text.length;
   // Formulas (lib/math.ts): wait at the opener of one that's still arriving; a complete one shows
   // whole. The other rules see formulas as plain letters, so syntax inside them ("_", "[") is ignored.
   const math = text.includes("$") || text.includes("\\") ? scanMathCached(text, final) : null;
@@ -559,25 +569,41 @@ export function wrapYoungText(tree: HParent, p: WrapParams): number {
 const started = new WeakSet<Element>();
 const FADE_KEYFRAMES = [{ opacity: 0 }, { opacity: 1 }];
 
+/** Fading letters are at the end of the text: elements looked at without finding (more of) them. */
+const LOOK = 300;
+/** The element before `el` under `root`, last things first; not into a letter's element or a formula. */
+function before(el: Element, root: Element, into: boolean): Element | null {
+  if (into && el.lastElementChild) return el.lastElementChild;
+  let e: Element | null = el;
+  while (e && e !== root) {
+    if (e.previousElementSibling) return e.previousElementSibling;
+    e = e.parentElement;
+  }
+  return null;
+}
+
 /**
  * Give each letter element under `root` that has no fade yet its fade, on the document timeline from
  * the moment the letter appeared (so letters of one frame are staggered, a late render doesn't delay
- * a fade, and an element that React re-created picks up where the old one was). Only the last few
- * blocks are searched: fading letters are always at the end.
+ * a fade, and an element that React re-created picks up where the old one was). Only the end is searched.
  */
 export function animateLetters(root: Element, clock: FadeClock, c: SmoothConfig = SMOOTH): number {
   let n = 0;
-  let block = root.lastElementChild;
-  for (let k = 0; block && k < 6; k++, block = block.previousElementSibling) {
-    for (const el of block.querySelectorAll(".sd-fade")) {
-      if (started.has(el)) continue;
-      started.add(el);
-      const born = clock.born(fadeIndex(el.tagName.toLowerCase()));
-      if (born === null || typeof el.animate !== "function") continue;
-      const anim = el.animate(FADE_KEYFRAMES, { duration: c.fadeMs, easing: FADE_EASING, fill: "backwards" });
-      anim.startTime = born;
-      n++;
-    }
+  let left = LOOK;
+  let into = true;
+  for (let el = root.lastElementChild; el && left > 0; el = before(el, root, into)) {
+    left--;
+    const fades = el.classList.contains("sd-fade");
+    into = !fades && !el.classList.contains("katex");
+    if (!fades) continue;
+    left = LOOK;
+    if (started.has(el)) continue;
+    started.add(el);
+    const born = clock.born(fadeIndex(el.tagName.toLowerCase()));
+    if (born === null || typeof el.animate !== "function") continue;
+    const anim = el.animate(FADE_KEYFRAMES, { duration: c.fadeMs, easing: FADE_EASING, fill: "backwards" });
+    anim.startTime = born;
+    n++;
   }
   return n;
 }

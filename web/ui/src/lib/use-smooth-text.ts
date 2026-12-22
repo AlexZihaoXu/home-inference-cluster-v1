@@ -9,7 +9,9 @@
 // - prefers-reduced-motion: no reveal, no fade; the text shows as it arrives.
 
 import { useCallback, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from "react";
-import { FadeClock, safeCut, stepReveal } from "./smooth";
+import { continues } from "./continues";
+import { SafeCut } from "./safe-cut";
+import { FadeClock, stepReveal } from "./smooth";
 import { SMOOTH } from "./smooth-config";
 
 interface Reveal {
@@ -30,6 +32,7 @@ interface Reveal {
   raf: number;
   wasYoung: boolean;
   clock: FadeClock;
+  safe: SafeCut;
 }
 
 export interface SmoothText {
@@ -74,11 +77,11 @@ export function useSmoothText(target: string, live: boolean, hold = false, limit
   if (!ref.current && live && !reduced) {
     ref.current = {
       x: target.length, v: 0, cut: target.length, shown: target, target, final: false, hold, limit, rate: 0,
-      rateLen: target.length, rateAt: 0, last: 0, raf: 0, wasYoung: false, clock: new FadeClock(),
+      rateLen: target.length, rateAt: 0, last: 0, raf: 0, wasYoung: false, clock: new FadeClock(), safe: new SafeCut(),
     };
   }
   const r = ref.current;
-  if (r && (target.length < r.cut || !target.startsWith(r.shown))) {
+  if (r && (target.length < r.cut || !continues(target, r.shown))) {
     // Not a continuation of what's shown (another version, a reload with different text): show it all.
     r.x = r.cut = target.length;
     r.v = 0;
@@ -106,7 +109,7 @@ export function useSmoothText(target: string, live: boolean, hold = false, limit
     let cut = s.cut;
     if (!s.hold) {
       const next = stepReveal({ x: s.x, v: s.v }, { target: len, dt, rate: s.rate, finishing: s.final });
-      cut = Math.max(s.cut, Math.min(len, safeCut(s.target, next.x, s.final || (len < s.target.length && next.x >= len))));
+      cut = Math.max(s.cut, Math.min(len, s.safe.at(s.target, next.x, s.final || (len < s.target.length && next.x >= len))));
       s.x = Math.max(next.x, cut);
       s.v = next.v;
     }

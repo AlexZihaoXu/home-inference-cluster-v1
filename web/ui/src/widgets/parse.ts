@@ -14,6 +14,7 @@
 
 import { ALIASES, BARE, coerce, specOf } from "./catalog";
 import { matchBrace, parseExpr, parsePattern, Run, type Node, type Pattern } from "./expr";
+import { continues } from "@/lib/continues";
 import { PHOTO_TAGS, type PhotoTag, readPhotoTag } from "@/lib/photos";
 import { looksLikePlot } from "./plot";
 
@@ -550,13 +551,42 @@ const FENCE = /^[ \t]*(?:(?:[-*+]|\d+[.)]|>)[ \t]*)*(`{3,}|~{3,})(.*)$/;
  * held back for being unfinished).
  */
 export function parseAnswer(text: string, final: boolean): Segment[] {
-  const out: Segment[] = [];
-  let mdFrom = 0;
-  let fence = "";
+  return readAnswer(text, final, { i: 0, mdFrom: 0, fence: "", out: [] }).out;
+}
+
+/** How far an answer has been read: everything before `i` is decided, whatever comes after it. */
+interface Mark {
+  i: number;
+  mdFrom: number;
+  fence: string;
+  out: Segment[];
+}
+
+/** An answer that is being written: only what's new is read again, and finished widgets stay the same objects. */
+export class AnswerReader {
+  private text = "";
+  private mark: Mark = { i: 0, mdFrom: 0, fence: "", out: [] };
+  /** `grows`: it's being written, so it can only have got longer. */
+  read(text: string, final: boolean, grows = false): Segment[] {
+    if (!(grows ? continues(text, this.text) : text.startsWith(this.text))) this.mark = { i: 0, mdFrom: 0, fence: "", out: [] };
+    this.text = text;
+    const { out, mark } = readAnswer(text, final, this.mark);
+    if (!final) this.mark = mark;
+    return out;
+  }
+}
+
+function readAnswer(text: string, final: boolean, from: Mark): { out: Segment[]; mark: Mark } {
+  const out = from.out.slice();
+  let { i, mdFrom, fence } = from;
+  let mark = from;
+  const settled = () => {
+    mark = { i, mdFrom, fence, out: out.length === mark.out.length ? mark.out : out.slice() };
+  };
+  const done = () => ({ out, mark });
   const md = (to: number) => {
     if (text.slice(mdFrom, to).trim()) out.push({ kind: "md", text: text.slice(mdFrom, to), start: mdFrom, end: to });
   };
-  let i = 0;
   while (i < text.length) {
     let le = text.indexOf("\n", i);
     if (le < 0) le = text.length;
@@ -570,10 +600,15 @@ export function parseAnswer(text: string, final: boolean): Segment[] {
       } else if (mark[0] === fence[0] && mark.length >= fence.length && !f[2]!.trim()) fence = "";
     }
     const m = fence ? null : /^ {0,3}<([A-Za-z]*)(?=[\s/>]|$)/.exec(line);
+    if (!m && le < text.length) {
+      i = next;
+      settled();
+      continue;
+    }
     // "<", "<wid", "<widget" at the very end: maybe a widget soon.
     if (m && !final && i + m[0].length === text.length && [...BARE, ...PHOTO_TAGS, "widget", "app"].some((t) => t.startsWith(m[1]!.toLowerCase()))) {
       md(i);
-      return out;
+      return done();
     }
     const name = m?.[1]!.toLowerCase() ?? "";
     if (PHOTO_TAGS.includes(name)) {
@@ -582,9 +617,10 @@ export function parseAnswer(text: string, final: boolean): Segment[] {
         md(i);
         i = mdFrom = i + tag.end;
         out.push({ kind: "photos", tag: { query: tag.query, count: tag.count }, start: i - tag.end + line.indexOf("<"), end: i, done: true });
+        if (le < text.length) settled();
       } else if (le === text.length && !line.includes(">")) {
         md(i); // unfinished
-        return out;
+        return done();
       } else i = next;
       continue;
     }
@@ -604,7 +640,7 @@ export function parseAnswer(text: string, final: boolean): Segment[] {
         // Its first tag decides: wait for it.
         if (!page && !final && /^\s*(?:<[a-z!]*)?$/i.test(text.slice(peek.pos))) {
           md(i);
-          return out;
+          return done();
         }
       }
     }
@@ -622,14 +658,15 @@ export function parseAnswer(text: string, final: boolean): Segment[] {
       md(i);
       out.push(seg);
       i = mdFrom = seg.end;
+      if (seg.done) settled();
     } else if (final) i = next; // an opening tag that never ends: shown as it is
     else {
       md(i);
-      return out;
+      return done();
     }
   }
   md(text.length);
-  return out;
+  return done();
 }
 
 /** A quick check whether the text can have a widget at all. */
