@@ -613,6 +613,8 @@ export const HELP = md([
   "| Keyword | What you get | Rotates |",
   "|---|---|:---:|",
   ...SAMPLES.map((s) => `| \`${s.key}\` | ${s.about} | ${s.rotate ? "✓" : ""} |`),
+  "| `/search` | calls web_search, then answers with the links | |",
+  "| `/read` | web_search, then open_page on the first result, then the answer | |",
   "| `/help` | this list | |",
   "",
   "Effort sets the thinking length: None = no thinking, Low = short, High = longer, Max = very long. `[mock-error]` fails the request before streaming starts.",

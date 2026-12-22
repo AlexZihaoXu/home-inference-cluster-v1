@@ -41,7 +41,7 @@ beforeAll(async () => {
   mkdirSync(uiDir, { recursive: true });
   writeFileSync(join(uiDir, "index.html"), "<!doctype html><title>t</title><div id=root></div>");
   const config = parseConfig(
-    { node: { url: nodeUrl, key_file: join(dir, "key") }, data_dir: join(dir, "data"), ui_dir: uiDir, incognito_ttl_s: 1 },
+    { node: { url: nodeUrl, key_file: join(dir, "key") }, data_dir: join(dir, "data"), ui_dir: uiDir, incognito_ttl_s: 1, web_tools: "stub" },
     (p) => readFileSync(p, "utf8"),
   );
   app = createApp(config, { flushMs: 50, keepMs: 500 });
@@ -351,6 +351,50 @@ describe("web server against the mock node", () => {
     expect(v.messages[1].thinking.length).toBeGreaterThan(0);
     expect(v.messages[1].stopReason).toBe("length");
   });
+
+  test("web tools: search, open a page, answer; steps, sources and stats; follow-up, retry and branch keep them", async () => {
+    const { chat } = await api("/api/chats", { method: "POST", json: {} });
+    const sent = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "What's new with RISC-V? /read" } });
+    const evs = await readEvents(`/api/chats/${chat.id}/stream`);
+    const starts = evs.filter((e) => e.event === "tool_start");
+    const ends = evs.filter((e) => e.event === "tool_end");
+    expect(starts.map((e) => e.data.name)).toEqual(["web_search", "open_page"]);
+    expect(starts[0]!.data.args.query).toContain("RISC-V");
+    expect(ends.map((e) => e.data.isError)).toEqual([false, false]);
+    expect(ends[0]!.data.view.kind).toBe("search");
+    expect(ends[1]!.data.view).toMatchObject({ kind: "page", finalUrl: "https://en.wikipedia.org/wiki/Special:Search" });
+    expect(evs.some((e) => e.event === "end" && e.data.status === "done")).toBe(true);
+
+    let view = await waitIdle(chat.id);
+    const reply = view.messages[1];
+    expect(reply.id).toBe(sent.messageId);
+    expect(reply.status).toBe("done");
+    expect(reply.content).toContain("Here is what I found");
+    expect(reply.steps.map((s: any) => [s.name, s.status])).toEqual([["web_search", "done"], ["open_page", "done"]]);
+    expect(reply.sources.map((s: any) => s.url)).toContain("https://en.wikipedia.org/wiki/Special:Search");
+    expect(reply.stats.modelTurns).toBe(3);
+    expect(reply.stats.toolMs).toBeGreaterThanOrEqual(0);
+    expect(reply.stats.outputTokens).toBeGreaterThan(10);
+    expect(reply.stats.generationSource).toBe("engine");
+
+    // A follow-up sends the tool turns back to the node (it must accept them) and answers normally.
+    const f = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "thanks /short", parentId: reply.id } });
+    view = await waitIdle(chat.id);
+    expect(view.messages[3].id).toBe(f.messageId);
+    expect(view.messages[3].status).toBe("done");
+    expect(view.messages[3].steps).toEqual([]);
+    expect(view.messages[1].steps).toHaveLength(2);
+
+    // Retry of the tool reply runs the tools again; branch copies the steps.
+    await api(`/api/chats/${chat.id}/retry`, { method: "POST", json: { messageId: reply.id } });
+    view = await waitIdle(chat.id);
+    expect(view.messages[1].versions.ids).toHaveLength(2);
+    expect(view.messages[1].steps).toHaveLength(2);
+    const b = await api(`/api/chats/${chat.id}/branch`, { method: "POST", json: { messageId: view.messages[1].id } });
+    const copy = await api(`/api/chats/${b.chat.id}`);
+    expect(copy.messages[1].steps.map((s: any) => s.name)).toEqual(["web_search", "open_page"]);
+    expect(copy.messages[1].sources).toEqual(view.messages[1].sources);
+  }, 30_000);
 
   test("an empty answer after thinking ends cleanly; /help lists the keywords", async () => {
     const { chat } = await api("/api/chats", { method: "POST", json: {} });

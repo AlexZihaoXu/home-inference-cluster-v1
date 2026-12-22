@@ -55,6 +55,7 @@ async function main() {
       node: { url: nodeUrl, key_file: join(dir, "key") },
       data_dir: join(dir, "data"),
       ui_dir: join(dir, "ui"),
+      web_tools: "stub",
     }),
   );
   const web = Bun.spawn(["bun", bundle], { env: { ...process.env, WEB_CONFIG: join(dir, "config.json") }, stdout: "pipe", stderr: "inherit" });
@@ -78,12 +79,38 @@ async function main() {
       if (reply.status !== "done") throw new Error(`reply ended with ${reply.status}: ${reply.error}`);
       if (!reply.content.includes("|") || !reply.thinking) throw new Error("reply is missing the table or the thinking");
       console.log(`bundle smoke: ok (title "${data.chat.title}", ${reply.content.length} chars)`);
-      return;
+      break;
     }
     if (reply?.status === "error") throw new Error(`reply ended with error: ${reply.error}`);
     if (Date.now() > deadline) throw new Error(`timed out: ${JSON.stringify(reply)} title=${data.chat.title}`);
     await Bun.sleep(100);
   }
+
+  // Tools through the bundled agent: search, open a page (stub tools: no network), answer.
+  const tools = await post(`/api/chats/${chat.id}/messages`, { text: "RISC-V news /read", parentId: sent.messageId, attachments: [], effort: "low" });
+  for (const end = Date.now() + 20_000; ; ) {
+    const data = (await (await fetch(`${base}/api/chats/${chat.id}`)).json()) as any;
+    const reply = data.messages.find((m: any) => m.id === tools.messageId);
+    if (reply && reply.status !== "streaming") {
+      const names = reply.steps.map((s: any) => `${s.name}:${s.status}`).join(",");
+      if (reply.status !== "done" || names !== "web_search:done,open_page:done" || reply.sources.length === 0) {
+        throw new Error(`tool reply: ${reply.status} ${reply.error ?? ""} steps=${names} sources=${reply.sources.length}`);
+      }
+      console.log(`bundle smoke: tools ok (${names}, ${reply.sources.length} sources)`);
+      break;
+    }
+    if (Date.now() > end) throw new Error(`tool reply timed out: ${JSON.stringify(reply)}`);
+    await Bun.sleep(100);
+  }
+
+  // The page reader's libraries (linkedom, Readability, Turndown) after bundling.
+  const out = join(dir, "extract");
+  const built = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../src/web/extract.ts")], target: "bun", outdir: out, minify: { syntax: true, whitespace: true } });
+  if (!built.success) throw new Error(`building extract.ts failed: ${built.logs.join("; ")}`);
+  const { htmlToMarkdown } = (await import(join(out, "extract.js"))) as typeof import("../src/web/extract.ts");
+  const page = htmlToMarkdown(`<html><head><title>Bundled</title></head><body><article><h1>Bundled</h1>${"<p>Readable paragraph text for the bundle check, long enough for Readability.</p>".repeat(6)}<pre><code>x = 1</code></pre></article></body></html>`);
+  if (!page.markdown.includes("Readable paragraph") || !page.markdown.includes("```")) throw new Error(`extraction after bundling failed: ${page.markdown.slice(0, 200)}`);
+  console.log(`bundle smoke: page reader ok (${page.markdown.length} chars)`);
 }
 
 let code = 0;

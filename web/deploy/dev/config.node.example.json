@@ -7,5 +7,6 @@
   "product_name": "Placeholder",
   "user_name": "Default User",
   "incognito_ttl_s": 600,
-  "max_upload_mib": 10
+  "max_upload_mib": 10,
+  "web_tools": "real"
 }

@@ -19,7 +19,12 @@ export interface NodeFinal {
 /** Stored in messages.stats (JSON). Version 1. */
 export interface StoredStats {
   v: 1;
+  /** The node's report for the (last) model turn. */
   node: NodeFinal | null;
+  /** Replies that used tools: every model turn's report, in order (node is the last), and the time
+   * spent running tools. Absent for single-turn replies. */
+  turns?: Array<NodeFinal | null>;
+  toolMs?: number;
   /** Measured by the web server, in ms since the run started (the message was accepted). */
   firstTokenMs: number | null;
   lastTokenMs: number | null;
@@ -51,6 +56,10 @@ export interface AnswerStats {
   totalMs: number | null;
   /** The effort level the node applied. */
   effort: string | null;
+  /** Model turns in the reply (1 without tools; each tool round adds one). */
+  modelTurns: number;
+  /** Time spent running tools (searching, opening pages); null without tools. */
+  toolMs: number | null;
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
@@ -98,10 +107,44 @@ export function parseStats(raw: string | null): StoredStats | null {
   }
 }
 
+const sum = (xs: Array<number | null | undefined>): number | null => {
+  if (xs.length === 0 || xs.some((x) => x == null)) return null;
+  return (xs as number[]).reduce((a, b) => a + b, 0);
+};
+
+/**
+ * A reply with several model turns (tool calls in between), as one report:
+ * - output tokens, prompt-read tokens and times, queue time: summed over the turns;
+ * - prompt and cached tokens: the last turn's (the final conversation size);
+ * - generation and prompt speed: summed tokens over summed time (engine timings only; the
+ *   measured fallback would count the tool time, so it is not used);
+ * - time to first token and total time: of the whole reply (measured by the web server).
+ * A sum is null when any turn lacks the field.
+ */
+export function combineTurns(turns: Array<NodeFinal | null>): NodeFinal | null {
+  const ts = turns.filter((t): t is NodeFinal => t !== null);
+  if (ts.length === 0) return null;
+  if (ts.length !== turns.length) return null;
+  const last = ts[ts.length - 1]!;
+  return {
+    promptTokens: last.promptTokens,
+    cachedTokens: last.cachedTokens,
+    completionTokens: sum(ts.map((t) => t.completionTokens)),
+    queueMs: sum(ts.map((t) => t.queueMs)),
+    promptN: sum(ts.map((t) => t.promptN)),
+    promptMs: sum(ts.map((t) => t.promptMs)),
+    predictedN: sum(ts.map((t) => t.predictedN)),
+    predictedMs: sum(ts.map((t) => t.predictedMs)),
+    effort: last.effort,
+    finishReason: last.finishReason,
+  };
+}
+
 /** Stored stats → the numbers to show. */
 export function deriveStats(s: StoredStats | null): AnswerStats | null {
   if (!s) return null;
-  const n = s.node;
+  const multi = Array.isArray(s.turns) && s.turns.length > 1;
+  const n = multi ? combineTurns(s.turns!) : s.node;
   const outputTokens = n?.completionTokens ?? null;
 
   // Generation speed: the engine's own decode timing when it sent one; else measured here from the
@@ -111,7 +154,7 @@ export function deriveStats(s: StoredStats | null): AnswerStats | null {
   if (n?.predictedN && n.predictedMs && n.predictedMs > 0) {
     generationTps = (n.predictedN / n.predictedMs) * 1000;
     generationSource = "engine";
-  } else if (outputTokens !== null && outputTokens >= 2 && s.firstTokenMs !== null && s.lastTokenMs !== null && s.lastTokenMs > s.firstTokenMs) {
+  } else if (!multi && outputTokens !== null && outputTokens >= 2 && s.firstTokenMs !== null && s.lastTokenMs !== null && s.lastTokenMs > s.firstTokenMs) {
     generationTps = ((outputTokens - 1) / (s.lastTokenMs - s.firstTokenMs)) * 1000;
     generationSource = "measured";
   }
@@ -130,6 +173,8 @@ export function deriveStats(s: StoredStats | null): AnswerStats | null {
     ttftMs: s.firstTokenMs,
     queueMs: n?.queueMs ?? null,
     totalMs: s.totalMs,
-    effort: n?.effort ?? null,
+    effort: n?.effort ?? s.node?.effort ?? null,
+    modelTurns: multi ? s.turns!.length : 1,
+    toolMs: multi || s.toolMs ? (s.toolMs ?? null) : null,
   };
 }

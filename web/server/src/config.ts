@@ -16,6 +16,9 @@ export interface Config {
   maxUploadBytes: number;
   /** Folder with the built UI (index.html + assets). */
   uiDir: string;
+  /** The chat's web tools: "real" (search and open pages on the internet), "stub" (canned results,
+   * no network; for screenshots and tests) or "off". Only used when the node's model takes tools. */
+  webTools: "real" | "stub" | "off";
 }
 
 type RawConfig = {
@@ -28,10 +31,11 @@ type RawConfig = {
   incognito_ttl_s?: number;
   max_upload_mib?: number;
   ui_dir?: string;
+  web_tools?: string;
 };
 
 const KNOWN = new Set([
-  "listen", "allowed_hosts", "node", "data_dir", "product_name", "user_name", "incognito_ttl_s", "max_upload_mib", "ui_dir",
+  "listen", "allowed_hosts", "node", "data_dir", "product_name", "user_name", "incognito_ttl_s", "max_upload_mib", "ui_dir", "web_tools",
 ]);
 
 export function parseConfig(raw: RawConfig, readKey: (path: string) => string): Config {
@@ -43,6 +47,8 @@ export function parseConfig(raw: RawConfig, readKey: (path: string) => string): 
   if (key.length < 16) throw new Error("config: the node key file looks empty");
   const port = raw.listen?.port ?? 8480;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("config: listen.port is invalid");
+  const webTools = raw.web_tools ?? "real";
+  if (webTools !== "real" && webTools !== "stub" && webTools !== "off") throw new Error('config: web_tools must be "real", "stub" or "off"');
   return {
     listen: { host: raw.listen?.host ?? "127.0.0.1", port },
     allowedHosts: raw.allowed_hosts ?? [],
@@ -53,6 +59,7 @@ export function parseConfig(raw: RawConfig, readKey: (path: string) => string): 
     incognitoTtlS: raw.incognito_ttl_s ?? 600,
     maxUploadBytes: Math.round((raw.max_upload_mib ?? 10) * 1024 * 1024),
     uiDir: raw.ui_dir ?? "./public",
+    webTools,
   };
 }
 

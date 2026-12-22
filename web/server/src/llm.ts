@@ -1,7 +1,7 @@
-// The model side: our node as an OpenAI-compatible provider for pi (pi-ai + pi-agent-core),
-// with no tools. Effort levels come from the node's /v1/models.
+// The model side: our node as an OpenAI-compatible provider for pi (pi-ai + pi-agent-core), with
+// the web tools when the node's model takes tools. Effort levels come from the node's /v1/models.
 
-import { Agent } from "@earendil-works/pi-agent-core";
+import { Agent, type AgentTool } from "@earendil-works/pi-agent-core";
 import {
   createModels,
   createProvider,
@@ -11,11 +11,20 @@ import {
   type Model,
   type MutableModels,
   type TextContent,
+  type ToolCall,
+  type ToolResultMessage,
   type Usage,
 } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
+import type { StepView, StoredSteps } from "./steps.ts";
+import { TOOLS_PROMPT } from "./web/tools.ts";
+
+/** Tool calls allowed in one reply; later calls get an error result asking for the answer. */
+export const MAX_TOOL_CALLS = 8;
+/** Model turns in one reply, as a backstop. */
+export const MAX_MODEL_TURNS = 12;
 
 /** The node's effort vocabulary (docs/node-api.md §5), in order. */
 export const NODE_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
@@ -84,6 +93,7 @@ export function buildModel(info: NodeModelInfo, nodeUrl: string): Model<"openai-
       maxTokensField: "max_completion_tokens",
       promptCacheKeyMode: "disabled",
       sendSessionAffinityHeaders: false,
+      supportsStrictMode: false,
     },
   };
 }
@@ -97,33 +107,59 @@ export interface HistoryItem {
   role: "user" | "assistant";
   text: string;
   images?: Array<{ data: string; mimeType: string }>;
+  /** A reply that used tools: its model turns, calls and results. */
+  steps?: StoredSteps | null;
   timestamp: number;
 }
 
-/** Our stored path → pi messages. Old thinking is not sent back; empty replies keep the turn order. */
+/**
+ * Our stored path → pi messages. Old thinking is not sent back; empty replies keep the turn order.
+ * A reply that used tools becomes its turns again: assistant (text + tool calls), the tool results,
+ * …, and the last turn's text. A call without a stored result (the reply was stopped) gets an error
+ * result, and a reply that ended on tool calls gets "(no reply)" after them, so the node always sees
+ * a complete exchange.
+ */
 export function toPiMessages(items: HistoryItem[], model: Model<"openai-completions">): Message[] {
-  return items.map((m): Message => {
+  const out: Message[] = [];
+  const assistant = (content: AssistantMessage["content"], timestamp: number, stopReason: AssistantMessage["stopReason"] = "stop"): AssistantMessage => ({
+    role: "assistant", content, api: "openai-completions", provider: "node", model: model.id, usage: ZERO_USAGE, stopReason, timestamp,
+  });
+  for (const m of items) {
     if (m.role === "user") {
       const images: ImageContent[] = (m.images ?? []).map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));
       const text: TextContent = { type: "text", text: m.text };
-      return { role: "user", content: images.length ? [text, ...images] : m.text, timestamp: m.timestamp };
+      out.push({ role: "user", content: images.length ? [text, ...images] : m.text, timestamp: m.timestamp });
+      continue;
     }
-    const msg: AssistantMessage = {
-      role: "assistant",
-      content: [{ type: "text", text: m.text || "(no reply)" }],
-      api: "openai-completions",
-      provider: "node",
-      model: model.id,
-      usage: ZERO_USAGE,
-      stopReason: "stop",
-      timestamp: m.timestamp,
-    };
-    return msg;
-  });
+    const turns = m.steps?.turns.filter((t) => t.calls.length > 0 || t.text) ?? [];
+    if (!turns.some((t) => t.calls.length > 0)) {
+      out.push(assistant([{ type: "text", text: m.text || "(no reply)" }], m.timestamp));
+      continue;
+    }
+    for (const t of turns) {
+      if (t.calls.length === 0) {
+        out.push(assistant([{ type: "text", text: t.text || "(no reply)" }], m.timestamp));
+        continue;
+      }
+      const calls: ToolCall[] = t.calls.map((c) => ({ type: "toolCall", id: c.id, name: c.name, arguments: c.args as ToolCall["arguments"] }));
+      out.push(assistant([...(t.text ? [{ type: "text" as const, text: t.text }] : []), ...calls], m.timestamp, "toolUse"));
+      for (const c of t.calls) {
+        const r = t.results.find((x) => x.id === c.id);
+        const result: ToolResultMessage = {
+          role: "toolResult", toolCallId: c.id, toolName: c.name, isError: r ? r.isError : true, timestamp: m.timestamp,
+          content: [{ type: "text", text: r ? r.content : "Not run: the reply was stopped." }],
+        } as ToolResultMessage;
+        out.push(result);
+      }
+    }
+    if (turns[turns.length - 1]!.calls.length > 0) out.push(assistant([{ type: "text", text: "(no reply)" }], m.timestamp));
+  }
+  return out;
 }
 
-export function systemPrompt(now = new Date()): string {
-  return `You are a helpful assistant. Answer in Markdown when it helps. Current date: ${now.toISOString().slice(0, 10)}.`;
+export function systemPrompt(now = new Date(), tools = false): string {
+  const base = `You are a helpful assistant. Answer in Markdown when it helps. Current date: ${now.toISOString().slice(0, 10)}.`;
+  return tools ? `${base}\n\n${TOOLS_PROMPT}` : base;
 }
 
 export class NodeClient {
@@ -174,11 +210,17 @@ export class NodeClient {
     return this.pending;
   }
 
-  status(): { model: string | null; maxContext: number | null; images: boolean; effort: EffortInfo; reachable: boolean } {
+  /** Whether the node's model takes tools. */
+  takesTools(): boolean {
+    return this.info?.capabilities?.tools === true;
+  }
+
+  status(): { model: string | null; maxContext: number | null; images: boolean; tools: boolean; effort: EffortInfo; reachable: boolean } {
     return {
       model: this.info?.id ?? null,
       maxContext: this.info?.max_context ?? null,
       images: this.info?.capabilities?.images ?? false,
+      tools: this.takesTools(),
       effort: effortInfo(this.info),
       reachable: this.info !== null && Date.now() - this.fetchedAt < 5 * 60_000,
     };
@@ -191,42 +233,72 @@ export class NodeClient {
     return typeof requested === "string" && ids.includes(requested) ? (requested as NodeLevel) : e.default;
   }
 
-  /** Write one reply for the given history (ending with a user message). */
+  /** Write one reply for the given history (ending with a user message). Tools are used only when
+   * given and the node's model takes them. */
   async generate(opts: {
     history: HistoryItem[];
     effort: NodeLevel;
     sessionId: string;
     signal: AbortSignal;
     sink: GenerateSink;
+    tools?: AgentTool[];
   }): Promise<GenerateResult> {
     await this.refresh();
     const model = this.model!;
+    const tools = opts.tools?.length && this.takesTools() ? opts.tools : [];
     // pi keeps usage but not the node's `timings` (or the applied effort): read them from the raw
-    // chunks, which pi hands to this hook before it parses each one.
+    // chunks, which pi hands to this hook before it parses each one. One report per model turn.
     let node: NodeFinal | null = null;
+    const nodeTurns: Array<NodeFinal | null> = [];
+    let toolCalls = 0;
+    let turns = 0;
     const agent = new Agent({
       initialState: {
-        systemPrompt: systemPrompt(),
+        systemPrompt: systemPrompt(new Date(), tools.length > 0),
         model,
         thinkingLevel: toPiLevel(opts.effort),
-        tools: [],
+        tools,
         messages: toPiMessages(opts.history, model),
       },
       streamFn: (m, ctx, o) => this.models.streamSimple(m, ctx, o),
       sessionId: opts.sessionId,
       identity: { attribution: null },
+      toolExecution: "sequential",
       onProviderStreamEvent: (chunk) => {
         node = readNodeChunk(node, chunk);
       },
+      beforeToolCall: async () => {
+        toolCalls++;
+        if (toolCalls > MAX_TOOL_CALLS) {
+          return { block: true, reason: `Tool limit reached (${MAX_TOOL_CALLS} calls in one reply). Answer now with what you have.` };
+        }
+        return undefined;
+      },
+      finishTurn: () => (++turns >= MAX_MODEL_TURNS ? { action: "end" } : undefined),
     });
     let final: AssistantMessage | null = null;
     agent.subscribe((ev) => {
-      if (ev.type === "message_update") {
+      if (ev.type === "message_start" && ev.message.role === "assistant") {
+        node = null;
+        opts.sink.turnStart();
+      } else if (ev.type === "message_update") {
         const a = ev.assistantMessageEvent;
         if (a.type === "thinking_delta") opts.sink.thinking(a.delta);
         else if (a.type === "text_delta") opts.sink.text(a.delta);
       } else if (ev.type === "message_end" && ev.message.role === "assistant") {
         final = ev.message as AssistantMessage;
+        nodeTurns.push(node);
+        const calls = final.content.filter((c): c is ToolCall => c.type === "toolCall");
+        opts.sink.turnEnd(calls.map((c) => ({ id: c.id, name: c.name, args: (c.arguments ?? {}) as Record<string, unknown> })));
+      } else if (ev.type === "tool_execution_start") {
+        opts.sink.toolStart(ev.toolCallId);
+      } else if (ev.type === "tool_execution_end") {
+        const r = ev.result as { content?: Array<{ type: string; text?: string }>; details?: { view?: StepView } } | undefined;
+        const content = (r?.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
+        opts.sink.toolEnd({
+          id: ev.toolCallId, name: ev.toolName, isError: ev.isError, content,
+          view: r?.details?.view ?? null, ms: typeof ev.durationMs === "number" ? Math.round(ev.durationMs) : null,
+        });
       }
     });
     const onAbort = () => agent.abort();
@@ -241,9 +313,9 @@ export class NodeClient {
     const msg = final as AssistantMessage | null;
     if (!msg) return opts.signal.aborted ? { status: "stopped" } : { status: "error", error: agent.state.errorMessage ?? "no reply" };
     const usage = { input: msg.usage.input, output: msg.usage.output, cacheRead: msg.usage.cacheRead, stopReason: msg.stopReason, durationMs: msg.durationMs ?? null };
-    if (msg.stopReason === "aborted" || opts.signal.aborted) return { status: "stopped", usage, node };
-    if (msg.stopReason === "error") return { status: "error", error: msg.errorMessage ?? "the node reported an error", usage, node };
-    return { status: "done", usage, node };
+    if (msg.stopReason === "aborted" || opts.signal.aborted) return { status: "stopped", usage, nodeTurns };
+    if (msg.stopReason === "error") return { status: "error", error: msg.errorMessage ?? "the node reported an error", usage, nodeTurns };
+    return { status: "done", usage, nodeTurns };
   }
 
   /** A short chat title from the first exchange. Thinking off where the model allows it. */

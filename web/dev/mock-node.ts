@@ -11,6 +11,10 @@
 // Run: MOCK_NODE_KEY=... (or MOCK_NODE_KEY_FILE=path) bun web/dev/mock-node.ts [--host 127.0.0.1] [--port 8491]
 // Samples: web/dev/samples.ts. Put a keyword in the message ("/table", "/code", "/long", "/error", …);
 // "/help" lists them; other messages rotate through the library.
+// Tools: when the request carries `tools`, "/search" makes the mock call web_search (streamed as
+// delta.tool_calls with finish_reason "tool_calls", like the real node), and "/read" searches, then
+// opens the first result with open_page; after the tool results come back it answers citing the
+// links it got. The tools themselves run in the web server (real or stub, per its web_tools).
 // Speed: MOCK_TOKENS_PER_S (default 80, ±30% jitter), MOCK_SLOW_TOKENS_PER_S (default 4, for "/slow"),
 // MOCK_STALL_S (default 15, for "/stall"), MOCK_THINK_SCALE (scales thinking length, default 1).
 
@@ -48,7 +52,7 @@ function modelInfo() {
     status: "ready",
     max_context: 204800,
     slots: 2,
-    capabilities: { thinking: true, tools: false, images: true },
+    capabilities: { thinking: true, tools: true, images: true },
     thinking: { levels: [...LEVELS], default: "low", can_disable: true },
     defaults: { max_tokens: 16384, reasoning_effort: "low", temperature: 1.0 },
     fingerprint: "fp_mock000000000000",
@@ -78,7 +82,40 @@ function mapEffort(raw: unknown): Level {
 }
 
 type Part = { type: string; text?: string };
-type Msg = { role: string; content: string | Part[] | null };
+type Msg = { role: string; content: string | Part[] | null; tool_calls?: Array<{ function?: { name?: string } }> };
+
+type ToolPlan = { calls: Array<{ name: string; args: Record<string, unknown> }> } | { answer: string };
+
+/** "/search" and "/read": which tool to call next, or the final answer once the results are in. */
+function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
+  const wantsRead = /(^|\s)\/read\b/i.test(userText);
+  const wantsSearch = wantsRead || /(^|\s)\/search\b/i.test(userText);
+  if (!wantsSearch) return null;
+  // Tool results since the last user message.
+  let i = messages.length - 1;
+  while (i >= 0 && messages[i]!.role !== "user") i--;
+  const after = messages.slice(i + 1);
+  const results = after.filter((m) => m.role === "tool").map((m) => (typeof m.content === "string" ? m.content : ""));
+  const opened = after.some((m) => m.tool_calls?.some((c) => c.function?.name === "open_page"));
+  const query = userText.replace(/(^|\s)\/(search|read)\b/gi, " ").replace(/\s+/g, " ").trim() || "latest news";
+  if (results.length === 0) return { calls: [{ name: "web_search", args: { query: query.slice(0, 120) } }] };
+  const urls = [...results.join("\n").matchAll(/^\s*URL: (\S+)/gm)].map((m) => m[1]!);
+  const titles = [...results.join("\n").matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]!);
+  if (wantsRead && !opened && urls[0]) return { calls: [{ name: "open_page", args: { url: urls[0] } }] };
+  const failed = results.some((r) => /^(This URL can't|Opening the page failed|The search failed|Search is not available)/.test(r));
+  const lines = urls.slice(0, 3).map((u, k) => `- [${titles[k] ?? u}](${u})`);
+  const answer = failed && urls.length === 0
+    ? "I couldn't get anything from the web this time, so this answer is from memory only."
+    : [
+        `Here is what I found about **${query}**${opened ? ", after reading the first page" : ""}:`,
+        "",
+        "The results agree on the main point, and the most recent one adds a detail from this week. The page I read gives the background in more depth.",
+        "",
+        "Sources:",
+        ...lines,
+      ].join("\n");
+  return { answer };
+}
 
 function lastUserText(messages: Msg[]): { text: string; images: number } {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -189,10 +226,17 @@ function chat(req: Request, body: Record<string, unknown>): Response {
   let sample: Sample;
   let thinking: string;
   let answer: string;
+  let plan: ToolPlan | null = null;
   if (isTitleRequest(text)) {
     sample = { key: "title", about: "", titles: [], think: [], answer: titleFor(text), behaviour: "instant", rotate: false };
     thinking = "";
     answer = sample.answer;
+  } else if (Array.isArray(body.tools) && (plan = toolPlan(messages, text))) {
+    sample = { key: "/search", about: "", titles: [], think: [], answer: "", rotate: false };
+    thinking = level === "none" ? "" : "calls" in plan
+      ? `The user wants current information. I should use ${plan.calls[0]!.name === "web_search" ? "web_search to look it up" : "open_page to read the first result"}.`
+      : "I have the tool results. Summarise them and cite the links.";
+    answer = "answer" in plan ? plan.answer : "";
   } else {
     const picked = keywordSample(text);
     sample =
@@ -204,7 +248,8 @@ function chat(req: Request, body: Record<string, unknown>): Response {
   }
   const behaviour = sample.behaviour;
   if (behaviour === "empty" || behaviour === "truncated") answer = "";
-  const finishReason = behaviour === "truncated" ? "length" : "stop";
+  const calls = plan && "calls" in plan ? plan.calls.map((c, k) => ({ id: `call_${crypto.randomUUID().slice(0, 8)}${k}`, ...c })) : [];
+  const finishReason = calls.length ? "tool_calls" : behaviour === "truncated" ? "length" : "stop";
 
   const id = `chatcmpl-${crypto.randomUUID().slice(0, 12)}`;
   const created = Math.floor(Date.now() / 1000);
@@ -219,7 +264,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
     const n = tokens(thinking).length + tokens(answer).length;
     return Response.json({
       id, object: "chat.completion", created, model: MODEL_ID, system_fingerprint: "fp_mock000000000000",
-      choices: [{ index: 0, message: { role: "assistant", content: answer, ...(thinking ? { reasoning_content: thinking } : {}) }, finish_reason: finishReason, ...truncatedField }],
+      choices: [{ index: 0, message: { role: "assistant", content: calls.length ? null : answer, ...(thinking ? { reasoning_content: thinking } : {}), ...(calls.length ? { tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } })) } : {}) }, finish_reason: finishReason, ...truncatedField }],
       usage: { prompt_tokens: promptTokens, completion_tokens: n, total_tokens: promptTokens + n, prompt_tokens_details: { cached_tokens: cached } },
       reasoning_effort: level,
       timings: { queue_ms: 0, prompt_n: promptN, prompt_ms: round1(promptN / PROMPT_TOKENS_PER_S * 1000), predicted_n: n, predicted_ms: round1(n / tokensPerS * 1000) },
@@ -282,6 +327,18 @@ function chat(req: Request, body: Record<string, unknown>): Response {
           due = performance.now();
           if (!(await emit("content", answer.slice(cut)))) return;
         } else if (!(await emit("content", answer))) return;
+
+        // Tool calls: the id and name first, then the arguments in a few pieces (OpenAI's stream form).
+        for (const [k, c] of calls.entries()) {
+          if (signal.aborted) return;
+          controller.enqueue(chunk({ tool_calls: [{ index: k, id: c.id, type: "function", function: { name: c.name, arguments: "" } }] }));
+          const argText = JSON.stringify(c.args);
+          for (let at = 0; at < argText.length; at += 12) {
+            controller.enqueue(chunk({ tool_calls: [{ index: k, function: { arguments: argText.slice(at, at + 12) } }] }));
+            n++;
+            await pace();
+          }
+        }
 
         if (behaviour === "error") {
           controller.enqueue(line({ error: { code: "engine_error", type: "api_error", message: "mock engine failure mid-stream", param: null, request_id: `req_${crypto.randomUUID().slice(0, 12)}` } }));

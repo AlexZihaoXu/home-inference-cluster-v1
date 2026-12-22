@@ -8,7 +8,11 @@ import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from 
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
 import { errorText, parseEventId, RunManager, type Generate, type Run, type WireEvent } from "./runs.ts";
 import { deriveStats, parseStats } from "./stats.ts";
+import { parseSteps, searchUrlsOf, sourcesOf, uiSteps } from "./steps.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
+import { AllowedLinks } from "./web/links.ts";
+import { ExaKeylessProvider, StubSearchProvider, type SearchProvider } from "./web/search.ts";
+import { makeWebTools, SafePageReader, StubPageReader, type PageReader } from "./web/tools.ts";
 
 export interface App {
   fetch(req: Request, server: Server<unknown>): Promise<Response>;
@@ -92,7 +96,10 @@ export function snippetAround(text: string | null, q: string, width = 60): strin
   return `${start > 0 ? "…" : ""}${flat.slice(start, end)}${end < flat.length ? "…" : ""}`;
 }
 
-export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: number; keepMs?: number } = {}): App {
+export function createApp(
+  config: Config,
+  opts: { node?: NodeClient; flushMs?: number; keepMs?: number; webTools?: { search: SearchProvider; pages: PageReader } } = {},
+): App {
   mkdirSync(config.dataDir, { recursive: true });
   const filesDir = join(config.dataDir, "attachments");
   mkdirSync(filesDir, { recursive: true });
@@ -103,6 +110,13 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
   const node = opts.node ?? new NodeClient(config.node.url, config.node.key, config.node.model);
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
+  const web =
+    opts.webTools ??
+    (config.webTools === "real"
+      ? { search: new ExaKeylessProvider(), pages: new SafePageReader() }
+      : config.webTools === "stub"
+        ? { search: new StubSearchProvider(700), pages: new StubPageReader(700) }
+        : null);
 
   const runs = new RunManager({
     newId: () => newId(12),
@@ -110,7 +124,7 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
     keepMs: opts.keepMs,
     persistence: {
       flush(run, rows) {
-        store.updatePartial(run.messageId, run.text, run.thinking, run.thinkingMs);
+        store.updatePartial(run.messageId, run.text, run.thinking, run.thinkingMs, run.storedSteps());
         store.saveRunEvents(run.id, rows, run.seq);
       },
       finish(run) {
@@ -118,6 +132,7 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
           content: run.text, thinking: run.thinking, thinkingMs: run.thinkingMs,
           status: run.status === "running" ? "interrupted" : run.status, error: run.error, usage: run.usage,
           stats: run.stats(),
+          steps: run.storedSteps(),
         });
         store.finishRun(run.id, run.status, run.seq);
         store.touchChat(run.chatId, ttl);
@@ -177,11 +192,14 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
       chat: chatSummary(c),
       messages: path.map((m) => {
         const sib = tree.siblingsOf(m.id);
+        const steps = m.role === "assistant" ? parseSteps(m.steps) : null;
         return {
           id: m.id, parentId: m.parent_id, role: m.role, content: m.content, thinking: m.thinking,
           thinkingMs: m.thinking_ms, status: m.status, error: m.error, effort: m.effort, createdAt: m.created_at,
           stopReason: stopReasonOf(m.usage),
           stats: m.role === "assistant" ? deriveStats(parseStats(m.stats)) : null,
+          steps: uiSteps(steps),
+          sources: sourcesOf(steps, m.content),
           versions: { index: sib.findIndex((s) => s.id === m.id), ids: sib.map((s) => s.id) },
           attachments: (atts.get(m.id) ?? []).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime })),
         };
@@ -194,6 +212,7 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
     const items: HistoryItem[] = [];
     for (const m of path) {
       const item: HistoryItem = { role: m.role, text: m.content, timestamp: m.created_at };
+      if (m.role === "assistant") item.steps = parseSteps(m.steps);
       if (m.role === "user") {
         const atts = store.attachmentsOfMessage(m.id);
         if (atts.length) {
@@ -220,7 +239,18 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
     const path = new Tree(store.messagesOf(chat.id)).pathTo(a.parent_id);
     const generate: Generate = async (signal, sink) => {
       const history = await historyFor(path);
-      return node.generate({ history, effort, sessionId: chat.id, signal, sink });
+      // open_page may only open links from the user's messages and the search results on this path
+      // (and from this reply's own searches, added as they come in).
+      let tools;
+      if (web) {
+        const allowed = new AllowedLinks();
+        for (const m of path) {
+          if (m.role === "user") allowed.addText(m.content);
+          else for (const u of searchUrlsOf(parseSteps(m.steps))) allowed.add(u);
+        }
+        tools = makeWebTools({ search: web.search, pages: web.pages, allowed });
+      }
+      return node.generate({ history, effort, sessionId: chat.id, signal, sink, tools });
     };
     const run = runs.start(chat.id, a.id, effort, generate);
     store.insertRun({ id: run.id, chat_id: chat.id, message_id: a.id, effort });
@@ -347,7 +377,7 @@ export function createApp(config: Config, opts: { node?: NodeClient; flushMs?: n
           const row: MessageRow = store.insertMessage({
             chat_id: copy.id, parent_id: parent, role: src.role, content: src.content, thinking: src.thinking,
             thinking_ms: src.thinking_ms, status: src.status, error: src.error, effort: src.effort, usage: src.usage,
-            stats: src.stats,
+            stats: src.stats, steps: src.steps,
           });
           copied.push(...copyAttachments(src.id, copy.id, row.id));
           parent = row.id;

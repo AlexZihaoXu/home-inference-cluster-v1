@@ -43,6 +43,8 @@ CMD ["bun", "/app/mock-node.ts", "--host", "0.0.0.0", "--port", "8491"]
 
 FROM base AS runtime
 COPY --from=server /src/server/dist/ /app/
+# Licence of the third-party code in the bundle (src/web/ is partly adapted from pi-web-access, MIT).
+COPY --from=server /src/server/NOTICE /app/NOTICE
 COPY --from=ui /src/ui/dist/ /app/public/
 ENV WEB_CONFIG=/config/config.json NODE_ENV=production
 EXPOSE 8480

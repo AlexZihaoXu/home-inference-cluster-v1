@@ -110,7 +110,7 @@ describe("run timing", () => {
     run.onThinking("a");
     await Bun.sleep(30);
     run.onText("b");
-    run.finish({ status: "done", node: readAll([USAGE_CHUNK]) });
+    run.finish({ status: "done", nodeTurns: [readAll([USAGE_CHUNK])] });
     const s = run.stats();
     expect(s.firstTokenMs!).toBeGreaterThanOrEqual(25);
     expect(s.lastTokenMs!).toBeGreaterThanOrEqual(s.firstTokenMs! + 25);
@@ -150,6 +150,7 @@ describe("migration: messages.stats", () => {
     expect(store.db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(MIGRATIONS.length);
     const cols = store.db.query<{ name: string }, []>("PRAGMA table_info(messages)").all().map((c) => c.name);
     expect(cols).toContain("stats");
+    expect(cols).toContain("steps");
     expect(store.ensureDefaultUser("x").id).toBe("u1");
     const msgs = store.messagesOf("c1");
     expect(msgs.map((m) => m.content)).toEqual(["hello", "hi there"]);
@@ -177,6 +178,7 @@ describe("migration: messages.stats", () => {
     const store = new Store(join(dir, "new.sqlite"));
     const cols = store.db.query<{ name: string }, []>("PRAGMA table_info(messages)").all().map((c) => c.name);
     expect(cols).toContain("stats");
+    expect(cols).toContain("steps");
     store.close();
   });
 });

@@ -7,13 +7,14 @@
 // about once a second, and the final message when the run ends.
 
 import { deriveStats, type NodeFinal, type StoredStats } from "./stats.ts";
+import { uiSteps, type StepResult, type StoredSteps, type StoredTurn, type UiStep } from "./steps.ts";
 
 export type RunStatus = "running" | "done" | "stopped" | "error";
-export type Phase = "waiting" | "thinking" | "answering" | "ended";
+export type Phase = "waiting" | "thinking" | "answering" | "tool" | "ended";
 
 export interface WireEvent {
   seq: number;
-  type: "start" | "thinking" | "thinking_end" | "text" | "end" | "title" | "closed";
+  type: "start" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "end" | "title" | "closed";
   data: Record<string, unknown>;
 }
 
@@ -28,19 +29,26 @@ export interface Snapshot {
   text: string;
   thinkingMs: number | null;
   startedAt: number;
+  steps: UiStep[];
 }
 
 export interface GenerateSink {
   thinking(delta: string): void;
   text(delta: string): void;
+  /** A model turn begins (the first, or the next one after tool results). */
+  turnStart(): void;
+  /** The model turn ended, asking for these tool calls (none on the last turn). */
+  turnEnd(calls: Array<{ id: string; name: string; args: Record<string, unknown> }>): void;
+  toolStart(id: string): void;
+  toolEnd(result: StepResult): void;
 }
 
 export interface GenerateResult {
   status: "done" | "stopped" | "error";
   error?: string;
   usage?: unknown;
-  /** The node's final usage and timings, when it sent them (only on a normal finish). */
-  node?: NodeFinal | null;
+  /** The node's final usage and timings for each model turn, when it sent them. */
+  nodeTurns?: Array<NodeFinal | null>;
 }
 
 export type Generate = (signal: AbortSignal, sink: GenerateSink) => Promise<GenerateResult>;
@@ -66,7 +74,10 @@ export class Run {
   thinkingMs: number | null = null;
   error: string | null = null;
   usage: unknown = null;
-  node: NodeFinal | null = null;
+  nodeTurns: Array<NodeFinal | null> = [];
+  /** Each model turn's text, tool calls and results. */
+  readonly turns: StoredTurn[] = [];
+  toolMs = 0;
   /** When the first and the last token (thinking or answer) arrived, and when the run ended. */
   firstTokenAt: number | null = null;
   lastTokenAt: number | null = null;
@@ -75,6 +86,9 @@ export class Run {
   readonly abort = new AbortController();
   private thinkingStartedAt: number | null = null;
   private unsaved: WireEvent[] = [];
+  /** A new model turn began: its first thinking or text starts a new paragraph. */
+  private thinkingSep = false;
+  private textSep = false;
 
   constructor(
     readonly id: string,
@@ -102,6 +116,8 @@ export class Run {
     this.tokenArrived();
     if (this.thinkingStartedAt === null) this.thinkingStartedAt = Date.now();
     this.phase = "thinking";
+    if (this.thinkingSep && this.thinking.trim()) d = `${this.thinking.endsWith("\n\n") ? "" : this.thinking.endsWith("\n") ? "\n" : "\n\n"}${d}`;
+    this.thinkingSep = false;
     this.thinking += d;
     this.emit("thinking", { d });
   }
@@ -111,8 +127,49 @@ export class Run {
     this.tokenArrived();
     this.endThinking();
     this.phase = "answering";
+    const turn = this.turns[this.turns.length - 1];
+    if (turn) turn.text += d;
+    if (this.textSep && this.text.trim()) d = `${this.text.endsWith("\n\n") ? "" : this.text.endsWith("\n") ? "\n" : "\n\n"}${d}`;
+    this.textSep = false;
     this.text += d;
     this.emit("text", { d });
+  }
+
+  onTurnStart() {
+    if (this.status !== "running") return;
+    this.turns.push({ text: "", calls: [], results: [] });
+    this.thinkingSep = this.textSep = this.turns.length > 1;
+  }
+
+  onTurnEnd(calls: Array<{ id: string; name: string; args: Record<string, unknown> }>) {
+    if (this.status !== "running") return;
+    this.endThinking();
+    const turn = this.turns[this.turns.length - 1];
+    if (!turn) return;
+    turn.calls = calls.map((c) => ({ ...c, at: this.text.length }));
+  }
+
+  onToolStart(id: string) {
+    if (this.status !== "running") return;
+    const call = this.turns[this.turns.length - 1]?.calls.find((c) => c.id === id);
+    if (!call) return;
+    this.endThinking();
+    this.phase = "tool";
+    this.emit("tool_start", { id, name: call.name, args: call.args, at: call.at });
+  }
+
+  onToolEnd(r: StepResult) {
+    if (this.status !== "running") return;
+    const turn = this.turns.find((t) => t.calls.some((c) => c.id === r.id));
+    if (!turn || turn.results.some((x) => x.id === r.id)) return;
+    turn.results.push(r);
+    this.toolMs += r.ms ?? 0;
+    this.emit("tool_end", { id: r.id, isError: r.isError, view: r.view });
+  }
+
+  /** The steps to store, or null when no tool was called. */
+  storedSteps(): StoredSteps | null {
+    return this.turns.some((t) => t.calls.length > 0) ? { v: 1, turns: this.turns } : null;
   }
 
   private tokenArrived() {
@@ -121,9 +178,11 @@ export class Run {
     this.lastTokenAt = now;
   }
 
+  /** A span of thinking ended; thinkingMs adds up all spans of the reply. */
   private endThinking() {
-    if (this.thinkingStartedAt !== null && this.thinkingMs === null) {
-      this.thinkingMs = Date.now() - this.thinkingStartedAt;
+    if (this.thinkingStartedAt !== null) {
+      this.thinkingMs = (this.thinkingMs ?? 0) + (Date.now() - this.thinkingStartedAt);
+      this.thinkingStartedAt = null;
       this.emit("thinking_end", { ms: this.thinkingMs });
     }
   }
@@ -134,7 +193,7 @@ export class Run {
     this.status = r.status;
     this.error = r.error ?? null;
     this.usage = r.usage ?? null;
-    this.node = r.node ?? null;
+    this.nodeTurns = r.nodeTurns ?? [];
     this.endedAt = Date.now();
     this.phase = "ended";
     this.emit("end", { status: r.status, error: this.error, usage: this.usage, thinkingMs: this.thinkingMs, stats: deriveStats(this.stats()) });
@@ -150,13 +209,16 @@ export class Run {
   /** The stats to store with the reply: the node's report plus our own timings (ms since the start). */
   stats(): StoredStats {
     const rel = (t: number | null) => (t === null ? null : t - this.startedAt);
-    return { v: 1, node: this.node, firstTokenMs: rel(this.firstTokenAt), lastTokenMs: rel(this.lastTokenAt), totalMs: rel(this.endedAt) };
+    const node = this.nodeTurns[this.nodeTurns.length - 1] ?? null;
+    const multi = this.nodeTurns.length > 1 ? { turns: this.nodeTurns, toolMs: this.toolMs } : {};
+    return { v: 1, node, firstTokenMs: rel(this.firstTokenAt), lastTokenMs: rel(this.lastTokenAt), totalMs: rel(this.endedAt), ...multi };
   }
 
   snapshot(): Snapshot {
     return {
       runId: this.id, chatId: this.chatId, messageId: this.messageId, seq: this.seq, phase: this.phase,
       status: this.status, thinking: this.thinking, text: this.text, thinkingMs: this.thinkingMs, startedAt: this.startedAt,
+      steps: uiSteps({ v: 1, turns: this.turns }, this.status === "running"),
     };
   }
 
@@ -233,7 +295,14 @@ export class RunManager {
     const run = new Run(this.opt.newId(), chatId, messageId, effort);
     this.runs.set(chatId, run);
     run.emit("start", { runId: run.id, messageId, effort });
-    const sink: GenerateSink = { thinking: (d) => run.onThinking(d), text: (d) => run.onText(d) };
+    const sink: GenerateSink = {
+      thinking: (d) => run.onThinking(d),
+      text: (d) => run.onText(d),
+      turnStart: () => run.onTurnStart(),
+      turnEnd: (calls) => run.onTurnEnd(calls),
+      toolStart: (id) => run.onToolStart(id),
+      toolEnd: (r) => run.onToolEnd(r),
+    };
     void (async () => {
       let result: GenerateResult;
       try {
