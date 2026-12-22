@@ -85,7 +85,7 @@ function RenameDialog({ chat, onOpenChange }: { chat: ChatSummary | null; onOpen
           onKeyDown={(e) => {
             if (e.key === "Enter") save();
           }}
-          className="h-10 text-[15px]"
+          className="h-10 text-[15px] md:text-[15px]"
         />
         <DialogFooter>
           <Button variant="outline" className="rounded-full" onClick={() => onOpenChange(false)}>
@@ -143,7 +143,7 @@ function LinkDialog({ chat, onOpenChange }: { chat: ChatSummary | null; onOpenCh
           <DialogTitle>Link to this chat</DialogTitle>
           <DialogDescription>The link is selected; copy it with Ctrl+C (⌘C on a Mac).</DialogDescription>
         </DialogHeader>
-        <Input ref={ref} readOnly value={url} onFocus={(e) => e.currentTarget.select()} onClick={select} className="h-10 font-mono text-[13px]" />
+        <Input ref={ref} readOnly value={url} onFocus={(e) => e.currentTarget.select()} onClick={select} className="h-10 font-mono text-[13px] md:text-[13px]" />
       </DialogContent>
     </Dialog>
   );

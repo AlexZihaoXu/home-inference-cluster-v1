@@ -1,4 +1,5 @@
-// Copied from shadcn/ui new-york-v4 registry (alert-dialog, sha256 b3dfb83e54ed8c82…, MIT). Changes: import paths only.
+// Copied from shadcn/ui new-york-v4 registry (alert-dialog, sha256 b3dfb83e54ed8c82…, MIT). Changes: import paths; larger
+// description text; className goes to Button, which merges it (on the child, "rounded-full" or "bg-destructive" lost).
 "use client"
 
 import * as React from "react"
@@ -123,7 +124,7 @@ function AlertDialogDescription({
   return (
     <AlertDialogPrimitive.Description
       data-slot="alert-dialog-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn("text-[15px] leading-normal text-pretty text-muted-foreground", className)}
       {...props}
     />
   )
@@ -153,10 +154,9 @@ function AlertDialogAction({
 }: React.ComponentProps<typeof AlertDialogPrimitive.Action> &
   Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
   return (
-    <Button variant={variant} size={size} asChild>
+    <Button variant={variant} size={size} className={className} asChild>
       <AlertDialogPrimitive.Action
         data-slot="alert-dialog-action"
-        className={cn(className)}
         {...props}
       />
     </Button>
@@ -171,10 +171,9 @@ function AlertDialogCancel({
 }: React.ComponentProps<typeof AlertDialogPrimitive.Cancel> &
   Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
   return (
-    <Button variant={variant} size={size} asChild>
+    <Button variant={variant} size={size} className={className} asChild>
       <AlertDialogPrimitive.Cancel
         data-slot="alert-dialog-cancel"
-        className={cn(className)}
         {...props}
       />
     </Button>

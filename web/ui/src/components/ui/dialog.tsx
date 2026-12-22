@@ -1,4 +1,4 @@
-// Copied from shadcn/ui new-york-v4 registry (dialog, sha256 2ade6074e5fad0a4…, MIT). Changes: import paths only.
+// Copied from shadcn/ui new-york-v4 registry (dialog, sha256 2ade6074e5fad0a4…, MIT). Changes: import paths, larger description text.
 "use client"
 
 import * as React from "react"
@@ -139,7 +139,7 @@ function DialogDescription({
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn("text-[15px] leading-normal text-pretty text-muted-foreground", className)}
       {...props}
     />
   )

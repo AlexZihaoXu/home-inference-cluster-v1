@@ -73,6 +73,11 @@
   --text-content: var(--font-content);
   --text-content--line-height: 1.7;
   --text-code: var(--font-code);
+  /* Tailwind's own sizes are rem, for a 16px root; ours is 14px, which made shadcn's text-sm 12px and text-xs 10.5px. */
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 15px;
+  --text-lg: 18px;
 }
 
 @layer base {
