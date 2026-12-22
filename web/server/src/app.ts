@@ -25,7 +25,7 @@ import { parseWidgetValues, readWidgetValues, widgetNote } from "./widgets.ts";
 export interface App {
   fetch(req: Request, server: Server<unknown>): Promise<Response>;
   sweep(): void;
-  shutdown(): void;
+  shutdown(): Promise<void>;
   store: Store;
   runs: RunManager;
   node: NodeClient;
@@ -117,7 +117,7 @@ export function createApp(
   const interrupted = store.markInterrupted();
   if (interrupted > 0) console.log(`marked ${interrupted} unfinished repl${interrupted === 1 ? "y" : "ies"} as interrupted`);
   const user = store.ensureDefaultUser(config.userName);
-  const node = opts.node ?? new NodeClient(config.node.url, config.node.key, config.node.model, config.maxOutputTokens);
+  const node = opts.node ?? new NodeClient(config.node.url, config.node.key, config.node.model, config.maxOutputTokens, config.sliceTokens);
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
   // The web tools send their requests through a node's web proxy when one is configured and works, else from here.
@@ -166,14 +166,14 @@ export function createApp(
       },
     },
     // Chat titles are written by the model after the first good reply.
-    afterEnd: async (run) => {
+    afterEnd: async (run, signal) => {
       const chat = store.getChat(run.chatId, user.id);
       if (!chat || chat.title || run.status !== "done") return;
       const msg = store.getMessage(run.messageId);
       const parent = msg?.parent_id ? store.getMessage(msg.parent_id) : null;
       if (!msg || !parent) return;
       try {
-        const title = await node.title(parent.content || "(an image)", msg.content);
+        const title = await node.title(parent.content || "(an image)", msg.content, run.chatId, signal);
         if (title && store.getChat(run.chatId, user.id)) {
           store.setTitle(run.chatId, title);
           run.emit("title", { title });
@@ -349,6 +349,7 @@ export function createApp(
   }
 
   function assertIdle(chatId: string) {
+    runs.endNow(chatId);
     if (runs.isBusy(chatId)) throw new HttpError(409, "a reply is still being written");
   }
 
@@ -773,8 +774,9 @@ export function createApp(
       }
       removeFiles(store.deleteOrphanAttachments(now - 3600_000));
     },
-    shutdown() {
+    async shutdown() {
       runs.shutdown();
+      await node.queue?.shutdown(); // (tests bring their own node)
       store.close();
     },
   };

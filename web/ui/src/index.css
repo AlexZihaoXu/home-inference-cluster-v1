@@ -436,6 +436,27 @@
   50% { transform: scale(1); opacity: 1; }
 }
 
+/* "Waiting for its turn…" (TurnWait): out of the flow, it only fades. */
+.turn-wait {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 150ms ease-out, visibility 0s 150ms;
+}
+.turn-wait-beside { top: 50%; left: 1.4rem; translate: 0 -50%; }
+.turn-wait[data-on] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 300ms ease-out 500ms, visibility 0s 500ms;
+}
+
 /* Sidebar titles that don't fit scroll left on hover (set by ChatRow). */
 .title-scroll {
   transition: transform 0s;
@@ -448,6 +469,7 @@
 @media (prefers-reduced-motion: reduce) {
   .shimmer-text { animation: none; color: var(--muted-foreground); }
   .pending-dot { animation: none; }
+  .turn-wait, .turn-wait[data-on] { transition: none; }
   .group\/row:hover .title-scroll[data-overflow="true"] { transition: none; }
   .fold[data-state] { animation: none; }
   .fold-chevron { transition: none; }

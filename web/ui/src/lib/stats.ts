@@ -74,9 +74,10 @@ export function detailRows(opts: {
     rows.push({
       label: "Time to first token",
       value: duration(s.ttftMs),
-      hint: s.queueMs === null ? "from sending, incl. any queue wait" : s.queueMs > 0 ? `from sending, incl. ${duration(s.queueMs)} queued` : "from sending; no queue wait",
+      hint: s.queueMs === null ? "from sending, incl. any wait for its turn" : s.queueMs >= 100 ? `from sending, incl. ${duration(s.queueMs)} waiting for its turn` : "from sending; no wait for its turn",
     });
   }
+  if (s?.waitMs != null && s.waitMs >= 1000) rows.push({ label: "Waited in between", value: duration(s.waitMs), hint: "for its turn; not part of the speed" });
   if (opts.thinkingMs != null) rows.push({ label: "Thinking time", value: duration(opts.thinkingMs) });
   if (s?.totalMs != null) rows.push({ label: "Total time", value: duration(s.totalMs), hint: multi ? "from sending to the end, tools included" : "from sending to the end" });
   if (multi) rows.push({ label: "Model turns", value: int(turns), hint: "the model ran again after each round of tool calls" });

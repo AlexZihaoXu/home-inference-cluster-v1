@@ -537,7 +537,7 @@ components:
           minimum: 1
           description: |
             Streams only. Pause once this response has this many tokens (a few more at most): it then ends with
-            finish_reason "paused" and a resume_id. At most the model's max_context.
+            finish_reason "paused" and a resume_id.
         resume_id:
           $ref: "#/components/schemas/ResumeID"
           description: |

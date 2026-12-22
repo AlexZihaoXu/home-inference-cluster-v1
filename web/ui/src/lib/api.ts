@@ -49,7 +49,10 @@ export interface AnswerStats {
   generationTps: number | null;
   generationSource: "engine" | "measured" | null;
   ttftMs: number | null;
+  /** Waiting for the first turn, part of the time to first token. */
   queueMs: number | null;
+  /** Waiting for a turn after that, while others were being answered. */
+  waitMs: number | null;
   totalMs: number | null;
   effort: string | null;
   /** Model turns in the reply: 1 without tools, one more after each round of tool calls. */
@@ -192,6 +195,7 @@ export interface RunSnapshot {
   messageId: string;
   seq: number;
   phase: Phase;
+  waiting?: boolean;
   status: "running" | "done" | "stopped" | "error";
   thinking: string;
   text: string;

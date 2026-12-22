@@ -1,0 +1,360 @@
+// The queue at the node: whose turn it is, and slices joined into one ordinary stream.
+
+import { describe, expect, test } from "bun:test";
+import { CUT_OFF, NodeQueue, Turns, type Caller } from "../src/node-queue.ts";
+
+const never = new AbortController().signal;
+const tick = () => Bun.sleep(1);
+
+describe("turns", () => {
+  /** Takes a turn and notes when it comes. */
+  const setup = (slots: number) => {
+    const turns = new Turns(slots);
+    const order: string[] = [];
+    const take = (name: string, t: { short?: boolean; goesOn?: boolean; signal?: AbortSignal } = {}) =>
+      turns.take({ chat: name[0]!, short: !!t.short, goesOn: !!t.goesOn }, t.signal ?? never, () => {}).then(() => void order.push(name));
+    return { turns, order, take };
+  };
+
+  test("no more at once than slots, then in the order they came", async () => {
+    const { turns, order, take } = setup(2);
+    for (const n of ["a", "b", "c", "d"]) void take(n);
+    await tick();
+    expect(order).toEqual(["a", "b"]);
+    expect(turns.someoneWaits).toBe(true);
+    turns.give("b");
+    await tick();
+    expect(order).toEqual(["a", "b", "c"]);
+    turns.give("a");
+    turns.give("c");
+    await tick();
+    expect(order).toEqual(["a", "b", "c", "d"]);
+    expect(turns.someoneWaits).toBe(false);
+  });
+
+  test("short work first, then replies back from a tool, then the rest", async () => {
+    const { turns, order, take } = setup(1);
+    void take("a");
+    void take("b");
+    void take("c", { goesOn: true });
+    void take("d", { short: true });
+    for (const n of ["a", "d", "c"]) {
+      turns.give(n);
+      await tick();
+    }
+    expect(order).toEqual(["a", "d", "c", "b"]);
+  });
+
+  test("a chat with many requests gets no more turns than the others", async () => {
+    const { turns, order, take } = setup(1);
+    for (const n of ["a1", "a2", "a3", "a4", "b1", "c1", "b2"]) void take(n);
+    for (let i = 0; i < 6; i++) {
+      await tick();
+      turns.give(order.at(-1)![0]!);
+    }
+    await tick();
+    expect(order).toEqual(["a1", "b1", "c1", "a2", "b2", "a3", "a4"]);
+    // with two slots, a chat that already writes goes behind one that doesn't
+    const two = setup(2);
+    for (const n of ["a1", "b1", "a2", "c1"]) void two.take(n);
+    two.turns.give("b");
+    await tick();
+    expect(two.order).toEqual(["a1", "b1", "c1"]);
+  });
+
+  test("who gives up waiting is gone from the queue; more slots let more in", async () => {
+    const { turns, order, take } = setup(1);
+    const stop = new AbortController();
+    void take("a");
+    const b = take("b", { signal: stop.signal }).catch((e: Error) => e.name);
+    void take("c");
+    stop.abort();
+    expect(await b).toBe("AbortError");
+    turns.setSlots(2);
+    await tick();
+    expect(order).toEqual(["a", "c"]);
+  });
+});
+
+type J = Record<string, any>;
+
+/** A node that writes `script` (one delta per token) and pauses like the real one. */
+class FakeNode {
+  paused = new Map<string, { at: number; script: J[] }>();
+  requests: J[] = [];
+  freed: string[] = [];
+  most = 0;
+  writing = 0;
+  pauses = true;
+  /** Answers before the next requests are looked at. */
+  answers: Array<(body: J) => Response | null> = [];
+  delay = 0;
+  finish = "tool_calls";
+  constructor(readonly script: J[]) {}
+
+  static error(status: number, code: string) {
+    return Response.json({ error: { code, message: `${code} happened` } }, { status });
+  }
+  static late(code: string) {
+    return new Response(`data: ${JSON.stringify({ id: "n", created: 1, choices: [{ index: 0, delta: { role: "assistant", content: "" } }] })}\n\ndata: ${JSON.stringify({ error: { code, message: `${code} happened` } })}\n\n`);
+  }
+
+  fetch = async (url: string, init: RequestInit): Promise<Response> => {
+    if (init.method === "DELETE") {
+      const id = url.split("/").at(-1)!;
+      this.freed.push(id);
+      return new Response(null, { status: this.paused.delete(id) ? 204 : 404 });
+    }
+    const body = JSON.parse(init.body as string) as J;
+    this.requests.push(body);
+    const early = this.answers.shift()?.(body);
+    if (early) return early;
+    if (body.resume_id && !this.paused.has(body.resume_id)) return FakeNode.late("resume_not_found");
+    if (body.resume_id) expect(body.messages).toBeUndefined();
+    const from = body.resume_id ? this.paused.get(body.resume_id)! : { at: 0, script: this.script };
+    this.paused.delete(body.resume_id);
+    this.most = Math.max(this.most, ++this.writing);
+    const id = `part${this.requests.length}`;
+    const signal = init.signal!;
+    const enc = new TextEncoder();
+    const self = this;
+    async function* write() {
+      const line = (o: J) => enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: self.requests.length, model: "m", ...o })}\n\n`);
+      try {
+        yield enc.encode(": keep-alive\n\n");
+        yield line({ choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: null }], ...(body.resume_id ? {} : { reasoning_effort: "low" }) });
+        let at = from.at;
+        let paused = "";
+        for (; at < from.script.length; at++) {
+          if (self.pauses && body.pause_after && at - from.at >= body.pause_after) {
+            paused = `rsm_${self.requests.length}`;
+            self.paused.set(paused, { at, script: from.script });
+            break;
+          }
+          if (self.delay) await Bun.sleep(self.delay);
+          signal.throwIfAborted();
+          yield line({ choices: [{ index: 0, delta: from.script[at], finish_reason: null }] });
+        }
+        self.writing--;
+        yield line({ choices: [{ index: 0, delta: {}, finish_reason: paused ? "paused" : self.finish, ...(paused ? { resume_id: paused } : {}) }] });
+        const n = at - from.at;
+        yield line({
+          choices: [],
+          usage: { prompt_tokens: 10 + from.at, completion_tokens: n, total_tokens: 10 + at, prompt_tokens_details: { cached_tokens: from.at ? 10 + from.at : 4 } },
+          timings: { queue_ms: 2, prompt_n: from.at ? 0 : 6, prompt_ms: 5, predicted_n: n, predicted_ms: n * 10 },
+        });
+        yield enc.encode("data: [DONE]\n\n");
+      } catch (err) {
+        self.writing--;
+        throw err;
+      }
+    }
+    return new Response(write() as unknown as ReadableStream);
+  };
+}
+
+const SCRIPT: J[] = [
+  { reasoning_content: "Let me " }, { reasoning_content: "think é" }, { reasoning_content: "." },
+  { content: "Here" }, { content: " it is 你" },
+  { tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "write", arguments: '{"a":' } }] },
+  { tool_calls: [{ index: 0, function: { arguments: '"b' } }] }, { tool_calls: [{ index: 0, function: { arguments: 'c"}' } }] },
+  { tool_calls: [{ index: 1, id: "call_2", type: "function", function: { name: "ls", arguments: "{}" } }] },
+];
+const URL = "http://node/v1/chat/completions";
+
+const ask = (q: NodeQueue, c: Caller | typeof fetch, o: { signal?: AbortSignal; usage?: boolean } = {}) =>
+  (typeof c === "function" ? c : q.caller(c))(URL, {
+    method: "POST", signal: o.signal, headers: { Authorization: "Bearer k" },
+    body: JSON.stringify({ model: "m", messages: [{ role: "user", content: "hi" }], stream: true, ...(o.usage === false ? {} : { stream_options: { include_usage: true } }) }),
+  });
+
+async function read(res: Response) {
+  const text = await res.text();
+  const events = text.split("\n").filter((l) => l.startsWith("data: ")).map((l) => l.slice(6));
+  const chunks = events.filter((e) => e !== "[DONE]").map((e) => JSON.parse(e) as J);
+  return {
+    text, chunks, done: events.at(-1) === "[DONE]",
+    deltas: chunks.map((c) => c.choices?.[0]?.delta).filter((d) => d && Object.keys(d).length > 0),
+    finishes: chunks.map((c) => c.choices?.[0]?.finish_reason).filter(Boolean),
+    usage: chunks.find((c) => c.usage),
+    error: chunks.find((c) => c.error)?.error,
+  };
+}
+
+describe("slices", () => {
+  test("cut anywhere, it's the same single stream", async () => {
+    for (let slice = 1; slice <= SCRIPT.length + 1; slice++) {
+      const node = new FakeNode(SCRIPT);
+      const r = await read(await ask(new NodeQueue(slice, { fetch: node.fetch }), { chat: "a" }));
+      expect(r.deltas).toEqual([{ role: "assistant", content: "" }, ...SCRIPT]);
+      expect(new Set(r.chunks.map((c) => `${c.id}/${c.created}`)).size).toBe(1);
+      expect(r.finishes).toEqual(["tool_calls"]);
+      expect(r.done).toBe(true);
+      expect(node.requests.length).toBe(Math.ceil(SCRIPT.length / slice));
+      expect(r.usage!.usage).toEqual({ prompt_tokens: 10, completion_tokens: 9, total_tokens: 19, prompt_tokens_details: { cached_tokens: 4 } });
+      expect(r.usage!.timings).toMatchObject({ prompt_n: 6, prompt_ms: 5, predicted_n: 9, predicted_ms: 90 });
+      expect(r.chunks.filter((c) => c.usage).length).toBe(1);
+      expect(node.freed).toEqual([]);
+      expect(node.paused.size).toBe(0);
+    }
+  });
+
+  test("usage only for a caller that asked; a node that can't pause writes it all", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.pauses = false;
+    const r = await read(await ask(new NodeQueue(2, { fetch: node.fetch }), { chat: "a" }, { usage: false }));
+    expect(r.deltas.length).toBe(SCRIPT.length + 1);
+    expect(r.usage).toBeUndefined();
+    expect(node.requests.length).toBe(1);
+  });
+
+  test("three chats on one slot take turns, and each stream is whole", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.delay = 1;
+    const q = new NodeQueue(3, { fetch: node.fetch });
+    q.turns.setSlots(1);
+    const waits: Record<string, boolean[]> = { a: [], b: [], c: [] };
+    const rs = await Promise.all(["a", "b", "c"].map(async (chat) => read(await ask(q, { chat, onWait: (w) => waits[chat]!.push(w) }))));
+    for (const r of rs) {
+      expect(r.deltas).toEqual([{ role: "assistant", content: "" }, ...SCRIPT]);
+      expect(r.usage!.usage.completion_tokens).toBe(9);
+    }
+    expect(node.most).toBe(1);
+    expect(node.requests.length).toBe(9);
+    // a, b, c, a, b, c, …: nobody writes two slices in a row while others wait
+    expect(node.requests.slice(0, 3).every((b) => b.messages)).toBe(true);
+    expect(waits.a!.slice(0, 2)).toEqual([true, false]);
+    expect(waits.b!.length % 2).toBe(0);
+    expect(rs[0]!.usage!.timings.paused_ms).toBeGreaterThan(0);
+    expect(rs[2]!.usage!.timings.queue_ms).toBeGreaterThan(2);
+  });
+
+  test("a reply's next request goes on with its turn until it's used up", async () => {
+    const node = new FakeNode(SCRIPT); // 9 tokens
+    const q = new NodeQueue(20, { fetch: node.fetch });
+    const c = q.caller({ chat: "a" });
+    for (let i = 0; i < 3; i++) await read(await ask(q, c));
+    // 20, then 11 left, then 2 left: too few, so a new turn
+    expect(node.requests.map((r) => r.pause_after)).toEqual([20, 11, 20]);
+  });
+
+  test("stopped while it waits: the queue and the node are free again at once", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.delay = 5;
+    const q = new NodeQueue(2, { fetch: node.fetch });
+    q.turns.setSlots(1);
+    const stop = new AbortController();
+    const waiting = Promise.withResolvers<void>();
+    let n = 0;
+    const a = ask(q, { chat: "a", onWait: (w) => w && waiting.resolve() }, { signal: stop.signal });
+    const b = ask(q, { chat: "b", onWait: () => n++ });
+    await waiting.promise; // a wrote its slice and is paused
+    expect(node.paused.size).toBe(1);
+    stop.abort();
+    expect(await a.then(read).catch((e: Error) => e.name)).toBe("AbortError");
+    expect(node.paused.size).toBe(0);
+    expect(node.freed.length).toBe(1);
+    const r = await b.then(read);
+    expect(r.deltas.length).toBe(SCRIPT.length + 1);
+    expect(q.turns.someoneWaits).toBe(false);
+  });
+
+  test("stopped before its first turn, and while writing", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.delay = 5;
+    const q = new NodeQueue(100, { fetch: node.fetch });
+    q.turns.setSlots(1);
+    const [sa, sb] = [new AbortController(), new AbortController()];
+    const a = ask(q, { chat: "a" }, { signal: sa.signal });
+    const b = ask(q, { chat: "b" }, { signal: sb.signal });
+    const c = ask(q, { chat: "c" });
+    await Bun.sleep(12);
+    sb.abort();
+    sa.abort();
+    expect(await a.then(read).catch((e: Error) => e.name)).toBe("AbortError");
+    expect(await b.then(read).catch((e: Error) => e.name)).toBe("AbortError");
+    expect((await c.then(read)).finishes).toEqual(["tool_calls"]);
+    expect(node.requests.length).toBe(2); // b never reached the node
+  });
+
+  test("a consumer that stops reading ends it too", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.delay = 5;
+    const q = new NodeQueue(100, { fetch: node.fetch });
+    q.turns.setSlots(1);
+    const res = await ask(q, { chat: "a" });
+    await res.body!.cancel();
+    const r = await read(await ask(q, { chat: "b" }));
+    expect(r.finishes).toEqual(["tool_calls"]);
+  });
+
+  test("the node lost the paused reply: what's written stays, once, with a note", async () => {
+    for (const lose of [(n: FakeNode) => n.paused.clear(), (n: FakeNode) => n.answers.push(() => { throw new TypeError("Unable to connect"); }), (n: FakeNode) => n.answers.push(() => FakeNode.error(503, "engine_unavailable"))]) {
+      const node = new FakeNode(SCRIPT);
+      const q = new NodeQueue(4, { fetch: async (u, i) => {
+        if (node.requests.length === 1 && i.method === "POST") lose(node);
+        return node.fetch(u, i);
+      } });
+      const r = await read(await ask(q, { chat: "a" }));
+      expect(r.deltas).toEqual([{ role: "assistant", content: "" }, ...SCRIPT.slice(0, 4)]);
+      expect(r.error).toMatchObject({ message: CUT_OFF });
+      expect(r.finishes).toEqual([]);
+      expect(r.usage!.usage.completion_tokens).toBe(4);
+      expect(node.requests.length).toBe(2);
+      expect(q.turns.someoneWaits).toBe(false);
+    }
+  });
+
+  test("a full node is asked again, at first and in the middle", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.answers = [() => FakeNode.error(429, "queue_full"), () => FakeNode.late("queue_timeout"), () => null, () => FakeNode.error(429, "queue_full"), () => FakeNode.late("queue_timeout")];
+    const waits: boolean[] = [];
+    const r = await read(await ask(new NodeQueue(5, { fetch: node.fetch, retryMs: 1 }), { chat: "a", onWait: (w) => waits.push(w) }));
+    expect(r.deltas).toEqual([{ role: "assistant", content: "" }, ...SCRIPT]);
+    expect(r.finishes).toEqual(["tool_calls"]);
+    expect(node.requests.length).toBe(6);
+    expect(waits).toEqual([true, false, true, false]);
+  });
+
+  test("the node's errors reach the caller as before", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.answers = [() => FakeNode.error(400, "context_length_exceeded"), () => FakeNode.late("engine_error"), () => { throw new TypeError("Unable to connect"); }];
+    const q = new NodeQueue(5, { fetch: node.fetch });
+    q.turns.setSlots(1);
+    const res = await ask(q, { chat: "a" });
+    expect([res.status, (await res.json() as J).error.code]).toEqual([400, "context_length_exceeded"]);
+    expect((await read(await ask(q, { chat: "a" }))).error.code).toBe("engine_error");
+    expect(await ask(q, { chat: "a" }).catch((e: Error) => e.message)).toBe("Unable to connect");
+    expect((await read(await ask(q, { chat: "a" }))).done).toBe(true); // the slot is free after each
+  });
+
+  test("the limit hit while thinking is only said when nothing else was written", async () => {
+    const run = async (script: J[]) => {
+      const node = new FakeNode(script);
+      node.finish = "length";
+      const q = new NodeQueue(1, { fetch: async (u, i) => {
+        const res = await node.fetch(u, i);
+        return new Response((await res.text()).replace('"finish_reason":"length"', '"finish_reason":"length","truncated_in_thinking":true'));
+      } });
+      return (await read(await ask(q, { chat: "a" }))).chunks.find((c) => c.choices?.[0]?.finish_reason)!.choices[0].truncated_in_thinking;
+    };
+    expect(await run([{ reasoning_content: "a" }, { reasoning_content: "b" }])).toBe(true);
+    expect(await run([{ content: "a" }, { reasoning_content: "b" }])).toBeUndefined();
+  });
+
+  test("when the server stops, paused replies are freed", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.delay = 5;
+    const q = new NodeQueue(2, { fetch: node.fetch });
+    q.turns.setSlots(1);
+    const waiting = Promise.withResolvers<void>();
+    const stop = new AbortController();
+    const a = ask(q, { chat: "a", onWait: (w) => w && waiting.resolve() }, { signal: stop.signal });
+    const b = ask(q, { chat: "b" }, { signal: stop.signal });
+    await waiting.promise;
+    await q.shutdown();
+    expect(node.paused.size).toBe(0);
+    stop.abort();
+    await Promise.allSettled([a.then(read), b.then(read)]);
+  });
+});

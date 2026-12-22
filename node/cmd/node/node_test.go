@@ -633,7 +633,7 @@ func TestPauseAndResume(t *testing.T) {
 	if one.parts != 1 || one.finish != "tool_calls" || one.n != 30 || one.callIDs != 1 || !strings.HasPrefix(one.args, "21 22 ") {
 		t.Fatalf("uncut: %+v", one)
 	}
-	for _, n := range []int{1, 7, 10, 29, 30, 100} { // pauses inside thinking, text and the tool call
+	for _, n := range []int{1, 7, 10, 29, 30, 1 << 40} { // pauses inside thinking, text and the tool call
 		j := h.whole("count:30", nil, n)
 		if j.text != one.text || j.args != one.args || j.callIDs != 1 || j.finish != one.finish || j.n != 30 || j.parts != (30+n-1)/n {
 			t.Fatalf("parts of %d: %+v", n, j)
@@ -704,7 +704,7 @@ func TestPauseRequestChecks(t *testing.T) {
 	}
 	for _, body := range []map[string]any{
 		chatBody("hi", map[string]any{"pause_after": 0, "stream": true}),
-		chatBody("hi", map[string]any{"pause_after": 9000, "stream": true}),
+		chatBody("hi", map[string]any{"pause_after": -1, "stream": true}),
 		{"model": model, "resume_id": "a b", "stream": true},
 		{"model": model, "resume_id": "", "stream": true},
 	} {

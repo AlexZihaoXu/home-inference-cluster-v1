@@ -17,7 +17,7 @@ export type Phase = "waiting" | "thinking" | "answering" | "tool" | "ended";
 export interface WireEvent {
   /** 0: progress that isn't kept or replayed (a file being written). */
   seq: number;
-  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "file" | "end" | "title" | "closed";
+  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "file" | "wait" | "end" | "title" | "closed";
   data: Record<string, unknown>;
 }
 
@@ -38,6 +38,8 @@ export interface Snapshot {
   messageId: string;
   seq: number;
   phase: Phase;
+  /** The reply waits for its turn at the node (at first or in the middle). */
+  waiting: boolean;
   status: RunStatus;
   thinking: string;
   text: string;
@@ -50,6 +52,8 @@ export interface Snapshot {
 }
 
 export interface GenerateSink {
+  /** The reply waits for its turn at the node, or goes on. */
+  waiting(on: boolean): void;
   thinking(delta: string): void;
   text(delta: string): void;
   /** A model turn begins (the first, or the next one after tool results). */
@@ -106,7 +110,11 @@ export class Run {
   endedAt: number | null = null;
   closed = false;
   readonly abort = new AbortController();
+  /** What still runs after the reply ended. */
+  readonly after = new AbortController();
   private thinkingStartedAt: number | null = null;
+  /** Since when it waits for its turn. That time isn't thinking time. */
+  private waitingSince: number | null = null;
   private unsaved: WireEvent[] = [];
   /** A new model turn began: its first thinking or text starts a new paragraph. */
   private thinkingSep = false;
@@ -162,6 +170,17 @@ export class Run {
     this.textSep = false;
     this.text += d;
     this.emit("text", { d });
+  }
+
+  onWaiting(on: boolean) {
+    if (this.status !== "running" || on === (this.waitingSince !== null)) return;
+    this.countWait();
+    this.waitingSince = on ? Date.now() : null;
+    this.emit("wait", { on });
+  }
+
+  private countWait() {
+    if (this.waitingSince !== null && this.thinkingStartedAt !== null) this.thinkingStartedAt += Date.now() - Math.max(this.waitingSince, this.thinkingStartedAt);
   }
 
   onTurnStart() {
@@ -266,6 +285,7 @@ export class Run {
 
   finish(r: GenerateResult) {
     if (this.status !== "running") return;
+    this.onWaiting(false);
     this.endThinking();
     this.drafts.clear();
     if (this.draftTimer) clearTimeout(this.draftTimer);
@@ -296,7 +316,7 @@ export class Run {
 
   snapshot(): Snapshot {
     return {
-      runId: this.id, chatId: this.chatId, messageId: this.messageId, seq: this.seq, phase: this.phase,
+      runId: this.id, chatId: this.chatId, messageId: this.messageId, seq: this.seq, phase: this.phase, waiting: this.waitingSince !== null,
       status: this.status, thinking: this.thinking, text: this.text, thinkingMs: this.thinkingMs, startedAt: this.startedAt,
       steps: uiSteps({ v: 1, turns: this.turns }, this.status === "running"),
       rounds: uiRounds({ v: 1, turns: this.turns }) ?? [],
@@ -343,8 +363,8 @@ export interface RunManagerOptions {
   flushMs?: number;
   /** How long a finished run stays in memory for late reconnects. */
   keepMs?: number;
-  /** Runs after the reply ended, before the run closes (for example, writing the chat title). */
-  afterEnd?: (run: Run) => Promise<void>;
+  /** Runs after the reply ended, before the run closes (for example, writing the chat title). `endNow` aborts it. */
+  afterEnd?: (run: Run, signal: AbortSignal) => Promise<void>;
   newId: () => string;
 }
 
@@ -378,6 +398,7 @@ export class RunManager {
     this.runs.set(chatId, run);
     run.emit("start", { runId: run.id, messageId, effort });
     const sink: GenerateSink = {
+      waiting: (on) => run.onWaiting(on),
       thinking: (d) => run.onThinking(d),
       text: (d) => run.onText(d),
       turnStart: () => run.onTurnStart(),
@@ -406,12 +427,13 @@ export class RunManager {
         console.error("run: saving the final reply failed:", errorText(err));
       }
       try {
-        await this.opt.afterEnd?.(run);
+        if (!run.closed) await this.opt.afterEnd?.(run, run.after.signal);
       } catch (err) {
         console.error("run: after-end step failed:", errorText(err));
       }
       run.close();
       this.flush(run);
+      if (this.runs.get(chatId) !== run) return;
       this.timers.set(chatId, setTimeout(() => {
         if (this.runs.get(chatId) === run) this.runs.delete(chatId);
         this.timers.delete(chatId);
@@ -427,11 +449,21 @@ export class RunManager {
     return true;
   }
 
+  /** The user goes on: a run whose reply is over doesn't hold the chat for its title (which may wait for its turn). */
+  endNow(chatId: string) {
+    const r = this.runs.get(chatId);
+    if (!r || r.closed || r.status === "running") return;
+    r.after.abort();
+    r.close();
+    this.flush(r);
+  }
+
   /** Forget a chat's run (the chat was deleted). Aborts it if it still runs. */
   forget(chatId: string) {
     const r = this.runs.get(chatId);
     if (r) {
       r.abort.abort();
+      r.after.abort();
       r.close();
     }
     this.runs.delete(chatId);

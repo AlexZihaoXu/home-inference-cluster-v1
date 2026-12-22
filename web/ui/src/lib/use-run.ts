@@ -9,6 +9,8 @@ export interface LiveRun {
   runId: string;
   messageId: string;
   phase: Phase;
+  /** It waits for its turn: others are being answered. */
+  waiting: boolean;
   status: "running" | "done" | "stopped" | "error";
   thinking: string;
   text: string;
@@ -25,13 +27,18 @@ export interface LiveRun {
 }
 
 interface Handlers {
-  /** The run is over and saved; reload the chat. */
-  onClosed: () => void;
+  /** The reply is over and saved: reload the chat. The run may go on for its title, which may wait for its turn. */
+  onEnd: () => void;
+  /** The run is over. `ended`: onEnd was called for it. */
+  onClosed: (follow: number, ended: boolean) => void;
   onTitle: (title: string) => void;
 }
 
-export function useRun(chatId: string | null, follow: boolean, handlers: Handlers) {
+/** `follow`: 0 for no; another number follows the chat's run (anew). */
+export function useRun(chatId: string | null, follow: number, handlers: Handlers) {
   const [live, setLive] = useState<LiveRun | null>(null);
+  /** The followed run whose reply is over. */
+  const [over, setOver] = useState(0);
   const liveRef = useRef<LiveRun | null>(null);
   const pending = useRef<{ thinking: string; text: string }>({ thinking: "", text: "" });
   const frame = useRef<number | null>(null);
@@ -63,6 +70,7 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
     let es: EventSource | null = null;
     let retry: ReturnType<typeof setTimeout> | null = null;
     let done = false;
+    let ended = false;
 
     const schedule = () => {
       if (frame.current === null) frame.current = requestAnimationFrame(flush);
@@ -79,9 +87,15 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
       es = new EventSource(`/api/chats/${chatId}/stream`);
       es.addEventListener("snapshot", (e) => {
         const s = parse(e as MessageEvent) as unknown as RunSnapshot;
+        if (s.status !== "running") { // the reply is saved; only its title is still to come
+          ended = true;
+          setOver(follow);
+          if (liveRef.current) h.current.onEnd();
+          return;
+        }
         pending.current = { thinking: "", text: "" };
         commit({
-          runId: s.runId, messageId: s.messageId, phase: s.phase, status: s.status,
+          runId: s.runId, messageId: s.messageId, phase: s.phase, waiting: s.waiting === true, status: s.status,
           thinking: s.thinking, text: s.text, thinkingMs: s.thinkingMs, error: null, steps: s.steps ?? [], rounds: s.rounds ?? [], drafts: s.drafts ?? [],
         });
       });
@@ -89,7 +103,7 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         const d = parse(e as MessageEvent);
         pending.current = { thinking: "", text: "" };
         commit({
-          runId: String(d.runId), messageId: String(d.messageId), phase: "waiting", status: "running",
+          runId: String(d.runId), messageId: String(d.messageId), phase: "waiting", waiting: false, status: "running",
           thinking: "", text: "", thinkingMs: null, error: null, steps: [], rounds: [], drafts: [],
         });
       });
@@ -100,6 +114,10 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
         const i = Number(d.i);
         if (!cur || i !== cur.rounds.length) return;
         commit({ ...cur, rounds: [...cur.rounds, { thinkingAt: Number(d.thinkingAt) || 0, textAt: Number(d.textAt) || 0, thinkingMs: null }] });
+      });
+      es.addEventListener("wait", (e) => {
+        flushNow();
+        if (liveRef.current) commit({ ...liveRef.current, waiting: parse(e as MessageEvent).on === true });
       });
       es.addEventListener("thinking", (e) => {
         pending.current.thinking += String(parse(e as MessageEvent).d ?? "");
@@ -171,13 +189,16 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
             stopReason: ((d.usage as { stopReason?: string } | null)?.stopReason) ?? null,
           });
         }
+        ended = true;
+        setOver(follow);
+        h.current.onEnd();
       });
       es.addEventListener("title", (e) => h.current.onTitle(String(parse(e as MessageEvent).title ?? "")));
       const finish = () => {
         done = true;
         es?.close();
         flushNow();
-        h.current.onClosed();
+        h.current.onClosed(follow, ended);
       };
       es.addEventListener("closed", finish);
       es.addEventListener("idle", finish);
@@ -204,5 +225,5 @@ export function useRun(chatId: string | null, follow: boolean, handlers: Handler
     commit(null);
   }, [commit]);
 
-  return { live, reset };
+  return { live, reset, running: follow > 0 && over !== follow };
 }

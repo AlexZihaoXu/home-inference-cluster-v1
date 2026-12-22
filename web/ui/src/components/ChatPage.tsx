@@ -24,6 +24,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import type { FadeSource } from "@/components/FadeBlock";
 import type { ReactNode } from "react";
 import { CopyMessageButton } from "./CopyCode";
+import { TurnWait } from "./TurnWait";
 import { type SourceIds, SourceIdsContext, type SourceMap, SourcesContext, sourceKey } from "./SourceChip";
 import { markersToLinks } from "@/lib/citations";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine } from "./WebSteps";
@@ -53,7 +54,9 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   const { boot, effort, navigate, refreshChats, patchChat, notify, chatVersion } = useApp();
   const [view, setView] = useState<ChatView | null>(null);
   const [missing, setMissing] = useState(false);
-  const [follow, setFollow] = useState(false);
+  /** The run being followed: 0 for none, else its number. */
+  const [follow, setFollow] = useState(0);
+  const followed = useRef(0);
   /** The file in the panel, and the phone's list of files. */
   const [target, setTarget] = useState<Target | null>(null);
   const [fileList, setFileList] = useState(false);
@@ -78,12 +81,19 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     }
   }, [chatId, onChat]);
 
-  const { live, reset } = useRun(chatId, follow, {
-    onClosed: () => {
-      void load().then(() => {
-        reset();
-        setFollow(false);
-      });
+  /** The saved reply takes the live one's place, unless the next message is already on its way. */
+  const settle = async () => {
+    const mine = loadSeq.current + 1;
+    await load();
+    if (loadSeq.current === mine) reset();
+  };
+
+  const { live, reset, running } = useRun(chatId, follow, {
+    onEnd: () => void settle(),
+    onClosed: (n, ended) => {
+      const over = () => setFollow((f) => (f === n ? 0 : f));
+      if (ended) over();
+      else void settle().then(over);
       void refreshChats();
     },
     onTitle: (title) => {
@@ -99,9 +109,9 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     setTarget(null);
     setFileList(false);
     reset();
-    setFollow(false);
+    setFollow(0);
     void load().then((v) => {
-      if (v?.run) setFollow(true);
+      if (v?.run) setFollow(++followed.current);
     });
   }, [chatId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -109,11 +119,10 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     if (chatVersion > 0) void load();
   }, [chatVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const running = follow && (!live || live.status === "running");
-
   const afterStart = async () => {
     await load();
-    setFollow(true);
+    reset();
+    setFollow(++followed.current);
     void refreshChats();
   };
 
@@ -181,7 +190,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   sendNow.current = onSend;
   const ask = useCallback((text: string) => void sendNow.current(text, []), []);
 
-  const busy = running || !!view?.messages.some((m) => m.status === "streaming" && live?.messageId === m.id);
+  const busy = running;
   // Source numbers of the whole chat path: a reply may cite a page found in an earlier one.
   const chatIds = useMemo(() => numberedSources(view?.messages ?? []), [view?.messages]);
 
@@ -255,7 +264,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
                     m={m}
                     chatIds={chatIds}
                     live={live && live.messageId === m.id ? live : null}
-                    following={follow}
+                    following={follow > 0}
                     disabled={busy}
                     onRetry={onRetry}
                     onBranch={onBranch}
@@ -517,7 +526,10 @@ function AssistantMessage({
   // A thinking block streams while its round's thinking is still arriving or being revealed.
   const thinkingActive = (it: Extract<TimelineItem, { kind: "thinking" }>) =>
     thinking.length < it.end || (running && phase === "thinking" && it.round === lastIndex);
+  // Its turn is over for now, and all that was written is shown.
+  const waits = running && live.waiting && !revealing;
   const anyThinking = items.some((it) => it.kind === "thinking" && thinkingActive(it));
+  const dot = streaming && !answer.text.trim() && !anyThinking && phase !== "tool";
   // Done and fully shown: what came before the answer folds into one line, if tools were used.
   const folded = !streaming && allSteps.length > 0;
   const summary = foldSummary({ thought: items.some((it) => it.kind === "thinking"), thinkingMs, steps: allSteps });
@@ -549,7 +561,7 @@ function AssistantMessage({
     <Message from="assistant" className="pt-1 pb-3">
       <SourcesContext.Provider value={sourceMap}>
       <SourceIdsContext.Provider value={byId}>
-      <MessageContent>
+      <MessageContent className="relative">
         {items.length > 0 && (
           <ReplySteps folded={folded} summary={summary} className={answer.text.trim() || streaming ? "mb-3" : "mb-1"}>
             {groupRows(items).map((g) => (
@@ -576,7 +588,12 @@ function AssistantMessage({
             ))}
           </ReplySteps>
         )}
-        {streaming && !answer.text.trim() && !anyThinking && phase !== "tool" && <div className="pending-dot my-2" aria-label="Writing" />}
+        {dot && (
+          <div className="relative my-2">
+            <div className="pending-dot" aria-label="Writing" />
+            <TurnWait on={waits} beside />
+          </div>
+        )}
         {answer.text.trim() && (
           <Answer
             text={streaming ? hidePartialFence(answer.text) : answer.text}
@@ -588,6 +605,7 @@ function AssistantMessage({
         )}
         {sources.length > 0 && <SourceList sources={sources} />}
         <FileCards cards={cards} drafts={live?.drafts ?? NO_DRAFTS} live={wasLive.current} busy={disabled} api={files} />
+        {running && !dot && <TurnWait on={waits} />}
         {!revealing && <EndNotes m={m} live={live} status={status} error={error} text={text} />}
       </MessageContent>
       </SourceIdsContext.Provider>
@@ -690,7 +708,8 @@ function EndNotes({
 }) {
   return (
     <>
-      {status === "error" && (
+      {status === "error" && error?.startsWith("Cut off:") && <p className="text-[13px] text-muted-foreground">{error} Use Retry below to write it again.</p>}
+      {status === "error" && !error?.startsWith("Cut off:") && (
         <p className="text-destructive">The reply failed{error ? `: ${error.trim()}${/[.!?]$/.test(error.trim()) ? "" : "."}` : "."} Use Retry below to try again.</p>
       )}
       {status === "done" && !live && m.stopReason === "length" && (

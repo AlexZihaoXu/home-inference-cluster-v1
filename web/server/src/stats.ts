@@ -7,7 +7,8 @@ export interface NodeFinal {
   promptTokens: number | null; // usage.prompt_tokens
   cachedTokens: number | null; // usage.prompt_tokens_details.cached_tokens
   completionTokens: number | null; // usage.completion_tokens (thinking + answer)
-  queueMs: number | null; // timings.queue_ms
+  queueMs: number | null; // timings.queue_ms: before the first part of the reply, here and at the node
+  pausedMs?: number | null; // timings.paused_ms (node-queue.ts): between its parts, while others had their turn
   promptN: number | null; // timings.prompt_n: prompt tokens the engine actually read (not cached)
   promptMs: number | null; // timings.prompt_ms
   predictedN: number | null; // timings.predicted_n
@@ -50,8 +51,10 @@ export interface AnswerStats {
   /** Time to first token: from the web server starting the run to the first streamed token (thinking
    * included). Includes any wait in the node's queue and reading the prompt. */
   ttftMs: number | null;
-  /** Time spent waiting in the node's queue (engine timings), part of the time to first token. */
+  /** Time spent waiting for the first turn at the node, part of the time to first token. */
   queueMs: number | null;
+  /** Time spent waiting for a turn after that: in the middle of the reply, or after running a tool. */
+  waitMs: number | null;
   /** From the run's start to its end. */
   totalMs: number | null;
   /** The effort level the node applied. */
@@ -88,6 +91,7 @@ export function readNodeChunk(acc: NodeFinal | null, chunk: unknown): NodeFinal 
   }
   if (timings) {
     out.queueMs = num(timings.queue_ms);
+    if (num(timings.paused_ms) !== null) out.pausedMs = num(timings.paused_ms);
     out.promptN = num(timings.prompt_n);
     out.promptMs = num(timings.prompt_ms);
     out.predictedN = num(timings.predicted_n);
@@ -114,7 +118,8 @@ const sum = (xs: Array<number | null | undefined>): number | null => {
 
 /**
  * A reply with several model turns (tool calls in between), as one report:
- * - output tokens, prompt-read tokens and times, queue time: summed over the turns;
+ * - output tokens, prompt-read tokens and times: summed over the turns;
+ * - queue time: the first turn's (the others' is waitMs in deriveStats);
  * - prompt and cached tokens: the last turn's (the final conversation size);
  * - generation and prompt speed: summed tokens over summed time (engine timings only; the
  *   measured fallback would count the tool time, so it is not used);
@@ -130,7 +135,7 @@ export function combineTurns(turns: Array<NodeFinal | null>): NodeFinal | null {
     promptTokens: last.promptTokens,
     cachedTokens: last.cachedTokens,
     completionTokens: sum(ts.map((t) => t.completionTokens)),
-    queueMs: sum(ts.map((t) => t.queueMs)),
+    queueMs: ts[0]!.queueMs,
     promptN: sum(ts.map((t) => t.promptN)),
     promptMs: sum(ts.map((t) => t.promptMs)),
     predictedN: sum(ts.map((t) => t.predictedN)),
@@ -147,6 +152,9 @@ export function deriveStats(s: StoredStats | null): AnswerStats | null {
   const n = multi ? combineTurns(s.turns!) : s.node;
   const outputTokens = n?.completionTokens ?? null;
 
+  const turns = (multi ? s.turns! : [s.node]).filter((t): t is NodeFinal => !!t);
+  const waitMs = turns.reduce((ms, t, i) => ms + (t.pausedMs ?? 0) + (i > 0 ? (t.queueMs ?? 0) : 0), 0);
+
   // Generation speed: the engine's own decode timing when it sent one; else measured here from the
   // first and last token's arrival: n tokens arrive over n - 1 intervals.
   let generationTps: number | null = null;
@@ -155,7 +163,7 @@ export function deriveStats(s: StoredStats | null): AnswerStats | null {
     generationTps = (n.predictedN / n.predictedMs) * 1000;
     generationSource = "engine";
   } else if (!multi && outputTokens !== null && outputTokens >= 2 && s.firstTokenMs !== null && s.lastTokenMs !== null && s.lastTokenMs > s.firstTokenMs) {
-    generationTps = ((outputTokens - 1) / (s.lastTokenMs - s.firstTokenMs)) * 1000;
+    generationTps = ((outputTokens - 1) / Math.max(1, s.lastTokenMs - s.firstTokenMs - waitMs)) * 1000;
     generationSource = "measured";
   }
 
@@ -172,6 +180,7 @@ export function deriveStats(s: StoredStats | null): AnswerStats | null {
     generationSource,
     ttftMs: s.firstTokenMs,
     queueMs: n?.queueMs ?? null,
+    waitMs: n ? waitMs : null,
     totalMs: s.totalMs,
     effort: n?.effort ?? s.node?.effort ?? null,
     modelTurns: multi ? s.turns!.length : 1,

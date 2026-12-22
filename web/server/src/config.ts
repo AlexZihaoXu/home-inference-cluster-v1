@@ -14,6 +14,8 @@ export interface Config {
   incognitoTtlS: number;
   /** Most tokens one model turn may write, thinking included. The model's own context can make it less. */
   maxOutputTokens: number;
+  /** Tokens a reply writes before others get a turn at the node (node-queue.ts). */
+  sliceTokens: number;
   /** Max image upload size in bytes. */
   maxUploadBytes: number;
   /** Folder with the built UI (index.html + assets). */
@@ -37,6 +39,7 @@ type RawConfig = {
   user_name?: string;
   incognito_ttl_s?: number;
   max_output_tokens?: number;
+  slice_tokens?: number;
   max_upload_mib?: number;
   ui_dir?: string;
   web_tools?: string;
@@ -48,7 +51,7 @@ type RawConfig = {
 };
 
 const KNOWN = new Set([
-  "listen", "allowed_hosts", "node", "data_dir", "product_name", "user_name", "incognito_ttl_s", "max_output_tokens", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file", "web_proxy",
+  "listen", "allowed_hosts", "node", "data_dir", "product_name", "user_name", "incognito_ttl_s", "max_output_tokens", "slice_tokens", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file", "web_proxy",
 ]);
 
 export function parseConfig(
@@ -66,6 +69,8 @@ export function parseConfig(
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("config: listen.port is invalid");
   const maxOutputTokens = raw.max_output_tokens ?? 65536;
   if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 1) throw new Error("config: max_output_tokens must be a whole number above 0");
+  const sliceTokens = raw.slice_tokens ?? 8192;
+  if (!Number.isInteger(sliceTokens) || sliceTokens < 1) throw new Error("config: slice_tokens must be a whole number above 0");
   const webTools = raw.web_tools ?? "real";
   if (webTools !== "real" && webTools !== "stub" && webTools !== "off") throw new Error('config: web_tools must be "real", "stub" or "off"');
   let exaKey: string | undefined;
@@ -95,6 +100,7 @@ export function parseConfig(
     userName: raw.user_name ?? "Default User",
     incognitoTtlS: raw.incognito_ttl_s ?? 600,
     maxOutputTokens,
+    sliceTokens,
     maxUploadBytes: Math.round((raw.max_upload_mib ?? 10) * 1024 * 1024),
     uiDir: raw.ui_dir ?? "./public",
     webTools,

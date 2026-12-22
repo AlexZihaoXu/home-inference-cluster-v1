@@ -26,14 +26,14 @@ const sweeper = setInterval(() => {
 app.sweep();
 
 let stopping = false;
-function stop(signal: string) {
+async function stop(signal: string) {
   if (stopping) return;
   stopping = true;
   console.log(`web: ${signal}, stopping`);
   clearInterval(sweeper);
   void server.stop(true);
-  app.shutdown();
+  await Promise.race([app.shutdown(), Bun.sleep(1500)]);
   process.exit(0);
 }
-process.on("SIGTERM", () => stop("SIGTERM"));
-process.on("SIGINT", () => stop("SIGINT"));
+process.on("SIGTERM", () => void stop("SIGTERM"));
+process.on("SIGINT", () => void stop("SIGINT"));

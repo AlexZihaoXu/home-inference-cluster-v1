@@ -6,7 +6,7 @@ import { detailRows, duration, rate, stopReasonLabel, summaryParts, tokensLabel 
 
 const FULL: AnswerStats = {
   outputTokens: 412, promptTokens: 1200, cachedTokens: 1100, promptTps: 1452.6, promptReadTokens: 100, promptMs: 68.8,
-  generationTps: 38.24, generationSource: "engine", ttftMs: 1934, queueMs: 0, totalMs: 12_310, effort: "low",
+  generationTps: 38.24, generationSource: "engine", ttftMs: 1934, queueMs: 0, waitMs: 0, totalMs: 12_310, effort: "low",
   modelTurns: 1, toolMs: null,
 };
 
@@ -41,7 +41,7 @@ describe("details", () => {
     expect(rows.map((r) => [r.label, r.value, r.hint ?? ""])).toEqual([
       ["Output tokens", "412", "thinking and answer"],
       ["Generation speed", "38.2 tokens/s", "after the first token"],
-      ["Time to first token", "1.9 s", "from sending; no queue wait"],
+      ["Time to first token", "1.9 s", "from sending; no wait for its turn"],
       ["Thinking time", "4.2 s", ""],
       ["Total time", "12.3 s", "from sending to the end"],
       ["Prompt tokens", "1,200", "1,100 cached"],
@@ -52,9 +52,12 @@ describe("details", () => {
   });
   test("queue time shows in the time-to-first-token hint when there was a wait", () => {
     const rows = detailRows({ stats: { ...FULL, queueMs: 2500 }, thinkingMs: null, effortLabel: null, status: "done", stopReason: "stop" });
-    expect(rows.find((r) => r.label === "Time to first token")!.hint).toBe("from sending, incl. 2.5 s queued");
+    expect(rows.find((r) => r.label === "Time to first token")!.hint).toBe("from sending, incl. 2.5 s waiting for its turn");
+    const waited = detailRows({ stats: { ...FULL, waitMs: 65_000 }, thinkingMs: null, effortLabel: null, status: "done", stopReason: "stop" });
+    expect(waited.find((r) => r.label === "Waited in between")).toEqual({ label: "Waited in between", value: "1 min 5 s", hint: "for its turn; not part of the speed" });
+    expect(rows.some((r) => r.label === "Waited in between")).toBe(false);
     const unknown = detailRows({ stats: { ...FULL, queueMs: null }, thinkingMs: null, effortLabel: null, status: "stopped", stopReason: null });
-    expect(unknown.find((r) => r.label === "Time to first token")!.hint).toBe("from sending, incl. any queue wait");
+    expect(unknown.find((r) => r.label === "Time to first token")!.hint).toBe("from sending, incl. any wait for its turn");
   });
   test("an older answer without stats: only what the message itself knows", () => {
     const rows = detailRows({ stats: null, thinkingMs: 1200, effortLabel: "High", status: "done", stopReason: "length" });
@@ -67,7 +70,7 @@ describe("details", () => {
     expect(rows.map((r) => [r.label, r.value, r.hint ?? ""])).toEqual([
       ["Output tokens", "412", "thinking, tool calls and answer, 3 model turns"],
       ["Generation speed", "38.2 tokens/s", "engine timing over all turns, tools excluded"],
-      ["Time to first token", "1.9 s", "from sending; no queue wait"],
+      ["Time to first token", "1.9 s", "from sending; no wait for its turn"],
       ["Thinking time", "4.2 s", ""],
       ["Total time", "12.3 s", "from sending to the end, tools included"],
       ["Model turns", "3", "the model ran again after each round of tool calls"],

@@ -10,6 +10,7 @@ export type Behaviour =
   | "empty" // thinking, then an empty answer
   | "truncated" // hits max_tokens while still thinking (finish_reason length, truncated_in_thinking)
   | "slow" // a few tokens per second
+  | "turns" // the node is full at first, and again after every part
   | "instant"; // tiny, no thinking, no delay
 
 export type Sample = {
@@ -575,6 +576,14 @@ const STALL = md([
   "| after the pause | the rest of the answer |",
 ]);
 
+const TURNS = md([
+  "This answer is written in parts. Before each one it waits a few seconds, as if other people were being answered.",
+  "",
+  "While it waits, the line \"Waiting for its turn…\" fades in under the text (or beside the dot, before the first word). Nothing else may move: not the text, not the thinking block, not the scroll position.",
+  "",
+  "When its turn comes, the line fades out and the text goes on in the middle of the sentence, with nothing missing and nothing written twice.",
+]);
+
 const ERROR_TEXT = md([
   "Here is the beginning of an answer that is going to fail part way through. The node will report an error after this paragraph, and the stream will end without a proper finish.",
   "",
@@ -727,6 +736,7 @@ export const SAMPLES: Sample[] = [
   { key: "/empty", about: "thinking, then an empty answer", titles: ["Empty reply", "No answer test", "Silent reply"], think: ["Think a little, then produce nothing at all."], answer: "", behaviour: "empty", rotate: false },
   { key: "/truncated", about: "hits max_tokens while still thinking", titles: ["Truncated while thinking", "Ran out of tokens", "Thinking cut off"], think: ["This is a hard problem; I will need to think for a long time before answering."], answer: "", behaviour: "truncated", thinkAtLeast: "high", rotate: false },
   { key: "/slow", about: "very slow stream (~4 tokens/s): try refresh, reattach and Stop", titles: ["Slow answer", "Slow stream test", "Answer at a crawl"], think: ["Take it slowly."], answer: SLOW, behaviour: "slow", rotate: false },
+  { key: "/turns", about: "waits for its turn before the first word, in the middle of thinking and of the answer", titles: ["Taking turns", "Waiting for a turn", "Written in parts"], think: ["Others are being answered at the same time, so this comes in parts."], answer: TURNS, behaviour: "turns", rotate: false },
   { key: "/instant", about: "instant tiny reply, no thinking", titles: ["Instant reply", "Quick ping", "Ping"], think: [], answer: "Pong.", behaviour: "instant", rotate: false },
   ...WIDGET_SAMPLES,
 ];

@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { FILES_PROMPT } from "./files/prompt.ts";
+import { NodeQueue } from "./node-queue.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
 import { TOOL_LIMIT_TEXT, type StepView, type StoredSteps } from "./steps.ts";
@@ -180,13 +181,18 @@ export class NodeClient {
   private fetchedAt = 0;
   private pending: Promise<void> | null = null;
   readonly models: MutableModels = createModels({ identity: { attribution: null } });
+  /** Every model request to the node goes through here: use its `caller(…)` as the request's fetch. */
+  readonly queue: NodeQueue;
 
   constructor(
     private readonly url: string,
     private readonly key: string,
     private readonly modelId?: string,
     private readonly maxOutput?: number,
-  ) {}
+    sliceTokens = 8192,
+  ) {
+    this.queue = new NodeQueue(sliceTokens);
+  }
 
   /** Read /v1/models (cached for a minute). Throws when the node can't be reached. */
   async refresh(force = false): Promise<void> {
@@ -207,6 +213,7 @@ export class NodeClient {
         this.info = pick;
         this.model = buildModel(pick, this.url, this.maxOutput);
         this.fetchedAt = Date.now();
+        this.queue.turns.setSlots(pick.slots && pick.slots > 0 ? pick.slots : Infinity);
         const key = this.key;
         this.models.setProvider(createProvider({
           id: "node",
@@ -268,6 +275,7 @@ export class NodeClient {
     let toolCalls = 0;
     let turns = 0;
     let cutOff = 0;
+    const fetch = this.queue.caller({ chat: opts.sessionId, onWait: opts.sink.waiting });
     const has = (name: string) => tools.some((t) => t.name === name);
     const agent = new Agent({
       initialState: {
@@ -277,7 +285,7 @@ export class NodeClient {
         tools,
         messages: toPiMessages(opts.history, model),
       },
-      streamFn: (m, ctx, o) => this.models.streamSimple(m, ctx, o),
+      streamFn: (m, ctx, o) => this.models.streamSimple(m, ctx, { ...o, fetch }),
       sessionId: opts.sessionId,
       identity: { attribution: null },
       toolExecution: "sequential",
@@ -349,8 +357,16 @@ export class NodeClient {
   }
 
   /** A short chat title from the first exchange. Thinking off where the model allows it. */
-  async title(user: string, assistant: string): Promise<string | null> {
+  async title(user: string, assistant: string, chat: string, signal: AbortSignal): Promise<string | null> {
     await this.refresh();
+    // A minute to write it; the time it waits for its turn is extra.
+    const late = new AbortController();
+    const limit = (ms: number) => setTimeout(() => late.abort(), ms);
+    let timer = limit(60_000);
+    const onWait = (waiting: boolean) => {
+      clearTimeout(timer);
+      timer = limit(waiting ? 15 * 60_000 : 60_000);
+    };
     const model = this.model!;
     const prompt = [
       "Write a short title (2 to 6 words) for a conversation that starts like this.",
@@ -363,7 +379,8 @@ export class NodeClient {
     const msg = await this.models.completeSimple(model, {
       systemPrompt: "You write short, specific chat titles.",
       messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    }, { maxTokens: 256, signal: AbortSignal.timeout(60_000) });
+    }, { maxTokens: 256, signal: AbortSignal.any([signal, late.signal]), fetch: this.queue.caller({ chat, short: true, onWait }) })
+      .finally(() => clearTimeout(timer));
     if (msg.stopReason === "error" || msg.stopReason === "aborted") return null;
     const text = msg.content.filter((c): c is TextContent => c.type === "text").map((c) => c.text).join("");
     return cleanTitle(text);

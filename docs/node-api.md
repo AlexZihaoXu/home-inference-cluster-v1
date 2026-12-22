@@ -243,7 +243,7 @@ on; the node keeps no queue of paused replies. Both fields need `"stream": true`
 
 | Field | Meaning |
 |---|---|
-| `pause_after` | pause once this response has this many tokens (1 … `max_context`) |
+| `pause_after` | pause once this response has this many tokens (1 or more) |
 | `resume_id` | go on with this paused reply. Send only `model`, `stream`, `pause_after` and `stream_options` with it: `messages` is refused, anything else is ignored, since the engine kept the first request |
 
 1. Send a normal request with `"pause_after": 8192`.

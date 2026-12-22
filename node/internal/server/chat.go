@@ -167,8 +167,11 @@ func (s *Server) prepare(b *chatBody) (*prepared, *APIError) {
 		if !b.Stream {
 			return nil, bad("pause_after", "pause_after needs stream: true")
 		}
-		if pause < 1 || (st.MaxContext > 0 && pause > st.MaxContext) {
-			return nil, bad("pause_after", fmt.Sprintf("must be 1..%d", st.MaxContext))
+		if pause < 1 {
+			return nil, bad("pause_after", "must be 1 or more")
+		}
+		if st.MaxContext > 0 {
+			pause = min(pause, st.MaxContext) // no reply is longer
 		}
 	}
 	if b.ResumeID != nil {

@@ -590,7 +590,7 @@ describe("several model turns", () => {
     const t1 = NF({ promptTokens: 1000, cachedTokens: 0, completionTokens: 50, queueMs: 0, promptN: 1000, promptMs: 700, predictedN: 50, predictedMs: 1000, effort: "low", finishReason: "tool_calls" });
     const t2 = NF({ promptTokens: 3000, cachedTokens: 1050, completionTokens: 150, queueMs: 10, promptN: 1950, promptMs: 1300, predictedN: 150, predictedMs: 3000, effort: "low", finishReason: "stop" });
     const c = combineTurns([t1, t2])!;
-    expect(c).toMatchObject({ promptTokens: 3000, cachedTokens: 1050, completionTokens: 200, queueMs: 10, promptN: 2950, promptMs: 2000, predictedN: 200, predictedMs: 4000 });
+    expect(c).toMatchObject({ promptTokens: 3000, cachedTokens: 1050, completionTokens: 200, queueMs: 0, promptN: 2950, promptMs: 2000, predictedN: 200, predictedMs: 4000 });
     const d = deriveStats({ v: 1, node: t2, turns: [t1, t2], toolMs: 800, firstTokenMs: 400, lastTokenMs: 9000, totalMs: 9100 })!;
     expect(d.outputTokens).toBe(200);
     expect(d.generationTps).toBeCloseTo(50, 5);

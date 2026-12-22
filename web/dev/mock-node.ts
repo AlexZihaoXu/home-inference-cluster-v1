@@ -19,6 +19,10 @@
 // The tools themselves run in the web server (real or stub, per its web_tools).
 // Speed: MOCK_TOKENS_PER_S (default 80, ±30% jitter), MOCK_SLOW_TOKENS_PER_S (default 4, for "/slow"),
 // MOCK_STALL_S (default 15, for "/stall"), MOCK_THINK_SCALE (scales thinking length, default 1).
+// Long replies pause and go on like the real node's (pause_after, resume_id, DELETE). MOCK_SLOTS (default 2) is what
+// /v1/models says; the mock doesn't enforce it, it counts: GET /mock gives how many wrote at once at most, and what's
+// paused. POST /mock {"forget":true} loses the paused replies (a restart), {"busy":n} answers the next n requests with
+// 429 queue_full, {"pause":false} ignores pause_after (an older node).
 
 import { FILE_PLANS } from "./file-samples.ts";
 import { HELP, SAMPLES, THINK_FILLER, type Sample } from "./samples.ts";
@@ -33,6 +37,7 @@ const key = (keyFile ? await Bun.file(keyFile).text() : (process.env.MOCK_NODE_K
 const tokensPerS = Number(process.env.MOCK_TOKENS_PER_S ?? 80);
 const slowTokensPerS = Number(process.env.MOCK_SLOW_TOKENS_PER_S ?? 4);
 const stallS = Number(process.env.MOCK_STALL_S ?? 15);
+const slots = Number(process.env.MOCK_SLOTS ?? 2);
 // Prompt-reading delay and the odd hiccup only at realistic speeds; tests run at >= 1000 tok/s.
 const realistic = tokensPerS < 1000;
 const thinkScale = Number(process.env.MOCK_THINK_SCALE ?? process.env.MOCK_THINK_WORDS ?? 1);
@@ -54,7 +59,7 @@ function modelInfo() {
     owned_by: "mock-node",
     status: "ready",
     max_context: 204800,
-    slots: 2,
+    slots,
     capabilities: { thinking: true, tools: true, images: true },
     thinking: { levels: [...LEVELS], default: "low", can_disable: true },
     defaults: { max_tokens: 16384, reasoning_effort: "low", temperature: 1.0 },
@@ -273,6 +278,37 @@ function rememberPrefixes(messages: Msg[], answer: string) {
 const round1 = (x: number) => Math.round(x * 10) / 10;
 const PROMPT_TOKENS_PER_S = 1500; // the real node reads ~1,450 tok/s (docs/node-api.md, /v1/node/load)
 
+// ---- pausing ----
+
+/** "/turns": a request is turned away (429 queue_full) until its time, then taken. */
+const later = new Map<string, number>();
+function notYet(key: string, wait: number): boolean {
+  const at = later.get(key) ?? Date.now() + wait;
+  later.set(key, at);
+  if (Date.now() < at) return true;
+  later.delete(key);
+  return false;
+}
+const FULL = () => error(429, "queue_full", "all slots are busy and the queue is full", "rate_limit_error");
+
+/** Paused replies: called with the next response to go on in. */
+const paused = new Map<string, (out: ReadableStreamDefaultController, signal: AbortSignal, pauseAfter: number) => void>();
+const state = { writing: 0, most: 0, busy: 0, pause: true };
+const SSE = { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" };
+
+function resume(req: Request, body: Record<string, unknown>): Response {
+  if (body.messages !== undefined || body.stream !== true) return error(400, "invalid_request", "resume_id goes with stream, without messages");
+  const id = String(body.resume_id);
+  const go = paused.get(id);
+  if (go && later.has(id) && notYet(id, 0)) return FULL();
+  paused.delete(id);
+  if (!go) {
+    const e = { error: { code: "resume_not_found", type: "invalid_request_error", message: "no paused reply with this resume_id" } };
+    return new Response(`data: ${JSON.stringify(e)}\n\n`, { headers: SSE });
+  }
+  return new Response(new ReadableStream({ start: (c) => go(c, req.signal, Number(body.pause_after ?? 0)) }), { headers: SSE });
+}
+
 function chat(req: Request, body: Record<string, unknown>): Response {
   const messages = (body.messages as Msg[] | undefined) ?? [];
   if (!Array.isArray(messages) || messages.length === 0) return error(400, "invalid_request", "messages is required");
@@ -307,6 +343,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
     answer = (images ? `_(${images} image(s) received.)_\n\n` : "") + sample.answer;
   }
   const behaviour = sample.behaviour;
+  if (behaviour === "turns" && notYet(prefixKey(messages), 4000)) return FULL();
   if (behaviour === "empty" || behaviour === "truncated") answer = "";
   const calls = plan && "calls" in plan ? plan.calls.map((c, k) => ({ id: `call_${crypto.randomUUID().slice(0, 8)}${k}`, ...c })) : [];
   const finishReason = calls.length ? "tool_calls" : behaviour === "truncated" ? "length" : "stop";
@@ -340,7 +377,49 @@ function chat(req: Request, body: Record<string, unknown>): Response {
   const stream = new ReadableStream({
     async start(controller) {
       let n = 0;
-      const signal = req.signal;
+      let signal = req.signal;
+      const own = (asked: number) => (behaviour === "turns" ? Math.min(asked, 90) : asked);
+      let pauseAfter = state.pause ? own(Number(body.pause_after ?? 0)) : 0;
+      let part = { n: 0, start: 0, first: true }; // where this response began
+      let writing = false;
+      const count = (on: boolean) => {
+        if (on === writing) return;
+        writing = on;
+        state.writing += on ? 1 : -1;
+        state.most = Math.max(state.most, state.writing);
+      };
+      const usage = (end: number) => line({
+        id, object: "chat.completion.chunk", created, model: MODEL_ID, choices: [],
+        usage: { prompt_tokens: promptTokens + part.n, completion_tokens: n - part.n, total_tokens: promptTokens + n, prompt_tokens_details: { cached_tokens: part.first ? cached : promptTokens + part.n } },
+        timings: {
+          queue_ms: 0, prompt_n: part.first ? promptN : 0, prompt_ms: part.first ? promptMs : 1, predicted_n: n - part.n, predicted_ms: round1(end - part.start),
+        },
+        ...(part.first ? { reasoning_effort: level } : {}),
+      });
+      let promptMs = 0;
+      /** Before each token: pause here when this response has its tokens. False: the client is gone. */
+      const mayWrite = async () => {
+        if (signal.aborted) return false;
+        if (!pauseAfter || n - part.n < pauseAfter) return true;
+        const rid = `rsm_${crypto.randomUUID().replaceAll("-", "")}`;
+        if (behaviour === "turns") later.set(rid, Date.now() + 4000);
+        controller.enqueue(chunk({}, "paused", {}, { resume_id: rid }));
+        if (includeUsage) controller.enqueue(usage(performance.now()));
+        controller.enqueue(enc.encode("data: [DONE]\n\n"));
+        controller.close();
+        count(false);
+        await new Promise<void>((go) => paused.set(rid, (c, s, p) => {
+          [controller, signal, pauseAfter] = [c as typeof controller, s, own(p)];
+          go();
+        }));
+        count(true);
+        controller.enqueue(chunk({ role: "assistant", content: "" }));
+        if (realistic) await sleep(100);
+        part = { n, start: performance.now(), first: false };
+        due = part.start;
+        return true;
+      };
+      count(true);
       // Pace: ~tps with ±30% jitter per token and a short hiccup now and then. Sleeps are batched so
       // high test speeds don't pay a timer per token.
       let due = performance.now();
@@ -352,7 +431,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
       };
       const emit = async (field: "reasoning_content" | "content", s: string) => {
         for (const t of tokens(s)) {
-          if (signal.aborted) return false;
+          if (!(await mayWrite())) return false;
           controller.enqueue(chunk({ [field]: t }));
           n++;
           if (behaviour !== "instant") await pace();
@@ -370,8 +449,8 @@ function chat(req: Request, body: Record<string, unknown>): Response {
           promptStart = performance.now();
           await sleep(Math.min(8000, 15 + Math.random() * 10 + (promptN / PROMPT_TOKENS_PER_S) * 1000));
         }
-        const promptEnd = performance.now();
-        due = promptEnd;
+        due = part.start = performance.now();
+        promptMs = round1(realistic ? part.start - promptStart : (promptN / PROMPT_TOKENS_PER_S) * 1000 + 15);
         if (!(await emit("reasoning_content", thinking))) return;
         if (behaviour === "slow") tps = slowTokensPerS;
 
@@ -394,6 +473,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
           controller.enqueue(chunk({ tool_calls: [{ index: k, id: c.id, type: "function", function: { name: c.name, arguments: "" } }] }));
           const argText = JSON.stringify(c.args);
           for (let at = 0; at < argText.length; at += 12) {
+            if (!(await mayWrite())) return;
             controller.enqueue(chunk({ tool_calls: [{ index: k, function: { arguments: argText.slice(at, at + 12) } }] }));
             n++;
             await pace();
@@ -409,21 +489,18 @@ function chat(req: Request, body: Record<string, unknown>): Response {
         controller.enqueue(chunk({}, finishReason, {}, truncatedField));
         rememberPrefixes(messages, answer);
         if (includeUsage) {
-          controller.enqueue(line({
-            id, object: "chat.completion.chunk", created, model: MODEL_ID, choices: [],
-            usage: { prompt_tokens: promptTokens, completion_tokens: n, total_tokens: promptTokens + n, prompt_tokens_details: { cached_tokens: cached } },
-            timings: { queue_ms: 0, prompt_n: promptN, prompt_ms: round1(realistic ? promptEnd - promptStart : (promptN / PROMPT_TOKENS_PER_S) * 1000 + 15), predicted_n: n, predicted_ms: round1(end - promptEnd) },
-            reasoning_effort: level,
-          }));
+          controller.enqueue(usage(end));
         }
         controller.enqueue(enc.encode("data: [DONE]\n\n"));
         controller.close();
       } catch {
         // Client went away: stop writing (the node cancels the engine request).
+      } finally {
+        count(false);
       }
     },
   });
-  return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Reasoning-Effort": level } });
+  return new Response(stream, { headers: { ...SSE, "X-Reasoning-Effort": level } });
 }
 
 const server = Bun.serve({
@@ -443,7 +520,25 @@ const server = Bun.serve({
       } catch {
         return error(400, "invalid_json", "body is not JSON");
       }
-      return chat(req, body);
+      if (state.busy > 0) {
+        state.busy--;
+        return FULL();
+      }
+      return body.resume_id !== undefined ? resume(req, body) : chat(req, body);
+    }
+    const freed = /^\/v1\/chat\/completions\/(\w+)$/.exec(url.pathname);
+    if (req.method === "DELETE" && freed) {
+      return paused.delete(freed[1]!) ? new Response(null, { status: 204 }) : error(404, "resume_not_found", "no paused reply with this resume_id");
+    }
+    if (url.pathname === "/mock") {
+      if (req.method === "POST") {
+        const o = (await req.json()) as { forget?: boolean; busy?: number; pause?: boolean };
+        if (o.forget) paused.clear();
+        if (o.busy !== undefined) state.busy = o.busy;
+        if (o.pause !== undefined) state.pause = o.pause;
+        state.most = state.writing;
+      }
+      return Response.json({ ...state, paused: paused.size });
     }
     return error(404, "not_found", "not found");
   },
