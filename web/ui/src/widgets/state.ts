@@ -92,6 +92,11 @@ export class WidgetState {
       // full or blocked: the values last until the page closes
     }
   }
+  /** Whatever isn't saved yet never will be. */
+  forget() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
   get unsaved() {
     return this.timer !== null;
   }
@@ -102,6 +107,12 @@ export class WidgetState {
 }
 
 const open = new Map<string, WidgetState>();
+
+/** The person is leaving: nothing of theirs is saved from here on. The page has to be loaded again after it. */
+export const forgetWidgets = () => {
+  open.forEach((s) => s.forget());
+  open.clear();
+};
 
 /** The state of a message (the same object for everyone who asks). */
 export const widgetState = (messageId: string, incognito: boolean): WidgetState => stateOf(messageId, incognito, STATE_KEY, LIMITS);

@@ -5,9 +5,33 @@ export interface EffortLevel {
   label: string;
 }
 
+/** Someone's own account. */
+export interface Account {
+  id: string;
+  name: string;
+  email: string;
+  role: "admin" | "user";
+}
+
+/** Whether the first admin can be created. */
+export type Setup = { state: "open"; secondsLeft: number } | { state: "closed" | "done" };
+
+/** An account as admins see it. */
+export interface Person extends Account {
+  disabled: boolean;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
+export interface Invite {
+  id: string;
+  /** Only for this address. */
+  email: string | null;
+  createdAt: number;
+  expiresAt: number;
+}
+
 export interface Bootstrap {
-  product: string;
-  user: { name: string };
   node: {
     model: string | null;
     maxContext: number | null;
@@ -221,10 +245,18 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The form field it's about. */
+    readonly field?: string,
   ) {
     super(message);
   }
 }
+
+let signedOut = () => {};
+/** Called when a request is refused because the session has ended. */
+export const onSignedOut = (f: () => void) => {
+  signedOut = f;
+};
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, headers: {} };
@@ -242,13 +274,30 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     // no JSON body
   }
   if (!res.ok) {
-    const msg = (data as { error?: { message?: string } } | null)?.error?.message ?? `HTTP ${res.status}`;
-    throw new ApiError(res.status, msg);
+    const error = (data as { error?: { message?: string; field?: string } } | null)?.error;
+    if (res.status === 401) signedOut();
+    throw new ApiError(res.status, error?.message ?? `HTTP ${res.status}`, error?.field);
   }
   return data as T;
 }
 
+type Entered = { user: Account };
+
 export const api = {
+  session: () => call<{ product: string; user: Account | null; setup: Setup }>("GET", "/api/session"),
+  setup: (a: { name: string; email: string; password: string }) => call<Entered>("POST", "/api/setup", a),
+  signIn: (email: string, password: string) => call<Entered>("POST", "/api/sign-in", { email, password }),
+  signOut: () => call<{ ok: true }>("POST", "/api/sign-out", {}),
+  signOutEverywhere: () => call<{ ok: true }>("POST", "/api/account/sign-out-everywhere", {}),
+  checkInvite: (token: string) => call<{ email: string | null; expiresAt: number }>("POST", "/api/invite/check", { token }),
+  acceptInvite: (a: { token: string; name: string; email: string; password: string }) => call<Entered>("POST", "/api/invite/accept", a),
+  rename: (name: string) => call<Entered>("PATCH", "/api/account", { name }),
+  changePassword: (current: string, password: string) => call<Entered>("POST", "/api/account/password", { current, password }),
+  people: () => call<{ people: Person[]; invites: Invite[] }>("GET", "/api/admin/people"),
+  changePerson: (id: string, change: { disabled: boolean } | { role: Account["role"] }) => call<{ person: Person }>("PATCH", `/api/admin/people/${id}`, change),
+  removePerson: (id: string) => call<{ ok: true }>("DELETE", `/api/admin/people/${id}`),
+  invite: (email: string) => call<{ invite: Invite; token: string }>("POST", "/api/admin/invites", { email }),
+  withdrawInvite: (id: string) => call<{ ok: true }>("DELETE", `/api/admin/invites/${id}`),
   bootstrap: () => call<Bootstrap>("GET", "/api/bootstrap"),
   listChats: () => call<{ chats: ChatSummary[] }>("GET", "/api/chats"),
   search: (q: string) => call<{ results: SearchResult[] }>("GET", `/api/chats/search?q=${encodeURIComponent(q)}`),

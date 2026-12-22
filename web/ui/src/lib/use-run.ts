@@ -3,6 +3,7 @@
 // load the first event is a snapshot of the reply so far.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { checkSession } from "./session";
 import type { AnswerStats, FileDraft, Phase, Round, RunSnapshot, Step, StepView } from "./api";
 
 export interface LiveRun {
@@ -206,6 +207,7 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
         // The browser retries on its own while the connection is CONNECTING; reopen if it gave up.
         if (es && es.readyState === EventSource.CLOSED && !done) {
           es = null;
+          void checkSession(); // the server may have refused it because the session ended
           retry = setTimeout(open, 2000);
         }
       };

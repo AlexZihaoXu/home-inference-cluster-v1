@@ -3,7 +3,9 @@
 
 import { api } from "@/lib/api";
 import { type Dragged, useFileDrop } from "@/lib/file-drop";
+import { dropDraft, keepDraft, keptDraft } from "@/lib/draft";
 import { ImageError, prepareImage } from "@/lib/images";
+import { sessionEnded } from "@/lib/session";
 import { typeToFocus } from "@/lib/type-to-focus";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
@@ -35,8 +37,8 @@ export function Composer({
   placeholder?: string;
 }) {
   const { notify } = useApp();
-  const [text, setText] = useState("");
-  const [images, setImages] = useState<PendingImage[]>([]);
+  const [text, setText] = useState(() => keptDraft()?.text ?? "");
+  const [images, setImages] = useState<PendingImage[]>(() => keptDraft()?.images ?? []);
   const [expanded, setExpanded] = useState(false);
   const [multiline, setMultiline] = useState(false);
   const [sending, setSending] = useState(false);
@@ -79,7 +81,16 @@ export function Composer({
     return () => window.removeEventListener("composer-draft", on);
   }, []);
 
-  useEffect(() => () => images.forEach((i) => URL.revokeObjectURL(i.preview)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The session ended: what's here is kept for after signing in again.
+  const typed = useRef({ text, images });
+  typed.current = { text, images };
+  useEffect(() => {
+    dropDraft();
+    return () => {
+      if (sessionEnded()) keepDraft(typed.current);
+      else typed.current.images.forEach((i) => URL.revokeObjectURL(i.preview));
+    };
+  }, []);
 
   const addFiles = useCallback(
     (files: File[]) => {

@@ -1,5 +1,5 @@
 // The settings dialog, opened from the account row in the sidebar. The page behind it is only lightly
-// dimmed, so a change shows there at once. One section for now; another is one more entry in SECTIONS.
+// dimmed, so a change shows there at once. Another section is one more entry in SECTIONS.
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -9,19 +9,26 @@ import { parseHex } from "@/lib/color";
 import { setPrefs, usePrefs } from "@/lib/prefs";
 import { presetById, PRESETS, SWATCHES, tokens, type Mode, type Preset, type PresetId } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { useApp } from "@/state";
 import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
 import { DropdownMenu as MenuPrimitive, RadioGroup, Switch } from "radix-ui";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { AccountSettings } from "./AccountSettings";
+import { PeopleSettings } from "./PeopleSettings";
+import { Row } from "./SettingsRow";
 
-const SECTIONS: { id: string; title: string; description: string; Body: () => ReactNode }[] = [
+const SECTIONS: { id: string; title: string; description: string; Body: () => ReactNode; admin?: boolean }[] = [
   { id: "appearance", title: "Appearance", description: "Choose the colors you see. Saved in this browser.", Body: AppearanceSettings },
   { id: "answers", title: "Answers", description: "How replies are written. Saved in this browser.", Body: AnswerSettings },
+  { id: "account", title: "Account", description: "You, on all your devices.", Body: AccountSettings },
+  { id: "people", title: "People", description: "Who can sign in here.", Body: PeopleSettings, admin: true },
 ];
 
 /** The id of the button that opens this. */
 export const SETTINGS_BUTTON = "settings-button";
 
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const { user } = useApp();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -44,7 +51,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           </DialogClose>
         </header>
         <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-3 sm:px-6">
-          {SECTIONS.map(({ id, title, description, Body }) => (
+          {SECTIONS.filter((x) => !x.admin || user.role === "admin").map(({ id, title, description, Body }) => (
             <section key={id} aria-labelledby={`settings-${id}`} className="not-first:mt-5">
               <h3 id={`settings-${id}`} className="text-base leading-6 font-semibold">
                 {title}
@@ -56,21 +63,6 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** One setting: its name and what it does on the left, the control on the right (`below`: under them on a phone). */
-function Row({ id, title, description, below, children }: { id: string; title: string; description: string; below?: boolean; children: ReactNode }) {
-  return (
-    <div className={cn("flex items-center justify-between gap-4 border-t py-[14px]", below && "max-sm:flex-col max-sm:items-stretch max-sm:gap-3")}>
-      <div className="min-w-0">
-        <div id={id} className="text-sm leading-5 font-medium">
-          {title}
-        </div>
-        <div className="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">{description}</div>
-      </div>
-      {children}
-    </div>
   );
 }
 

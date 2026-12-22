@@ -16,9 +16,12 @@ import { LinkIcon, PencilIcon, PinIcon, PinOffIcon, SearchIcon, Trash2Icon } fro
 import { useEffect, useRef, useState } from "react";
 import { SettingsDialog } from "./Settings";
 
+/** How an entry of a menu looks. */
+export const MENU_ITEM = "cursor-pointer gap-3 rounded-lg px-2.5 py-2 text-[14px] [&_svg:not([class*='size-'])]:size-[17px]";
+
 export function ChatMenuItems({ chat }: { chat: ChatSummary }) {
   const { togglePin, setDialog } = useApp();
-  const item = "gap-3 rounded-lg px-2.5 py-2 text-[14px] [&_svg:not([class*='size-'])]:size-[17px]";
+  const item = MENU_ITEM;
   return (
     <>
       {!chat.incognito && (

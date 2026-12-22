@@ -51,7 +51,7 @@ async function mathFor(v: ChatView) {
 }
 
 export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatSummary | null) => void }) {
-  const { boot, effort, navigate, refreshChats, patchChat, notify, chatVersion } = useApp();
+  const { product, effort, navigate, refreshChats, patchChat, notify, chatVersion } = useApp();
   const [view, setView] = useState<ChatView | null>(null);
   const [missing, setMissing] = useState(false);
   /** The run being followed: 0 for none, else its number. */
@@ -282,7 +282,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
       </Conversation>
       <div className="below-chat mx-auto w-full max-w-[810px] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
         <div className="below-chat-row">
-          <p className="px-2 text-center text-[12px] text-muted-foreground">{boot?.product ?? "This assistant"} can make mistakes. Check important info.</p>
+          <p className="px-2 text-center text-[12px] text-muted-foreground">{product} can make mistakes. Check important info.</p>
           {view && <FilesPill key={chatId} files={files.filter((f) => !f.deleted)} shown={shown} toggle={filesApi.toggle} list={fileList} onList={setFileList} />}
         </div>
         <Composer onSend={onSend} onStop={onStop} running={busy} autoFocus />
@@ -316,6 +316,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
 
 const NO_DRAFTS: FileDraft[] = [];
 const NO_CARDS: FileCardInfo[] = [];
+const OFFLINE = "The model is offline";
 
 function Versions({ m, onSwitch, disabled }: { m: ChatMessage; onSwitch: (id: string) => void; disabled?: boolean }) {
   const { index, ids } = m.versions;
@@ -709,7 +710,9 @@ function EndNotes({
   return (
     <>
       {status === "error" && error?.startsWith("Cut off:") && <p className="text-[13px] text-muted-foreground">{error} Use Retry below to write it again.</p>}
-      {status === "error" && !error?.startsWith("Cut off:") && (
+      {/* The server's own words for a node that can't be reached (llm.ts, NODE_OFFLINE). */}
+      {status === "error" && error?.startsWith(OFFLINE) && <p className="text-[13px] text-muted-foreground">{error}</p>}
+      {status === "error" && !error?.startsWith("Cut off:") && !error?.startsWith(OFFLINE) && (
         <p className="text-destructive">The reply failed{error ? `: ${error.trim()}${/[.!?]$/.test(error.trim()) ? "" : "."}` : "."} Use Retry below to try again.</p>
       )}
       {status === "done" && !live && m.stopReason === "length" && (

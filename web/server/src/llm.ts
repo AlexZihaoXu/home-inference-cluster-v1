@@ -272,7 +272,9 @@ export class NodeClient {
     /** Teach the model to answer with widgets. */
     widgets?: boolean;
   }): Promise<GenerateResult> {
-    await this.refresh();
+    // Asked anew: a node that was switched off a moment ago would leave the reply waiting for many minutes, because nothing
+    // refuses the connection. This gives up after 5 s.
+    await this.refresh(Date.now() - this.fetchedAt > 2000);
     let unreachable = false;
     const model = this.model!;
     const tools = opts.tools?.length && this.takesTools() ? opts.tools : [];

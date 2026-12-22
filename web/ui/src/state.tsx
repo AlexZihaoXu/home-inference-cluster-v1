@@ -2,7 +2,7 @@
 // (Pin, Rename, Copy link, Delete) with their dialogs.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, type Bootstrap, type ChatSummary } from "./lib/api";
+import { api, type Account, type Bootstrap, type ChatSummary } from "./lib/api";
 import { effortOf, readEfforts, saveEfforts, withEffort } from "@/lib/chat-effort";
 
 export function usePath(): [string, (to: string, replace?: boolean) => void] {
@@ -30,6 +30,9 @@ export type Dialog =
   | null;
 
 interface AppState {
+  product: string;
+  /** Who is signed in. */
+  user: Account;
   boot: Bootstrap | null;
   bootError: string | null;
   chats: ChatSummary[];
@@ -68,7 +71,7 @@ export function useApp(): AppState {
 const OLD_EFFORT_KEY = "effort";
 const chatIdOf = (path: string) => /^\/c\/([A-Za-z0-9]{1,32})$/.exec(path)?.[1] ?? null;
 
-export function AppProvider({ children }: { children: ReactNode }) {
+export function AppProvider({ product, user, children }: { product: string; user: Account; children: ReactNode }) {
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
   const [chats, setChats] = useState<ChatSummary[]>([]);
@@ -89,13 +92,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    api.bootstrap().then(
-      (b) => {
-        setBoot(b);
-        document.title = b.product;
-      },
-      (err: Error) => setBootError(err.message),
-    );
+    api.bootstrap().then(setBoot, (err: Error) => setBootError(err.message));
     void refreshChats();
   }, [refreshChats]);
 
@@ -172,10 +169,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(
     () => ({
-      boot, bootError, chats, refreshChats, patchChat, effort, setEffort, incognito, setIncognito, path, navigate,
+      product, user, boot, bootError, chats, refreshChats, patchChat, effort, setEffort, incognito, setIncognito, path, navigate,
       dialog, setDialog, togglePin, rename, remove, notice, notify, chatVersion,
     }),
-    [boot, bootError, chats, refreshChats, patchChat, effort, setEffort, incognito, path, navigate, dialog, togglePin, rename, remove, notice, notify, chatVersion],
+    [product, user, boot, bootError, chats, refreshChats, patchChat, effort, setEffort, incognito, path, navigate, dialog, togglePin, rename, remove, notice, notify, chatVersion],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

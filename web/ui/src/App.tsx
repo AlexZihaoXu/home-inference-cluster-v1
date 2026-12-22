@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { useIsMobile } from "@/hooks/use-mobile";
 import { api, type ChatSummary } from "@/lib/api";
 import { prefs } from "@/lib/prefs";
+import { checkSession, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { AppProvider, useApp } from "@/state";
 import { ChevronDownIcon, PanelLeftIcon, SquarePenIcon } from "lucide-react";
@@ -16,6 +17,7 @@ import { ChatPage } from "./components/ChatPage";
 import { InlineCodeCopy } from "./components/CopyCode";
 import { LinkDialogHost } from "./components/LinkDialog";
 import { Composer } from "./components/Composer";
+import { AcceptInvite, CreateAdmin, SetupClosed, SignIn, Unreachable } from "./components/SignIn";
 import { IncognitoIcon } from "./components/IncognitoIcon";
 import { CodePage, type Mode, modeOf } from "./components/ModeSwitch";
 import { PanelPlace } from "./files/panel-host";
@@ -24,9 +26,17 @@ import { clamp, IconButton, ResizeHandle, Sidebar, SIDEBAR_DEFAULT } from "./com
 const WIDTH_KEY = "sidebar-width";
 const OPEN_KEY = "sidebar-open";
 
+/** The app for whoever is signed in, else the page to get in. */
 export function App() {
+  const s = useSession();
+  useEffect(() => void checkSession(), []);
+  if (s.kind === "loading") return null;
+  if (s.kind === "unreachable") return <Unreachable message={s.message} />;
+  if (window.location.pathname === "/invite") return <AcceptInvite product={s.product} user={s.kind === "in" ? s.user : null} />;
+  if (s.kind === "ended") return <SignIn product={s.product} ended={s.user} />;
+  if (s.kind === "out") return s.setup === "open" ? <CreateAdmin until={s.until} /> : s.setup === "closed" ? <SetupClosed /> : <SignIn product={s.product} />;
   return (
-    <AppProvider>
+    <AppProvider key={s.user.id} product={s.product} user={s.user}>
       <TooltipProvider delayDuration={400}>
         <Shell />
       </TooltipProvider>

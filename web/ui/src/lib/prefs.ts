@@ -35,6 +35,8 @@ window.addEventListener("storage", (e) => {
   if (e.key === KEY || e.key === null) show(load());
 });
 
+/** What was saved has changed under us (someone else signed in). */
+export const reloadPrefs = () => show(load());
 export const prefs = () => current;
 export function setPrefs(patch: Partial<Prefs>) {
   const next = { ...current, ...patch };

@@ -2,14 +2,15 @@
 // On a desktop it is resizable (drag the right edge); on a phone it opens as a drawer.
 
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ChatSummary } from "@/lib/api";
+import { leave } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
-import { EllipsisIcon, PanelLeftIcon, PinIcon, PinOffIcon, SearchIcon, SettingsIcon, SquarePenIcon } from "lucide-react";
+import { EllipsisIcon, LogOutIcon, PanelLeftIcon, PinIcon, PinOffIcon, SearchIcon, SettingsIcon, SquarePenIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { ChatMenuItems } from "./ChatMenu";
+import { ChatMenuItems, MENU_ITEM } from "./ChatMenu";
 import { modeOf, ModeName, ModeSwitch } from "./ModeSwitch";
 import { SETTINGS_BUTTON } from "./Settings";
 
@@ -18,7 +19,7 @@ export const SIDEBAR_MAX = 480;
 export const SIDEBAR_DEFAULT = 260;
 
 export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; onNavigate?: () => void }) {
-  const { boot, chats, path, navigate, setDialog } = useApp();
+  const { chats, path, navigate, setDialog } = useApp();
   const mode = modeOf(path);
   const pinned = chats.filter((c) => c.pinned);
   const recents = chats.filter((c) => !c.pinned);
@@ -26,12 +27,6 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
     navigate(to);
     onNavigate?.();
   };
-  const initials = (boot?.user.name ?? "")
-    .split(/\s+/)
-    .map((w) => w[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar">
@@ -83,24 +78,60 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
         )}
       </nav>
 
-      {/* The account row opens the settings. The avatar starts where the chat titles do; the gear lines up
-          with the rows' "..." buttons (26.25px from the sidebar's edge). */}
-      <div className="shrink-0 px-2 pb-2">
+      <AccountRow onNavigate={onNavigate} />
+    </div>
+  );
+}
+
+/** The first letters of a name, for the round mark in front of it. */
+export const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .map((w) => [...w][0] ?? "")
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+/** Who is signed in: a menu with the settings and signing out; the gear goes straight to the settings. The avatar starts
+ * where the chat titles do; the gear lines up with the rows' "..." buttons (26.25px from the sidebar's edge). */
+function AccountRow({ onNavigate }: { onNavigate?: () => void }) {
+  const { user, setDialog, notify } = useApp();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const settings = () => {
+    onNavigate?.();
+    setDialog({ kind: "settings" });
+  };
+  return (
+    <div className="shrink-0 px-2 pb-2">
+      <div className={cn("flex h-11 items-center rounded-xl transition-colors hover:bg-sidebar-hover", menuOpen && "bg-sidebar-active hover:bg-sidebar-active")}>
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label={`Account, ${user.name}`} className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-xl pr-2 pl-2.5 text-left">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{initialsOf(user.name)}</span>
+              <span className="min-w-0 flex-1 truncate">{user.name}</span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className="max-w-[min(20rem,calc(100vw-1rem))] min-w-52 rounded-2xl p-1.5">
+            <div className="truncate px-2.5 pt-1.5 pb-2 text-[13px] text-muted-foreground">{user.email}</div>
+            <DropdownMenuItem className={MENU_ITEM} onSelect={settings}>
+              <SettingsIcon />
+              Settings
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className={MENU_ITEM} onSelect={() => void leave().catch((err: Error) => notify(`Couldn't sign out: ${err.message}`))}>
+              <LogOutIcon />
+              Sign out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <button
           type="button"
           id={SETTINGS_BUTTON}
-          aria-label={`Settings, ${boot?.user.name ?? "account"}`}
-          onClick={() => {
-            onNavigate?.();
-            setDialog({ kind: "settings" });
-          }}
-          className="flex h-11 w-full min-w-0 items-center gap-2.5 rounded-xl pr-[10.25px] pl-2.5 text-left transition-colors hover:bg-sidebar-hover"
+          aria-label="Settings"
+          onClick={settings}
+          className="mr-[7px] flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-active hover:text-foreground"
         >
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
-            {initials}
-          </span>
-          <span className="min-w-0 flex-1 truncate">{boot?.user.name}</span>
-          <SettingsIcon className="size-[18px] shrink-0 text-muted-foreground" aria-hidden />
+          <SettingsIcon className="size-[18px]" aria-hidden />
         </button>
       </div>
     </div>
