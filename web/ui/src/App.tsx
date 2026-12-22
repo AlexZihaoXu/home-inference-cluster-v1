@@ -54,8 +54,9 @@ function Shell() {
   const [chat, setChat] = useState<ChatSummary | null>(null);
   const chatId = /^\/c\/([A-Za-z0-9]{1,32})$/.exec(path)?.[1] ?? null;
   const mode = modeOf(path);
-  // The tab says where one is.
-  useEffect(() => void (document.title = mode === "code" ? "Code" : "Chat"), [mode]);
+  // The tab says where one is. An incognito chat's name stays out of it: the browser's history keeps titles.
+  const here = chat && chat.id === chatId && !chat.incognito ? (chat.title ?? "New chat") : "Chat";
+  useEffect(() => void (document.title = mode === "code" ? "Code" : here), [mode, here]);
 
   useEffect(() => localStorage.setItem(WIDTH_KEY, String(width)), [width]);
   useEffect(() => localStorage.setItem(OPEN_KEY, open ? "1" : "0"), [open]);
