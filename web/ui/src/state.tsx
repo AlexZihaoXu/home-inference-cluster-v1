@@ -3,6 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type Bootstrap, type ChatSummary } from "./lib/api";
+import { effortOf, readEfforts, saveEfforts, withEffort } from "@/lib/chat-effort";
 
 export function usePath(): [string, (to: string, replace?: boolean) => void] {
   const [path, setPath] = useState(() => window.location.pathname);
@@ -35,8 +36,10 @@ interface AppState {
   refreshChats: () => Promise<void>;
   /** Apply a change to one chat in the list without a reload (title from the stream, pin, …). */
   patchChat: (id: string, patch: Partial<ChatSummary>) => void;
+  /** The open chat's effort, or the new chat's on the home page (which starts at the default). */
   effort: string;
-  setEffort: (e: string) => void;
+  /** Sets it for the open chat; `chatId`: for that chat instead (one that was just created). */
+  setEffort: (e: string, chatId?: string) => void;
   incognito: boolean;
   setIncognito: (v: boolean) => void;
   path: string;
@@ -61,13 +64,16 @@ export function useApp(): AppState {
   return v;
 }
 
-const EFFORT_KEY = "effort";
+/** Until 2026-12-22 one effort was remembered for all chats. */
+const OLD_EFFORT_KEY = "effort";
+const chatIdOf = (path: string) => /^\/c\/([A-Za-z0-9]{1,32})$/.exec(path)?.[1] ?? null;
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
   const [chats, setChats] = useState<ChatSummary[]>([]);
-  const [effortChoice, setEffortChoice] = useState<string | null>(() => localStorage.getItem(EFFORT_KEY));
+  const [efforts, setEfforts] = useState(() => readEfforts(localStorage));
+  const [newChatEffort, setNewChatEffort] = useState<string | null>(null);
   const [incognito, setIncognito] = useState(false);
   const [path, navigate] = usePath();
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -93,12 +99,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void refreshChats();
   }, [refreshChats]);
 
+  const openChat = chatIdOf(path);
+  useEffect(() => {
+    localStorage.removeItem(OLD_EFFORT_KEY);
+  }, []);
+  // Leaving the home page forgets its choice, so the next new chat starts at the default again.
+  useEffect(() => {
+    if (openChat) setNewChatEffort(null);
+  }, [openChat]);
+  const effortChoice = openChat ? effortOf(efforts, openChat) : newChatEffort;
   const levels = boot?.node.effort.levels ?? [];
   const effort = effortChoice && levels.some((l) => l.id === effortChoice) ? effortChoice : (boot?.node.effort.default ?? "low");
-  const setEffort = useCallback((e: string) => {
-    setEffortChoice(e);
-    localStorage.setItem(EFFORT_KEY, e);
-  }, []);
+  const setEffort = useCallback(
+    (e: string, chatId = openChat ?? undefined) => {
+      if (!chatId) return setNewChatEffort(e);
+      setEfforts((old) => {
+        const next = withEffort(old, chatId, e);
+        saveEfforts(localStorage, next);
+        return next;
+      });
+    },
+    [openChat],
+  );
 
   const notify = useCallback((msg: string) => {
     setNotice(msg);

@@ -186,12 +186,13 @@ function TopBar({
 }
 
 function HomePage() {
-  const { incognito, effort, navigate, refreshChats, notify, boot } = useApp();
+  const { incognito, effort, setEffort, navigate, refreshChats, notify, boot } = useApp();
   const minutes = Math.round((boot?.incognitoTtlS ?? 600) / 60);
   const onSend = async (text: string, attachments: string[]) => {
     try {
       const { chat } = await api.createChat(incognito);
       await api.send(chat.id, { text, attachments, parentId: null, effort });
+      setEffort(effort, chat.id); // the chat keeps the effort it was started with
       void refreshChats();
       navigate(`/c/${chat.id}`);
       return true;
