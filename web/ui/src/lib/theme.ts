@@ -16,7 +16,7 @@ export interface Appearance {
   accent: string | null;
 }
 
-export const DEFAULTS: Appearance = { mode: "light", preset: "default", accent: null };
+export const DEFAULTS: Appearance = { mode: "system", preset: "default", accent: null };
 
 /** Where the choice is kept, per browser for now. */
 export const STORAGE_KEY = "appearance";

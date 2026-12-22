@@ -90,7 +90,7 @@ function AppearanceSettings() {
       <Row id={`${id}-accent`} title="Accent" description="Buttons, links, the slider and selected things" below>
         <AccentPicker accent={now.accent} own={(now.dark ? preset.dark : preset.light).accent} labelledBy={`${id}-accent`} />
       </Row>
-      <Row id={`${id}-reset`} title="Reset to defaults" description="Light, the Default theme and its own accent">
+      <Row id={`${id}-reset`} title="Reset to defaults" description="Your device's light or dark mode, the Default theme and its own accent">
         <Button variant="outline" className="h-8 shrink-0 rounded-full px-3.5" onClick={resetAppearance} aria-describedby={`${id}-reset`}>
           Reset
         </Button>

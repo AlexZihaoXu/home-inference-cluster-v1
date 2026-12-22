@@ -109,11 +109,11 @@ const SAVED: (string | null)[] = [
 
 describe("what was saved", () => {
   test("nothing saved: Light, Default", () => {
-    expect(parseAppearance(null)).toEqual({ mode: "light", preset: "default", accent: null });
+    expect(parseAppearance(null)).toEqual({ mode: "system", preset: "default", accent: null });
   });
   test("bad data falls back, field by field", () => {
     for (const raw of ["", "not json", "null", "[]", "42", '{"mode":"dark"']) expect(parseAppearance(raw)).toEqual(DEFAULTS);
-    expect(parseAppearance('{"mode":"pink","preset":"black","accent":"red"}')).toEqual({ mode: "light", preset: "black", accent: null });
+    expect(parseAppearance('{"mode":"pink","preset":"black","accent":"red"}')).toEqual({ mode: "system", preset: "black", accent: null });
     expect(parseAppearance('{"mode":"dark","preset":"__proto__","accent":"#FF0"}')).toEqual({ mode: "dark", preset: "default", accent: "#ffff00" });
   });
 });
@@ -141,8 +141,10 @@ test("the script in the page's head applies exactly what the app does", async ()
       expect(boot.seen.vars["--background"]).toMatch(/^#[0-9a-f]{6}$/);
     }
   }
-  // Storage blocked (it throws): the defaults, not a broken page.
-  const blocked = fakeDocument();
-  new Function("document", "localStorage", "matchMedia", code)(blocked.doc, { getItem() { throw new Error("blocked"); } }, () => ({ matches: true }));
-  expect(blocked.seen.dark).toBe(false);
+  // Storage blocked (it throws): the defaults (the device's mode), not a broken page.
+  for (const systemDark of [false, true]) {
+    const blocked = fakeDocument();
+    new Function("document", "localStorage", "matchMedia", code)(blocked.doc, { getItem() { throw new Error("blocked"); } }, () => ({ matches: systemDark }));
+    expect(blocked.seen.dark).toBe(systemDark);
+  }
 });
