@@ -33,9 +33,10 @@ test("the prompt has the widget part only when asked", () => {
   expect(systemPrompt(now, false, true)).toContain("<widget title=");
   expect(systemPrompt(now, true, true)).toContain("web_search");
   // Three.js is named once, with its addons where files are.
-  expect(systemPrompt(now, false, true)).toContain("already there as THREE, r187");
-  expect(systemPrompt(now, false, true, true)).toContain("already there as THREE, see Files");
+  expect(systemPrompt(now, false, true)).toContain("use it for everything 3D; it's there as THREE, r187");
+  expect(systemPrompt(now, false, true, true)).toContain("it's there as THREE, see Files");
   expect(systemPrompt(now, false, false, true)).toContain("THREE.OrbitControls");
+  expect(systemPrompt(now, false, false, true)).toContain("Make everything 3D with Three.js");
   // It goes with every request.
   expect(systemPrompt(now, false, true).length).toBeLessThan(7_000);
 });
