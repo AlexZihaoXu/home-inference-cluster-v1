@@ -14,7 +14,7 @@ const elements = (n: HastNode, tag: string) => (n.children ?? []).filter((c) => 
 /** A number, price, percentage or range of them: "$549.99", "+12%", "−3.5 %", "1,246", "~40 ms", "$100–$130", "5.65×". */
 const NUM = /^[~≈<>≤≥+\-−]?\s*[$€£¥]?\s*\d[\d,  ]*(\.\d+)?\s*(%|×|x|[kKMBT]|ms|s|[KMGT]B|tok\/s)?(\s*[–-]\s*[$€£¥]?\s*\d[\d,]*(\.\d+)?\s*(%|×|x|[kKMBT]|ms|s|[KMGT]B)?)?$/;
 /** Cells that don't decide a column either way. */
-const BLANK = /^(|—|–|-|n\/a|N\/A)$/;
+export const NO_VALUE = /^(|—|–|-|n\/a|N\/A)$/;
 
 export function isNumeric(text: string): boolean {
   return NUM.test(text.trim());
@@ -32,7 +32,7 @@ function alignNumbers(table: HastNode) {
     const column = rows.map((r) => cells(r)[k]).filter((c): c is HastNode => !!c);
     if (column.some((c) => c.properties?.align || c.properties?.style)) continue; // aligned in the Markdown
     const values = body.map((r) => cells(r)[k]).filter((c): c is HastNode => !!c).map((c) => textOf(c).trim());
-    const filled = values.filter((v) => !BLANK.test(v));
+    const filled = values.filter((v) => !NO_VALUE.test(v));
     if (filled.length === 0 || !filled.every(isNumeric)) continue;
     column.forEach((c) => addClass(c, "cell-num"));
   }
