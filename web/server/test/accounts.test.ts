@@ -296,7 +296,7 @@ describe("accounts made by the admin", () => {
     await b.signIn("bo@example.com", body.password);
     s.app.store.db.query("UPDATE users SET role = 'admin' WHERE id = ?").run(body.person.id); // not even for an admin
     for (const r of s.app.routes) {
-      if (r.rule === "anyone" || r.path === "/api/account/first-password") continue;
+      if (r.rule === "anyone" || r.rule === "api-key" || r.path === "/api/account/first-password") continue;
       const got = await b.ask(r.method, r.path.replace(/:\w+/g, "x"), r.method === "GET" || r.method === "DELETE" ? undefined : {});
       expect([r.path, got.status, got.body.error.message]).toEqual([r.path, 403, "Choose your own password first."]);
     }
@@ -619,7 +619,7 @@ describe("people", () => {
  * Every route, with what may happen without a session, and for a person who is signed in but not the owner. A new route
  * has to be added here. `body`: valid for the owner, so that only the check can refuse it.
  */
-const ROUTES: Record<string, { rule: "anyone" } | { rule: "admin"; body?: object } | { rule: "own-data"; body?: object } | { rule: "own-thing"; body?: object }> = {
+const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: "admin"; body?: object } | { rule: "own-data"; body?: object } | { rule: "own-thing"; body?: object }> = {
   "GET /api/session": { rule: "anyone" },
   "POST /api/setup": { rule: "anyone" },
   "POST /api/sign-in": { rule: "anyone" },
@@ -630,6 +630,16 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "admin"; body?: object
   "POST /api/account/password": { rule: "own-data", body: { current: "wrong password", password: "another password" } },
   "POST /api/account/sign-out-everywhere": { rule: "own-data", body: {} },
   "GET /api/bootstrap": { rule: "own-data" },
+  "GET /api/keys": { rule: "own-data" },
+  "POST /api/keys": { rule: "own-data", body: { name: "Mine" } },
+  "PATCH /api/keys/:id": { rule: "own-thing", body: { name: "Taken" } },
+  "DELETE /api/keys/:id": { rule: "own-thing" },
+  "GET /api/admin/people/:id/keys": { rule: "admin" },
+  "PATCH /api/admin/people/:id/keys/:key": { rule: "admin", body: { off: true } },
+  // With an API key and nothing else (outside.test.ts).
+  "GET /v1/models": { rule: "api-key" },
+  "GET /v1/models/:model": { rule: "api-key" },
+  "POST /v1/chat/completions": { rule: "api-key" },
   "GET /api/chats": { rule: "own-data" },
   "GET /api/chats/search": { rule: "own-data" },
   "POST /api/chats": { rule: "own-data", body: {} },
@@ -697,17 +707,19 @@ describe("every route", () => {
   let picture = "";
   let share = { id: "", person: "" };
   let file = "";
+  let apiKey = "";
   /** The path and body of a route, filled in with Ada's things. */
   const real = (key: string, body?: object) => {
     const [method, path] = key.split(" ") as [string, string];
-    const id = path.includes("attachments") ? image : path.includes("/api/photos") ? picture : path.includes("/api/shares") ? share.id : path.includes("/nodes/") ? s.app.nodes.all()[0]!.id : a.id;
+    const id = path.includes("attachments") ? image : path.includes("/api/photos") ? picture : path.includes("/api/shares") ? share.id : path.includes("/api/keys") ? apiKey : path.includes("/nodes/") ? s.app.nodes.all()[0]!.id : a.id;
     const query = path.endsWith("search") ? "?q=secret" : path.endsWith("site-icon") ? "?host=example.com" : path.endsWith("/files") ? "?id=x" : path.endsWith("/photos") ? `?message=${c.messageId}&query=x` : "";
-    return { method, path: path.replace(":chat", c.id).replace(":id", id).replace(":n", "0").replace(":person", share.person) + query, body: body && JSON.parse(JSON.stringify(body).replace("MESSAGE", c.messageId).replace("FILE", file)) };
+    return { method, path: path.replace(":chat", c.id).replace(":id", id).replace(":n", "0").replace(":person", share.person).replace(":key", apiKey) + query, body: body && JSON.parse(JSON.stringify(body).replace("MESSAGE", c.messageId).replace("FILE", file)) };
   };
-  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "shares", "share_people", "usage", "usage_lines", "models", "settings", "nodes", "node_changes"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
+  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "shares", "share_people", "api_keys", "usage", "usage_lines", "models", "settings", "nodes", "node_changes"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
   const setUp = async () => {
     s = new Site();
     a = await s.admin();
+    apiKey = (await a.post("/api/keys", { name: "Laptop" })).body.key.id;
     b = await s.guest(a, "Bo");
     c = await a.chat("secret");
     image = (await a.get(`/api/chats/${c.id}`)).body.messages[0].attachments[0].id;
@@ -735,7 +747,7 @@ describe("every route", () => {
     await ended.post("/api/sign-out", {});
     const before = dump();
     for (const [key, r] of Object.entries(ROUTES)) {
-      if (r.rule === "anyone") continue;
+      if (r.rule === "anyone" || r.rule === "api-key") continue;
       for (const k of ["", `chat-session=${"A".repeat(43)}`, cookie, `chat-session=${"x".repeat(9000)}`]) {
         const x = s.browser();
         x.cookie = k;
@@ -756,7 +768,7 @@ describe("every route", () => {
       const got = await b.ask(q.method, q.path, q.body);
       expect([key, got.status]).toEqual([key, r.rule === "admin" ? 403 : 404]);
       // The same as for something that never was.
-      if (r.rule === "own-thing") expect(got.body).toEqual((await b.ask(q.method, q.path.replace(c.id, "nothing").replace(image, "nothing").replace(picture, "nothing").replace(share.id, "nothing"), q.body)).body);
+      if (r.rule === "own-thing") expect(got.body).toEqual((await b.ask(q.method, q.path.replace(c.id, "nothing").replace(image, "nothing").replace(picture, "nothing").replace(share.id, "nothing").replace(apiKey, "nothing"), q.body)).body);
     }
     expect(dump()).toBe(before);
     // The owner gets all of them.
@@ -823,7 +835,7 @@ describe("requests from other sites", () => {
     expect(await from({ origin: s.base })).toBe(201);
     expect(await from({ "sec-fetch-site": "same-origin" })).toBe(201);
     for (const r of s.app.routes) {
-      if (r.method === "GET") continue;
+      if (r.method === "GET" || r.rule === "api-key") continue; // no cookie opens those, so there is nothing to forge
       expect([r.path, (await a.ask(r.method, r.path.replace(/:\w+/, "x"), {}, { origin: "https://evil.example" })).status]).toEqual([r.path, 403]);
     }
     // A form can't send JSON.

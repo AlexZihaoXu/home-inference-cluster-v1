@@ -4,6 +4,7 @@
 import type { Server } from "bun";
 import type { UserRow } from "./accounts/store.ts";
 import type { ChatRow } from "./db.ts";
+import type { KeyRow } from "./keys/store.ts";
 
 const JSON_HEADERS = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
 
@@ -22,14 +23,29 @@ export function fail(status: number, message: string, field?: string, headers?: 
   return json({ error: { message, field } }, status, headers);
 }
 
-export async function readJson(req: Request, maxChars = Infinity): Promise<Record<string, unknown>> {
+/** The body as text; null when it is longer than that, which is found out without keeping more of it. `take` is told of each
+ * piece that comes in, and may throw. */
+export async function readText(req: Request, maxBytes: number, take?: (bytes: number) => void): Promise<string | null> {
+  if (Number(req.headers.get("content-length") ?? "0") > maxBytes) return null;
+  if (!req.body) return "";
+  const pieces: Uint8Array[] = [];
+  let size = 0;
+  for await (const p of req.body as unknown as AsyncIterable<Uint8Array>) {
+    size += p.length;
+    if (size > maxBytes) return null;
+    take?.(p.length);
+    pieces.push(p);
+  }
+  return Buffer.concat(pieces, size).toString("utf8");
+}
+
+export async function readJson(req: Request, maxBytes: number): Promise<Record<string, unknown>> {
   const ct = req.headers.get("content-type") ?? "";
   if (!ct.startsWith("application/json")) throw new HttpError(415, "send JSON");
-  if (Number(req.headers.get("content-length") ?? "0") > maxChars * 4) throw new HttpError(413, "too long");
   let v: unknown;
   try {
-    const text = await req.text();
-    if (text.length > maxChars) throw new HttpError(413, "too long");
+    const text = await readText(req, maxBytes);
+    if (text === null) throw new HttpError(413, "too long");
     v = JSON.parse(text);
   } catch (err) {
     if (err instanceof HttpError) throw err;
@@ -58,7 +74,7 @@ export interface Me {
 }
 
 type Answer = Response | Promise<Response>;
-export type Rule = "anyone" | "signed-in" | "own-chat" | "admin";
+export type Rule = "anyone" | "signed-in" | "own-chat" | "admin" | "api-key";
 export interface Route {
   method: string;
   path: string;
@@ -67,7 +83,7 @@ export interface Route {
   raw?: boolean;
   /** Works also while someone still has to choose their own password. */
   temporaryPassword?: boolean;
-  run(c: Call, me: Me | null, chat: ChatRow | null): Answer;
+  run(c: Call, me: Me | null, chat: ChatRow | null, key?: KeyRow): Answer;
 }
 
 /** Also without signing in. */
@@ -78,10 +94,15 @@ export const signedIn = (method: string, path: string, run: (c: Call, me: Me) =>
 export const ownChat = (method: string, path: string, run: (c: Call, chat: ChatRow, me: Me) => Answer): Route => ({ method, path, rule: "own-chat", run: (c, me, chat) => run(c, chat!, me!) });
 export const admin = (method: string, path: string, run: (c: Call, me: Me) => Answer): Route => ({ method, path, rule: "admin", run: (c, me) => run(c, me!) });
 
+/** For programs, with someone's API key in place of a session: only under /v1, which outside/api.ts checks and answers. No other
+ * rule looks at API keys, and this one doesn't look at sessions. */
+export const withKey = (method: string, path: `/v1/${string}`, run: (c: Call, key: KeyRow) => Answer): Route => ({ method, path, rule: "api-key", raw: true, run: (c, _me, _chat, key) => run(c, key!) });
+
 /** Also for someone who still has to choose their own password. */
 export const withTemporaryPassword = (r: Route): Route => ({ ...r, temporaryPassword: true });
 
-/** The route for a request, or the status to refuse it with. Ids are letters and digits, up to 32. */
+/** The route for a request, or the status to refuse it with. Ids are letters and digits, up to 32; those of models (":model")
+ * are as a node or another service names them, still encoded. */
 export function matchRoute(routes: readonly Route[], method: string, path: string): { route: Route; params: Record<string, string> } | 404 | 405 {
   const parts = path.split("/");
   let known = false;
@@ -92,7 +113,7 @@ export function matchRoute(routes: readonly Route[], method: string, path: strin
     const fits = want.every((w, i) => {
       if (!w.startsWith(":")) return w === parts[i];
       params[w.slice(1)] = parts[i]!;
-      return /^[A-Za-z0-9]{1,32}$/.test(parts[i]!);
+      return w === ":model" ? /^.{1,200}$/.test(parts[i]!) : /^[A-Za-z0-9]{1,32}$/.test(parts[i]!);
     });
     if (!fits) continue;
     if (route.method === method) return { route, params };

@@ -3,6 +3,7 @@
 import { resetPassword } from "./accounts/reset-password.ts";
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
+import { MAX_BODY } from "./outside/limits.ts";
 
 const [command, ...args] = process.argv.slice(2);
 if (command === "reset-password") process.exit(await resetPassword(loadConfig().dataDir, args));
@@ -17,7 +18,8 @@ const app = createApp(config);
 const server = Bun.serve({
   hostname: config.listen.host,
   port: config.listen.port,
-  maxRequestBodySize: config.maxUploadBytes + 1024 * 1024,
+  // The larger of what the app and the API for other programs take; each has its own, smaller limit.
+  maxRequestBodySize: Math.max(config.maxUploadBytes, MAX_BODY) + 1024 * 1024,
   idleTimeout: 30,
   fetch: (req, srv) => app.fetch(req, srv),
 });

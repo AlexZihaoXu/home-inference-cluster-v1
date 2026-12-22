@@ -1,0 +1,223 @@
+// The API for other programs (INF-11): /v1, in OpenAI's form, with an API key (keys/store.ts). docs/api.md is what its users read.
+//
+// A request goes through the same pool and queue as the chats: it waits for its turn, is written in slices and can move to
+// another node, and the caller only notices a wait. It gets the bare model: no system prompt, tools or files of ours.
+// Nothing of what is asked or answered is stored or logged here; the ledger gets numbers.
+
+import { clientAddress } from "../accounts/routes.ts";
+import { Throttle } from "../accounts/throttle.ts";
+import type { Config } from "../config.ts";
+import { type Call, matchRoute, readText, type Route, withKey } from "../http.ts";
+import { hashOfKey, type KeyRow, type Keys, type NoUse } from "../keys/store.ts";
+import type { NodeModelInfo } from "../llm.ts";
+import type { Models } from "../models.ts";
+import type { NodePool, Reply } from "../nodes/pool.ts";
+import type { Server } from "bun";
+import { pieces, streamed, whole } from "./answer.ts";
+import { ApiError, fromNode } from "./errors.ts";
+import { Limits, MAX_BODY } from "./limits.ts";
+import { bodyForNode, parseBody, readAsked } from "./request.ts";
+
+export interface OutsideDeps {
+  config: Config;
+  keys: Keys;
+  pool: NodePool;
+  models: Models;
+  /** ms, never set back. */
+  clock: () => number;
+}
+
+const REFUSED: Record<NoUse, string> = {
+  unknown: "This API key isn't valid. It may have been deleted.",
+  off: "This API key was switched off by an admin.",
+  "owner-disabled": "The account this API key belongs to is disabled.",
+  "owner-password": "The owner of this API key has to sign in and choose a new password first.",
+};
+/** How long the first request after a start waits to hear from the nodes. */
+const NODE_WAIT_MS = 1500;
+
+export class Outside {
+  readonly routes: readonly Route[];
+  readonly limits = new Limits();
+  private readonly throttle: Throttle;
+  /** What runs, with the key it came with. */
+  private readonly running = new Map<AbortController, string>();
+
+  constructor(private readonly d: OutsideDeps) {
+    this.throttle = new Throttle(d.clock);
+    this.routes = [
+      withKey("GET", "/v1/models", async () => Response.json({ object: "list", data: (await this.models()).map((m) => this.card(m)) }, { headers: NO_STORE })),
+      withKey("GET", "/v1/models/:model", async (c) => Response.json(this.card(await this.model(decoded(c.params.model!))), { headers: NO_STORE })),
+      withKey("POST", "/v1/chat/completions", (c, key) => this.complete(c, key)),
+    ];
+  }
+
+  /** Answers a request to /v1, whatever is wrong with it. */
+  async fetch(req: Request, server: Server<unknown>, url: URL): Promise<Response> {
+    const id = `req_${crypto.randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    let res: Response;
+    try {
+      res = await this.answer(req, server, url);
+    } catch (err) {
+      if (!(err instanceof ApiError)) console.error(`api: ${id} failed: ${where(err)}`);
+      res = (err instanceof ApiError ? err : new ApiError(500, "internal_error", "Something went wrong on the server.")).response();
+    }
+    res.headers.set("X-Request-Id", id);
+    return res;
+  }
+
+  private answer(req: Request, server: Server<unknown>, url: URL): Response | Promise<Response> {
+    const match = matchRoute(this.routes, req.method, url.pathname);
+    if (match === 404) throw new ApiError(404, "unknown_url", "There is nothing at this address. This API has GET /v1/models and POST /v1/chat/completions.");
+    if (match === 405) throw new ApiError(405, "method_not_allowed", "This address doesn't take this method.");
+    const key = this.keyOf(req, server);
+    return match.route.run({ req, server, url, params: match.params, body: {} }, null, null, key);
+  }
+
+  /**
+   * The key a request came with, if it works. A right one is never held up. Wrong ones are, more and more: not to stop
+   * guessing, which is hopeless anyway, but so that a script with an old key doesn't keep the server busy. Each wrong key
+   * counts for itself, and only wrong ones are held up for others at the same address.
+   */
+  private keyOf(req: Request, server: Server<unknown>): KeyRow {
+    const given = /^Bearer +(\S{1,512}) *$/i.exec(req.headers.get("authorization") ?? "")?.[1];
+    if (!given) throw new ApiError(401, "missing_api_key", "Send your API key in a header: Authorization: Bearer YOUR_KEY");
+    const found = this.d.keys.find(given);
+    if (typeof found !== "string") return found;
+    const t = this.throttle.begin(hashOfKey(given), clientAddress(req, server.requestIP(req)?.address, this.d.config.clientAddressHeader));
+    if (t.waitMs > 0) throw new ApiError(429, "too_many_wrong_keys", "Too many tries with keys that don't work. Check the key, then try again later.", null, Math.ceil(t.waitMs / 1000));
+    throw new ApiError(401, "invalid_api_key", REFUSED[found]);
+  }
+
+  /** A key was deleted or switched off, or an account changed: what runs with a key that no longer works ends. */
+  recheck() {
+    for (const [stop, id] of this.running) {
+      const k = this.d.keys.stillWorks(id);
+      if (typeof k === "string") stop.abort(new ApiError(401, "invalid_api_key", REFUSED[k]));
+    }
+  }
+
+  get busy(): boolean {
+    return this.running.size > 0;
+  }
+
+  // ---- models ----
+
+  /** Every model there is, also while its node is off or loading: a program that keeps the list shouldn't lose it then. */
+  private async models(): Promise<NodeModelInfo[]> {
+    const { pool } = this.d;
+    if (pool.all().some((n) => n.unknown)) await Promise.race([pool.look(60_000), Bun.sleep(NODE_WAIT_MS)]);
+    return pool.models();
+  }
+
+  private async model(id: string): Promise<NodeModelInfo> {
+    const m = (await this.models()).find((m) => m.id === id);
+    if (m) return m;
+    // Known from before: its node can't be asked, is paused or was removed.
+    if (this.d.models.has(id)) throw fromNode({ code: "no_node" }, this.d.pool.why(id));
+    throw new ApiError(404, "model_not_found", `There is no model "${id.slice(0, 100)}". GET /v1/models lists them.`, "model");
+  }
+
+  /** OpenAI's four fields, and what helps to choose. */
+  private card(m: NodeModelInfo) {
+    const levels = m.thinking?.levels ?? [];
+    return {
+      id: m.id, object: "model", created: typeof (m as { created?: unknown }).created === "number" ? (m as unknown as { created: number }).created : 0, owned_by: "inference",
+      name: this.d.models.nameOf(m.id), available: this.d.pool.canUse(m.id), context_length: m.max_context,
+      images: m.capabilities?.images === true, tools: m.capabilities?.tools === true,
+      reasoning_efforts: levels, default_reasoning_effort: levels.length ? (m.thinking?.default ?? null) : null,
+    };
+  }
+
+  // ---- answers ----
+
+  private async complete(c: Call, key: KeyRow): Promise<Response> {
+    const since = performance.now();
+    const { keys, pool, config } = this.d;
+    const seat = this.limits.enter(key.id, key.user_id);
+    const stop = new AbortController();
+    let reply: Reply | null = null;
+    let ended = false;
+    const over = () => {
+      if (ended) return;
+      ended = true;
+      this.running.delete(stop);
+      c.req.signal.removeEventListener("abort", left);
+      reply?.end();
+      seat.leave();
+    };
+    /** The caller has gone. (Then nobody may ever read or cancel the stream they were to get.) */
+    const left = () => {
+      stop.abort();
+      over();
+    };
+    /** Why it stopped; null: the caller is gone. */
+    const failed = (err: unknown): ApiError | null => {
+      if (stop.signal.aborted) return stop.signal.reason instanceof ApiError ? stop.signal.reason : null;
+      if (c.req.signal.aborted) return null;
+      if (err instanceof ApiError) return err;
+      if (reply?.refused) return fromNode({ code: "no_node" }, reply.refused);
+      console.error(`api: an answer failed: ${where(err)}`);
+      return new ApiError(502, "engine_error", "The model's node didn't answer.");
+    };
+    try {
+      if (!/^application\/json\b/i.test(c.req.headers.get("content-type") ?? "")) throw new ApiError(415, "unsupported_media_type", "Send JSON, with Content-Type: application/json.");
+      const text = await readText(c.req, MAX_BODY, seat.take);
+      if (text === null) throw new ApiError(413, "payload_too_large", `A request can be at most ${MAX_BODY / 1024 / 1024} MiB, images included.`);
+      // From here on it may be silent for as long as it takes: Bun would end the connection after its idle timeout.
+      c.server.timeout(c.req, 0);
+      const sent = parseBody(text);
+      const asked = readAsked(sent);
+      const model = await this.model(asked.model);
+      const body = JSON.stringify({ ...bodyForNode(sent, model, config.maxOutputTokens), stream: true, stream_options: { include_usage: true } });
+
+      const still = keys.stillWorks(key.id); // the body can have taken a while
+      if (typeof still === "string") throw new ApiError(401, "invalid_api_key", REFUSED[still]);
+      keys.used(still);
+      c.req.signal.throwIfAborted();
+      c.req.signal.addEventListener("abort", left, { once: true });
+      this.running.set(stop, key.id);
+
+      // All requests of a key are one "chat" for the queue: they take turns with each other, after its owner's own chats.
+      reply = pool.open({
+        chat: `key:${key.id}`, person: key.user_id, category: "key", since,
+        // Asked each time: it can be renamed while this runs. A deleted key keeps its last name.
+        key: { id: key.id, get name() { return keys.nameOf(key.id) ?? still.name; } },
+      });
+      const res = await reply.fetch("", { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: stop.signal });
+      const why = () => reply?.refused ?? null;
+      if (!res.ok || !res.body) throw fromNode(((await res.json().catch(() => null)) as { error?: Record<string, unknown> } | null)?.error ?? {}, why());
+
+      const from = pieces(res.body);
+      if (asked.stream) {
+        const out = streamed(from, asked.usage, { why, left, over, failed });
+        return new Response(out, { headers: { ...NO_STORE, "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" } });
+      }
+      const answer = Response.json(await whole(from, why), { headers: NO_STORE });
+      over();
+      return answer;
+    } catch (err) {
+      const e = failed(err);
+      over();
+      if (e) throw e;
+      return new Response(null, { status: 499 }); // nobody is there to read it
+    }
+  }
+}
+
+const NO_STORE = { "Cache-Control": "no-store" };
+
+function decoded(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+/** An unexpected error for the log: what kind and where. Not its message, which could repeat something of the request. */
+function where(err: unknown): string {
+  if (!(err instanceof Error)) return typeof err;
+  const at = (err.stack ?? "").split("\n").map((l) => l.trim()).filter((l) => l.startsWith("at ")).slice(0, 4);
+  return [err.name, ...at].join(" ");
+}

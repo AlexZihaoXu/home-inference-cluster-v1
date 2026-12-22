@@ -11,6 +11,8 @@ import { fileNote, Files } from "./files/state.ts";
 import { type Delta, delta, sum } from "./files/delta.ts";
 import { FileSpace, makeFileTools } from "./files/tools.ts";
 import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
+import { keyRoutes } from "./keys/routes.ts";
+import { Keys } from "./keys/store.ts";
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
 import { Models } from "./models.ts";
 import { bringFirstNodes } from "./nodes/first.ts";
@@ -19,6 +21,8 @@ import { NodePool } from "./nodes/pool.ts";
 import { nodeRoutes } from "./nodes/routes.ts";
 import { KeyBox } from "./nodes/secrets.ts";
 import { NodeStore } from "./nodes/store.ts";
+import { Outside } from "./outside/api.ts";
+import { ApiError } from "./outside/errors.ts";
 import { Photos, type PictureFetch } from "./photos/photos.ts";
 import { type ImageSearch, ParallelImageSearch } from "./photos/search.ts";
 import { StubImageSearch, stubPicture } from "./photos/stub.ts";
@@ -52,6 +56,8 @@ export interface App {
   runs: RunManager;
   node: NodeClient;
   nodes: NodePool;
+  /** The API for other programs, /v1. */
+  outside: Outside;
   /** Every route of the API, with who may use it. */
   routes: readonly Route[];
 }
@@ -150,6 +156,8 @@ export function createApp(
     lastNode: (chat) => store.chatOfAnyone(chat)?.node_id ?? null, setLastNode: (chat, id) => store.setChatNode(chat, id),
   });
   const node = opts.node ?? new NodeClient(nodes, config.maxOutputTokens);
+  const keys = new Keys(store.db, opts.now);
+  const outside = new Outside({ config, keys, pool: nodes, models, clock });
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
   // The web tools send their requests through the nodes that have web access switched on and working, else from here.
@@ -409,9 +417,10 @@ export function createApp(
       const user = users.get(session);
       if (!user || (admin && user.role !== "admin")) close();
     }
+    outside.recheck(); // an account that can't sign in any more has no working API keys either
   }
   // A session can also end by itself, or by the reset command, which is another process.
-  const streamCheck = setInterval(() => streams.size > 0 && sessionsEnded(), 2000);
+  const streamCheck = setInterval(() => (streams.size > 0 || outside.busy) && sessionsEnded(), 2000);
 
   /** Copy a message's images (files too) to another message. Returns the new file names. */
   function copyAttachments(fromMessageId: string, toChatId: string, toMessageId: string): string[] {
@@ -767,9 +776,11 @@ export function createApp(
 
   // ---- request guard: DNS rebinding and cross-site writes ----
 
+  const knownHost = (req: Request) => config.allowedHosts.length === 0 || config.allowedHosts.includes(req.headers.get("host") ?? "");
+
   function guard(req: Request): Response | null {
     const host = req.headers.get("host") ?? "";
-    if (config.allowedHosts.length && !config.allowedHosts.includes(host)) return fail(421, "unknown host");
+    if (!knownHost(req)) return fail(421, "unknown host");
     if (req.method !== "GET" && req.method !== "HEAD") {
       const origin = req.headers.get("origin");
       if (origin !== null) {
@@ -795,6 +806,9 @@ export function createApp(
       config, accounts, cookie, setup, clock, sessionsEnded, removeAccount, removeLeftFiles,
       stopReplies: (userId) => accounts.chatIds(userId).forEach((id) => runs.stop(id)),
     }),
+
+    ...keyRoutes({ keys, accounts, changed: () => outside.recheck() }),
+    ...outside.routes,
 
     ...usageRoutes({ accounts, reports: new Reports(store.db, models.prices), requests: new Requests(store.db), models, settings, nodes, now: opts.now ?? Date.now }),
     ...nodeRoutes({
@@ -853,9 +867,9 @@ export function createApp(
     ownChat("GET", "/api/chats/:chat/stream", (c, chat, me) => stream(c.req, c.server, chat, me)),
   ];
 
-  /** Checks who is asking, by the route's rule, and only then runs it. */
+  /** Checks who is asking, by the route's rule, and only then runs it. (Not for /v1: outside/api.ts.) */
   async function answer(req: Request, server: Server<unknown>, url: URL): Promise<Response> {
-    const match = matchRoute(routes, req.method, url.pathname);
+    const match = matchRoute(inApp, req.method, url.pathname);
     if (match === 404) return fail(404, "not found");
     if (match === 405) return fail(405, "method not allowed");
     const { route, params } = match;
@@ -868,7 +882,7 @@ export function createApp(
     };
     const open = route.rule === "anyone";
     if (!open) who();
-    const body = route.raw || (req.method !== "POST" && req.method !== "PATCH") ? {} : await readJson(req, open ? 10_000 : undefined);
+    const body = route.raw || (req.method !== "POST" && req.method !== "PATCH") ? {} : await readJson(req, open ? 10_000 : config.maxUploadBytes);
     const call = { req, server, url, params, body };
     if (open) return route.run(call, null, null);
 
@@ -885,10 +899,14 @@ export function createApp(
     return res;
   }
 
+  /** The app's own: a session opens these, an API key none of them. */
+  const inApp = routes.filter((r) => r.rule !== "api-key");
+
   removeLeftFiles();
 
   return {
     store,
+    outside,
     accounts,
     runs,
     node,
@@ -897,9 +915,15 @@ export function createApp(
     async fetch(req, server) {
       // The container health check calls /healthz on 127.0.0.1, which isn't an allowed host.
       if (new URL(req.url).pathname === "/healthz") return json({ status: "up" });
+      const url = new URL(req.url);
+      // Other programs. Their key says who they are and no cookie does, so a page of another site can't misuse anyone's
+      // session here, and it doesn't matter where a request comes from (desktop apps send an Origin of their own).
+      if (/^\/v1(\/|$)/.test(url.pathname)) {
+        if (knownHost(req)) return withSecurityHeaders(await outside.fetch(req, server, url));
+        return withSecurityHeaders(new ApiError(421, "unknown_host", "This server doesn't answer under this name. Use the address shown in the settings, under API keys.").response());
+      }
       const blocked = guard(req);
       if (blocked) return withSecurityHeaders(blocked);
-      const url = new URL(req.url);
       const secured = (r: Response) => withSecurityHeaders(isShared(url.pathname) ? unlisted(r) : r);
       if (url.pathname === "/widget-frame" && req.method === "GET") return withSecurityHeaders(frameResponse(), true);
       try {

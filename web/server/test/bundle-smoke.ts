@@ -106,6 +106,16 @@ async function main() {
     await Bun.sleep(100);
   }
 
+  // Another program, with an API key.
+  const { secret } = await post("/api/keys", { name: "Smoke" });
+  const outside = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${secret}` },
+    body: JSON.stringify({ model: "mock-nemochonk_mxfp4", messages: [{ role: "user", content: "/table" }] }),
+  });
+  const said = (await outside.json()) as any;
+  if (!outside.ok || !said.choices[0].message.content.includes("|")) throw new Error(`/v1: ${outside.status} ${said.error?.message}`);
+  console.log("bundle smoke: /v1 with an API key ok");
+
   // The reset command, next to the running server.
   const reset = Bun.spawn(["bun", bundle, "reset-password"], { env: { ...process.env, WEB_CONFIG: join(dir, "config.json") }, stdin: new Blob(["second password\n"]), stdout: "pipe", stderr: "pipe" });
   if ((await reset.exited) !== 0) throw new Error(`reset-password failed: ${await new Response(reset.stderr).text()}`);
