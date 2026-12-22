@@ -14,7 +14,6 @@ import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { LinkIcon, PencilIcon, PinIcon, PinOffIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { SettingsDialog } from "./Settings";
 
 /** How an entry of a menu looks. */
 export const MENU_ITEM = "cursor-pointer gap-3 rounded-lg px-2.5 py-2 text-[14px] [&_svg:not([class*='size-'])]:size-[17px]";
@@ -60,7 +59,6 @@ export function AppDialogs() {
       <RenameDialog chat={dialog?.kind === "rename" ? dialog.chat : null} onOpenChange={close} />
       <DeleteDialog chat={dialog?.kind === "delete" ? dialog.chat : null} onOpenChange={close} />
       <LinkDialog chat={dialog?.kind === "link" ? dialog.chat : null} onOpenChange={close} />
-      <SettingsDialog open={dialog?.kind === "settings"} onOpenChange={close} />
       <SearchDialog open={dialog?.kind === "search"} onOpenChange={close} />
     </>
   );

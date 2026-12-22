@@ -7,11 +7,8 @@ import { api } from "@/lib/api";
 import { entered, leave } from "@/lib/session";
 import { useApp } from "@/state";
 import { useId, useState } from "react";
-import { FormError, PasswordField, useForm, UsernameHint } from "./fields";
-import { Row } from "./SettingsRow";
-
-/** The buttons at the right of a row. */
-export const PILL = "h-8 shrink-0 rounded-full px-3.5";
+import { FormError, PasswordField, useForm, UsernameHint } from "@/components/fields";
+import { PILL, Row } from "./Row";
 
 export function AccountSettings() {
   const { user } = useApp();

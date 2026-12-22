@@ -7,12 +7,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { ChatSummary } from "@/lib/api";
 import { leave } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { useApp } from "@/state";
+import { SETTINGS_PATH, useApp } from "@/state";
 import { EllipsisIcon, LogOutIcon, PanelLeftIcon, PinIcon, PinOffIcon, SearchIcon, SettingsIcon, SquarePenIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ChatMenuItems, MENU_ITEM } from "./ChatMenu";
 import { modeOf, ModeName, ModeSwitch } from "./ModeSwitch";
-import { SETTINGS_BUTTON } from "./Settings";
+import { initialsOf } from "@/lib/initials";
+import { SETTINGS_BUTTON } from "@/settings/parts";
 
 export const SIDEBAR_MIN = 200;
 export const SIDEBAR_MAX = 480;
@@ -83,23 +84,14 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
   );
 }
 
-/** The first letters of a name, for the round mark in front of it. */
-export const initialsOf = (name: string) =>
-  name
-    .split(/\s+/)
-    .map((w) => [...w][0] ?? "")
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-
 /** Who is signed in: a menu with the settings and signing out; the gear goes straight to the settings. The avatar starts
  * where the chat titles do; the gear lines up with the rows' "..." buttons (26.25px from the sidebar's edge). */
 function AccountRow({ onNavigate }: { onNavigate?: () => void }) {
-  const { user, setDialog, notify } = useApp();
+  const { user, navigate, notify } = useApp();
   const [menuOpen, setMenuOpen] = useState(false);
   const settings = () => {
     onNavigate?.();
-    setDialog({ kind: "settings" });
+    navigate(SETTINGS_PATH);
   };
   return (
     <div className="shrink-0 px-2 pb-2">

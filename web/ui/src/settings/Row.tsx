@@ -15,3 +15,17 @@ export function Row({ id, title, description, below, children }: { id: string; t
     </div>
   );
 }
+
+/** The buttons at the right of a row. */
+export const PILL = "h-8 shrink-0 rounded-full px-3.5";
+
+/** A group of rows with its name, where a page has several. */
+export function Part({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <section className="set-part">
+      <h2>{title}</h2>
+      {description && <p>{description}</p>}
+      {children}
+    </section>
+  );
+}

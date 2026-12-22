@@ -9,6 +9,7 @@ import { api, type ChatSummary } from "@/lib/api";
 import { prefs } from "@/lib/prefs";
 import { checkSession, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { SettingsLayer } from "@/settings/SettingsPage";
 import { AppProvider, useApp } from "@/state";
 import { ChevronDownIcon, PanelLeftIcon, SquarePenIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -45,7 +46,7 @@ export function App() {
 }
 
 function Shell() {
-  const { path, notice, bootError } = useApp();
+  const { path, settings, notice, bootError } = useApp();
   const mobile = useIsMobile();
   const [width, setWidth] = useState(() => clamp(Number(localStorage.getItem(WIDTH_KEY)) || SIDEBAR_DEFAULT));
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== "0");
@@ -69,7 +70,9 @@ function Shell() {
   };
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden">
+    <>
+    {/* Under open settings the chat stays as it is, with its draft and place, but can't be reached. */}
+    <div className="flex h-dvh w-full overflow-hidden" inert={settings !== null}>
       {!mobile && (
         <aside
           className={cn("relative shrink-0", sliding && "slide-width")}
@@ -119,15 +122,17 @@ function Shell() {
         {mode === "code" ? <CodePage /> : chatId ? <ChatPage chatId={chatId} onChat={onChat} /> : <HomePage />}
       </main>
       </PanelPlace>
-      <AppDialogs />
       <InlineCodeCopy />
-      <LinkDialogHost />
-      {notice && (
-        <div role="status" className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-background shadow-lg">
-          {notice}
-        </div>
-      )}
     </div>
+    <SettingsLayer sideWidth={open ? width : SIDEBAR_DEFAULT} />
+    <AppDialogs />
+    <LinkDialogHost />
+    {notice && (
+      <div role="status" className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-background shadow-lg">
+        {notice}
+      </div>
+    )}
+    </>
   );
 }
 

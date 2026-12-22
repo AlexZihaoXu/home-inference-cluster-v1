@@ -1,0 +1,72 @@
+/* The settings page. Its measures are here at the top; the usage pages have theirs in usage/usage.css. */
+:root {
+  --set-column: 760px; /* the text column */
+  --set-pad: 32px; /* beside the column */
+  --set-top: 26px; /* above the title: level with the side list's first row */
+  --set-head-gap: 20px; /* title to content */
+  --set-part-gap: 36px; /* between groups of rows */
+  --set-title: 20px;
+  --set-heading: 15px;
+  --set-text: 13px; /* descriptions, notes, column heads */
+  --set-card-pad: 20px;
+}
+@media (max-width: 767px) {
+  :root { --set-pad: 16px; --set-top: 4px; --set-head-gap: 16px; --set-part-gap: 30px; --set-card-pad: 16px; }
+}
+
+/* It lies over the chat, which stays as it is underneath, and only fades. */
+.set-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  background: var(--background);
+  outline: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 140ms ease-out, visibility 0s 140ms;
+}
+.set-layer[data-open="true"] { opacity: 1; visibility: visible; transition: opacity 140ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .set-layer, .set-layer[data-open="true"] { transition: none; } }
+
+.set-scroll { scrollbar-gutter: stable; }
+@media (max-width: 767px) { .set-scroll { scrollbar-gutter: auto; scrollbar-width: none; } .set-scroll::-webkit-scrollbar { display: none; } }
+.set-column { width: 100%; max-width: calc(var(--set-column) + 2 * var(--set-pad)); margin-inline: auto; padding: var(--set-top) var(--set-pad) 64px; }
+.set-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; margin-bottom: var(--set-head-gap); }
+.set-head h1 { font-size: var(--set-title); line-height: 28px; font-weight: 600; letter-spacing: -0.01em; }
+.set-head p { margin-top: 2px; font-size: 14px; line-height: 20px; color: var(--muted-foreground); }
+@media (max-width: 767px) {
+  .set-head { align-items: center; min-height: 32px; }
+  .set-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* the top bar shows it */
+  .set-head p { margin-top: 0; }
+}
+.set-part + .set-part { margin-top: var(--set-part-gap); }
+.set-part > h2 { font-size: var(--set-heading); line-height: 22px; font-weight: 600; }
+.set-part > p { margin: 1px 0 14px; font-size: var(--set-text); line-height: 18px; color: var(--muted-foreground); }
+.set-note { font-size: var(--set-text); line-height: 19px; color: var(--muted-foreground); text-wrap: pretty; }
+
+/* A model */
+.set-card { border: 1px solid var(--border); border-radius: 16px; background: var(--card); padding: var(--set-card-pad); }
+.set-card + .set-card { margin-top: 16px; }
+.set-facts { display: grid; grid-template-columns: 1fr 1.1fr 1.3fr 0.9fr; gap: 14px 20px; margin-top: 18px; }
+.set-facts dt { font-size: var(--set-text); line-height: 18px; color: var(--muted-foreground); }
+.set-facts dd { margin-top: 1px; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.set-prices { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.set-price-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+@media (max-width: 767px) {
+  .set-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .set-price-fields { gap: 8px; }
+}
+.set-field.set-search { width: 180px; height: 32px; gap: 7px; border-radius: 999px; }
+.set-search > svg { flex-shrink: 0; width: 15px; height: 15px; color: var(--muted-foreground); }
+.set-search > input::-webkit-search-cancel-button { display: none; }
+@media (max-width: 767px) { .set-field.set-search { width: 134px; } }
+/* A number with its unit in the same box. */
+.set-field { display: flex; align-items: center; height: 36px; border: 1px solid var(--input); border-radius: 12px; padding-inline: 11px; font-variant-numeric: tabular-nums; cursor: text; transition: border-color 120ms, box-shadow 120ms; }
+.set-field:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.set-field[data-wrong="true"] { border-color: var(--destructive); }
+.set-field > span { flex-shrink: 0; color: var(--muted-foreground); }
+.set-field > input { min-width: 0; width: 100%; background: transparent; outline: none; font-size: 14px; }
+@media (max-width: 767px) { .set-field > input { font-size: 16px; } } /* iOS zooms into smaller ones */
+.set-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--muted-foreground); }
+.set-dot[data-state="online"] { background: var(--wg-good-fill); }

@@ -30,6 +30,8 @@ export interface Person extends Account {
 export interface Bootstrap {
   node: {
     model: string | null;
+    /** Its name here: given by an admin, else its id. */
+    modelName: string | null;
     maxContext: number | null;
     images: boolean;
     tools: boolean;
@@ -37,6 +39,81 @@ export interface Bootstrap {
     reachable: boolean;
   };
   incognitoTtlS: number;
+}
+
+/** What tokens would have cost elsewhere, at today's prices. */
+export interface UsageValue {
+  /** Null: no model that was used has prices. */
+  usd: number | null;
+  /** Tokens of models without prices, which aren't in it. */
+  unpriced: number;
+}
+/** One category of use: "chat", "title", or an API key ("key:<id>"). */
+export interface UsageCategory {
+  id: string;
+  kind: "chat" | "title" | "key";
+  /** An API key's name. */
+  name: string | null;
+  tokens: number;
+  requests: number;
+  value: UsageValue;
+}
+export interface UsageSpan {
+  start: number;
+  end: number;
+  /** By category id; one without use is missing. */
+  tokens: Record<string, number>;
+}
+export interface UsageReport {
+  /** The first and the last day ("2026-12-22"), in the time zone `tz`. */
+  from: string;
+  to: string;
+  days: number;
+  unit: "hour" | "day" | "week" | "month";
+  tz: string;
+  /** `tokens`: input and output. `cached` is part of the input. `estimated`: requests counted without the node's numbers. */
+  total: { tokens: number; input: number; cached: number; output: number; requests: number; estimated: number; value: UsageValue };
+  /** Tokens in the period before; null: nothing to compare with. */
+  before: number | null;
+  categories: UsageCategory[];
+  series: UsageSpan[];
+  everUsed: boolean;
+  anyPrices: boolean;
+}
+interface PersonFacts { id: string; name: string; email: string; role: Account["role"]; disabled: boolean; createdAt: number; lastUse: number | null }
+export interface PersonUsage extends PersonFacts { tokens: number; requests: number; value: UsageValue }
+/** `removed`: what accounts that are gone have used. */
+export type AllUsageReport = UsageReport & { people: PersonUsage[]; removed: Pick<PersonUsage, "tokens" | "requests" | "value" | "lastUse"> | null };
+export type PersonReport = UsageReport & { person: PersonFacts | null };
+
+/** US dollars for a million tokens. */
+export interface Prices { input: number; cached: number; output: number }
+export interface ModelCard {
+  id: string;
+  name: string | null;
+  maxContext: number;
+  images: boolean;
+  tools: boolean;
+  thinking: string[];
+  prices: Prices | null;
+  /** "gone": the node is there, but doesn't list it any more. */
+  state: "online" | "offline" | "gone";
+  tokens: number;
+  /** Of all tokens, 0 to 1. */
+  share: number;
+}
+
+export interface NumberSetting {
+  value: number;
+  /** The config file's, which counts until one is set here. */
+  first: number;
+  min: number;
+  max: number;
+}
+export interface ServerSettings {
+  settings: { sliceTokens: NumberSetting };
+  /** How fast a reply is written, measured; null when nothing was written since the server started. */
+  tokensPerS: number | null;
 }
 
 export interface ChatSummary {
@@ -296,6 +373,15 @@ export const api = {
   newTemporaryPassword: (id: string) => call<{ person: Person; password: string }>("POST", `/api/admin/people/${id}/password`, {}),
   changePerson: (id: string, change: { disabled: boolean } | { role: Account["role"] }) => call<{ person: Person }>("PATCH", `/api/admin/people/${id}`, change),
   removePerson: (id: string) => call<{ ok: true }>("DELETE", `/api/admin/people/${id}`),
+  /** `query`: the period and the time zone (usage/period.ts). */
+  usage: (query: string) => call<UsageReport>("GET", `/api/usage?${query}`),
+  allUsage: (query: string) => call<AllUsageReport>("GET", `/api/admin/usage?${query}`),
+  personUsage: (id: string, query: string) => call<PersonReport>("GET", `/api/admin/usage/${id}?${query}`),
+  models: () => call<{ models: ModelCard[]; shareDays: number }>("GET", "/api/admin/models"),
+  changeModel: (c: { id: string; name?: string; prices?: Prices | null }) => call<{ models: ModelCard[] }>("PATCH", "/api/admin/models", c),
+  serverSettings: () => call<ServerSettings>("GET", "/api/admin/settings"),
+  /** Null: back to the config file's value. */
+  changeServerSettings: (c: Record<string, number | null>) => call<ServerSettings>("PATCH", "/api/admin/settings", c),
   bootstrap: () => call<Bootstrap>("GET", "/api/bootstrap"),
   listChats: () => call<{ chats: ChatSummary[] }>("GET", "/api/chats"),
   search: (q: string) => call<{ results: SearchResult[] }>("GET", `/api/chats/search?q=${encodeURIComponent(q)}`),

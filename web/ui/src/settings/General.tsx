@@ -1,8 +1,6 @@
-// The settings dialog, opened from the account row in the sidebar. The page behind it is only lightly
-// dimmed, so a change shows there at once. Another section is one more entry in SECTIONS.
+// Settings, "General": the colours, and how answers are written.
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { resetAppearance, setAppearance, useAppearance } from "@/lib/appearance";
 import { parseHex } from "@/lib/color";
@@ -10,59 +8,21 @@ import { setPrefs, usePrefs } from "@/lib/prefs";
 import { presetById, PRESETS, SWATCHES, tokens, type Mode, type Preset, type PresetId } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
-import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { DropdownMenu as MenuPrimitive, RadioGroup, Switch } from "radix-ui";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { AccountSettings } from "./AccountSettings";
-import { PeopleSettings } from "./PeopleSettings";
-import { Row } from "./SettingsRow";
+import { useEffect, useId, useRef, useState } from "react";
+import { PILL, Part, Row } from "./Row";
 
-const SECTIONS: { id: string; title: string; description: string; Body: () => ReactNode; admin?: boolean }[] = [
-  { id: "appearance", title: "Appearance", description: "Choose the colors you see. Saved in this browser.", Body: AppearanceSettings },
-  { id: "answers", title: "Answers", description: "How replies are written. Saved in this browser.", Body: AnswerSettings },
-  { id: "account", title: "Account", description: "You, on all your devices.", Body: AccountSettings },
-  { id: "people", title: "People", description: "Who can sign in here.", Body: PeopleSettings, admin: true },
-];
-
-/** The id of the button that opens this. */
-export const SETTINGS_BUTTON = "settings-button";
-
-export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const { user } = useApp();
+export function GeneralSettings() {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        showCloseButton={false}
-        overlayClassName="bg-black/30"
-        onCloseAutoFocus={(e) => {
-          // Back to the account row (it isn't a Radix trigger); on a phone the drawer it was in is closed.
-          e.preventDefault();
-          document.getElementById(SETTINGS_BUTTON)?.focus();
-        }}
-        className="flex max-h-[min(86dvh,760px)] flex-col gap-0 overflow-hidden rounded-2xl p-0 max-sm:h-[calc(100dvh-24px)] max-sm:max-h-none max-sm:max-w-[calc(100%-16px)] sm:max-w-[660px]"
-      >
-        <header className="flex h-[56px] shrink-0 items-center justify-between border-b pr-[7px] pl-5 sm:pr-[10px] sm:pl-6">
-          <DialogTitle>Settings</DialogTitle>
-          <DialogDescription className="sr-only">Changes apply right away.</DialogDescription>
-          <DialogClose asChild>
-            <Button variant="ghost" size="icon" aria-label="Close" className="text-muted-foreground">
-              <XIcon className="size-[18px]" />
-            </Button>
-          </DialogClose>
-        </header>
-        <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-3 sm:px-6">
-          {SECTIONS.filter((x) => !x.admin || user.role === "admin").map(({ id, title, description, Body }) => (
-            <section key={id} aria-labelledby={`settings-${id}`} className="not-first:mt-5">
-              <h3 id={`settings-${id}`} className="text-base leading-6 font-semibold">
-                {title}
-              </h3>
-              <p className="mt-0.5 mb-4 text-sm text-muted-foreground">{description}</p>
-              <Body />
-            </section>
-          ))}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <>
+      <Part title="Appearance" description="The colors you see. Saved in this browser.">
+        <AppearanceSettings />
+      </Part>
+      <Part title="Answers" description="How replies are written. Saved in this browser.">
+        <AnswerSettings />
+      </Part>
+    </>
   );
 }
 
@@ -85,7 +45,7 @@ function AppearanceSettings() {
         <AccentPicker accent={now.accent} own={(now.dark ? preset.dark : preset.light).accent} labelledBy={`${id}-accent`} />
       </Row>
       <Row id={`${id}-reset`} title="Reset to defaults" description="Your device's light or dark mode, the Default theme and its own accent">
-        <Button variant="outline" className="h-8 shrink-0 rounded-full px-3.5" onClick={resetAppearance} aria-describedby={`${id}-reset`}>
+        <Button variant="outline" className={PILL} onClick={resetAppearance} aria-describedby={`${id}-reset`}>
           Reset
         </Button>
       </Row>
@@ -95,13 +55,23 @@ function AppearanceSettings() {
 
 function AnswerSettings() {
   const { widgets } = usePrefs();
+  const { boot } = useApp();
   const id = useId();
   return (
+    <>
+    {boot?.node.modelName && (
+      <Row id={`${id}-model`} title="Model" description="Writes the replies here">
+        <span className="min-w-0 truncate text-sm text-muted-foreground" title={boot.node.modelName}>
+          {boot.node.modelName}
+        </span>
+      </Row>
+    )}
     <Row id={`${id}-widgets`} title="Widgets" description="Calculators, graphs, charts, checklists, diagrams, quizzes and small apps inside answers, where they help">
       <Switch.Root checked={widgets} onCheckedChange={(on) => setPrefs({ widgets: on })} aria-labelledby={`${id}-widgets`} className="wg-switch">
         <Switch.Thumb className="wg-switch-thumb" />
       </Switch.Root>
     </Row>
+    </>
   );
 }
 

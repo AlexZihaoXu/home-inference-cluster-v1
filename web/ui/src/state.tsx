@@ -5,20 +5,66 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { api, type Account, type Bootstrap, type ChatSummary } from "./lib/api";
 import { effortOf, readEfforts, saveEfforts, withEffort } from "@/lib/chat-effort";
 
-export function usePath(): [string, (to: string, replace?: boolean) => void] {
-  const [path, setPath] = useState(() => window.location.pathname);
+/** Where the app is. The settings are a page of their own that lies over the chat: that stays as it is under them. */
+export interface Place {
+  /** The chat page (or home, or Code), also while the settings are open. */
+  path: string;
+  /** The open page of the settings ("/settings/usage") with its query, or null. */
+  settings: { path: string; search: string } | null;
+}
+
+export const SETTINGS_PATH = "/settings";
+const inSettings = (path: string) => path === SETTINGS_PATH || path.startsWith(`${SETTINGS_PATH}/`);
+
+/** Kept with each history entry of the settings, so that they can be closed also after a reload. */
+interface Entry {
+  under: string;
+  /** How many entries the settings have made up to this one; null: they were opened by their address, not from a chat. */
+  depth: number | null;
+  /** The settings page one came from. */
+  prev: string | null;
+}
+const entry = (): Entry | null => {
+  const s = window.history.state as Partial<Entry> | null;
+  return typeof s?.under === "string" && s.under.startsWith("/") && !inSettings(s.under) && (typeof s.depth === "number" || s.depth === null) ? (s as Entry) : null;
+};
+const placeNow = (): Place => {
+  const { pathname, search } = window.location;
+  return inSettings(pathname) ? { path: entry()?.under ?? "/", settings: { path: pathname, search } } : { path: pathname, settings: null };
+};
+
+function usePlace() {
+  const [place, setPlace] = useState(placeNow);
   useEffect(() => {
-    const on = () => setPath(window.location.pathname);
+    const on = () => setPlace(placeNow());
     window.addEventListener("popstate", on);
     return () => window.removeEventListener("popstate", on);
   }, []);
   const navigate = useCallback((to: string, replace = false) => {
-    if (to === window.location.pathname) return;
-    if (replace) window.history.replaceState(null, "", to);
-    else window.history.pushState(null, "", to);
-    setPath(to);
+    const here = window.location.pathname + window.location.search;
+    if (to === here) return;
+    const now = placeNow();
+    const old = now.settings ? entry() : null;
+    const depth = !now.settings ? 0 : (old?.depth ?? null);
+    const state: Entry | null = !inSettings(to.split("?")[0]!) ? null
+      : replace ? { under: now.path, depth, prev: old?.prev ?? null }
+      : { under: now.path, depth: depth === null ? null : depth + 1, prev: now.settings ? here : null };
+    if (replace) window.history.replaceState(state, "", to);
+    else window.history.pushState(state, "", to);
+    setPlace(placeNow());
   }, []);
-  return [path, navigate];
+  /** Back to the entry the settings were opened from, so that Back doesn't lead into them again. */
+  const closeSettings = useCallback(() => {
+    const depth = entry()?.depth ?? 0;
+    if (depth > 0) window.history.go(-depth);
+    else navigate(placeNow().path, true);
+  }, [navigate]);
+  /** To the page above this one: a step back if one came from there. */
+  const goUp = useCallback((to: string) => {
+    if (entry()?.prev === to) window.history.back();
+    else navigate(to);
+  }, [navigate]);
+  return { place, navigate, closeSettings, goUp };
 }
 
 export type Dialog =
@@ -26,7 +72,6 @@ export type Dialog =
   | { kind: "delete"; chat: ChatSummary }
   | { kind: "link"; chat: ChatSummary }
   | { kind: "search" }
-  | { kind: "settings" }
   | null;
 
 interface AppState {
@@ -45,8 +90,13 @@ interface AppState {
   setEffort: (e: string, chatId?: string) => void;
   incognito: boolean;
   setIncognito: (v: boolean) => void;
+  /** The chat page, also under open settings. */
   path: string;
+  settings: Place["settings"];
   navigate: (to: string, replace?: boolean) => void;
+  closeSettings: () => void;
+  /** From a page in the settings to the one above it. */
+  goUp: (to: string) => void;
   dialog: Dialog;
   setDialog: (d: Dialog) => void;
   togglePin: (chat: ChatSummary) => Promise<void>;
@@ -78,7 +128,8 @@ export function AppProvider({ product, user, children }: { product: string; user
   const [efforts, setEfforts] = useState(() => readEfforts(localStorage));
   const [newChatEffort, setNewChatEffort] = useState<string | null>(null);
   const [incognito, setIncognito] = useState(false);
-  const [path, navigate] = usePath();
+  const { place, navigate, closeSettings, goUp } = usePlace();
+  const { path, settings } = place;
   const [dialog, setDialog] = useState<Dialog>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [chatVersion, setChatVersion] = useState(0);
@@ -169,10 +220,10 @@ export function AppProvider({ product, user, children }: { product: string; user
 
   const value = useMemo<AppState>(
     () => ({
-      product, user, boot, bootError, chats, refreshChats, patchChat, effort, setEffort, incognito, setIncognito, path, navigate,
+      product, user, boot, bootError, chats, refreshChats, patchChat, effort, setEffort, incognito, setIncognito, path, settings, navigate, closeSettings, goUp,
       dialog, setDialog, togglePin, rename, remove, notice, notify, chatVersion,
     }),
-    [product, user, boot, bootError, chats, refreshChats, patchChat, effort, setEffort, incognito, path, navigate, dialog, togglePin, rename, remove, notice, notify, chatVersion],
+    [product, user, boot, bootError, chats, refreshChats, patchChat, effort, setEffort, incognito, path, settings, navigate, closeSettings, goUp, dialog, togglePin, rename, remove, notice, notify, chatVersion],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

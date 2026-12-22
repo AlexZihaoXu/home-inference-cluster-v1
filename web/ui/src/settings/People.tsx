@@ -13,10 +13,11 @@ import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { BanIcon, CheckIcon, CopyIcon, EllipsisIcon, KeyRoundIcon, LockOpenIcon, PlusIcon, ShieldIcon, ShieldOffIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { PILL } from "./AccountSettings";
-import { MENU_ITEM } from "./ChatMenu";
-import { useCopy } from "./CopyCode";
-import { FormError, TextField, useForm } from "./fields";
+import { MENU_ITEM } from "@/components/ChatMenu";
+import { useCopy } from "@/components/CopyCode";
+import { FormError, TextField, useForm } from "@/components/fields";
+import { Head, Tag } from "./parts";
+import { PILL } from "./Row";
 
 type Ask = { what: "remove" | "admin" | "password"; person: Person } | null;
 
@@ -40,10 +41,18 @@ export function PeopleSettings() {
     else if (what === "admin") void act(api.changePerson(person.id, { role: "admin" }));
     else void act(api.newTemporaryPassword(person.id).then(setMade));
   };
-  if (!people) return <FormError>{error}</FormError>;
   return (
-    <div className="animate-in duration-150 fade-in-0 motion-reduce:animate-none">
-      <ul>
+    <>
+      <Head title="People" action={
+        <Button variant="outline" className={PILL} onClick={() => setAdding(true)}>
+          <PlusIcon aria-hidden />
+          Add person
+        </Button>
+      }>
+        Who can sign in here.
+      </Head>
+      {error && <div className="mb-3"><FormError>{error}</FormError></div>}
+      {people && <ul className="animate-in duration-150 fade-in-0 motion-reduce:animate-none">
         {people.map((p) => (
           <Line
             key={p.id}
@@ -55,14 +64,7 @@ export function PeopleSettings() {
             {p.id !== user.id && <PersonMenu person={p} onAsk={setAsk} change={(c) => void act(api.changePerson(p.id, c))} />}
           </Line>
         ))}
-      </ul>
-      <div className="border-t pt-[14px]">
-        <Button variant="outline" className={PILL} onClick={() => setAdding(true)}>
-          <PlusIcon aria-hidden />
-          Add person
-        </Button>
-        <FormError>{error}</FormError>
-      </div>
+      </ul>}
       <AddPerson
         open={adding}
         onClose={() => setAdding(false)}
@@ -74,7 +76,7 @@ export function PeopleSettings() {
       />
       <TemporaryPassword made={made} onClose={() => setMade(null)} />
       <Confirm ask={ask} onClose={() => setAsk(null)} onYes={yes} />
-    </div>
+    </>
   );
 }
 
@@ -94,10 +96,6 @@ function Line({ title, tag, text, faded, children }: { title: string; tag?: stri
     </li>
   );
 }
-
-export const Tag = ({ children }: { children: ReactNode }) => (
-  <span className="shrink-0 rounded-full bg-muted px-2 text-[12px] leading-5 font-medium text-muted-foreground">{children}</span>
-);
 
 function PersonMenu({ person: p, change, onAsk }: { person: Person; change: (c: { disabled: boolean } | { role: "user" }) => void; onAsk: (a: Ask) => void }) {
   return (
