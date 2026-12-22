@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENTRIES, findSettings } from "./search";
 
-const ALL = [["general", "General"], ["account", "Account"], ["usage", "Usage"], ["all-usage", "Usage"], ["people", "People"], ["models", "Models"], ["server", "Server"]].map(([id, title]) => ({ id: id!, title: title! }));
+const ALL = [["general", "General"], ["account", "Account"], ["usage", "Usage"], ["all-usage", "Usage"], ["people", "People"], ["models", "Models"], ["nodes", "Nodes"], ["server", "Server"]].map(([id, title]) => ({ id: id!, title: title! }));
 const MINE = ALL.slice(0, 3);
 
 test("finds settings by name and by what they're about", () => {

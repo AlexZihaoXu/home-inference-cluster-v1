@@ -36,7 +36,10 @@ export interface Bootstrap {
     images: boolean;
     tools: boolean;
     effort: { levels: EffortLevel[]; default: string };
+    /** A node can write replies with it now. */
     reachable: boolean;
+    /** No node was added yet. */
+    none: boolean;
   };
   incognitoTtlS: number;
 }
@@ -100,10 +103,81 @@ export interface ModelCard {
   prices: Prices | null;
   /** "gone": the node is there, but doesn't list it any more. */
   state: "online" | "offline" | "gone";
+  /** The names of the nodes that have it. */
+  nodes: string[];
   tokens: number;
   /** Of all tokens, 0 to 1. */
   share: number;
 }
+
+export interface ModelList {
+  models: ModelCard[];
+  /** The one replies use, as an admin chose; null: whichever can be used. */
+  chosen: string | null;
+  /** The one replies use now. */
+  current: string | null;
+  shareDays?: number;
+}
+
+export type KeyKind = "inference" | "admin" | "web";
+export type NodeState = "checking" | "ready" | "loading" | "finishing" | "stopped" | "failed" | "watchdog" | "paused" | "unreachable" | "refused" | "web";
+interface Bytes { used: number; total: number }
+/** A compute node as admins see it (server: web/server/src/nodes/routes.ts). */
+export interface ComputeNode {
+  id: string;
+  /** Given by an admin; "": it goes by its own. */
+  name: string;
+  ownName: string;
+  address: string;
+  createdAt: number;
+  state: NodeState;
+  /** Why it can't be used. */
+  why: string | null;
+  /** Why the last thing asked of it didn't happen. */
+  trouble: string | null;
+  rolledBack: boolean;
+  paused: boolean;
+  /** Happens as soon as its last reply is written. */
+  after: "stop" | "restart" | "remove" | null;
+  /** Replies of this app on it. */
+  ours: number;
+  keys: Record<KeyKind, boolean>;
+  /** Stored, but not readable any more. */
+  lost: KeyKind[];
+  web: { on: boolean; offered: boolean | null };
+  models: Array<{ id: string; name: string; maxContext: number }>;
+  engine: { state: string | null; name: string | null; version: string | null };
+  version: string | null;
+  slots: number | null;
+  running: number | null;
+  waiting: number | null;
+  tokensPerS: number | null;
+  machine: { memory: Bytes | null; gpuMemory: Bytes | null; cpuPct: number | null; gpuPct: number | null; powerW: number | null; hottest: { c: number; part: string } | null; diskFree: number | null } | null;
+}
+/** What a check found at an address. */
+export interface FoundNode {
+  name: string;
+  version: string | null;
+  engine: { name: string | null; version: string | null; state: string } | null;
+  models: Array<{ id: string; maxContext: number; slots: number | null; images: boolean; tools: boolean }>;
+  keys: Partial<Record<KeyKind, true>>;
+  web: { offered: boolean; allowed: boolean };
+}
+export type SettingValue = string | number | boolean;
+export type EngineValues = Record<string, SettingValue>;
+export interface EngineOption { type: "integer" | "number" | "boolean" | "string"; description?: string; default?: SettingValue; enum?: Array<string | number>; minimum?: number; maximum?: number; pattern?: string; maxLength?: number }
+export interface EngineSettings {
+  version: number;
+  active: EngineValues;
+  /** Saved, for the next start. */
+  pending: EngineValues | null;
+  schema: Record<string, EngineOption>;
+  /** The last ones that didn't start. */
+  failed: { settings: EngineValues; error: string; at: number | null } | null;
+}
+export interface NodeChange { id: number; at: number; who: string | null; nodeId: string; node: string; what: string }
+export interface LogLine { seq: number; time: string; text: string }
+type NodeKeys = Partial<Record<KeyKind, string | null>>;
 
 export interface NumberSetting {
   value: number;
@@ -343,6 +417,8 @@ export class ApiError extends Error {
     message: string,
     /** The form field it's about. */
     readonly field?: string,
+    /** Several at once: what is wrong with each. */
+    readonly fields?: Record<string, string>,
   ) {
     super(message);
   }
@@ -370,9 +446,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     // no JSON body
   }
   if (!res.ok) {
-    const error = (data as { error?: { message?: string; field?: string } } | null)?.error;
+    const error = (data as { error?: { message?: string; field?: string; fields?: Record<string, string> } } | null)?.error;
     if (res.status === 401) signedOut();
-    throw new ApiError(res.status, error?.message ?? `HTTP ${res.status}`, error?.field);
+    throw new ApiError(res.status, error?.message ?? `HTTP ${res.status}`, error?.field, error?.fields);
   }
   return data as T;
 }
@@ -398,8 +474,24 @@ export const api = {
   usage: (query: string) => call<UsageReport>("GET", `/api/usage?${query}`),
   allUsage: (query: string) => call<AllUsageReport>("GET", `/api/admin/usage?${query}`),
   personUsage: (id: string, query: string) => call<PersonReport>("GET", `/api/admin/usage/${id}?${query}`),
-  models: () => call<{ models: ModelCard[]; shareDays: number }>("GET", "/api/admin/models"),
-  changeModel: (c: { id: string; name?: string; prices?: Prices | null }) => call<{ models: ModelCard[] }>("PATCH", "/api/admin/models", c),
+  models: () => call<ModelList>("GET", "/api/admin/models"),
+  changeModel: (c: { id: string; name?: string; prices?: Prices | null }) => call<ModelList>("PATCH", "/api/admin/models", c),
+  /** Null: whichever can be used. */
+  chooseModel: (id: string | null) => call<ModelList>("POST", "/api/admin/models/default", { id }),
+  nodes: () => call<{ nodes: ComputeNode[] }>("GET", "/api/admin/nodes"),
+  node: (id: string) => call<{ node: ComputeNode }>("GET", `/api/admin/nodes/${id}`),
+  /** `node`: a stored one, whose keys count where none are given. */
+  checkNode: (n: { address: string; keys: NodeKeys; node?: string }) => call<{ address: string; found: FoundNode }>("POST", "/api/admin/node-check", n),
+  addNode: (n: { name: string; address: string; keys: NodeKeys; web: boolean }) => call<{ nodes: ComputeNode[]; id: string }>("POST", "/api/admin/nodes", n),
+  changeNode: (id: string, c: { name?: string; address?: string; keys?: NodeKeys; web?: boolean; paused?: boolean }) => call<{ node: ComputeNode }>("PATCH", `/api/admin/nodes/${id}`, c),
+  removeNode: (id: string, now: boolean) => call<{ nodes: ComputeNode[] }>("DELETE", `/api/admin/nodes/${id}${now ? "?now=1" : ""}`),
+  /** What waits for the last reply doesn't happen after all. */
+  cancelNode: (id: string) => call<{ node: ComputeNode }>("POST", `/api/admin/nodes/${id}/cancel`, {}),
+  nodeEngine: (id: string, action: "start" | "stop" | "restart", now: boolean) => call<{ node: ComputeNode }>("POST", `/api/admin/nodes/${id}/engine`, { action, now }),
+  nodeSettings: (id: string) => call<EngineSettings>("GET", `/api/admin/nodes/${id}/settings`),
+  saveNodeSettings: (id: string, version: number, settings: EngineValues) => call<EngineSettings>("PATCH", `/api/admin/nodes/${id}/settings`, { version, settings }),
+  nodeLogUrl: (id: string, source: "engine" | "node") => `/api/admin/nodes/${id}/logs?source=${source}&follow=1`,
+  nodeChanges: (id?: string) => call<{ changes: NodeChange[] }>("GET", `/api/admin/node-changes${id ? `?node=${id}` : ""}`),
   serverSettings: () => call<ServerSettings>("GET", "/api/admin/settings"),
   /** Null: back to the config file's value. */
   changeServerSettings: (c: Record<string, number | null>) => call<ServerSettings>("PATCH", "/api/admin/settings", c),

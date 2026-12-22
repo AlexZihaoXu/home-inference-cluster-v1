@@ -80,6 +80,8 @@ interface AppState {
   user: Account;
   boot: Bootstrap | null;
   bootError: string | null;
+  /** The model, or what it can do, may have changed. */
+  refreshBoot: () => Promise<void>;
   chats: ChatSummary[];
   refreshChats: () => Promise<void>;
   /** Apply a change to one chat in the list without a reload (title from the stream, pin, …). */
@@ -142,10 +144,12 @@ export function AppProvider({ product, user, children }: { product: string; user
     }
   }, []);
 
+  const refreshBoot = useCallback(() => api.bootstrap().then((b) => (setBoot(b), setBootError(null)), (err: Error) => setBootError(err.message)), []);
+
   useEffect(() => {
-    api.bootstrap().then(setBoot, (err: Error) => setBootError(err.message));
+    void refreshBoot();
     void refreshChats();
-  }, [refreshChats]);
+  }, [refreshBoot, refreshChats]);
 
   const openChat = chatIdOf(path);
   useEffect(() => {
@@ -220,10 +224,10 @@ export function AppProvider({ product, user, children }: { product: string; user
 
   const value = useMemo<AppState>(
     () => ({
-      product, user, boot, bootError, chats, refreshChats, patchChat, effort, setEffort, incognito, setIncognito, path, settings, navigate, closeSettings, goUp,
+      product, user, boot, bootError, refreshBoot, chats, refreshChats, patchChat, effort, setEffort, incognito, setIncognito, path, settings, navigate, closeSettings, goUp,
       dialog, setDialog, togglePin, rename, remove, notice, notify, chatVersion,
     }),
-    [product, user, boot, bootError, chats, refreshChats, patchChat, effort, setEffort, incognito, path, settings, navigate, closeSettings, goUp, dialog, togglePin, rename, remove, notice, notify, chatVersion],
+    [product, user, boot, bootError, refreshBoot, chats, refreshChats, patchChat, effort, setEffort, incognito, path, settings, navigate, closeSettings, goUp, dialog, togglePin, rename, remove, notice, notify, chatVersion],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

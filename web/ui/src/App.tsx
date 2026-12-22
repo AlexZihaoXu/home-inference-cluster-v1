@@ -220,6 +220,33 @@ function TopBar({
   );
 }
 
+/** Nothing can answer yet. */
+function NoNode() {
+  const { user, navigate } = useApp();
+  return (
+    <p role="status" className="mt-5 text-center text-[14px] leading-5 text-pretty text-muted-foreground">
+      {user.role === "admin" ? (
+        <>
+          No node has been added yet, so nobody gets a reply.{" "}
+          <a
+            href="/settings/nodes"
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+              e.preventDefault();
+              navigate("/settings/nodes");
+            }}
+            className="rounded-sm text-link underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            Add a node
+          </a>
+        </>
+      ) : (
+        "There is no model here yet. An admin has to add a node first."
+      )}
+    </p>
+  );
+}
+
 function HomePage() {
   const { incognito, effort, setEffort, navigate, refreshChats, notify, boot } = useApp();
   const minutes = Math.round((boot?.incognitoTtlS ?? 600) / 60);
@@ -248,6 +275,7 @@ function HomePage() {
           </p>
         )}
         <Composer onSend={onSend} autoFocus />
+        {boot?.node.none && <NoNode />}
       </div>
     </div>
   );

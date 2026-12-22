@@ -1,0 +1,93 @@
+/* The nodes' pages. Their measures are here at the top; what all settings pages share is in settings/settings.css. */
+:root {
+  --node-field: 200px; /* the controls of the engine's settings */
+  --node-log: 260px; /* the log's height */
+  --node-bar: 56px; /* the bar with Save */
+}
+
+/* What every node's facts look like: on a card in the list, and at the top of its own page. */
+.node-facts { display: grid; grid-template-columns: 1.5fr 0.9fr 1fr 1.1fr 0.9fr; gap: 14px 20px; }
+.node-facts dt { font-size: var(--set-text); line-height: 18px; color: var(--muted-foreground); }
+.node-facts dd { margin-top: 1px; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.node-facts dd small { font-size: 13px; color: var(--muted-foreground); }
+.node-facts > div { min-width: 0; }
+.node-facts[data-wide] { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 20px; }
+@media (max-width: 767px) { .node-facts, .node-facts[data-wide] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; } }
+
+/* The whole card is the link. */
+.node-card { position: relative; transition: border-color 120ms, background-color 120ms; }
+.node-card:has(a:hover) { border-color: var(--table-rule); }
+.node-card a { outline: none; }
+.node-card a::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
+.node-card a:focus-visible::after { box-shadow: 0 0 0 2px var(--ring); }
+.node-card .node-facts { margin-top: 16px; }
+
+.node-state { display: flex; flex-shrink: 0; align-items: center; gap: 8px; min-height: 22px; /* the line of the name beside it */ font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
+.node-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 999px; background: var(--muted-foreground); transition: background-color 200ms; }
+.node-dot[data-tone="good"] { background: var(--wg-good-fill); }
+.node-dot[data-tone="busy"] { background: var(--wg-warn-fill); }
+.node-dot[data-tone="bad"] { background: var(--wg-bad-fill); }
+
+.node-facts + .set-part { margin-top: var(--set-part-gap); }
+
+/* Something to know or to decide, over the page's content. */
+.node-note { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding: 12px 14px; font-size: 14px; line-height: 20px; }
+.node-note p { min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.node-note p + p, .node-note small { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
+.node-note[data-tone="bad"] { border-color: color-mix(in srgb, var(--wg-bad-fill) 45%, var(--border)); }
+.node-note > div:last-child:not(:first-child) { display: flex; flex-shrink: 0; gap: 8px; }
+@media (max-width: 767px) { .node-note { flex-direction: column; align-items: stretch; } .node-note > div:last-child:not(:first-child) { justify-content: flex-end; } }
+.node-code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+
+/* The engine's settings */
+.node-group > h3 { padding: 20px 0 8px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--muted-foreground); }
+.node-group:first-child > h3 { padding-top: 4px; }
+.node-option { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 24px; border-top: 1px solid var(--border); padding-block: 14px; }
+.node-option h4 { font-size: 14px; line-height: 20px; font-weight: 500; }
+.node-option h4 code { margin-left: 8px; font-family: var(--font-mono); font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+.node-option h4::before { content: ""; float: left; width: 6px; height: 6px; margin: 7px 0 0 -14px; border-radius: 999px; background: var(--ring); opacity: 0; transition: opacity 150ms; }
+.node-option[data-changed="true"] h4::before { opacity: 1; }
+.node-option .node-control { display: flex; flex-shrink: 0; flex-direction: column; align-items: flex-end; width: var(--node-field); }
+.node-option .node-control > p { margin-top: 5px; font-size: 13px; line-height: 18px; color: var(--muted-foreground); text-align: right; }
+.node-option .node-control > p[data-wrong="true"] { color: var(--destructive); }
+@media (max-width: 767px) {
+  .node-option:not([data-switch="true"]) { flex-direction: column; }
+  .node-option:not([data-switch="true"]) .node-control { width: 100%; align-items: stretch; }
+  .node-option:not([data-switch="true"]) .node-control > p { text-align: left; }
+  .node-option[data-switch="true"] .node-control { width: auto; }
+  .node-option h4::before { margin-left: -11px; }
+}
+.node-select { justify-content: space-between; gap: 8px; cursor: pointer; font-size: 14px; outline: none; background: transparent; }
+.node-select:hover, .node-select[data-state="open"] { background: var(--accent); }
+.node-select:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+
+/* Save, while something is changed: at the bottom of the window, over the page, which keeps room for it (partly the gap
+   there is before the next heading anyway). */
+.node-save { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: var(--node-bar); margin: 12px 0 -32px; border: 1px solid var(--border); border-radius: 16px; background: var(--popover); padding: 0 12px 0 18px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.14); font-size: 14px; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity 160ms ease-out, transform 160ms ease-out, visibility 0s 160ms; }
+.node-save[data-open="true"] { opacity: 1; visibility: visible; transform: none; transition: opacity 160ms ease-out, transform 160ms ease-out; }
+/* Nothing shows through under it. */
+.node-save::after { content: ""; position: absolute; inset: calc(100% + 1px) -2px -13px; background: var(--node-page); }
+:root { --node-page: var(--dialog); }
+@media (max-width: 767px) { :root { --node-page: var(--background); } .node-save { padding-left: 14px; } .node-save .node-undo { display: none; } }
+
+/* The log */
+.node-log { height: var(--node-log); overflow: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--code); padding: 10px 14px; font-family: var(--font-mono); font-size: 12px; line-height: 19px; outline: none; overscroll-behavior: contain; }
+.node-log:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.node-log > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; }
+.node-log time { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.node-log span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.node-tabs { display: flex; gap: 2px; border-radius: 999px; background: var(--muted); padding: 3px; }
+.node-tabs button { height: 26px; border-radius: 999px; padding-inline: 12px; font-size: 13px; color: var(--muted-foreground); outline: none; transition: color 120ms, background-color 120ms; }
+.node-tabs button:hover { color: var(--foreground); }
+.node-tabs button:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.node-tabs button[aria-checked="true"] { background: var(--dialog); color: var(--foreground); }
+
+/* What was found at an address */
+.node-found { border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding: 12px 14px; font-size: 14px; line-height: 20px; }
+.node-found ul { margin-top: 6px; font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
+
+.node-changes > li { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 2px 20px; border-top: 1px solid var(--border); padding-block: 9px; font-size: 13px; line-height: 18px; }
+.node-changes > li > :first-child { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.node-changes > li > :last-child { overflow-wrap: anywhere; }
+@media (max-width: 767px) { .node-changes > li { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .node-save, .node-save[data-open="true"], .node-dot, .node-card { transition: none; } }

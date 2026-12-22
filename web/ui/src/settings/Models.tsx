@@ -2,15 +2,19 @@
 
 import { FormError } from "@/components/fields";
 import { Button } from "@/components/ui/button";
-import { api, ApiError, type ModelCard, type Prices } from "@/lib/api";
+import { api, ApiError, type ModelCard, type ModelList, type Prices } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { percent } from "@/usage/format";
 import { useEffect, useId, useState } from "react";
+import { Choice } from "@/nodes/EngineOptions";
+import "@/nodes/nodes.css";
+import { useApp } from "@/state";
+import { Row } from "./Row";
 
 const STATES = { online: "Online", offline: "Offline", gone: "Not offered now" } as const;
 
 export function ModelSettings() {
-  const [all, setAll] = useState<{ models: ModelCard[]; shareDays?: number } | null>(null);
+  const [all, setAll] = useState<ModelList | null>(null);
   const [error, setError] = useState<string>();
   useEffect(() => void api.models().then(setAll, (err: Error) => setError(err.message)), []);
   if (!all) return <FormError>{error}</FormError>;
@@ -20,10 +24,44 @@ export function ModelSettings() {
   };
   return (
     <div className="animate-in duration-150 fade-in-0 motion-reduce:animate-none">
-      {all.models.length === 0 && <p className="set-note border-t pt-4">The node hasn&apos;t listed any models yet. They show up here once it has been online.</p>}
+      {all.models.length === 0 && <p className="set-note border-t pt-4">No node has listed any models yet. They show up here once one has been online.</p>}
+      {(all.models.length > 1 || all.chosen !== null) && <DefaultModel all={all} onChange={(r) => setAll((old) => ({ ...old, ...r }))} />}
       {all.models.map((m) => (
         <Card key={m.id} model={m} shareDays={all.shareDays ?? 30} onChange={change} />
       ))}
+    </div>
+  );
+}
+
+const ANY = "";
+/** Which one replies use, where there are several. */
+function DefaultModel({ all, onChange }: { all: ModelList; onChange: (r: ModelList) => void }) {
+  const id = useId();
+  const { refreshBoot } = useApp();
+  const [error, setError] = useState<string>();
+  const nameOf = (m: string | null) => all.models.find((x) => x.id === m)?.name ?? m ?? "none";
+  const choose = (v: string) => {
+    setError(undefined);
+    api.chooseModel(v === ANY ? null : v).then((r) => (onChange(r), void refreshBoot()), (err: Error) => setError(err.message));
+  };
+  const now = all.models.find((m) => m.id === all.chosen);
+  return (
+    <div className="mb-5 [&>div]:border-b">
+      <Row
+        id={`${id}-default`}
+        title="Model for replies"
+        description={error ? <span className="text-destructive" role="alert">{error}</span> : now && now.state !== "online" ? `${nameOf(all.chosen)} can't be used right now, so nobody gets a reply.` : "For everyone, on the nodes that have it"}
+        below
+      >
+        <Choice
+          value={all.chosen ?? ANY}
+          values={[ANY, ...all.models.filter((m) => m.state !== "gone" || m.id === all.chosen).map((m) => m.id)]}
+          label={(v) => (v === ANY ? `Automatic (${nameOf(all.current)})` : nameOf(v))}
+          onChange={choose}
+          about={{ "aria-labelledby": `${id}-default` }}
+          className="w-[260px] shrink-0 max-sm:w-full"
+        />
+      </Row>
     </div>
   );
 }
@@ -43,7 +81,7 @@ function Card({ model: m, shareDays, onChange }: { model: ModelCard; shareDays: 
         </div>
         <span className="flex h-7 shrink-0 items-center gap-2 text-[13px] text-muted-foreground">
           <i className="set-dot" data-state={m.state} aria-hidden />
-          {STATES[m.state]}
+          <span title={m.nodes.join(", ") || undefined}>{STATES[m.state]}{m.nodes.length > 1 && ` on ${m.nodes.length} nodes`}</span>
         </span>
       </div>
       <dl className="set-facts">

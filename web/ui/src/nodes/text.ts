@@ -1,0 +1,108 @@
+// Words and numbers of the nodes' pages. The settings come from the node itself; here is how each is said in plain words. One
+// that isn't here shows the node's own description, under Advanced.
+
+import type { ComputeNode, EngineOption, NodeState, SettingValue } from "@/lib/api";
+
+export const STATES: Record<NodeState, { text: string; tone: "good" | "busy" | "bad" | "off" }> = {
+  checking: { text: "Checking", tone: "off" },
+  ready: { text: "Ready", tone: "good" },
+  web: { text: "Ready", tone: "good" },
+  loading: { text: "Loading the model", tone: "busy" },
+  finishing: { text: "Finishing replies", tone: "busy" },
+  stopped: { text: "Stopped", tone: "off" },
+  paused: { text: "Paused", tone: "off" },
+  failed: { text: "Stopped by an error", tone: "bad" },
+  watchdog: { text: "Stopped by the watchdog", tone: "bad" },
+  unreachable: { text: "Can't be reached", tone: "bad" },
+  refused: { text: "No access", tone: "bad" },
+};
+
+export const nameOf = (n: Pick<ComputeNode, "name" | "ownName">) => n.name || n.ownName;
+export const count = (n: number) => n.toLocaleString("en-US");
+/** Like in the other lists: what isn't known is a dash. */
+export const NONE = "–";
+export const replies = (n: number) => (n === 1 ? "1 reply" : `${n} replies`);
+export const gigabytes = (bytes: number) => {
+  const g = bytes / 2 ** 30;
+  return g < 10 ? g.toFixed(1) : String(Math.round(g));
+};
+export const usedOf = (b: { used: number; total: number } | null | undefined) => (b ? `${gigabytes(b.used)} of ${gigabytes(b.total)} GB` : NONE);
+export const running = (n: Pick<ComputeNode, "running" | "slots">) => (n.running === null ? NONE : n.slots ? `${n.running} of ${n.slots}` : String(n.running));
+export const speed = (n: Pick<ComputeNode, "tokensPerS">) => (n.tokensPerS === null ? NONE : `${n.tokensPerS < 10 ? n.tokensPerS.toFixed(1) : Math.round(n.tokensPerS)} tokens/s`);
+
+export type GroupId = "context" | "storage" | "speed" | "advanced";
+export const GROUPS: Array<{ id: GroupId; title: string }> = [
+  { id: "context", title: "Context and replies" },
+  { id: "storage", title: "Memory and disk" },
+  { id: "speed", title: "Speed" },
+  { id: "advanced", title: "Advanced" },
+];
+
+interface Said {
+  group: GroupId;
+  title: string;
+  text: string;
+  unit?: string;
+  /** What the choices of a list are called, where their own names say little. */
+  choices?: Record<string, string>;
+}
+
+const SAID: Record<string, Said> = {
+  ctx: { group: "context", title: "Context length", text: "How much of a conversation the model sees at once. Longer takes more memory.", unit: "tokens" },
+  slots: { group: "context", title: "Replies at the same time", text: "How many are written side by side. Each needs memory for a context of its own." },
+  kv: { group: "context", title: "Precision of the context", text: "Smaller formats leave room for a longer context and are a little less exact.", choices: { bf16: "bf16 (full size)", q8_0: "q8_0 (half)", q4_0: "q4_0 (a quarter)" } },
+  vram_reserve_gb: { group: "storage", title: "Graphics memory left free", text: "For the screen, and for moments that need more.", unit: "GB" },
+  ckpt: { group: "storage", title: "Keep conversations on disk", text: "A chat that goes on later is loaded from there instead of being read again." },
+  ckpt_pool_gb: { group: "storage", title: "Disk space for conversations", text: "When it's full, the oldest ones go.", unit: "GB" },
+  ckpt_min_free_gb: { group: "storage", title: "Disk space left free", text: "With less than this, no more conversations are kept.", unit: "GB" },
+  lookup: { group: "speed", title: "Repeat known text faster", text: "Text that came up before is written in one go when this many tokens match. 0 turns it off.", unit: "tokens" },
+  cpu_threads: { group: "speed", title: "Processor threads", text: "For the parts of the model that don't fit on the graphics card. 0 lets the engine decide." },
+  chunk: { group: "speed", title: "Reading step", text: "How much of a long text is read at a time. 0 lets the engine decide.", unit: "tokens" },
+  pcie_cold_prefill: { group: "speed", title: "Read long texts on the graphics card", text: "Sends it the parts of the model it lacks while a text is read.", choices: { auto: "Automatic", on: "On", off: "Off" } },
+  adapt: { group: "speed", title: "Adapt to use", text: "Moves the parts of the model that are used most to the graphics card." },
+  promote: { group: "advanced", title: "Uses until a part moves", text: "How often a part of the model is used before it goes to the graphics card. 0 turns it off." },
+  expert_profile: { group: "advanced", title: "Load the most used parts first", text: "Starts with the parts of the model that were used most before.", choices: { auto: "Automatic", off: "Off" } },
+  ckpt_chunk: { group: "advanced", title: "Distance between save points", text: "In long texts, a conversation on disk can be picked up at each of these.", unit: "tokens" },
+  layer_bits: { group: "advanced", title: "Precision of the fixed layers", text: "For the layers every token goes through. Fewer bits take less memory.", unit: "bits" },
+  mxfp4_only: { group: "advanced", title: "Run experts only as MXFP4", text: "Their own format, without converting. Only off for comparisons." },
+  slot_plan: { group: "advanced", title: "Extra parts on the graphics card", text: "For each block of the model how many, like 4:45,5:60. Empty turns it off." },
+};
+
+export function said(name: string, o: EngineOption): Said {
+  const known = Object.hasOwn(SAID, name) ? SAID[name]! : null;
+  return known ?? { group: "advanced", title: name, text: o.description ?? "" };
+}
+
+/** A value in a sentence or a note. */
+export function shown(v: SettingValue | undefined, s?: Said): string {
+  if (v === undefined) return NONE;
+  if (typeof v === "boolean") return v ? "on" : "off";
+  if (v === "") return "empty";
+  return typeof v === "number" ? `${count(v)}${s?.unit ? ` ${s.unit}` : ""}` : v;
+}
+
+/** What is typed into a number's field; null: not a number. */
+export function numberIn(text: string): number | null {
+  const t = text.trim().replace(/[\s,](?=\d{3}(\D|$))/g, "").replace(",", ".");
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null;
+}
+
+/** What is wrong with a value, before it's sent. The node has the last word. */
+export function wrongWith(v: SettingValue | null, o: EngineOption): string | null {
+  if (o.type === "integer" || o.type === "number") {
+    if (typeof v !== "number") return "Enter a number.";
+    if (o.type === "integer" && !Number.isInteger(v)) return "Enter a whole number.";
+    if ((o.minimum !== undefined && v < o.minimum) || (o.maximum !== undefined && v > o.maximum)) return `Use ${count(o.minimum ?? 0)} to ${count(o.maximum ?? 0)}.`;
+  }
+  if (o.type === "string" && typeof v === "string" && !o.enum) {
+    if (o.maxLength && v.length > o.maxLength) return `Use at most ${o.maxLength} characters.`;
+    if (o.pattern) {
+      try {
+        if (!new RegExp(o.pattern).test(v)) return "This doesn't have the right form.";
+      } catch {
+        // a pattern only the node understands
+      }
+    }
+  }
+  return null;
+}

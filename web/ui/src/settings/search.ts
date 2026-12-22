@@ -28,7 +28,9 @@ export const ENTRIES: Entry[] = [
   { section: "people", words: "users accounts admin members" },
   { section: "people", title: "Add person", words: "new user create account invite temporary password" },
   { section: "models", words: "context thinking node" },
+  { section: "models", title: "Model for replies", words: "default llm ai choose" },
   { section: "models", title: "Prices", words: "cost dollars input output cached savings" },
+  { section: "nodes", words: "machines computers gpu engine context slots restart stop start log keys address web access memory temperature" },
   { section: "server", words: "configuration" },
   { section: "server", title: "Slice length", words: "tokens turns queue waiting fair" },
 ];

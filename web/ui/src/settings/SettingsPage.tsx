@@ -6,9 +6,10 @@ import { IconButton } from "@/components/Sidebar";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { SETTINGS_PATH, useApp } from "@/state";
+import { Nodes } from "@/nodes/Nodes";
 import { AllUsage } from "@/usage/AllUsage";
 import { OwnUsage } from "@/usage/OwnUsage";
-import { ArrowLeftIcon, BoxIcon, ChartColumnIcon, ChevronRightIcon, SearchIcon, ServerIcon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
+import { ArrowLeftIcon, BoxIcon, ChartColumnIcon, ChevronRightIcon, CpuIcon, SearchIcon, ServerIcon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AccountSettings } from "./Account";
 import { GeneralSettings } from "./General";
@@ -25,6 +26,8 @@ interface Section {
   Icon: LucideIcon;
   /** Under the title. A section without it brings its own head. */
   description?: string;
+  /** What the way back from one of its pages is called. */
+  all?: string;
   /** `rest`: what follows the section in the address. */
   Body: (p: { rest: string }) => ReactNode;
 }
@@ -35,9 +38,10 @@ const YOURS: Section[] = [
 ];
 /** Only admins have these; the server refuses everyone else too. */
 const ADMIN: Section[] = [
-  { id: "all-usage", title: "Usage", Icon: ChartColumnIcon, Body: AllUsage },
+  { id: "all-usage", title: "Usage", Icon: ChartColumnIcon, all: "Everyone", Body: AllUsage },
   { id: "people", title: "People", Icon: UsersRoundIcon, Body: PeopleSettings },
-  { id: "models", title: "Models", Icon: BoxIcon, description: "What the node offers. The prices only serve to estimate what the same tokens would have cost elsewhere, also in the past: nobody is charged, and electricity isn't counted.", Body: ModelSettings },
+  { id: "models", title: "Models", Icon: BoxIcon, description: "What the nodes offer. The prices only serve to estimate what the same tokens would have cost elsewhere, also in the past: nobody is charged, and electricity isn't counted.", Body: ModelSettings },
+  { id: "nodes", title: "Nodes", Icon: CpuIcon, all: "All nodes", Body: Nodes },
   { id: "server", title: "Server", Icon: ServerIcon, description: "For everyone here. Changes apply right away.", Body: ServerSettings },
 ];
 
@@ -112,7 +116,7 @@ function Pages({ path }: { path: string }) {
       <div role="region" aria-label="Settings" className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-1 px-2">
           {now ? (
-            <IconButton label={rest ? "Everyone" : "All settings"} onClick={() => goUp(rest ? `${SETTINGS_PATH}/${now.id}${search}` : SETTINGS_PATH)}>
+            <IconButton label={rest ? (now.all ?? now.title) : "All settings"} onClick={() => goUp(rest ? `${SETTINGS_PATH}/${now.id}${search}` : SETTINGS_PATH)}>
               <ArrowLeftIcon />
             </IconButton>
           ) : (
