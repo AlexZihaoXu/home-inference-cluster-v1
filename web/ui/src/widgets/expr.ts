@@ -61,8 +61,10 @@ type Tok =
 const OPS = [
   "===", "!==", "**=", "...", "&&=", "||=", "??=",
   "=>", "==", "!=", "<=", ">=", "&&", "||", "??", "?.", "**", "++", "--", "+=", "-=", "*=", "/=", "%=",
-  "+", "-", "*", "/", "%", "<", ">", "=", "!", "?", ":", ",", ".", ";", "(", ")", "[", "]", "{", "}",
+  "+", "-", "*", "/", "%", "^", "<", ">", "=", "!", "?", ":", ",", ".", ";", "(", ")", "[", "]", "{", "}",
 ];
+/** In math notation "|" is the bar of |x| ("or" is the word). */
+const MATH_OPS = [...OPS.filter((o) => o !== "||" && o !== "||="), "|"];
 const ID_START = /[A-Za-z_$\u00aa-\uffff]/;
 const ID_PART = /[\w$\u00aa-\uffff]/;
 /** Typographic characters the model may write for the operators. */
@@ -83,7 +85,8 @@ function readEscape(s: string, i: number): [string, number] {
   return [ESCAPES[c] ?? c, i + 1];
 }
 
-function tokenize(s: string, depth: number): Tok[] {
+function tokenize(s: string, depth: number, math = false): Tok[] {
+  const ops = math ? MATH_OPS : OPS;
   if (s.length > MAX_SOURCE) throw new ExprError("expression too long");
   const out: Tok[] = [];
   let i = 0;
@@ -172,7 +175,7 @@ function tokenize(s: string, depth: number): Tok[] {
       i++;
       continue;
     }
-    const op = OPS.find((o) => s.startsWith(o, i));
+    const op = ops.find((o) => s.startsWith(o, i));
     if (!op) throw new ExprError(`unexpected "${c}"`);
     // "a ?.5 : 1" is a condition, not optional chaining.
     if (op === "?." && /[0-9]/.test(s[i + 2] ?? "")) {
@@ -180,7 +183,7 @@ function tokenize(s: string, depth: number): Tok[] {
       i++;
       continue;
     }
-    push({ k: "op", v: op }, at);
+    push({ k: "op", v: op === "^" ? "**" : op }, at);
     i += op.length;
   }
   out.push({ k: "end", v: "", at: s.length, nl });
@@ -228,14 +231,28 @@ export function matchBrace(s: string, open: number): number {
 
 const BINARY: Record<string, number> = {
   "??": 1, "||": 2, "&&": 3, "==": 5, "!=": 5, "===": 5, "!==": 5,
-  "<": 6, ">": 6, "<=": 6, ">=": 6, in: 6, "+": 7, "-": 7, "*": 8, "/": 8, "%": 8, "**": 9,
+  "<": 6, ">": 6, "<=": 6, ">=": 6, in: 6, "+": 7, "-": 7, "*": 8, "/": 8, "%": 8,
 };
 const RESERVED = new Set(["function", "class", "this", "import", "await", "async", "yield", "delete", "void", "super", "while", "do", "switch", "throw", "try", "var", "instanceof"]);
 
+/** Functions that math notation also writes without parentheses: sin x, sin^2 x, ln x. */
+const NAMED = new Set(["sin", "cos", "tan", "sec", "csc", "cot", "asin", "acos", "atan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "ln", "log", "exp", "sqrt", "cbrt", "abs"]);
+const INVERSE: Record<string, string> = { sin: "asin", cos: "acos", tan: "atan" };
+const callOf = (name: string, v: Node): Node => ({ t: "call", f: { t: "id", name }, args: [{ spread: false, v }], opt: false });
+const COMPARE = 6;
+
+/**
+ * `math`: the notation of a graph's lines instead of JavaScript's. On top of the usual operators it has
+ * 2x and 2(x + 1) as products, |x|, sin x and sin^2 x, 0 <= x <= 3, "and"/"or", n!, and
+ * {x < 0: -x, x^2} for a function in pieces. Which of a(x) is a call and which a product is only known
+ * with the names' values: see compile() in mathexpr.ts.
+ */
 class Parser {
   private i = 0;
   private depth: number;
-  constructor(private readonly toks: Tok[], depth: number) {
+  /** Inside |…|, where the next bar closes it. */
+  private bars = false;
+  constructor(private readonly toks: Tok[], depth: number, private readonly math = false) {
     this.depth = depth;
   }
 
@@ -375,13 +392,30 @@ class Parser {
 
   private binary(min: number): Node {
     let a = this.unary();
+    /** The right side of the comparison before, for 0 <= x <= 3. */
+    let mid: Node | null = null;
     for (;;) {
       const t = this.tok;
-      const op = t.k === "op" ? t.v : t.k === "id" && t.v === "in" ? "in" : "";
+      let op = t.k === "op" ? t.v : t.k === "id" && t.v === "in" && !this.math ? "in" : "";
+      let implied = false;
+      if (this.math) {
+        if (t.k === "id" && (t.v === "and" || t.v === "or")) op = t.v === "and" ? "&&" : "||";
+        else if (t.k === "num" || t.k === "id" || op === "(" || (op === "|" && !this.bars)) {
+          op = "*";
+          implied = true;
+        }
+      }
       const p = BINARY[op];
       if (!p || p < min || !Object.hasOwn(BINARY, op)) return a;
-      this.i++;
-      const b = this.nest(() => this.binary(op === "**" ? p : p + 1));
+      if (!implied) this.i++;
+      const b = this.nest(() => this.binary(p + 1));
+      if (this.math && p === COMPARE) {
+        const one: Node = { t: "bin", op, a: mid ?? a, b };
+        a = mid ? { t: "log", op: "&&", a, b: one } : one;
+        mid = b;
+        continue;
+      }
+      mid = null;
       a = p <= 3 ? { t: "log", op, a, b } : { t: "bin", op, a, b };
     }
   }
@@ -394,7 +428,9 @@ class Parser {
       this.i++;
       return { t: "un", op: "typeof", v: this.nest(() => this.unary()) };
     }
-    return this.postfix(this.primary());
+    // The power binds tighter than a sign before it: -x^2 is -(x^2).
+    const base = this.postfix(this.primary());
+    return this.eat("**") ? { t: "bin", op: "**", a: base, b: this.nest(() => this.unary()) } : base;
   }
 
   private args(): Array<{ spread: boolean; v: Node }> {
@@ -428,9 +464,12 @@ class Parser {
         const key = this.expr();
         this.need("]");
         o = { t: "get", o, key, opt: false };
-      } else if (this.is("(")) {
+      } else if (this.is("(") && !(this.math && o.t !== "id" && o.t !== "call" && o.t !== "get")) {
         this.i++;
         o = { t: "call", f: o, args: this.args(), opt: false };
+      } else if (this.math && this.is("!")) {
+        this.i++;
+        o = callOf("factorial", o);
       } else return o;
     }
   }
@@ -459,8 +498,19 @@ class Parser {
         this.i++;
         return this.primary();
       }
-      return { t: "id", name: this.name() };
+      const name = this.name();
+      if (this.math && NAMED.has(name) && !this.is("(")) return this.nest(() => this.bareCall(name));
+      return { t: "id", name };
     }
+    if (this.math && this.eat("|")) {
+      const outer = this.bars;
+      this.bars = true;
+      const v = this.expr();
+      this.bars = outer;
+      this.need("|");
+      return callOf("abs", v);
+    }
+    if (this.math && this.eat("{")) return this.nest(() => this.pieces());
     if (this.eat("(")) {
       const v = this.expr();
       this.need(")");
@@ -478,6 +528,42 @@ class Parser {
     }
     if (this.is("{")) return this.nest(() => this.object());
     throw new ExprError(t.k === "end" ? "unfinished expression" : `unexpected ${t.k === "op" ? `"${t.v}" ` : ""}at ${t.at}`);
+  }
+
+  /** After a function's name without "(": sin 2x, sin^2 x, sin^2(x), sin^-1 x. */
+  private bareCall(name: string): Node {
+    let power: Node | null = null;
+    if (this.eat("**")) {
+      if (this.eat("-")) {
+        const one = this.tok;
+        if (one.k !== "num" || one.v !== 1 || !INVERSE[name]) throw new ExprError(`unexpected power at ${one.at}`);
+        this.i++;
+        name = INVERSE[name]!;
+      } else power = this.primary();
+    }
+    let v: Node;
+    if (this.eat("(")) {
+      v = this.expr();
+      this.need(")");
+    } else {
+      v = this.unary();
+      // sin 2x cos x: up to the next function.
+      for (let t = this.tok; t.k === "num" || (t.k === "id" && t.v !== "and" && t.v !== "or" && !NAMED.has(t.v)); t = this.tok) v = { t: "bin", op: "*", a: v, b: this.unary() };
+    }
+    const c = callOf(name, v);
+    return power ? { t: "bin", op: "**", a: c, b: power } : c;
+  }
+
+  /** {x < 0: -x, x < 2: 1, x^2}: the first piece whose condition holds; without a last one, nothing. */
+  private pieces(): Node {
+    const arms: Array<{ c: Node | null; v: Node }> = [];
+    while (!this.is("}")) {
+      const v = this.expr();
+      arms.push(this.eat(":") ? { c: v, v: this.expr() } : { c: null, v });
+      if (!this.eat(",")) break;
+    }
+    this.need("}");
+    return arms.reduceRight<Node>((rest, a) => (a.c ? { t: "cond", c: a.c, a: a.v, b: rest } : a.v), { t: "lit", v: NaN });
   }
 
   private object(): Node {
@@ -615,23 +701,24 @@ class Parser {
 
 const cache = new Map<string, Node | ExprError>();
 
-/** Parse one expression. Throws ExprError. */
-export function parseExpr(src: string, depth = 0): Node {
+/** Parse one expression; with `math`, in math notation (see Parser). Throws ExprError. */
+export function parseExpr(src: string, depth = 0, math = false): Node {
   if (depth > 12) throw new ExprError("nested too deeply");
-  const hit = cache.get(src);
+  const key = math ? `\n${src}` : src;
+  const hit = cache.get(key);
   if (hit) {
     if (hit instanceof ExprError) throw hit;
     return hit;
   }
   let v: Node | ExprError;
   try {
-    const p = new Parser(tokenize(src, depth), depth);
+    const p = new Parser(tokenize(src, depth, math), depth, math);
     v = p.finish(p.expr());
   } catch (e) {
     v = e instanceof ExprError ? e : new ExprError("can't be read");
   }
   if (cache.size > 2000) cache.clear();
-  cache.set(src, v);
+  cache.set(key, v);
   if (v instanceof ExprError) throw v;
   return v;
 }
@@ -647,7 +734,11 @@ export function parsePattern(src: string): Pattern {
 
 /** A function value: one of ours, or a closure from an arrow function. */
 export class Fn {
-  constructor(readonly call: (args: Value[], run: Run) => Value) {}
+  constructor(
+    readonly call: (args: Value[], run: Run) => Value,
+    /** For x => …: its parts, so a graph can work it out faster than by calling it. */
+    readonly def?: { params: string[]; body: Node; scope: Scope },
+  ) {}
 }
 export type Rec = { [key: string]: Value };
 export type Value = number | string | boolean | null | undefined | Value[] | Rec | Fn;
@@ -858,6 +949,36 @@ const NUMBERS = ns(new Map<string, Value>([
 /** Names with members: Math.round, Object.entries, Array.from, Number.isFinite. */
 const NAMESPACES = new Map<string, Map<string, Value>>([["Math", MATH], ["Object", OBJECT], ["Array", ARRAY], ["Number", NUMBERS]]);
 
+export function factorial(n: number): number {
+  if (!Number.isInteger(n) || n < 0) return NaN;
+  let p = 1;
+  for (let i = 2; i <= Math.min(n, 171); i++) p *= i;
+  return p;
+}
+/** The bell curve's height at x. */
+export const normalPdf = (x: number, mean = 0, sd = 1) => (sd > 0 ? Math.exp(-(((x - mean) / sd) ** 2) / 2) / (sd * Math.sqrt(2 * Math.PI)) : NaN);
+/** The share of a normal distribution below x, to about 14 digits. */
+export function normalCdf(x: number, mean = 0, sd = 1): number {
+  if (!(sd > 0)) return NaN;
+  const z = (x - mean) / sd;
+  if (Math.abs(z) > 38) return z > 0 ? 1 : 0;
+  const a = Math.abs(z);
+  let q: number;
+  if (a < 6) {
+    // Φ(z) = 1/2 + φ(z)·(z + z³/3 + z⁵/15 + …)
+    let term = a;
+    let sum = a;
+    for (let i = 3; term > sum * 1e-17 && i < 400; i += 2) sum += term *= (a * a) / i;
+    q = 0.5 - normalPdf(a) * sum;
+  } else {
+    // Far out: a continued fraction, exact where 1/2 − … would lose its digits.
+    let f = a;
+    for (let i = 40; i > 0; i--) f = a + i / f;
+    q = normalPdf(a) / f;
+  }
+  return z > 0 ? 1 - q : q;
+}
+
 export const HELPERS = new Map<string, Value>([
   ["money", format((a) => {
     // money(x, digits, symbol); money(x, "€") too
@@ -884,6 +1005,13 @@ export const HELPERS = new Map<string, Value>([
   ["parseFloat", NUMBERS.get("parseFloat")], ["parseInt", NUMBERS.get("parseInt")],
   ["isNaN", fn((a) => Number.isNaN(toNumber(a[0])))], ["isFinite", fn((a) => Number.isFinite(toNumber(a[0])))],
   ["Infinity", Infinity], ["NaN", NaN],
+  // Math without "Math.", as people write it.
+  ...(["abs", "ceil", "floor", "sqrt", "cbrt", "exp", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "sign", "atan2", "hypot", "log2", "log10"] as const).map((k) => [k, MATH.get(k)] as const),
+  ["arcsin", MATH.get("asin")], ["arccos", MATH.get("acos")], ["arctan", MATH.get("atan")],
+  ["ln", MATH.get("log")], ["log", math1(Math.log10)], ["pi", Math.PI], ["e", Math.E],
+  ["factorial", math1(factorial)],
+  ["normal", fn((a) => normalPdf(toNumber(a[0]), a[1] === undefined ? 0 : toNumber(a[1]), a[2] === undefined ? 1 : toNumber(a[2])))],
+  ["normalcdf", fn((a) => normalCdf(toNumber(a[0]), a[1] === undefined ? 0 : toNumber(a[1]), a[2] === undefined ? 1 : toNumber(a[2])))],
 ]);
 
 export const truthy = (v: Value) => !!v;
@@ -1246,7 +1374,7 @@ function evalNode(n: Node, scope: Scope, run: Run): Value {
         if (!Array.isArray(n.body)) return evaluate(n.body, s, r);
         const f = block(n.body, s, r);
         return f && typeof f === "object" ? f.ret : undefined;
-      });
+      }, !Array.isArray(n.body) && n.params.every((p) => p.t === "name" && !p.def) ? { params: n.params.map((p) => (p as { name: string }).name), body: n.body, scope } : undefined);
     case "get": {
       // Math.PI, Object.entries: only when the widget has no variable of that name.
       if (n.o.t === "id" && typeof n.key === "string" && NAMESPACES.has(n.o.name) && scope.get(n.o.name, run) === NONE) {
