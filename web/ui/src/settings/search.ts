@@ -40,6 +40,7 @@ export const ENTRIES: Entry[] = [
   { section: "nodes", words: "machines computers gpu engine context slots restart stop start log keys address web access memory temperature" },
   { section: "server", words: "configuration" },
   { section: "server", title: "Slice length", words: "tokens turns queue waiting fair" },
+  { section: "server", title: "People at the same time", words: "users maximum concurrent active queue line waiting limit" },
   { section: "server", title: "Public links", words: "share sharing shared artifacts anyone turn off" },
 ];
 

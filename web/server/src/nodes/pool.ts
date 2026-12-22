@@ -6,7 +6,7 @@
 
 import type { NodeModelInfo } from "../llm.ts";
 import type { Models } from "../models.ts";
-import { type Caller, CUT_OFF_BY_ADMIN, type Failed, guessInput, Out, type Turn } from "../node-queue.ts";
+import { type Caller, CUT_OFF_BY_ADMIN, type Failed, guessInput, leave as letGo, Out, type Turn } from "../node-queue.ts";
 import { Entry, type Open } from "../usage/entry.ts";
 import type { ProxyNode } from "../web/node-proxy.ts";
 import type { FetchFn } from "./link.ts";
@@ -34,6 +34,8 @@ export interface PoolDeps {
   models: Models;
   /** Tokens a reply writes before others get a turn. */
   slice: () => number;
+  /** How many people each node answers at the same time. */
+  people?: () => number;
   count?: Open;
   /** Which node wrote in a chat last. */
   lastNode: (chat: string) => string | null;
@@ -71,7 +73,7 @@ export class NodePool {
   private admit(row: StoredNode): ComputeNode {
     let state = "";
     const n = new ComputeNode(row, {
-      slice: this.d.slice, fetch: this.d.fetch, times: this.d.times,
+      slice: this.d.slice, people: this.d.people, fetch: this.d.fetch, times: this.d.times,
       changed: (n) => {
         const now = n.problem ? `can't be used: ${n.problem.message}` : `answers, engine ${n.engine}`;
         if (now !== state) this.log(n, (state = now));
@@ -159,9 +161,13 @@ export class NodePool {
    * waiting there doesn't take longer than reading everything anew elsewhere. Else the one where it's soonest its turn,
    * and among those the emptiest.
    */
-  choose(model: string, o: { chat?: string; skip?: ReadonlySet<ComputeNode>; input?: number; longerThan?: number } = {}): ComputeNode | null {
-    const able = this.all().filter((n) => n.canWrite(model) && !o.skip?.has(n) && (n.model(model)?.max_context ?? 0) > (o.longerThan ?? 0));
+  choose(model: string, o: { chat?: string; person?: string; skip?: ReadonlySet<ComputeNode>; input?: number; longerThan?: number } = {}): ComputeNode | null {
+    let able = this.all().filter((n) => n.canWrite(model) && !o.skip?.has(n) && (n.model(model)?.max_context ?? 0) > (o.longerThan ?? 0));
     if (able.length === 0) return null;
+    // Not to where they would have to wait in line, if they'd be let in elsewhere.
+    const { person } = o;
+    const open = person === undefined ? able : able.filter((n) => n.queue.turns.letsIn(person));
+    if (open.length > 0) able = open;
     const best = able.reduce((a, b) => ((b.waitS - a.waitS || b.fullness - a.fullness) < 0 ? b : a));
     const lastId = o.chat ? this.d.lastNode(o.chat) : null;
     const last = able.find((n) => n.id === lastId);
@@ -215,6 +221,7 @@ export class NodePool {
     const leave = () => {
       const n = node;
       if (!n) return;
+      letGo(turn);
       n.guests.delete(guest);
       this.settle(n);
     };
@@ -270,7 +277,7 @@ export class NodePool {
       let longerThan = 0;
       let last: Failed | null = null;
       for (;;) {
-        const n = await this.find(body.model, { chat: c.chat, skip, input, longerThan }, signal);
+        const n = await this.find(body.model, { chat: c.chat, person: c.short ? undefined : (c.person ?? c.chat), skip, input, longerThan }, signal);
         if (!n) break;
         enter(n);
         n.coming--;
@@ -299,6 +306,11 @@ export class NodePool {
   }
 
   // ---- what changes ----
+
+  /** An admin changed how many people are answered at the same time. */
+  limitsChanged() {
+    for (const n of this.all()) n.queue.turns.changed();
+  }
 
   /** A node's state is known anew, or an admin changed something. */
   private changed(n: ComputeNode) {

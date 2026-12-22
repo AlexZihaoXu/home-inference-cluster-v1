@@ -173,10 +173,14 @@ const STYLE_PROMPT =
   "Use headings only for long answers with separate parts, never for one or two sections. " +
   "When asked to compare or choose, say what you would pick and why. No introductions, summaries or conclusions that repeat the answer.";
 
+/** With tools: the reader hears something at once, not after a minute of steps. Last in the prompt, where it's followed best. */
+const FIRST_PROMPT = `# Answer first, then work
+When a reply takes tools or long thinking (searching, reading pages, making or changing a file), write one short sentence to the user before anything else: after no more than a moment's thought, before the first tool call. Say what you're going to do, such as "I'll get the current scores for both." Then think and work as long as it takes. Do this once in a reply, not before each step, and don't repeat it in the answer. When you can simply answer, just answer.`;
+
 /** `web`, `widgets`, `files`: which of them this request can use. */
 export function systemPrompt(now = new Date(), web = false, widgets = false, files = false): string {
   const base = `You are a helpful assistant. ${STYLE_PROMPT} Current date: ${now.toISOString().slice(0, 10)}.`;
-  return [base, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : [])].join("\n\n");
+  return [base, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(web || files ? [FIRST_PROMPT] : [])].join("\n\n");
 }
 
 /** Whether a chunk of the node's stream brings something written: the node sends one for each token. */

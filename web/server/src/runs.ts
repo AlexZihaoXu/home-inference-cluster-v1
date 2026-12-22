@@ -48,6 +48,8 @@ export interface Snapshot {
   phase: Phase;
   /** The reply waits for its turn at the node (at first or in the middle). */
   waiting: boolean;
+  /** It waits in line to be let in, with so many people before it. */
+  ahead: number | null;
   status: RunStatus;
   thinking: string;
   text: string;
@@ -62,7 +64,7 @@ export interface Snapshot {
 
 export interface GenerateSink {
   /** The reply waits for its turn at the node, or goes on. */
-  waiting(on: boolean): void;
+  waiting(on: boolean, ahead?: number | null): void;
   thinking(delta: string): void;
   text(delta: string): void;
   /** A model turn begins (the first, or the next one after tool results). */
@@ -146,6 +148,7 @@ export class Run {
   private thinkingStartedAt: number | null = null;
   /** Since when it waits for its turn. That time isn't thinking time. */
   private waitingSince: number | null = null;
+  private ahead: number | null = null;
   private unsaved: WireEvent[] = [];
   /** A new model turn began: its first thinking or text starts a new paragraph. */
   private thinkingSep = false;
@@ -213,12 +216,13 @@ export class Run {
     this.emit("text", { d });
   }
 
-  onWaiting(on: boolean) {
-    if (this.status !== "running" || on === (this.waitingSince !== null)) return;
+  onWaiting(on: boolean, ahead: number | null = null) {
+    if (this.status !== "running" || (on === (this.waitingSince !== null) && ahead === this.ahead)) return;
     this.countWait();
     this.lastAt = null;
     this.waitingSince = on ? Date.now() : null;
-    this.emit("wait", { on });
+    this.ahead = ahead;
+    this.emit("wait", { on, ahead });
   }
 
   private countWait() {
@@ -401,7 +405,7 @@ export class Run {
 
   snapshot(): Snapshot {
     return {
-      runId: this.id, chatId: this.chatId, messageId: this.messageId, seq: this.seq, phase: this.phase, waiting: this.waitingSince !== null,
+      runId: this.id, chatId: this.chatId, messageId: this.messageId, seq: this.seq, phase: this.phase, waiting: this.waitingSince !== null, ahead: this.ahead,
       status: this.status, thinking: this.thinking, text: this.text, thinkingMs: this.thinkingMs, startedAt: this.startedAt,
       steps: uiSteps({ v: 1, turns: this.turns }, this.status === "running"),
       rounds: uiRounds({ v: 1, turns: this.turns }) ?? [],
@@ -486,7 +490,7 @@ export class RunManager {
     this.runs.set(chatId, run);
     run.emit("start", { runId: run.id, messageId, effort });
     const sink: GenerateSink = {
-      waiting: (on) => run.onWaiting(on),
+      waiting: (on, ahead) => run.onWaiting(on, ahead),
       thinking: (d) => run.onThinking(d),
       text: (d) => {
         run.onText(d);

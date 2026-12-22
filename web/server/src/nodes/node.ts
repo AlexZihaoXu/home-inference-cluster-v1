@@ -96,6 +96,7 @@ export class ComputeNode {
     row: StoredNode,
     private readonly opt: {
       slice: number | (() => number);
+      people?: () => number;
       fetch?: FetchFn;
       times?: NodeTimes;
       /** Something about it changed. */
@@ -104,7 +105,7 @@ export class ComputeNode {
   ) {
     this.row = row;
     this.link = new NodeLink(row.address, opt.fetch);
-    this.queue = new NodeQueue(opt.slice, { fetch: opt.fetch });
+    this.queue = new NodeQueue(opt.slice, { fetch: opt.fetch, people: opt.people });
     this.update(row);
   }
 

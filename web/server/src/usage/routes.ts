@@ -162,6 +162,7 @@ export function usageRoutes(d: UsageDeps): Route[] {
 
     admin("PATCH", "/api/admin/settings", (c) => {
       d.settings.change(c.body);
+      d.nodes.limitsChanged();
       return json(server());
     }),
   ];

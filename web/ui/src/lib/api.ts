@@ -258,7 +258,7 @@ export interface NumberSetting {
 }
 export interface ServerSettings {
   /** `publicLinks`: 1 or 0. */
-  settings: { sliceTokens: NumberSetting; publicLinks: NumberSetting };
+  settings: { sliceTokens: NumberSetting; activePeople: NumberSetting; publicLinks: NumberSetting };
   /** How fast a reply is written, measured; null when nothing was written since the server started. */
   tokensPerS: number | null;
 }
@@ -457,6 +457,7 @@ export interface RunSnapshot {
   seq: number;
   phase: Phase;
   waiting?: boolean;
+  ahead?: number | null;
   status: "running" | "done" | "stopped" | "error";
   thinking: string;
   text: string;

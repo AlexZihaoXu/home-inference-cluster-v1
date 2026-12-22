@@ -15,6 +15,8 @@ interface NumberSetting {
 const SETTINGS = {
   /** Tokens a reply writes before others get a turn at the node (node-queue.ts). */
   sliceTokens: { min: 256, max: 65_536, first: (c) => c.sliceTokens },
+  /** People whose replies take turns at a node at the same time; the others wait in line (node-queue.ts). */
+  activePeople: { min: 1, max: 100, first: () => 4 },
   /** 1: files can be shared with anyone who has the link. 0: such links open only for their owners (shares/). */
   publicLinks: { min: 0, max: 1, first: () => 1 },
 } satisfies Record<string, NumberSetting>;

@@ -37,6 +37,9 @@ test("the prompt has the widget part only when asked", () => {
   expect(systemPrompt(now, false, true, true)).toContain("it's there as THREE, see Files");
   expect(systemPrompt(now, false, false, true)).toContain("THREE.OrbitControls");
   expect(systemPrompt(now, false, false, true)).toContain("Make everything 3D with Three.js");
+  // Something to read first, where there are tools to use.
+  for (const [web, files] of [[true, false], [false, true]] as const) expect(systemPrompt(now, web, false, files)).toContain("before the first tool call");
+  expect(systemPrompt(now, false, true)).not.toContain("before the first tool call");
   // It goes with every request.
   expect(systemPrompt(now, false, true).length).toBeLessThan(7_000);
 });

@@ -12,6 +12,8 @@ export interface LiveRun {
   phase: Phase;
   /** It waits for its turn: others are being answered. */
   waiting: boolean;
+  /** It waits in line to be let in, with so many people before it. */
+  ahead: number | null;
   status: "running" | "done" | "stopped" | "error";
   thinking: string;
   text: string;
@@ -111,7 +113,7 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
         }
         pending.current = { thinking: "", text: "" };
         commit({
-          runId: s.runId, messageId: s.messageId, phase: s.phase, waiting: s.waiting === true, status: s.status,
+          runId: s.runId, messageId: s.messageId, phase: s.phase, waiting: s.waiting === true, ahead: s.ahead ?? null, status: s.status,
           thinking: s.thinking, text: s.text, thinkingMs: s.thinkingMs, error: null, steps: s.steps ?? [], rounds: s.rounds ?? [], drafts: s.drafts ?? [],
           progress: progressOf(s.progress),
         });
@@ -120,7 +122,7 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
         const d = parse(e as MessageEvent);
         pending.current = { thinking: "", text: "" };
         commit({
-          runId: String(d.runId), messageId: String(d.messageId), phase: "waiting", waiting: false, status: "running",
+          runId: String(d.runId), messageId: String(d.messageId), phase: "waiting", waiting: false, ahead: null, status: "running",
           thinking: "", text: "", thinkingMs: null, error: null, steps: [], rounds: [], drafts: [], progress: progressOf(undefined),
         });
       });
@@ -139,7 +141,9 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
       });
       es.addEventListener("wait", (e) => {
         flushNow();
-        if (liveRef.current) commit({ ...liveRef.current, waiting: parse(e as MessageEvent).on === true });
+        if (!liveRef.current) return;
+        const d = parse(e as MessageEvent);
+        commit({ ...liveRef.current, waiting: d.on === true, ahead: typeof d.ahead === "number" ? d.ahead : null });
       });
       es.addEventListener("thinking", (e) => {
         pending.current.thinking += String(parse(e as MessageEvent).d ?? "");

@@ -7,7 +7,10 @@ import { ScanTextIcon } from "./icons/ScanTextIcon";
  * the model reads. It takes no room, so nothing moves when it comes and goes (index.css). A short while doesn't show it at
  * all. Later in a reply the line under it says that it waits (LiveStats).
  */
-export function BeforeWriting({ state }: { state: "waits" | "reads" | null }) {
+/** In line to be let in: how many people are before one. Else only the next turn is awaited. */
+export const inLine = (ahead: number | null) => (ahead === null ? "Waiting for its turn…" : ahead === 0 ? "Next in line…" : `In line, ${ahead === 1 ? "1 person" : `${ahead} people`} ahead…`);
+
+export function BeforeWriting({ state, ahead = null }: { state: "waits" | "reads" | null; ahead?: number | null }) {
   const line = (on: boolean, icon: ReactNode, text: string) => (
     <span role="status" data-on={on || undefined} className="turn-wait">
       {icon}
@@ -16,7 +19,7 @@ export function BeforeWriting({ state }: { state: "waits" | "reads" | null }) {
   );
   return (
     <>
-      {line(state === "waits", <HourglassIcon className="size-3.5" />, "Waiting for its turn…")}
+      {line(state === "waits", <HourglassIcon className="size-3.5" />, inLine(ahead))}
       {line(state === "reads", <ScanTextIcon on className="size-3.5" />, "Reading…")}
     </>
   );

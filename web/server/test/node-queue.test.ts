@@ -63,6 +63,51 @@ describe("turns", () => {
     expect(two.order).toEqual(["a1", "b1", "c1"]);
   });
 
+  test("only so many people take turns; the others wait in line until one of them has no reply left", async () => {
+    let people = 2;
+    const turns = new Turns(1, () => people);
+    const order: string[] = [];
+    const ahead: Record<string, Array<number | null>> = {};
+    const take = (name: string, t: { short?: boolean; seated?: boolean } = {}) =>
+      turns.take({ chat: name, person: name[0]!, short: !!t.short, goesOn: false, seated: !!t.seated }, never, (n) => {
+        const l = (ahead[name] ??= []);
+        if (l.at(-1) !== n) l.push(n);
+      }).then(() => void order.push(name));
+    for (const n of ["a1", "b1", "c1", "d1", "c2"]) void take(n);
+    await tick();
+    expect(order).toEqual(["a1"]);
+    turns.give("a1"); // a slice is over; b comes in, and with that two are in
+    void take("a1", { seated: true });
+    await tick();
+    expect(order).toEqual(["a1", "b1"]);
+    expect([ahead.c1!.at(-1), ahead.d1!.at(-1), ahead.c2!.at(-1)]).toEqual([0, 1, 0]); // people, not chats
+    // They take turns; a second chat of someone inside is let in too, and so is a title of anyone.
+    void take("b2");
+    void take("d title", { short: true });
+    for (const n of ["b1", "d title", "a1", "b2"]) {
+      turns.give(n);
+      await tick();
+    }
+    expect(order.slice(2)).toEqual(["d title", "a1", "b2"]);
+    // The slot is free, but a's reply isn't over (a tool runs): nobody else is let in, and nobody has to make room for them.
+    expect([turns.count, turns.someoneWaits]).toEqual([{ writing: 0, waiting: 3 }, false]);
+    turns.leave("b");
+    await tick();
+    expect(order.at(-1)).toBe("b2"); // b's other reply is still there
+    turns.leave("b");
+    await tick();
+    expect(order.at(-1)).toBe("c1");
+    expect(ahead.d1).toEqual([null, 1, 0]); // until b came in there was still room
+    turns.give("c1");
+    await tick();
+    expect(order.at(-1)).toBe("c2");
+    people = 3;
+    turns.changed();
+    turns.give("c2");
+    await tick();
+    expect(order.at(-1)).toBe("d1");
+  });
+
   test("who gives up waiting is gone from the queue; more slots let more in", async () => {
     const { turns, order, take } = setup(1);
     const stop = new AbortController();
@@ -307,6 +352,30 @@ describe("slices", () => {
       expect(node.requests.length).toBe(2);
       expect(q.turns.someoneWaits).toBe(false);
     }
+  });
+
+  test("a reply keeps its place in all its slices, and frees it however it ends", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.delay = 1;
+    const q = new NodeQueue(2, { fetch: node.fetch, people: () => 1 });
+    q.turns.setSlots(2);
+    const line: Array<number | null> = [];
+    const stop = new AbortController();
+    const a = read(await ask(q, { chat: "a", person: "A" }));
+    const b = ask(q, { chat: "b", person: "B", onWait: (w, n) => w && line.push(n) }).then(read);
+    const c = ask(q, { chat: "c", person: "C" }, { signal: stop.signal }).then(read).catch(() => "stopped");
+    await Bun.sleep(3);
+    expect(node.most).toBe(1); // though there are two slots
+    stop.abort();
+    expect((await a).deltas.length).toBe(SCRIPT.length + 1);
+    expect((await b).deltas.length).toBe(SCRIPT.length + 1);
+    expect(await c).toBe("stopped");
+    expect([line, node.most]).toEqual([[0], 1]);
+    // Nothing is left behind, also after an error.
+    node.answers = [() => FakeNode.error(400, "context_length_exceeded")];
+    await ask(q, { chat: "d", person: "D" });
+    expect((await ask(q, { chat: "e", person: "E" }).then(read)).done).toBe(true);
+    expect([q.turns.count, q.turns.letsIn("F")]).toEqual([{ writing: 0, waiting: 0 }, true]);
   });
 
   test("a full node is asked again, at first and in the middle", async () => {

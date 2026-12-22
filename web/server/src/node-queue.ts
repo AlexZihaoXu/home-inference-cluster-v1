@@ -2,6 +2,9 @@
 // the node has slots, and a long reply is written in slices, so that it can't keep everyone else waiting. At the end of a
 // slice the reply goes to the back of the queue when someone waits, else it goes on at once.
 //
+// Only so many people take turns at the same time (an admin's setting). Whoever comes after them waits in line until one of
+// them has no reply left; so the turns of those who are being answered don't get rarer and rarer.
+//
 // It sits below pi, as the `fetch` pi uses: pi sends one request and reads one ordinary stream, whatever happens here.
 // The node pauses and resumes the reply exactly (docs/node-api.md, Pausing and resuming); a node that can't do that
 // ignores `pause_after` and writes the whole reply in one go.
@@ -23,8 +26,9 @@ export interface Caller {
   key?: Use["key"];
   /** When what it answers reached the server (performance.now()), if that was before its first request came here. */
   since?: number;
-  /** true: it now waits for its turn; false: it's writing (again). Only called when it has to wait. */
-  onWait?: (waiting: boolean) => void;
+  /** true: it now waits for its turn; false: it's writing (again). Only called when it has to wait. `ahead`: it waits in line
+   * to be let in at all, with so many people before it. */
+  onWait?: (waiting: boolean, ahead: number | null) => void;
   /** Whether another node could take the request as well. Asked when this one is full. */
   elsewhere?: () => boolean;
   /** Aborts when the node is taken away at once: what it was writing is over. */
@@ -50,6 +54,9 @@ interface Ticket {
   goesOn: boolean;
   /** Nothing of it was written yet: it can still go to another node. */
   fresh: boolean;
+  /** Its person was let in with it: a reply keeps its place until it's over, also while a tool runs. */
+  seated: boolean;
+  tell: (ahead: number | null) => void;
   start: () => void;
   leave: (why: Error) => void;
 }
@@ -62,16 +69,51 @@ export class Turns {
   private busy = 0;
   private writing: Array<Pick<Ticket, "chat" | "person">> = [];
   private waiting: Ticket[] = [];
+  /** The people who were let in, with how many of their replies aren't over. */
+  private readonly inside = new Map<string, number>();
 
-  constructor(private slots = Infinity) {}
+  /** `people`: how many may be let in at the same time. */
+  constructor(private slots = Infinity, private readonly people: () => number = () => Infinity) {}
 
   setSlots(n: number) {
     this.slots = n;
     this.next();
   }
 
+  /** `people` says something else now. */
+  changed() {
+    this.next();
+  }
+
+  /** Whether this person's requests take turns now, or could as soon as they ask. Short work always does. */
+  letsIn(person: string): boolean {
+    return this.inside.has(person) || this.inside.size < this.people();
+  }
+  private readonly may = (t: Pick<Ticket, "person" | "short" | "seated">) => t.short || t.seated || this.letsIn(t.person);
+
+  /** Someone whose turn could come now. */
   get someoneWaits(): boolean {
-    return this.waiting.length > 0;
+    return this.waiting.some(this.may);
+  }
+
+  /** A reply is over. */
+  leave(person: string) {
+    const n = (this.inside.get(person) ?? 0) - 1;
+    if (n > 0) this.inside.set(person, n);
+    else this.inside.delete(person);
+    this.next();
+  }
+
+  /** Tells those in line how many people are before them. */
+  private tell() {
+    const line: string[] = [];
+    for (const t of this.waiting) {
+      if (this.may(t)) t.tell(null);
+      else {
+        if (!line.includes(t.person)) line.push(t.person);
+        t.tell(line.indexOf(t.person));
+      }
+    }
   }
 
   /** How many write now, and how many wait. */
@@ -85,23 +127,24 @@ export class Turns {
   }
 
   /** Resolves when it may write; `give` ends the turn. Rejects when the signal aborts first. */
-  take(asked: Pick<Ticket, "chat" | "short" | "goesOn"> & { person?: string; fresh?: boolean }, signal: AbortSignal, onWait: () => void): Promise<void> {
+  take(asked: Pick<Ticket, "chat" | "short" | "goesOn"> & { person?: string; fresh?: boolean; seated?: boolean }, signal: AbortSignal, onWait: (ahead: number | null) => void): Promise<void> {
     if (signal.aborted) return Promise.reject(aborted());
-    const t = { ...asked, person: asked.person ?? asked.chat, fresh: asked.fresh === true };
-    if (this.busy < this.slots) {
+    const t = { ...asked, person: asked.person ?? asked.chat, fresh: asked.fresh === true, seated: asked.seated === true };
+    if (this.busy < this.slots && this.may(t)) {
       this.begin(t);
       return Promise.resolve();
     }
-    onWait();
     return new Promise((resolve, reject) => {
       const leave = (why: Error) => {
         signal.removeEventListener("abort", onAbort);
         this.waiting.splice(this.waiting.indexOf(ticket), 1);
+        this.tell();
         reject(why);
       };
       const onAbort = () => leave(aborted());
       const ticket: Ticket = {
         ...t,
+        tell: onWait,
         start: () => {
           signal.removeEventListener("abort", onAbort);
           resolve();
@@ -110,6 +153,7 @@ export class Turns {
       };
       signal.addEventListener("abort", onAbort, { once: true });
       this.waiting.push(ticket);
+      this.tell();
     });
   }
 
@@ -122,8 +166,9 @@ export class Turns {
     this.next();
   }
 
-  private begin({ chat, person }: Pick<Ticket, "chat" | "person">) {
+  private begin({ chat, person, short, seated }: Pick<Ticket, "chat" | "person" | "short" | "seated">) {
     this.busy++;
+    if (!short && !seated) this.inside.set(person, (this.inside.get(person) ?? 0) + 1);
     this.writing.push({ chat, person });
   }
 
@@ -133,7 +178,9 @@ export class Turns {
    * the same person's.
    */
   private next() {
-    while (this.busy < this.slots && this.waiting.length > 0) {
+    while (this.busy < this.slots) {
+      const able = this.waiting.filter(this.may);
+      if (able.length === 0) break;
       const counter = (key: "chat" | "person") => {
         const n = new Map<string, number>();
         const before = (t: Pick<Ticket, "chat" | "person">) => {
@@ -145,7 +192,7 @@ export class Turns {
         return before;
       };
       const [ofChat, ofPerson] = [counter("chat"), counter("person")];
-      const list = this.waiting.map((t) => ({ t, chat: ofChat(t) })).sort((a, b) => a.chat - b.chat);
+      const list = able.map((t) => ({ t, chat: ofChat(t) })).sort((a, b) => a.chat - b.chat);
       const ranked = list.map(({ t }) => {
         const before = ofPerson(t);
         return { t, rank: t.short ? -2 : t.goesOn ? -1 : before };
@@ -155,6 +202,7 @@ export class Turns {
       this.begin(t);
       t.start();
     }
+    this.tell();
   }
 }
 
@@ -181,7 +229,7 @@ const COUNT_MS = 1000;
 const SPEED_OVER = 5000;
 
 export class NodeQueue {
-  readonly turns = new Turns();
+  readonly turns: Turns;
   /** The paused replies at the node, by resume id, with what frees them. */
   private readonly paused = new Map<string, () => Promise<unknown>>();
   /** Tokens a reply may write in one turn. Asked at the start of each. */
@@ -195,8 +243,9 @@ export class NodeQueue {
 
   constructor(
     slice: number | (() => number),
-    private readonly opt: { fetch?: Fetch; retryMs?: number; silentMs?: number; deadMs?: number; count?: Open } = {},
+    private readonly opt: { fetch?: Fetch; retryMs?: number; silentMs?: number; deadMs?: number; count?: Open; people?: () => number } = {},
   ) {
+    this.turns = new Turns(Infinity, opt.people);
     this.slice = typeof slice === "number" ? () => slice : slice;
   }
 
@@ -232,7 +281,10 @@ export class NodeQueue {
         const { model } = JSON.parse(init.body as string) as Json;
         const out = new Out(resolve, c.onWait, new Entry(this.opt.count, { person: c.person, category: c.category ?? "chat", key: c.key, model: String(model), since }));
         since = undefined;
-        this.write(c, turn, String(input), init, out).then((failed) => failed && out.refuse(failed, reject), reject).finally(() => out.wait(false));
+        this.write(c, turn, String(input), init, out).then((failed) => failed && out.refuse(failed, reject), reject).finally(() => {
+          out.wait(false);
+          leave(turn);
+        });
       })) as typeof fetch;
   }
 
@@ -342,8 +394,9 @@ export class NodeQueue {
       let busySince: number | null = null;
       for (;;) {
         if (!writing) {
-          await this.turns.take({ chat: c.chat, person: c.person, short: c.short === true, goesOn: turn.left > 0, fresh: !begun && !!c.elsewhere }, signal, () => wait(true));
+          await this.turns.take({ chat: c.chat, person: c.person, short: c.short === true, goesOn: turn.left > 0, fresh: !begun && !!c.elsewhere, seated: !!turn.leave }, signal, (ahead) => out.wait(true, ahead));
           writing = true;
+          if (!c.short) turn.leave ??= () => this.turns.leave(c.person ?? c.chat);
           if (!resumeId) wait(false);
         }
         if (turn.left <= 0) turn.left = this.slice();
@@ -407,7 +460,16 @@ export class NodeQueue {
 }
 
 /** What is left of a caller's turn, in tokens: its next request goes on with it. */
-export interface Turn { left: number }
+export interface Turn {
+  left: number;
+  /** Its person was let in with it (Turns): says that the reply is over. */
+  leave?: () => void;
+}
+/** The reply is over, or goes to another node. */
+export function leave(turn: Turn) {
+  turn.leave?.();
+  turn.leave = undefined;
+}
 
 /** The response of a joined reply: opened when there is something to say, kept alive while there isn't. */
 export class Out {
@@ -418,13 +480,14 @@ export class Out {
   private last = 0;
   private done = false;
   private waiting = false;
+  private ahead: number | null = null;
   private readonly left = new AbortController();
   readonly since = performance.now();
   /** The id of the whole, from its first chunk, whichever node sent that. */
   head: { id: unknown; created: unknown } | null = null;
 
   /** `entry`: the request's row in the ledger. */
-  constructor(private readonly answer: (r: Response) => void, private readonly onWait?: (waiting: boolean) => void, readonly entry = new Entry()) {
+  constructor(private readonly answer: (r: Response) => void, private readonly onWait?: Caller["onWait"], readonly entry = new Entry()) {
     this.body = new ReadableStream({
       start: (c) => void (this.controller = c),
       cancel: () => {
@@ -440,9 +503,11 @@ export class Out {
   }
 
   /** It waits for a turn, or no longer does. */
-  wait(on: boolean) {
+  wait(on: boolean, ahead: number | null = null) {
     if (on) this.open(); // keep-alives
-    if (this.waiting !== on) this.onWait?.((this.waiting = on));
+    if (this.waiting === on && this.ahead === ahead) return;
+    [this.waiting, this.ahead] = [on, ahead];
+    this.onWait?.(on, ahead);
   }
 
   /** Nobody wrote anything: ends it with the reason, as fetch and the node would. */

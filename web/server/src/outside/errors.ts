@@ -34,6 +34,8 @@ const OWN_FAULT = /^(invalid_|images_|remote_image|unsupported_|image_role|conte
  */
 export function fromNode(e: Json, refused: string | null = null): ApiError {
   const code = String(e.code ?? "");
+  // The engine's own words about this speak of its command line.
+  if (/response_format/.test(String(e.message ?? ""))) return new ApiError(400, "unsupported_parameter", "This model can't be held to a JSON format. Ask for JSON in the prompt, or give it a tool with the fields you need.", "response_format");
   if (OWN_FAULT.test(code)) return new ApiError(400, code, String(e.message ?? "The request is not valid."), typeof e.param === "string" ? e.param : null);
   switch (code) {
     case "payload_too_large":

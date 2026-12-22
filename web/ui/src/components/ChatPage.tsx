@@ -615,7 +615,7 @@ function AssistantMessage({
         {dot && (
           <div className="relative my-2">
             <div className="pending-dot" data-hides={waits || reads || undefined} aria-label="Writing" />
-            <BeforeWriting state={waits ? "waits" : reads ? "reads" : null} />
+            <BeforeWriting state={waits ? "waits" : reads ? "reads" : null} ahead={live?.ahead ?? null} />
           </div>
         )}
         {answer.text.trim() && (

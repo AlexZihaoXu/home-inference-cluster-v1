@@ -29,6 +29,18 @@ export function ServerSettings() {
           </>
         )}
       />
+      <NumberRow
+        id="activePeople"
+        title="People at the same time"
+        unit="people"
+        setting={all.settings.activePeople}
+        onChange={change}
+        about={(n) => (
+          <>
+            How many people each node answers at the same time, in turns. {n !== null ? `Person ${(n + 1).toLocaleString("en-US")} waits` : "Whoever comes after them waits"} in line until one of them has no reply left. More: fewer wait, but everyone&apos;s replies stand still more often.
+          </>
+        )}
+      />
       <PublicLinks on={all.settings.publicLinks.value === 1} onChange={(on) => change({ publicLinks: on ? 1 : 0 })} />
     </div>
   );

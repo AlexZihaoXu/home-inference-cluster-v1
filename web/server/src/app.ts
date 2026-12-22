@@ -152,7 +152,7 @@ export function createApp(
   const nodeStore = new NodeStore(store.db, box, opts.now);
   bringFirstNodes(config, nodeStore, models);
   const nodes = new NodePool({
-    store: nodeStore, models, slice: () => settings.get("sliceTokens"), count: (use) => ledger.open(use), times: opts.nodeTimes,
+    store: nodeStore, models, slice: () => settings.get("sliceTokens"), people: () => settings.get("activePeople"), count: (use) => ledger.open(use), times: opts.nodeTimes,
     lastNode: (chat) => store.chatOfAnyone(chat)?.node_id ?? null, setLastNode: (chat, id) => store.setChatNode(chat, id),
   });
   const node = opts.node ?? new NodeClient(nodes, config.maxOutputTokens);
