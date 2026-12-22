@@ -79,8 +79,9 @@ type Delta struct {
 
 // PromptRead is the size of a prompt, known as soon as the engine has read it.
 type PromptRead struct {
-	Tokens       int `json:"tokens"`
-	CachedTokens int `json:"cached_tokens"`
+	Tokens       int  `json:"tokens"`
+	CachedTokens int  `json:"cached_tokens"`
+	DiskTokens   *int `json:"disk_tokens,omitempty"`
 }
 
 // Final is the end of a reply.
@@ -89,6 +90,7 @@ type Final struct {
 	ResumeID         string // with finish reason "paused"
 	PromptTokens     int
 	CachedTokens     int
+	DiskTokens       *int // of the cached ones, those loaded from disk; nil when the engine does not say
 	CompletionTokens int
 	ReasoningTokens  *int // nil when the engine does not report it
 	Timings          Timings
