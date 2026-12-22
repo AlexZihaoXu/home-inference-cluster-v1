@@ -29,22 +29,31 @@ const ICONS: Record<Part, LucideIcon | typeof ScanTextIcon> = { memory: MemorySt
 const A_WAIT_MS = 100;
 const FILTERS = ["person", "via", "cache", "outcome", "node"] as const;
 
+/** What scrolls: only the rows, or on a phone the whole page (requests.css). */
+function scrollerOf(inside: HTMLElement | null): HTMLElement | null {
+  const rows = inside?.closest<HTMLElement>(".req-body");
+  return rows && getComputedStyle(rows).overflowY === "auto" ? rows : (inside?.closest<HTMLElement>("[data-settings-scroll]") ?? null);
+}
+
 export function Requests() {
   const { period, setPeriod, asked, query, change } = usePeriod();
-  const page = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   /** The rows whose details are open. */
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   // Someone reads: scrolled down, the pointer over the list, the keyboard in it, or details open.
   const calm = () => {
     const list = body.current;
-    const scrolled = page.current?.closest<HTMLElement>("[data-settings-scroll]")?.scrollTop ?? 0;
+    const scrolled = scrollerOf(body.current)?.scrollTop ?? 0;
     return !list || (scrolled < 24 && open.size === 0 && !(window.matchMedia("(hover: hover)").matches && list.matches(":hover")) && !list.querySelector(":focus-visible"));
   };
   const filters = new URLSearchParams(FILTERS.flatMap((f) => (query.get(f) ? [[f, query.get(f)!]] : []))).toString();
   const what = filters ? `${asked}&${filters}` : asked;
   const { list, stale, error, retry, showHeld, loadOlder, older } = useRequests(what, calm);
-  useEffect(() => setOpen(new Set()), [what]);
+  useEffect(() => {
+    setOpen(new Set());
+    const rows = scrollerOf(body.current);
+    if (rows?.classList.contains("req-body")) rows.scrollTop = 0; // other requests: from the newest
+  }, [what]);
   const toggle = useCallback((id: number, on: boolean) => setOpen((s) => {
     const next = new Set(s);
     on ? next.add(id) : next.delete(id);
@@ -53,24 +62,24 @@ export function Requests() {
 
   let day = "";
   return (
-    <div ref={page}>
-      <Head title="Requests" action={<PeriodPicker value={period} onChange={setPeriod} />}>
-        Numbers only: what people ask and get isn&apos;t shown.
-      </Head>
-      <Filters choices={list?.choices ?? null} query={query} change={change} />
-      {error && <Failed retry={retry}>{error}</Failed>}
-      {list && (
-        <div className="use-page animate-in duration-150 fade-in-0 motion-reduce:animate-none" data-stale={stale} aria-busy={stale}>
-          <ul className="use-keys req-keys" aria-label="What the colors of a prompt mean">
-            {(["memory", "disk", "new", ...(list.rows.some((r) => r.disk === null && r.cached > 0) ? ["cached" as const] : [])] as const).map((p) => (
-              <li key={p}>
-                <i className="use-mark" data-part={p} />
-                <span className="text-foreground">{PARTS[p].name}</span>
-                {PARTS[p].about}
-              </li>
-            ))}
-          </ul>
-          <div ref={body} className="req-list">
+    <div className="req-page">
+      <div className="req-top thin-scroll">
+        <Head title="Requests" action={<PeriodPicker value={period} onChange={setPeriod} />}>
+          Numbers only: what people ask and get isn&apos;t shown.
+        </Head>
+        <Filters choices={list?.choices ?? null} query={query} change={change} />
+        {error && <Failed retry={retry}>{error}</Failed>}
+        {list && (
+          <>
+            <ul className="use-keys req-keys" aria-label="What the colors of a prompt mean">
+              {(["memory", "disk", "new", ...(list.rows.some((r) => r.disk === null && r.cached > 0) ? ["cached" as const] : [])] as const).map((p) => (
+                <li key={p}>
+                  <i className="use-mark" data-part={p} />
+                  <span className="text-foreground">{PARTS[p].name}</span>
+                  {PARTS[p].about}
+                </li>
+              ))}
+            </ul>
             {list.rows.length > 0 && (
               <div className="req-heads" aria-hidden>
                 <span>Time</span>
@@ -81,13 +90,19 @@ export function Requests() {
                 <span>Total</span>
               </div>
             )}
+          </>
+        )}
+      </div>
+      {list && (
+        <div className="req-body thin-scroll use-page animate-in duration-150 fade-in-0 motion-reduce:animate-none" data-stale={stale} aria-busy={stale}>
+          <div ref={body} className="req-list">
             <div className="req-new" role="status">
               {list.held.length > 0 && (
                 <Button
                   className="h-8 rounded-full pr-3.5 pl-2.5 shadow-md animate-in fade-in-0 motion-reduce:animate-none"
                   onClick={() => {
                     showHeld();
-                    page.current?.closest("[data-settings-scroll]")?.scrollTo({ top: 0 });
+                    scrollerOf(body.current)?.scrollTo({ top: 0 });
                   }}
                 >
                   <ArrowUpIcon aria-hidden />
@@ -121,7 +136,7 @@ export function Requests() {
 function Older({ state, load }: { state: "loading" | "failed" | null; load: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && load(), { root: ref.current!.closest("[data-settings-scroll]"), rootMargin: "600px" });
+    const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && load(), { root: scrollerOf(ref.current), rootMargin: "600px" });
     seen.observe(ref.current!);
     return () => seen.disconnect();
   }, [load]);

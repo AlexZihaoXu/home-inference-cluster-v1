@@ -13,14 +13,14 @@
 .req-clear:hover { color: var(--foreground); }
 .req-clear:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
 .req-clear svg { width: 15px; height: 15px; }
-.use-page > .req-keys + .req-list { margin-top: 12px; }
+.req-keys { margin-bottom: 12px; }
 /* It floats over the list and takes no room, so nothing moves when it comes. */
-.req-new { position: sticky; z-index: 3; top: 41px; translate: 0 8px; display: flex; justify-content: center; height: 0; }
+.req-new { position: sticky; z-index: 3; top: 12px; display: flex; justify-content: center; height: 0; }
 
-.req-list { --cols: 62px minmax(0, 1fr) 168px 74px 78px 76px; --gap: 18px; }
+.req-page { --cols: 62px minmax(0, 1fr) 168px 74px 78px 76px; --gap: 18px; }
 .req-heads, .req-row { display: grid; grid-template-columns: var(--cols); column-gap: var(--gap); }
-.req-heads { position: sticky; z-index: 2; top: 0; margin-inline: -12px; padding: 6px 12px 7px; background: var(--dialog); font-size: var(--set-text); line-height: 20px; color: var(--muted-foreground); }
-.req-heads::after { content: ""; position: absolute; inset: auto 12px 0; border-bottom: 1px solid var(--border); }
+.req-heads { position: relative; padding: 6px 0 7px; font-size: var(--set-text); line-height: 20px; color: var(--muted-foreground); }
+.req-heads::after { content: ""; position: absolute; inset: auto 0 0; border-bottom: 1px solid var(--border); }
 .req-heads > :nth-child(n + 4) { text-align: right; }
 .req-day { padding: 16px 0 6px; font-size: var(--set-text); line-height: 20px; font-weight: 600; }
 .req-day:first-child { padding-top: 12px; }
@@ -88,7 +88,7 @@
 
 /* A narrow window: the time stands with the way it came, tokens in and out together, the speed is in the details. */
 @media (min-width: 768px) and (max-width: 979px) {
-  .req-list { --cols: minmax(0, 1fr) 62px 62px 74px 74px; --gap: 14px; }
+  .req-page { --cols: minmax(0, 1fr) 62px 62px 74px 74px; --gap: 14px; }
   .req-row { grid-template-areas: "who in out first total" "via kind kind wait state" "via split split wait state"; grid-template-rows: 20px 18px 9px; padding-bottom: 9px; }
   .req-row .req-time { grid-area: via; line-height: 18px; }
   .req-filters { gap: 6px; }
@@ -121,4 +121,14 @@
   .req-time { font-size: 14px; }
   .req-label { display: inline; margin-right: 6px; font-size: 13px; color: var(--muted-foreground); }
   .req-details { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 6px 0 20px; font-size: 14px; }
+}
+/* Everything above the rows stays; only they scroll, from edge to edge. On a phone that would leave them too little room. */
+@media (min-width: 768px) {
+  .set-scroll:has(> .set-column > .req-page) { overflow: hidden; scrollbar-gutter: auto; }
+  .set-column:has(> .req-page) { height: 100%; max-width: none; padding: 0; }
+  .req-page { display: flex; flex-direction: column; height: 100%; }
+  /* The same room for the scrollbar as beside the rows, so that the columns line up. */
+  .req-top, .req-body { scrollbar-gutter: stable; padding-inline: max(var(--set-pad), (100% - var(--set-column)) / 2); }
+  .req-top { flex-shrink: 0; overflow: hidden; padding-top: var(--set-top); }
+  .req-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 24px; }
 }
