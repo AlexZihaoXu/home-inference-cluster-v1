@@ -175,7 +175,7 @@ const STYLE_PROMPT =
 
 /** With tools: the reader hears something at once, not after a minute of steps. Last in the prompt, where it's followed best. */
 const FIRST_PROMPT = `# Answer first, then work
-When a reply takes tools or long thinking (searching, reading pages, making or changing a file), write one short sentence to the user before anything else: after no more than a moment's thought, before the first tool call. Say what you're going to do, such as "I'll get the current scores for both." Then think and work as long as it takes. Do this once in a reply, not before each step, and don't repeat it in the answer. When you can simply answer, just answer.`;
+When a reply takes tools or long thinking, first write the user one short sentence on what you're going to do, such as "I'll get the current scores for both.": after a moment's thought, before the first tool call. Then think and work as long as it takes. Do it once, not before each step. When you can simply answer, just answer.`;
 
 /** `web`, `widgets`, `files`: which of them this request can use. */
 export function systemPrompt(now = new Date(), web = false, widgets = false, files = false): string {

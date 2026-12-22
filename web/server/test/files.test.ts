@@ -324,7 +324,8 @@ test("the prompt has the file part only with the tools, and the widget rule fits
   expect(widgets).not.toContain("file");
   expect(both).toContain("not a widget but a file");
   expect(both).not.toContain("play or watch");
-  expect(files.length - none.length).toBeLessThan(1_250);
+  // It goes with every request. (With the sentence to write before working.)
+  expect(files.length - none.length).toBeLessThan(1_600);
 });
 
 test("a database at version 4 is upgraded to 5 and keeps its messages", () => {
