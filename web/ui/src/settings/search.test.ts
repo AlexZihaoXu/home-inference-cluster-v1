@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ENTRIES, findSettings } from "./search";
 
-const ALL = [["general", "General"], ["account", "Account"], ["usage", "Usage"], ["all-usage", "Usage"], ["people", "People"], ["models", "Models"], ["nodes", "Nodes"], ["server", "Server"]].map(([id, title]) => ({ id: id!, title: title! }));
+const ALL = [["general", "General"], ["account", "Account"], ["usage", "Usage"], ["all-usage", "Usage"], ["requests", "Requests"], ["people", "People"], ["models", "Models"], ["nodes", "Nodes"], ["server", "Server"]].map(([id, title]) => ({ id: id!, title: title! }));
 const MINE = ALL.slice(0, 3);
 
 test("finds settings by name and by what they're about", () => {
@@ -12,6 +12,8 @@ test("finds settings by name and by what they're about", () => {
   expect(findSettings("color", MINE)[0]!.titles[0]).toBe("Color mode");
   expect(findSettings("slice", ALL)).toEqual([{ section: "server", titles: ["Slice length"] }]);
   expect(findSettings("usage", ALL)).toEqual([{ section: "usage", titles: [] }, { section: "all-usage", titles: [] }]);
+  expect(findSettings("first token", ALL)).toEqual([{ section: "requests", titles: [] }]);
+  expect(findSettings("requests", ALL).map((s) => s.section)).toEqual(["usage", "all-usage", "requests"]);
   expect(findSettings("xyz", ALL)).toEqual([]);
   expect(findSettings(" ", ALL)).toEqual([]);
 });

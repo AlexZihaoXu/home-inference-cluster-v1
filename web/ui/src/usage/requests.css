@@ -1,0 +1,124 @@
+/* The admin's list of requests. A row is one grid; each width has its own arrangement of the same cells. */
+:root { --req-pad: 10px; }
+[data-part="memory"] { background: var(--wg-s3); }
+[data-part="disk"] { background: var(--wg-s1); }
+[data-part="new"] { background: var(--wg-quiet); }
+[data-part="cached"] { background: var(--wg-s2); }
+
+.req-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 18px; }
+.req-filters .req-pick { height: 32px; max-width: 190px; justify-content: space-between; gap: 6px; border-radius: 999px; padding: 0 10px 0 14px; font-weight: 400; }
+.req-filters .req-pick[data-state="open"] { background: var(--accent); }
+.req-filters .req-pick[data-on] { border-color: color-mix(in srgb, var(--foreground) 45%, transparent); font-weight: 500; }
+.req-clear { display: inline-flex; align-items: center; gap: 5px; height: 32px; border-radius: 999px; padding: 0 12px 0 8px; font-size: 14px; color: var(--muted-foreground); outline: none; transition: color 120ms; }
+.req-clear:hover { color: var(--foreground); }
+.req-clear:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.req-clear svg { width: 15px; height: 15px; }
+.use-page > .req-keys + .req-list { margin-top: 12px; }
+/* It floats over the list and takes no room, so nothing moves when it comes. */
+.req-new { position: sticky; z-index: 3; top: 41px; translate: 0 8px; display: flex; justify-content: center; height: 0; }
+
+.req-list { --cols: 62px minmax(0, 1fr) 168px 74px 78px 76px; --gap: 18px; }
+.req-heads, .req-row { display: grid; grid-template-columns: var(--cols); column-gap: var(--gap); }
+.req-heads { position: sticky; z-index: 2; top: 0; margin-inline: -12px; padding: 6px 12px 7px; background: var(--dialog); font-size: var(--set-text); line-height: 20px; color: var(--muted-foreground); }
+.req-heads::after { content: ""; position: absolute; inset: auto 12px 0; border-bottom: 1px solid var(--border); }
+.req-heads > :nth-child(n + 4) { text-align: right; }
+.req-day { padding: 16px 0 6px; font-size: var(--set-text); line-height: 20px; font-weight: 600; }
+.req-day:first-child { padding-top: 12px; }
+.req { border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.req-row {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  align-items: center;
+  grid-template-areas: "time who in out first total" ". via split speed wait state";
+  grid-template-rows: 20px 18px;
+  padding-block: var(--req-pad);
+  text-align: left;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+  outline: none;
+}
+.req-row::before { content: ""; position: absolute; z-index: -1; inset: 0 -12px; border-radius: 10px; transition: background-color 120ms; }
+.req-row:hover::before { background: color-mix(in srgb, var(--accent) 60%, transparent); }
+.req-row:focus-visible::before { box-shadow: inset 0 0 0 2px var(--ring); }
+.req-time { grid-area: time; font-size: 13px; color: var(--muted-foreground); }
+.req-who { grid-area: who; overflow: hidden; font-weight: 500; text-overflow: ellipsis; }
+.req-via { grid-area: via; display: flex; align-items: center; gap: 5px; min-width: 0; }
+.req-via > svg { flex-shrink: 0; width: 13px; height: 13px; }
+.req-via > span { overflow: hidden; text-overflow: ellipsis; }
+.req-via > span:not(.req-model) { flex-shrink: 0; max-width: 100%; color: var(--foreground); }
+.req-model { margin-left: 5px; }
+.req-in { grid-area: in; }
+.req-in, .req-out { display: flex; align-items: center; }
+.req-kind { grid-area: in; justify-self: end; display: flex; align-items: center; gap: 5px; font-size: 13px; }
+.req-kind > svg { width: 14px; height: 14px; color: var(--muted-foreground); }
+.req-split { grid-area: split; }
+.req-bar { display: flex; gap: 2px; height: 5px; }
+.req-bar > span { flex-basis: 0; min-width: 2px; border-radius: 1px; }
+.req-bar > span:first-child { border-start-start-radius: 999px; border-end-start-radius: 999px; }
+.req-bar > span:last-child { border-start-end-radius: 999px; border-end-end-radius: 999px; }
+.req-out { grid-area: out; justify-content: flex-end; }
+.req-speed { grid-area: speed; text-align: right; }
+.req-first { grid-area: first; text-align: right; }
+.req-wait { grid-area: wait; text-align: right; }
+.req-total { grid-area: total; text-align: right; }
+.req-state { grid-area: state; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.req-via, .req-speed, .req-wait, .req-state { font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
+.req-row .flow { gap: 2px; }
+.req-row .flow > svg { color: var(--muted-foreground); }
+.req-label { display: none; }
+.req[data-outcome="failed"] .req-state { color: var(--destructive); }
+.req[data-outcome="running"] .req-state { color: var(--foreground); }
+.req-state > i { width: 7px; height: 7px; border-radius: 999px; background: var(--wg-good-fill); animation: req-runs 1.8s ease-in-out infinite; }
+@keyframes req-runs { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .req-state > i { animation: none; } }
+
+.req-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 36px; padding: 8px 0 20px 80px; font-size: 13px; line-height: 20px; }
+.req-details section + section { margin-top: 18px; }
+.req-details h3 { padding-bottom: 5px; font-weight: 600; }
+.req-details dl > div { display: flex; justify-content: space-between; gap: 12px; padding-block: 2px; }
+.req-details dt { display: flex; flex-shrink: 0; align-items: center; gap: 7px; color: var(--muted-foreground); }
+.req-details dd { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+.req-details [data-strong] > dd { font-weight: 600; }
+.req-share { display: inline-block; width: 44px; font-weight: 400; color: var(--muted-foreground); }
+.req-note { grid-column: 1 / -1; line-height: 19px; color: var(--muted-foreground); text-wrap: pretty; }
+.req-older { display: flex; align-items: center; justify-content: center; height: 56px; font-size: 13px; color: var(--muted-foreground); }
+.use-page > .req-older { margin-top: 0; border-top: 1px solid var(--border); }
+
+/* A narrow window: the time stands with the way it came, tokens in and out together, the speed is in the details. */
+@media (min-width: 768px) and (max-width: 979px) {
+  .req-list { --cols: minmax(0, 1fr) 62px 62px 74px 74px; --gap: 14px; }
+  .req-row { grid-template-areas: "who in out first total" "via kind kind wait state" "via split split wait state"; grid-template-rows: 20px 18px 9px; padding-bottom: 9px; }
+  .req-row .req-time { grid-area: via; line-height: 18px; }
+  .req-filters { gap: 6px; }
+  .req-via { padding-left: 66px; }
+  .req-via, .req-time, .req-wait, .req-state { align-self: start; }
+  .req-kind { grid-area: kind; justify-self: start; line-height: 18px; }
+  .req-split { align-self: end; }
+  .req-model, .req-speed { display: none; }
+  .req-heads > :first-child { display: none; }
+  .req-details { padding-left: 0; gap: 18px 28px; }
+}
+/* A phone: a small card for each. */
+@media (max-width: 767px) {
+  :root { --req-pad: 12px; }
+  .req-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
+  .req-filters .req-pick { height: 38px; max-width: none; }
+  .req-clear { grid-column: 1 / -1; justify-self: start; height: 34px; }
+  .req-heads, .req-speed, .req-wait, .req-total, .req-model { display: none; }
+  .req-new { top: 4px; }
+  .req-row { grid-template-areas: "who time" "via state" "in first" "kind kind"; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 20px 20px 22px 20px; column-gap: 12px; }
+  .req-row[data-unread] { grid-template-areas: "who time" "via state" "in first"; grid-template-rows: 20px 20px 22px; }
+  .req-row[data-unread] :is(.req-in, .req-out, .req-kind, .req-split) { display: none; }
+  .req-time { text-align: right; }
+  .req-row::before { inset-inline: -8px; }
+  .req-in, .req-out { grid-area: in; }
+  .req-out { justify-content: flex-start; padding-left: 74px; }
+  .req-kind { grid-area: kind; justify-self: start; }
+  .req-split { grid-area: kind; padding-left: 104px; }
+  .req-via > span:not(.req-model) { flex-shrink: 1; }
+  .req-time { font-size: 14px; }
+  .req-label { display: inline; margin-right: 6px; font-size: 13px; color: var(--muted-foreground); }
+  .req-details { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 6px 0 20px; font-size: 14px; }
+}

@@ -25,6 +25,7 @@ export const ENTRIES: Entry[] = [
   { section: "account", title: "Sign out everywhere", words: "log out logout devices sessions security" },
   { section: "usage", words: "my tokens cost price statistics cache requests chart" },
   { section: "all-usage", words: "everyone all people tokens cost price statistics cache requests ranking chart" },
+  { section: "requests", words: "all every log history calls api keys tokens cache hot cold prefill first token time speed failed running" },
   { section: "people", words: "users accounts admin members" },
   { section: "people", title: "Add person", words: "new user create account invite temporary password" },
   { section: "models", words: "context thinking node" },

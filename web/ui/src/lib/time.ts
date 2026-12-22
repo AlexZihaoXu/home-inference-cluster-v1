@@ -36,3 +36,12 @@ export const dayLabel = (ts: number, now = new Date()) => separatorLabel(ts, now
 export const dayInText = (ts: number, now = new Date()) => dayLabel(ts, now).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase());
 /** When something was last used, in a list: the time for today, else the day. */
 export const lastUsedLabel = (ts: number, now = new Date()) => (startOfDay(new Date(ts)) === startOfDay(now) ? time(new Date(ts)) : dayLabel(ts, now));
+/** "4:47 PM". */
+export const timeLabel = (ts: number) => time(new Date(ts));
+/** The heading over a day's rows: "Today", "Yesterday", "Friday, Dec 18". */
+export function separatorDay(ts: number, now = new Date()): string {
+  const d = new Date(ts);
+  const days = Math.round((startOfDay(now) - startOfDay(d)) / 86_400_000);
+  if (days <= 1) return days <= 0 ? "Today" : "Yesterday";
+  return d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+}

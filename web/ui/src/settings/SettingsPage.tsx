@@ -9,7 +9,8 @@ import { SETTINGS_PATH, useApp } from "@/state";
 import { Nodes } from "@/nodes/Nodes";
 import { AllUsage } from "@/usage/AllUsage";
 import { OwnUsage } from "@/usage/OwnUsage";
-import { ArrowLeftIcon, BoxIcon, ChartColumnIcon, ChevronRightIcon, CpuIcon, SearchIcon, ServerIcon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
+import { Requests } from "@/usage/Requests";
+import { ArrowLeftIcon, BoxIcon, ChartColumnIcon, ChevronRightIcon, CpuIcon, LogsIcon, SearchIcon, ServerIcon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AccountSettings } from "./Account";
 import { GeneralSettings } from "./General";
@@ -39,6 +40,7 @@ const YOURS: Section[] = [
 /** Only admins have these; the server refuses everyone else too. */
 const ADMIN: Section[] = [
   { id: "all-usage", title: "Usage", Icon: ChartColumnIcon, all: "Everyone", Body: AllUsage },
+  { id: "requests", title: "Requests", Icon: LogsIcon, Body: Requests },
   { id: "people", title: "People", Icon: UsersRoundIcon, Body: PeopleSettings },
   { id: "models", title: "Models", Icon: BoxIcon, description: "What the nodes offer. The prices only serve to estimate what the same tokens would have cost elsewhere, also in the past: nobody is charged, and electricity isn't counted.", Body: ModelSettings },
   { id: "nodes", title: "Nodes", Icon: CpuIcon, all: "All nodes", Body: Nodes },

@@ -69,6 +69,8 @@ export interface UsageSpan {
   /** What it would have cost; null without prices. */
   usd: number | null;
 }
+/** The average time to the first token over `n` requests, chat titles left out; null: none says. */
+export type FirstToken = { ms: number; n: number } | null;
 export interface UsageReport {
   /** The first and the last day ("2026-12-22"), in the time zone `tz`. */
   from: string;
@@ -77,7 +79,7 @@ export interface UsageReport {
   unit: "hour" | "day" | "week" | "month";
   tz: string;
   /** `tokens`: input and output. `cached` is part of the input, `disk` the part of it that came from the node's disk. `estimated`: requests counted without the node's numbers. */
-  total: { tokens: number; input: number; cached: number; disk: number; output: number; requests: number; estimated: number; value: UsageValue };
+  total: { tokens: number; input: number; cached: number; disk: number; output: number; requests: number; estimated: number; first: FirstToken; value: UsageValue };
   /** Tokens in the period before; null: nothing to compare with. */
   before: number | null;
   categories: UsageCategory[];
@@ -86,10 +88,62 @@ export interface UsageReport {
   anyPrices: boolean;
 }
 interface PersonFacts { id: string; name: string; email: string; role: Account["role"]; disabled: boolean; createdAt: number; lastUse: number | null }
-export interface PersonUsage extends PersonFacts { tokens: number; input: number; cached: number; disk: number; output: number; requests: number; value: UsageValue }
+export interface PersonUsage extends PersonFacts { tokens: number; input: number; cached: number; disk: number; output: number; requests: number; first: FirstToken; value: UsageValue }
 /** `removed`: what accounts that are gone have used. */
-export type AllUsageReport = UsageReport & { people: PersonUsage[]; removed: Pick<PersonUsage, "tokens" | "input" | "cached" | "disk" | "output" | "requests" | "value" | "lastUse"> | null };
+export type AllUsageReport = UsageReport & { people: PersonUsage[]; removed: Pick<PersonUsage, "tokens" | "input" | "cached" | "disk" | "output" | "requests" | "first" | "value" | "lastUse"> | null };
 export type PersonReport = UsageReport & { person: PersonFacts | null };
+
+/** One request to a model, for admins (server: web/server/src/usage/requests.ts). Never what it said. */
+export interface ModelRequest {
+  id: number;
+  at: number;
+  /** Null: a removed account. */
+  person: { id: string; name: string } | null;
+  category: UsageCategory["kind"];
+  /** The API key's name. */
+  key: string | null;
+  model: string;
+  modelName: string;
+  /** The name of the node it was on last; null: it came to none, or it isn't known. */
+  node: string | null;
+  /** Whether it is in the usage pages' sums. */
+  counts: boolean;
+  /** `cached`: the part of it that wasn't read again; `disk`: the part of that from the node's disk (null: the node didn't say). */
+  input: number;
+  cached: number;
+  disk: number | null;
+  /** What this turn added to the prompt. */
+  added: number | null;
+  output: number;
+  thinking: number | null;
+  /** Counted without the node's numbers. */
+  estimated: boolean;
+  /** Where most of the prompt came from; null: nothing was read, or the node didn't say. */
+  source: "memory" | "disk" | "new" | null;
+  // Times in ms. All of what follows is null for requests from before there was this list.
+  outcome: "running" | "done" | "stopped" | "failed" | null;
+  /** Why it failed, as a code. */
+  error: string | null;
+  /** In the queue; null while it still waits. */
+  waited: number | null;
+  /** To the first token, the wait included. */
+  first: number | null;
+  /** Between its slices. */
+  paused: number | null;
+  /** Writing, without the pauses. */
+  wrote: number | null;
+  /** All of it; so far, while it runs. */
+  took: number | null;
+}
+export interface RequestPage {
+  /** The newest first. */
+  requests: ModelRequest[];
+  /** There are older ones. */
+  more: boolean;
+  /** The ones asked about by id. */
+  also: ModelRequest[];
+  choices: { people: Array<{ id: string; name: string }>; removed: boolean; keys: Array<{ id: string; name: string; person: string | null }>; nodes: Array<{ id: string; name: string }> };
+}
 
 /** US dollars for a million tokens. */
 export interface Prices { input: number; cached: number; output: number }
@@ -474,6 +528,8 @@ export const api = {
   usage: (query: string) => call<UsageReport>("GET", `/api/usage?${query}`),
   allUsage: (query: string) => call<AllUsageReport>("GET", `/api/admin/usage?${query}`),
   personUsage: (id: string, query: string) => call<PersonReport>("GET", `/api/admin/usage/${id}?${query}`),
+  /** `query`: the period, the time zone and the filters; `before` and `also` as in the server's routes. */
+  requests: (query: string) => call<RequestPage>("GET", `/api/admin/requests?${query}`),
   models: () => call<ModelList>("GET", "/api/admin/models"),
   changeModel: (c: { id: string; name?: string; prices?: Prices | null }) => call<ModelList>("PATCH", "/api/admin/models", c),
   /** Null: whichever can be used. */
