@@ -1,12 +1,11 @@
-import { cn } from "@/lib/utils";
-
 /**
- * "Waiting for its turn…", while others are being answered. It takes no room: it lies beside the dot, or in the empty
- * space under the reply, so nothing moves when it comes and goes (index.css). A short wait doesn't show it at all.
+ * "Waiting for its turn…" beside the dot, before anything is written, while others are being answered. It takes no room,
+ * so nothing moves when it comes and goes (index.css). A short wait doesn't show it at all. Later in a reply the line
+ * under it says so (LiveStats).
  */
-export function TurnWait({ on, beside }: { on: boolean; beside?: boolean }) {
+export function TurnWait({ on }: { on: boolean }) {
   return (
-    <span role="status" data-on={on || undefined} className={cn("turn-wait", beside && "turn-wait-beside")}>
+    <span role="status" data-on={on || undefined} className="turn-wait">
       Waiting for its turn…
     </span>
   );

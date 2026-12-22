@@ -446,6 +446,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
       };
       try {
         controller.enqueue(chunk({ role: "assistant", content: "" }, null, { reasoning_effort: level }));
+        if (includeUsage) controller.enqueue(line({ choices: [], prompt: { tokens: promptTokens, cached_tokens: cached } }));
         controller.enqueue(enc.encode(": keep-alive\n\n"));
         // Setup before the engine starts (not in prompt_ms), then reading the uncached prompt tokens at
         // ~1,500 tok/s (prompt_ms).

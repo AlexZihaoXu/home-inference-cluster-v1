@@ -417,6 +417,8 @@ class Joined {
   /** What this part has written, until the node says how many tokens that was. */
   private pieces = 0;
   private chars = 0;
+  /** The prompt's size, which the node says once it has read it. */
+  private prompt: Json | null = null;
 
   constructor(private readonly measured: (tokens: number, ms: number) => void) {}
 
@@ -427,8 +429,8 @@ class Joined {
     const open = Math.max(this.pieces, Math.ceil(this.chars / CHARS_PER_TOKEN));
     const thinking = u?.completion_tokens_details?.reasoning_tokens;
     return {
-      input: u ? Number(u.prompt_tokens) || 0 : guessInput(),
-      cached: Number(u?.prompt_tokens_details?.cached_tokens) || 0,
+      input: u ? Number(u.prompt_tokens) || 0 : (Number(this.prompt?.tokens) || guessInput()),
+      cached: Number(u ? u.prompt_tokens_details?.cached_tokens : this.prompt?.cached_tokens) || 0,
       output: (Number(u?.completion_tokens) || 0) + open,
       thinking: typeof thinking === "number" ? thinking : null,
       estimated: !u || open > 0,
@@ -444,6 +446,7 @@ class Joined {
 
   /** The chunk to pass on, or null. */
   add(e: Json): Json | null {
+    if (e.prompt) this.prompt ??= e.prompt;
     if (e.usage && !e.choices?.length) {
       this.addUsage(e);
       return null;

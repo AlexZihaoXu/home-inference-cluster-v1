@@ -235,3 +235,39 @@ describe("parseEventId", () => {
     expect(parseEventId(null)).toBeNull();
   });
 });
+
+describe("progress while a reply is written", () => {
+  test("counts tokens, measures the speed without pauses, and isn't kept", async () => {
+    const { m } = manager();
+    const seen: WireEvent[] = [];
+    const run = m.start("p1", "m1", null, async (_signal, sink) => {
+      sink.turnStart();
+      for (let i = 0; i < 30; i++) {
+        sink.token();
+        sink.text("a ");
+        await sleep(10);
+      }
+      sink.waiting(true);
+      await sleep(400);
+      sink.waiting(false);
+      for (let i = 0; i < 30; i++) {
+        sink.token();
+        sink.text("b ");
+        await sleep(10);
+      }
+      return { status: "done" };
+    });
+    run.attach(0, (e) => seen.push(e));
+    while (!run.closed) await sleep(10);
+    const p = run.progress();
+    expect(p.tokens).toBe(60);
+    expect(p.ms).toBeGreaterThan(900);
+    expect(p.tps!).toBeGreaterThan(45); // with the pause in it: under 60 tokens in 1 s
+    expect(p.tps!).toBeLessThan(101);
+    const sent = seen.filter((e) => e.type === "progress");
+    expect(sent.length).toBeGreaterThan(1);
+    expect(sent.every((e) => e.seq === 0)).toBe(true);
+    expect(run.events.some((e) => e.type === "progress")).toBe(false);
+    expect(run.snapshot().progress.tokens).toBe(60);
+  });
+});

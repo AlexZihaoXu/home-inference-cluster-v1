@@ -1,5 +1,6 @@
 // An app the model wrote inside an answer (HTML, CSS and JavaScript), in a frame of its own (SandboxFrame, INF-5).
 
+import { Glare } from "@/components/Glare";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { ScrollFade } from "@/components/ScrollFade";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ export function AppFrame({ app, stateKey }: { app: AppSource; stateKey: string }
     // Still being written, or cut off.
     return live ? (
       <div className="wg wg-card wg-building" role="status">
+        <Glare on />
         <span className="pending-dot" aria-hidden />
         <span className="shimmer-text">Building {name}…</span>
       </div>

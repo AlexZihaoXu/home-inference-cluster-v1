@@ -180,6 +180,12 @@ export function systemPrompt(now = new Date(), web = false, widgets = false, fil
   return [base, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : [])].join("\n\n");
 }
 
+/** Whether a chunk of the node's stream brings something written: the node sends one for each token. */
+function hasToken(chunk: unknown): boolean {
+  const d = (chunk as { choices?: Array<{ delta?: Record<string, unknown> }> } | null)?.choices?.[0]?.delta;
+  return !!d && !!(d.content || d.reasoning_content || d.tool_calls);
+}
+
 export class NodeClient {
   private info: NodeModelInfo | null = null;
   private model: Model<"openai-completions"> | null = null;
@@ -318,6 +324,9 @@ export class NodeClient {
       toolExecution: "sequential",
       onProviderStreamEvent: (chunk) => {
         node = readNodeChunk(node, chunk);
+        if (hasToken(chunk)) opts.sink.token();
+        const read = (chunk as { prompt?: { tokens?: unknown } } | null)?.prompt?.tokens;
+        if (typeof read === "number") opts.sink.prompt(read);
       },
       beforeToolCall: async () => {
         toolCalls++;

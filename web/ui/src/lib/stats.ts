@@ -25,13 +25,54 @@ export function duration(ms: number): string {
   return `${Math.floor(whole / 60)} min ${whole % 60} s`;
 }
 
+/** Tokens read and written: "↑ 3,196 · ↓ 412". */
+export function inOut(input: number | null, output: number | null): string {
+  return [...(input !== null ? [`↑ ${int(input)}`] : []), ...(output !== null ? [`↓ ${int(output)}`] : [])].join(" · ");
+}
+
 /** The one-line summary next to the buttons; `short` drops the time to first token (phones). */
 export function summaryParts(s: AnswerStats | null): { main: string[]; ttft: string | null } {
   if (!s) return { main: [], ttft: null };
   const main: string[] = [];
-  if (s.outputTokens !== null) main.push(tokensLabel(s.outputTokens));
+  if (s.outputTokens !== null) main.push(inOut(s.promptTokens, s.outputTokens));
   if (s.generationTps !== null) main.push(`${rate(s.generationTps)} tok/s`);
   return { main, ttft: s.ttftMs !== null ? `${duration(s.ttftMs)} to first token` : null };
+}
+
+/** Seconds that count up: "7 s", "1 min 5 s". */
+const clock = (ms: number) => {
+  const s = Math.floor(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+};
+
+/** The line under a reply while it's written. `final`: the node's own numbers, once it has ended. */
+export function liveLine(p: { tokens: number; input: number | null; tps: number | null; ms: number; waiting: boolean; final: AnswerStats | null }): string {
+  if (p.final) return summaryParts(p.final).main.join(" · ");
+  // A second without a token: say that something is going on.
+  if (p.tokens < 1 && p.input === null) return p.ms < 1000 ? "" : `↑ Reading… · ${clock(p.ms)}`;
+  return [
+    ...(p.waiting ? ["Waiting for its turn…"] : []),
+    inOut(p.input, p.tokens),
+    ...(p.tps !== null && !p.waiting ? [`${int(p.tps)} tok/s`] : []),
+    clock(p.ms),
+  ].join(" · ");
+}
+
+/** The numbers come a few times a second; in between, the shown ones glide towards them. */
+export interface Glide {
+  tokens: number;
+  input: number | null;
+  tps: number | null;
+}
+const follow = (from: number, to: number, dt: number, ms: number) => to + (from - to) * Math.exp(-dt / ms);
+/** One frame later (`dt` ms). `age`: how old the last numbers are; until the next ones come it goes on at their speed. */
+export function glide(shown: Glide, last: Glide, age: number, dt: number, writing: boolean): Glide {
+  const ahead = writing && last.tps !== null ? (last.tps * Math.min(age, 400)) / 1000 : 0;
+  return {
+    tokens: Math.max(shown.tokens, follow(shown.tokens, last.tokens + ahead, dt, 160)), // never back
+    input: last.input === null || shown.input === null ? last.input : follow(shown.input, last.input, dt, 120),
+    tps: last.tps === null ? null : shown.tps === null ? last.tps : follow(shown.tps, last.tps, dt, 600),
+  };
 }
 
 /** Why the reply ended, in plain words. */

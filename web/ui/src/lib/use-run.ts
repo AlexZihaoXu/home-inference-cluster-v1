@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { checkSession } from "./session";
-import type { AnswerStats, FileDraft, Phase, Round, RunSnapshot, Step, StepView } from "./api";
+import type { AnswerStats, FileDraft, Phase, Progress, Round, RunSnapshot, Step, StepView } from "./api";
 
 export interface LiveRun {
   runId: string;
@@ -22,10 +22,24 @@ export interface LiveRun {
   rounds: Round[];
   /** Files being written right now. */
   drafts: FileDraft[];
+  progress: LiveProgress;
   /** Set when the reply ended (from the "end" event), until the chat reloads. */
   stats?: AnswerStats | null;
   stopReason?: string | null;
 }
+
+export interface LiveProgress {
+  tokens: number;
+  input: number | null;
+  tps: number | null;
+  /** When this arrived and when the run started, on this page's clock (performance.now()). */
+  at: number;
+  startedAt: number;
+}
+const progressOf = (p: Partial<Progress> | undefined): LiveProgress => {
+  const at = performance.now();
+  return { tokens: Number(p?.tokens) || 0, input: typeof p?.input === "number" ? p.input : null, tps: typeof p?.tps === "number" ? p.tps : null, at, startedAt: at - (Number(p?.ms) || 0) };
+};
 
 interface Handlers {
   /** The reply is over and saved: reload the chat. The run may go on for its title, which may wait for its turn. */
@@ -98,6 +112,7 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
         commit({
           runId: s.runId, messageId: s.messageId, phase: s.phase, waiting: s.waiting === true, status: s.status,
           thinking: s.thinking, text: s.text, thinkingMs: s.thinkingMs, error: null, steps: s.steps ?? [], rounds: s.rounds ?? [], drafts: s.drafts ?? [],
+          progress: progressOf(s.progress),
         });
       });
       es.addEventListener("start", (e) => {
@@ -105,7 +120,7 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
         pending.current = { thinking: "", text: "" };
         commit({
           runId: String(d.runId), messageId: String(d.messageId), phase: "waiting", waiting: false, status: "running",
-          thinking: "", text: "", thinkingMs: null, error: null, steps: [], rounds: [], drafts: [],
+          thinking: "", text: "", thinkingMs: null, error: null, steps: [], rounds: [], drafts: [], progress: progressOf(undefined),
         });
       });
       es.addEventListener("turn", (e) => {
@@ -115,6 +130,11 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
         const i = Number(d.i);
         if (!cur || i !== cur.rounds.length) return;
         commit({ ...cur, rounds: [...cur.rounds, { thinkingAt: Number(d.thinkingAt) || 0, textAt: Number(d.textAt) || 0, thinkingMs: null }] });
+      });
+      es.addEventListener("progress", (e) => {
+        const cur = liveRef.current;
+        // The start stays as first known, so that the seconds don't jump.
+        if (cur) commit({ ...cur, progress: { ...progressOf(parse(e as MessageEvent)), startedAt: cur.progress.startedAt } });
       });
       es.addEventListener("wait", (e) => {
         flushNow();

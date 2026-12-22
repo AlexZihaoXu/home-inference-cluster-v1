@@ -25,6 +25,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import type { FadeSource } from "@/components/FadeBlock";
 import type { ReactNode } from "react";
 import { CopyMessageButton } from "./CopyCode";
+import { LiveStats } from "./LiveStats";
 import { TurnWait } from "./TurnWait";
 import { type SourceIds, SourceIdsContext, type SourceMap, SourcesContext, sourceKey } from "./SourceChip";
 import { markersToLinks } from "@/lib/citations";
@@ -602,7 +603,7 @@ function AssistantMessage({
         {dot && (
           <div className="relative my-2">
             <div className="pending-dot" aria-label="Writing" />
-            <TurnWait on={waits} beside />
+            <TurnWait on={waits} />
           </div>
         )}
         {answer.text.trim() && (
@@ -616,14 +617,14 @@ function AssistantMessage({
         )}
         {sources.length > 0 && <SourceList sources={sources} />}
         <FileCards cards={cards} drafts={live?.drafts ?? NO_DRAFTS} live={wasLive.current} busy={disabled} api={files} />
-        {running && !dot && <TurnWait on={waits} />}
         {!revealing && <EndNotes m={m} live={live} status={status} error={error} text={text} />}
       </MessageContent>
       </PhotosContext.Provider>
       </SourceIdsContext.Provider>
       </SourcesContext.Provider>
+      {streaming && <LiveStats run={live} waits={waits && !dot} />}
       {!streaming && (
-        <MessageActions className="-ml-1.5 min-h-7 min-w-0 gap-0.5">
+        <MessageActions className={cn("-ml-1.5 min-h-7 min-w-0 gap-0.5", wasLive.current && "live-stats-done")}>
           <Versions m={m} onSwitch={onSwitch} disabled={disabled} />
           <AnswerActions
             answer={answer.text}

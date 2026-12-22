@@ -1,6 +1,7 @@
 // The cards under a reply: one for each file it made or changed, live while it's written, and the question
 // whether to delete one (INF-6).
 
+import { Glare } from "@/components/Glare";
 import { Button } from "@/components/ui/button";
 import type { FileCardInfo, FileDraft, FileInfo } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -45,6 +46,7 @@ function FileCard({ path, card, draft, growing, live, api }: { path: string; car
   return (
     <div className={cn("file-card", appears && "file-in")} data-open={open || undefined}>
       <button type="button" className="file-card-button" disabled={!path} aria-pressed={open} aria-label={open ? `Close ${name}` : `Open ${name}`} onClick={() => api.toggle(target)} />
+      <Glare on={growing} />
       <FileTile path={path} busy={growing} />
       <span className="file-card-text">
         <span className="file-card-title" title={path || undefined}>{name}</span>

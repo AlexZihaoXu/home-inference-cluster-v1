@@ -11,7 +11,7 @@
 .file-card-button { position: absolute; inset: -1px; border-radius: inherit; outline: none; }
 .file-card-button:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
 .file-card-button:disabled { cursor: default; }
-.file-card > :not(.file-card-button) { position: relative; }
+.file-card > :not(.file-card-button, .glare) { position: relative; }
 .file-card > :is(.file-tile, .file-card-text) { pointer-events: none; }
 .file-tile {
   display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px;

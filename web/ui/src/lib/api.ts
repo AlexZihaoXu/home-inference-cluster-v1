@@ -303,6 +303,17 @@ export interface RunSnapshot {
   steps: Step[];
   rounds?: Round[];
   drafts?: FileDraft[];
+  progress?: Progress;
+}
+
+/** How much of a reply is written so far, while it's written. */
+export interface Progress {
+  tokens: number;
+  /** What the model read for them, once known. */
+  input: number | null;
+  tps: number | null;
+  /** Since the start, when this was sent. */
+  ms: number;
 }
 
 export interface ChatView {

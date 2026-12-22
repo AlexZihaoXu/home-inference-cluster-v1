@@ -361,7 +361,7 @@
 .wg-app-error > .wg-code { flex-basis: 100%; }
 .wg-code { margin-top: 10px; border-radius: 0.85rem; }
 .wg-code .markdown [data-streamdown="code-block"] { margin: 0; }
-.wg-building { flex-direction: row; align-items: center; gap: 14px; min-height: 64px; }
+.wg-building { position: relative; flex-direction: row; align-items: center; gap: 14px; min-height: 64px; }
 
 /* New parts fade in while the answer is written; nothing moves when a finished answer opens. */
 .wg-in { animation: wg-in 420ms cubic-bezier(0.33, 1, 0.68, 1) backwards; }

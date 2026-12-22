@@ -177,19 +177,21 @@ function ChatRow({ chat, active, go }: { chat: ChatSummary; active: boolean; go:
         (active || menuOpen) && "bg-sidebar-active hover:bg-sidebar-active",
       )}
       onMouseEnter={() => requestAnimationFrame(measure)}
+      onMouseLeave={() => requestAnimationFrame(measure)}
     >
       <button
         type="button"
         onClick={() => go(`/c/${chat.id}`)}
-        className="flex h-full min-w-0 flex-1 items-center pl-2.5 pr-1 text-left"
+        // As much room at the right as at the left, less when the buttons follow.
+        className={cn("flex h-full min-w-0 flex-1 items-center pl-2.5 text-left", menuOpen ? "pr-1" : "pr-2.5 group-hover/row:pr-1 [@media(hover:none)]:pr-1")}
         title={title}
       >
-        <span ref={box} className="min-w-0 flex-1 overflow-hidden whitespace-nowrap">
+        <span ref={box} className="title-box min-w-0 flex-1 overflow-hidden whitespace-nowrap" data-overflow={overflow > 0}>
           <span ref={text} className="title-scroll inline-block" data-overflow={overflow > 0} style={style}>
             {title}
           </span>
         </span>
-        {chat.running && <span className="ml-1.5 size-1.5 shrink-0 animate-pulse rounded-full bg-primary" aria-label="Writing" />}
+        {chat.running && <span className="ml-2 size-1.5 shrink-0 animate-pulse rounded-full bg-primary" aria-label="Writing" />}
       </button>
       <div
         className={cn(

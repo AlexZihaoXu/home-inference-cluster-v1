@@ -17,7 +17,7 @@ export type Phase = "waiting" | "thinking" | "answering" | "tool" | "ended";
 export interface WireEvent {
   /** 0: progress that isn't kept or replayed (a file being written). */
   seq: number;
-  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "file" | "wait" | "end" | "title" | "closed";
+  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "file" | "progress" | "wait" | "end" | "title" | "closed";
   data: Record<string, unknown>;
 }
 
@@ -49,6 +49,7 @@ export interface Snapshot {
   /** The model turns so far, in order (where each one's thinking and text start). */
   rounds: UiRound[];
   drafts: Array<FileDraft & { lines: number }>;
+  progress: Progress;
 }
 
 export interface GenerateSink {
@@ -60,6 +61,10 @@ export interface GenerateSink {
   turnStart(): void;
   /** The model turn ended, asking for these tool calls (none on the last turn). */
   turnEnd(calls: Array<{ id: string; name: string; args: Record<string, unknown> }>): void;
+  /** One more token arrived, whatever it's part of. */
+  token(): void;
+  /** The node has read the prompt, this many tokens. */
+  prompt(tokens: number): void;
   /** More of a file call's arguments arrived (all of it so far). */
   fileDraft(d: FileDraft): void;
   toolStart(id: string): void;
@@ -82,6 +87,22 @@ export interface RunPersistence {
   /** Save the final reply. */
   finish(run: Run): void;
 }
+
+/** How much has been written so far: tokens as they arrive (the node's own count comes at the end), and how fast. */
+export interface Progress {
+  tokens: number;
+  /** What the model read for them, in its last turn. Null: not known yet. */
+  input: number | null;
+  /** Tokens a second while it writes: without waiting, reading and tools. Null: too early to say. */
+  tps: number | null;
+  /** Since the start. */
+  ms: number;
+}
+
+/** How often the progress is sent. */
+const PROGRESS_MS = 250;
+/** Intervals between tokens before a speed is worth showing. */
+const MIN_INTERVALS = 10;
 
 /** How often a file being written is sent on. */
 const DRAFT_MS = 120;
@@ -122,6 +143,14 @@ export class Run {
   /** Files being written, by call. Kept here only: neither the events nor the database hold them. */
   private readonly drafts = new Map<string, FileDraft & { sent: string | null; sentPath: string }>();
   private draftTimer: ReturnType<typeof setTimeout> | null = null;
+  private tokens = 0;
+  private input: number | null = null;
+  /** The time between tokens that came one after the other, and how many such intervals. */
+  private writingMs = 0;
+  private intervals = 0;
+  /** When the last one came; null: the next one comes after a pause. */
+  private lastAt: number | null = null;
+  private progressTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     readonly id: string,
@@ -175,6 +204,7 @@ export class Run {
   onWaiting(on: boolean) {
     if (this.status !== "running" || on === (this.waitingSince !== null)) return;
     this.countWait();
+    this.lastAt = null;
     this.waitingSince = on ? Date.now() : null;
     this.emit("wait", { on });
   }
@@ -185,6 +215,7 @@ export class Run {
 
   onTurnStart() {
     if (this.status !== "running") return;
+    this.lastAt = null;
     this.endThinking();
     const turn: StoredTurn = { text: "", calls: [], results: [], thinkingAt: this.thinking.length, textAt: this.text.length, thinkingMs: null };
     this.turns.push(turn);
@@ -265,6 +296,41 @@ export class Run {
     return this.turns.some((t) => t.calls.length > 0) ? { v: 1, turns: this.turns } : null;
   }
 
+  onToken() {
+    if (this.status !== "running") return;
+    const now = performance.now();
+    this.tokens++;
+    if (this.lastAt !== null) {
+      this.writingMs += now - this.lastAt;
+      this.intervals++;
+    }
+    this.lastAt = now;
+    this.sendProgress();
+  }
+
+  onPrompt(tokens: number) {
+    if (this.status !== "running") return;
+    this.input = tokens;
+    this.sendProgress();
+  }
+
+  /** Like a file's draft: only for who is watching now, neither kept nor replayed. */
+  private sendProgress() {
+    this.progressTimer ??= setTimeout(() => {
+      this.progressTimer = null;
+      if (this.status === "running") this.tell({ seq: 0, type: "progress", data: { ...this.progress() } });
+    }, PROGRESS_MS);
+  }
+
+  progress(): Progress {
+    return {
+      tokens: this.tokens,
+      input: this.input,
+      tps: this.intervals >= MIN_INTERVALS && this.writingMs > 0 ? (this.intervals / this.writingMs) * 1000 : null,
+      ms: (this.endedAt ?? Date.now()) - this.startedAt,
+    };
+  }
+
   private tokenArrived() {
     const now = Date.now();
     if (this.firstTokenAt === null) this.firstTokenAt = now;
@@ -290,6 +356,8 @@ export class Run {
     this.drafts.clear();
     if (this.draftTimer) clearTimeout(this.draftTimer);
     this.draftTimer = null;
+    if (this.progressTimer) clearTimeout(this.progressTimer);
+    this.progressTimer = null;
     this.status = r.status;
     this.error = r.error ?? null;
     this.usage = r.usage ?? null;
@@ -321,6 +389,7 @@ export class Run {
       steps: uiSteps({ v: 1, turns: this.turns }, this.status === "running"),
       rounds: uiRounds({ v: 1, turns: this.turns }) ?? [],
       drafts: [...this.drafts.values()].map(({ id, name, path, text }) => ({ id, name, path, text, lines: countLines(text) })),
+      progress: this.progress(),
     };
   }
 
@@ -408,6 +477,8 @@ export class RunManager {
       },
       turnStart: () => run.onTurnStart(),
       turnEnd: (calls) => run.onTurnEnd(calls),
+      token: () => run.onToken(),
+      prompt: (n) => run.onPrompt(n),
       fileDraft: (d) => run.onFileDraft(d),
       toolStart: (id) => run.onToolStart(id),
       toolEnd: (r) => {

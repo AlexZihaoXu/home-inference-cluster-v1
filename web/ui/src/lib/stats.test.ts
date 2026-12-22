@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import type { AnswerStats } from "./api";
-import { detailRows, duration, rate, stopReasonLabel, summaryParts, tokensLabel } from "./stats";
+import { detailRows, duration, glide, liveLine, rate, stopReasonLabel, summaryParts, tokensLabel } from "./stats";
 
 const FULL: AnswerStats = {
   outputTokens: 412, promptTokens: 1200, cachedTokens: 1100, promptTps: 1452.6, promptReadTokens: 100, promptMs: 68.8,
@@ -26,7 +26,7 @@ describe("numbers", () => {
 
 describe("summary line", () => {
   test("tokens · speed, and the time to first token separately (phones hide it)", () => {
-    expect(summaryParts(FULL)).toEqual({ main: ["412 tokens", "38.2 tok/s"], ttft: "1.9 s to first token" });
+    expect(summaryParts(FULL)).toEqual({ main: ["↑ 1,200 · ↓ 412", "38.2 tok/s"], ttft: "1.9 s to first token" });
   });
   test("a stopped reply has only its time to first token; older answers nothing", () => {
     const stopped: AnswerStats = { ...FULL, outputTokens: null, generationTps: null, generationSource: null, promptTokens: null, cachedTokens: null, promptTps: null };
@@ -88,5 +88,32 @@ describe("details", () => {
     expect(stopReasonLabel("stopped", null)).toBe("Stopped by user");
     expect(stopReasonLabel("error", null)).toBe("Error");
     expect(stopReasonLabel("streaming", null)).toBeNull();
+  });
+});
+
+describe("while a reply is written", () => {
+  const p = { tokens: 0, input: null, tps: null, ms: 0, waiting: false, final: null };
+  test("the line", () => {
+    expect(liveLine(p)).toBe("");
+    expect(liveLine({ ...p, ms: 2400 })).toBe("↑ Reading… · 2 s");
+    expect(liveLine({ ...p, tokens: 1, ms: 900 })).toBe("↓ 1 · 0 s");
+    expect(liveLine({ ...p, tokens: 1240, input: 3196, tps: 88.6, ms: 65_300 })).toBe("↑ 3,196 · ↓ 1,240 · 89 tok/s · 1 min 5 s");
+    expect(liveLine({ ...p, tokens: 1240, tps: 88.6, ms: 14_000, waiting: true })).toBe("Waiting for its turn… · ↓ 1,240 · 14 s");
+    expect(liveLine({ ...p, tokens: 400, ms: 9000, final: FULL })).toBe("↑ 1,200 · ↓ 412 · 38.2 tok/s");
+  });
+  test("numbers glide: never back, never far ahead, and they arrive", () => {
+    let s = { tokens: 100, input: null as number | null, tps: 90 as number | null };
+    let max = 0;
+    for (let age = 0; age < 3000; age += 16) {
+      const n = glide(s, { tokens: 120, input: null, tps: 90 }, age, 16, true);
+      expect(n.tokens).toBeGreaterThanOrEqual(s.tokens);
+      max = Math.max(max, n.tokens - s.tokens);
+      s = n;
+    }
+    expect(s.tokens).toBeLessThanOrEqual(120 + 36.01);
+    expect(max).toBeLessThan(6);
+    expect(glide({ tokens: 150, input: 10, tps: 90 }, { tokens: 140, input: 10, tps: 80 }, 0, 16, false).tokens).toBe(150);
+    for (let i = 0; i < 200; i++) s = glide(s, { tokens: 500, input: null, tps: null }, 0, 16, false);
+    expect(s).toEqual({ tokens: expect.closeTo(500, 1), input: null, tps: null });
   });
 });
