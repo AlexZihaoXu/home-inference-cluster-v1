@@ -2,7 +2,7 @@
 
 import type { PersonUsage } from "@/lib/api";
 
-export const SORTS = ["tokens", "name", "cache", "value", "last"] as const;
+export const SORTS = ["tokens", "name", "cache", "first", "value", "last"] as const;
 export type Sort = (typeof SORTS)[number];
 export interface Order { by: Sort; reversed: boolean }
 
@@ -13,7 +13,7 @@ export function orderIn(raw: string | null): Order {
 }
 export const orderText = (o: Order) => (o.by === "tokens" && !o.reversed ? undefined : `${o.reversed ? "-" : ""}${o.by}`);
 
-type Row = Pick<PersonUsage, "name" | "email" | "tokens" | "input" | "cached" | "value" | "lastUse">;
+type Row = Pick<PersonUsage, "name" | "email" | "tokens" | "input" | "cached" | "first" | "value" | "lastUse">;
 const byName = (a: Row, b: Row) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || (a.email < b.email ? -1 : 1);
 const cacheRate = (p: Row) => (p.input > 0 ? p.cached / p.input : -1);
 /** The most, the newest or the first letter first. */
@@ -21,6 +21,7 @@ const FIRST: Record<Sort, (a: Row, b: Row) => number> = {
   tokens: (a, b) => b.tokens - a.tokens,
   name: byName,
   cache: (a, b) => cacheRate(b) - cacheRate(a),
+  first: (a, b) => (b.first?.ms ?? -1) - (a.first?.ms ?? -1),
   value: (a, b) => (b.value.usd ?? -1) - (a.value.usd ?? -1),
   last: (a, b) => (b.lastUse ?? 0) - (a.lastUse ?? 0),
 };

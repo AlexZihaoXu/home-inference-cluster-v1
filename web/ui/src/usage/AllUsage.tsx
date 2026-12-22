@@ -6,11 +6,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { MENU_ITEM } from "@/components/ChatMenu";
 import { api, type AllUsageReport, type PersonUsage } from "@/lib/api";
 import { initialsOf } from "@/lib/initials";
+import { duration } from "@/lib/stats";
 import { dayInText, dayLabel, separatorLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Head, Tag, useLink, useScrollPlace } from "@/settings/parts";
 import { SETTINGS_PATH, useApp } from "@/state";
-import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, HardDriveIcon, MemoryStickIcon, SearchIcon, UserRoundXIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, HardDriveIcon, LogsIcon, MemoryStickIcon, SearchIcon, UserRoundXIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Amount } from "./Amount";
 import { colourOf, nameOf, stacked } from "./categories";
@@ -76,6 +77,7 @@ const HEADS: Array<{ by: Sort; label: string; right?: boolean }> = [
   { by: "name", label: "Name" },
   { by: "tokens", label: "Tokens", right: true },
   { by: "cache", label: "Cache", right: true },
+  { by: "first", label: "First token", right: true },
   { by: "value", label: "Value", right: true },
   { by: "last", label: "Last use", right: true },
 ];
@@ -92,7 +94,7 @@ function People({ report, order, search, change, onOpen }: { report: AllUsageRep
     // The arrow says which way the list goes: names from A down, numbers from the largest down.
     const Arrow = order.reversed ? ArrowUpIcon : ArrowDownIcon;
     return (
-      <div role="columnheader" aria-sort={!on ? "none" : (by === "name") === !order.reversed ? "ascending" : "descending"} className={cn(h.right && "text-right")}>
+      <div role="columnheader" aria-sort={!on ? "none" : (by === "name") === !order.reversed ? "ascending" : "descending"} className={cn(h.right && "text-right", by === "first" && "use-first")} title={by === "first" ? "Average time to the first token" : undefined}>
         <button type="button" className={cn("use-sort", h.right && "flex-row-reverse")} data-on={on} onClick={() => sort(by)}>
           {h.label}
           <Arrow aria-hidden />
@@ -137,6 +139,7 @@ function People({ report, order, search, change, onOpen }: { report: AllUsageRep
           {head("name")}
           {head("tokens")}
           {head("cache")}
+          {head("first")}
           {prices && head("value")}
           {head("last")}
         </div>
@@ -186,7 +189,7 @@ const Person = ({ p, all, prices, onOpen }: { p: PersonUsage; all: number; price
 );
 
 function Line({ to, onOpen, avatar, name, tag, under, u, all, prices }: {
-  to: string; onOpen: () => void; avatar: ReactNode; name: string; tag?: string; under: string; u: Pick<PersonUsage, "tokens" | "input" | "cached" | "disk" | "output" | "value" | "lastUse">; all: number; prices: boolean;
+  to: string; onOpen: () => void; avatar: ReactNode; name: string; tag?: string; under: string; u: Pick<PersonUsage, "tokens" | "input" | "cached" | "disk" | "output" | "first" | "value" | "lastUse">; all: number; prices: boolean;
 }) {
   const { settings } = useApp();
   const link = useLink(`${PAGE}/${to}${settings?.search ?? ""}`, onOpen);
@@ -201,12 +204,13 @@ function Line({ to, onOpen, avatar, name, tag, under, u, all, prices }: {
             <a {...link} className="truncate">{name}</a>
             {tag && <Tag>{tag}</Tag>}
           </div>
-          <div className="truncate text-[13px] leading-[18px] text-muted-foreground max-md:hidden">{under}</div>
+          <div className="use-under truncate text-[13px] leading-[18px] text-muted-foreground max-md:hidden">{under}</div>
           <div className="use-small use-facts text-[13px] leading-[18px] text-muted-foreground tabular-nums">
             {u.tokens > 0 && <span>{percent(u.tokens / all)}</span>}
             {prices && u.value.usd !== null && <span>{value}</span>}
             <span>{last}</span>
           </div>
+          {u.first && <div className="use-first-line text-[13px] leading-[18px] text-muted-foreground tabular-nums">First token {duration(u.first.ms)}</div>}
         </div>
       </div>
       <div role="cell" className="use-num text-sm font-medium" title={`${exact(u.tokens)} tokens`}>
@@ -229,6 +233,7 @@ function Line({ to, onOpen, avatar, name, tag, under, u, all, prices }: {
           </>
         ) : "–"}
       </div>
+      <div role="cell" className="use-num use-wide use-first text-sm" title={u.first ? `Average over ${exact(u.first.n)} ${u.first.n === 1 ? "request" : "requests"} from chats and API keys` : undefined}>{u.first ? duration(u.first.ms) : "–"}</div>
       {prices && <div role="cell" className="use-num use-wide text-sm">{value}</div>}
       <div role="cell" className="use-num use-wide text-[13px] text-muted-foreground" title={u.lastUse === null ? undefined : separatorLabel(u.lastUse)}>{last}</div>
       {u.tokens > 0 && <Share part={u.tokens / all} className="use-small" role="cell" />}
@@ -292,6 +297,21 @@ function OnePerson({ id }: { id: string }) {
       </header>
       {error && <Failed retry={retry}>{error}</Failed>}
       {data && <UsageView report={data} period={period} stale={stale} empty={`${p?.name ?? "This account"} hasn't used anything yet.`} />}
+      {data && <RequestsLink person={id} name={p?.name} search={settings?.search ?? ""} />}
     </>
+  );
+}
+
+/** To the list of single requests, for this person and period. */
+function RequestsLink({ person, name, search }: { person: string; name: string | undefined; search: string }) {
+  const q = new URLSearchParams(search);
+  const keep = ["period", "from", "to"].flatMap((k) => (q.get(k) ? [[k, q.get(k)!]] : []));
+  const link = useLink(`${SETTINGS_PATH}/requests?${new URLSearchParams([...keep, ["person", person]])}`);
+  return (
+    <a {...link} className="use-more">
+      <LogsIcon aria-hidden />
+      <span className="truncate">{name ? `Every request from ${name}` : "Every request from removed accounts"}</span>
+      <ChevronRightIcon aria-hidden />
+    </a>
   );
 }

@@ -83,7 +83,7 @@ describe("one's own use", () => {
     s.use("2026-12-22T19:00:00Z", { person: bo.id }, { input: 7777 });
     const { body: day } = await ada.get(`/api/usage?period=today&${TZ}`);
     expect(day).toMatchObject({ from: "2026-12-22", to: "2026-12-22", unit: "hour", tz: "America/Toronto", everUsed: true, anyPrices: false });
-    expect(day.total).toEqual({ tokens: 1085, requests: 2, input: 1030, cached: 400, disk: 150, output: 55, estimated: 1, value: { usd: null, unpriced: 1085 } });
+    expect(day.total).toEqual({ tokens: 1085, requests: 2, input: 1030, cached: 400, disk: 150, output: 55, estimated: 1, first: null, value: { usd: null, unpriced: 1085 } });
     expect(day.categories.map((c: any) => [c.id, c.tokens, c.requests])).toEqual([["chat", 1050, 1], ["title", 35, 1]]);
     expect(day.series).toHaveLength(24);
     expect(day.series.map((x: any, i: number) => [i, x.tokens]).filter((x: any) => Object.keys(x[1]).length)).toEqual([[0, { chat: 1050 }], [14, { title: 35 }]]);
@@ -157,6 +157,28 @@ describe("what it would have cost", () => {
     expect(all.series.reduce((n: number, x: any) => n + (x.usd ?? 0), 0)).toBeCloseTo(all.total.value.usd, 9);
     await boss.patch("/api/admin/models", { id: MODEL, prices: null });
     expect((await value()).usd).toBeNull();
+  });
+});
+
+describe("the average time to the first token", () => {
+  test("of chats and API keys that say it: not of titles, old rows or what was refused", async () => {
+    const s = new Site();
+    const [boss, ada, bo] = [s.as("Boss", "admin"), s.as("Ada"), s.as("Bo")];
+    const went = (person: string, category: Use["category"], first: number | null, counts = true) =>
+      new Ledger(s.app.store.db, () => Date.parse("2026-12-22T15:00:00Z")).open({ category, model: MODEL, person, ...(category === "key" ? { key: { id: "k1", name: "Laptop" } } : {}) })(
+        { input: 100, cached: 0, output: 10, thinking: null, estimated: false }, { counts, outcome: counts ? "done" : "failed", waited: 0, first, paused: 0, wrote: 1, took: 9 });
+    s.use("2026-12-22T15:00:00Z", { person: ada.id }); // from before times were kept
+    expect((await ada.get("/api/usage?period=today")).body.total.first).toBeNull();
+    went(ada.id, "chat", 1000);
+    went(ada.id, "key", 2001);
+    went(ada.id, "title", 5);
+    went(ada.id, "chat", null, false);
+    went(bo.id, "chat", 9000);
+    expect((await ada.get("/api/usage?period=today")).body.total).toMatchObject({ requests: 4, first: { ms: 1501, n: 2 } });
+    const { body } = await boss.get("/api/admin/usage?period=today");
+    expect(body.total.first).toEqual({ ms: 4000, n: 3 });
+    expect(Object.fromEntries(body.people.map((p: any) => [p.name, p.first]))).toEqual({ Boss: null, Ada: { ms: 1501, n: 2 }, Bo: { ms: 9000, n: 1 } });
+    expect((await boss.get("/api/admin/usage?period=custom&from=2026-12-01&to=2026-12-02")).body.total.first).toBeNull();
   });
 });
 

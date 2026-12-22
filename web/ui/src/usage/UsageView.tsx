@@ -1,7 +1,8 @@
 // One person's use in a period: the totals, a chart over time and the categories. Their own page and the admin's page about
 // them show the same.
 
-import type { UsageReport, UsageValue } from "@/lib/api";
+import type { FirstToken, UsageReport, UsageValue } from "@/lib/api";
+import { duration } from "@/lib/stats";
 import { SETTINGS_PATH, useApp } from "@/state";
 import { useLink } from "@/settings/parts";
 import { ArrowDownIcon, ArrowUpIcon, HardDriveIcon, MemoryStickIcon } from "lucide-react";
@@ -49,10 +50,25 @@ export function Headline({ report, period }: { report: UsageReport; period: Peri
           </Figure>
           <CacheRate t={t} />
           <Figure name="Requests"><Amount n={t.requests} focusable /></Figure>
+          <Figure name="Avg. first token"><FirstTokenAverage first={t.first} /></Figure>
         </dl>
       </div>
       <Elsewhere value={t.value} report={report} />
     </section>
+  );
+}
+
+/** From sending to the first token, on average, and which requests that is about. */
+function FirstTokenAverage({ first }: { first: FirstToken }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="use-exact" tabIndex={0}>{first ? duration(first.ms) : "–"}</span>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="max-w-64 text-[13px]">
+        {first ? `Average time to the first token over ${exact(first.n)} ${first.n === 1 ? "request" : "requests"} from chats and API keys, the wait for a turn included.` : "No request in this period says when its first token came."} Chat titles aren&apos;t counted{first && ", nor are older requests without a time"}.
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

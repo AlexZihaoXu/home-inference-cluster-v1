@@ -11,7 +11,9 @@ export type Scope = { person: string } | "everyone" | "removed";
 /** The id that stands for removed accounts (account ids are 16 characters long). */
 export const REMOVED = "removed";
 
-interface Sums { requests: number; input: number; cached: number; /** Part of `cached`. */ disk: number; output: number; estimated: number }
+/** `timed`: how many requests say when their first token came, `firstMs`: those times added up. Without chat titles: they are
+ * short work that goes first, nobody waits for them, and they would make the average look better than what people see. */
+interface Sums { timed: number; firstMs: number; requests: number; input: number; cached: number; /** Part of `cached`. */ disk: number; output: number; estimated: number }
 interface LineSum extends Sums { user_id: string | null; category: Category; key_id: string | null; key_name: string | null; model: string }
 
 /** An estimate from today's prices. `usd` null: no model that was used has prices. */
@@ -20,9 +22,11 @@ export interface Value {
   /** Tokens of models without prices, which aren't in it. */
   unpriced: number;
 }
-export interface Total extends Sums { tokens: number; value: Value }
+/** The average time to the first token, over `n` requests; null: none says. */
+export type First = { ms: number; n: number } | null;
+export interface Total extends Omit<Sums, "timed" | "firstMs"> { tokens: number; first: First; value: Value }
 export interface CategoryUse { id: string; kind: Category; name: string | null; tokens: number; requests: number; value: Value }
-export interface PersonUse { id: string; tokens: number; input: number; output: number; requests: number; value: Value }
+export interface PersonUse { id: string; tokens: number; input: number; output: number; requests: number; first: First; value: Value }
 
 export interface Usage {
   total: Total;
@@ -38,7 +42,7 @@ export interface Usage {
 /** Adds up tokens and their value. */
 class Adding {
   tokens = 0;
-  readonly sums: Sums = { requests: 0, input: 0, cached: 0, disk: 0, output: 0, estimated: 0 };
+  readonly sums: Sums = { timed: 0, firstMs: 0, requests: 0, input: 0, cached: 0, disk: 0, output: 0, estimated: 0 };
   private usd = 0;
   private priced = false;
   private unpriced = 0;
@@ -52,6 +56,10 @@ class Adding {
     if (!p) return void (this.unpriced += tokens);
     this.priced = true;
     this.usd += ((l.input - l.cached) * p.input + l.cached * p.cached + l.output * p.output) / 1e6;
+  }
+  get first(): First {
+    const { timed: n, firstMs } = this.sums;
+    return n > 0 ? { ms: Math.round(firstMs / n), n } : null;
   }
   get value(): Value {
     return { usd: this.priced ? this.usd : null, unpriced: this.unpriced };
@@ -73,7 +81,8 @@ export class Reports {
     const [where, who] = this.where(s);
     return this.db.query<LineSum, [string | null, number, number]>(`
       SELECT l.user_id, l.category, l.key_id, l.key_name, l.model, COUNT(*) AS requests,
-        SUM(u.input) AS input, SUM(u.cached) AS cached, ifnull(SUM(u.disk), 0) AS disk, SUM(u.output) AS output, SUM(u.estimated) AS estimated
+        SUM(u.input) AS input, SUM(u.cached) AS cached, ifnull(SUM(u.disk), 0) AS disk, SUM(u.output) AS output, SUM(u.estimated) AS estimated,
+        iif(l.category = 'title', 0, COUNT(u.first)) AS timed, iif(l.category = 'title', 0, ifnull(SUM(u.first), 0)) AS firstMs
       FROM usage_lines l CROSS JOIN usage u ON u.line = l.id AND u.at >= ?2 AND u.at < ?3
       WHERE ${where} GROUP BY l.id`).all(who, span.start, span.end);
   }
@@ -121,13 +130,14 @@ export class Reports {
     }
     // Someone who has only just begun didn't use less before: they weren't there.
     const fair = period.before && first !== null && first <= period.before.start;
+    const { timed: _, firstMs: __, ...sums } = total.sums;
     const before = fair ? this.sums(s, period.before!).reduce((n, l) => n + l.input + l.output, 0) : null;
     return {
-      total: { tokens: total.tokens, ...total.sums, value: total.value },
+      total: { tokens: total.tokens, ...sums, first: total.first, value: total.value },
       before: before || null,
       categories: [...categories].map(([id, c]) => ({ id, kind: c.kind, name: c.name, tokens: c.tokens, requests: c.sums.requests, value: c.value })).sort((a, b) => b.tokens - a.tokens),
       series,
-      people: s === "everyone" ? [...people].map(([id, p]) => ({ id, tokens: p.tokens, input: p.sums.input, cached: p.sums.cached, disk: p.sums.disk, output: p.sums.output, requests: p.sums.requests, value: p.value })).sort((a, b) => b.tokens - a.tokens) : [],
+      people: s === "everyone" ? [...people].map(([id, p]) => ({ id, tokens: p.tokens, input: p.sums.input, cached: p.sums.cached, disk: p.sums.disk, output: p.sums.output, requests: p.sums.requests, first: p.first, value: p.value })).sort((a, b) => b.tokens - a.tokens) : [],
     };
   }
 }
