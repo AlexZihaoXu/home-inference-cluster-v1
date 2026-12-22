@@ -1,12 +1,12 @@
-// The pages outside the app: creating the first admin, setup closed, signing in (also after a session ended), accepting
-// an invite, and the server not answering.
+// The pages outside the app: creating the first admin, setup closed, signing in (also after a session ended), choosing
+// one's own password after a temporary one, and the server not answering.
 
 import { Button } from "@/components/ui/button";
 import { type Account, api, ApiError } from "@/lib/api";
 import { checkSession, entered, leave } from "@/lib/session";
 import { LoaderIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { FormError, PasswordField, TextField, useForm } from "./fields";
+import { useEffect, useState, type ReactNode } from "react";
+import { FormError, PasswordField, TextField, useForm, UsernameHint } from "./fields";
 
 /** Near the top instead of in the middle, so that nothing moves when an error appears. */
 function Page({ title, text, children }: { title: string; text?: ReactNode; children?: ReactNode }) {
@@ -83,7 +83,7 @@ export function CreateAdmin({ until }: { until: number }) {
     }
   });
   return (
-    <Page title="Create the admin account" text="It's the first account here. With it you can invite other people.">
+    <Page title="Create the admin account" text="It's the first account here. With it you make the accounts of other people.">
       <form {...form} className={FORM}>
         <NameField error={errors.name} />
         <TextField label="Email" {...EMAIL} error={errors.email} />
@@ -125,65 +125,20 @@ export const Unreachable = ({ message }: { message: string }) => (
   </Page>
 );
 
-/** The link's secret is in the fragment ("#…"), which browsers don't send anywhere. */
-const inviteToken = () => window.location.hash.slice(1);
-
-export function AcceptInvite({ product, user }: { product: string; user: Account | null }) {
-  const [token, setToken] = useState(inviteToken);
-  const [invite, setInvite] = useState<{ email: string | null } | { error: string } | null>(null);
-  useEffect(() => {
-    const on = () => setToken(inviteToken());
-    window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
-  }, []);
-  const asked = useRef("");
-  useEffect(() => {
-    asked.current = token;
-    setInvite(null);
-    api.checkInvite(token).then(
-      (i) => asked.current === token && setInvite(i),
-      (err: Error) => asked.current === token && setInvite({ error: err.message }),
-    );
-  }, [token]);
-  const go = (to: string) => window.history.replaceState(null, "", to);
-  const { errors, busy, form } = useForm(async (v) => {
-    const { user } = await api.acceptInvite({ token, name: v.name!, email: v.email!, password: v.password! });
-    go("/");
-    entered(user);
-  });
-
-  if (user) {
-    return (
-      <Page title="You're signed in" text={<>As {user.name} ({user.email}). The invite makes a new account, so sign out first, then open the link again.</>}>
-        <div className="flex flex-col gap-3">
-          <Button className={WIDE} onClick={() => window.location.replace("/")}>
-            Go to {product}
-          </Button>
-          <Button variant="outline" className={WIDE} onClick={() => void leave()}>
-            Sign out
-          </Button>
-        </div>
-      </Page>
-    );
-  }
-  if (!invite) return null;
-  if ("error" in invite) {
-    return (
-      <Page title="This link doesn't work" text={invite.error}>
-        <Button variant="outline" className={WIDE} onClick={() => window.location.replace("/")}>
-          Sign in
-        </Button>
-      </Page>
-    );
-  }
+/** After signing in with a temporary password, before anything else. */
+export function ChooseOwnPassword({ user }: { user: Account }) {
+  const { errors, busy, form } = useForm(async (v) => entered((await api.firstPassword(v.password!)).user));
+  const [failed, setFailed] = useState<string>();
   return (
-    <Page title={`Join ${product}`} text="You've been invited. Create your account.">
+    <Page title="Choose your password" text={`Hello ${user.name}. The one you got was only for the first time.`}>
       <form {...form} className={FORM}>
-        <NameField error={errors.name} />
-        <TextField label="Email" {...EMAIL} defaultValue={invite.email ?? ""} readOnly={!!invite.email} className={invite.email ? "text-muted-foreground" : undefined} error={errors.email} hint={invite.email ? "The invite is for this address." : undefined} />
-        <NewPassword error={errors.password} />
-        <FormError>{errors[""]}</FormError>
-        <Submit busy={busy}>Create account</Submit>
+        <UsernameHint email={user.email} />
+        <PasswordField label="Your new password" name="password" autoComplete="new-password" autoFocus={focusFirst()} error={errors.password} hint="At least 10 characters. A few words work well." />
+        <FormError>{errors[""] ?? failed}</FormError>
+        <Submit busy={busy}>Save and go on</Submit>
+        <Button variant="ghost" className="-mt-2 h-9 self-center rounded-full px-4 text-muted-foreground" onClick={() => void leave().catch((err: Error) => setFailed(`Couldn't sign out: ${err.message}`))} type="button">
+          Sign out
+        </Button>
       </form>
     </Page>
   );

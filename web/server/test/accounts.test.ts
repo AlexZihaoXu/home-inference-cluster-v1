@@ -8,11 +8,11 @@ import { join } from "node:path";
 import { resetPassword } from "../src/accounts/reset-password.ts";
 import { clientAddress } from "../src/accounts/routes.ts";
 import { Busy, Passwords } from "../src/accounts/passwords.ts";
-import { emailKey, INVITE_MS, SESSION_IDLE_MS, SESSION_MAX_MS } from "../src/accounts/store.ts";
+import { emailKey, SESSION_IDLE_MS, SESSION_MAX_MS } from "../src/accounts/store.ts";
 import { Throttle } from "../src/accounts/throttle.ts";
 import { createApp, type App } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
-import { Store } from "../src/db.ts";
+import { migrate } from "../src/db.ts";
 import type { NodeClient } from "../src/llm.ts";
 import { drawPng } from "../src/photos/stub.ts";
 
@@ -70,12 +70,14 @@ class Site {
     expect(r.status).toBe(201);
     return Object.assign(b, { id: r.body.user.id as string });
   }
-  /** Someone the admin has invited, signed in. */
+  /** Someone the admin has made an account for, signed in with a password of their own. */
   async guest(admin: Browser, name: string) {
-    const { body } = await admin.post("/api/admin/invites", {});
+    const email = `${name.toLowerCase()}@example.com`;
+    const { body } = await admin.post("/api/admin/people", { name, email });
     const b = this.browser();
-    const r = await b.post("/api/invite/accept", { token: body.token, name, email: `${name.toLowerCase()}@example.com`, password: PW });
-    expect(r.status).toBe(201);
+    await b.signIn(email, body.password);
+    const r = await b.post("/api/account/first-password", { password: PW });
+    expect(r.status).toBe(200);
     return Object.assign(b, { id: r.body.user.id as string });
   }
 }
@@ -207,14 +209,11 @@ describe("the first admin", () => {
   test("a database from before accounts: the old user goes with everything, on disk too", async () => {
     const dir = join(root, "old");
     mkdirSync(join(dir, "attachments"), { recursive: true });
-    const store = new Store(join(dir, "web.sqlite"));
-    // Back to version 5, as the live one is.
-    store.db.exec(`DROP INDEX users_email; ${["email", "email_key", "role", "disabled", "last_used_at"].map((c) => `ALTER TABLE users DROP COLUMN ${c};`).join(" ")}
-      DROP TABLE sign_in_methods; DROP TABLE sessions; DROP TABLE invites; DROP TABLE files_to_remove; PRAGMA user_version = 5;
-      INSERT INTO users VALUES ('old', 'Default User', 1);`);
-    store.close();
-    const raw = new Database(join(dir, "web.sqlite"), { strict: true });
+    // Version 5, as the live one is.
+    const raw = new Database(join(dir, "web.sqlite"), { strict: true, create: true });
+    migrate(raw, 5);
     raw.exec(`PRAGMA foreign_keys = ON;
+      INSERT INTO users VALUES ('old', 'Default User', 1);
       INSERT INTO chats VALUES ('c1', 'old', 'Old chat', 0, NULL, 'a1', NULL, 1, 2);
       INSERT INTO messages (id, chat_id, parent_id, role, content, created_at, updated_at) VALUES ('q1', 'c1', NULL, 'user', 'hello', 1, 1), ('a1', 'c1', 'q1', 'assistant', 'hi', 2, 2);
       INSERT INTO attachments VALUES ('i1', 'old', 'c1', 'q1', 'image/png', 16, 'i1.png', 1, 0), ('i2', 'old', NULL, NULL, 'image/png', 16, 'i2.png', ${Date.now()}, 0);
@@ -253,55 +252,113 @@ describe("the first admin", () => {
   });
 });
 
-describe("invites", () => {
-  test("used once, also by two at the same time", async () => {
+describe("accounts made by the admin", () => {
+  const OWN = "a password of my own";
+
+  test("name and email in, a strong temporary password out, once; the first sign-in asks for an own one", async () => {
     const s = new Site();
     const a = await s.admin();
-    const { token, invite } = (await a.post("/api/admin/invites", {})).body;
-    expect(invite.expiresAt).toBe(s.time.now + INVITE_MS);
-    expect(JSON.stringify(s.app.store.db.query("SELECT * FROM invites").all())).not.toContain(token);
+    const r = await a.post("/api/admin/people", { name: " Bo ", email: "Bo@example.com", role: "admin", disabled: true });
+    expect(r.status).toBe(201);
+    expect(r.body).toEqual({
+      person: { id: expect.any(String), name: "Bo", email: "Bo@example.com", role: "user", mustChangePassword: true, disabled: false, createdAt: s.time.now, lastUsedAt: null },
+      password: expect.stringMatching(/^([a-z2-9]{4}-){3}[a-z2-9]{4}$/),
+    });
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    const { password } = r.body;
+    expect(password).not.toMatch(/[lo01]/);
+    expect(JSON.stringify((await a.get("/api/admin/people")).body)).not.toContain(password);
+    expect(JSON.stringify(["users", "sign_in_methods", "sessions"].map((t) => s.app.store.db.query(`SELECT * FROM ${t}`).all()))).not.toContain(password);
+
     const b = s.browser();
-    expect((await b.post("/api/invite/check", { token })).body).toEqual({ email: null, expiresAt: invite.expiresAt });
-    const rs = await Promise.all([1, 2, 3].map((i) => s.browser().post("/api/invite/accept", { token, name: "B", email: `b${i}@example.com`, password: PW })));
-    expect(rs.map((r) => r.status).sort()).toEqual([201, 409, 409]);
-    expect(s.app.accounts.people()).toHaveLength(2);
-    expect((await b.post("/api/invite/check", { token })).status).toBe(404);
-    expect((await a.get("/api/admin/people")).body.invites).toEqual([]);
+    const first = await b.signIn("bo@example.com", password);
+    expect(first.body.user).toMatchObject({ name: "Bo", mustChangePassword: true });
+    expect((await b.get("/api/session")).body.user.mustChangePassword).toBe(true);
+    const choose = (pw: unknown) => b.post("/api/account/first-password", { password: pw });
+    expect((await choose("short")).body.error.field).toBe("password");
+    expect((await choose(password)).body.error).toEqual({ message: "This is the temporary password. Choose one of your own.", field: "password" });
+    const other = s.browser();
+    await other.signIn("bo@example.com", password);
+    const done = await choose(OWN);
+    expect([done.status, done.body.user.mustChangePassword]).toEqual([200, false]);
+    expect((await b.get("/api/chats")).status).toBe(200);
+    expect((await other.get("/api/chats")).status).toBe(401); // the temporary one's sessions are over
+    expect((await s.browser().signIn("bo@example.com", password)).status).toBe(403);
+    expect((await s.browser().signIn("bo@example.com", OWN)).status).toBe(200);
+    expect((await choose("yet another password")).status).toBe(409); // only once
   });
 
-  test("a taken email doesn't use it up; one for an email works for that one only", async () => {
+  test("until then nothing else works, in the API either", async () => {
     const s = new Site();
     const a = await s.admin();
-    const accept = (token: string, email?: string) => s.browser().post("/api/invite/accept", { token, name: "B", email, password: PW });
-    const one = (await a.post("/api/admin/invites", {})).body.token;
-    expect((await accept(one, " ADA@Example.com ")).body.error.field).toBe("email");
-    expect((await accept(one, "b@example.com")).status).toBe(201);
-    const bound = (await a.post("/api/admin/invites", { email: "Cleo@example.com" })).body.token;
-    expect((await accept(bound, "other@example.com")).body.user.email).toBe("Cleo@example.com");
-    expect((await a.post("/api/admin/invites", { email: "cleo@example.com" })).body.error.field).toBe("email");
-    expect((await a.post("/api/admin/invites", { email: "nothing" })).body.error.field).toBe("email");
+    const { body } = await a.post("/api/admin/people", { name: "Bo", email: "bo@example.com" });
+    const b = s.browser();
+    await b.signIn("bo@example.com", body.password);
+    s.app.store.db.query("UPDATE users SET role = 'admin' WHERE id = ?").run(body.person.id); // not even for an admin
+    for (const r of s.app.routes) {
+      if (r.rule === "anyone" || r.path === "/api/account/first-password") continue;
+      const got = await b.ask(r.method, r.path.replace(/:\w+/g, "x"), r.method === "GET" || r.method === "DELETE" ? undefined : {});
+      expect([r.path, got.status, got.body.error.message]).toEqual([r.path, 403, "Choose your own password first."]);
+    }
+    expect((await b.post("/api/sign-out", {})).status).toBe(200);
+    expect((await b.post("/api/account/first-password", { password: OWN })).status).toBe(401);
   });
 
-  test("withdrawn, expired, made up, or from an admin who is gone: all the same", async () => {
+  test("a new temporary password for someone who forgot theirs ends their sessions and streams", async () => {
     const s = new Site();
     const a = await s.admin();
     const b = await s.guest(a, "Bo");
-    await a.ask("PATCH", `/api/admin/people/${b.id}`, { role: "admin" });
-    const make = async (x: Browser) => (await x.post("/api/admin/invites", {})).body;
-    const [w, e, c] = [await make(a), await make(a), await make(b)];
-    expect((await a.ask("DELETE", `/api/admin/invites/${w.invite.id}`)).status).toBe(200);
-    expect((await a.ask("DELETE", `/api/admin/invites/${w.invite.id}`)).status).toBe(404);
-    await a.ask("PATCH", `/api/admin/people/${b.id}`, { disabled: true });
-    s.time.now += INVITE_MS;
-    const seen = new Set<string>();
-    for (const token of [w.token, e.token, c.token, "x".repeat(43), "", 7, { a: 1 }]) {
-      for (const path of ["check", "accept"]) {
-        const r = await s.browser().post(`/api/invite/${path}`, { token, name: "X", email: "x@example.com", password: PW });
-        expect(r.status).toBe(404);
-        seen.add(r.body.error.message);
-      }
-    }
-    expect(seen.size).toBe(1);
+    const st = await b.stream((await b.chat("slow")).id);
+    const r = await a.post(`/api/admin/people/${b.id}/password`, {});
+    expect([r.status, r.body.person.mustChangePassword]).toEqual([200, true]);
+    await st.ended;
+    expect((await b.get("/api/chats")).status).toBe(401);
+    expect((await b.signIn("bo@example.com")).status).toBe(403); // the old one is gone
+    expect((await b.signIn("bo@example.com", r.body.password)).body.user.mustChangePassword).toBe(true);
+    await b.post("/api/account/first-password", { password: OWN });
+    expect((await b.get("/api/chats")).body.chats).toHaveLength(1);
+    expect((await a.post(`/api/admin/people/${a.id}/password`, {})).status).toBe(409); // one's own: in Account
+    expect((await a.post("/api/admin/people/nobody/password", {})).status).toBe(404);
+  });
+
+  test("the reset command gives a password of one's own", async () => {
+    const s = new Site();
+    const a = await s.admin();
+    await a.post("/api/admin/people", { name: "Bo", email: "bo@example.com" });
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    expect(await resetPassword(s.dir, ["bo@example.com"], async () => OWN)).toBe(0);
+    log.mockRestore();
+    expect((await s.browser().signIn("bo@example.com", OWN)).body.user.mustChangePassword).toBe(false);
+  });
+
+  test("mistakes are named by field; an email works once, also for two at the same time", async () => {
+    const s = new Site();
+    const a = await s.admin();
+    const make = async (x: object) => (await a.post("/api/admin/people", { name: "B", email: "b@example.com", ...x })).body.error?.field;
+    expect(await make({ name: " " })).toBe("name");
+    expect(await make({ email: "nothing" })).toBe("email");
+    expect(await make({ email: " ADA@Example.com" })).toBe("email");
+    const rs = await Promise.all([1, 2, 3].map(() => a.post("/api/admin/people", { name: "B", email: "b@example.com" })));
+    expect(rs.map((r) => r.status).sort()).toEqual([201, 400, 400]);
+    expect(s.app.accounts.people()).toHaveLength(2);
+  });
+
+  test("nobody signs up by themselves: no invites, no way in without the admin", async () => {
+    const s = new Site();
+    const a = await s.admin();
+    for (const p of ["/api/invite/check", "/api/invite/accept", "/api/admin/invites", "/api/sign-up"]) expect((await a.post(p, {})).status).toBe(404);
+    expect(s.app.store.db.query("SELECT 1 FROM sqlite_master WHERE name = 'invites'").get()).toBeNull();
+    expect(s.app.routes.filter((r) => r.rule === "anyone").map((r) => r.path)).toEqual(["/api/session", "/api/setup", "/api/sign-in", "/api/sign-out"]);
+  });
+
+  test("an admin who stops being one while the password is made doesn't make the account", async () => {
+    const s = new Site();
+    const a = await s.admin();
+    const late = a.post("/api/admin/people", { name: "B", email: "b@example.com" });
+    await Bun.sleep(5);
+    s.app.store.db.query("UPDATE users SET role = 'user' WHERE id = ?").run(a.id);
+    expect((await late).status).toBe(403);
+    expect(s.app.accounts.people()).toHaveLength(1);
   });
 });
 
@@ -311,7 +368,7 @@ describe("signing in", () => {
     await s.admin();
     const b = s.browser();
     const r = await b.signIn("  Ada@EXAMPLE.com ");
-    expect(r.body).toEqual({ user: { id: expect.any(String), name: "Ada", email: "ada@example.com", role: "admin" } });
+    expect(r.body).toEqual({ user: { id: expect.any(String), name: "Ada", email: "ada@example.com", role: "admin", mustChangePassword: false } });
     expect(r.headers.get("set-cookie")).toMatch(/^chat-session=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Max-Age=2592000$/);
     const stored = JSON.stringify(s.app.store.db.query("SELECT * FROM sessions").all());
     expect(stored).not.toContain(b.cookie.split("=")[1]!);
@@ -494,8 +551,8 @@ describe("people", () => {
     const b = await s.guest(a, "Bo");
     const list = (await a.get("/api/admin/people")).body.people;
     expect(list).toEqual([
-      { id: a.id, name: "Ada", email: "ada@example.com", role: "admin", disabled: false, createdAt: s.time.now, lastUsedAt: s.time.now },
-      { id: b.id, name: "Bo", email: "bo@example.com", role: "user", disabled: false, createdAt: s.time.now, lastUsedAt: s.time.now },
+      { id: a.id, name: "Ada", email: "ada@example.com", role: "admin", mustChangePassword: false, disabled: false, createdAt: s.time.now, lastUsedAt: s.time.now },
+      { id: b.id, name: "Bo", email: "bo@example.com", role: "user", mustChangePassword: false, disabled: false, createdAt: s.time.now, lastUsedAt: s.time.now },
     ]);
     const c = await b.chat("slow");
     const st = await b.stream(c.id);
@@ -567,10 +624,9 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "admin"; body?: object
   "POST /api/setup": { rule: "anyone" },
   "POST /api/sign-in": { rule: "anyone" },
   "POST /api/sign-out": { rule: "anyone" },
-  "POST /api/invite/check": { rule: "anyone" },
-  "POST /api/invite/accept": { rule: "anyone" },
   // Only about whoever asks (tested one by one below, or above).
   "PATCH /api/account": { rule: "own-data", body: { name: "B" } },
+  "POST /api/account/first-password": { rule: "own-data", body: { password: "another password" } },
   "POST /api/account/password": { rule: "own-data", body: { current: "wrong password", password: "another password" } },
   "POST /api/account/sign-out-everywhere": { rule: "own-data", body: {} },
   "GET /api/bootstrap": { rule: "own-data" },
@@ -595,10 +651,10 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "admin"; body?: object
   "GET /api/chats/:chat/stream": { rule: "own-thing" },
   "DELETE /api/chats/:chat": { rule: "own-thing" },
   "GET /api/admin/people": { rule: "admin" },
+  "POST /api/admin/people": { rule: "admin", body: { name: "C", email: "c@example.com" } },
+  "POST /api/admin/people/:id/password": { rule: "admin", body: {} },
   "PATCH /api/admin/people/:id": { rule: "admin", body: { disabled: true } },
   "DELETE /api/admin/people/:id": { rule: "admin" },
-  "POST /api/admin/invites": { rule: "admin", body: {} },
-  "DELETE /api/admin/invites/:id": { rule: "admin" },
 };
 
 describe("every route", () => {
@@ -615,7 +671,7 @@ describe("every route", () => {
     const query = path.endsWith("search") ? "?q=secret" : path.endsWith("site-icon") ? "?host=example.com" : path.endsWith("/files") ? "?id=x" : path.endsWith("/photos") ? `?message=${c.messageId}&query=x` : "";
     return { method, path: path.replace(":chat", c.id).replace(":id", id).replace(":n", "0") + query, body: body && JSON.parse(JSON.stringify(body).replace("MESSAGE", c.messageId)) };
   };
-  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "invites", "runs", "files", "photo_sets"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
+  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "usage", "usage_lines"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
   const setUp = async () => {
     s = new Site();
     a = await s.admin();
@@ -710,7 +766,7 @@ describe("every route", () => {
     await setUp();
     writeFileSync(join(s.dir, "index.html"), "<title>page</title>");
     const x = s.browser();
-    for (const p of ["/", "/c/abc", "/invite", `/c/${c.id}`]) expect(await (await x.raw("GET", p)).text()).toBe("<title>page</title>");
+    for (const p of ["/", "/c/abc", "/settings/people", `/c/${c.id}`]) expect(await (await x.raw("GET", p)).text()).toBe("<title>page</title>");
     expect((await x.raw("GET", "/widget-frame")).status).toBe(200);
     expect((await x.raw("GET", "/api/nothing")).status).toBe(404);
     expect((await x.raw("DELETE", "/api/session")).status).toBe(405);
@@ -848,18 +904,18 @@ test("nothing secret or personal goes into the log", async () => {
   const s = new Site();
   const a = await s.admin();
   const b = await s.guest(a, "Bo");
-  const { token } = (await a.post("/api/admin/invites", { email: "cleo@example.com" })).body;
+  const { password } = (await a.post("/api/admin/people", { name: "Cleo", email: "cleo@example.com" })).body;
   await b.signIn("bo@example.com", "wrong password");
-  await s.browser().post("/api/invite/check", { token });
+  await s.browser().signIn("cleo@example.com", password);
   await a.ask("DELETE", `/api/admin/people/${b.id}`);
   // Also when something breaks.
-  s.app.store.db.exec("DROP TABLE invites");
-  expect((await s.browser().post("/api/invite/check", { token })).status).toBe(500);
+  s.app.store.db.exec("DROP TABLE sign_in_methods");
+  expect((await s.browser().signIn("cleo@example.com", password)).status).toBe(500);
   spies.forEach((x) => x.mockRestore());
   const all = lines.join("\n");
   expect(all).toContain("setup: OPEN for 300 s");
-  expect(all).toContain("request failed: POST /api/invite/check");
-  expect(all).not.toMatch(/example\.com|Ada|Bo\b|password|chat-session/);
-  expect(all).not.toContain(token);
+  expect(all).toContain("request failed: POST /api/sign-in");
+  expect(all).not.toMatch(/example\.com|Ada|Bo\b|Cleo|password|chat-session/);
+  expect(all).not.toContain(password);
   expect(all).not.toContain(a.cookie.split("=")[1]!);
 });

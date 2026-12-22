@@ -13,6 +13,8 @@ export interface Account {
   name: string;
   email: string;
   role: "admin" | "user";
+  /** Signed in with a temporary password: nothing else works until they have chosen their own. */
+  mustChangePassword: boolean;
 }
 
 /** Whether the first admin can be created. */
@@ -23,14 +25,6 @@ export interface Person extends Account {
   disabled: boolean;
   createdAt: number;
   lastUsedAt: number | null;
-}
-
-export interface Invite {
-  id: string;
-  /** Only for this address. */
-  email: string | null;
-  createdAt: number;
-  expiresAt: number;
 }
 
 export interface Bootstrap {
@@ -293,15 +287,15 @@ export const api = {
   signIn: (email: string, password: string) => call<Entered>("POST", "/api/sign-in", { email, password }),
   signOut: () => call<{ ok: true }>("POST", "/api/sign-out", {}),
   signOutEverywhere: () => call<{ ok: true }>("POST", "/api/account/sign-out-everywhere", {}),
-  checkInvite: (token: string) => call<{ email: string | null; expiresAt: number }>("POST", "/api/invite/check", { token }),
-  acceptInvite: (a: { token: string; name: string; email: string; password: string }) => call<Entered>("POST", "/api/invite/accept", a),
+  firstPassword: (password: string) => call<Entered>("POST", "/api/account/first-password", { password }),
   rename: (name: string) => call<Entered>("PATCH", "/api/account", { name }),
   changePassword: (current: string, password: string) => call<Entered>("POST", "/api/account/password", { current, password }),
-  people: () => call<{ people: Person[]; invites: Invite[] }>("GET", "/api/admin/people"),
+  people: () => call<{ people: Person[] }>("GET", "/api/admin/people"),
+  /** The temporary password comes only now. */
+  addPerson: (a: { name: string; email: string }) => call<{ person: Person; password: string }>("POST", "/api/admin/people", a),
+  newTemporaryPassword: (id: string) => call<{ person: Person; password: string }>("POST", `/api/admin/people/${id}/password`, {}),
   changePerson: (id: string, change: { disabled: boolean } | { role: Account["role"] }) => call<{ person: Person }>("PATCH", `/api/admin/people/${id}`, change),
   removePerson: (id: string) => call<{ ok: true }>("DELETE", `/api/admin/people/${id}`),
-  invite: (email: string) => call<{ invite: Invite; token: string }>("POST", "/api/admin/invites", { email }),
-  withdrawInvite: (id: string) => call<{ ok: true }>("DELETE", `/api/admin/invites/${id}`),
   bootstrap: () => call<Bootstrap>("GET", "/api/bootstrap"),
   listChats: () => call<{ chats: ChatSummary[] }>("GET", "/api/chats"),
   search: (q: string) => call<{ results: SearchResult[] }>("GET", `/api/chats/search?q=${encodeURIComponent(q)}`),

@@ -1,8 +1,8 @@
-// Accounts in the database (INF-8): people, how they sign in, their sessions, and invites. All of it is synchronous, so
-// what must happen once (the first admin, an invite) is one transaction.
+// Accounts in the database (INF-8): people, how they sign in, and their sessions. All of it is synchronous, so what must
+// happen once (the first admin) is one transaction.
 //
-// Of every secret only a hash is stored: argon2id for passwords (passwords.ts), SHA-256 for sessions and invites, which
-// are 256 random bits.
+// Of every secret only a hash is stored: argon2id for passwords (passwords.ts), SHA-256 for sessions, which are 256
+// random bits.
 
 import type { Database } from "bun:sqlite";
 import { newId } from "../db.ts";
@@ -18,14 +18,10 @@ export interface UserRow {
   email_key: string | null;
   role: AccountRole;
   disabled: number;
+  /** Signed in with a temporary password: nothing else works until they have chosen their own. */
+  must_change_password: number;
   last_used_at: number | null;
   created_at: number;
-}
-export interface InviteRow {
-  id: string;
-  email: string | null;
-  created_at: number;
-  expires_at: number;
 }
 export interface NewAccount {
   name: string;
@@ -41,7 +37,6 @@ export const SESSION_MAX_MS = 180 * DAY;
 /** A used session is renewed at most this often (each time is a write and a new cookie). */
 const RENEW_MS = DAY;
 const SEEN_MS = 60_000;
-export const INVITE_MS = 7 * DAY;
 
 /** Why something was refused. The text is shown to the person. */
 export class Refused extends Error {
@@ -138,10 +133,20 @@ export class Accounts {
     this.db.query("UPDATE users SET name = ? WHERE id = ?").run(name, id);
   }
 
-  /** A new password. All the person's sessions end. */
-  setPassword(id: string, hash: string) {
+  /** An account made by an admin. Its password is a temporary one. */
+  create(a: NewAccount): UserRow {
+    return this.once(() => {
+      const user = this.insert(a, "user");
+      this.db.query("UPDATE users SET must_change_password = 1 WHERE id = ?").run(user.id);
+      return this.user(user.id)!;
+    });
+  }
+
+  /** A new password. All the person's sessions end. `temporary`: they have to change it when they sign in. */
+  setPassword(id: string, hash: string, temporary = false) {
     this.once(() => {
       this.setHash(id, hash);
+      this.db.query("UPDATE users SET must_change_password = ? WHERE id = ?").run(temporary ? 1 : 0, id);
       this.endSessions(id);
     });
   }
@@ -157,7 +162,6 @@ export class Accounts {
       if (disabled) {
         this.keepAnAdmin(id);
         this.endSessions(id);
-        this.db.query("DELETE FROM invites WHERE created_by = ?").run(id);
       }
       this.db.query("UPDATE users SET disabled = ? WHERE id = ?").run(disabled ? 1 : 0, id);
     });
@@ -165,10 +169,7 @@ export class Accounts {
 
   setRole(id: string, role: AccountRole) {
     this.once(() => {
-      if (role !== "admin") {
-        this.keepAnAdmin(id);
-        this.db.query("DELETE FROM invites WHERE created_by = ?").run(id);
-      }
+      if (role !== "admin") this.keepAnAdmin(id);
       this.db.query("UPDATE users SET role = ? WHERE id = ?").run(role, id);
     });
   }
@@ -239,47 +240,7 @@ export class Accounts {
     this.db.query("DELETE FROM sessions WHERE user_id = ?").run(userId);
   }
 
-  // ---- invites ----
-
-  createInvite(by: string, email: string | null): { invite: InviteRow; token: string } {
-    if (email && this.byEmail(email)) throw new Refused("There is already an account with this email.", "email");
-    const [token, now] = [newToken(), this.now()];
-    const invite: InviteRow = { id: newId(), email, created_at: now, expires_at: now + INVITE_MS };
-    this.db.query("INSERT INTO invites (id, token_hash, email, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(invite.id, hashOf(token), email, by, now, invite.expires_at);
-    return { invite, token };
-  }
-
-  invites(): InviteRow[] {
-    return this.db.query<InviteRow, [number]>("SELECT id, email, created_at, expires_at FROM invites WHERE expires_at > ? ORDER BY created_at DESC, rowid DESC").all(this.now());
-  }
-
-  withdrawInvite(id: string): boolean {
-    return this.db.query("DELETE FROM invites WHERE id = ?").run(id).changes > 0;
-  }
-
-  /** The invite a token is for, while it can be used. */
-  invite(token: unknown): InviteRow | null {
-    if (typeof token !== "string" || !TOKEN.test(token)) return null;
-    return this.db.query<InviteRow, [string, number]>("SELECT id, email, created_at, expires_at FROM invites WHERE token_hash = ? AND expires_at > ?").get(hashOf(token), this.now());
-  }
-
-  /** Uses up the invite and makes its account: both or neither. */
-  acceptInvite(token: unknown, a: NewAccount): UserRow {
-    return this.once(() => {
-      const invite = this.invite(token);
-      if (!invite) throw new Refused(INVITE_GONE);
-      if (invite.email && emailKey(invite.email) !== emailKey(a.email)) throw new Refused("This invite is for another email address.", "email");
-      const user = this.insert(a, "user");
-      this.withdrawInvite(invite.id);
-      return user;
-    });
-  }
-
   sweep() {
     this.db.query("DELETE FROM sessions WHERE expires_at <= ?").run(this.now());
-    this.db.query("DELETE FROM invites WHERE expires_at <= ?").run(this.now());
   }
 }
-
-export const INVITE_GONE = "This invite link has been used, withdrawn or has expired. Ask for a new one.";

@@ -29,3 +29,6 @@ export function needsSeparator(prev: number | null, cur: number): boolean {
   if (prev === null) return true;
   return startOfDay(new Date(prev)) !== startOfDay(new Date(cur)) || cur - prev > 3_600_000;
 }
+
+/** "today 4:47 PM", "yesterday 9:10 AM", "Friday 1:00 PM", "Dec 1, 3:12 PM": in the middle of a sentence. */
+export const lastUseLabel = (ts: number, now = new Date()) => separatorLabel(ts, now).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase());

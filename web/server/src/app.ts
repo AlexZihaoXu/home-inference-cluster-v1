@@ -817,6 +817,7 @@ export function createApp(
     if (open) return route.run(call, null, null);
 
     const me = who(); // now, not when the request began: its body can take a long time to arrive
+    if (me.user.must_change_password && !route.temporaryPassword) return fail(403, "Choose your own password first.");
     if (route.rule === "admin" && me.user.role !== "admin") return fail(403, "Only for admins.");
     let chat: ChatRow | null = null;
     if (route.rule === "own-chat") {

@@ -1,11 +1,11 @@
-// The account part of the API (INF-8): the first admin, signing in and out, invites, one's own account, and for admins
-// everyone's. Emails, passwords and tokens never go into the log.
+// The account part of the API (INF-8): the first admin, signing in and out, one's own account, and for admins everyone's.
+// Emails, passwords and tokens never go into the log.
 
 import type { Config } from "../config.ts";
-import { admin, anyone, type Call, HttpError, json, type Me, type Route, signedIn } from "../http.ts";
+import { admin, anyone, type Call, HttpError, json, type Me, type Route, signedIn, withTemporaryPassword } from "../http.ts";
 import { parseIPv4, parseIPv6 } from "../web/ip.ts";
-import { Busy, checkPassword, Passwords } from "./passwords.ts";
-import { type Accounts, checkEmail, checkName, emailKey, INVITE_GONE, type InviteRow, Refused, SESSION_IDLE_MS, type UserRow } from "./store.ts";
+import { Busy, checkPassword, Passwords, temporaryPassword } from "./passwords.ts";
+import { type Accounts, checkEmail, checkName, emailKey, Refused, SESSION_IDLE_MS, type UserRow } from "./store.ts";
 import { Throttle } from "./throttle.ts";
 
 /** While there is no admin, whoever opens the page first can become it: only for a while after the start. */
@@ -71,8 +71,7 @@ export function clientAddress(req: Request, connection: string | undefined, head
   return `${Buffer.from(b.slice(0, 8)).toString("hex")}/64`;
 }
 
-const me = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, role: u.role });
-const inviteView = (i: InviteRow) => ({ id: i.id, email: i.email, createdAt: i.created_at, expiresAt: i.expires_at });
+const me = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, role: u.role, mustChangePassword: u.must_change_password === 1 });
 const person = (u: UserRow) => ({ ...me(u), disabled: u.disabled === 1, createdAt: u.created_at, lastUsedAt: u.last_used_at });
 
 export interface AccountDeps {
@@ -150,6 +149,12 @@ export function accountRoutes(d: AccountDeps): Route[] {
     return u;
   }
 
+  /** After waiting for something: the session can have ended, and the role can have changed. */
+  function stillAdmin(who: Me) {
+    who.check();
+    if (accounts.user(who.user.id)?.role !== "admin") throw new HttpError(403, "Only for admins.");
+  }
+
   return [
     anyone("GET", "/api/session", (c) => {
       const s = accounts.session(cookie.read(c.req));
@@ -190,22 +195,20 @@ export function accountRoutes(d: AccountDeps): Route[] {
       return json({ ok: true }, 200, { "Set-Cookie": cookie.header(null) });
     }),
 
-    // The token comes in the body: in an address it would end up in logs.
-    anyone("POST", "/api/invite/check", (c) => {
-      const invite = accounts.invite(c.body.token);
-      if (!invite) throw new HttpError(404, INVITE_GONE);
-      return json({ email: invite.email, expiresAt: invite.expires_at });
-    }),
-
-    anyone("POST", "/api/invite/accept", async (c) => {
-      const invite = accounts.invite(c.body.token);
-      if (!invite) throw new HttpError(404, INVITE_GONE);
-      const [name, email] = [checkName(c.body.name), checkEmail(invite.email ?? c.body.email)];
-      const passwordHash = await passwords.hash(checkPassword(c.body.password));
-      return enter(c, accounts.acceptInvite(c.body.token, { name, email, passwordHash }), 201);
-    }),
-
     // ---- one's own account ----
+
+    // The first sign-in with a temporary password: only this works until it's done. They have just typed the old one.
+    withTemporaryPassword(signedIn("POST", "/api/account/first-password", async (c, who) => {
+      if (!who.user.must_change_password) throw new Refused("You have your own password already. Change it in the settings.");
+      const next = checkPassword(c.body.password);
+      const hash = accounts.passwordHash(who.user.id);
+      if (await passwords.matches(next, hash)) throw new Refused("This is the temporary password. Choose one of your own.", "password");
+      const nextHash = await passwords.hash(next);
+      who.check();
+      if (accounts.passwordHash(who.user.id) !== hash) throw new HttpError(409, "The password was changed elsewhere just now.");
+      accounts.setPassword(who.user.id, nextHash);
+      return enter(c, accounts.user(who.user.id)!);
+    })),
 
     signedIn("PATCH", "/api/account", (c, who) => {
       accounts.rename(who.user.id, checkName(c.body.name));
@@ -222,7 +225,7 @@ export function accountRoutes(d: AccountDeps): Route[] {
       who.check();
       if (accounts.passwordHash(who.user.id) !== hash) throw new HttpError(409, "The password was changed elsewhere just now.");
       accounts.setPassword(who.user.id, nextHash); // ends all sessions, this one gets a new token
-      return enter(c, who.user);
+      return enter(c, accounts.user(who.user.id)!);
     }),
 
     signedIn("POST", "/api/account/sign-out-everywhere", (_c, who) => {
@@ -233,7 +236,26 @@ export function accountRoutes(d: AccountDeps): Route[] {
 
     // ---- for admins ----
 
-    admin("GET", "/api/admin/people", () => json({ people: accounts.people().map(person), invites: accounts.invites().map(inviteView) })),
+    admin("GET", "/api/admin/people", () => json({ people: accounts.people().map(person) })),
+
+    // The password goes out once, in the answer. (Rules for it aren't needed: it's made here.)
+    admin("POST", "/api/admin/people", async (c, who) => {
+      const [name, email, password] = [checkName(c.body.name), checkEmail(c.body.email), temporaryPassword()];
+      if (accounts.byEmail(email)) throw new Refused("There is already an account with this email.", "email");
+      const passwordHash = await passwords.hash(password);
+      stillAdmin(who);
+      return json({ person: person(accounts.create({ name, email, passwordHash })), password }, 201);
+    }),
+
+    admin("POST", "/api/admin/people/:id/password", async (c, who) => {
+      const [u, password] = [other(c, who), temporaryPassword()];
+      const hash = await passwords.hash(password);
+      stillAdmin(who);
+      other(c, who); // it may be gone by now
+      accounts.setPassword(u.id, hash, true);
+      d.sessionsEnded();
+      return json({ person: person(accounts.user(u.id)!), password });
+    }),
 
     admin("PATCH", "/api/admin/people/:id", (c, who) => {
       const u = other(c, who);
@@ -249,17 +271,6 @@ export function accountRoutes(d: AccountDeps): Route[] {
 
     admin("DELETE", "/api/admin/people/:id", (c, who) => {
       d.removeAccount(other(c, who).id);
-      return json({ ok: true });
-    }),
-
-    admin("POST", "/api/admin/invites", (c, who) => {
-      const email = text(c.body.email).trim() ? checkEmail(c.body.email) : null;
-      const { invite, token } = accounts.createInvite(who.user.id, email);
-      return json({ invite: inviteView(invite), token }, 201);
-    }),
-
-    admin("DELETE", "/api/admin/invites/:id", (c) => {
-      if (!accounts.withdrawInvite(c.params.id!)) throw new HttpError(404, "This invite has been used or withdrawn already.");
       return json({ ok: true });
     }),
   ].map(guarded);

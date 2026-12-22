@@ -65,6 +65,8 @@ export interface Route {
   rule: Rule;
   /** It reads the request's body itself. */
   raw?: boolean;
+  /** Works also while someone still has to choose their own password. */
+  temporaryPassword?: boolean;
   run(c: Call, me: Me | null, chat: ChatRow | null): Answer;
 }
 
@@ -75,6 +77,9 @@ export const signedIn = (method: string, path: string, run: (c: Call, me: Me) =>
 /** The path has ":chat": a chat of this person, else 404. */
 export const ownChat = (method: string, path: string, run: (c: Call, chat: ChatRow, me: Me) => Answer): Route => ({ method, path, rule: "own-chat", run: (c, me, chat) => run(c, chat!, me!) });
 export const admin = (method: string, path: string, run: (c: Call, me: Me) => Answer): Route => ({ method, path, rule: "admin", run: (c, me) => run(c, me!) });
+
+/** Also for someone who still has to choose their own password. */
+export const withTemporaryPassword = (r: Route): Route => ({ ...r, temporaryPassword: true });
 
 /** The route for a request, or the status to refuse it with. Ids are letters and digits, up to 32. */
 export function matchRoute(routes: readonly Route[], method: string, path: string): { route: Route; params: Record<string, string> } | 404 | 405 {

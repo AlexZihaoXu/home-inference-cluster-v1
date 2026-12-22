@@ -17,7 +17,7 @@ import { ChatPage } from "./components/ChatPage";
 import { InlineCodeCopy } from "./components/CopyCode";
 import { LinkDialogHost } from "./components/LinkDialog";
 import { Composer } from "./components/Composer";
-import { AcceptInvite, CreateAdmin, SetupClosed, SignIn, Unreachable } from "./components/SignIn";
+import { ChooseOwnPassword, CreateAdmin, SetupClosed, SignIn, Unreachable } from "./components/SignIn";
 import { IncognitoIcon } from "./components/IncognitoIcon";
 import { CodePage, type Mode, modeOf } from "./components/ModeSwitch";
 import { PanelPlace } from "./files/panel-host";
@@ -32,9 +32,9 @@ export function App() {
   useEffect(() => void checkSession(), []);
   if (s.kind === "loading") return null;
   if (s.kind === "unreachable") return <Unreachable message={s.message} />;
-  if (window.location.pathname === "/invite") return <AcceptInvite product={s.product} user={s.kind === "in" ? s.user : null} />;
   if (s.kind === "ended") return <SignIn product={s.product} ended={s.user} />;
   if (s.kind === "out") return s.setup === "open" ? <CreateAdmin until={s.until} /> : s.setup === "closed" ? <SetupClosed /> : <SignIn product={s.product} />;
+  if (s.user.mustChangePassword) return <ChooseOwnPassword user={s.user} />;
   return (
     <AppProvider key={s.user.id} product={s.product} user={s.user}>
       <TooltipProvider delayDuration={400}>

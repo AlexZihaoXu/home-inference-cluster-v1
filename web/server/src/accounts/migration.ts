@@ -44,3 +44,10 @@ export function migrateAccounts(db: Database) {
     CREATE INDEX IF NOT EXISTS attachments_user ON attachments(user_id);
   `);
 }
+
+/** Migration 9: only admins make accounts, with a temporary password; invite links are gone. */
+export function migrateTemporaryPasswords(db: Database) {
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(users)").all().map((c) => c.name);
+  if (!cols.includes("must_change_password")) db.exec("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0");
+  db.exec("DROP TABLE IF EXISTS invites");
+}

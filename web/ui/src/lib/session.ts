@@ -82,7 +82,7 @@ if (typeof window !== "undefined") {
   onSignedOut(() => now.kind === "in" && set({ kind: "ended", product: now.product, user: now.user }));
   // Another tab signed out or in.
   window.addEventListener("storage", (e) => {
-    if ((e.key === "account" || e.key === null) && window.location.pathname !== "/invite" && keptFor() !== ("user" in now ? now.user.id : null)) startOver();
+    if ((e.key === "account" || e.key === null) && keptFor() !== ("user" in now ? now.user.id : null)) startOver();
   });
   // Back to this page after leaving it: the browser may show it as it was, for whoever that was.
   window.addEventListener("pageshow", (e) => {

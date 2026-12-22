@@ -17,6 +17,14 @@ export function checkPassword(raw: unknown, field = "password"): string {
   return raw;
 }
 
+// Without letters that look like others (0 and o, 1 and l), because it may be read out or typed off a screen.
+const TEMPORARY = "abcdefghijkmnpqrstuvwxyz23456789";
+/** Four groups of four letters and digits: 80 random bits. */
+export function temporaryPassword(): string {
+  const all = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => TEMPORARY[b % TEMPORARY.length]).join("");
+  return all.match(/.{4}/g)!.join("-");
+}
+
 /** Too many people sign in at this moment. */
 export class Busy extends Error {}
 
