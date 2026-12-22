@@ -22,7 +22,16 @@ import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { FadeSource } from "@/components/FadeBlock";
 import type { ReactNode } from "react";
-import { FOLD, ROW, RowChevron, SourceList, StepLine } from "./WebSteps";
+import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine } from "./WebSteps";
+import { normalizeMath } from "@/lib/math";
+import { loadMath, mathRenderer } from "@/lib/math-loader";
+
+/** Load KaTeX first if a reply in the chat has math, so formulas don't show as source and then jump. */
+async function mathFor(v: ChatView) {
+  if (mathRenderer()) return;
+  const has = v.messages.some((m) => m.role === "assistant" && (normalizeMath(m.content).hasMath || normalizeMath(m.thinking).hasMath));
+  if (has) await loadMath().catch(() => {});
+}
 
 export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatSummary | null) => void }) {
   const { boot, effort, navigate, refreshChats, patchChat, notify, chatVersion } = useApp();
@@ -35,6 +44,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     const n = ++loadSeq.current;
     try {
       const v = await api.getChat(chatId);
+      await mathFor(v);
       if (n !== loadSeq.current) return null;
       setView(v);
       setMissing(false);
@@ -122,6 +132,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   const onSwitch = async (id: string) => {
     try {
       const v = await api.switchVersion(chatId, id);
+      await mathFor(v);
       setView(v);
     } catch (err) {
       notify((err as Error).message);
@@ -157,8 +168,8 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <Conversation className="thin-scroll">
-        <ConversationContent className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-6 pb-10 md:px-6">
+      <Conversation>
+        <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-6 pb-10 md:px-6">
           {view?.messages.map((m, i) => {
             const prev = i > 0 ? view.messages[i - 1]! : null;
             const sep = m.role === "user" && needsSeparator(prev?.createdAt ?? null, m.createdAt);
@@ -470,7 +481,8 @@ function ReplySteps({ folded, summary, className, children }: { folded: boolean;
         </CollapsibleTrigger>
       )}
       <CollapsibleContent className={FOLD}>
-        <div className="flex min-w-0 flex-col gap-0.5">{children}</div>
+        {/* Folded into the summary: the opened list has the height cap, its items don't. */}
+        <div className={cn("flex min-w-0 flex-col gap-0.5", folded && CAP)}>{children}</div>
       </CollapsibleContent>
     </Collapsible>
   );

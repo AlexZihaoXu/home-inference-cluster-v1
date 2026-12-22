@@ -274,6 +274,41 @@ describe("wrapYoungText", () => {
     expect(textOf(tree)).toBe(source);
   });
 
+  test("a formula fades whole, from when its end appeared, and its letters aren't wrapped", () => {
+    // Rendered form of "a $$x^2$$ b" (KaTeX markup reduced to its shape).
+    const source = "a $$x^2$$ b";
+    const formula: N = {
+      type: "element",
+      tagName: "span",
+      properties: { className: ["math", "math-inline"], dataTex: "x^2" },
+      children: [el("span", el("span", tx("x")), el("span", tx("2")))],
+    };
+    const tree = { type: "root", children: [el("p", tx("a "), formula, tx(" b"))] } as N;
+    wrapYoungText(tree as never, params(source, 2));
+    const f = faded(tree);
+    // The formula's wrapper is named after the formula's end (index 7 = after "x^2"), then " b".
+    expect(f.map((n) => n.tagName)).toEqual(["sd-7", "sd-9", "sd-10"]);
+    expect(f[0]!.children![0]).toBe(formula);
+    expect(textOf(tree)).toBe("a x2 b");
+  });
+
+  test("a display formula's wrapper is a block", () => {
+    const source = "$$\nE\n$$";
+    const formula: N = { type: "element", tagName: "div", properties: { className: ["math", "math-display"], dataTex: "E" }, children: [tx("E")] };
+    const tree = { type: "root", children: [formula] } as N;
+    wrapYoungText(tree as never, params(source, 0));
+    expect(faded(tree)[0]!.properties!.className).toEqual(["sd-fade", "sd-block"]);
+  });
+
+  test("toClock maps rewritten positions to the clock's text", () => {
+    // Normalized "a $$x$$ b" from the original "a $x$ b": " b" is at 7 here, 5 in the original.
+    const source = "a $$x$$ b";
+    const toClock = (i: number) => (i <= 2 ? i : i <= 4 ? 3 : i <= 5 ? i - 1 : i - 2);
+    const tree = { type: "root", children: [el("p", tx("a "), { type: "element", tagName: "span", properties: { className: ["math"], dataTex: "x" }, children: [tx("x")] }, tx(" b"))] } as N;
+    wrapYoungText(tree as never, { ...params(source, 5), toClock });
+    expect(faded(tree).map((n) => n.tagName)).toEqual(["sd-5", "sd-6"]);
+  });
+
   test("the same letter gets the same element on the next render", () => {
     const render = (source: string, young: number) => {
       const tree = { type: "root", children: [el("p", tx(source))] } as N;

@@ -12,6 +12,7 @@
 //      renders only when letters are revealed, and a re-created element continues where it was.
 
 import { FADE_EASING, SMOOTH, type SmoothConfig } from "./smooth-config";
+import { maskMath, mathReady, scanMathCached, type MathSpan } from "./math";
 
 // ---------------------------------------------------------------------------------------------------
 // 1. The spring
@@ -135,12 +136,42 @@ export function graphemeCut(t: string, cut: number): number {
  * when the text after it has arrived; otherwise holds back to before it. With `final` (the text won't
  * grow) nothing is held back. Always returns a value in [0, t.length].
  */
-export function safeCut(t: string, n: number, final: boolean): number {
-  const len = t.length;
+export function safeCut(text: string, n: number, final: boolean): number {
+  const len = text.length;
   let cut = Math.max(0, Math.min(Math.floor(n), len));
+  // Formulas (lib/math.ts): wait at the opener of one that's still arriving; a complete one shows
+  // whole. The other rules see formulas as plain letters, so syntax inside them ("_", "[") is ignored.
+  const math = text.includes("$") || text.includes("\\") ? scanMathCached(text, final) : null;
+  let hold = math?.hold ?? len;
+  // KaTeX not loaded yet (math-loader): wait at the first formula while it loads.
+  if (math && (math.spans.length || math.hold !== null) && !mathReady()) hold = Math.min(hold, math.spans[0]?.start ?? len);
+  if (cut > hold) cut = hold;
+  const spans = math?.spans ?? [];
+  const t = math ? maskMath(text, spans) : text;
+  return Math.min(hold, cutRules(t, cut, final, spans));
+}
+
+/** The end of the formula that `cut` falls inside, or `cut`. */
+function pastFormula(spans: MathSpan[], cut: number): number {
+  let lo = 0;
+  let hi = spans.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const s = spans[mid]!;
+    if (cut <= s.start) hi = mid - 1;
+    else if (cut >= s.end) lo = mid + 1;
+    else return s.end;
+  }
+  return cut;
+}
+
+function cutRules(t: string, n: number, final: boolean, spans: MathSpan[]): number {
+  const len = t.length;
+  let cut = pastFormula(spans, n);
   // At the received end the rules still apply while the reply streams ("**" alone must not show).
   if (cut === 0 || (cut === len && (final || !INLINE.has(t[len - 1]!)))) return cut;
   for (let guard = 0; guard < 8; guard++) {
+    cut = pastFormula(spans, cut);
     const before = cut;
     const ls = lineStart(t, cut);
     const le = lineEnd(t, ls);
@@ -232,7 +263,7 @@ export function safeCut(t: string, n: number, final: boolean): number {
       cut = j;
     }
 
-    cut = graphemeCut(t, cut);
+    cut = pastFormula(spans, graphemeCut(t, cut));
     if (cut === before || cut >= len) break;
   }
   return Math.min(cut, len);
@@ -343,6 +374,11 @@ export interface WrapParams {
   born: (i: number) => number | null;
   /** Smallest index that may still be fading. */
   youngFrom: number;
+  /**
+   * Maps a position (start + an index in the source) to the clock's text, when the source isn't the
+   * clock's text itself (formulas rewritten by normalizeMath). Default: the same position.
+   */
+  toClock?: (i: number) => number;
 }
 
 function graphemes(s: string): Array<{ index: number; segment: string }> {
@@ -368,7 +404,7 @@ export const fadeTag = (i: number) => `sd-${i}`;
 export const fadeIndex = (tagName: string) => Number(tagName.slice(3));
 
 /** The pieces for one text node: plain text for letters that are done, an element per group of fading ones. */
-function splitText(value: string, absStart: number, p: WrapParams): HNode[] | null {
+function splitText(value: string, absStart: number, p: WrapParams, toClock: (i: number) => number): HNode[] | null {
   const parts: HNode[] = [];
   let plain = "";
   let group: { start: number; born: number; text: string } | null = null;
@@ -383,7 +419,7 @@ function splitText(value: string, absStart: number, p: WrapParams): HNode[] | nu
     group = null;
   };
   for (const g of graphemes(value)) {
-    const abs = absStart + g.index;
+    const abs = toClock(absStart + g.index);
     const born = abs < p.youngFrom ? null : p.born(abs);
     if (born === null) {
       flushGroup();
@@ -405,36 +441,75 @@ function splitText(value: string, absStart: number, p: WrapParams): HNode[] | nu
   return parts.some((x) => x.type === "element") ? parts : null;
 }
 
+const classOf = (n: HElement) => {
+  const c = n.properties?.className;
+  return Array.isArray(c) ? (c as string[]) : typeof c === "string" ? c.split(" ") : [];
+};
+/** A rendered formula (lib/rehype-math.ts): fades as one piece, never letter by letter. */
+const isFormula = (n: HElement) => classOf(n).includes("math");
+const texOf = (n: HElement) => String(n.properties?.dataTex ?? "");
+
 /**
  * Wrap the letters of `tree` that are still fading, one element per group that appeared together
- * (<sd-123 class="sd-fade">), which animateLetters then fades in.
+ * (<sd-123 class="sd-fade">), which animateLetters then fades in. A formula is wrapped whole.
  * Text nodes are matched to the block's source from the end (text in Markdown appears verbatim in
  * its source, so this finds each node's position without hast positions, which sanitizing drops).
  * Only nodes that reach into the young range are touched; everything older stays as it is.
  */
 export function wrapYoungText(tree: HParent, p: WrapParams): number {
-  const texts: Array<{ node: HText; parent: HParent; index: number }> = [];
+  const items: Array<{ node: HText | HElement; parent: HParent; index: number }> = [];
   const collect = (n: HParent) => {
     n.children.forEach((c, index) => {
-      if (c.type === "text") texts.push({ node: c as HText, parent: n, index });
-      else if (c.type === "element" && !SKIP.has((c as HElement).tagName)) collect(c as HElement);
-      else if (c.type === "root") collect(c as HParent);
+      if (c.type === "text") items.push({ node: c as HText, parent: n, index });
+      else if (c.type === "element") {
+        const el = c as HElement;
+        if (isFormula(el)) items.push({ node: el, parent: n, index });
+        else if (!SKIP.has(el.tagName)) collect(el);
+      } else if (c.type === "root") collect(c as HParent);
     });
   };
   collect(tree);
 
+  const toClock = p.toClock ?? ((i: number) => i);
   let cursor = p.source.length;
   let wrapped = 0;
-  for (let k = texts.length - 1; k >= 0; k--) {
-    const { node, parent, index } = texts[k]!;
+  for (let k = items.length - 1; k >= 0; k--) {
+    const { node, parent, index } = items[k]!;
+    if (node.type === "element") {
+      // A formula: find its TeX in the source (a display formula in a quote or list lost its line
+      // prefixes: then its last line), and fade it from when its end appeared.
+      const tex = texOf(node);
+      let pos = tex ? p.source.lastIndexOf(tex, Math.max(0, cursor - tex.length)) : -1;
+      if (pos < 0 && tex) {
+        const lastLine = tex.slice(tex.lastIndexOf("\n") + 1);
+        const q = lastLine ? p.source.lastIndexOf(lastLine, Math.max(0, cursor - lastLine.length)) : -1;
+        if (q >= 0) pos = Math.max(0, q + lastLine.length - tex.length);
+      }
+      if (pos < 0) pos = Math.max(0, cursor - tex.length);
+      const endAt = toClock(p.start + Math.min(p.source.length, pos + tex.length));
+      cursor = pos;
+      if (endAt < p.youngFrom) break;
+      const born = p.born(endAt);
+      if (born !== null) {
+        const display = classOf(node).includes("math-display");
+        parent.children.splice(index, 1, {
+          type: "element",
+          tagName: fadeTag(endAt),
+          properties: { className: display ? ["sd-fade", "sd-block"] : ["sd-fade"] },
+          children: [node],
+        });
+        wrapped++;
+      }
+      continue;
+    }
     const value = node.value;
     if (!value.trim()) continue;
     let pos = cursor - value.length >= 0 ? p.source.lastIndexOf(value, cursor - value.length) : -1;
     if (pos < 0) pos = Math.max(0, cursor - value.length); // decoded entity or escape: close enough
     cursor = pos;
     const absStart = p.start + pos;
-    if (absStart + value.length <= p.youngFrom) break; // this node and everything before it is opaque
-    const pieces = splitText(value, absStart, p);
+    if (toClock(absStart + value.length) <= p.youngFrom) break; // this node and everything before it is opaque
+    const pieces = splitText(value, absStart, p, toClock);
     if (pieces) {
       parent.children.splice(index, 1, ...pieces);
       wrapped++;

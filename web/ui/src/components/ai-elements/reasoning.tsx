@@ -12,7 +12,7 @@ import { useControllableState } from "@radix-ui/react-use-controllable-state";
 import type { FadeSource } from "@/components/FadeBlock";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
-import { FOLD, ROW, RowChevron } from "@/components/WebSteps";
+import { CAP, FOLD, ROW, RowChevron } from "@/components/WebSteps";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { seconds } from "@/lib/timeline";
@@ -133,7 +133,7 @@ const STICK_SLACK = 24;
 const SCROLL_TAU_MS = 70;
 
 export const ReasoningContent = memo(({ className, children, fade = null, ...props }: ReasoningContentProps) => {
-  const { isStreaming, boxed } = useReasoning();
+  const { isStreaming, boxed, isOpen } = useReasoning();
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   /** scrollTop we set last, to tell our own scroll events from the reader's. */
@@ -167,6 +167,23 @@ export const ReasoningContent = memo(({ className, children, fade = null, ...pro
   }, [children, isStreaming]);
   useLayoutEffect(() => () => cancelAnimationFrame(glide.current), []);
 
+  // An opened thought taller than its cap scrolls inside; with nothing focusable in it, it takes focus
+  // itself (only then), so the keyboard can scroll it.
+  const cap = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = cap.current;
+    if (!el || boxed) return;
+    const update = () => {
+      if (el.scrollHeight > el.clientHeight + 1) el.tabIndex = 0;
+      else el.removeAttribute("tabindex");
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [boxed, isOpen]);
+
   return (
     <CollapsibleContent
       className={cn(
@@ -176,7 +193,7 @@ export const ReasoningContent = memo(({ className, children, fade = null, ...pro
       )}
       {...props}
     >
-      <div className="pt-1 pb-2">
+      <div ref={cap} className={cn("pt-1 pb-2 rounded-md outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring/50", !boxed && CAP)}>
         <div
           ref={scroller}
           onScroll={(e) => {
@@ -186,9 +203,9 @@ export const ReasoningContent = memo(({ className, children, fade = null, ...pro
           }}
           className={cn(
             "thinking-body ml-[7px] border-l-2 border-border pl-4 text-[0.93em]",
-            // While streaming: a small box (half the old 300 px) that follows the newest line; the
-            // padding keeps that line clear of the bottom fade.
-            boxed && "thinking-fade max-h-[150px] overflow-y-auto pb-1.5",
+            // While streaming: a small box (half the old 300 px) that follows the newest line, with no
+            // scrollbar (it still scrolls); the padding keeps that line clear of the bottom fade.
+            boxed && "thinking-fade no-scrollbar max-h-[150px] overflow-y-auto pb-1.5",
           )}
         >
           <MessageResponse fade={fade}>{children}</MessageResponse>

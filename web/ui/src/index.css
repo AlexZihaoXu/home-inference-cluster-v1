@@ -215,6 +215,33 @@
 /* Line numbers: subtle but readable. */
 .markdown [data-streamdown="code-block-body"] code > span::before { color: var(--muted-foreground); }
 
+/* Math (KaTeX, INF-1 r9). KaTeX sets formulas at 1.21em for a serif page; next to our 15 px sans text
+   1.1em matches the x-height better. Display formulas are centred; a wide one scrolls sideways in its
+   own box (no vertical scrollbar: overflow-y hidden, with room for tall symbols). */
+.markdown .katex { font-size: 1.1em; text-rendering: auto; }
+.markdown div.math-display {
+  margin-block: 0.75em;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.25em;
+  overscroll-behavior-x: contain;
+}
+.markdown div.math-display > .katex-display { margin: 0; }
+.markdown div.math-display > .katex-display > .katex { padding-inline: 2px; }
+.markdown li > div.math-display { margin-block: 0.4em; }
+/* Source shown when a formula can't be rendered: quiet, like code. */
+.markdown .math-error {
+  font-family: var(--font-mono);
+  font-size: var(--font-code);
+  color: var(--muted-foreground);
+  background: var(--muted);
+  border-radius: 0.35em;
+  padding: 0.15em 0.35em;
+}
+.markdown div.math-error { display: block; white-space: pre-wrap; padding: 0.6em 0.8em; overflow-x: auto; }
+/* A display formula fading in (smooth streaming) keeps its block box. */
+.sd-block { display: block; }
+
 /* The thinking block uses the same Markdown, a little smaller. */
 .thinking-body .markdown { font-size: 0.93em; line-height: 1.6; }
 .thinking-fade {
@@ -297,5 +324,46 @@
   .fold-chevron { transition: none; }
 }
 
-/* Thin scrollbars like the reference. */
-.thin-scroll { scrollbar-width: thin; scrollbar-color: #d8d6d0 transparent; }
+/* Thin scrollbars like the reference (the chat, menus, opened content at its cap), never with arrow
+   buttons (Chrome on Windows draws them for the standard thin scrollbar). Chrome ignores the
+   ::-webkit-scrollbar rules once scrollbar-width or scrollbar-color is set, so those standard
+   properties are only for browsers without the webkit pseudo-elements (Firefox). */
+@supports not selector(::-webkit-scrollbar) {
+  .thin-scroll,
+  .fold-cap { scrollbar-width: thin; scrollbar-color: #d8d6d0 transparent; }
+}
+.thin-scroll::-webkit-scrollbar,
+.fold-cap::-webkit-scrollbar { width: 10px; height: 10px; }
+.thin-scroll::-webkit-scrollbar-thumb,
+.fold-cap::-webkit-scrollbar-thumb {
+  background-color: #d8d6d0;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+.thin-scroll::-webkit-scrollbar-thumb:hover,
+.fold-cap::-webkit-scrollbar-thumb:hover { background-color: #c2bfb8; }
+.thin-scroll::-webkit-scrollbar-track,
+.thin-scroll::-webkit-scrollbar-corner,
+.fold-cap::-webkit-scrollbar-track,
+.fold-cap::-webkit-scrollbar-corner { background: transparent; }
+.thin-scroll::-webkit-scrollbar-button,
+.fold-cap::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+
+/* No scrollbar at all (the live thinking box): still scrolls by wheel, touch and keys, takes no width. */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* Anything opened in a reply (a thought, a step's details, the folded summary list, Sources) is at
+   most 80% of the window high and scrolls inside beyond that; shorter content keeps its height. Inside
+   the opened summary list only the list scrolls (no scroller in a scroller). The cap sits inside the
+   element Radix measures, so the open/close animation runs to the capped height. 3 px of inline
+   padding (taken back by the margin) keeps focus rings at the edges from being cut off. */
+.fold-cap {
+  max-height: 80dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-inline: -3px;
+  padding-inline: 3px;
+}
+.fold-cap .fold-cap { max-height: none; overflow-y: visible; overscroll-behavior: auto; }

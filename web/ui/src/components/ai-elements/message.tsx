@@ -5,13 +5,17 @@
 // copy/download controls. MessageAction, the MessageBranch* parts (our versions come from the server)
 // and MessageToolbar were removed; the `ai` UIMessage type is replaced by a local role type.
 // INF-1 smooth streaming: MessageResponse takes a `fade` source and renders blocks through FadeBlock.
+// INF-1 r9: math. Formulas are rewritten into one form (lib/math normalizeMath); the parser and KaTeX
+// load on demand (lib/math-loader) and render through lib/rehype-math.
 
 import { FadeBlock, FadeContext, type FadeContextValue, type FadeSource } from "@/components/FadeBlock";
+import { normalizeMath } from "@/lib/math";
+import { loadMath, mathRenderer, subscribeMath } from "@/lib/math-loader";
 import { animateLetters } from "@/lib/smooth";
 import { cn } from "@/lib/utils";
 import { createCodePlugin } from "@streamdown/code";
 import type { ComponentProps, HTMLAttributes } from "react";
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { defaultRehypePlugins, Streamdown } from "streamdown/core";
 
 export type MessageRole = "user" | "assistant";
@@ -101,7 +105,18 @@ export const hardenedRehypePlugins = [
 // github-light-default for both slots (light only): every code token is >= 4.5:1 on the white code
 // background, unlike github-light (#e36209 at 3.5:1). Measured against the theme files (INF-1 log).
 const code = createCodePlugin({ themes: ["github-light-default", "github-light-default"] });
-const streamdownPlugins = { code };
+const plainPlugins = { code };
+// With math once KaTeX and the math parser are loaded (lib/math-loader, lib/katex-render).
+let mathPlugins: { code: typeof code; math: NonNullable<ReturnType<typeof mathRenderer>>["mathPlugin"] } | null = null;
+const currentPlugins = () => {
+  const r = mathRenderer();
+  if (!r) return plainPlugins;
+  mathPlugins ??= { code, math: r.mathPlugin };
+  return mathPlugins;
+};
+// No completing of an unclosed $$ while streaming: smooth streaming waits for the closing one instead
+// (lib/math mathHold), and a $$ that's never closed stays text.
+const remendOptions = { katex: false };
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown> & {
   /** Fade in the newest letters (smooth streaming); null for text that doesn't animate. */
@@ -111,11 +126,25 @@ export type MessageResponseProps = ComponentProps<typeof Streamdown> & {
 const linkSafety = { enabled: true };
 
 export const MessageResponse = memo(
-  ({ className, fade = null, ...props }: MessageResponseProps) => {
-    // Stable per clock and offset: a new context value would re-render every block.
+  ({ className, fade = null, children, ...props }: MessageResponseProps) => {
+    // Formulas into the parser's one form; toSource maps positions back for the fade.
+    const norm = useMemo(() => (typeof children === "string" ? normalizeMath(children) : null), [children]);
+    const toSource = norm?.toSource ?? null;
+    // KaTeX loads on demand; if this rendered before it was there (formulas showed their source),
+    // render again once it is (a new key: Streamdown's blocks are memoized by their text).
+    const hasMath = !!norm?.hasMath;
+    const plugins = useSyncExternalStore(subscribeMath, currentPlugins);
+    const mathReady = plugins !== plainPlugins;
+    useEffect(() => {
+      if (hasMath && !mathReady) loadMath().catch(() => {});
+    }, [hasMath, mathReady]);
+    // Stable per clock, offset and mapping: a new context value would re-render every block.
     const clock = fade?.clock ?? null;
     const offset = fade?.offset ?? 0;
-    const value = useMemo<FadeContextValue | null>(() => (clock ? { clock, offset, lengths: [] } : null), [clock, offset]);
+    const value = useMemo<FadeContextValue | null>(
+      () => (clock ? { clock, offset, lengths: [], toSource } : null),
+      [clock, offset, toSource],
+    );
     // After each render, start the fade of letters that just got their element.
     const box = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
@@ -128,14 +157,18 @@ export const MessageResponse = memo(
       <div ref={box} className="contents">
         <FadeContext.Provider value={value}>
           <Streamdown
+            key={hasMath && mathReady ? "math" : "text"}
             className={cn("markdown size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0", className)}
-            plugins={streamdownPlugins}
+            plugins={plugins}
             rehypePlugins={hardenedRehypePlugins}
             controls={false}
             linkSafety={linkSafety}
+            remend={remendOptions}
             BlockComponent={FadeBlock}
             {...props}
-          />
+          >
+            {norm ? norm.text : children}
+          </Streamdown>
         </FadeContext.Provider>
       </div>
     );

@@ -30,6 +30,8 @@ export function RowChevron({ open }: { open?: boolean }) {
  * motion). Spacing goes inside the content as padding, never as margins, so its height doesn't snap.
  */
 export const FOLD = "fold";
+/** Opened content's height cap (80% of the window, scrolls inside; see .fold-cap in index.css). */
+export const CAP = "fold-cap";
 
 function ExternalLink({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
   if (!/^https?:\/\//i.test(href)) return <span className={className}>{children}</span>;
@@ -106,7 +108,7 @@ export function StepLine({ step }: { step: Step }) {
         {!running && <RowChevron />}
       </CollapsibleTrigger>
       <CollapsibleContent className={FOLD}>
-        <div className="pt-1 pb-1.5">
+        <div className={cn("pt-1 pb-1.5", CAP)}>
           <div className="ml-[7px] border-l-2 border-border pl-4 text-[13px] text-muted-foreground">
             <StepDetails step={step} />
           </div>
@@ -126,7 +128,7 @@ export function SourceList({ sources }: { sources: Source[] }) {
         <RowChevron />
       </CollapsibleTrigger>
       <CollapsibleContent className={FOLD}>
-        <ol className="flex min-w-0 flex-col gap-1 pt-1 pb-0.5 text-[14px]">
+        <ol className={cn("flex min-w-0 flex-col gap-1 pt-1 pb-0.5 text-[14px]", CAP)}>
           {sources.map((s, i) => (
             <li key={s.url} className="flex min-w-0 items-baseline gap-2">
               <span className="w-4 shrink-0 text-right text-[12px] text-muted-foreground tabular-nums">{i + 1}.</span>
