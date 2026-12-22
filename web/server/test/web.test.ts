@@ -11,7 +11,7 @@ import { checkContentType, extractPage, htmlToMarkdown } from "../src/web/extrac
 import { blockedReason, parseIPv6 } from "../src/web/ip.ts";
 import { AllowedLinks, linkKey, urlsInText } from "../src/web/links.ts";
 import { BlockedError, checkUrl, FetchFailed, resolvePublic, safeFetch, type FetchLike, type Lookup } from "../src/web/safe-fetch.ts";
-import { ExaKeylessProvider, parseExaReply, SearchError, StubSearchProvider } from "../src/web/search.ts";
+import { ExaProvider, KeenableProvider, ParallelProvider, parseTextBlocks, parseToolReply, SearchError, StubSearchProvider } from "../src/web/search.ts";
 import { makeWebTools, StubPageReader, type PageReader } from "../src/web/tools.ts";
 
 const PUBLIC_V4 = "93.184.215.14";
@@ -255,6 +255,55 @@ data: {"result":{"content":[{"type":"text","text":"Title: First result\\nURL: ht
 
 `;
 
+const parseExaReply = (body: string, max: number) => parseTextBlocks(parseToolReply(body, "Exa"), max);
+
+describe("Parallel and Keenable", () => {
+  const reply = (text: string, isError = false) => JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text }], isError } });
+  const serve = (body: string, seen: any[] = []) =>
+    (async (url: string, init: RequestInit) => {
+      seen.push({ url, init, body: JSON.parse(String(init.body)) });
+      return new Response(body);
+    }) as unknown as typeof fetch;
+
+  test("Parallel: request and JSON results", async () => {
+    const seen: any[] = [];
+    const json = JSON.stringify({ search_id: "s", results: [
+      { url: "https://bun.com/blog/bun-v1.5", title: "Bun 1.5", publish_date: "2026-12-18", excerpts: ["# Bun\n\n1.5", "is out"] },
+      { url: "javascript:alert(1)", title: "bad", excerpts: [] },
+      null,
+      { url: "https://x.example.org/", title: null, publish_date: null, excerpts: null },
+    ] });
+    const r = await new ParallelProvider({ fetch: serve(`event: message\ndata: ${reply(json)}\n\n`, seen) }).search("bun version", { numResults: 5 });
+    expect(r).toEqual([
+      { title: "Bun 1.5", url: "https://bun.com/blog/bun-v1.5", published: "2026-12-18", snippet: "# Bun 1.5 is out" },
+      { title: "https://x.example.org/", url: "https://x.example.org/", published: null, snippet: "" },
+    ]);
+    expect(seen[0].url).toBe("https://mcp.parallel.ai/mcp");
+    expect(seen[0].body.params).toEqual({ name: "web_search", arguments: { objective: "bun version", search_queries: ["bun version"] } });
+    expect(new Headers(seen[0].init.headers).get("user-agent")).toContain("inference-v1-web");
+    expect(seen[0].init.redirect).toBe("error");
+    await expect(new ParallelProvider({ fetch: serve(reply("not json")) }).search("q", { numResults: 5 })).rejects.toMatchObject({ kind: "failed" });
+  });
+
+  test("Keenable: request, text results after its session lines, result cap", async () => {
+    const seen: any[] = [];
+    const text = "session_id: ks_1 (send this on your next call)\nid: srh_1\n\nTitle: Releases\nURL: https://github.com/oven-sh/bun/releases\nID: srh_1.1\nAcquired: 2026-12-20\nSnippets:\nBun v1.5\n[...]\nmore\n\nTitle: Bun\nURL: https://bun.com/\nPublished: 2026-12-18\nSnippets:\nFast\n";
+    const p = new KeenableProvider({ fetch: serve(reply(text), seen) });
+    expect(await p.search("bun", { numResults: 5 })).toEqual([
+      { title: "Releases", url: "https://github.com/oven-sh/bun/releases", published: null, snippet: "Bun v1.5 [...] more" },
+      { title: "Bun", url: "https://bun.com/", published: "2026-12-18", snippet: "Fast" },
+    ]);
+    expect(await p.search("bun", { numResults: 1 })).toHaveLength(1);
+    expect(seen[0].url).toBe("https://api.keenable.ai/mcp");
+    expect(seen[0].body.params).toEqual({ name: "search_web_pages", arguments: { query: "bun" } });
+  });
+
+  test("a rate limit sent as an error text (HTTP 200) counts as rate-limited", async () => {
+    const p = new KeenableProvider({ fetch: serve(reply("Hourly limit reached. Retry after: 60s", true)) });
+    await expect(p.search("q", { numResults: 5 })).rejects.toMatchObject({ kind: "rate_limited" });
+  });
+});
+
 describe("Exa replies", () => {
   test("SSE body with text blocks", () => {
     const r = parseExaReply(EXA_SSE, 5);
@@ -290,7 +339,7 @@ describe("Exa replies", () => {
 
   test("the provider: request shape, HTTP 429, timeout", async () => {
     let seen: any = null;
-    const ok = new ExaKeylessProvider({
+    const ok = new ExaProvider({
       url: "https://mcp.test/mcp",
       fetch: (async (url: string, init: RequestInit) => {
         seen = { url, init, body: JSON.parse(String(init.body)) };
@@ -305,7 +354,7 @@ describe("Exa replies", () => {
     expect(headers.get("x-exa-source")).toBeNull();
     expect(headers.get("accept")).toContain("text/event-stream");
 
-    const keyed = new ExaKeylessProvider({
+    const keyed = new ExaProvider({
       url: "https://mcp.test/mcp",
       apiKey: "abcDEF123_secret-key",
       fetch: (async (url: string) => {
@@ -320,10 +369,10 @@ describe("Exa replies", () => {
     expect(err.message).not.toContain("abcDEF123_secret-key");
     expect(err.message).toContain("[key]");
 
-    const limited = new ExaKeylessProvider({ fetch: (async () => new Response("slow down", { status: 429 })) as unknown as typeof fetch });
+    const limited = new ExaProvider({ fetch: (async () => new Response("slow down", { status: 429 })) as unknown as typeof fetch });
     await expect(limited.search("q", { numResults: 5 })).rejects.toMatchObject({ kind: "rate_limited" });
 
-    const hang = new ExaKeylessProvider({
+    const hang = new ExaProvider({
       timeoutMs: 100,
       fetch: ((_u: string, init: RequestInit) => new Promise((_r, rej) => init.signal!.addEventListener("abort", () => rej(new DOMException("t", "TimeoutError"))))) as unknown as typeof fetch,
     });

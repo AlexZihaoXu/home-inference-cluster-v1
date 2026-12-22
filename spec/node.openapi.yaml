@@ -315,8 +315,8 @@ paths:
       description: |
         Needs a key with the "web" permission (not implied by any role). Off by default (404 web_disabled). The fetcher
         allows http(s) to public addresses only, on ports 80, 443, 8080 and 8443; checks the address it connects to
-        (DNS rebinding) and every redirect (at most 5); POST only to its allowlist of exact URLs (default
-        https://mcp.exa.ai/mcp). Any HTTP status from the site is a 200 here, with that status in the body.
+        (DNS rebinding) and every redirect (at most 5); POST only to its allowlist of exact URLs (default:
+        the MCP endpoints of Parallel, Keenable and Exa). Any HTTP status from the site is a 200 here, with that status in the body.
         See docs/node-api.md section 12.
       security:
         - webKey: []

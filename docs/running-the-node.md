@@ -104,8 +104,8 @@ and `GET /v1/node/stats` shows `web.fetcher: "up"`. If the node unit uses `IPAdd
 127.0.0.2 (`localhost` covers it).
 
 `webfetch.json` fields: `listen` (loopback only, default `127.0.0.2:8095`), `secret_file` (relative to the config
-file), `post_allow` (exact URLs that may receive a POST; default `["https://mcp.exa.ai/mcp"]`), `max_body_mib` (4),
-`timeout_s` (30), `max_concurrent` (8), `log.level`.
+file), `post_allow` (exact URLs that may receive a POST; default: the MCP endpoints of Parallel, Keenable and Exa,
+which the web UI searches with), `max_body_mib` (4), `timeout_s` (30), `max_concurrent` (8), `log.level`.
 
 ### Proxy-only node (no GPU, no engine)
 

@@ -433,7 +433,7 @@ func TestService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.allowed) != 1 || cfg.allowed[0].String() != "https://mcp.exa.ai/mcp" {
+	if len(cfg.allowed) != 3 || cfg.allowed[0].String() != "https://mcp.parallel.ai/mcp" || cfg.allowed[2].String() != "https://mcp.exa.ai/mcp" {
 		t.Fatalf("default allowlist: %+v", cfg.allowed)
 	}
 	release := make(chan struct{})

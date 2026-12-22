@@ -19,8 +19,8 @@ export interface Config {
   /** The chat's web tools: "real" (search and open pages on the internet), "stub" (canned results,
    * no network; for screenshots and tests) or "off". Only used when the node's model takes tools. */
   webTools: "real" | "stub" | "off";
-  /** Exa API key for web search (from exa_key_file). Without it, search uses Exa's keyless endpoint, which is often
-   * rate-limited. */
+  /** Exa API key for web search (from exa_key_file). With it, Exa is tried first; without it, search uses
+   * the keyless services (search.ts). */
   exaKey?: string;
   /** Nodes whose web proxy the web tools use, in order (first available). Empty: this server's own connection. */
   webProxy: Array<{ name: string; url: string; key: string }>;
@@ -108,7 +108,7 @@ export function loadConfig(path = process.env.WEB_CONFIG ?? "./config.json"): Co
     if (!existsSync(p)) {
       console.log(
         what === "exa"
-          ? `config: no Exa key at ${p}; web search uses Exa's keyless endpoint`
+          ? `config: no Exa key at ${p}; web search uses the keyless services only`
           : `config: no ${what} key at ${p}; that node is not used as a web proxy`,
       );
       return undefined;

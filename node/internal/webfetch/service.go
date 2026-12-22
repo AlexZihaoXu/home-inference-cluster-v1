@@ -41,8 +41,8 @@ type Config struct {
 	secret  string
 }
 
-// DefaultPostAllow is the search endpoint the web server uses (Exa's MCP endpoint).
-var DefaultPostAllow = []string{"https://mcp.exa.ai/mcp"}
+// DefaultPostAllow lists the search endpoints the web server uses (web/server/src/web/search.ts).
+var DefaultPostAllow = []string{"https://mcp.parallel.ai/mcp", "https://api.keenable.ai/mcp", "https://mcp.exa.ai/mcp"}
 
 // LoadConfig reads and checks the fetcher's config and its secret.
 func LoadConfig(path string) (*Config, error) {

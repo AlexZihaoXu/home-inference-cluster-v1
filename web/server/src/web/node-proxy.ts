@@ -185,7 +185,7 @@ function short(err: unknown): string {
   return String((err as Error)?.message ?? err).split("\n")[0]!.slice(0, 160);
 }
 
-/** A fetch() for the search providers (Exa, DuckDuckGo): through the proxy when one works, else `direct`. Only the
+/** A fetch() for the search providers: through the proxy when one works, else `direct`. Only the
  * parts the providers use are carried: method, Accept / Accept-Language / Content-Type, a string body, and
  * redirect: "error" (no redirects). The node sends its own User-Agent. */
 export function proxiedFetch(proxy: NodeWebProxy, direct: FetchFn = (u, i) => fetch(u, i), opt: { maxBytes?: number; timeoutMs?: number } = {}): typeof fetch {

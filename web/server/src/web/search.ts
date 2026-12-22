@@ -1,11 +1,11 @@
-// web_search's providers. Exa's MCP endpoint (keyless, or with an account key), called as plain JSON-RPC
-// over HTTPS (no MCP SDK, no session); when it is rate-limited or fails, DuckDuckGo's HTML page (ddg.ts,
-// FallbackSearchProvider). Other providers can be added behind the same SearchProvider interface.
+// web_search's providers: free search services that officially take requests without an account, each called as
+// plain JSON-RPC over HTTPS on its MCP endpoint (no MCP SDK, no session). In order (app.ts, fallback.ts):
+// Parallel, Keenable, then Exa, whose keyless allowance is small. With an Exa key, Exa comes first.
 //
-// The request and the reply parsing follow pi-web-access 0.49.0 (exa.ts: callExaMcp and
-// parseMcpResults), MIT License, Copyright (c) 2025 Nico Bailon; see web/server/NOTICE. Left out: the
-// "x-exa-source: pi-web-access" header (we are not pi-web-access), API keys, config files and the
-// other tools. Added: a timeout, caps on results and text, and typed errors for the model.
+// Requests and reply parsing follow pi-web-access 0.49.0 (exa.ts: callExaMcp and parseMcpResults;
+// parallel-mcp.ts: callParallelMcp and getResults), MIT License, Copyright (c) 2025 Nico Bailon; see
+// web/server/NOTICE. Left out: its "pi-web-access" identification (we are not pi-web-access), config files,
+// filters and the other tools. Added: timeouts, caps on results and text, and typed errors for the model.
 
 export interface SearchResult {
   title: string;
@@ -31,7 +31,12 @@ export class SearchError extends Error {
   }
 }
 
+/** Keep the node fetcher's POST allowlist (node/internal/webfetch/service.go) in step with these. */
+export const PARALLEL_MCP_URL = "https://mcp.parallel.ai/mcp";
+export const KEENABLE_MCP_URL = "https://api.keenable.ai/mcp";
 export const EXA_MCP_URL = "https://mcp.exa.ai/mcp";
+/** Sent on this server's own connection; through a node, the node sends its own. */
+export const SEARCH_USER_AGENT = "inference-v1-web/0.1 (web_search tool; self-hosted chat assistant)";
 const SNIPPET_CHARS = 500;
 const MAX_BODY = 512 * 1024;
 
@@ -66,8 +71,9 @@ export function parseRpcBody(body: string): RpcReply | null {
   return null;
 }
 
-/** Exa's text block ("Title: …\nURL: …\nPublished: …\nHighlights:\n…", one block per result). */
-export function parseExaText(text: string, max: number): SearchResult[] {
+/** The text blocks of Exa ("Title: …\nURL: …\nPublished: …\nHighlights:\n…") and Keenable ("…\nSnippets:\n…"), one
+ * block per result. */
+export function parseTextBlocks(text: string, max: number): SearchResult[] {
   const out: SearchResult[] = [];
   for (const block of text.split(/(?=^Title: )/m)) {
     if (!block.trim()) continue;
@@ -81,7 +87,7 @@ export function parseExaText(text: string, max: number): SearchResult[] {
       content = block.slice(textStart + 7);
       contentStart = textStart;
     } else {
-      const hl = /\nHighlights:\s*\n/.exec(block);
+      const hl = /\n(?:Highlights|Snippets):\s*\n/.exec(block);
       if (hl) {
         content = block.slice(hl.index + hl[0].length);
         contentStart = hl.index;
@@ -90,87 +96,167 @@ export function parseExaText(text: string, max: number): SearchResult[] {
     // Metadata from the header only, so a "Published:" line inside the page text isn't taken.
     const header = block.slice(0, contentStart);
     const published = /^Published: (.+)/m.exec(header)?.[1]?.trim() ?? null;
-    const flat = content.replace(/\n---\s*$/, "").replace(/\s+/g, " ").trim();
-    out.push({
-      title: title.slice(0, 200) || url,
-      url: url.slice(0, 2000),
-      published: published && published !== "N/A" ? published.slice(0, 40) : null,
-      snippet: flat.length > SNIPPET_CHARS ? `${flat.slice(0, SNIPPET_CHARS)}…` : flat,
-    });
+    out.push(result(title, url, published, content.replace(/\n---\s*$/, "")));
     if (out.length >= max) break;
   }
   return out;
 }
 
-/** The results from a raw reply body. Throws SearchError on errors and on the rate-limit flag. */
-export function parseExaReply(body: string, max: number): SearchResult[] {
-  const rpc = parseRpcBody(body);
-  if (!rpc) throw new SearchError("failed", "the search service sent an empty or unreadable reply");
-  if (rpc.error) throw new SearchError("failed", `the search service reported an error: ${String(rpc.error.message ?? "unknown").slice(0, 200)}`);
-  // The free endpoint answers a rate limit with HTTP 200 and this flag, not with a 429.
-  if (rpc.result?._meta?.["ai.exa/rateLimited"] === true) {
-    throw new SearchError("rate_limited", "the free search service is rate-limited right now");
-  }
-  const text = rpc.result?.content?.find((c) => c.type === "text" && typeof c.text === "string" && c.text.trim())?.text as string | undefined;
-  if (rpc.result?.isError) throw new SearchError("failed", `the search service reported an error: ${(text ?? "unknown").trim().slice(0, 200)}`);
-  if (!text) return [];
-  return parseExaText(text, max);
+function result(title: string, url: string, published: string | null, text: string): SearchResult {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return {
+    title: title.replace(/\s+/g, " ").trim().slice(0, 200) || url.slice(0, 200),
+    url: url.slice(0, 2000),
+    published: published && published !== "N/A" ? published.slice(0, 40) : null,
+    snippet: flat.length > SNIPPET_CHARS ? `${flat.slice(0, SNIPPET_CHARS)}…` : flat,
+  };
 }
 
-/** Exa search through its MCP endpoint. Without `apiKey` it uses the shared keyless allowance, which is often
- * rate-limited; with a (free) account key it uses that account's allowance. Exa documents the key as the
- * `exaApiKey` URL parameter; it is redacted from every error message. */
-export class ExaKeylessProvider implements SearchProvider {
-  readonly name: string;
-  constructor(
-    private readonly opt: { url?: string; timeoutMs?: number; fetch?: typeof fetch; apiKey?: string } = {},
-  ) {
-    this.name = opt.apiKey ? "exa" : "exa-keyless";
+/** Parallel's JSON: {results: [{url, title, publish_date, excerpts: […]}]}. */
+export function parseParallelJson(text: string, max: number): SearchResult[] {
+  let list: unknown;
+  try {
+    list = (JSON.parse(text) as { results?: unknown } | null)?.results;
+  } catch {
+    // handled below
   }
+  if (!Array.isArray(list)) throw new SearchError("failed", "Parallel sent results in an unknown format");
+  const out: SearchResult[] = [];
+  for (const r of list as Array<Record<string, unknown> | null>) {
+    if (typeof r?.url !== "string" || !/^https?:\/\//i.test(r.url)) continue;
+    const excerpts = Array.isArray(r.excerpts) ? r.excerpts.filter((e) => typeof e === "string") : [];
+    out.push(result(typeof r.title === "string" ? r.title : "", r.url, typeof r.publish_date === "string" ? r.publish_date : null, excerpts.join(" ")));
+    if (out.length >= max) break;
+  }
+  return out;
+}
 
-  private redact(text: string): string {
-    const k = this.opt.apiKey;
-    return k ? text.split(k).join("[key]").split(encodeURIComponent(k)).join("[key]") : text;
+/** The text of a tool result from a raw reply body ("" when it has none). Throws SearchError on errors and on
+ * rate limits, which these services send in different ways: a flag (Exa) or an error text (Keenable), both with
+ * HTTP 200. */
+export function parseToolReply(body: string, service: string): string {
+  const fail = (msg: string) =>
+    /rate.?limit|too many requests|retry after/i.test(msg)
+      ? new SearchError("rate_limited", `${service} is rate-limited right now`)
+      : new SearchError("failed", `${service} reported an error: ${msg.trim().slice(0, 200)}`);
+  const rpc = parseRpcBody(body);
+  if (!rpc) throw new SearchError("failed", `${service} sent an empty or unreadable reply`);
+  if (rpc.error) throw fail(String(rpc.error.message ?? "unknown"));
+  if (rpc.result?._meta?.["ai.exa/rateLimited"] === true) throw new SearchError("rate_limited", `${service} is rate-limited right now`);
+  const text = rpc.result?.content?.find((c) => c.type === "text" && typeof c.text === "string" && c.text.trim())?.text as string | undefined;
+  if (rpc.result?.isError) throw fail(text ?? "unknown");
+  return text ?? "";
+}
+
+export interface McpSearchOptions {
+  url?: string;
+  timeoutMs?: number;
+  fetch?: typeof fetch;
+}
+
+/** One tools/call to a search service's MCP endpoint. */
+abstract class McpSearchProvider implements SearchProvider {
+  abstract readonly name: string;
+  protected abstract readonly service: string;
+  constructor(protected readonly opt: McpSearchOptions = {}) {}
+
+  protected abstract endpoint(): string;
+  protected abstract call(query: string, numResults: number): { name: string; arguments: Record<string, unknown> };
+  protected abstract parse(text: string, max: number): SearchResult[];
+  /** Hides secrets in error messages. */
+  protected redact(text: string): string {
+    return text;
   }
 
   async search(query: string, o: { signal?: AbortSignal; numResults: number }): Promise<SearchResult[]> {
     try {
-      return await this.searchInner(query, o);
+      return await this.request(query, o);
     } catch (err) {
       if (err instanceof SearchError) throw new SearchError(err.kind, this.redact(err.message));
       throw new SearchError("failed", this.redact(String((err as Error)?.message ?? err)));
     }
   }
 
-  private async searchInner(query: string, o: { signal?: AbortSignal; numResults: number }): Promise<SearchResult[]> {
-    const timeoutMs = this.opt.timeoutMs ?? 20_000;
+  private async request(query: string, o: { signal?: AbortSignal; numResults: number }): Promise<SearchResult[]> {
+    const timeoutMs = this.opt.timeoutMs ?? 12_000;
     const deadline = AbortSignal.timeout(timeoutMs);
     const signal = o.signal ? AbortSignal.any([o.signal, deadline]) : deadline;
-    const doFetch = this.opt.fetch ?? fetch;
     let res: Response;
     let body: string;
     try {
-      const keyParam = this.opt.apiKey ? `&exaApiKey=${encodeURIComponent(this.opt.apiKey)}` : "";
-      res = await doFetch(`${this.opt.url ?? EXA_MCP_URL}?tools=web_search_exa${keyParam}`, {
+      res = await (this.opt.fetch ?? fetch)(this.endpoint(), {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name: "web_search_exa", arguments: { query, numResults: o.numResults } },
-        }),
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "User-Agent": SEARCH_USER_AGENT },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: this.call(query, o.numResults) }),
+        redirect: "error",
         signal,
       });
       body = await readText(res, MAX_BODY);
     } catch (err) {
-      if (deadline.aborted) throw new SearchError("timeout", `the search timed out after ${Math.round(timeoutMs / 1000)} s`);
       if (o.signal?.aborted) throw new SearchError("failed", "cancelled");
-      throw new SearchError("failed", `could not reach the search service: ${(err as Error).message?.slice(0, 200) ?? String(err)}`);
+      if (deadline.aborted) throw new SearchError("timeout", `${this.service} timed out after ${Math.round(timeoutMs / 1000)} s`);
+      throw new SearchError("failed", `could not reach ${this.service}: ${(err as Error).message?.slice(0, 200) ?? String(err)}`);
     }
-    if (res.status === 429) throw new SearchError("rate_limited", "the free search service is rate-limited right now (HTTP 429)");
-    if (!res.ok) throw new SearchError("failed", `the search service answered HTTP ${res.status}`);
-    return parseExaReply(body, o.numResults);
+    if (res.status === 429) throw new SearchError("rate_limited", `${this.service} is rate-limited right now (HTTP 429)`);
+    if (!res.ok) throw new SearchError("failed", `${this.service} answered HTTP ${res.status}`);
+    const text = parseToolReply(body, this.service);
+    return text ? this.parse(text, o.numResults) : [];
+  }
+}
+
+/** Parallel Search: free without an account "for hobby use and personal agents" (parallel.ai/blog/free-web-search-mcp). */
+export class ParallelProvider extends McpSearchProvider {
+  readonly name = "parallel";
+  protected readonly service = "Parallel";
+  protected endpoint() {
+    return this.opt.url ?? PARALLEL_MCP_URL;
+  }
+  protected call(query: string) {
+    return { name: "web_search", arguments: { objective: query, search_queries: [query] } };
+  }
+  protected parse(text: string, max: number) {
+    return parseParallelJson(text, max);
+  }
+}
+
+/** Keenable: keyless calls are limited per IP address and hour (docs.keenable.ai/rate-limits). */
+export class KeenableProvider extends McpSearchProvider {
+  readonly name = "keenable";
+  protected readonly service = "Keenable";
+  protected endpoint() {
+    return this.opt.url ?? KEENABLE_MCP_URL;
+  }
+  protected call(query: string) {
+    return { name: "search_web_pages", arguments: { query } };
+  }
+  protected parse(text: string, max: number) {
+    return parseTextBlocks(text, max);
+  }
+}
+
+/** Exa. Without `apiKey` it uses the shared keyless allowance, which is often used up; with a (free) account key it
+ * uses that account's allowance. Exa documents the key as the `exaApiKey` URL parameter; it is redacted from every
+ * error message. */
+export class ExaProvider extends McpSearchProvider {
+  readonly name: string;
+  protected readonly service = "Exa";
+  constructor(protected override readonly opt: McpSearchOptions & { apiKey?: string } = {}) {
+    super(opt);
+    this.name = opt.apiKey ? "exa" : "exa-keyless";
+  }
+  protected override redact(text: string): string {
+    const k = this.opt.apiKey;
+    return k ? text.split(k).join("[key]").split(encodeURIComponent(k)).join("[key]") : text;
+  }
+  protected endpoint() {
+    const key = this.opt.apiKey ? `&exaApiKey=${encodeURIComponent(this.opt.apiKey)}` : "";
+    return `${this.opt.url ?? EXA_MCP_URL}?tools=web_search_exa${key}`;
+  }
+  protected call(query: string, numResults: number) {
+    return { name: "web_search_exa", arguments: { query, numResults } };
+  }
+  protected parse(text: string, max: number) {
+    return parseTextBlocks(text, max);
   }
 }
 

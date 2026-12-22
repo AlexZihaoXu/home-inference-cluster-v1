@@ -3,10 +3,9 @@
 
 import { describe, expect, test } from "bun:test";
 import { parseConfig } from "../src/config.ts";
-import { DuckDuckGoProvider } from "../src/web/ddg.ts";
 import { NodeWebProxy, ProxyBlocked, ProxyUnavailable, proxiedFetch, type ProxyNode } from "../src/web/node-proxy.ts";
 import { BlockedError, FetchFailed, type FetchLike, type Lookup } from "../src/web/safe-fetch.ts";
-import { ExaKeylessProvider } from "../src/web/search.ts";
+import { ExaProvider, ParallelProvider } from "../src/web/search.ts";
 import { SafePageReader } from "../src/web/tools.ts";
 
 type Reply = { status: number; body: unknown };
@@ -107,7 +106,7 @@ describe("search providers through the proxy", () => {
     const direct: typeof fetch = (async () => {
       throw new Error("direct should not be used");
     }) as any;
-    const exa = new ExaKeylessProvider({ fetch: proxiedFetch(new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), direct) });
+    const exa = new ExaProvider({ fetch: proxiedFetch(new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), direct) });
     const results = await exa.search("bun", { numResults: 3 });
     expect(results[0]!.url).toBe("https://bun.sh/");
     const sent = calls.find((c) => c.path === "/v1/web/fetch")!.body;
@@ -125,10 +124,10 @@ describe("search providers through the proxy", () => {
     const direct = (async (url: string, init: RequestInit) => {
       directCalls++;
       expect(init.redirect).toBe("error");
-      return new Response('<div class="no-results">No results.</div>', { headers: { "content-type": "text/html" } });
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: '{"results":[]}' }] } }));
     }) as any;
-    const ddg = new DuckDuckGoProvider({ fetch: proxiedFetch(new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), direct), spacingMs: 0 });
-    expect(await ddg.search("x", { numResults: 3 })).toEqual([]);
+    const p = new ParallelProvider({ fetch: proxiedFetch(new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), direct) });
+    expect(await p.search("x", { numResults: 3 })).toEqual([]);
     expect(directCalls).toBe(1);
   });
 
@@ -139,7 +138,7 @@ describe("search providers through the proxy", () => {
       directCalls++;
       return new Response("{}");
     }) as any;
-    const exa = new ExaKeylessProvider({ fetch: proxiedFetch(new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), direct) });
+    const exa = new ExaProvider({ fetch: proxiedFetch(new NodeWebProxy([N("a:8090")], { fetch: f, ...quiet }), direct) });
     await expect(exa.search("x", { numResults: 3 })).rejects.toThrow(/refused/);
     expect(directCalls).toBe(0);
   });

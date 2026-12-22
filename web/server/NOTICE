@@ -5,8 +5,7 @@ Parts of the web tools in src/web/ are adapted from pi-web-access 0.49.0 (npm pa
 
 - src/web/ip.ts         from ssrf-protection.ts (IPv4/IPv6 checks and the IPv6 parser)
 - src/web/safe-fetch.ts ideas from ssrf-protection.ts
-- src/web/search.ts     from exa.ts (callExaMcp, parseMcpResults)
-- src/web/ddg.ts        from duckduckgo.ts (searchWithDuckDuckGo, decodeResultUrl)
+- src/web/search.ts     from exa.ts (callExaMcp, parseMcpResults) and parallel-mcp.ts (callParallelMcp, getResults)
 - src/web/extract.ts    from extract.ts (the linkedom → Readability → Turndown pipeline)
 
 Each of these files says what it took and what it changed. Nothing else from the package is used.

@@ -11,8 +11,8 @@ import { deriveStats, parseStats } from "./stats.ts";
 import { parseSteps, searchUrlsOf, sourcesOf, uiSteps } from "./steps.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
 import { AllowedLinks } from "./web/links.ts";
-import { ExaKeylessProvider, StubSearchProvider, type SearchProvider } from "./web/search.ts";
-import { DuckDuckGoProvider, FallbackSearchProvider } from "./web/ddg.ts";
+import { FallbackSearchProvider } from "./web/fallback.ts";
+import { ExaProvider, KeenableProvider, ParallelProvider, StubSearchProvider, type SearchProvider } from "./web/search.ts";
 import { makeWebTools, SafePageReader, StubPageReader, type PageReader } from "./web/tools.ts";
 import { NodeWebProxy, proxiedFetch } from "./web/node-proxy.ts";
 
@@ -116,12 +116,15 @@ export function createApp(
   const proxy = config.webTools === "real" && config.webProxy.length > 0 ? new NodeWebProxy(config.webProxy) : null;
   if (proxy) console.log(`web tools: through the web proxy of ${config.webProxy.map((n) => n.name).join(", ")} (own connection as fallback)`);
   const searchFetch = proxy ? proxiedFetch(proxy) : undefined;
+  const exa = new ExaProvider({ apiKey: config.exaKey, fetch: searchFetch });
+  const parallel = new ParallelProvider({ fetch: searchFetch });
+  const keenable = new KeenableProvider({ fetch: searchFetch });
   const web =
     opts.webTools ??
     (config.webTools === "real"
       ? {
           search: new FallbackSearchProvider(
-            [new ExaKeylessProvider({ apiKey: config.exaKey, fetch: searchFetch }), new DuckDuckGoProvider({ fetch: searchFetch })],
+            config.exaKey ? [exa, parallel, keenable] : [parallel, keenable, exa],
             { onFallback: (from, to, why) => console.log(`web_search: ${from} failed (${why.slice(0, 120)}); trying ${to}`) },
           ),
           pages: new SafePageReader({ proxy }),

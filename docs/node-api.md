@@ -537,7 +537,7 @@ fetcher with a shared secret (a file both read) and connects from 127.0.0.2, so 
 | Field | Notes |
 |---|---|
 | `url` | http or https, up to 4096 characters |
-| `method` | `GET` (default) or `POST`. POST only to the fetcher's allowlist of exact URLs (`post_allow`, default `https://mcp.exa.ai/mcp`; scheme, host, port and path must match, any query) |
+| `method` | `GET` (default) or `POST`. POST only to the fetcher's allowlist of exact URLs (`post_allow`, default: the MCP endpoints of Parallel, Keenable and Exa; scheme, host, port and path must match, any query) |
 | `body` | POST only: JSON text, up to 64 KiB |
 | `headers` | only `accept`, `accept-language`, and for POST `content-type: application/json`. Anything else is refused, `user-agent`, `cookie` and `authorization` included |
 | `max_bytes` | body cap after decompression; default 2 MiB, at most the fetcher's `max_body_mib` (4). A longer body is cut and `truncated` is true |
