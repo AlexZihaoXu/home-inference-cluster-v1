@@ -2,6 +2,7 @@
 // one's own password after a temporary one, and the server not answering.
 
 import { Button } from "@/components/ui/button";
+import { Face, type Mood } from "./Face";
 import { type Account, api, ApiError } from "@/lib/api";
 import { checkSession, entered, leave } from "@/lib/session";
 import { LoaderIcon } from "lucide-react";
@@ -9,9 +10,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { FormError, PasswordField, TextField, useForm, UsernameHint } from "./fields";
 
 /** Near the top instead of in the middle, so that nothing moves when an error appears. */
-export function EntryPage({ title, text, children }: { title: string; text?: ReactNode; children?: ReactNode }) {
+export function EntryPage({ title, text, face, children }: { title: string; text?: ReactNode; /** The app's face, for a page where one can't go on. */ face?: Mood; children?: ReactNode }) {
   return (
     <main className="mx-auto w-full max-w-[380px] animate-in px-5 pt-[max(2.5rem,15dvh)] pb-10 duration-200 fade-in-0 motion-reduce:animate-none">
+      {face && <Face mood={face} className="mx-auto mb-6 size-[84px]" />}
       <h1 className="text-center text-[1.75rem] leading-tight tracking-tight text-balance">{title}</h1>
       {text && <p className="mt-3 text-center text-[15px] leading-[22px] text-pretty text-muted-foreground">{text}</p>}
       {children && <div className="mt-8">{children}</div>}
@@ -114,13 +116,13 @@ function AskAgain({ children }: { children: string }) {
 }
 
 export const SetupClosed = () => (
-  <EntryPage title="Setup is closed" text="No admin account was created in the first minutes after the service started. Restart the service to open it again.">
+  <EntryPage face="asleep" title="Setup is closed" text="No admin account was created in the first minutes after the service started. Restart the service to open it again.">
     <AskAgain>Check again</AskAgain>
   </EntryPage>
 );
 
 export const Unreachable = ({ message }: { message: string }) => (
-  <EntryPage title="Can't reach the server" text={message}>
+  <EntryPage face="asleep" title="Can't reach the server" text={message}>
     <AskAgain>Try again</AskAgain>
   </EntryPage>
 );

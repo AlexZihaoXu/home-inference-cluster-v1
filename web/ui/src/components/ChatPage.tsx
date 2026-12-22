@@ -15,6 +15,7 @@ import { useSmoothText } from "@/lib/use-smooth-text";
 import { useApp } from "@/state";
 import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Face } from "./Face";
 import { AnswerActions } from "./AnswerActions";
 import { Composer } from "./Composer";
 import { ImagePreview } from "./ImagePreview";
@@ -245,6 +246,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   if (missing) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <Face mood="sad" className="mb-2 size-[84px]" />
         <p className="text-[15px]">This chat doesn't exist, or it was an incognito chat that expired.</p>
         <Button className="rounded-full" onClick={() => navigate("/", true)}>
           New chat

@@ -62,16 +62,16 @@ export function SharePage() {
   if (session.kind === "in") return <ChooseOwnPassword user={session.user} />;
   if (now.kind === "failed") {
     return (
-      <EntryPage title="This can't be shown right now" text={now.message}>
+      <EntryPage face="asleep" title="This can't be shown right now" text={now.message}>
         <Button variant="outline" className={WIDE} onClick={() => void load()}>Try again</Button>
       </EntryPage>
     );
   }
   if (signingIn) return <SignIn title="Sign in to open it" />;
   return now.signedIn ? (
-    <EntryPage title="This isn't available" text="The link may be wrong or turned off, or it isn't shared with your account." />
+    <EntryPage face="sad" title="This isn't available" text="The link may be wrong or turned off, or it isn't shared with your account." />
   ) : (
-    <EntryPage title="This isn't available" text="The link may be wrong or turned off. If it was shared with you, sign in to open it.">
+    <EntryPage face="sad" title="This isn't available" text="The link may be wrong or turned off. If it was shared with you, sign in to open it.">
       <Button variant="outline" className={WIDE} onClick={() => setSigningIn(true)}>Sign in</Button>
     </EntryPage>
   );

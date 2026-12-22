@@ -1,0 +1,12 @@
+/* The face's small life: a breath, a blink, a "z". It rests on its lower edge. */
+.face-all { transform-origin: 16px 30px; animation: face-breathe 4.5s ease-in-out infinite; }
+.face-eyes { transform-box: fill-box; transform-origin: center; animation: face-blink 5.5s 1.2s infinite; }
+.face-z { opacity: 0; animation: face-z 4.5s ease-in-out infinite; }
+.face-z-2 { animation-delay: 0.7s; }
+@keyframes face-breathe { 50% { transform: scale(1.015, 0.975); } }
+@keyframes face-blink { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(0.1); } }
+@keyframes face-z { 0%, 100% { opacity: 0; transform: translate(-1px, 2px); } 35%, 65% { opacity: 0.9; transform: none; } 90% { opacity: 0; transform: translate(1px, -2px); } }
+@media (prefers-reduced-motion: reduce) {
+  .face-all, .face-eyes { animation: none; }
+  .face-z { animation: none; opacity: 0.9; }
+}
