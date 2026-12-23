@@ -138,6 +138,10 @@ class FakeNode {
   /** Others use it too: this many of the next requests have to wait there first. */
   full = 0;
   finish = "tool_calls";
+  /** With slots of different sizes: who has the one large slot, and those who wait for it. Its models are "large". */
+  large = false;
+  queue: Array<() => void> = [];
+  order: string[] = [];
   constructor(readonly script: J[]) {}
 
   static error(status: number, code: string) {
@@ -172,6 +176,18 @@ class FakeNode {
         yield enc.encode(": keep-alive\n\n");
         yield line({ choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: null }], ...(body.resume_id ? {} : { reasoning_effort: "low" }) });
         if (self.full-- > 0) for (const queued of [true, false]) yield line({ choices: [], queued });
+        if (body.model.startsWith("large")) {
+          while (self.large) {
+            yield line({ choices: [], queued: true, queue: { slots: 1, waiting: self.queue.length + 1 } });
+            await new Promise<void>((r) => self.queue.push(r));
+            if (signal.aborted) self.queue.shift()?.();
+            signal.throwIfAborted();
+          }
+          if (self.large) throw new Error("two in one slot");
+          self.large = true;
+          yield line({ choices: [], queued: false });
+        }
+        self.order.push(body.model);
         let at = from.at;
         let paused = "";
         for (; at < from.script.length; at++) {
@@ -185,6 +201,10 @@ class FakeNode {
           yield line({ choices: [{ index: 0, delta: from.script[at], finish_reason: null }] });
         }
         self.writing--;
+        if (body.model.startsWith("large")) {
+          self.large = false;
+          self.queue.shift()?.();
+        }
         yield line({ choices: [{ index: 0, delta: {}, finish_reason: paused ? "paused" : self.finish, ...(paused ? { resume_id: paused } : {}) }] });
         const n = at - from.at;
         yield line({
@@ -211,10 +231,10 @@ const SCRIPT: J[] = [
 ];
 const URL = "http://node/v1/chat/completions";
 
-const ask = (q: NodeQueue, c: Caller | typeof fetch, o: { signal?: AbortSignal; usage?: boolean } = {}) =>
+const ask = (q: NodeQueue, c: Caller | typeof fetch, o: { signal?: AbortSignal; usage?: boolean; model?: string } = {}) =>
   (typeof c === "function" ? c : q.caller(c))(URL, {
     method: "POST", signal: o.signal, headers: { Authorization: "Bearer k" },
-    body: JSON.stringify({ model: "m", messages: [{ role: "user", content: "hi" }], stream: true, ...(o.usage === false ? {} : { stream_options: { include_usage: true } }) }),
+    body: JSON.stringify({ model: o.model ?? "m", messages: [{ role: "user", content: "hi" }], stream: true, ...(o.usage === false ? {} : { stream_options: { include_usage: true } }) }),
   });
 
 async function read(res: Response) {
@@ -412,6 +432,57 @@ describe("slices", () => {
     expect(waits).toEqual([true, false, true, false]);
     expect(r.deltas).toEqual([{ role: "assistant", content: "" }, ...SCRIPT]);
     expect(r.chunks.some((c: J) => "queued" in c)).toBe(false);
+  });
+
+  test("two that need the large slot take turns there and don't take the others' turns", async () => {
+    const node = new FakeNode(Array.from({ length: 24 }, (_, i) => ({ content: `${i} ` })));
+    node.delay = 2;
+    node.finish = "stop";
+    const q = new NodeQueue(3, { fetch: node.fetch });
+    q.turns.setSlots(3); // two small ones and a large one
+    const rounds: Record<string, Array<{ ms: number; share: number } | null>> = {};
+    const waits: Record<string, boolean[]> = {};
+    const say = (name: string) => ask(q, { chat: name, onWait: (w) => (waits[name] ??= []).push(w), onRound: (r) => (rounds[name] ??= []).push(r) }, { model: name }).then(read);
+    const big = [say("large1")];
+    await Bun.sleep(30); // it has written a few parts alone
+    big.push(say("large2"));
+    await Bun.sleep(10);
+    expect([q.turns.count, q.turns.aside]).toEqual([{ writing: 1, waiting: 0 }, 1]);
+    const small = [say("s1"), say("s2")]; // both have a slot at once, though three came before the second
+    await Bun.sleep(4);
+    expect([q.turns.count, q.turns.aside]).toEqual([{ writing: 3, waiting: 0 }, 1]);
+    const all = await Promise.all([...big, ...small]);
+    for (const r of all) expect(r.deltas.map((d) => d.content).join("")).toBe(Array.from({ length: 24 }, (_, i) => `${i} `).join(""));
+    expect([waits.s1, waits.s2]).toEqual([undefined, undefined]);
+    expect(rounds.s1!.every((r) => r === null)).toBe(true);
+    // One after the other in the large slot; from the second turn on each has twice as long there.
+    const turns = node.order.filter((m) => m.startsWith("large"));
+    const both = turns.slice(turns.indexOf("large2"), turns.lastIndexOf("large1") + 1);
+    expect(both.length).toBeGreaterThan(2);
+    expect(both.every((m, i) => m !== both[i - 1])).toBe(true);
+    expect(node.requests.filter((r) => r.model === "large1").map((r) => r.pause_after)).toEqual(expect.arrayContaining([3, 6]));
+    // Half of the time is theirs, and once one is over the other has it all.
+    expect(rounds.large2!.some((r) => r?.share === 0.5)).toBe(true);
+    expect(rounds.large2!.at(-1)).toBeNull();
+    expect([q.turns.count, q.turns.aside]).toEqual([{ writing: 0, waiting: 0 }, 0]);
+  });
+
+  test("stopped while it waits for the large slot: nothing of it stays", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.delay = 5;
+    const q = new NodeQueue(100, { fetch: node.fetch });
+    q.turns.setSlots(2);
+    const first = ask(q, { chat: "a" }, { model: "large1" }).then(read);
+    await Bun.sleep(5);
+    const stop = new AbortController();
+    const second = ask(q, { chat: "b" }, { model: "large2", signal: stop.signal }).then(read).catch((e: Error) => e.name);
+    await Bun.sleep(10);
+    expect([q.turns.count, q.turns.aside]).toEqual([{ writing: 1, waiting: 0 }, 1]);
+    stop.abort();
+    expect(await second).toBe("AbortError");
+    expect([q.turns.count, q.turns.aside]).toEqual([{ writing: 1, waiting: 0 }, 0]);
+    expect((await first).done).toBe(true);
+    expect([q.turns.count, q.turns.aside]).toEqual([{ writing: 0, waiting: 0 }, 0]);
   });
 
   test("the node's errors reach the caller as before", async () => {

@@ -78,6 +78,8 @@ class Moved extends Error {}
 export class Turns {
   private busy = 0;
   private writing: Array<Pick<Ticket, "chat" | "person">> = [];
+  /** Those who have a turn, but wait inside the node for a slot that is large enough for them. */
+  private apart: Array<Pick<Ticket, "chat" | "person">> = [];
   private waiting: Ticket[] = [];
   /** The people who were let in, with how many of their replies aren't over. */
   private readonly inside = new Map<string, number>();
@@ -135,6 +137,29 @@ export class Turns {
   /** How many write now, and how many wait. */
   get count(): { writing: number; waiting: number } {
     return { writing: this.busy, waiting: this.waiting.length };
+  }
+
+  /** How many wait inside the node for a large slot. */
+  get aside(): number {
+    return this.apart.length;
+  }
+
+  /** Whether only some of the slots are large enough, when so many are. */
+  isSome(slots: number): boolean {
+    return slots < this.slots;
+  }
+
+  /** Its turn has come, but it waits inside the node for one of the large slots: the others are for someone else meanwhile. */
+  stepAside(chat: string) {
+    this.busy--;
+    this.apart.push(...this.writing.splice(this.writing.findIndex((w) => w.chat === chat), 1));
+    this.next();
+  }
+
+  /** It has its slot now. For a moment there can be one more than slots: the node lets that one wait. */
+  stepBack(chat: string) {
+    this.busy++;
+    this.writing.push(...this.apart.splice(this.apart.findIndex((w) => w.chat === chat), 1));
   }
 
   /** Sends away those who wait and haven't begun. */
@@ -275,9 +300,15 @@ export class NodeQueue {
     return this.written.tokens >= 100 && this.written.ms > 0 ? (this.written.tokens / this.written.ms) * 1000 : null;
   }
 
-  private round(): Round | null {
-    const { share } = this.turns;
-    return share < 1 ? { ms: Math.round((this.slice() / (this.tokensPerS ?? SPEED_GUESS)) * 1000 / share), share } : null;
+  /** `large`: the part of the time this reply has one of the large slots, when it shares those with others. */
+  private round(large: number | null): Round | null {
+    const share = Math.min(this.turns.share, large ?? 1);
+    return share < 1 ? { ms: Math.round((this.sliceFor(large) / (this.tokensPerS ?? SPEED_GUESS)) * 1000 / share), share } : null;
+  }
+
+  /** Those who take turns in a large slot are put away and fetched again each time, up to a second for a long conversation. */
+  private sliceFor(large: number | null): number {
+    return this.slice() * (large === null ? 1 : 2);
   }
 
   private measured(tokens: number, ms: number) {
@@ -343,7 +374,14 @@ export class NodeQueue {
     this.counting.add(save);
 
     let writing = false; // this reply holds one of the node's slots
+    let apart = false; // or waits there for a large one
+    let large: number | null = null; // its part of the time in those, when it had to wait for one the last time
+    const stepBack = () => {
+      if (apart) this.turns.stepBack(c.chat);
+      apart = false;
+    };
     const give = () => {
+      stepBack();
       if (writing) this.turns.give(c.chat);
       writing = false;
     };
@@ -410,15 +448,24 @@ export class NodeQueue {
       let clean = true;
       let next: string | undefined;
       let ended = false;
+      let heard = false; // of a wait for a large slot
       const silent = resumeId ? setTimeout(() => wait(true), this.opt.silentMs ?? SILENT_MS) : undefined;
       try {
         alive();
         for await (const e of readEvents(res, alive)) {
           if (e.error) return { error: e.error, clean };
           if (typeof e.queued === "boolean") {
-            // The node's slots are busy with requests that don't come from here.
+            // The node's slots are busy with requests that don't come from here, or it needs one of the large ones.
             clearTimeout(silent);
             wait(e.queued);
+            const { slots, waiting } = (e.queue ?? {}) as { slots?: unknown; waiting?: unknown };
+            if (!e.queued) stepBack();
+            else if (typeof slots === "number" && typeof waiting === "number" && slots > 0 && this.turns.isSome(slots)) {
+              if (!apart) this.turns.stepAside(c.chat);
+              apart = heard = true;
+              const now = slots / (slots + Math.max(1, waiting));
+              if (now !== large) c.onRound?.(this.round((large = now)));
+            }
             continue;
           }
           const choice = e.choices?.[0];
@@ -428,6 +475,8 @@ export class NodeQueue {
             talk.free();
             clearTimeout(silent);
             wait(false);
+            stepBack();
+            if (large !== null && !heard) c.onRound?.(this.round((large = null))); // it has the slot for itself again
             all.goesOn();
             if (resumeId) this.paused.delete(resumeId);
           }
@@ -459,8 +508,8 @@ export class NodeQueue {
           if (!c.short) turn.leave ??= () => this.turns.leave(c.person ?? c.chat);
           if (!resumeId) wait(false);
         }
-        c.onRound?.(this.round());
-        if (turn.left <= 0) turn.left = this.slice();
+        c.onRound?.(this.round(large));
+        if (turn.left <= 0) turn.left = this.sliceFor(large);
         if (!resumeId) all.queuedMs = performance.now() - out.since;
         asked = true;
         const r = await part();
@@ -498,7 +547,7 @@ export class NodeQueue {
         turn.left = 0;
         signal.throwIfAborted();
         if (this.turns.someoneWaits) {
-          c.onRound?.(this.round());
+          c.onRound?.(this.round(large));
           give();
         }
       }

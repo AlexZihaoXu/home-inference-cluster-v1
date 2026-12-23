@@ -178,7 +178,7 @@ export class ComputeNode {
     const c = this.queue.turns.count;
     const slots = this.slots ?? Infinity;
     const running = Math.min(slots, c.writing + this.others);
-    return { running, waiting: c.waiting + (c.writing + this.others - running) };
+    return { running, waiting: c.waiting + this.queue.turns.aside + (c.writing + this.others - running) };
   }
 
   /** Seconds until a new reply gets its turn, about: how many slices come first, and how long one takes. */
@@ -192,7 +192,7 @@ export class ComputeNode {
   /** The share of its slots in use. */
   get fullness(): number {
     const c = this.queue.turns.count;
-    return this.slots ? (c.writing + c.waiting + this.others + this.coming) / this.slots : 0;
+    return this.slots ? (c.writing + c.waiting + this.queue.turns.aside + this.others + this.coming) / this.slots : 0;
   }
 
   private get sliceS(): number {
@@ -233,7 +233,8 @@ export class ComputeNode {
   private async ask(link: NodeLink) {
     const key = this.key;
     const timeoutMs = this.opt.times?.timeoutMs;
-    const before = this.queue.turns.count.writing;
+    const ours = () => this.queue.turns.count.writing + this.queue.turns.aside;
+    const before = ours();
     let got: [Json, Json, Json] | null = null;
     let problem: NodeError | null = null;
     try {
@@ -256,7 +257,7 @@ export class ComputeNode {
     }
     else {
       this.failures = 0;
-      this.learn(...got!, Math.max(before, this.queue.turns.count.writing));
+      this.learn(...got!, Math.max(before, ours()));
     }
     this.opt.changed(this);
   }

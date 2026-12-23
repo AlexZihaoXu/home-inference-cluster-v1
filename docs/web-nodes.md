@@ -43,6 +43,11 @@ page then shows the text at the average over one round, about half a round behin
 General, "Even pace", saved in the browser). What is saved isn't held back. Programs get the same unless the owner of the key turns it off
 ("Even pace for API keys", saved in the account; `web/server/src/outside/even.ts`).
 
+**Slots of different sizes** ([node-api.md](node-api.md#slots-of-different-sizes)): which slot a conversation gets is the
+node's matter. A reply that has to wait there for one of the large slots gives its turn to someone who fits in a small one. Those who
+share a large slot take turns in it, each for twice as many tokens as usual, because putting a long conversation away and
+fetching it again takes up to a second; their pages show an even pace over that round, the others' don't notice.
+
 **Only what's new goes there.** Nodes remember conversations for about 10 minutes ([node-api.md](node-api.md#sending-only-whats-new)),
 so the server sends each one only the messages it doesn't have, for the chats and for every program with an API key. It keeps the
 names of conversations (hashes) for that, never their content; pictures of a chat are only read from the disk when a node
