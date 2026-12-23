@@ -11,10 +11,8 @@ export interface Answering {
   answer: ((item: string, a: { choice: number } | { text: string }) => Promise<void>) | null;
   /** The computer's name. */
   where: string;
-  /** Replies aren't allowed yet: they can be. */
-  locked: boolean;
 }
-export const AnsweringContext = createContext<Answering>({ answer: null, where: "", locked: false });
+export const AnsweringContext = createContext<Answering>({ answer: null, where: "" });
 
 /** With its line breaks, and each line in its own direction. */
 const ASIS = "break-words whitespace-pre-wrap [unicode-bidi:plaintext]";
@@ -38,7 +36,7 @@ function lines(el: HTMLElement | null) {
 }
 
 export function Question({ item }: { item: QuestionItem }) {
-  const { answer, where, locked } = useContext(AnsweringContext);
+  const { answer, where } = useContext(AnsweringContext);
   const [busy, setBusy] = useState<number | "text" | null>(null);
   const [writing, setWriting] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -132,7 +130,7 @@ export function Question({ item }: { item: QuestionItem }) {
               </Button>
             </form>
           )}
-          {!answer && <p className="mt-3 text-[13px] leading-5 text-muted-foreground">{locked ? `Answer it on ${where}, or allow replies below.` : `Answer it on ${where}.`}</p>}
+          {!answer && <p className="mt-3 text-[13px] leading-5 text-muted-foreground">Answer it on {where}.</p>}
         </>
       )}
     </div>

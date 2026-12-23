@@ -607,8 +607,8 @@ ask_follow() {
   [ "${PICKED[0]}" = 1 ] || return
   if [ -L "$HIC_DIR" ]; then return; fi # somebody works on it
   if [ -n "$HIC" ] && [ "$WHAT" = update ]; then FOLLOW=1; return; fi
-  block "Follow pi from $PRODUCT?" '' 'Adds /remote to pi: it shows a session on your page, live, and you can reply from there. Nothing is shared until you type it.' ${HIC_OTHER:+"Now it's $HIC_OTHER that it is followed from. This takes its place."}
-  if yes_no "$(if [ -n "$HIC" ] || [ -z "$HIC_ASKED" ]; then echo yes; else echo no; fi)"; then FOLLOW=1; answered 'Follow pi' 'yes, with /remote'; else answered 'Follow pi' no; fi
+  block "Follow pi from $PRODUCT?" '' 'Adds /remote-control to pi: it shows a session on your page, live, and you can reply from there. Nothing is shared until you type it.' ${HIC_OTHER:+"Now it's $HIC_OTHER that it is followed from. This takes its place."}
+  if yes_no "$(if [ -n "$HIC" ] || [ -z "$HIC_ASKED" ]; then echo yes; else echo no; fi)"; then FOLLOW=1; answered 'Follow pi' 'yes, with /remote-control'; else answered 'Follow pi' no; fi
 }
 
 # WEB: whether to install pi-web-access, which isn't ours. Only with npm behind pi: with another, its dependencies can't be held
@@ -1033,7 +1033,7 @@ prepare_package() {
   while IFS= read -r file; do cmp -s "$TMP/hic/$file" "$HIC_DIR/$file" || break; file=''; done <"$TMP/list"
   if [ -z "$file" ]; then also "$HIC_DIR" same '' 0; return; fi
   if [ -z "$FOLLOW" ] || { [ -n "$HIC" ] && [ "$file" = hic.json ]; }; then also "$HIC_DIR/hic.json" answers 'your answers, for next time' 0; return; fi
-  if [ -z "$HIC" ]; then also "$HIC_DIR" package "hic $now" 0 "followed from $PRODUCT with /remote, by the package hic $now"
+  if [ -z "$HIC" ]; then also "$HIC_DIR" package "hic $now" 0 "followed from $PRODUCT with /remote-control, by the package hic $now"
   elif [ "$HIC" = "$now" ]; then also "$HIC_DIR" package "hic $now" 0 "hic $now as it should be"
   else also "$HIC_DIR" package "hic $HIC → $now" 0 "hic $HIC → $now"; fi
 }
@@ -1230,7 +1230,7 @@ finish() {
   trap - INT
   for i in "${WRITTEN[@]}"; do [ "${OF[i]}" != 0 ] || pi_changed=1; done
   if [ "$WHAT" = update ]; then
-    [ -z "$pi_changed$WEB" ] || { printf '\n'; hint "A pi that is open takes it over with /reload$([ -z "$FOLLOW" ] || [ -n "$HIC" ] || printf ', then /remote shows its session on %s' "$PRODUCT")"; }
+    [ -z "$pi_changed$WEB" ] || { printf '\n'; hint "A pi that is open takes it over with /reload$([ -z "$FOLLOW" ] || [ -n "$HIC" ] || printf ', then /remote-control shows its session on %s' "$PRODUCT")"; }
     printf '\n'
     return
   fi
@@ -1238,7 +1238,7 @@ finish() {
   LEFT=() RIGHT=()
   if [ "${PICKED[0]}" = 1 ]; then
     if ours_first 0; then LEFT+=(pi) RIGHT+=(''); else LEFT+=("pi --model $ID/${MODEL_IDS[BEST]}") RIGHT+=(''); fi
-    if [ "${INSTALLED[0]}" != 1 ]; then RIGHT[0]='not installed here yet: https://pi.dev'; elif [ -n "$FOLLOW" ]; then RIGHT[0]="then /remote to follow it from $PRODUCT"; fi
+    if [ "${INSTALLED[0]}" != 1 ]; then RIGHT[0]='not installed here yet: https://pi.dev'; elif [ -n "$FOLLOW" ]; then RIGHT[0]="then /remote-control to follow it from $PRODUCT"; fi
   fi
   if [ "${PICKED[1]}" = 1 ]; then
     LEFT+=(opencode)
@@ -1260,7 +1260,7 @@ remove() {
   for file in "$PI_DIR/settings.json" "$PI_DIR/models.json" "$PI_DIR/auth.json" "$OPENCODE_FILE"; do
     if [ "$file" = "$OPENCODE_FILE" ] && [ -d "$HIC_DIR" ] && [ -z "$HIC_OTHER" ]; then
       here=1 LEFT+=("$(short "$HIC_DIR")")
-      if [ -f "$HIC_DIR/package.json" ]; then RIGHT+=('the package, permission for replies'); else RIGHT+=('your answers'); fi
+      if [ -f "$HIC_DIR/package.json" ]; then RIGHT+=('the package'); else RIGHT+=('your answers'); fi
     fi
     parts=''
     for name in "${ids[@]}"; do what=$(ours_in "$file" "$name"); case ", $parts, " in *", $what, "*) ;; *) parts=${parts:+$parts, }$what ;; esac; done

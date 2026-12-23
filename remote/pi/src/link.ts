@@ -19,9 +19,11 @@ export interface LinkOptions {
   up: (on: boolean) => void;
   /** Too much was waiting, so what pages were to be told was thrown away; now there's room again. */
   lost: () => void;
+  /** How long the server took to answer, in ms; null: it has been silent for too long. */
+  beat?: (ms: number | null) => void;
   make?: (url: string) => Socket;
   /** For tests: how long things take, in ms. */
-  quiet?: number; dead?: number; first?: number; most?: number; answer?: number;
+  every?: number; dead?: number; first?: number; most?: number; answer?: number;
 }
 
 /** What a page is told, which it can get again as a whole. */
@@ -46,8 +48,11 @@ export class Link {
   private room = BURST;
   private turns = AT_ONCE;
   private roomAt = Date.now();
-  private said = 0;
   private heard = 0;
+  /** The question that is on its way: its number, and when it was asked. */
+  private asked: { n: number; at: number } | undefined;
+  private askedAt = 0;
+  private beats = 0;
   private again: ReturnType<typeof setTimeout> | undefined;
   private pump: ReturnType<typeof setTimeout> | undefined;
   private watch: ReturnType<typeof setInterval> | undefined;
@@ -64,18 +69,28 @@ export class Link {
     this.socket = socket;
     this.heard = Date.now();
     const mine = (f: (e: any) => void) => (e: any) => { if (this.socket === socket) try { f(e); } catch { this.drop(); } };
-    socket.addEventListener("open", mine(() => { this.said = Date.now(); socket.send(JSON.stringify(this.o.hello())); }));
+    socket.addEventListener("open", mine(() => socket.send(JSON.stringify(this.o.hello()))));
     socket.addEventListener("message", mine((e) => this.message(e.data)));
     socket.addEventListener("close", mine(() => this.drop()));
     socket.addEventListener("error", mine(() => this.drop()));
     clearInterval(this.watch);
-    const quiet = this.o.quiet ?? 25_000;
+    const every = this.o.every ?? 10_000;
     this.watch = setInterval(mine(() => {
       const now = Date.now();
       if (now - this.heard > (this.ready ? (this.o.dead ?? 90_000) : (this.o.answer ?? 10_000))) this.drop();
-      else if (this.ready && now - this.said >= quiet) { this.said = now; socket.send('{"t":"ping"}'); }
-    }) as () => void, Math.min(5000, quiet / 5));
+      else if (this.ready) {
+        if (this.asked && performance.now() - this.asked.at > every / 2) this.o.beat?.(null);
+        if (now - this.askedAt >= every) this.ask();
+      }
+    }) as () => void, Math.min(2500, every / 4));
     this.watch.unref?.();
+  }
+
+  /** Asks how far it is. One question at a time: one without an answer says enough. */
+  private ask(): void {
+    this.askedAt = Date.now();
+    if (!this.asked) this.asked = { n: ++this.beats, at: performance.now() };
+    this.socket?.send(JSON.stringify({ t: "ping", n: this.asked.n }));
   }
 
   private message(data: unknown): void {
@@ -84,11 +99,19 @@ export class Link {
     let m: Heard;
     try { m = JSON.parse(data) as Heard; } catch { return; }
     if (m === null || typeof m !== "object" || typeof m.t !== "string" || m.t === "ping") return;
+    if (m.t === "pong") {
+      if (!this.asked || m.n !== this.asked.n) return;
+      const ms = performance.now() - this.asked.at;
+      this.asked = undefined;
+      this.o.beat?.(ms);
+      return;
+    }
     if (m.t === "welcome") {
       this.ready = true;
       this.tries = 0;
       this.o.hear(m);
       this.o.up(true);
+      this.ask();
       return;
     }
     if (m.t === "no") {
@@ -105,6 +128,7 @@ export class Link {
     const socket = this.socket, was = this.ready;
     this.socket = undefined;
     this.ready = false;
+    this.asked = undefined;
     this.queue = [];
     this.bytes = 0;
     this.lost = false;
@@ -164,7 +188,6 @@ export class Link {
         this.bytes -= q.bytes;
         this.room -= q.bytes;
         this.turns--;
-        this.said = now;
         socket.send(q.text);
       }
     } catch { this.drop(); return; }

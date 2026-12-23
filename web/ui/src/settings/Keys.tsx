@@ -284,7 +284,7 @@ function SetUpAgent({ models }: { models: OfferedModel[] }) {
   const [on, setOn] = useState<System>(() => (/^Win/.test(navigator.platform) ? "windows" : "unix"));
   return (
     <div className="mt-[var(--set-part-gap)]">
-      <Part title="Set up a coding agent" description="Adds the models here to pi or opencode on your computer, and to pi the command /remote, to follow it from the Code page. It asks first, and keeps your other settings.">
+      <Part title="Set up a coding agent" description="Adds the models here to pi or opencode on your computer, and to pi the command /remote-control, to follow it from the Code page. It asks first, and keeps your other settings.">
         <div data-setting="Set up a coding agent">
           <CodeBox label="Command" kinds={SYSTEMS} kind={on} onKind={setOn} text={setupCommand(on, location.origin)} language={on === "unix" ? "bash" : "powershell"} what="the command" />
           <p className="set-note mt-3">

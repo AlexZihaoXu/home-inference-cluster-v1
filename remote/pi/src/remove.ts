@@ -5,7 +5,7 @@ import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSy
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { member, parse, say, take, type Node } from "./json.ts";
-import { Permission } from "./permission.ts";
+import { Computer } from "./computer.ts";
 
 /** Beside package.json, from the setup script: which provider in pi's settings is HIC, and where it is. */
 export interface Setup { provider: string; address: string }
@@ -41,7 +41,7 @@ export type What = "all" | "plugin";
 /** What this package consists of; anything else in its folder isn't ours to delete. */
 const OURS = [
   "package.json", "hic.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", "state.json",
-  ...["feed", "index", "items", "json", "link", "look", "permission", "protocol", "provider", "questions", "remove", "secrets", "share", "threads", "view", "waiting"].map((n) => `src/${n}.ts`),
+  ...["computer", "feed", "index", "items", "json", "link", "look", "permission", "protocol", "provider", "questions", "remove", "secrets", "share", "threads", "view", "waiting"].map((n) => `src/${n}.ts`),
 ];
 
 const real = (p: string): string => { try { return realpathSync(p); } catch { return resolve(p); } };
@@ -157,7 +157,7 @@ export async function tellServer(plan: Plan, ms = 3000): Promise<boolean> {
   const kept = read(stateFile(plan.agentDir));
   if (!plan.setup || !t || !kept) return false;
   try {
-    const key = say(t, member(parse(t, true), plan.setup.provider, "key")), device = new Permission(stateFile(plan.agentDir)).device();
+    const key = say(t, member(parse(t, true), plan.setup.provider, "key")), device = new Computer(stateFile(plan.agentDir)).device();
     if (!key || !device) return false;
     const r = await fetch(`${plan.setup.address}/v1/remote/device?id=${encodeURIComponent(device)}`, { method: "DELETE", headers: { authorization: `Bearer ${key}` }, redirect: "error", signal: AbortSignal.timeout(ms) });
     return r.ok;

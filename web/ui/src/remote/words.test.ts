@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { byComputer, change } from "./list.ts";
 import type { Row } from "./types.ts";
 import { sourcesOf, webStep } from "./web-items.ts";
-import { ago, codeOf, inPairs, offline, pathParts, plain, size, stateOf, wait } from "./words.ts";
+import { ago, offline, pathParts, plain, size, stateOf } from "./words.ts";
 
 const now = new Date(2026, 11, 23, 15, 0).getTime();
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -23,15 +23,12 @@ test("the state in words and as a mark", () => {
   expect(stateOf({ state: null, ended: null, since: null, live: false, seenAt: now - DAY - HOUR }, now)).toEqual({ tone: "off", words: "Offline since yesterday" });
 });
 
-test("numbers, paths, codes", () => {
+test("numbers, paths", () => {
   expect([840, 3400, 9960, 34_120, 307_200, 999_600, 1_250_000].map(size)).toEqual(["840", "3.4k", "10k", "34k", "307k", "1M", "1.3M"]);
-  expect([45, 60, 65].map(wait)).toEqual(["45 s", "1 min", "1 min 5 s"]);
   expect(pathParts("src/auth/link.ts")).toEqual({ dir: "src/auth", name: "/link.ts" });
   expect(pathParts("C:\\work\\a.ts")).toEqual({ dir: "C:\\work", name: "\\a.ts" });
   expect(pathParts("src/files/")).toEqual({ dir: "src", name: "/files/" });
   expect([pathParts("a.ts"), pathParts("/etc")]).toEqual([{ dir: "", name: "a.ts" }, { dir: "", name: "/etc" }]);
-  expect(codeOf(" k7-42 qmz")).toBe("K742QM");
-  expect(["K", "K7", "K74", "K742QM"].map(inPairs)).toEqual(["K", "K7", "K7 4", "K7 42 QM"]);
 });
 
 test("a terminal's output as text", () => {

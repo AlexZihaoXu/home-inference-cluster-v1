@@ -1,5 +1,5 @@
 // The rows of remote sessions: name, folder, computer, last seen. It's all that is kept of them, with when each
-// computer was first seen and paired. Every question names the person, so that nobody's row is ever found for someone else.
+// computer was first seen. Every question names the person, so that nobody's row is ever found for someone else.
 
 import type { Database } from "bun:sqlite";
 import { newId } from "../db.ts";
@@ -17,7 +17,6 @@ export interface RemoteRow {
   seen_at: number;
   /** Of the computer. */
   first_seen_at: number;
-  paired_at: number | null;
 }
 export interface Device { id: string; name: string; os: string }
 export interface Session { id: string; name: string; folder: string }
@@ -28,7 +27,7 @@ export const MAX_ROWS = 200;
 /** Our id of a computer. The same computer of two people has two, and pi's own is known only to pi. */
 export const deviceId = (userId: string, id: string) => new Bun.CryptoHasher("sha256").update(JSON.stringify([userId, id])).digest("hex").slice(0, 32);
 
-/** A computer counts as new for so long, or until it took a code that was typed here. */
+/** A computer counts as new for so long. */
 export const NEW_MS = 24 * 60 * 60_000;
 
 const ROWS = "SELECT * FROM remote_sessions JOIN remote_devices USING (user_id, device_id)";
@@ -67,12 +66,7 @@ export class RemoteRows {
     }).immediate();
   }
 
-  isNew = (row: RemoteRow) => row.paired_at === null && this.now() - row.first_seen_at < NEW_MS;
-
-  /** The person typed a code that the computer took. */
-  paired(userId: string, device: string) {
-    this.db.query("UPDATE remote_devices SET paired_at = ? WHERE user_id = ? AND device_id = ?").run(this.now(), userId, device);
-  }
+  isNew = (row: RemoteRow) => this.now() - row.first_seen_at < NEW_MS;
 
   /** The next time it's a new computer. */
   forget(userId: string, device: string) {
@@ -98,8 +92,7 @@ export class RemoteRows {
     if (!ids.length) return;
     this.db.transaction(() => {
       for (const id of ids) this.db.query("DELETE FROM remote_sessions WHERE user_id = ? AND id = ?").run(userId, id);
-      // Of a computer without rows only that it was paired is still of use.
-      this.db.query("DELETE FROM remote_devices WHERE user_id = ?1 AND paired_at IS NULL AND device_id NOT IN (SELECT device_id FROM remote_sessions WHERE user_id = ?1)").run(userId);
+      this.db.query("DELETE FROM remote_devices WHERE user_id = ?1 AND device_id NOT IN (SELECT device_id FROM remote_sessions WHERE user_id = ?1)").run(userId);
     }).immediate();
   }
 }

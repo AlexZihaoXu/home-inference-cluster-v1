@@ -857,9 +857,9 @@
     if ($picked -contains 0 -and -not $link) {
       if ($Hic.Version -and $what -eq 'update') { $follow = $true }
       else {
-        Block "Follow pi from $($Product)?" '' (@('Adds /remote to pi: it shows a session on your page, live, and you can reply from there. Nothing is shared until you type it.') + @(if ($Hic.Other) { "Now it's $($Hic.Other) that it is followed from. This takes its place." }))
+        Block "Follow pi from $($Product)?" '' (@('Adds /remote-control to pi: it shows a session on your page, live, and you can reply from there. Nothing is shared until you type it.') + @(if ($Hic.Other) { "Now it's $($Hic.Other) that it is followed from. This takes its place." }))
         $follow = YesNo ($Hic.Version -or -not $Hic.Asked)
-        Answered 'Follow pi' $(if ($follow) { 'yes, with /remote' } else { 'no' })
+        Answered 'Follow pi' $(if ($follow) { 'yes, with /remote-control' } else { 'no' })
       }
     }
     # Whether to install pi-web-access, which isn't ours. Only with npm behind pi: with another, its dependencies can't be held at
@@ -887,7 +887,7 @@
       elseif ($drop) { $plans += Also $HicFolder 'drop' 'removed' 0 "not followed from $Product any more" }
       elseif (-not $different.Count) { }
       elseif (-not $follow -or ($Hic.Version -and $different.Count -eq 1 -and $different[0] -eq 'hic.json')) { $plans += Also (Join-Path $HicFolder 'hic.json') 'answers' 'your answers, for next time' 0 }
-      elseif (-not $Hic.Version) { $plans += Also $HicFolder 'package' "hic $HicVersion" 0 "followed from $Product with /remote, by the package hic $HicVersion" }
+      elseif (-not $Hic.Version) { $plans += Also $HicFolder 'package' "hic $HicVersion" 0 "followed from $Product with /remote-control, by the package hic $HicVersion" }
       elseif ($Hic.Version -eq $HicVersion) { $plans += Also $HicFolder 'package' "hic $HicVersion" 0 "hic $HicVersion as it should be" }
       else { $plans += Also $HicFolder 'package' "hic $($Hic.Version) $Arrow $HicVersion" 0 "hic $($Hic.Version) $Arrow $HicVersion" }
 
@@ -967,13 +967,13 @@
     }
 
     if ($what -eq 'update') {
-      if (@($written | Where-Object { $_.Agent -eq 0 }).Count -or $web -eq 'yes') { Say ''; Hint "A pi that is open takes it over with /reload$(if ($follow -and -not $Hic.Version) { ", then /remote shows its session on $Product" })" }
+      if (@($written | Where-Object { $_.Agent -eq 0 }).Count -or $web -eq 'yes') { Say ''; Hint "A pi that is open takes it over with /reload$(if ($follow -and -not $Hic.Version) { ", then /remote-control shows its session on $Product" })" }
       Say ''
       return
     }
     Title $(if ($byHand) { 'After that, start with' } else { 'Start with' })
     $table = @()
-    if ($picked -contains 0) { $table += , @("pi$(if (-not $first[0]) { " --model $Id/$($Models[$best].Id)" })", $(if (-not $have[0]) { 'not installed here yet: https://pi.dev' } elseif ($follow) { "then /remote to follow it from $Product" } else { '' })) }
+    if ($picked -contains 0) { $table += , @("pi$(if (-not $first[0]) { " --model $Id/$($Models[$best].Id)" })", $(if (-not $have[0]) { 'not installed here yet: https://pi.dev' } elseif ($follow) { "then /remote-control to follow it from $Product" } else { '' })) }
     if ($picked -contains 1) { $table += , @('opencode', $(if (-not $have[1]) { 'not installed here yet: https://opencode.ai' } elseif (-not $first[1]) { 'then choose the model with /models' } else { '' })) }
     foreach ($line in Columns $table 2 '') { Say $line }
     Say ''
@@ -1015,7 +1015,7 @@
     $ids = @($Id) + @(if ($Move -contains $true) { $OldId })
     $table = @(); $goes = @(); $copies = @(); $here = -not $Hic.Other -and (Test-Path -LiteralPath $HicFolder)
     foreach ($file in (Join-Path $PiFolder 'settings.json'), (Join-Path $PiFolder 'models.json'), (Join-Path $PiFolder 'auth.json'), $OpencodeFile) {
-      if ($file -eq $OpencodeFile -and $here) { $table += , @((Short $HicFolder), $(if (Test-Path -LiteralPath (Join-Path $HicFolder 'package.json')) { 'the package, permission for replies' } else { 'your answers' })) }
+      if ($file -eq $OpencodeFile -and $here) { $table += , @((Short $HicFolder), $(if (Test-Path -LiteralPath (Join-Path $HicFolder 'package.json')) { 'the package' } else { 'your answers' })) }
       if (-not (Test-Path -LiteralPath $file)) { continue }
       try { $text = [IO.File]::ReadAllText($file) } catch { continue }
       $parts = @($ids | ForEach-Object { OursIn $text $_ } | Select-Object -Unique) -join ', '

@@ -9,8 +9,8 @@ export interface Row {
   id: string;
   name: string;
   folder: string;
-  /** `new`: seen for the first time, for a day or until it's paired. */
-  device: { id: string; name: string; os?: string; new?: boolean; /** A code was typed for it once. */ paired?: boolean };
+  /** `new`: seen for the first time, for a day. */
+  device: { id: string; name: string; os?: string; new?: boolean };
   live: boolean;
   seenAt: number;
   state: SessionState | null;
@@ -74,6 +74,3 @@ export type SessionEvent =
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string }
   | { t: "replies"; allowed: boolean }
   | { t: "gone"; why?: Gone };
-
-/** The answer to a code: tries left, seconds to wait. */
-export interface PairAnswer { ok: boolean; left?: number | null; wait?: number | null }

@@ -18,7 +18,7 @@ export function HowToBegin({ className }: { className?: string }) {
           Set up pi with the command in <a {...keys} className="rounded-sm whitespace-nowrap text-link underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">Settings &gt; API keys</a>.
         </li>
         <li className="text-pretty">
-          Type <code className="remote-code">/remote</code> in pi. The session shows up here.
+          Type <code className="remote-code">/remote-control</code> in pi. The session shows up here.
         </li>
       </ol>
       <p className="mt-7 max-w-[29rem] text-[13px] leading-5 text-pretty text-muted-foreground">Only you can see your sessions, and nothing of what's in them is stored here.</p>

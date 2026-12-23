@@ -195,7 +195,7 @@ A script adds the models here to [pi](https://pi.dev) or [opencode](https://open
 takes it out again. It asks for a key, shows which models there are with their context, and asks which of the two to set up and
 which model to begin with. For pi it asks two things more:
 
-- **Follow pi from HIC?** Yes installs the package `hic`, which adds `/remote` to pi: it shows a session on the Code page. Nothing
+- **Follow pi from HIC?** Yes installs the package `hic`, which adds `/remote-control` to pi: it shows a session on the Code page. Nothing
   is shared before you type it. [remote-sessions.md](remote-sessions.md) says how it works.
 - **Let pi search the web?** Yes installs [pi-web-access](https://github.com/nicobailon/pi-web-access) 0.49.0. It isn't ours and runs with
   your rights. Searches go to Exa, and a web page can contain text that tries to steer pi. The script gives it settings that keep
@@ -221,7 +221,7 @@ the script shows what to add.
 | pi | `~/.pi/agent/auth.json` | the key, as `YOUR-SERVER` |
 | | `~/.pi/agent/models.json` | the models, as `YOUR-SERVER` under `providers` |
 | | `~/.pi/agent/settings.json` | `defaultProvider` and `defaultModel`, only when asked for, and `hic` in `packages` |
-| | `~/.pi/agent/hic/` | the package, from [`/connect-pi.txt`](https://YOUR-SERVER/connect-pi.txt), and in `hic.json` this address and your answers. pi keeps the permission for replies in `state.json` |
+| | `~/.pi/agent/hic/` | the package, from [`/connect-pi.txt`](https://YOUR-SERVER/connect-pi.txt), and in `hic.json` this address and your answers. The package keeps its id of the computer in `state.json` |
 | | `~/.pi/agent/web-search.json` | the settings of pi-web-access, if the script installed it and there were none |
 | opencode | `~/.local/share/opencode/YOUR-SERVER.key` | the key, readable only by you |
 | | `~/.config/opencode/opencode.json` (or `.jsonc`) | the models, as `YOUR-SERVER` under `provider`; `model`, only when asked for |

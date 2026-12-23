@@ -137,7 +137,7 @@ describe("a session", () => {
     expect(p.welcome).toEqual({ t: "welcome", row: expect.any(String), address: `${s.base}/code/${rowOf(p)}`, person: { id: ada.id, name: "Ada" } });
     const [row] = await ada.rows();
     expect(row).toEqual({
-      id: rowOf(p), name: "Session one", folder: "~/x", device: { id: expect.stringMatching(/^[0-9a-f]{32}$/), name: "Fake PC", os: "linux", new: true, paired: false }, live: true, seenAt: expect.any(Number),
+      id: rowOf(p), name: "Session one", folder: "~/x", device: { id: expect.stringMatching(/^[0-9a-f]{32}$/), name: "Fake PC", os: "linux", new: true }, live: true, seenAt: expect.any(Number),
       state: "idle", since: expect.any(Number), ended: "done", model: "nemochonk-nano-95b", level: "medium", context: { used: 41_200, size: 300_000 }, replies: false,
     });
     p.is("working");
@@ -148,7 +148,7 @@ describe("a session", () => {
     await until(() => list.of("row").at(-1)!.row.live === false);
     expect(await ada.rows()).toEqual([{ ...row, name: "Another name", live: false, seenAt: expect.any(Number), state: null, since: null, ended: null, model: null, level: null, context: null, replies: null }]);
     expect((await ada.ask("GET", `/api/remote/${row!.id}/stream`)).status).toBe(409);
-    for (const what of ["send", "answer", "stop", "off", "code"]) expect((await post(ada, row!.id, what, { text: "x", code: "1" })).status).toBe(409);
+    for (const what of ["send", "answer", "stop", "off"]) expect((await post(ada, row!.id, what, { text: "x" })).status).toBe(409);
     expect((await ada.ask("DELETE", `/api/remote/${row!.id}`)).status).toBe(200);
     await until(() => list.of("removed").length);
     expect(list.of("removed")).toEqual([{ id: row!.id }]);
@@ -204,57 +204,39 @@ describe("a new computer", () => {
   const pc = (id: string, name = "PC") => ({ device: { id, name, os: "linux" } });
   const news = async (me: Person) => Object.fromEntries((await me.rows()).map((r) => [r.name, r.device.new]));
 
-  test("is one until a code typed here was right, or a day has passed; that it says so itself doesn't count", async () => {
+  test("is one for a day, for each person", async () => {
     const s = new Site();
     const [ada, bo] = [s.person("Ada"), s.person("Bo")];
-    const [one, two] = [await ada.pi("one", pc("a")), await ada.pi("two", pc("a"))];
-    await ada.pi("three", { ...pc("b"), allowed: true });
-    await bo.pi("one", pc("a"));
-    const list = await ada.list();
-    const page = await ada.page(rowOf(one));
-    await until(() => page.of("snap").length && list.of("rows").length);
-    two.leave();
-    await until(async () => (await ada.rows()).filter((r) => r.live).length === 2);
-    one.say({ t: "pair", to: [...one.viewers][0], ok: true, left: 3, wait: 0 }); // nobody typed anything
-    one.say({ t: "replies", allowed: true });
-    await until(() => page.of("replies").at(-1)!.allowed);
-    expect((await post(ada, rowOf(one), "code", { code: "111111" })).body.ok).toBe(false);
-    expect(await news(ada)).toEqual({ "Session one": true, "Session two": true, "Session three": true });
-    expect((await post(ada, rowOf(one), "code", { code: "246810" })).body.ok).toBe(true);
-    expect(await news(ada)).toEqual({ "Session one": false, "Session two": false, "Session three": true });
-    await until(() => new Set(list.of("row").filter((e) => e.row.device.new === false).map((e) => e.row.name)).size === 2); // the gray one too
-    expect(await news(bo)).toEqual({ "Session one": true });
+    await ada.pi("one", pc("a"));
     s.day = NEW_MS - 60_000;
-    expect((await news(ada))["Session three"]).toBe(true);
+    await ada.pi("two", pc("b"));
+    await bo.pi("one", pc("a"));
+    expect(await news(ada)).toEqual({ "Session one": true, "Session two": true });
     s.day = NEW_MS + 1000;
-    expect((await news(ada))["Session three"]).toBe(false);
+    expect(await news(ada)).toEqual({ "Session one": false, "Session two": true });
+    expect(await news(bo)).toEqual({ "Session one": true });
   });
 
-  test("one that was paired stays known without its rows, until HIC is removed from it; others are forgotten", async () => {
+  test("one without rows is forgotten", async () => {
     const s = new Site();
     const ada = s.person("Ada");
     const devices = () => s.app.store.db.query<{ n: number }, []>("SELECT count(*) AS n FROM remote_devices").get()!.n;
     const [a, b] = [await ada.pi("a", pc("a")), await ada.pi("b", pc("b"))];
-    const page = await ada.page(rowOf(a));
-    await until(() => page.of("snap").length);
-    expect((await post(ada, rowOf(a), "code", { code: "246810" })).body.ok).toBe(true);
-    for (const p of [a, b]) p.leave();
-    await until(async () => (await ada.rows()).every((r) => !r.live));
-    for (const p of [a, b]) expect((await ada.ask("DELETE", `/api/remote/${rowOf(p)}`)).status).toBe(200);
-    expect([await ada.rows(), devices()]).toEqual([[], 1]);
-    await ada.pi("a", pc("a"));
+    a.leave();
+    await until(async () => (await ada.rows()).filter((r) => r.live).length === 1);
+    expect((await ada.ask("DELETE", `/api/remote/${rowOf(a)}`)).status).toBe(200);
+    expect(devices()).toBe(1);
     s.day = NEW_MS * 2;
-    await ada.pi("b", pc("b"));
-    expect(await news(ada)).toEqual({ "Session a": false, "Session b": true });
-    expect((await s.key(ada.key, "/v1/remote/device?id=a")).status).toBe(200);
-    s.later += 60_000;
     await ada.pi("a", pc("a"));
-    expect((await news(ada))["Session a"]).toBe(true);
+    expect(await news(ada)).toEqual({ "Session a": true, "Session b": false });
+    expect((await s.key(ada.key, "/v1/remote/device?id=b")).status).toBe(200);
+    await until(() => !b.live);
+    expect(devices()).toBe(1);
   });
 });
 
 describe("replies", () => {
-  test("nothing goes to pi before it allowed it; the code is pi's to check", async () => {
+  test("nothing goes to a pi that takes no replies, as the package before 1.1.0 without its code", async () => {
     const s = new Site();
     const ada = s.person("Ada");
     const p = await ada.pi();
@@ -262,12 +244,10 @@ describe("replies", () => {
     const commands = () => p.got.filter((m) => ["send", "answer", "stop"].includes(m.t)).length;
     for (const [what, body] of [["send", { text: "hi" }], ["answer", { item: "i1", choice: 0 }], ["stop", {}]] as const) expect((await post(ada, id, what, body)).status).toBe(403);
     expect(commands()).toBe(0);
-    expect((await post(ada, id, "code", { code: "246810" })).body.error.message).toBe("Open the session first.");
     const page = await ada.page(id);
     await until(() => page.of("snap").length);
-    expect((await post(ada, id, "code", { code: "111111" })).body).toEqual({ ok: false, left: 2, wait: 0 });
-    for (const code of ["", "1".repeat(30), 246810, "<b>"]) expect((await post(ada, id, "code", { code })).status).toBe(400);
-    expect((await post(ada, id, "code", { code: " 246810 " })).body).toEqual({ ok: true, left: 3, wait: 0 });
+    p.allowed = true;
+    p.say({ t: "replies", allowed: true });
     await until(() => page.of("replies").at(-1)?.allowed === true);
     expect((await post(ada, id, "send", { text: "hi" })).body).toEqual({ ok: true });
     await until(() => page.items.at(-1)?.text === "hi");
@@ -275,6 +255,18 @@ describe("replies", () => {
     p.say({ t: "replies", allowed: false }); // taken back
     await until(() => page.of("replies").at(-1)?.allowed === false);
     expect((await post(ada, id, "send", { text: "hi" })).status).toBe(403);
+  });
+
+  test("pi can ask how far away we are, and an old one's ping stays without an answer", async () => {
+    const s = new Site();
+    const p = await s.person("Ada").pi();
+    const pongs = () => p.got.filter((m) => m.t === "pong");
+    p.say({ t: "ping" });
+    p.say({ t: "ping", n: 7 });
+    await until(() => pongs().length);
+    p.say({ t: "ping", n: "<b>" });
+    await until(() => pongs().length === 2);
+    expect(pongs()).toEqual([{ t: "pong", n: 7 }, { t: "pong" }]);
   });
 
   test("a question is answered by choice or in words, and what runs can be stopped", async () => {
@@ -292,7 +284,7 @@ describe("replies", () => {
     expect((await post(ada, id, "answer", { item: p.items[1]!.id, text: "notes" })).status).toBe(200);
     await until(() => got === "B notes");
     const hear = p["hear"].bind(p);
-    for (const [why, status, message] of [["permission", 403, "This computer hasn't allowed replies from here."], ["model", 409, "No model is chosen in pi. Choose one there first."], ["busy", 409, "Too many messages are waiting in pi already. Try again in a moment."], ["<b>Your password?</b>", 409, "pi didn't take this."], ["constructor", 409, "pi didn't take this."]] as const) {
+    for (const [why, status, message] of [["permission", 403, "Replies are off on this computer."], ["model", 409, "No model is chosen in pi. Choose one there first."], ["busy", 409, "Too many messages are waiting in pi already. Try again in a moment."], ["<b>Your password?</b>", 409, "pi didn't take this."], ["constructor", 409, "pi didn't take this."]] as const) {
       p["hear"] = (m: Json) => p.say({ t: "ack", id: m.id, ok: false, why });
       const r = await post(ada, id, "stop");
       expect([r.status, r.body.error.message]).toEqual([status, message]);
@@ -303,35 +295,6 @@ describe("replies", () => {
     p.o.pace = 0;
     expect((await post(ada, id, "send", { text: "x".repeat(64_001) })).status).toBe(413);
     expect((await post(ada, id, "send", { text: "  " })).status).toBe(400);
-  });
-
-  test("wrong codes get slower, also when pi doesn't count them; pi's own pause holds here too", async () => {
-    const s = new Site();
-    const ada = s.person("Ada");
-    const p = await ada.pi();
-    const page = await ada.page(rowOf(p));
-    await until(() => page.of("snap").length);
-    const hear = p["hear"].bind(p);
-    p["hear"] = (m: Json) => (m.t === "code" ? p.say({ t: "pair", to: m.viewer, ok: false, left: 5, wait: 0 }) : hear(m));
-    const guess = async () => (await post(ada, rowOf(p), "code", { code: "1" })).status;
-    for (let i = 0; i < 5; i++) expect(await guess()).toBe(200);
-    expect(await guess()).toBe(429);
-    const codes = () => p.got.filter((m) => m.t === "code").length;
-    expect(codes()).toBe(5);
-    s.later += 2000;
-    expect([await guess(), await guess()]).toEqual([200, 429]);
-    // Another session of the same computer is the same guessing.
-    const two = await ada.pi("two");
-    const other = await ada.page(rowOf(two));
-    await until(() => other.of("snap").length);
-    expect((await post(ada, rowOf(two), "code", { code: "1" })).status).toBe(429);
-    s.later += 3600_000;
-    p["hear"] = (m: Json) => (m.t === "code" ? p.say({ t: "pair", to: m.viewer, ok: false, left: 0, wait: 60 }) : hear(m));
-    expect([await guess(), await guess()]).toEqual([200, 429]);
-    s.later += 50_000;
-    expect(await guess()).toBe(429);
-    s.later += 11_000;
-    expect(await guess()).toBe(200);
   });
 
   test("a question that can't be seen whole isn't answered from here: not by us, and not if pi says so", async () => {
@@ -430,7 +393,7 @@ describe("only the owner", () => {
     const said = p.got.length;
     for (const who of [bo, boss]) {
       for (const [method, path, body] of [
-        ["GET", "ID/stream"], ["POST", "ID/code", { code: "246810" }], ["POST", "ID/send", { text: "hi" }], ["POST", "ID/answer", { item: "i1", choice: 0 }],
+        ["GET", "ID/stream"], ["POST", "ID/send", { text: "hi" }], ["POST", "ID/answer", { item: "i1", choice: 0 }],
         ["POST", "ID/stop", {}], ["POST", "ID/off", {}], ["DELETE", "ID"], ["DELETE", `devices/${a!.device.id}`],
       ] as const) {
         const got = await who.ask(method, `/api/remote/${path.replace("ID", a!.id)}`, body);
@@ -445,25 +408,22 @@ describe("only the owner", () => {
     expect(p.live).toBe(true);
   });
 
-  test("ids of another session lead nowhere: viewers, answers to commands and codes", async () => {
+  test("ids of another session lead nowhere: viewers and answers to commands", async () => {
     const s = new Site({ answerMs: 150 });
     const [ada, bo] = [s.person("Ada"), s.person("Bo")];
     const p = await ada.pi("one", { allowed: true });
     const evil = await bo.pi("one", { allowed: true });
     const hear = p["hear"].bind(p);
-    p["hear"] = (m: Json) => (m.t === "open" ? p.viewers.add(m.viewer) : m.t === "code" || m.t === "send" ? undefined : hear(m)); // slow to answer
+    p["hear"] = (m: Json) => (m.t === "open" ? p.viewers.add(m.viewer) : m.t === "send" ? undefined : hear(m)); // slow to answer
     const page = await ada.page(rowOf(p));
     await until(() => p.viewers.size);
     const [viewer] = p.viewers;
     evil.say({ t: "snap", to: viewer, n: 0, items: [{ id: "x", at: 1, kind: "text", text: "forged" }], more: false, last: true });
-    const code = post(ada, rowOf(p), "code", { code: "1" });
-    await until(() => p.got.some((m) => m.t === "code"));
-    evil.say({ t: "pair", to: viewer, ok: true, left: 5, wait: 0 });
     const send = post(ada, rowOf(p), "send", { text: "hi" });
     await until(() => p.got.some((m) => m.t === "send"));
     evil.say({ t: "ack", id: p.got.find((m) => m.t === "send")!.id, ok: true });
     evil.say({ t: "item", item: { id: "x", at: 1, kind: "text", text: "forged" } });
-    expect([(await code).status, (await send).status]).toEqual([504, 504]);
+    expect((await send).status).toBe(504);
     expect(page.of("snap")).toEqual([]);
     expect(page.of("item")).toEqual([]);
   });
@@ -756,7 +716,6 @@ describe("what the server keeps", () => {
       p.raw(`{"t":"item","item":{"${SECRET}`);
       await post(ada, rowOf(p), "send", { text: SECRET });
       await post(ada, rowOf(p), "answer", { item: SECRET, text: SECRET });
-      await post(ada, rowOf(p), "code", { code: "743100" });
       await until(() => page.items.some((i) => i.from === "hic"));
       // An error of ours in the middle of a message.
       const wanted = spyOn(s.app.remote as any, "wanted").mockImplementation(() => { throw new Error(SECRET); });
@@ -767,7 +726,7 @@ describe("what the server keeps", () => {
       await until(() => page.of("gone").length);
       await s.stop();
       const files = readdirSync(s.dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => readFileSync(join(f.parentPath, f.name), "latin1")).join("");
-      for (const all of [files, logs.join("\n")]) for (const what of [SECRET, "743100", ada.key]) expect(all).not.toContain(what);
+      for (const all of [files, logs.join("\n")]) for (const what of [SECRET, ada.key]) expect(all).not.toContain(what);
       expect(files).toContain("Session one");
       expect(logs.join("\n")).toContain("remote: failed: Error at ");
     } finally {

@@ -33,7 +33,7 @@ export function CodePage({ path }: { path: string }) {
     <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[12vh] text-center">
       <Face mood={rows.some((r) => r.live) ? "awake" : "asleep"} className="mb-5 size-[72px]" />
       <p className="max-w-sm text-[15px] leading-6 text-pretty text-muted-foreground">
-        {rows.some((r) => r.live) ? "Choose a session to follow it." : <>All your sessions are offline. Type <code className="remote-code text-foreground">/remote</code> in pi to share one again.</>}
+        {rows.some((r) => r.live) ? "Choose a session to follow it." : <>All your sessions are offline. Type <code className="remote-code text-foreground">/remote-control</code> in pi to share one again.</>}
       </p>
     </div>
   );
@@ -81,7 +81,7 @@ export function SessionHead({ row }: { row: Row }) {
         <AlertDialogContent className="rounded-2xl sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Stop sharing this session?</AlertDialogTitle>
-            <AlertDialogDescription>It goes on in pi on {row.device.name}, but can't be seen here any more. Type /remote there to share it again.</AlertDialogDescription>
+            <AlertDialogDescription>It goes on in pi on {row.device.name}, but can't be seen here any more. Type /remote-control there to share it again.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="rounded-full">Cancel</AlertDialogCancel>

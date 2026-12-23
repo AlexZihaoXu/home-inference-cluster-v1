@@ -8,8 +8,8 @@ import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type Exte
 import { Feed, isWhole } from "./feed.ts";
 import { MARK, textOf, type Entry, type Mark, type Message, type Result } from "./items.ts";
 import * as look from "./look.ts";
-import { Permission, type Code } from "./permission.ts";
-import type { Ended, ItemOf } from "./protocol.ts";
+import { Computer } from "./computer.ts";
+import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
 import { provide } from "./provider.ts";
 import { Questions } from "./questions.ts";
 import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from "./remove.ts";
@@ -18,13 +18,13 @@ import { Waiting } from "./waiting.ts";
 import { blockView, dialogView, draw, type Theme } from "./view.ts";
 
 /** What /reload would lose: the module is loaded again, the process stays. */
-interface Handover { session: string; at: number; code: Code | undefined; ms: Map<string, number>; questions: ItemOf<"question">[] }
+interface Handover { session: string; at: number; ms: Map<string, number>; questions: ItemOf<"question">[] }
 const HANDOVER = Symbol.for("hic.remote.handover");
 const box = globalThis as unknown as Record<symbol, Handover | undefined>;
 
 export default async function (pi: ExtensionAPI): Promise<void> {
   const folder = dirname(dirname(fileURLToPath(import.meta.url))), agentDir = getAgentDir();
-  const permission = new Permission(stateFile(agentDir));
+  const computer = new Computer(stateFile(agentDir));
   let ctx: ExtensionContext | undefined, share: Share | undefined, feed: Feed | undefined, questions: Questions | undefined;
   let working = false, since = Date.now(), ended: Ended | undefined, asked: number | undefined, compacting = false, halted = false;
   /** Messages from HIC that pi hasn't begun with. */
@@ -42,7 +42,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   const status = safe(() => {
     if (!ctx) return;
     const theme = ctx.ui.theme as unknown as Theme;
-    ctx.ui.setStatus("hic", share ? look.status({ up: share.up, tried: share.tried, replies: share.up && share.allowed, pages: share.pages }).map((p) => theme.fg(p.role, p.text)).join("") : undefined);
+    ctx.ui.setStatus("hic", share ? look.status(share).map((p) => theme.fg(p.role, p.text)).join("") : undefined);
   });
   const show = safe((b: look.Block | undefined) => {
     if (!ctx || (!b && !shown)) return;
@@ -50,12 +50,8 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (ctx.mode === "tui") ctx.ui.setWidget("hic", b ? (_tui, theme) => blockView(b, theme as unknown as Theme) : undefined);
     else if (b) ctx.ui.notify(look.plainText(b), "info");
   });
-  /** Somebody goes on working: only a code that is still needed stays. */
-  const tidy = () => {
-    if (!shown || ctx?.mode !== "tui") return;
-    if (share) { share.small = true; share.wrong = false; }
-    show(share?.code ? look.codeOnly(share.code) : undefined);
-  };
+  /** Somebody goes on working. */
+  const tidy = () => { if (shown && ctx?.mode === "tui") show(undefined); };
   const mark = safe((m: Omit<Mark, "from">) => pi.appendEntry(MARK, { from: "hic", ...m } satisfies Mark));
 
   async function choose<T extends string>(c: ExtensionContext, d: look.Dialog<T>): Promise<T | undefined> {
@@ -77,7 +73,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   const now = (): Now => (asked !== undefined ? { state: "question", since: asked } : working ? { state: "working", since } : { state: "idle", since, ended: ended ?? "done" });
   const deliver = (text: string) => { coming.push(text.trim()); if (coming.length > 50) coming.shift(); pi.sendUserMessage(text, { deliverAs: "steer" }); };
-  const held = new Waiting(deliver, () => share?.allowed ?? false);
+  const held = new Waiting(deliver, () => share !== undefined);
 
   function begin(c: ExtensionContext, setup: Setup, key: string, over?: Handover): void {
     const f = feed;
@@ -92,7 +88,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     });
     questions.wrap(c.ui as never);
     share = new Share({
-      setup, key, permission, feed: f, quiet: over !== undefined, code: over?.code,
+      setup, key, computer, feed: f, quiet: over !== undefined,
       host: {
         session: { id: c.sessionManager.getSessionId(), name: () => pi.getSessionName() ?? "", folder: c.cwd },
         now,
@@ -119,7 +115,6 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       },
     });
     status();
-    if (over?.code) show(share.code ? look.codeOnly(share.code) : undefined);
   }
 
   function end(why?: "off" | "closed"): Promise<void> {
@@ -151,7 +146,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     const a = await access(c);
     if (share) return;
     if (Array.isArray(a)) { show(a); return; }
-    try { begin(c, a.setup, a.key, over); } catch { void end(); show(look.cantWrite(permission.file)); }
+    try { begin(c, a.setup, a.key, over); } catch { void end(); show(look.cantWrite(computer.file)); }
   }
   const stop = () => { void end("off"); show(look.stopped()); };
 
@@ -165,18 +160,24 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   // ---- commands ----
 
-  pi.registerCommand("remote", {
-    description: "Share this session with HIC, or stop",
-    getArgumentCompletions: (prefix: string) => (share && "stop".startsWith(prefix) ? [{ value: "stop", label: "stop", description: "Stop sharing" }] : null),
+  pi.registerCommand("remote-control", {
+    description: "Share this session with HIC, to follow it and reply from there: /remote-control [session name]",
     handler: async (args: string, c: ExtensionCommandContext) => {
       ctx = c;
       if (gone()) return;
-      if (/^(?:stop|off)$/i.test(args.trim())) { if (share) stop(); return; }
-      if (!share) { show(undefined); await start(c); return; }
-      const pick = await choose(c, look.remoteDialog({ address: share.up ? share.address : "", up: share.up, replies: share.allowed, pages: share.pages }));
-      if (!share) return;
-      if (pick === "stop") stop();
-      if (pick === "code") show(look.showCode(share.needCode()));
+      const name = oneLine(args, 100);
+      if (name) pi.setSessionName(name);
+      show(undefined);
+      if (!share) await start(c);
+      else if (!name) show(share.up ? look.sharing(share.address, share.person.name) : look.notReached());
+    },
+  });
+  pi.registerCommand("remote-control-off", {
+    description: "Stop sharing this session with HIC",
+    handler: async (_args: string, c: ExtensionCommandContext) => {
+      ctx = c;
+      if (gone()) return;
+      if (share) stop(); else show(look.notShared());
     },
   });
 
@@ -198,7 +199,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   }
 
   pi.registerCommand("hic", {
-    description: "HIC on this computer: sharing, replies, remove",
+    description: "HIC on this computer: sharing, remove",
     getArgumentCompletions: (prefix: string) => ("remove".startsWith(prefix) ? [{ value: "remove", label: "remove", description: "Remove HIC from pi" }] : null),
     handler: async (args: string, c: ExtensionCommandContext) => {
       ctx = c;
@@ -206,13 +207,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       if (args.trim().toLowerCase() === "remove") { await remove(c); return; }
       const setup = readSetup(folder);
       if (!setup) { show(look.notSetUp()); return; }
-      const allowed = (share?.person.id ? permission.given(setup.address, share.person.id) : undefined) ?? permission.any(setup.address);
-      const pick = await choose(c, look.hicDialog({ provider: setup.provider, shared: share !== undefined, up: share?.up ?? false, pages: share?.pages ?? 0, ...(allowed ? { allowed } : {}) }));
+      const pick = await choose(c, look.hicDialog({ provider: setup.provider, shared: share !== undefined, up: share?.up ?? false, pages: share?.pages ?? 0, ms: share?.ms }));
       if (pick === "share" && !share) { show(undefined); await start(c); }
       if (pick === "stop" && share) stop();
-      if (pick === "off") {
-        try { permission.take(setup.address); held.drop(); share?.repliesOff(); show(look.repliesOff()); } catch { show(look.cantWrite(permission.file)); }
-      }
       if (pick === "remove") await remove(c);
     },
   });
@@ -225,7 +222,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   // ---- requests to HIC's models, shared or not ----
 
-  const here = readSetup(folder), threads = here && (await provide(pi, here, () => permission.threads()));
+  const here = readSetup(folder), threads = here && (await provide(pi, here, () => computer.threads()));
 
   // ---- pi's events ----
 
@@ -253,7 +250,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   pi.on("session_shutdown", async (e) => {
     try {
-      if (e.reason === "reload" && share && ctx) box[HANDOVER] = { session: ctx.sessionManager.getSessionId(), at: Date.now(), code: share.code, ms: feed?.ms ?? new Map(), questions: feed?.questions ?? [] };
+      if (e.reason === "reload" && share && ctx) box[HANDOVER] = { session: ctx.sessionManager.getSessionId(), at: Date.now(), ms: feed?.ms ?? new Map(), questions: feed?.questions ?? [] };
       clearInterval(bashWatch);
       await end(e.reason === "reload" ? undefined : "closed");
     } catch { /* pi goes on */ }
@@ -306,7 +303,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("session_tree", safe(() => feed?.again()));
   pi.on("model_select", safe((_e, c) => { ctx = c; feed?.sync(); share?.sayFacts(); }));
   pi.on("thinking_level_select", safe((_e, c) => { ctx = c; share?.sayFacts(); }));
-  pi.on("session_info_changed", safe((_e, c) => { ctx = c; share?.sayFacts(); }));
+  pi.on("session_info_changed", safe((_e, c) => { ctx = c; share?.sayFacts(); status(); }));
   pi.on("ui_prompt_start", safe((e) => questions?.began(e.kind, e.title)));
   pi.on("ui_prompt_end", safe(() => questions?.ended()));
   // pi doesn't say when a command of the user's own ("!ls") is over, so it's looked for.

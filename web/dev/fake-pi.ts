@@ -1,7 +1,7 @@
 // A pretend pi for the Code page: signs in with an API key and plays sessions through the real protocol (docs/remote-sessions.md),
 // so the page and the server can be tried without pi or a model.
 //
-//   HIC_KEY_FILE=path bun web/dev/fake-pi.ts http://127.0.0.1:8480 [--only working,search] [--code 246810] [--allowed] [--device "Main PC"]
+//   HIC_KEY_FILE=path bun web/dev/fake-pi.ts http://127.0.0.1:8480 [--only working,search] [--no-replies] [--device "Main PC"]
 //
 // The key is one from Settings > API keys (HIC_KEY_FILE, or HIC_KEY; never as an argument, which others could see). Ctrl+C ends all.
 // The sessions (--only NAME,NAME for some of them):
@@ -12,14 +12,14 @@
 //   long      a history of more than 3 MB (`more`), and long output of commands
 //   drops     its connection breaks off every 20 s and is back after 5
 //   gone      leaves after 3 s: a gray row
-// Replies need the code first (--allowed: not). It's printed here; three wrong ones make a pause of 10 s, with left and wait.
+// --no-replies: like the package before 1.1.0, which took none without a code.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "search", "ask" (a question), "fail" (an
 // error), "bye" (leaves), anything else a normal answer. Stop works while it writes.
 
 type Json = Record<string, any>;
 export interface FakeOptions {
   url: string; key: string; device?: { id: string; name: string; os: string }; session: { id: string; name: string; folder: string };
-  code?: string; allowed?: boolean; log?: (line: string) => void;
+  allowed?: boolean; log?: (line: string) => void;
   /** How fast it writes: 1 is like a model, 0 without any waiting. */
   pace?: number;
   /** After a break: seconds before it's tried again. Undefined: never. */
@@ -28,7 +28,6 @@ export interface FakeOptions {
 
 const SNAP_BYTES = 200 * 1024;
 const SNAPSHOT_BYTES = 3 * 1024 * 1024;
-const TRIES = 3;
 
 /** The protocol: one session, what it holds, and the owner's commands. What it plays is below. */
 export class FakePi {
@@ -45,8 +44,6 @@ export class FakePi {
   /** The owner's message, once pi would take it. */
   onSend: (text: string) => void = () => {};
   private ws: WebSocket | null = null;
-  private left = TRIES;
-  private until = 0;
   private n = 0;
   private leaving = false;
   private quiet?: ReturnType<typeof setInterval>;
@@ -119,8 +116,6 @@ export class FakePi {
       case "watching":
         this.watching = m.n;
         return;
-      case "code":
-        return this.pair(m);
       case "off":
         ack(true);
         return this.leave("off");
@@ -144,20 +139,6 @@ export class FakePi {
     this.item({ ...q, answer, by: "hic" });
     this.questions.delete(m.item);
     waits(answer);
-  }
-
-  private pair(m: Json) {
-    const now = Date.now();
-    const say = (ok: boolean) => this.say({ t: "pair", to: m.viewer, ok, left: this.left, wait: Math.max(0, Math.ceil((this.until - now) / 1000)) });
-    if (now < this.until) return say(false);
-    if (m.code === (this.o.code ?? "246810")) {
-      this.left = TRIES;
-      say(true);
-      this.allowed = true;
-      return this.say({ t: "replies", allowed: true });
-    }
-    if (--this.left <= 0) [this.left, this.until] = [TRIES, now + 10_000];
-    say(false);
   }
 
   /** Another branch: every page gets everything again. */
@@ -381,22 +362,20 @@ if (import.meta.main) {
   const key = (process.env.HIC_KEY_FILE ? await Bun.file(process.env.HIC_KEY_FILE).text() : (process.env.HIC_KEY ?? "")).trim();
   const names = flag("only")?.split(",") ?? Object.keys(SESSIONS);
   if (!url || !/^https?:\/\//.test(url) || !key || names.some((n) => !SESSIONS[n])) {
-    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--code 246810] [--allowed] [--device NAME]`);
+    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--no-replies] [--device NAME]`);
     process.exit(2);
   }
   const device = flag("device") ?? "Fake PC";
-  const code = flag("code") ?? "246810";
   const all = names.map((n) => {
     const s = SESSIONS[n]!;
     const p = new FakePi({
-      url, key, code, allowed: rest.includes("--allowed"), again: n === "drops" ? 5 : 2, log: console.log,
+      url, key, allowed: !rest.includes("--no-replies"), again: n === "drops" ? 5 : 2, log: console.log,
       device: { id: `fake-${device}`, name: device, os: "linux" }, session: { id: `fake-${n}`, name: s.name, folder: s.folder },
     });
     answers(p);
     void p.connect().then(() => s.play(p));
     return p;
   });
-  console.log(`The code: ${code}`);
   process.on("SIGINT", () => {
     for (const p of all) p.leave("closed");
     setTimeout(() => process.exit(0), 300);

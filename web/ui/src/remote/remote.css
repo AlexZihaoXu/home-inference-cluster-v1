@@ -61,12 +61,9 @@
 .remote-meter > i { display: block; height: 100%; border-radius: inherit; background: var(--ring); transition: width 400ms ease-out; }
 .remote-in { animation: remote-in 220ms ease-out; }
 @keyframes remote-in { from { opacity: 0; } }
-/* A wrong code. */
-.remote-no { animation: remote-no 320ms ease-in-out; }
-@keyframes remote-no { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .remote-mark, .remote-in, .remote-no { animation: none !important; }
+  .remote-mark, .remote-in { animation: none !important; }
   .remote-meter > i { transition: none; }
 }
 .changes-added-line { color: var(--wg-good); }

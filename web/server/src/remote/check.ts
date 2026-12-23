@@ -17,7 +17,7 @@ const cut = (s: string, max: number) => (s.length <= max ? s : s.slice(0, /[\ud8
 const text = (v: unknown, max = MAX_TEXT) => (typeof v === "string" ? cut(v, max) : undefined);
 /** One line, without control and direction characters, which could make a name look like another one. */
 export const line = (v: unknown, max: number) => (typeof v === "string" ? cut(v.slice(0, max * 4).replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim(), max) : undefined);
-const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER ? Math.round(v) : undefined);
+export const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER ? Math.round(v) : undefined);
 const oneOf = <T extends string>(v: unknown, all: readonly T[]) => (all.includes(v as T) ? (v as T) : undefined);
 /** Characters that nobody sees, or that change the order of others: control, direction, width 0, tags, halves. (Not the joiners
  * U+200C and U+200D, which some languages and emoji need.) */
@@ -126,6 +126,3 @@ export function hello(v: Json): Hello | "version" | null {
     state: state(v) ?? { state: "idle", since: Date.now() }, facts: facts(v.facts), allowed: v.replies === true,
   };
 }
-
-/** Pi's answer to a code. */
-export const pair = (v: Json) => ({ ok: v.ok === true, left: Math.min(number(v.left) ?? 0, 100), wait: Math.min(number(v.wait) ?? 0, 86_400) });

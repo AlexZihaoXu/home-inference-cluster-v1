@@ -5,7 +5,7 @@ import type { QuestionItem } from "./types.ts";
 
 const html = (q: Partial<QuestionItem>, answer = true) =>
   renderToStaticMarkup(
-    <AnsweringContext.Provider value={{ answer: answer ? async () => {} : null, where: "Main PC", locked: !answer }}>
+    <AnsweringContext.Provider value={{ answer: answer ? async () => {} : null, where: "Main PC" }}>
       <Question item={{ kind: "question", id: "q", at: 1, title: "Run this?\nReally?", options: ["Yes", "No"], input: false, ...q }} />
     </AnsweringContext.Provider>,
   );
@@ -25,7 +25,7 @@ test("one that can't be seen whole says so and has nothing to press, whatever el
     const h = html({ there: true, input: true, text: "What is left of it" }, answer);
     expect(h).toContain("What is left of it");
     expect(h).toContain(THERE);
-    expect(h).not.toMatch(/<(button|input|form)|allow replies/);
+    expect(h).not.toMatch(/<(button|input|form)/);
   }
   expect(html({ there: true, answer: "Yes", by: "pi" })).not.toContain(THERE);
 });

@@ -10,7 +10,6 @@ import { useApp } from "@/state";
 import { ChevronLeftIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
-import { Pair } from "./Pair";
 import { type Answering, AnsweringContext } from "./Question";
 import { ReplyBox } from "./ReplyBox";
 import { type Live, type Sent, type Turn, turnsOf } from "./session";
@@ -42,10 +41,6 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
   if (row) known.current = row;
   const where = known.current?.device.name ?? "that computer";
 
-  const isNew = known.current?.device.new === true;
-  /** It says that replies are on, but no code was ever typed here: who knows whose it is. */
-  const unproven = known.current?.device.paired === false;
-
   const [ended, setEnded] = useState(false);
   const listed = !!row?.live;
   const away = useLasting(!listed, AWAY_MS);
@@ -75,7 +70,7 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
       throw err;
     }),
   );
-  const answering = useMemo<Answering>(() => ({ answer: open ? answerIt : null, where, locked: !offline && live.replies === false }), [open, answerIt, where, offline, live.replies]);
+  const answering = useMemo<Answering>(() => ({ answer: open ? answerIt : null, where }), [open, answerIt, where]);
   const stop = useStable(() => remote.stop(id).catch((err: Error) => {
     notify(err.message);
     throw err;
@@ -110,14 +105,13 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
           items !== null && (
             <div className="remote-in flex flex-col gap-2.5">
               <StateLine live={live} broken={broken} />
+              {/* false: the package from when replies needed a code. */}
               {live.replies === false ? (
-                <Pair id={id} where={where} isNew={isNew} off={broken} />
+                <p className="px-2 pb-2 text-[14px] leading-5 text-pretty text-muted-foreground">
+                  To reply from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /remote-control in pi.
+                </p>
               ) : live.replies ? (
-                <>
-                  {/* It says itself that it takes replies: nobody typed a code here. */}
-                  {unproven && <p className="px-2 text-[14px] leading-5 text-pretty text-muted-foreground">This computer was never allowed with a code here: only write to it if you shared this session yourself.</p>}
-                  <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} onSend={send} onStop={stop} />
-                </>
+                <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} onSend={send} onStop={stop} />
               ) : null}
             </div>
           )

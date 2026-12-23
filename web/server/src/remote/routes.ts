@@ -1,7 +1,6 @@
 // The Code page's part of the API, and what a key can do besides the WebSocket. Each route finds the row by who asks, here
 // (`own`) and nowhere else: a session of someone else and one that never was give the same 404, to admins too.
 
-import { Throttle } from "../accounts/throttle.ts";
 import { type Call, HttpError, json, type Me, readJson, type Route, signedIn, withKey } from "../http.ts";
 import { ApiError } from "../outside/errors.ts";
 import { RateLimit } from "../shares/limit.ts";
@@ -18,7 +17,7 @@ const MAX_BODY = 512 * 1024;
 const OFFLINE = "This session isn't connected right now.";
 /** Why pi refused. Only these are known: what a computer writes there isn't shown as ours. */
 const WHY: Record<string, string> = {
-  permission: "This computer hasn't allowed replies from here.",
+  permission: "Replies are off on this computer.",
   there: "Part of this question is only shown on the computer. Answer it there.",
   answered: "This question isn't open any more.",
   empty: "The message is empty.",
@@ -40,9 +39,6 @@ export interface RemoteDeps {
 
 export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] {
   const opens = new RateLimit(60, 1, clock);
-  /** Wrong codes, by person and computer. pi counts too and decides; this also holds when it doesn't. */
-  const codes = new Throttle(clock);
-  const pauses = new Map<string, number>();
 
   /** The person's own session from the path, else 404. */
   function own(c: Call, me: Me): RemoteRow {
@@ -93,34 +89,6 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
     return raw;
   };
 
-  async function code(c: Call, me: Me): Promise<Response> {
-    const { row, body } = await sent(c, me, false);
-    const given = typeof body.code === "string" ? body.code.trim() : "";
-    if (!/^[0-9A-Za-z -]{1,20}$/.test(given)) throw new HttpError(400, "Type the code that pi shows.", "code");
-    const of = JSON.stringify([me.user.id, row.device_id]);
-    const t = codes.begin(of, me.user.id);
-    const wait = Math.max(t.waitMs, (pauses.get(of) ?? 0) - clock());
-    if (wait > 0 || !("passed" in t)) {
-      if ("undo" in t) t.undo();
-      const s = Math.ceil(wait / 1000);
-      throw new HttpError(429, `Too many wrong codes. Try again in ${s < 90 ? `${s} second${s === 1 ? "" : "s"}` : `${Math.ceil(s / 60)} minutes`}.`, "code", { "Retry-After": String(s) });
-    }
-    pauses.delete(of);
-    const asked = hub.pair(row, me.session, given);
-    if (typeof asked === "string") {
-      t.undo();
-      throw new HttpError(409, asked === "none" ? "Open the session first." : "Another code is being checked.");
-    }
-    const p = await asked;
-    if (!p) throw new HttpError(504, BROKE_OFF);
-    if (p.ok) t.passed();
-    else if (p.wait) {
-      pauses.set(of, clock() + p.wait * 1000);
-      if (pauses.size > 10_000) pauses.delete(pauses.keys().next().value!);
-    }
-    return json(p);
-  }
-
   const post = (path: string, run: (c: Call, me: Me) => Promise<Response>) => signedIn("POST", `/api/remote/:id/${path}`, run, true);
   return [
     signedIn("GET", "/api/remote", (_c, me) => json({ ...hub.list(me.user.id), max: MAX_LIVE })),
@@ -130,7 +98,6 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
       return stream(c, me, (closed) => hub.open(row, me.session, closed));
     }),
 
-    post("code", code),
     post("send", async (c, me) => {
       const { row, body } = await sent(c, me);
       return answer(await hub.command(row, { t: "send", text: words(body.text, "message") }));

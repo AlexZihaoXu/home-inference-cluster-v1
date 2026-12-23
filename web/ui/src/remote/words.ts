@@ -56,9 +56,6 @@ export function size(n: number): string {
   return n < 1000 ? String(Math.round(n)) : n < 999_500 ? one(n / 1000, "k") : one(n / 1_000_000, "M");
 }
 
-/** "45 s", "2 min 5 s". */
-export const wait = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`);
-
 /** A path in the part that may be cut and the name that may not. */
 export function pathParts(path: string): { dir: string; name: string } {
   const clean = path.replace(/[/\\]+$/, "") || path;
@@ -76,8 +73,3 @@ export function plain(out: string): string {
   // eslint-disable-next-line no-control-regex
   return s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").replace(/[ \t]*\n+$/, "");
 }
-
-/** The code as pi shows it, in pairs: "K7 42 QM". */
-export const CODE_LENGTH = 6;
-export const codeOf = (typed: string) => typed.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, CODE_LENGTH);
-export const inPairs = (code: string) => code.replace(/(..)(?=.)/g, "$1 ");

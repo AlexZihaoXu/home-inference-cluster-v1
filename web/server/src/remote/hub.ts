@@ -37,7 +37,6 @@ type No = "key" | "version" | "limit" | "busy" | "off";
 type Gone = "lost" | "off" | "closed" | "removed";
 /** What became of a command. "lost": the connection broke off, "late": no answer. */
 export type Outcome = { ok: boolean; why?: string } | "lost" | "late" | "many";
-type Pair = ReturnType<typeof check.pair>;
 
 export interface HubDeps {
   rows: RemoteRows;
@@ -95,8 +94,6 @@ class Room {
   conn: Conn | null = null;
   readonly viewers = new Set<Viewer>();
   readonly commands = new Map<string, (o: Outcome) => void>();
-  /** A code that pi is looking at. */
-  code: { viewer: string; done: (p: Pair | null) => void } | null = null;
   state!: check.State;
   facts!: check.Facts;
   allowed = false;
@@ -272,7 +269,6 @@ export class Hub {
     room.conn = null;
     for (const v of room.viewers) v.id = null;
     for (const done of [...room.commands.values()]) done("lost");
-    room.code?.done(null);
   }
 
   private gone(room: Room, why: Gone) {
@@ -297,6 +293,8 @@ export class Hub {
 
   private fromPi(room: Room, c: Conn, m: Record<string, unknown>, size: number) {
     switch (m.t) {
+      case "ping": // it wants to know how far we are
+        return m.n === undefined ? undefined : c.say({ t: "pong", n: check.number(m.n) });
       case "state": {
         const s = check.state(m);
         if (!s) return;
@@ -326,13 +324,6 @@ export class Hub {
         const id = check.id(m.id);
         return id !== undefined && typeof m.text === "string" ? this.toFollowers(room, sse("add", { id, text: m.text })) : undefined;
       }
-      case "pair":
-        if (!room.code || m.to !== room.code.viewer) return;
-        if (m.ok === true) {
-          this.d.rows.paired(room.user, room.device);
-          this.touch(room, this.d.rows.ofDevice(room.user, room.device).map((r) => r.id));
-        }
-        return room.code.done(check.pair(m));
       case "ack":
         if (typeof m.id === "string") room.commands.get(m.id)?.({ ok: m.ok === true, why: check.line(m.why, 300) });
         return;
@@ -452,7 +443,7 @@ export class Hub {
     const room = this.rooms.get(row.id);
     const live = room?.conn ? room : null;
     return {
-      id: row.id, name: live?.name ?? row.name, folder: row.folder, device: { id: row.device_id, name: row.device_name, os: row.device_os, new: this.d.rows.isNew(row), paired: row.paired_at !== null }, live: !!live, seenAt: row.seen_at,
+      id: row.id, name: live?.name ?? row.name, folder: row.folder, device: { id: row.device_id, name: row.device_name, os: row.device_os, new: this.d.rows.isNew(row) }, live: !!live, seenAt: row.seen_at,
       state: live?.state.state ?? null, since: live?.state.since ?? null, ended: live?.state.ended ?? null,
       model: live?.facts.model ?? null, level: live?.facts.level ?? null, context: live?.facts.context ?? null, replies: live?.allowed ?? null,
     };
@@ -555,25 +546,6 @@ export class Hub {
     for (const end = performance.now() + this.times.leaveMs; !conn.over && performance.now() < end; ) await Bun.sleep(20);
     if (conn.over || this.stopped) return;
     this.no(conn, "off", "The sharing was ended in HIC.", undefined, "off");
-  }
-
-  /** Has pi look at a code. "none": this person's browser hasn't the session open. "one": pi is looking at another. Null: no answer. */
-  pair(row: RemoteRow, session: string, code: string): Promise<Pair | null> | "none" | "one" {
-    const room = this.rooms.get(row.id);
-    const viewer = room?.conn && [...room.viewers].find((v) => v.session === session && v.id)?.id;
-    if (!room?.conn || !viewer) return "none";
-    if (room.code) return "one";
-    const conn = room.conn;
-    return new Promise((resolve) => {
-      const done = (p: Pair | null) => {
-        clearTimeout(timer);
-        room.code = null;
-        resolve(p);
-      };
-      const timer = setTimeout(() => done(null), this.times.answerMs);
-      room.code = { viewer, done };
-      conn.say({ t: "code", viewer, code });
-    });
   }
 
   // ---- now and then ----
