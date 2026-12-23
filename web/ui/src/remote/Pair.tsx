@@ -9,7 +9,8 @@ import { CODE_LENGTH, codeOf, inPairs, wait as inWords } from "./words";
 
 type Said = { text: string; bad: boolean } | null;
 
-export function Pair({ id, where, off }: { id: string; where: string; off: boolean }) {
+/** `isNew`: this computer was never here before. Any that wasn't allowed yet could be someone else's, with a name one knows, so the sentence about the code always stands there. */
+export function Pair({ id, where, isNew, off }: { id: string; where: string; isNew: boolean; off: boolean }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<Said>(null);
@@ -74,6 +75,7 @@ export function Pair({ id, where, off }: { id: string; where: string; off: boole
     >
       <label htmlFor="remote-code" className="block px-2 pt-1 pb-3 text-[14px] leading-5 text-pretty">
         To reply from here, type the code that pi shows on {where}.
+        <span className="mt-1 block text-muted-foreground">{isNew ? "This computer is new here: only" : "Only"} type the code you see on your own screen in pi.</span>
       </label>
       <div key={shakes} className={cn("flex items-center rounded-[28px] border bg-card p-2 pl-4 shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition-colors focus-within:border-ring", shakes > 0 && "remote-no")}>
         <KeyRoundIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />

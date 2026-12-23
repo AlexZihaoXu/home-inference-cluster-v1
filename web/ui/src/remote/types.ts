@@ -9,7 +9,8 @@ export interface Row {
   id: string;
   name: string;
   folder: string;
-  device: { id: string; name: string; os?: string };
+  /** `new`: seen for the first time, for a day or until it's paired. */
+  device: { id: string; name: string; os?: string; new?: boolean; /** A code was typed for it once. */ paired?: boolean };
   live: boolean;
   seenAt: number;
   state: SessionState | null;
@@ -54,6 +55,8 @@ export interface QuestionItem extends Of<"question"> {
   options?: string[];
   /** It takes a text. */
   input?: boolean;
+  /** Part of it is only on the computer, so it's only answered there. */
+  there?: boolean;
   answer?: string | null;
   by?: "pi" | "hic" | null;
 }

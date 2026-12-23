@@ -11,8 +11,9 @@ export const MAX_FRAME = MAX_MESSAGE + 64 * KB;
 export const MAX_SNAPSHOT = 3 * MB + 256 * KB;
 /** Live sessions one person can have. */
 export const MAX_LIVE = 10;
-/** Connections that haven't said who they are, from one address and from all. */
-export const MAX_NEW = { address: 30, all: 200 };
+/** Connections that haven't said who they are, from one address and from all. Over the first a new one is refused, over the second
+ * the oldest goes: whoever is really a pi says so at once. */
+export const MAX_NEW = { address: 20, all: 200 };
 /** Commands on their way to one session. */
 export const MAX_COMMANDS = 20;
 /** Characters of a message for pi, or of a written answer. */

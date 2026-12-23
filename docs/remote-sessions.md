@@ -8,7 +8,7 @@ any device where they're signed in, and they can reply from there. Three parts: 
 
 1. **Installed isn't shared.** A session is shared only after `/remote`, and pi's status line shows it the whole time.
 2. **Nothing of a session is stored by the server:** not in the database, a log or a backup. It passes through. A page gets what
-   happened before from pi itself. Kept is the row: name, folder, computer, last seen.
+   happened before from pi itself. Kept is the row: name, folder, computer, last seen; and of a computer when it was first seen and paired.
 3. **What nobody looks at isn't sent.** While no page has the session open, pi sends only its row and state.
 4. **Only the owner** sees a session or its row, in every route. To others, admins included, it doesn't exist.
 5. **Replies need the computer's permission.** pi makes a code, the owner types it on the page, and pi itself checks it. The server
@@ -16,6 +16,22 @@ any device where they're signed in, and they can reply from there. Three parts: 
 6. **Secrets are hidden on the computer,** before anything is sent. This catches common forms, not all.
 7. **pi never suffers.** HIC slow, gone or wrong: pi goes on, without a word lost or a key press late.
 8. The package never updates itself and loads no code.
+
+## What the permission means
+
+Allowing replies on a computer is like giving someone its keyboard while pi runs there: pi can run commands, and read and change files.
+
+- **Whoever is signed in to HIC as you** can use pi on that computer, for as long as a session is shared. So sign out on devices that
+  aren't yours, and take care of your password.
+- **So can whoever controls the server.** The code proves to pi that you allowed it once. After that pi believes the server that a
+  message comes from you.
+- **Hiding secrets catches common forms, not all.** Passwords and keys that look like ordinary words go to your open pages. Don't
+  share a session that shows what nobody else may see.
+- **A computer that HIC sees for the first time** is marked "New computer" until it's paired, or for a day. If you didn't share anything
+  from it, someone may have your key: write nothing there, and delete the key in Settings, API keys.
+
+**To turn it off:** "Stop sharing" on the page, or `/remote` in pi, ends one session. `/hic` in pi has "Turn replies off", which takes
+back the computer's permission. `/hic remove` takes everything out of pi. Deleting the key in HIC ends all sessions that use it, at once.
 
 ## pi and the server: `wss://HOST/v1/remote`
 
@@ -89,6 +105,10 @@ each, with more in short bursts (snapshots that were asked for don't count); a s
 ones were left out). Over it, the server says `no` with `limit`. A page that can't keep up gets a new snapshot. Texts that are
 too long are cut, unknown fields and wrong items left out.
 
+**Before the `hello`:** at most 20 connections of one address and 200 of all wait for it. One more of the same address gets 503; over 200 the
+oldest is dropped, so strangers can't keep others out. A WebSocket with an `Origin` that isn't ours gets 403: Node and Bun send none,
+browsers always do.
+
 **Coming back:** pi tries again after 1, 2, 4 … 30 s, with some chance in it, and starts with `hello`. The server then asks for each open
 page again, and the page replaces what it has: no gap, nothing twice. A command that was on its way fails with a message.
 
@@ -99,8 +119,10 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 (an offline row), `DELETE /api/remote/devices/:id` (its offline rows). `DELETE /v1/remote/device?id=ID` with the key and the id pi gave in
 `hello`: when HIC is removed from a computer. Its sessions end, its rows go.
 
-- **A row:** `id`, `name`, `folder`, `device {id, name, os}`, `live`, `seenAt`, and while live `state`, `since`, `ended`, `model`, `level`,
-  `context`, `replies` (else null). The device's id is the server's own, not pi's. A session's page is `/code/ROW`.
+- **A row:** `id`, `name`, `folder`, `device {id, name, os, new}`, `live`, `seenAt`, and while live `state`, `since`, `ended`, `model`, `level`,
+  `context`, `replies` (else null). The device's id is the server's own, not pi's. It's `new`
+  when this person's HIC sees it for the first time, for a day or until it took a code typed on the page; that pi says it takes replies isn't enough. A session's page is `/code/ROW`. `paired`: a code was typed for it once. Until then the page says
+  that one should only type what stands on one's own screen.
 - **The rows' stream** begins with `rows {rows}`, which replaces all, then `row {row}` (new or changed) and `removed {id}`.
 - **A session's stream** begins with `state`, `facts`, `replies`; 409 while it's offline. The data are the fields of pi's messages, without
   `t` and `to`. `snap` with `n: 0` starts over. `gone {why}`: `lost` (the stream stays, and goes on with a new `snap` when pi is back) or
@@ -109,6 +131,13 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - **The POSTs** answer once pi has: `code {code}` gives `{ok, left, wait}` and needs an open stream; `send {text}`, `answer {item, choice}` or
   `{item, text}`, `stop {}`, `off {}` give `{ok: true}`, or an error whose message is for people (409 refused or offline, 403 replies aren't
   allowed, 429 too many, 504 pi didn't answer).
+
+**Questions that can't be seen whole:** the server sets `there` too, and takes away options and input, when its own limits, or characters that
+nobody sees or that turn the direction around, changed something in title, text or options. It refuses an answer to such a question itself.
+The page shows what there is and says where to answer.
+
+**What pi can refuse a command with** besides the words above: `model` (none is chosen in pi) and `busy` (too many messages wait there). The page
+gets a sentence of ours for each; a word we don't know is "pi didn't take this."
 
 To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol.
 
