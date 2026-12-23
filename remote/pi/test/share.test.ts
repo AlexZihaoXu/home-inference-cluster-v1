@@ -217,3 +217,12 @@ test("copied to another computer the file allows nothing, and that one gets a nu
   expect(readFileSync(a.file, "utf8")).not.toContain("one");
   expect(new Permission(a.file).given("s", "p")).toBeUndefined();
 });
+
+test("the switch for sending only what's new is kept with everything else in the file", () => {
+  const p = new Permission(join(dir, "s.json"), "here");
+  expect(p.threads()).toBe(true);
+  writeFileSync(p.file, '{"threads": false}');
+  expect(p.threads()).toBe(false);
+  p.give("s", "a", "Sam");
+  expect([p.threads(), p.given("s", "a") !== undefined, new Permission(p.file, "elsewhere").threads()]).toEqual([false, true, false]);
+});

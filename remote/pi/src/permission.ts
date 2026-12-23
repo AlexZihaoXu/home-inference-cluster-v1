@@ -26,7 +26,7 @@ export function tryCode(code: Code | undefined, typed: string, now = Date.now())
 }
 
 interface Allowed { server: string; person: string; name: string; since: string; used?: string }
-interface Kept { device: string; machine: string; allowed: Allowed[] }
+interface Kept { device: string; machine: string; allowed: Allowed[]; threads?: boolean }
 
 export const UNUSED_DAYS = 30;
 const DAY = 24 * 60 * 60_000;
@@ -55,11 +55,12 @@ export class Permission {
     let o: unknown;
     try { o = JSON.parse(readFileSync(this.file, "utf8")); } catch { /* none yet, or broken: nothing is allowed */ }
     const k = (o !== null && typeof o === "object" ? o : {}) as Partial<Kept>;
+    const more = k.threads === false ? { threads: false } : {};
     const device = typeof k.device === "string" ? k.device : "";
     // Files that were copied to another computer (or moved with everything else) allow nothing there, and it gets a number of its own.
-    if (!device || k.machine !== this.mark(device)) return { device: "", machine: "", allowed: [] };
+    if (!device || k.machine !== this.mark(device)) return { device: "", machine: "", allowed: [], ...more };
     const fresh = (a: Allowed) => { const t = Date.parse(a.used ?? a.since); return t <= this.now() + DAY && this.now() - t < UNUSED_DAYS * DAY; };
-    return { device, machine: k.machine, allowed: (Array.isArray(k.allowed) ? k.allowed : []).filter((a) => a && typeof a.server === "string" && typeof a.person === "string" && a.person !== "" && fresh(a)) };
+    return { device, machine: k.machine, allowed: (Array.isArray(k.allowed) ? k.allowed : []).filter((a) => a && typeof a.server === "string" && typeof a.person === "string" && a.person !== "" && fresh(a)), ...more };
   }
   private write(k: Kept): void {
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
@@ -70,6 +71,9 @@ export class Permission {
       renameSync(beside, this.file);
     } catch (e) { rmSync(beside, { force: true }); throw e; }
   }
+
+  /** Whether only what's new is sent (threads.ts). `"threads": false` in the file turns it off, to look for a fault. */
+  threads(): boolean { return this.read().threads !== false; }
 
   /** This computer's number: by chance, so that it says nothing about it. */
   device(): string {

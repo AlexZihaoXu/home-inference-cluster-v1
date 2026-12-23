@@ -314,7 +314,7 @@ with. A simple program can also do without computing: it uses the last `X-Thread
    - An answer in one piece that has waited for more than a minute can only break off ([Waiting](#5-waiting)). Use streams.
    - The official OpenAI clients try a `409` again by themselves, with the same body. Handle it below them, in their `fetch`.
 
-[`thread-client.ts`](../web/server/test/thread-client.ts) does all of this in a `fetch` for the official client, with nothing but Node's own modules:
+The pi package (`remote/pi/`) does it for pi. For other programs, [`thread-client.ts`](../web/server/test/thread-client.ts) does all of this in a `fetch` for the official client, with nothing but Node's own modules:
 `new OpenAI({ …, fetch: onlyWhatsNew() })`.
 
 **Good to know**

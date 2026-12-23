@@ -10,6 +10,7 @@ import { MARK, textOf, type Entry, type Mark, type Message, type Result } from "
 import * as look from "./look.ts";
 import { Permission, type Code } from "./permission.ts";
 import type { Ended, ItemOf } from "./protocol.ts";
+import { provide } from "./provider.ts";
 import { Questions } from "./questions.ts";
 import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from "./remove.ts";
 import { Share, type Now } from "./share.ts";
@@ -21,7 +22,7 @@ interface Handover { session: string; at: number; code: Code | undefined; ms: Ma
 const HANDOVER = Symbol.for("hic.remote.handover");
 const box = globalThis as unknown as Record<symbol, Handover | undefined>;
 
-export default function (pi: ExtensionAPI): void {
+export default async function (pi: ExtensionAPI): Promise<void> {
   const folder = dirname(dirname(fileURLToPath(import.meta.url))), agentDir = getAgentDir();
   const permission = new Permission(stateFile(agentDir));
   let ctx: ExtensionContext | undefined, share: Share | undefined, feed: Feed | undefined, questions: Questions | undefined;
@@ -222,12 +223,17 @@ export default function (pi: ExtensionAPI): void {
     return block ? (blockView(block, theme as unknown as Theme, 1, false) as never) : undefined;
   });
 
+  // ---- requests to HIC's models, shared or not ----
+
+  const here = readSetup(folder), threads = here && (await provide(pi, here, () => permission.threads()));
+
   // ---- pi's events ----
 
   const at = () => { since = Date.now(); };
   const known = (e: unknown) => e as Message;
 
   pi.on("session_start", safe((e, c) => {
+    if (e.reason !== "reload") threads?.begin();
     // Print and JSON mode have nobody to share anything.
     if (c.mode !== "tui" && c.mode !== "rpc") return;
     ctx = c;

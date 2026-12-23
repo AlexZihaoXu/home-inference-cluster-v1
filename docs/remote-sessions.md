@@ -155,6 +155,11 @@ sent. On another one the file gives a new id and no permission. Files: `remote/p
 After `/reload` a shared session goes on; after `/new`, `/resume` or `/fork` nothing is shared. What was done from HIC is marked in the
 conversation with entries of type `hic`, which the model doesn't get. Slash commands from HIC aren't run: they arrive as text.
 
+**Requests to HIC's models** go out with only what's new in the conversation, packed, whether a session is shared or not
+([api.md](api.md#10-sending-only-whats-new)). The package registers HIC's provider again, with pi's own implementation of OpenAI's format and a
+`fetch` below it; models, key and everything else stay as `models.json` and `auth.json` have them. It remembers names of conversations (hashes),
+not what is in them. Whatever it doesn't expect goes out the way pi wrote it. To look for a fault: `"threads": false` in `state.json`.
+
 `/hic remove`, or `node <package>/remove.mjs --plan` and `--yes`: takes out the package's entry, the provider, the key, the default model
 if it's HIC's, choices for its models, copies of `auth.json` with a key that the setup script made (unless they're to be kept), the
 permissions and the package's files; `--plugin` only what belongs to sharing. A file with comments is left as it is, with what to do.
