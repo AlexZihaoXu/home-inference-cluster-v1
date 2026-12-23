@@ -603,8 +603,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	defer place.Release()
 	queueMs := time.Since(t0).Milliseconds()
 	// With slots of different sizes a request can wait inside the engine, for one that is large enough. That is queueing
-	// as well, and others may go on meanwhile.
+	// as well, and others may go on meanwhile, unless it would fit in any slot: then they are all busy, for everyone.
 	var since time.Time
+	slots := s.Engine.Status().Slots
 	inEngine := func(q *engine.Queued) {
 		if q.On == since.IsZero() {
 			if q.On {
@@ -614,7 +615,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 				since = time.Time{}
 			}
 		}
-		place.Wait(q.On)
+		place.Wait(q.On && q.Slots < slots)
 	}
 	run := func(emit func(engine.Delta) error) (*engine.Final, error) {
 		final, err := s.Engine.Adapter.Chat(place.Ctx, &p.req, emit)
