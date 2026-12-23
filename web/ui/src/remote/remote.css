@@ -2,7 +2,7 @@
 
 /* ---- the dot of a state ---- */
 .remote-mark { position: relative; flex-shrink: 0; width: 8px; height: 8px; border-radius: 999px; background: var(--muted-foreground); }
-.remote-mark[data-tone="working"] { background: var(--primary); animation: remote-pulse 1.8s ease-in-out infinite; }
+.remote-mark[data-tone="working"] { background: var(--ring); animation: remote-pulse 1.8s ease-in-out infinite; }
 .remote-mark[data-tone="turn"] { background: none; box-shadow: inset 0 0 0 2px var(--link); }
 .remote-mark[data-tone="done"] { background: var(--wg-good-fill); }
 .remote-mark[data-tone="failed"] { background: var(--wg-bad-fill); }
@@ -48,7 +48,7 @@
 
 /* ---- the foot ---- */
 .remote-meter { flex-shrink: 0; width: 56px; height: 4px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 12%, transparent); }
-.remote-meter > i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width 400ms ease-out; }
+.remote-meter > i { display: block; height: 100%; border-radius: inherit; background: var(--ring); transition: width 400ms ease-out; }
 .remote-in { animation: remote-in 220ms ease-out; }
 @keyframes remote-in { from { opacity: 0; } }
 /* A wrong code. */
@@ -64,3 +64,14 @@
 /* Only said when it takes a while. */
 .remote-late { animation: remote-in 300ms ease-out 500ms backwards; }
 @media (prefers-reduced-motion: reduce) { .remote-late { animation-duration: 1ms; } }
+/* What is too wide scrolls with the thin bar of the rest of the page. */
+.remote-text :is([data-streamdown="code-block-body"], [data-streamdown="table-wrapper"] > div, .math-display) {
+  &::-webkit-scrollbar { height: 10px; }
+  &::-webkit-scrollbar-thumb { background-color: var(--scrollbar); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
+  &::-webkit-scrollbar-thumb:hover { background-color: color-mix(in oklab, var(--scrollbar), var(--foreground) 15%); }
+  &::-webkit-scrollbar-track, &::-webkit-scrollbar-corner { background: transparent; }
+  &::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+}
+@supports not selector(::-webkit-scrollbar) {
+  .remote-text :is([data-streamdown="code-block-body"], [data-streamdown="table-wrapper"] > div, .math-display) { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
+}

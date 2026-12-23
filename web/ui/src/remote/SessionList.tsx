@@ -89,7 +89,7 @@ function LiveRow({ row, now, active, onOpen }: { row: Row; now: number; active: 
     >
       <span className="min-w-0 flex-1">
         <span className="flex leading-5">{node}</span>
-        <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">{words}</span>
+        <span className={cn("block truncate text-[13px] leading-[18px]", active ? "text-foreground/75" : "text-muted-foreground")}>{words}</span>
       </span>
       <Mark tone={tone} />
     </button>
@@ -101,8 +101,8 @@ function OfflineRow({ row, now, onRemove }: { row: Row; now: number; onRemove: (
   return (
     <div ref={box} className="flex items-center gap-2.5 rounded-lg py-2 pr-[7px] pl-2.5" title={`${row.name}\n${row.folder}`}>
       <span className="min-w-0 flex-1 cursor-default text-muted-foreground">
-        <span className="block truncate leading-5 opacity-75">{row.name}</span>
-        <span className="block truncate text-[13px] leading-[18px] opacity-75">{stateOf(row, now).words}</span>
+        <span className="block truncate leading-5 opacity-85">{row.name}</span>
+        <span className="block truncate text-[13px] leading-[18px] opacity-85">{stateOf(row, now).words}</span>
       </span>
       <IconButton label="Remove from the list" size="sm" className="text-muted-foreground hover:text-foreground" onClick={() => fold(box.current, onRemove)}>
         <XIcon className="size-4" />
