@@ -41,3 +41,10 @@ print(answer.choices[0].message.content)`;
     "messages": [{"role": "user", "content": "Hello!"}]
   }'`;
 }
+
+export type System = "unix" | "windows";
+/** The scripts that set up a coding agent, as the server has them (server/src/connect/). */
+export const SCRIPTS: Record<System, string> = { unix: "/connect.sh", windows: "/connect.ps1" };
+/** `origin`: the app's address, without a path. */
+export const setupCommand = (on: System, origin: string): string =>
+  on === "unix" ? `curl -fsSL ${origin}${SCRIPTS.unix} | bash` : `irm ${origin}${SCRIPTS.windows} | iex`;

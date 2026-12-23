@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { aboutKey, example } from "./key-text";
+import { aboutKey, example, setupCommand } from "./key-text";
 
 test("a key's line: which one it is, since when, and when it was last used", () => {
   const now = new Date(2026, 11, 22, 18, 0).getTime();
@@ -16,4 +16,9 @@ test("the examples are for this address and model, and the one for curl sends pr
   const python = example("python", "http://host:8490/v1", "a-model");
   expect(python).toContain('base_url="http://host:8490/v1"');
   expect(python).toContain('model="a-model"');
+});
+
+test("the commands that set up a coding agent, one line for each kind of computer", () => {
+  expect(setupCommand("unix", "http://host:8490")).toBe("curl -fsSL http://host:8490/connect.sh | bash");
+  expect(setupCommand("windows", "http://host:8490")).toBe("irm http://host:8490/connect.ps1 | iex");
 });

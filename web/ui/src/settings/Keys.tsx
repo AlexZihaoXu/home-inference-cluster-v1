@@ -20,7 +20,7 @@ import { CheckIcon, CopyIcon, EllipsisIcon, PencilIcon, PlusIcon, Trash2Icon } f
 import { RadioGroup } from "radix-ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import "@/nodes/nodes.css";
-import { aboutKey, type Example, example, ending } from "./key-text";
+import { aboutKey, type Example, example, ending, SCRIPTS, setupCommand, type System } from "./key-text";
 import "./keys.css";
 import { Head, Tag, useLast } from "./parts";
 import { Part, PILL, Row } from "./Row";
@@ -75,6 +75,7 @@ export function KeySettings() {
           )}
           {full && <p className="set-note border-t pt-[14px]">You have {list.max} keys, the most there can be. Delete one you no longer use to make another.</p>}
           <HowTo />
+          <SetUpAgent />
         </div>
       )}
       <NameWindow
@@ -209,6 +210,7 @@ function NewKey({ made, onClose }: { made: { key: ApiKey; secret: string } | nul
               </div>
             </CollapsibleContent>
           </Collapsible>
+          <p className="set-note mt-3 max-sm:text-center">For pi or opencode, the command under &ldquo;Set up a coding agent&rdquo; on this page puts it in the right place.</p>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" className="rounded-full" onClick={leave}>
@@ -266,20 +268,46 @@ function HowTo() {
           <CopyButton text={model} what="the model name" />
         </Row>
         <div data-setting="Example" className="border-t pt-[14px]">
-          <div className="key-example">
-            <header>
-              <RadioGroup.Root value={kind} onValueChange={(v) => setKind(v as Example)} orientation="horizontal" aria-label="Example for" className="node-tabs">
-                {KINDS.map(([k, label]) => <RadioGroup.Item key={k} value={k}>{label}</RadioGroup.Item>)}
-              </RadioGroup.Root>
-              <CopyButton text={text} what="the example" quiet />
-            </header>
-            <pre tabIndex={0} aria-label="Example" className="thin-scroll"><ColoredCode text={text} language={kind === "curl" ? "bash" : "python"} /></pre>
-          </div>
+          <CodeBox label="Example" kinds={KINDS} kind={kind} onKind={setKind} text={text} language={kind === "curl" ? "bash" : "python"} what="the example" />
           <p className="set-note mt-3">
             Put your key in place of YOUR_KEY.{kind === "python" && <> This needs the <code className="font-mono">openai</code> package.</>} When others are waiting too, an answer can take longer to begin.
           </p>
         </div>
       </Part>
+    </div>
+  );
+}
+
+const SYSTEMS: Array<[System, string]> = [["unix", "macOS and Linux"], ["windows", "Windows"]];
+
+function SetUpAgent() {
+  const [on, setOn] = useState<System>(() => (/^Win/.test(navigator.platform) ? "windows" : "unix"));
+  return (
+    <div className="mt-[var(--set-part-gap)]">
+      <Part title="Set up a coding agent" description="Adds the models here to pi or opencode on your computer. It asks for a key and what to set up, and keeps your other settings.">
+        <div data-setting="Set up a coding agent">
+          <CodeBox label="Command" kinds={SYSTEMS} kind={on} onKind={setOn} text={setupCommand(on, location.origin)} language={on === "unix" ? "bash" : "powershell"} what="the command" />
+          <p className="set-note mt-3">
+            Run it in {on === "unix" ? "a terminal" : "PowerShell"}. You can{" "}
+            <a href={SCRIPTS[on]} target="_blank" rel="noreferrer" className="rounded-sm text-link underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">read the script</a> first.
+          </p>
+        </div>
+      </Part>
+    </div>
+  );
+}
+
+/** Code to copy, in one of a few kinds. */
+function CodeBox<K extends string>({ label, kinds, kind, onKind, text, language, what }: { label: string; kinds: Array<[K, string]>; kind: K; onKind: (k: K) => void; text: string; language: string; what: string }) {
+  return (
+    <div className="key-example">
+      <header>
+        <RadioGroup.Root value={kind} onValueChange={(v) => onKind(v as K)} orientation="horizontal" aria-label={`${label} for`} className="node-tabs">
+          {kinds.map(([k, name]) => <RadioGroup.Item key={k} value={k}>{name}</RadioGroup.Item>)}
+        </RadioGroup.Root>
+        <CopyButton text={text} what={what} quiet />
+      </header>
+      <pre tabIndex={0} aria-label={label} className="thin-scroll"><ColoredCode text={text} language={language} /></pre>
     </div>
   );
 }
