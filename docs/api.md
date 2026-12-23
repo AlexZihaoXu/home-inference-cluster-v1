@@ -3,8 +3,7 @@
 Apps and scripts can use the models here through an API that works like OpenAI's: give them the address, a key and the
 name of a model.
 
-- **Address:** the web app's own, with `/v1`, for example `http://100.100.1.3:8490/v1`. **Settings > API keys** shows it.
-  For now it's reachable over Tailscale only.
+- **Address:** the web app's own, with `/v1`: `https://YOUR-SERVER/v1`. **Settings > API keys** shows it.
 - **Key:** make one in **Settings > API keys**. It's shown once.
 - **Model:** `GET /v1/models` lists them, and the same settings page shows the one the chats use.
 
@@ -27,7 +26,7 @@ For pi and opencode there is a script that sets them up: see [Coding agents](#9-
 **curl**
 
 ```sh
-curl http://100.100.1.3:8490/v1/chat/completions \
+curl https://YOUR-SERVER/v1/chat/completions \
   -H "Authorization: Bearer YOUR_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model": "nemochonk-nano-95b-a7b_mxfp4", "messages": [{"role": "user", "content": "Hello!"}]}'
@@ -40,7 +39,7 @@ With `"stream": true` in the body and `curl -N` the answer comes as it's written
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://100.100.1.3:8490/v1", api_key="YOUR_KEY")
+client = OpenAI(base_url="https://YOUR-SERVER/v1", api_key="YOUR_KEY")
 
 stream = client.chat.completions.create(
     model="nemochonk-nano-95b-a7b_mxfp4",
@@ -57,7 +56,7 @@ for chunk in stream:
 ```js
 import OpenAI from "openai";
 
-const client = new OpenAI({ baseURL: "http://100.100.1.3:8490/v1", apiKey: process.env.API_KEY });
+const client = new OpenAI({ baseURL: "https://YOUR-SERVER/v1", apiKey: process.env.API_KEY });
 const answer = await client.chat.completions.create({
   model: "nemochonk-nano-95b-a7b_mxfp4",
   messages: [{ role: "user", content: "Hello!" }],
@@ -187,12 +186,12 @@ someone else's turn. To the program that is only a pause.
 ## 9. Coding agents: pi and opencode
 
 A script adds the models here to [pi](https://pi.dev) or [opencode](https://opencode.ai) (versions 1 and 2). It asks for a
-key, which of the two to set up, and whether to make a model the default one.
+key, shows which models there are with their context, and asks which of the two to set up and which model it should begin with.
 
 | Computer | Command |
 |---|---|
-| macOS, Linux | `curl -fsSL http://100.100.1.3:8490/connect.sh \| bash` |
-| Windows, in PowerShell | `irm http://100.100.1.3:8490/connect.ps1 \| iex` |
+| macOS, Linux | `curl -fsSL https://YOUR-SERVER/connect.sh \| bash` |
+| Windows, in PowerShell | `irm https://YOUR-SERVER/connect.ps1 \| iex` |
 
 **Settings > API keys** has the command with the right address, and a link to read the script first. It needs nothing but
 bash and curl, or PowerShell 5.1 or newer.
@@ -211,7 +210,19 @@ the script shows what to add.
 
 On Windows `~` is your user folder. `PI_CODING_AGENT_DIR` and `XDG_CONFIG_HOME` are followed.
 
-**Run it again** after a model here has changed, or to put in another key. It replaces its own entries.
+**Run it again** to bring an existing setup up to date: for example after a model here has changed.
+
+- It finds what it set up before. It uses the key that is there, without asking, and says which one by its last 4 characters.
+  If the two agents have different keys, both get the first one that works. The agents that were set up are picked already.
+- It only asks for a key when there is none, or when the one that is there was deleted or switched off.
+- To put in another key although the old one works, set `NEW_KEY=1`: `curl -fsSL https://YOUR-SERVER/connect.sh | NEW_KEY=1 bash`,
+  or in PowerShell `$env:NEW_KEY=1; irm https://YOUR-SERVER/connect.ps1 | iex` (it holds until the window is closed).
+- The model an agent begins with stays, unless you choose another. If it was one from here that isn't available any more, the
+  script says so and suggests one that is.
+- It says what changed, for example `context 204,800 → 307,200`, and replaces only its own entries. When nothing changed it
+  writes nothing.
+- A key from before is only sent to the server it was for. If the setup was made for another address, it moves to the new one
+  and the script asks for a key again.
 
 **To undo it,** take `inference-v1` out of these files, and the default model if you had it set, and delete the `.key` file.
 Take it out of `opencode.json` first. Or put the copies back, if nothing else has changed since. The key goes on working
@@ -221,7 +232,7 @@ until you delete it in **Settings > API keys**.
 
 | Address | Answer |
 |---|---|
-| `GET /v1/setup/models` | a line for each model: its id, a tab, its name |
+| `GET /v1/setup/models` | a line for each model: its id, a tab, its name. With `?details=1` three more columns: its context and the longest answer an agent is set to, in tokens, and `pictures` if it reads them, else `text` |
 | `GET /v1/setup/pi` | what to put in `models.json` |
 | `GET /v1/setup/pi/default?default=MODEL` | what to put in `settings.json` |
 | `GET /v1/setup/opencode` | what to put in `opencode.json`; with `?default=MODEL` also the default |
