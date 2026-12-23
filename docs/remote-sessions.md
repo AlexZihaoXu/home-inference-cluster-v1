@@ -44,7 +44,7 @@ The server says:
 | `t` | Fields | |
 |---|---|---|
 | `welcome` | `row`, `address` | `address`: of the page, for people |
-| `no` | `code`, `text`, `retry` | refused: `key`, `version`, `limit`, `busy`. `retry`: try again after so many seconds; without it pi stops trying. Also later: the key was deleted, or another pi shares the same session (`busy`) |
+| `no` | `code`, `text`, `retry` | refused: `key`, `version`, `limit`, `busy`, `off`. `retry`: try again after so many seconds; without it pi stops trying. Also later: the key was deleted, another pi shares the same session (`busy`), the owner ended it or removed the computer (`off`) |
 | `open` / `close` | `viewer` | a page opened or left the session; pi sends that viewer a `snap` |
 | `watching` | `n` | pages that have it open |
 | `code` | `viewer`, `code` | what the owner typed |
@@ -94,6 +94,8 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - **The POSTs** answer once pi has: `code {code}` gives `{ok, left, wait}` and needs an open stream; `send {text}`, `answer {item, choice}` or
   `{item, text}`, `stop {}`, `off {}` give `{ok: true}`, or an error whose message is for people (409 refused or offline, 403 replies aren't
   allowed, 429 too many, 504 pi didn't answer).
+
+To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol.
 
 A row that is offline is gray, can't be opened, and can be removed.
 
