@@ -487,7 +487,7 @@ export function createApp(
   /** What an open stream does when its session has ended, by session. */
   const streams = new Map<() => void, { session: string; user: string; admin?: boolean }>();
   function assertRoomForStream(userId: string) {
-    if ([...streams.values()].filter((s) => s.user === userId).length >= STREAMS_AT_ONCE) throw new HttpError(429, `This app is open too often: at most ${STREAMS_AT_ONCE} pages of yours can follow a reply at the same time. Close some.`, undefined, { "Retry-After": "5" });
+    if ([...streams.values()].filter((s) => s.user === userId).length >= STREAMS_AT_ONCE) throw new HttpError(429, "This app is open in too many tabs or windows of yours. Close some, and it goes on here.", undefined, { "Retry-After": "5" });
   }
   function sessionsEnded() {
     const users = new Map<string, ReturnType<Accounts["sessionUser"]>>();
