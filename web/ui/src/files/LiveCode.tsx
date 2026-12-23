@@ -53,7 +53,7 @@ export function styleAt(row: readonly Tok[] | undefined, col: number): Tok["html
 }
 
 function dress(el: HTMLElement, style: Tok["htmlStyle"]) {
-  el.className = style ? "live-tk" : "";
+  el.className = style ? "code-tk" : "";
   el.removeAttribute("style");
   for (const [k, v] of Object.entries(style ?? {})) el.style.setProperty(k === "color" ? "--c" : k, v);
 }

@@ -5,6 +5,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ColoredCode } from "@/components/ColoredCode";
 import { MENU_ITEM } from "@/components/ChatMenu";
 import { useCopy } from "@/components/CopyCode";
 import { FormError, TextField, useForm } from "@/components/fields";
@@ -272,7 +273,7 @@ function HowTo() {
               </RadioGroup.Root>
               <CopyButton text={text} what="the example" quiet />
             </header>
-            <pre tabIndex={0} aria-label="Example" className="thin-scroll">{text}</pre>
+            <pre tabIndex={0} aria-label="Example" className="thin-scroll"><ColoredCode text={text} language={kind === "curl" ? "bash" : "python"} /></pre>
           </div>
           <p className="set-note mt-3">
             Put your key in place of YOUR_KEY.{kind === "python" && <> This needs the <code className="font-mono">openai</code> package.</>} When others are waiting too, an answer can take longer to begin.

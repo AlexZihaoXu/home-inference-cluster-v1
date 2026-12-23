@@ -659,3 +659,7 @@
   padding-inline: 3px;
 }
 .fold-cap .fold-cap { max-height: none; overflow-y: visible; overscroll-behavior: auto; }
+
+/* A word of code in its color, where the highlighter's words are put on the page by us (LiveCode, ColoredCode). */
+.code-tk { color: var(--c); }
+.dark .code-tk { color: var(--shiki-dark, var(--c)); }
