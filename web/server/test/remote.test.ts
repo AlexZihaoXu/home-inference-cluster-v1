@@ -297,7 +297,7 @@ describe("ending it", () => {
       expect((await post(ada, rowOf(p), "off")).body).toEqual({ ok: true });
       await until(() => page.ended);
       expect(page.of("gone")).toEqual([{ why: "off" }]);
-      if (deaf) expect(p.got.at(-1)).toMatchObject({ t: "no", code: "off" });
+      if (deaf) await until(() => p.got.at(-1)?.t === "no" && p.got.at(-1)?.code === "off");
       expect((await ada.rows()).map((r) => r.live)).toEqual([false]);
     }
   });
