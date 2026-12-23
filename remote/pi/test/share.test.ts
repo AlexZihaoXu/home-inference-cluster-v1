@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Feed } from "../src/feed.ts";
 import { Link, type Socket } from "../src/link.ts";
 import { plainText, type Block } from "../src/look.ts";
-import { newCode, Permission, shown, tryCode } from "../src/permission.ts";
+import { newCode, Permission, shown, tryCode, UNUSED_DAYS } from "../src/permission.ts";
 import { Share, type Host } from "../src/share.ts";
 import { Standin } from "./standin.ts";
 
@@ -23,7 +23,7 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
   const host: Host = {
     session: { id: "s1", name: () => "A name", folder: "/work/shop" }, now: () => ({ state: "idle", since: 5, ended: "done" }),
     facts: () => ({ model: "M", level: "high", context: { used: 1, size: 2 }, name: "A name" }),
-    send: (t) => { did.push(`send ${t}`); return undefined; }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q"; }, stop: () => { did.push("stop"); },
+    send: (t) => { did.push(`send ${t}`); return undefined; }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); },
     show: (b: Block | undefined) => { seen.push(b ? plainText(b) : "-"); }, changed: () => {}, ended: (b) => { did.push("ended"); seen.push(plainText(b)); void s.close("off"); },
   };
   s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, permission, feed, host, ...more });
@@ -37,6 +37,7 @@ test("nothing but the end of it without permission, then a code, then everything
   expect(hello).toMatchObject({ v: 1, key: KEY, session: { id: "s1", name: "A name", folder: "/work/shop" }, state: "idle", since: 5, ended: "done", facts: { model: "M" }, replies: false });
   await server.until((m) => m.t === "replies" && m.allowed === false);
   expect(seen[0]).toContain(shown(s.code!.code));
+  expect(seen[0]).toContain("now, for Sam");
   for (const m of [{ t: "send", id: "1", text: "x" }, { t: "answer", id: "2", item: "q", choice: 0 }, { t: "stop", id: "3" }]) expect(await answer(m)).toMatchObject({ ok: false, why: "permission" });
   expect(did).toEqual([]);
   expect(await answer({ t: "code", viewer: "v", code: "AAAAAA" })).toMatchObject({ t: "pair", to: "v", ok: false, left: 4 });
@@ -50,8 +51,15 @@ test("nothing but the end of it without permission, then a code, then everything
   // The same command again isn't done twice.
   expect(await answer({ t: "send", id: "4", text: "go" })).toMatchObject({ id: "4", ok: true });
   expect(await answer({ t: "answer", id: "5", item: "old", choice: 0 })).toMatchObject({ ok: false, why: "answered" });
-  expect(await answer({ t: "send", id: "6", text: " " })).toMatchObject({ ok: false, why: "empty" });
-  expect(did).toEqual(["send go", 'answer old {"choice":0}']);
+  expect(await answer({ t: "answer", id: "5b", item: "t", choice: 0 })).toMatchObject({ ok: false, why: "there" });
+  for (const [k, text] of ["", " ", "\u001b[2J", "\u202e"].entries()) expect(await answer({ t: "send", id: `6${k}`, text })).toMatchObject({ ok: false, why: "empty" });
+  expect(await answer({ t: "send", id: "6x", text: "x".repeat(64_001) })).toMatchObject({ ok: false, why: "long" });
+  expect(did).toEqual(["send go", 'answer old {"choice":0}', 'answer t {"choice":0}']);
+  // What a terminal would obey doesn't get into pi; tabs and lines do.
+  expect(await answer({ t: "send", id: "6y", text: "a \u001b]52;c;UFdORUQ=\u0007\u001b]0;TITLE\u0007b\u001b[31mred\u001b[0m\u001b[2J\u001b\u001b[2J[2J\u009b2J\tc\r\nd\u202ee" })).toMatchObject({ ok: true });
+  expect(did.at(-1)).toBe("send a bred[2J2J\tc\nde");
+  expect(await answer({ t: "answer", id: "6z", item: "q", text: "\u001b[2Jorders\u0007" })).toMatchObject({ ok: true });
+  expect(did.at(-1)).toBe('answer q {"text":"orders"}');
   // Taken back in another pi: this one asks the file each time.
   new Permission(permission.file).take(server.address);
   expect(await answer({ t: "send", id: "7", text: "go" })).toMatchObject({ ok: false, why: "permission" });
@@ -171,4 +179,50 @@ test("a silent connection is kept alive, and a dead one is left", async () => {
   await sleep(250);
   expect(ups).toEqual([true, false]);
   await link.stop();
+});
+
+test("a permission ends after a month without use, and using it makes it last", () => {
+  const DAY = 86_400_000, file = join(dir, "s.json");
+  let now = Date.parse("2026-12-23T12:00:00Z");
+  const p = new Permission(file, "here", () => now), has = () => p.given("s", "a") !== undefined;
+  p.give("s", "a", "Sam");
+  now += (UNUSED_DAYS - 1) * DAY;
+  expect(has()).toBe(true);
+  p.use("s", "a");
+  now += (UNUSED_DAYS - 1) * DAY;
+  expect([has(), p.any("s")?.name]).toEqual([true, "Sam"]);
+  now += 2 * DAY;
+  expect([has(), p.any("s")]).toEqual([false, undefined]);
+  // It doesn't come back by using it, and a clock that was wrong doesn't make it last for ever.
+  p.use("s", "a");
+  expect(has()).toBe(false);
+  p.give("s", "a", "Sam");
+  now -= 400 * DAY;
+  expect(has()).toBe(false);
+});
+
+test("copied to another computer the file allows nothing, and that one gets a number of its own", () => {
+  const a = new Permission(join(dir, "a.json"), "one"), id = a.device();
+  a.give("s", "p", "Sam");
+  expect(new Permission(a.file, "one").given("s", "p")).toBeDefined();
+  copyFileSync(a.file, join(dir, "b.json"));
+  const b = new Permission(join(dir, "b.json"), "two");
+  expect(b.given("s", "p")).toBeUndefined();
+  expect(b.device()).not.toBe(id);
+  expect(b.device()).toBe(b.device());
+  b.give("s", "p", "Sam");
+  expect(b.given("s", "p")).toBeDefined();
+  expect(a.device()).toBe(id);
+  // What it knows the computer by isn't in the file.
+  expect(readFileSync(a.file, "utf8")).not.toContain("one");
+  expect(new Permission(a.file).given("s", "p")).toBeUndefined();
+});
+
+test("the switch for sending only what's new is kept with everything else in the file", () => {
+  const p = new Permission(join(dir, "s.json"), "here");
+  expect(p.threads()).toBe(true);
+  writeFileSync(p.file, '{"threads": false}');
+  expect(p.threads()).toBe(false);
+  p.give("s", "a", "Sam");
+  expect([p.threads(), p.given("s", "a") !== undefined, new Permission(p.file, "elsewhere").threads()]).toEqual([false, true, false]);
 });

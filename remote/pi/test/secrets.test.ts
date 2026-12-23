@@ -14,8 +14,14 @@ const secret: [string, string][] = [
   ["password=", "mysql -u root password=hunter2 -h db"], ["--password=", "mysql --password=correcthorse db"], ["--token", `tool --token ${A}`], ["in an address", "postgres://app:s3cretpw@db:5432/x"], ["in a query", `https://a.b/c?token=${A}&x=1`],
   [".env", `STRIPE_KEY=${A}`], [".env in quotes", `export DB_PASSWORD="correct horse battery"`], [".env, any name", `FOO_ID=${A}`], [".env in a diff", `+SECRET_TOKEN=${A}`], [".env with numbers of lines", `   12 API_KEY=${A}`],
   ["JSON", `{"password": "hunter2!", "a": 1}`], ["JSON in JSON", `{"x":"{\\"apiKey\\":\\"${A}\\"}"}`], ["code", `const apiKey = "${A}";`], ["YAML", "  password: hunter2"], ["YAML, only letters", "db_password: correcthorse"], ["ini", `aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`],
+  ["curl -u", "curl -s -u admin:SuperSecret1 https://x"], ["curl --user", "curl --user='admin:SuperSecret1' https://x"], ["mysql -p", "mysql -uroot -pSuperSecret1 db"], ["mysqldump -p", "sudo mysqldump -u root -pSuperSecret1 db > x"], ["sshpass", "sshpass -p SuperSecret1 ssh x"], ["sshpass with quotes", "sshpass -p 'SuperSecret1' ssh x"],
+  [".netrc", "machine api.x.com login me password SuperSecret1"], [".netrc, a line each", "  password SuperSecret1"], [".pgpass", "db:5432:app:me:SuperSecret1"], [".pgpass, any", "*:*:*:me:SuperSecret1"],
+  ["shadow", `root:$6$abcdefgh$${A}.abcdef:19000:0:`], ["htpasswd", `alex:$apr1$abcd$${A}`], ["bcrypt", `x:$2y$10$${A}${A}`], ["ldap", `userPassword: {SSHA}${A}==`],
+  ["Docker", `"auth": "${Buffer.from("alex:SuperSecret1").toString("base64")}"`], ["db_pass=", "db_pass=hunter2"], ["db-pass=, only letters", "db-pass=correcthorse"], ["pass=", "user=a pass=hunter2"], ["YAML in one line", "db: {user: a, password: correcthorse}"], ["several words", `{"password": "correct horse battery staple"}`], ["several words in YAML", `password: "correct horse battery staple"`],
+  ["Discord", `x MTk4NjIyNDgzNDcxOTI1MjQ4.Cl2FMQ.${A}abcd y`], ["Telegram", `bot123456789:AA${A}${A.slice(0, 9)}`], ["Slack's hooks", `https://hooks.slack.com/services/T00000000/B00000000/${A}`], ["Discord's hooks", `https://discord.com/api/webhooks/123456789012/${A}`],
+  ["a key in base64", `tls.key: ${Buffer.from(`-----BEGIN PRIVATE KEY-----\n${A}`).toString("base64")}`], ["a signed address", `https://b.s3.amazonaws.com/x?X-Amz-Signature=${A}&x=1`],
 ];
-const values = [A, "hunter2", "correcthorse", "s3cretpw", "horse", "abcdef0123456789", "dozjgNryP4J3jVmNHl0w5N", "ABCDEFGH12345678", "dXNlcjpwYXNzd29yZA", "wJalrXUtnFEMI"];
+const values = [A, "SuperSecret1", Buffer.from("alex:SuperSecret1").toString("base64"), Buffer.from(A).toString("base64").slice(4, 20), "battery", "hunter2", "correcthorse", "s3cretpw", "horse", "abcdef0123456789", "dozjgNryP4J3jVmNHl0w5N", "ABCDEFGH12345678", "dXNlcjpwYXNzd29yZA", "wJalrXUtnFEMI"];
 
 describe("hides", () => {
   for (const [name, text] of secret) test(name, () => {
@@ -29,6 +35,11 @@ describe("hides", () => {
     expect(hideSecrets(JSON.stringify({ k: PEM }))).toBe(`{"k":"-----BEGIN RSA PRIVATE KEY-----${HIDDEN}-----END RSA PRIVATE KEY-----"}`);
     expect(hideSecrets(PEM.split("\n").map((l) => "+" + l).join("\n"))).not.toContain("MIIE");
   });
+  test("a key in base64 on several lines, and what follows stays", () => {
+    const b = Buffer.from(PEM).toString("base64").match(/.{1,64}/g)!.join("\n");
+    expect(hideSecrets(`tls:\n${b}\nafter it`)).toBe(`tls:\n${HIDDEN}\nafter it`);
+  });
+  test("the bracket after a value stays", () => expect(hideSecrets("db: {user: a, password: correcthorse}")).toBe(`db: {user: a, password: ${HIDDEN}}`));
   test("the HIC key wherever it is, also twice and without a space", () => expect(hideSecrets(`x${KEY}y${KEY}`, [KEY])).not.toContain(A));
 });
 
@@ -65,6 +76,31 @@ sha512-MiE3NO5Rx/b9waOtHjKyutQH39aPVHnS6i5aR1qx38mKu4XiTGrGO3Ohq24eGMntwFCY2/qNs
 secret = input("Secret: ")
 token = next(tokens)
 Token: Identifier
+docker run -u 1000:1000 -p 8080:80 --name x image
+curl -s https://a.b | sudo -u www-data tee x
+curl -u $USER:$TOKEN https://a.b
+mysql -P 3306 -p
+src/index.ts:1234:const a = b;
+index.ts:1204:56:error TS2304: x
+10:42:07 login ok for alex password reset sent
+login as root, then password
+{ user, password: hashed, token: t }
+createUser({ name: name, password: value });
+"password": "Your password must have 8 characters"
+password: "Enter a new password"
+placeholder: "Password", label: 'Show password'
+first_pass = compute(x); second_pass: done
+28 pass, 0 fail; bypass=true
+test_pass: true
+replaced $1$2 and $5$6
+"auth": "required", "auth": "oauth2login"
+https://x.y/z?sig=short&signature=
+passes: 12, compass: north
+\${n} \${n === 1 ? "token" : "tokens"}
+cookie: SessionCookie;
+arr[i].pass = 1
+{"passed": 12, "password": null}
+export const pass = (x) => x;
 `;
 test("leaves ordinary code as it is", () => { for (const line of code.split("\n")) expect(hideSecrets(line, [KEY])).toBe(line); expect(hideSecrets(code, [KEY])).toBe(code); });
 
@@ -77,9 +113,9 @@ test("pieces give the same as the whole, wherever they're cut", () => {
     const h = new Hider([KEY]);
     let out = "";
     for (let at = 0; at < all.length; ) { const n = 1 + random(round % 3 ? 12 : 900); out += h.push(all.slice(at, at + n)); at += n; }
-    expect(out + h.end()).toBe(whole);
+    expect(out + h.end() === whole).toBe(true);
   }
-  for (const v of values) expect(whole).not.toContain(v);
+  for (const v of values) expect([v, whole.includes(v)]).toEqual([v, false]);
 });
 
 test("isn't slow on anything", () => {

@@ -47,6 +47,11 @@ describe("the list", () => {
     const list = byComputer([row("1", "B", false, 5), row("2", "A", false, 1), row("3", "C", true), row("4", "C", false, 2), row("5", "C", true), row("6", "C", false, 9)]);
     expect(list.map((c) => [c.name, c.live, c.rows.map((r) => r.id).join("")])).toEqual([["C", true, "3564"], ["A", false, "2"], ["B", false, "1"]]);
   });
+  test("a computer is new when its rows say so", () => {
+    const fresh = row("1", "A", true);
+    fresh.device.new = true;
+    expect(byComputer([fresh, row("2", "B", true)]).map((c) => c.new)).toEqual([true, false]);
+  });
   test("follows its stream", () => {
     const one = change("rows", { rows: [row("a", "A", true), row("b", "A", true)] }, null)!;
     expect(change("row", { row: row("a", "A", false) }, one)!.map((r) => r.live)).toEqual([false, true]);

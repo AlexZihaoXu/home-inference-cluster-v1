@@ -62,11 +62,15 @@ export function SessionList({ path, go, alone }: { path: string; go: (to: string
 function Heading({ c, onRemove }: { c: Computer; onRemove: () => void }) {
   const Icon = /laptop|book|notebook/i.test(c.name) ? LaptopIcon : MonitorIcon;
   const box = useRef<HTMLDivElement>(null);
+  const removable = !c.live && c.rows.length > 1;
   return (
     <div ref={box} className="flex h-7 items-center gap-2 pr-[7px] pb-0.5 pl-2.5 text-muted-foreground">
       <Icon className="size-4 shrink-0" aria-hidden />
-      <h2 className="min-w-0 flex-1 truncate" title={c.name}>{c.name}</h2>
-      {!c.live && c.rows.length > 1 && (
+      <div className="flex min-w-0 flex-1 items-baseline gap-2">
+        <h2 className="min-w-0 flex-1 truncate" title={c.name}>{c.name}</h2>
+        {c.new && <span className={cn("shrink-0 text-[13px] text-link", !removable && "mr-[8.25px]")}>New computer</span>}
+      </div>
+      {removable && (
         <IconButton label={`Remove all of ${c.name}`} size="sm" className="text-muted-foreground hover:text-foreground" onClick={() => fold(box.current?.closest("section"), onRemove)}>
           <XIcon className="size-4" />
         </IconButton>

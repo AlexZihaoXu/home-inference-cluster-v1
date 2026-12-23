@@ -46,6 +46,16 @@
 [data-still] :is(.animate-spin, .searching, .shimmer-text, [data-writes] *, [data-scans] *, [data-thinks], [data-thinks] *) { animation: none; }
 [data-still] .shimmer-text { color: inherit; background: none; }
 
+/* ---- a question ---- */
+/* A long one scrolls between two lines, each only there while there's more in its direction (Question.tsx). */
+.remote-asked {
+  max-height: min(20rem, 45dvh); margin: -1px calc(var(--spacing) * -4); padding-inline: calc(var(--spacing) * 4); border-block: 1px solid transparent;
+  overflow-y: auto; overscroll-behavior: contain; outline: none;
+}
+.remote-asked[data-above] { border-top-color: color-mix(in srgb, var(--foreground) 22%, transparent); }
+.remote-asked[data-below] { border-bottom-color: color-mix(in srgb, var(--foreground) 22%, transparent); }
+.remote-asked:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ring) 50%, transparent); }
+
 /* ---- the foot ---- */
 .remote-meter { flex-shrink: 0; width: 56px; height: 4px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 12%, transparent); }
 .remote-meter > i { display: block; height: 100%; border-radius: inherit; background: var(--ring); transition: width 400ms ease-out; }

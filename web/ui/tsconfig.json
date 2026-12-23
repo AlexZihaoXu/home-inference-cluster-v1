@@ -15,5 +15,5 @@
     "paths": { "@/*": ["./src/*"] }
   },
   "include": ["src", "vite.config.ts", "theme-boot-plugin.ts", "three-plugin.ts"],
-  "exclude": ["src/**/*.test.ts", "src/widgets/render-check.tsx", "src/components/segments-check.tsx"]
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/widgets/render-check.tsx", "src/components/segments-check.tsx"]
 }

@@ -55,7 +55,8 @@ export interface HubDeps {
 
 /** One WebSocket. */
 class Conn {
-  ws!: ServerWebSocket<Conn>;
+  /** Undefined until it's open. */
+  ws?: ServerWebSocket<Conn>;
   room: Room | null = null;
   keyId = "";
   over = false;
@@ -68,7 +69,7 @@ class Conn {
     this.meter = new Meter(clock);
   }
   say(m: object) {
-    if (this.over) return;
+    if (this.over || !this.ws) return;
     this.said = this.clock();
     this.ws.send(JSON.stringify(m));
   }
@@ -99,7 +100,9 @@ class Room {
   state!: check.State;
   facts!: check.Facts;
   allowed = false;
-  constructor(readonly user: string, readonly id: string) {}
+  /** Open questions that can only be answered on the computer (check.ts). */
+  readonly there = new Set<string>();
+  constructor(readonly user: string, readonly id: string, readonly device: string) {}
   name = "";
 }
 
@@ -153,7 +156,7 @@ export class Hub {
     open: (ws) => {
       const c = ws.data;
       c.ws = ws;
-      if (this.stopped) return ws.terminate();
+      if (this.stopped || c.over) return ws.terminate();
       c.hello = setTimeout(() => this.end(c), this.times.helloMs);
     },
     message: (ws, data) => this.guarded(() => this.hear(ws.data, data)),
@@ -161,15 +164,22 @@ export class Hub {
     close: (ws) => this.guarded(() => this.left(ws.data, "lost")),
   };
 
-  /** Makes it a WebSocket or throws an ApiError. `page`: where the sessions' pages are. */
-  upgrade(req: Request, server: Server<unknown>, address: string, page: string) {
+  /** Makes it a WebSocket or throws an ApiError. `address`: the client's. `site`: ours, "https://HOST". */
+  upgrade(req: Request, server: Server<unknown>, address: string, site: string) {
     if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") throw new ApiError(426, "websocket_only", "This address is for the remote sessions of pi, over a WebSocket.");
+    // Neither Node nor Bun sends one; a browser always does, and pi doesn't run there.
+    const origin = req.headers.get("origin");
+    if (origin !== null && origin !== new URL(site).origin) throw new ApiError(403, "cross_site", "Web pages of other sites can't connect here.");
     const wait = this.upgrades.take(address);
     if (wait > 0) throw new ApiError(429, "too_many_requests", "Too many connections. Try again in a moment.", null, wait);
-    if (this.fresh.size >= MAX_NEW.all || [...this.fresh].filter((c) => c.address === address).length >= MAX_NEW.address) throw new ApiError(503, "busy", "Too many connections are being opened. Try again in a moment.", null, 5);
-    const c = new Conn(address, page, this.d.clock);
+    if ([...this.fresh].filter((c) => c.address === address).length >= MAX_NEW.address) throw new ApiError(503, "busy", "Too many connections are being opened. Try again in a moment.", null, 5);
+    const c = new Conn(address, `${site}/code`, this.d.clock);
     this.fresh.add(c);
-    if ((server as Server<Conn>).upgrade(req, { data: c })) return;
+    if ((server as Server<Conn>).upgrade(req, { data: c })) {
+      const [oldest] = this.fresh;
+      if (this.fresh.size > MAX_NEW.all && oldest) this.no(oldest, "busy", "Too many connections are being opened. Try again in a moment.", 5);
+      return;
+    }
     this.fresh.delete(c);
     throw new ApiError(400, "invalid_request", "This isn't a WebSocket request.");
   }
@@ -216,7 +226,7 @@ export class Hub {
     clearTimeout(c.hello);
 
     let room = this.rooms.get(row.id);
-    if (!room) this.rooms.set(row.id, (room = new Room(user, row.id)));
+    if (!room) this.rooms.set(row.id, (room = new Room(user, row.id, row.device_id)));
     const old = room.conn;
     if (old) {
       this.detach(room); // first, so that the pages don't hear of an end
@@ -239,7 +249,7 @@ export class Hub {
 
   private end(c: Conn, gone: Gone = "lost") {
     this.left(c, gone);
-    c.ws.close(1000);
+    c.ws?.close(1000);
   }
 
   /** A connection is over, whoever ended it. */
@@ -308,7 +318,7 @@ export class Hub {
         return this.snap(room, c, m, size);
       case "item": {
         if (!this.wanted(room)) return;
-        const item = check.item(m.item);
+        const item = this.item(room, m.item);
         return item ? this.toFollowers(room, sse("item", { item })) : undefined;
       }
       case "add": {
@@ -317,14 +327,29 @@ export class Hub {
         return id !== undefined && typeof m.text === "string" ? this.toFollowers(room, sse("add", { id, text: m.text })) : undefined;
       }
       case "pair":
-        if (room.code && m.to === room.code.viewer) room.code.done(check.pair(m));
-        return;
+        if (!room.code || m.to !== room.code.viewer) return;
+        if (m.ok === true) {
+          this.d.rows.paired(room.user, room.device);
+          this.touch(room, this.d.rows.ofDevice(room.user, room.device).map((r) => r.id));
+        }
+        return room.code.done(check.pair(m));
       case "ack":
         if (typeof m.id === "string") room.commands.get(m.id)?.({ ok: m.ok === true, why: check.line(m.why, 300) });
         return;
       case "bye":
         return this.end(c, m.why === "off" ? "off" : "closed");
     }
+  }
+
+  /** Checked, and remembered if it's a question that can't be answered from here. */
+  private item(room: Room, v: unknown) {
+    const item = check.item(v);
+    if (item?.kind !== "question") return item;
+    const id = item.id as string;
+    room.there.delete(id);
+    if (item.there && item.answer === undefined && item.by === undefined) room.there.add(id);
+    if (room.there.size > 100) room.there.delete(room.there.values().next().value!);
+    return item;
   }
 
   private snap(room: Room, c: Conn, m: Record<string, unknown>, size: number) {
@@ -339,7 +364,7 @@ export class Hub {
     if (v.bytes > MAX_SNAPSHOT) return this.no(c, "limit", "This session's history was too large.");
     v.phase = "filling";
     v.part++;
-    const items = m.items.flatMap((i) => check.item(i) ?? []);
+    const items = m.items.flatMap((i) => this.item(room, i) ?? []);
     if (!v.out.push(sse("snap", { n: m.n, items, more: m.more === true, last: m.last === true }))) return this.fellBehind(room, v);
     if (m.last !== true) return;
     v.phase = "live";
@@ -427,7 +452,7 @@ export class Hub {
     const room = this.rooms.get(row.id);
     const live = room?.conn ? room : null;
     return {
-      id: row.id, name: live?.name ?? row.name, folder: row.folder, device: { id: row.device_id, name: row.device_name, os: row.device_os }, live: !!live, seenAt: row.seen_at,
+      id: row.id, name: live?.name ?? row.name, folder: row.folder, device: { id: row.device_id, name: row.device_name, os: row.device_os, new: this.d.rows.isNew(row), paired: row.paired_at !== null }, live: !!live, seenAt: row.seen_at,
       state: live?.state.state ?? null, since: live?.state.since ?? null, ended: live?.state.ended ?? null,
       model: live?.facts.model ?? null, level: live?.facts.level ?? null, context: live?.facts.context ?? null, replies: live?.allowed ?? null,
     };
@@ -465,9 +490,11 @@ export class Hub {
   }
 
   /** The row looks different now. */
-  private touch(room: Room) {
+  private touch(room: Room, ids: readonly string[] = [room.id]) {
     if (!this.lists.has(room.user)) return;
-    this.changed.set(room.user, (this.changed.get(room.user) ?? new Set()).add(room.id));
+    const mine = this.changed.get(room.user) ?? new Set();
+    for (const id of ids) mine.add(id);
+    this.changed.set(room.user, mine);
     this.flushing ??= setTimeout(() => this.guarded(() => {
       this.flushing = undefined;
       const all = [...this.changed];
@@ -483,6 +510,8 @@ export class Hub {
   }
 
   isLive = (row: RemoteRow) => !!this.rooms.get(row.id)?.conn;
+  /** A question that is only answered on the computer. */
+  onlyThere = (row: RemoteRow, item: string) => this.rooms.get(row.id)?.there.has(item) === true;
   allows = (row: RemoteRow) => this.rooms.get(row.id)?.allowed === true;
 
   /** Removes rows of one person, live or not. */
@@ -567,10 +596,10 @@ export class Hub {
       if (!c) continue;
       if (now - c.heard >= this.times.deadMs) {
         this.left(c, "lost");
-        c.ws.terminate(); // nobody would answer a goodbye
+        c.ws?.terminate(); // nobody would answer a goodbye
       } else if (now - c.said >= this.times.quietMs) {
         c.say({ t: "ping" });
-        c.ws.ping(); // answered by the other side's WebSocket itself
+        c.ws?.ping(); // answered by the other side's WebSocket itself
       }
     }
     for (const list of this.lists.values()) for (const out of list) out.tick();
@@ -594,7 +623,7 @@ export class Hub {
     for (const room of this.rooms.values()) {
       const conn = room.conn;
       this.detach(room);
-      conn?.ws.terminate();
+      conn?.ws?.terminate();
       for (const v of [...room.viewers]) v.out.close();
     }
     for (const list of [...this.lists.values()]) for (const out of [...list]) out.close();

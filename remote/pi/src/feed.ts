@@ -2,7 +2,7 @@
 // in the session's file yet. Nothing here waits for anything: pi calls it while an answer is written.
 
 import { Mapping, type Entry, type Message, type Result } from "./items.ts";
-import { fit, OUT_BYTES, oneLine, PART_BYTES, sizeOf, SNAP_BYTES, TEXT_BYTES, type Item, type ItemOf, type Said, type Source } from "./protocol.ts";
+import { fit, isPlain, OUT_BYTES, oneLine, plain, PART_BYTES, sizeOf, SNAP_BYTES, TEXT_BYTES, type Item, type ItemOf, type Said, type Source } from "./protocol.ts";
 import { Hider, hideSecrets } from "./secrets.ts";
 
 /** How often pages are told what was written, and what a running command says. */
@@ -23,13 +23,28 @@ export interface FeedOptions {
   questions?: ItemOf<"question">[];
 }
 
+/** Most characters of a question's title, of its text and of an option, and most options: what the server passes on. */
+const ASKED = { title: 1000, text: 8000, option: 1000, options: 100 };
+/** Whether a page would show all of a question, as it is in pi. If anything is hidden, cut or cleaned, nobody can say yes to it from
+ * there: what was left out may be the part that counts. */
+export function isWhole(q: Pick<ItemOf<"question">, "title" | "text" | "options">, secrets: readonly string[]): boolean {
+  const same = (s: string, most: number) => s.length <= most && isPlain(s) && hideSecrets(s, secrets) === s;
+  return same(q.title, ASKED.title) && same(q.text, ASKED.text) && q.options.length <= ASKED.options && q.options.every((o) => same(o, ASKED.option));
+}
+
 /** An item as it leaves the computer: without secrets, and not too big. */
 export function seal(item: Item, secrets: readonly string[]): Item {
   const hide = (s: string) => hideSecrets(s, secrets);
-  const short = (s: string, most: number) => { const t = hide(s.slice(0, most * 2)); return t.length > most ? `${t.slice(0, most - 1)}…` : t; };
+  const short = (s: string, most: number) => { const t = hide(plain(s.slice(0, most * 2))); return t.length > most ? `${t.slice(0, most - 1)}…` : t; };
   switch (item.kind) {
     case "user": case "text": case "thinking": case "note": { const t = fit(hide(item.text.slice(0, TEXT_BYTES * 2)), TEXT_BYTES); return { ...item, text: t.text, ...(t.cut || item.text.length > TEXT_BYTES * 2 ? { cut: true } : {}) }; }
-    case "question": return { ...item, title: short(item.title, 1000), text: short(item.text, 8000), options: item.options.slice(0, 100).map((o) => short(o, 1000)), ...(item.answer === undefined ? {} : { answer: short(item.answer, 1000) }) };
+    case "question": {
+      const there = item.there || !isWhole(item, secrets);
+      return {
+        ...item, title: short(item.title, ASKED.title), text: short(item.text, ASKED.text), ...(there ? { there, options: [], input: false } : {}),
+        ...(item.answer === undefined ? {} : { answer: short(item.answer, 1000) }),
+      };
+    }
     case "tool": {
       const out: ItemOf<"tool"> = { ...item, name: oneLine(item.name, 100), what: short(item.what, 4000) };
       if (item.out !== undefined) {

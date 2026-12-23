@@ -911,7 +911,7 @@ export function createApp(
     try {
       const address = addressOf(req, config.https);
       if (!address) throw new ApiError(421, "unknown_host", "This server doesn't answer under this name.");
-      remote.upgrade(req, server, clientAddress(req, server.requestIP(req)?.address, config.clientAddressHeader), `${address}/code`);
+      remote.upgrade(req, server, clientAddress(req, server.requestIP(req)?.address, config.clientAddressHeader), address);
       return null;
     } catch (err) {
       if (err instanceof ApiError) return err.response();

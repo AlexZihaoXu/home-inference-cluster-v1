@@ -116,6 +116,32 @@ test.skipIf(process.platform === "win32")("a settings file that is a link stays 
   expect(get("dots/s.json")).toBe('{"a":1}');
 });
 
+test.skipIf(process.platform === "win32")("links are taken away, and nothing behind them", () => {
+  const work = mkdtempSync(join(tmpdir(), "hic-work-")), files = ["src/index.ts", "src/mine.ts", "hic/SKILL.md", "package.json", "hic.json", "state.json"];
+  mkdirSync(join(work, "src")); mkdirSync(join(work, "hic"));
+  const fill = () => { for (const f of files) writeFileSync(join(work, f), "work"); }, all = () => files.filter((f) => existsSync(join(work, f)));
+  fill();
+  // One of its folders is a link …
+  rmSync(at("hic/src"), { recursive: true });
+  rmSync(at("hic/skills/hic"), { recursive: true });
+  symlinkSync(join(work, "src"), at("hic/src"));
+  symlinkSync(join(work, "hic"), at("hic/skills/hic"));
+  put("settings.json", '{"packages":["./hic"]}');
+  expect(carryOut(makePlan(dir, at("hic")), "all", true)).toEqual([]);
+  expect(all()).toEqual(files);
+  expect(readdirSync(dir)).toEqual(["settings.json"]);
+  // … or the whole of it, found by its own name or by where it leads.
+  for (const folder of [at("hic"), work]) {
+    symlinkSync(work, at("hic"));
+    put("settings.json", '{"packages":["./hic"]}');
+    expect(carryOut(makePlan(dir, folder), "all", true)).toEqual([]);
+    expect(all()).toEqual(files);
+    expect(readdirSync(dir)).toEqual(["settings.json"]);
+    expect(get("settings.json")).toBe("{}");
+  }
+  rmSync(work, { recursive: true });
+});
+
 test("the command line: a plan changes nothing, and it does what it says", async () => {
   const { cpSync } = await import("node:fs");
   cpSync(join(import.meta.dir, "..", "src"), at("hic/src"), { recursive: true });

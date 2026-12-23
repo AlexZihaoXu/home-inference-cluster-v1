@@ -11,7 +11,7 @@ import { parseConfig } from "../src/config.ts";
 import { address, item, line } from "../src/remote/check.ts";
 import type { Times } from "../src/remote/hub.ts";
 import { MAX_FRAME, MAX_LIVE, MAX_MESSAGE, MAX_NEW, Meter } from "../src/remote/limits.ts";
-import { MAX_ROWS } from "../src/remote/rows.ts";
+import { MAX_ROWS, NEW_MS } from "../src/remote/rows.ts";
 import { fetchAs } from "./helpers.ts";
 
 type Json = Record<string, any>;
@@ -84,9 +84,11 @@ class Site {
   readonly base: string;
   readonly dir: string;
   later = 0;
+  /** The time of day, for the database. */
+  day = 0;
   constructor(times: Partial<Times> = {}, raw: object = {}, dir = join(root, `s${Site.n++}`), port = 0) {
     this.dir = dir;
-    this.app = createApp(parseConfig({ data_dir: dir, ui_dir: dir, web_tools: "off", ...raw }, () => ""), { clock: () => performance.now() + this.later, remoteTimes: { rowsMs: 10, leaveMs: 100, againMs: 20, ...times } });
+    this.app = createApp(parseConfig({ data_dir: dir, ui_dir: dir, web_tools: "off", ...raw }, () => ""), { now: () => Date.now() + this.day, clock: () => performance.now() + this.later, remoteTimes: { rowsMs: 10, leaveMs: 100, againMs: 20, ...times } });
     this.server = Bun.serve({ hostname: "127.0.0.1", port, fetch: (q, s) => this.app.fetch(q, s), websocket: this.app.websocket });
     this.base = `http://127.0.0.1:${this.server.port}`;
     open.add(this);
@@ -135,7 +137,7 @@ describe("a session", () => {
     expect(p.welcome).toEqual({ t: "welcome", row: expect.any(String), address: `${s.base}/code/${rowOf(p)}`, person: { id: ada.id, name: "Ada" } });
     const [row] = await ada.rows();
     expect(row).toEqual({
-      id: rowOf(p), name: "Session one", folder: "~/x", device: { id: expect.stringMatching(/^[0-9a-f]{32}$/), name: "Fake PC", os: "linux" }, live: true, seenAt: expect.any(Number),
+      id: rowOf(p), name: "Session one", folder: "~/x", device: { id: expect.stringMatching(/^[0-9a-f]{32}$/), name: "Fake PC", os: "linux", new: true, paired: false }, live: true, seenAt: expect.any(Number),
       state: "idle", since: expect.any(Number), ended: "done", model: "nemochonk-nano-95b", level: "medium", context: { used: 41_200, size: 300_000 }, replies: false,
     });
     p.is("working");
@@ -198,6 +200,59 @@ describe("a session", () => {
   });
 });
 
+describe("a new computer", () => {
+  const pc = (id: string, name = "PC") => ({ device: { id, name, os: "linux" } });
+  const news = async (me: Person) => Object.fromEntries((await me.rows()).map((r) => [r.name, r.device.new]));
+
+  test("is one until a code typed here was right, or a day has passed; that it says so itself doesn't count", async () => {
+    const s = new Site();
+    const [ada, bo] = [s.person("Ada"), s.person("Bo")];
+    const [one, two] = [await ada.pi("one", pc("a")), await ada.pi("two", pc("a"))];
+    await ada.pi("three", { ...pc("b"), allowed: true });
+    await bo.pi("one", pc("a"));
+    const list = await ada.list();
+    const page = await ada.page(rowOf(one));
+    await until(() => page.of("snap").length && list.of("rows").length);
+    two.leave();
+    await until(async () => (await ada.rows()).filter((r) => r.live).length === 2);
+    one.say({ t: "pair", to: [...one.viewers][0], ok: true, left: 3, wait: 0 }); // nobody typed anything
+    one.say({ t: "replies", allowed: true });
+    await until(() => page.of("replies").at(-1)!.allowed);
+    expect((await post(ada, rowOf(one), "code", { code: "111111" })).body.ok).toBe(false);
+    expect(await news(ada)).toEqual({ "Session one": true, "Session two": true, "Session three": true });
+    expect((await post(ada, rowOf(one), "code", { code: "246810" })).body.ok).toBe(true);
+    expect(await news(ada)).toEqual({ "Session one": false, "Session two": false, "Session three": true });
+    await until(() => new Set(list.of("row").filter((e) => e.row.device.new === false).map((e) => e.row.name)).size === 2); // the gray one too
+    expect(await news(bo)).toEqual({ "Session one": true });
+    s.day = NEW_MS - 60_000;
+    expect((await news(ada))["Session three"]).toBe(true);
+    s.day = NEW_MS + 1000;
+    expect((await news(ada))["Session three"]).toBe(false);
+  });
+
+  test("one that was paired stays known without its rows, until HIC is removed from it; others are forgotten", async () => {
+    const s = new Site();
+    const ada = s.person("Ada");
+    const devices = () => s.app.store.db.query<{ n: number }, []>("SELECT count(*) AS n FROM remote_devices").get()!.n;
+    const [a, b] = [await ada.pi("a", pc("a")), await ada.pi("b", pc("b"))];
+    const page = await ada.page(rowOf(a));
+    await until(() => page.of("snap").length);
+    expect((await post(ada, rowOf(a), "code", { code: "246810" })).body.ok).toBe(true);
+    for (const p of [a, b]) p.leave();
+    await until(async () => (await ada.rows()).every((r) => !r.live));
+    for (const p of [a, b]) expect((await ada.ask("DELETE", `/api/remote/${rowOf(p)}`)).status).toBe(200);
+    expect([await ada.rows(), devices()]).toEqual([[], 1]);
+    await ada.pi("a", pc("a"));
+    s.day = NEW_MS * 2;
+    await ada.pi("b", pc("b"));
+    expect(await news(ada)).toEqual({ "Session a": false, "Session b": true });
+    expect((await s.key(ada.key, "/v1/remote/device?id=a")).status).toBe(200);
+    s.later += 60_000;
+    await ada.pi("a", pc("a"));
+    expect((await news(ada))["Session a"]).toBe(true);
+  });
+});
+
 describe("replies", () => {
   test("nothing goes to pi before it allowed it; the code is pi's to check", async () => {
     const s = new Site();
@@ -237,7 +292,7 @@ describe("replies", () => {
     expect((await post(ada, id, "answer", { item: p.items[1]!.id, text: "notes" })).status).toBe(200);
     await until(() => got === "B notes");
     const hear = p["hear"].bind(p);
-    for (const [why, status, message] of [["permission", 403, "This computer hasn't allowed replies from here."], ["<b>Your password?</b>", 409, "pi didn't take this."], ["constructor", 409, "pi didn't take this."]] as const) {
+    for (const [why, status, message] of [["permission", 403, "This computer hasn't allowed replies from here."], ["model", 409, "No model is chosen in pi. Choose one there first."], ["busy", 409, "Too many messages are waiting in pi already. Try again in a moment."], ["<b>Your password?</b>", 409, "pi didn't take this."], ["constructor", 409, "pi didn't take this."]] as const) {
       p["hear"] = (m: Json) => p.say({ t: "ack", id: m.id, ok: false, why });
       const r = await post(ada, id, "stop");
       expect([r.status, r.body.error.message]).toEqual([status, message]);
@@ -277,6 +332,31 @@ describe("replies", () => {
     expect(await guess()).toBe(429);
     s.later += 11_000;
     expect(await guess()).toBe(200);
+  });
+
+  test("a question that can't be seen whole isn't answered from here: not by us, and not if pi says so", async () => {
+    const s = new Site();
+    const ada = s.person("Ada");
+    const p = await ada.pi("one", { allowed: true });
+    const id = rowOf(p);
+    const text = "Part of this question is only shown on the computer. Answer it there.";
+    const refused = async (body: object) => { const r = await post(ada, id, "answer", body); expect([r.status, r.body.error?.message]).toEqual([409, text]); };
+    const old = p.item({ kind: "question", title: "Go\u202e on?", options: ["Yes"], input: true });
+    const page = await ada.page(id);
+    await until(() => page.items.length === 1);
+    expect(page.items[0]).toMatchObject({ title: "Go on?", options: [], input: false, there: true });
+    const live = p.item({ kind: "question", title: "And now?", options: [], input: false, there: true });
+    p.is("question");
+    await until(() => page.items.length === 2 && page.of("state").at(-1)!.state === "question");
+    const answers = () => p.got.filter((m) => m.t === "answer").length;
+    for (const q of [old, live]) for (const a of [{ choice: 0 }, { text: "yes" }]) await refused({ item: q.id, ...a });
+    expect(answers()).toBe(0);
+    // Whole after all: pi is asked, and has the last word.
+    p.item({ ...live, there: undefined, options: ["Yes"] });
+    await until(() => page.items[1]!.options.length === 1);
+    p["hear"] = (m: Json) => p.say({ t: "ack", id: m.id, ok: false, why: "there" });
+    await refused({ item: live.id, choice: 0 });
+    expect(answers()).toBe(1);
   });
 
   test("no answer, a broken connection, too many: the page is told", async () => {
@@ -526,9 +606,32 @@ describe("a computer that lies or floods", () => {
     const search = item({ ...base, kind: "tool", tool: "search", name: "web_\u001b[31msearch", what: 7, state: "odd", ms: Infinity, results: [...evil.map((url) => ({ url, title: "t" })), null, { url: "https://a.example/?q=<x>", title: "A\u202eB", text: 5, date: "2026", more: 1 }], page: { url: "https://a.example" }, out: `${"a".repeat(9000)}end`, extra: {} });
     expect(JSON.parse(JSON.stringify(search))).toEqual({ ...base, kind: "tool", tool: "search", name: "web_ [31msearch", what: "", state: "running", out: `${"a".repeat(8189)}end`, cut: true, results: [{ url: "https://a.example/?q=%3Cx%3E", title: "A B", date: "2026" }] });
     expect(JSON.parse(JSON.stringify(item({ ...base, kind: "tool", tool: "page", page: { url: "javascript:x" } })))).not.toHaveProperty("page");
-    expect(item({ ...base, kind: "question", options: ["a", 5] })).toBeNull();
     expect(item({ ...base, kind: "question", title: "T", options: ["a", "b"], answer: {} })).toMatchObject({ options: ["a", "b"], input: false, answer: undefined });
     expect(line(`${"x".repeat(9)}😀`, 10)).toBe("x".repeat(9));
+  });
+
+  test("a question of which something is missing can't be answered from here", () => {
+    const q = (o: object) => JSON.parse(JSON.stringify(item({ id: "a", at: 5, kind: "question", title: "Run this?", options: ["Yes", "No"], input: true, ...o })));
+    const whole = { id: "a", kind: "question", at: 5, title: "Run this?", options: ["Yes", "No"], input: true };
+    expect(q({})).toEqual(whole);
+    // Line breaks, other scripts and emoji made of several are nothing to clean.
+    const fine = { title: "Run\nthis?", text: "\trm -r build\n\nשלום می‌خواهم 👩‍👩‍👧 ❤️", options: ["Yes,\nall", "😀".repeat(500)] };
+    expect(q(fine)).toEqual({ ...whole, ...fine });
+    expect(q({ text: "a\r\nb" })).toEqual({ ...whole, text: "a\nb" });
+    const there = { ...whole, options: [], input: false, there: true };
+    expect(q({ there: true })).toEqual(there);
+    expect(q({ cut: true })).toEqual({ ...there, cut: true });
+    expect(q({ title: "x".repeat(1001) })).toEqual({ ...there, title: "x".repeat(1000) });
+    expect(q({ text: "x".repeat(16 * 1024 + 1) })).toEqual({ ...there, text: "x".repeat(16 * 1024) });
+    for (const bad of ["\u202e", "\u2066", "\u200f", "\u200b", "\u0000", "\u001b", "\r", "\u2028", "\ufeff", "\u{e0041}", "\ud800"]) {
+      expect(q({ title: `Run${bad} this?` })).toEqual(there);
+      expect(q({ text: `a${bad}b` })).toEqual({ ...there, text: "ab" });
+      expect(q({ options: ["Yes", `N${bad}o`] })).toEqual(there);
+    }
+    for (const options of [["a", 5], ["a", null], ["a", "x".repeat(1001)], Array(101).fill("a"), "a", { 0: "a" }]) expect(q({ options })).toEqual(there);
+    expect(q({ title: 5 })).toEqual({ ...there, title: "" });
+    expect(q({ there: "yes" })).toEqual(whole);
+    expect(q({ answer: "N\u202eo", by: "pi" })).toEqual({ ...whole, answer: "No", by: "pi" });
   });
 
   test("names are short and plain, and the rows don't pile up", async () => {
@@ -573,6 +676,31 @@ describe("a computer that lies or floods", () => {
     expect((await ada.pi("one more")).refused).toMatchObject({ code: "limit" });
     expect((await ada.pi("n3")).live).toBe(true); // it was there already
     expect(calm.live).toBe(true);
+  });
+
+  test("strangers who say nothing can't keep others out, and pages of other sites don't get in", async () => {
+    const s = new Site({}, { client_address_header: "x-client" });
+    const ada = s.person("Ada");
+    const url = `${s.base.replace("http", "ws")}/v1/remote`;
+    const connect = (headers: Record<string, string>) => new Promise<WebSocket | null>((r) => {
+      const w = new WebSocket(url, { headers } as never);
+      w.onopen = () => r(w);
+      w.onerror = () => r(null);
+    });
+    const strangers: Array<WebSocket | null> = [];
+    for (let i = 0; i < MAX_NEW.all; i++) strangers.push(await connect({ "x-client": `203.0.113.${i % 100}` }));
+    expect(strangers.every(Boolean)).toBe(true);
+    let said = "";
+    strangers[0]!.onmessage = (e) => (said = String(e.data));
+    expect((await ada.pi()).live).toBe(true);
+    await until(() => strangers[0]!.readyState === WebSocket.CLOSED);
+    expect(JSON.parse(said)).toMatchObject({ t: "no", code: "busy", retry: 5 });
+    expect(strangers[1]!.readyState).toBe(WebSocket.OPEN);
+    expect(s.app.remote["fresh"].size).toBe(MAX_NEW.all - 1);
+    for (const origin of ["https://evil.example", "null", s.base.replace("127.0.0.1", "localhost"), s.base.replace("http", "https")]) expect(await connect({ origin, "x-client": "198.51.100.1" })).toBeNull();
+    const ours = await connect({ origin: s.base, "x-client": "198.51.100.1" });
+    expect(ours).not.toBeNull();
+    for (const w of [...strangers, ours]) w?.close();
   });
 
   test("a storm of connections: only so many may be undecided, and one person can't reconnect without end", async () => {

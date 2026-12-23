@@ -5,14 +5,16 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Feed } from "./feed.ts";
+import { Feed, isWhole } from "./feed.ts";
 import { MARK, textOf, type Entry, type Mark, type Message, type Result } from "./items.ts";
 import * as look from "./look.ts";
 import { Permission, type Code } from "./permission.ts";
 import type { Ended, ItemOf } from "./protocol.ts";
+import { provide } from "./provider.ts";
 import { Questions } from "./questions.ts";
 import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from "./remove.ts";
 import { Share, type Now } from "./share.ts";
+import { Waiting } from "./waiting.ts";
 import { blockView, dialogView, draw, type Theme } from "./view.ts";
 
 /** What /reload would lose: the module is loaded again, the process stays. */
@@ -20,13 +22,13 @@ interface Handover { session: string; at: number; code: Code | undefined; ms: Ma
 const HANDOVER = Symbol.for("hic.remote.handover");
 const box = globalThis as unknown as Record<symbol, Handover | undefined>;
 
-export default function (pi: ExtensionAPI): void {
+export default async function (pi: ExtensionAPI): Promise<void> {
   const folder = dirname(dirname(fileURLToPath(import.meta.url))), agentDir = getAgentDir();
   const permission = new Permission(stateFile(agentDir));
   let ctx: ExtensionContext | undefined, share: Share | undefined, feed: Feed | undefined, questions: Questions | undefined;
   let working = false, since = Date.now(), ended: Ended | undefined, asked: number | undefined, compacting = false, halted = false;
-  /** Messages from HIC that pi hasn't begun with, and those that wait until it has made room. */
-  let coming: string[] = [], held: string[] = [];
+  /** Messages from HIC that pi hasn't begun with. */
+  let coming: string[] = [];
   let shown: look.Block | undefined;
   /** The key: it's hidden wherever it turns up. */
   let hidden: string[] = [];
@@ -75,6 +77,7 @@ export default function (pi: ExtensionAPI): void {
 
   const now = (): Now => (asked !== undefined ? { state: "question", since: asked } : working ? { state: "working", since } : { state: "idle", since, ended: ended ?? "done" });
   const deliver = (text: string) => { coming.push(text.trim()); if (coming.length > 50) coming.shift(); pi.sendUserMessage(text, { deliverAs: "steer" }); };
+  const held = new Waiting(deliver, () => share?.allowed ?? false);
 
   function begin(c: ExtensionContext, setup: Setup, key: string, over?: Handover): void {
     const f = feed;
@@ -83,6 +86,7 @@ export default function (pi: ExtensionAPI): void {
     questions?.close();
     questions = new Questions({
       tell: safe((q) => f.question(q)),
+      whole: (q) => { try { return isWhole(q, hidden); } catch { return false; } },
       waiting: safe((at) => { if (at === asked) return; asked = at; share?.sayState(); }),
       answered: (answer) => mark({ what: "answer", ...(answer === undefined ? {} : { answer }) }),
     });
@@ -99,10 +103,11 @@ export default function (pi: ExtensionAPI): void {
         send: (text) => {
           if (!ctx?.model) return "model";
           // pi takes nothing while it makes room; it gets it right after.
-          if (compacting) { if (held.length >= 20) return "busy"; held.push(text); } else deliver(text);
+          if (compacting) return held.add(text) ? undefined : "busy";
+          deliver(text);
           return undefined;
         },
-        answer: (item, a) => questions?.answer(item, a) ?? false,
+        answer: (item, a) => (questions ? questions.answer(item, a) : "answered"),
         stop: () => {
           // Said when pi has stopped, so that it's below what was stopped.
           if (working) halted = true; else if (asked !== undefined) mark({ what: "stop" });
@@ -120,6 +125,7 @@ export default function (pi: ExtensionAPI): void {
   function end(why?: "off" | "closed"): Promise<void> {
     const s = share;
     share = undefined;
+    held.drop();
     asked = undefined;
     questions?.close();
     questions = undefined;
@@ -205,7 +211,7 @@ export default function (pi: ExtensionAPI): void {
       if (pick === "share" && !share) { show(undefined); await start(c); }
       if (pick === "stop" && share) stop();
       if (pick === "off") {
-        try { permission.take(setup.address); share?.repliesOff(); show(look.repliesOff()); } catch { show(look.cantWrite(permission.file)); }
+        try { permission.take(setup.address); held.drop(); share?.repliesOff(); show(look.repliesOff()); } catch { show(look.cantWrite(permission.file)); }
       }
       if (pick === "remove") await remove(c);
     },
@@ -217,12 +223,17 @@ export default function (pi: ExtensionAPI): void {
     return block ? (blockView(block, theme as unknown as Theme, 1, false) as never) : undefined;
   });
 
+  // ---- requests to HIC's models, shared or not ----
+
+  const here = readSetup(folder), threads = here && (await provide(pi, here, () => permission.threads()));
+
   // ---- pi's events ----
 
   const at = () => { since = Date.now(); };
   const known = (e: unknown) => e as Message;
 
   pi.on("session_start", safe((e, c) => {
+    if (e.reason !== "reload") threads?.begin();
     // Print and JSON mode have nobody to share anything.
     if (c.mode !== "tui" && c.mode !== "rpc") return;
     ctx = c;
@@ -288,7 +299,7 @@ export default function (pi: ExtensionAPI): void {
   // Both give nothing back: that would change what pi does next.
   pi.on("turn_end", (() => { try { feed?.sync(); share?.sayFacts(); } catch { /* as above */ } }) as never);
 
-  const room = safe(() => { compacting = false; feed?.sync(); share?.sayFacts(); for (const text of held.splice(0)) setTimeout(safe(() => deliver(text)), 100); });
+  const room = safe(() => { compacting = false; feed?.sync(); share?.sayFacts(); setTimeout(safe(() => { if (!compacting) held.release(); }), 100).unref?.(); });
   pi.on("session_before_compact", () => { compacting = true; });
   pi.on("session_compact", room);
   pi.on("session_compact_failed", room);
