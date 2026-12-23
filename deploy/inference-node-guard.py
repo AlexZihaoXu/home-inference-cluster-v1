@@ -98,7 +98,7 @@ def stop(reason, hard):
 
 
 say("start", unit=a.unit, limits={k: v for k, v in vars(a).items() if k.startswith(("min", "max", "floor"))})
-n = 0
+n = off = 0
 report = max(1, round(a.report_s / a.interval))
 while True:
     ram, swap = meminfo()
@@ -125,7 +125,9 @@ while True:
         checks[f"disk nearly full: {free:.1f} GiB free"] = ("disk", free < a.min_disk_gib)
         if gpu_resets() > resets0:
             stop("GPU reset or hang in the kernel log", hard=True)
-        if systemctl("is-active", a.unit) not in ("active", "activating"):
+        # Off twice in a row: during a restart it's off, or on its way there, only for a moment.
+        off = off + 1 if systemctl("is-active", a.unit) in ("inactive", "failed", "unknown") else 0
+        if off >= 2:
             say("unit ended", peak=peak)
             break
     if t[2] >= a.warn_vram_c and not warned:

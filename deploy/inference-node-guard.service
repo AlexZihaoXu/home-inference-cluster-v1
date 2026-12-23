@@ -3,6 +3,8 @@
 [Unit]
 Description=inference-v1 node guard (stops the node on low memory, heat, a full disk or a GPU reset)
 After=inference-node.service
+# Stopped and restarted together with the node.
+PartOf=inference-node.service
 
 [Service]
 Type=simple
