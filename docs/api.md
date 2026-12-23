@@ -191,8 +191,15 @@ someone else's turn. To the program that is only a pause.
 
 ## 9. Coding agents: pi and opencode
 
-A script adds the models here to [pi](https://pi.dev) or [opencode](https://opencode.ai) (versions 1 and 2). It asks for a
-key, shows which models there are with their context, and asks which of the two to set up and which model it should begin with.
+A script adds the models here to [pi](https://pi.dev) or [opencode](https://opencode.ai) (versions 1 and 2), updates that later, and
+takes it out again. It asks for a key, shows which models there are with their context, and asks which of the two to set up and
+which model to begin with. For pi it asks two things more:
+
+- **Follow pi from HIC?** Yes installs the package `hic`, which adds `/remote` to pi: it shows a session on the Code page. Nothing
+  is shared before you type it. [remote-sessions.md](remote-sessions.md) says how it works.
+- **Let pi search the web?** Yes installs [pi-web-access](https://github.com/nicobailon/pi-web-access) 0.49.0. It isn't ours and runs with
+  your rights. Searches go to Exa, and a web page can contain text that tries to steer pi. The script gives it settings that keep
+  it to searching and reading. It's only offered where pi installs with npm, and when it isn't there yet.
 
 | Computer | Command |
 |---|---|
@@ -213,23 +220,27 @@ the script shows what to add.
 |---|---|---|
 | pi | `~/.pi/agent/auth.json` | the key, as `YOUR-SERVER` |
 | | `~/.pi/agent/models.json` | the models, as `YOUR-SERVER` under `providers` |
-| | `~/.pi/agent/settings.json` | `defaultProvider` and `defaultModel`, only when asked for |
+| | `~/.pi/agent/settings.json` | `defaultProvider` and `defaultModel`, only when asked for, and `hic` in `packages` |
+| | `~/.pi/agent/hic/` | the package, from [`/connect-pi.txt`](https://YOUR-SERVER/connect-pi.txt), and in `hic.json` this address and your answers. pi keeps the permission for replies in `state.json` |
+| | `~/.pi/agent/web-search.json` | the settings of pi-web-access, if the script installed it and there were none |
 | opencode | `~/.local/share/opencode/YOUR-SERVER.key` | the key, readable only by you |
 | | `~/.config/opencode/opencode.json` (or `.jsonc`) | the models, as `YOUR-SERVER` under `provider`; `model`, only when asked for |
 
 On Windows `~` is your user folder. `PI_CODING_AGENT_DIR` and `XDG_CONFIG_HOME` are followed.
 
-**Run it again** to bring an existing setup up to date: for example after a model here has changed.
+**Run it again,** and it offers three things: **Update** keeps your key and your answers, **Change** asks everything again, and
+**Remove** takes it out.
 
 - It finds what it set up before. It uses the key that is there, without asking, and says which one by its last 4 characters.
   If the two agents have different keys, both get the first one that works. The agents that were set up are picked already.
 - It only asks for a key when there is none, or when the one that is there was deleted or switched off.
 - To put in another key although the old one works, set `NEW_KEY=1`: `curl -fsSL https://YOUR-SERVER/connect.sh | NEW_KEY=1 bash`,
   or in PowerShell `$env:NEW_KEY=1; irm https://YOUR-SERVER/connect.ps1 | iex` (it holds until the window is closed).
-- The model an agent begins with stays, unless you choose another. If it was one from here that isn't available any more, the
+- An update brings the package too. If you had said no to it, or took it out with `pi remove`, it asks again, with no selected.
+- The model an agent begins with stays, unless you choose another with Change. If it was one from here that isn't available any more, the
   script says so and suggests one that is.
 - It says what changed, for example `context 204,800 → 307,200`, and replaces only its own entries. When nothing changed it
-  writes nothing.
+  writes nothing. A pi that is open takes the new things over with `/reload`.
 - A key from before is only sent to the server it was for: the same host and port.
 - **Setups from before the host name** have `inference-v1` in its place. They get the new name: the entry itself, the default
   models and whatever else in these files refers to it (`enabledModels`, `modelThinkingLevels` and `compaction.modelOverrides`
@@ -237,12 +248,21 @@ On Windows `~` is your user folder. `PI_CODING_AGENT_DIR` and `XDG_CONFIG_HOME` 
   `inference-v1.key` is removed. One that was made for an older address of the server moves to this one, and the script asks
   for a key. Saved sessions aren't touched: choose the model again when you continue one.
 
-**To undo it,** take `YOUR-SERVER` out of these files, and the default model if you had it set, and delete the `.key` file.
-Take it out of `opencode.json` first. Or put the copies back, if nothing else has changed since. (A copy from
-before the new name reads the key from `inference-v1.key`: copy `YOUR-SERVER.key` to that.) The key goes on working
-until you delete it in **Settings > API keys**.
+**To remove it,** run the same command and choose Remove, or go straight there with `REMOVE=1`:
 
-**What the script gets from the server**, with the key, for those who would rather do it themselves:
+| Computer | Command |
+|---|---|
+| macOS, Linux | `curl -fsSL https://YOUR-SERVER/connect.sh \| REMOVE=1 bash` |
+| Windows, in PowerShell | `$env:REMOVE=1; irm https://YOUR-SERVER/connect.ps1 \| iex` |
+
+It first shows what would go, and asks once: the models, the key, the package, the first and small model if they're from here, and
+the script's older copies that have a key in them. All else in the files stays as it is, to the last space, and so do your sessions.
+In a file with comments it changes nothing and says what to take out. It needs no key and no models. pi-web-access stays, with the
+line that removes it. Then delete the key in **Settings > API keys**: until then it goes on working.
+
+Only for pi, `/hic remove` there does the same, also when this server can't be reached.
+
+**What the script gets from the server**, with the key (`/connect-pi.txt` is for anyone), for those who would rather do it themselves:
 
 | Address | Answer |
 |---|---|
