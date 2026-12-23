@@ -119,6 +119,7 @@ describe("setting up a coding agent", () => {
     const lines = await s.ask(secret, "/setup/models");
     expect(lines.headers.get("content-type")).toBe("text/plain; charset=utf-8");
     expect((await lines.text()).split("\n")).toContain(`${MODEL}\t${MODEL}`);
+    expect((await (await s.ask(secret, "/setup/models?details=1")).text()).split("\n")).toContain(`${MODEL}\t${MODEL}\t204800\t51200\tpictures`);
     const pi = (await (await s.ask(secret, "/setup/pi")).json()) as Json;
     expect(pi.providers["inference-v1"].baseUrl).toBe(`${s.base}/v1`);
     expect(pi.providers["inference-v1"].models.map((m: Json) => m.id)).toContain(MODEL);
@@ -153,7 +154,9 @@ describe("keys", () => {
     expect(secret).toMatch(/^sk-inf-[0-9A-Za-z]{43}$/);
     expect(key).toEqual({ id: expect.any(String), name: "My laptop", tail: secret.slice(-4), off: false, createdAt: expect.any(Number), lastUsedAt: null });
     const list = await ada.ask("GET", "/api/keys");
-    expect(list.body).toEqual({ keys: [key], max: MAX_KEYS });
+    expect(list.body).toEqual({ keys: [key], max: MAX_KEYS, models: expect.any(Array) });
+    await until(async () => (await ada.ask("GET", "/api/keys")).body.models.length); // known once the node was asked
+    expect((await ada.ask("GET", "/api/keys")).body.models).toContainEqual({ id: MODEL, name: MODEL, context: 204_800, answer: 51_200, images: true });
     expect((await s.chat(secret)).status).toBe(200);
     expect((await ada.ask("GET", "/api/keys")).body.keys[0].lastUsedAt).toBeGreaterThan(0);
     expect(JSON.stringify(s.app.store.db.query("SELECT * FROM api_keys").all())).not.toContain(secret.slice(0, 20));

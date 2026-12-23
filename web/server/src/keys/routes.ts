@@ -3,6 +3,7 @@
 
 import { Refused, type Accounts } from "../accounts/store.ts";
 import { admin, HttpError, json, type Route, signedIn } from "../http.ts";
+import type { Offer } from "../outside/setup.ts";
 import { type KeyRow, type Keys, MAX_KEYS } from "./store.ts";
 
 const view = (k: KeyRow) => ({ id: k.id, name: k.name, tail: k.tail, off: k.off === 1, createdAt: k.created_at, lastUsedAt: k.last_used_at });
@@ -12,9 +13,11 @@ export interface KeyDeps {
   accounts: Accounts;
   /** A key was deleted or switched off: what still runs with it ends. */
   changed(): void;
+  /** The models a key opens. */
+  models(): Offer[];
 }
 
-export function keyRoutes({ keys, accounts, changed }: KeyDeps): Route[] {
+export function keyRoutes({ keys, accounts, changed, models }: KeyDeps): Route[] {
   const found = <T>(k: T | null | false): T => {
     if (!k) throw new HttpError(404, "This key doesn't exist any more.");
     return k;
@@ -37,7 +40,7 @@ export function keyRoutes({ keys, accounts, changed }: KeyDeps): Route[] {
   };
 
   return [
-    signedIn("GET", "/api/keys", (_c, me) => json(list(me.user.id))),
+    signedIn("GET", "/api/keys", (_c, me) => json({ ...list(me.user.id), models: models() })),
     signedIn("POST", "/api/keys", (c, me) => {
       const { row, key } = keys.create(me.user.id, c.body.name);
       return json({ key: view(row), secret: key }, 201);

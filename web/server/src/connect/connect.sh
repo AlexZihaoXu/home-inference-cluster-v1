@@ -2,7 +2,9 @@
 # Sets up a coding agent on this computer (pi or opencode) with the models of the server this came from.
 #
 # It asks for an API key, which agents to set up and whether to make a model their default one. Then it writes to these files,
-# and nowhere else. Whatever else is in them stays, and a file that was there before gets a dated copy beside it:
+# and nowhere else. Whatever else is in them stays, and a file that was there before gets a dated copy beside it. Run again, it
+# finds what it set up before, brings that up to date and says what changed. A key from then is used again, and only ever sent
+# to the server it was for; with NEW_KEY=1 in the environment it asks for another:
 #   pi         ~/.pi/agent/auth.json (the key), models.json, and settings.json for the default model
 #   opencode   ~/.local/share/opencode/inference-v1.key (the key), ~/.config/opencode/opencode.json
 #
@@ -14,7 +16,8 @@ main() {
   ADDRESS='@@ADDRESS@@'
   PRODUCT='@@PRODUCT@@'
   ID=inference-v1
-  FILES=() REALS=() STATES=() ABOUT=() SECRET=()
+  AGENTS=(pi opencode) # an agent is 0 or 1 in all lists about them
+  FILES=() REALS=() ADDS=() STATES=() ABOUT=() SECRET=() OF=()
   umask 077
 
   command -v curl >/dev/null || { echo 'This needs curl. Install it, then try again.' >&2; exit 1; }
@@ -31,6 +34,7 @@ main() {
   look
 
   header
+  find_earlier
   ask_key
   ask_agents
   ask_default
@@ -63,11 +67,24 @@ header() {
 }
 
 title() { printf '\n  %s%s%s\n' "$BOLD" "$1" "$OFF"; }
-hint() { printf '  %s%s%s\n' "$DIM" "$1" "$OFF"; }
+hint() { wrap "$1" | while IFS= read -r line; do printf '  %s%s%s\n' "$DIM" "$line" "$OFF"; done; }
 good() { printf '  %s✓%s %s\n' "$GREEN" "$OFF" "$1"; }
-bad() { printf '  %s✗%s %s\n' "$RED" "$OFF" "$(printf '%s' "$1" | fold -s -w $((COLS - 5)) | sed '2,$s/^/    /')"; }
+wrap() { printf '%s\n' "$1" | fold -s -w $((COLS - 5)); }
+say() { wrap "$1" | sed 's/^/  /'; }
+bad() { printf '  %s✗%s %s\n' "$RED" "$OFF" "$(wrap "$1" | sed '2,$s/^/    /')"; }
 # A path as people write it.
 short() { case $1 in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
+# 307200 as 307,200.
+number() {
+  local n=$1 rest=''
+  while [ "${#n}" -gt 3 ]; do rest=,${n:$((${#n} - 3))}$rest n=${n%???}; done
+  printf '%s' "$n$rest"
+}
+# A text with spaces after it, or before it, up to a width. (printf would count bytes.)
+pad() { printf '%s%*s' "$1" $(($2 - ${#1})) ''; }
+pad_left() { printf '%*s%s' $(($2 - ${#1})) '' "$1"; }
+# At most this long.
+fit() { if [ "${#1}" -gt "$2" ]; then printf '%s…' "${1:0:$(($2 - 1))}"; else printf '%s' "$1"; fi; }
 models() { if [ "${#MODEL_IDS[@]}" = 1 ]; then printf '1 model'; else printf '%s models' "${#MODEL_IDS[@]}"; fi; }
 
 leave() {
@@ -150,9 +167,9 @@ read_hidden() {
 # Chooses among LABELS, with NOTES beside them, beginning at row AT. "many": what is picked is 1 in ON. "one": the row is AT.
 menu() {
   local kind=$1 help=$2 n=${#LABELS[@]} wide=0 drawn='' warn='' i row note
-  title "$3"
-  if [ -z "$FANCY" ] || [ $((n + 4)) -gt "$ROWS" ]; then menu_plain "$kind"; return; fi
+  [ -z "$3" ] || title "$3"
   for ((i = 0; i < n; i++)); do [ "${#LABELS[i]}" -le "$wide" ] || wide=${#LABELS[i]}; done
+  if [ -z "$FANCY" ] || [ $((n + 4)) -gt "$ROWS" ]; then menu_plain "$kind" "$wide"; return; fi
   [ "$wide" -le $((COLS - 8)) ] || wide=$((COLS - 8))
   keys_on
   printf '\033[?25l'
@@ -168,7 +185,7 @@ menu() {
       note=${NOTES[i]}
       [ $((wide + ${#note} + 9)) -le "$COLS" ] || note=''
       if [ "$i" = "$AT" ]; then row=$row$BOLD; fi
-      printf "  %s%-${wide}s%s  %s%s%s\033[K\n" "$row" "${LABELS[i]:0:wide}" "$OFF" "$DIM" "$note" "$OFF"
+      printf '  %s%s%s  %s%s%s\033[K\n' "$row" "$(pad "${LABELS[i]:0:wide}" "$wide")" "$OFF" "$DIM" "$note" "$OFF"
     done
     key
     case $K in
@@ -191,7 +208,7 @@ menu() {
 menu_plain() {
   local n=${#LABELS[@]} i now='' answer one good_ones
   for ((i = 0; i < n; i++)); do
-    printf '  %s  %s  %s\n' $((i + 1)) "${LABELS[i]}" "${NOTES[i]}"
+    printf '  %*s  %s  %s\n' "${#n}" $((i + 1)) "$(pad "${LABELS[i]}" "$2")" "${NOTES[i]}"
     if [ "$1" = many ]; then [ "${ON[i]}" != 1 ] || now="$now $((i + 1))"; fi
   done
   [ "$1" = many ] || now=" $((AT + 1))"
@@ -211,6 +228,50 @@ menu_plain() {
   done
 }
 
+# ---- what an earlier run set up ----
+
+# One fact out of a list of them (below, the awk program).
+fact() { awk -F '\t' -v WHAT="$1" '$1 == WHAT { print $2; exit }' "$2"; }
+# http://host:port of an address, without a name and a password in it.
+origin() { printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]' | tr -d '[:cntrl:]' | sed -n 's|^\(https\{0,1\}://\)\([^/?#]*@\)\{0,1\}\([^/?#]*\).*|\1\3|p'; }
+# Whether a key that was for this address may go to ours: the same host and port, and never from https to http.
+same_server() {
+  local was now
+  was=$(origin "$1") now=$(origin "$ADDRESS")
+  [ -n "$was" ] && [ "${was#*://}" = "${now#*://}" ] || return 1
+  case $was/$now in https:*/http:*) return 1 ;; esac
+}
+whole_key() { case $1 in sk-inf-*[!A-Za-z0-9]* | sk-inf-) return 1 ;; sk-inf-*) ;; *) return 1 ;; esac; }
+ending() { printf 'ending in %s' "${1:$((${#1} - 4))}"; }
+
+# Of each agent: HAD, whether it's set up; KEYS, its key, when it's for this server; DEFAULTS, the model it begins with.
+find_earlier() {
+  local i was key names='' moved='' from=()
+  PI_DIR=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
+  # shellcheck disable=SC2088 # as pi reads it
+  case $PI_DIR in '~') PI_DIR=$HOME ;; '~/'*) PI_DIR=$HOME/${PI_DIR#??} ;; esac
+  OPENCODE_FILE=${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode.json
+  if [ ! -e "$OPENCODE_FILE" ] && [ -e "${OPENCODE_FILE}c" ]; then OPENCODE_FILE=${OPENCODE_FILE}c; fi
+  OPENCODE_KEY=$HOME/.local/share/opencode/$ID.key
+
+  { facts "$PI_DIR/auth.json"; facts "$PI_DIR/models.json"; facts "$PI_DIR/settings.json"; } >"$TMP/was0"
+  { facts "$OPENCODE_FILE"; key_fact "$OPENCODE_KEY"; } >"$TMP/was1"
+  HAD=() KEYS=() DEFAULTS=()
+  for i in 0 1; do
+    was=$(fact address "$TMP/was$i") key=$(fact key "$TMP/was$i")
+    DEFAULTS[i]=$(fact default "$TMP/was$i") KEYS[i]='' HAD[i]=''
+    [ -n "$was$key" ] || continue
+    HAD[i]=1 names=${names:+$names and }${AGENTS[i]}
+    if same_server "$was"; then if whole_key "$key"; then KEYS[i]=$key; fi; else from[i]=$(origin "$was") from[i]=${from[i]:-another server} moved=1; fi
+  done
+  [ -n "$names" ] || return
+  printf '\n'
+  say "You set up $names with this before. Now it's brought up to date."
+  [ -n "$moved" ] || return
+  if [ "${from[0]}" = "${from[1]}" ]; then say "Both are set up for ${from[0]} and move to this address."; return; fi
+  for i in 0 1; do [ -z "${from[i]}" ] || say "${AGENTS[i]} is set up for ${from[i]} and moves to this address."; done
+}
+
 # ---- the questions ----
 
 # Asks the server, with the key; the answer goes to a file. The key isn't among curl's arguments, where others on this
@@ -226,82 +287,175 @@ reason() {
   text=$(sed -n 's/.*"message":"\([^"\\]*\).*/\1/p' "$TMP/answer" 2>/dev/null | tr -d '[:cntrl:]')
   printf '%s' "${text:-The server answered with an error ($STATUS). Try again later.}"
 }
+# Whether the server takes this key; STATUS is 401 when it doesn't, 429 when it's asked too often.
+check_key() {
+  KEY=$1
+  [ -z "$FANCY" ] || printf '  %sChecking it…%s' "$DIM" "$OFF"
+  ask_server /v1/setup/models "$TMP/answer" -d details=1
+  [ -z "$FANCY" ] || printf '\r\033[K'
+  case $STATUS in
+    200) cp "$TMP/answer" "$TMP/models" ;;
+    401 | 429) return 1 ;;
+    000) give_up "Can't reach $ADDRESS. Check your connection, then try again." ;;
+    *) give_up "$(reason)" ;;
+  esac
+}
+
+# KEY: the one an earlier run left, if the server still takes it. With two different ones, the first that works, for both.
+use_earlier() {
+  local i one='' whose
+  [ -z "$NEW_KEY" ] || return 1
+  if [ -z "${HAD[0]}" ] || [ -z "${HAD[1]}" ]; then one=1
+  elif [ "${KEYS[0]}" = "${KEYS[1]}" ]; then one=1 KEYS[1]=''; fi
+  for i in 0 1; do
+    [ -n "${KEYS[i]}" ] || continue
+    if [ -n "$one" ]; then whose='the key you have'; else whose="the key of ${AGENTS[i]}"; fi
+    if check_key "${KEYS[i]}"; then
+      good "Using $whose, $(ending "$KEY")$([ -n "$one" ] || printf ', for both')"
+      hint 'For another one, end the command with NEW_KEY=1 bash.'
+      return
+    fi
+    bad "T${whose#t}, $(ending "$KEY"), can't be used. $(reason)"
+  done
+  return 1
+}
 
 ask_key() {
-  local id name
+  local id name context answer takes most=0
   title 'Your API key'
-  hint "From Settings > API keys. It stays hidden as you paste it."
-  while :; do
-    read_hidden
-    KEY=${KEY//[[:space:]]/}
-    case $KEY in
-      '') continue ;;
-      sk-inf-*[!A-Za-z0-9]* | sk-inf-) bad "That isn't a whole key. Copy it once more and paste it here."; continue ;;
-      sk-inf-*) ;;
-      *) bad "That isn't a key from here. They begin with sk-inf-."; continue ;;
-    esac
-    [ -z "$FANCY" ] || printf '  %sChecking it…%s' "$DIM" "$OFF"
-    ask_server /v1/setup/models "$TMP/answer"
-    [ -z "$FANCY" ] || printf '\r\033[K'
-    case $STATUS in
-      200) break ;;
-      401 | 429) bad "$(reason)" ;;
-      000) give_up "Can't reach $ADDRESS. Check your connection, then try again." ;;
-      *) give_up "$(reason)" ;;
-    esac
-  done
-  MODEL_IDS=() MODEL_NAMES=()
-  while IFS=$'\t' read -r id name; do MODEL_IDS+=("$id") MODEL_NAMES+=("$name"); done <"$TMP/answer"
+  if ! use_earlier; then
+    hint 'Paste one from Settings > API keys. It stays hidden.'
+    while :; do
+      read_hidden
+      KEY=${KEY//[[:space:]]/}
+      case $KEY in
+        '') continue ;;
+        sk-inf-*) if ! whole_key "$KEY"; then bad "That isn't a whole key. Copy it once more and paste it here."; continue; fi ;;
+        *) bad "That isn't a key from here. They begin with sk-inf-."; continue ;;
+      esac
+      if check_key "$KEY"; then break; fi
+      bad "$(reason)"
+    done
+    good 'Your key works'
+  fi
+
+  # BEST: the one with the most context, to suggest when one has to be named.
+  MODEL_IDS=() MODEL_NAMES=() CONTEXTS=() ANSWERS=() TAKES=() BEST=0
+  while IFS=$'\t' read -r id name context answer takes; do
+    [ "$context" -le "$most" ] || most=$context BEST=${#MODEL_IDS[@]}
+    MODEL_IDS+=("$id") MODEL_NAMES+=("$name") CONTEXTS+=("$(number "$context")") ANSWERS+=("$(number "$answer")")
+    if [ "$takes" = pictures ]; then TAKES+=('reads pictures'); else TAKES+=('text only'); fi
+  done <"$TMP/models"
   [ "${#MODEL_IDS[@]}" -gt 0 ] || give_up 'There is no model to use right now. Try again later.'
-  if [ "${#MODEL_IDS[@]}" = 1 ]; then good "It works, with ${MODEL_NAMES[0]}"; else good "It works, with $(models)"; fi
+  show_models
+}
+
+# What there is to use: the same numbers that go into the files.
+show_models() {
+  local i n=${#MODEL_IDS[@]} names=0 contexts=0 answers=0
+  if [ "$n" = 1 ]; then title 'This model is available'; else title "These $n models are available"; fi
+  for ((i = 0; i < n; i++)); do
+    [ "${#MODEL_NAMES[i]}" -le "$names" ] || names=${#MODEL_NAMES[i]}
+    [ "${#CONTEXTS[i]}" -le "$contexts" ] || contexts=${#CONTEXTS[i]}
+    [ "${#ANSWERS[i]}" -le "$answers" ] || answers=${#ANSWERS[i]}
+  done
+  [ "$names" -le $((COLS - 19)) ] || names=$((COLS - 19))
+  for ((i = 0; i < n; i++)); do
+    [ "$i" = 0 ] || printf '\n'
+    printf '  %s%s%s  %s%s%s\n' "$ACCENT" "$(pad "$(fit "${MODEL_NAMES[i]}" "$names")" "$names")" "$OFF" "$DIM" "${TAKES[i]}" "$OFF"
+    printf '  %s tokens of context, answers up to %s\n' "$(pad_left "${CONTEXTS[i]}" "$contexts")" "$(pad_left "${ANSWERS[i]}" "$answers")"
+  done
 }
 
 # The version of a program, or nothing.
 version_of() { "$1" --version </dev/null 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1; }
 
 ask_agents() {
-  local i chosen=''
+  local i
   # Where opencode's own installer puts it: a terminal that was open before doesn't know the folder yet.
   PATH=$PATH:$HOME/.opencode/bin
-  LABELS=(pi opencode) NOTES=() ON=() AT=0
+  LABELS=("${AGENTS[@]}") NOTES=() ON=() AT=0 INSTALLED=()
   for i in 0 1; do
-    NOTES[i]=$(version_of "${LABELS[i]}")
-    if [ -n "${NOTES[i]}" ]; then ON[i]=1; else ON[i]=0 NOTES[i]='not installed here'; fi
+    NOTES[i]=$(version_of "${AGENTS[i]}")
+    if [ -n "${NOTES[i]}" ]; then INSTALLED[i]=1; else INSTALLED[i]=0 NOTES[i]='not installed here'; fi
+    if [ -z "${HAD[0]}${HAD[1]}" ]; then ON[i]=${INSTALLED[i]}; else ON[i]=${HAD[i]:-0}; fi
+    [ -z "${HAD[i]}" ] || NOTES[i]="${NOTES[i]}, set up already"
   done
   [ "${ON[0]}${ON[1]}" != 01 ] || AT=1
-  HAVE_PI=${ON[0]} HAVE_OPENCODE=${ON[1]}
   menu many 'Space to pick, Enter to go on' 'Which agents?'
-  PI=${ON[0]} OPENCODE=${ON[1]}
-  [ "$PI" = 0 ] || chosen=pi
-  [ "$OPENCODE" = 0 ] || chosen=${chosen:+$chosen and }opencode
-  good "$chosen"
+  PICKED=("${ON[@]}") CHOSEN=''
+  for i in 0 1; do [ "${PICKED[i]}" = 0 ] || CHOSEN=${CHOSEN:+$CHOSEN and }${AGENTS[i]}; done
+  good "$CHOSEN"
 }
 
-ask_default() {
+# The row of a model of ours, from what a setting has: inference-v1/its-id.
+row_of() {
   local i
-  AT=0
-  if [ "${#MODEL_IDS[@]}" -gt 1 ]; then
-    LABELS=("${MODEL_NAMES[@]}") NOTES=()
-    for ((i = 0; i < ${#MODEL_IDS[@]}; i++)); do NOTES[i]=''; done
-    menu one 'Up and down to choose, Enter to go on' 'Which model to start with?'
-    good "${MODEL_NAMES[AT]}"
+  for ((i = 0; i < ${#MODEL_IDS[@]}; i++)); do [ "$ID/${MODEL_IDS[i]}" != "$1" ] || { printf '%s' "$i"; return; }; done
+}
+
+# BEGIN: for each agent the row of the model that becomes its default one, or nothing.
+ask_default() {
+  local i row now who begins gone='' kept='' room only=(0 1) offset=1 unit=' tokens of context' wide=0
+  title "Which model should $CHOSEN begin with?"
+  for i in 0 1; do
+    [ "${PICKED[i]}" = 1 ] || continue
+    now=${DEFAULTS[i]} row=$(row_of "${DEFAULTS[i]}") who=${AGENTS[i]} begins=begins
+    if [ "${PICKED[0]}${PICKED[1]}" = 11 ] && [ "${DEFAULTS[0]}" = "${DEFAULTS[1]}" ]; then
+      [ "$i" = 0 ] || break
+      who=Both begins=begin
+    fi
+    if [ -z "$now" ]; then say "No default model is set in $(if [ "$who" = Both ]; then echo either; else echo "$who"; fi) now."; kept=1
+    elif [ -n "$row" ]; then say "$who $begins with ${MODEL_NAMES[row]} now."; kept=1
+    else
+      case $now in
+        "$ID"/*) bad "$who $begins with ${now#*/} now, which isn't available any more."; gone=$i ;;
+        *) say "$who $begins with $now now."; kept=1 ;;
+      esac
+    fi
+  done
+  AT=0 LABELS=('Keep it as it is') NOTES=('')
+  if [ -n "$gone" ]; then
+    AT=$((BEST + 1))
+    # Another agent's default isn't touched by replacing the one that's gone.
+    if [ -n "$kept" ]; then AT=1 LABELS+=("${MODEL_NAMES[BEST]}, only in ${AGENTS[gone]}") NOTES+=('') only=("$gone") offset=2; fi
   fi
-  MODEL=${MODEL_IDS[AT]} MODEL_NAME=${MODEL_NAMES[AT]}
-  LABELS=(No Yes) NOTES=('keep the default you have' "begin with ${MODEL_NAMES[AT]}") AT=0
-  menu one 'Up and down to choose, Enter to go on' 'Make it the default model?'
-  DEFAULT=$AT
-  if [ "$DEFAULT" = 1 ]; then good "Yes, $MODEL_NAME"; else good 'No'; fi
+  for ((i = 0; i < ${#MODEL_IDS[@]}; i++)); do
+    [ "${#MODEL_NAMES[i]}" -le "$wide" ] || wide=${#MODEL_NAMES[i]}
+    [ "${#CONTEXTS[i]}" -le "${room:-0}" ] || room=${#CONTEXTS[i]}
+  done
+  [ $((wide + room + ${#unit} + 9)) -le "$COLS" ] || unit=' tokens'
+  for ((i = 0; i < ${#MODEL_IDS[@]}; i++)); do
+    LABELS+=("$(fit "${MODEL_NAMES[i]}" $((COLS - room - ${#unit} - 9)))") NOTES+=("$(pad_left "${CONTEXTS[i]}" "$room")$unit")
+  done
+  menu one 'Up and down to choose, Enter to go on' ''
+  BEGIN=('' '')
+  if [ "$AT" = 0 ]; then good 'It stays as it is'; return; fi
+  row=$((AT - offset))
+  if [ "$offset" = 2 ] && [ "$AT" -ge 2 ]; then only=(0 1); elif [ "$offset" = 2 ]; then row=$BEST; fi
+  for i in "${only[@]}"; do [ "${PICKED[i]}" = 0 ] || BEGIN[i]=$row; done
+  good "${LABELS[AT]}"
 }
 
 # ---- the files ----
 
 # Puts our part of one JSON file (ADD, as the server made it) into the text of another (standard input), and leaves all the
-# rest as it's written, to the last space. Ends with 0; 3: nothing to change; 4: it isn't plain JSON. (awk, because every
-# computer has it. The one of a Mac is old: no {n} in patterns, no functions of gawk. And no single quote in here.)
+# rest as it's written, to the last space. Ends with 0; 3: nothing to change; 4: it isn't plain JSON. With LOOSE it reads
+# comments too, and only says whether there is something to change (4) or not (3). With DO=facts it prints what a file has of
+# ours instead: address, key, default and model lines, with tabs. (awk, because every computer has it. The one of a Mac is
+# old: no {n} in patterns, no functions of gawk. And no single quote in here.)
 # shellcheck disable=SC2016
-MERGE='
+JSON='
 function no() { exit 4 }
-function skip() { while (index(" \t\r\n", substr(T, P, 1)) && P <= length(T)) P++ }
+function skip(  c) {
+  while ((c = substr(T, P, 1)) != "") {
+    if (index(" \t\r\n", c)) P++
+    else if (!LOOSE || c != "/") return
+    else if (substr(T, P, 2) == "//") { while ((c = substr(T, P, 1)) != "" && c != "\n") P++ }
+    else if (substr(T, P, 2) == "/*") { P += 2; while ((c = substr(T, P, 2)) != "" && c != "*/") P++; P += 2 }
+    else return
+  }
+}
 function string(  from, c) {
   if (substr(T, P, 1) != "\"") no()
   from = ++P
@@ -316,10 +470,10 @@ function string(  from, c) {
   }
   return substr(T, from, P++ - from)
 }
-# The value at P: where it begins and ends, and the members of an object. Its number is the result.
+# The value at P: where it begins and ends, and the members of an object or a list. Its number is the result.
 function value(depth,  id, c, end, k, v) {
   if (depth > 200) no()
-  skip(); id = ++VALUES; FROM[id] = P; COUNT[id] = 0; c = substr(T, P, 1); OBJECT[id] = (c == "{")
+  skip(); id = ++VALUES; FROM[id] = P; COUNT[id] = 0; c = substr(T, P, 1); OBJECT[id] = (c == "{"); LIST[id] = (c == "[")
   if (c == "\"") string()
   else if (c == "{" || c == "[") {
     end = c == "{" ? "}" : "]"
@@ -328,9 +482,10 @@ function value(depth,  id, c, end, k, v) {
     else do {
       if (OBJECT[id]) { skip(); k = string(); skip(); if (substr(T, P++, 1) != ":") no() }
       v = value(depth + 1)
-      if (OBJECT[id]) { KEY[id, ++COUNT[id]] = k; MEMBER[id, COUNT[id]] = v }
+      KEY[id, ++COUNT[id]] = k; MEMBER[id, COUNT[id]] = v
       skip(); c = substr(T, P++, 1)
       if (c != "," && c != end) no()
+      if (LOOSE && c == ",") { skip(); if (substr(T, P, 1) == end) { P++; break } }
     } while (c == ",")
   } else {
     if (!match(substr(T, P, 400), /^[-+.0-9A-Za-z]+/)) no()
@@ -341,7 +496,38 @@ function value(depth,  id, c, end, k, v) {
   return id
 }
 function object(text,  id) { T = text; P = 1; id = value(0); skip(); if (!OBJECT[id] || P <= length(T)) no(); return id }
-function member(id, k,  i) { for (i = COUNT[id]; i > 0; i--) if (KEY[id, i] == k) return MEMBER[id, i]; return 0 }
+function member(id, k,  i) { if (OBJECT[id]) for (i = COUNT[id]; i > 0; i--) if (KEY[id, i] == k) return MEMBER[id, i]; return 0 }
+# A value without what is between its parts: the same for the same content, however it is laid out.
+function tight(id,  i, s) {
+  if (!OBJECT[id] && !LIST[id]) return substr(T, FROM[id], TO[id] - FROM[id])
+  for (i = 1; i <= COUNT[id]; i++) s = s (i > 1 ? "," : "") (OBJECT[id] ? "\"" KEY[id, i] "\":" : "") tight(MEMBER[id, i])
+  return OBJECT[id] ? "{" s "}" : "[" s "]"
+}
+# What a text or a number says; nothing for anything else.
+function plain(id,  s) {
+  if (!id || OBJECT[id] || LIST[id]) return ""
+  s = substr(T, FROM[id], TO[id] - FROM[id])
+  if (s !~ /^"/) return s
+  s = substr(s, 2, length(s) - 2); gsub(/\\"/, "\"", s); gsub(/\\\//, "/", s); gsub(/\\\\/, "\\", s)
+  return s
+}
+function pictures(list,  i) { for (i = 1; i <= COUNT[list]; i++) if (plain(MEMBER[list, i]) == "image") return "pictures"; return "text" }
+function fact(what, s) { if (s != "") print what "\t" s }
+function model(id, m, context, answer, input) { print "model\t" id "\t" (plain(member(m, "name")) == "" ? id : plain(member(m, "name"))) "\t" (plain(context) + 0) "\t" (plain(answer) + 0) "\t" pictures(input) }
+function facts(  top, our, list, i, m) {
+  top = object(T)
+  fact("key", plain(member(member(top, ID), "key")))
+  if (our = member(member(top, "providers"), ID)) {
+    fact("address", plain(member(our, "baseUrl"))); list = member(our, "models")
+    for (i = 1; i <= COUNT[list]; i++) { m = MEMBER[list, i]; model(plain(member(m, "id")), m, member(m, "contextWindow"), member(m, "maxTokens"), member(m, "input")) }
+  }
+  if (our = member(member(top, "provider"), ID)) {
+    fact("address", plain(member(member(our, "options"), "baseURL"))); list = member(our, "models")
+    for (i = 1; i <= COUNT[list]; i++) { m = MEMBER[list, i]; model(KEY[list, i], m, member(member(m, "limit"), "context"), member(member(m, "limit"), "output"), member(member(m, "modalities"), "input")) }
+  }
+  if (plain(member(top, "defaultModel")) != "") fact("default", plain(member(top, "defaultProvider")) "/" plain(member(top, "defaultModel")))
+  fact("default", plain(member(top, "model")))
+}
 function times(n,  s) { while (n-- > 0) s = s TAB; return s }
 # Our values are indented by two spaces a step; the file may do it otherwise.
 function as_here(json,  out, n, lines, i, deep) {
@@ -372,6 +558,7 @@ END {
   TEXT = substr(TEXT, 1, length(TEXT) - 1) # an x, so that a last line without an end can be told from one with
   if (substr(TEXT, 1, 3) == "\357\273\277") TEXT = substr(TEXT, 4)
   old = TEXT ~ /[^ \t\r\n]/ ? TEXT : "{}\n"
+  if (DO == "facts") { T = old; facts(); exit 0 }
   LINE = index(old, "\r\n") ? "\r\n" : "\n"
   # As far as its first line inside is from the edge; two spaces when it is all on one line.
   TAB = match(old, /^[ \t\r\n]*[{][ \t\r\n]*\n[ \t]+"/) ? substr(old, 1, RLENGTH - 1) : "  "
@@ -383,29 +570,72 @@ END {
     if (KEY[top, i] == "$schema") continue
     NAME[++parts] = KEY[top, i]; DEEP[parts] = 1
     if (KEY[top, i] != ID && OBJECT[at]) { DEEP[parts] = 2; at = member(at, ID) }
-    JSON[parts] = as_here(substr(add, FROM[at], TO[at] - FROM[at]))
+    JSON[parts] = as_here(substr(add, FROM[at], TO[at] - FROM[at])); WANTED[parts] = tight(at)
   }
   T = old
   object(T)
-  for (i_ = 1; i_ <= parts; i_++) { PATH[1] = NAME[i_]; PATH[2] = ID; put(DEEP[i_], JSON[i_]) }
+  for (i_ = 1; i_ <= parts; i_++) {
+    at = member(object(T), NAME[i_]); if (DEEP[i_] == 2) at = member(at, ID)
+    if (at && tight(at) == WANTED[i_]) continue
+    if (LOOSE) no()
+    PATH[1] = NAME[i_]; PATH[2] = ID; put(DEEP[i_], JSON[i_])
+  }
+  if (LOOSE) exit 3
   if (T == TEXT) exit 3
   ORS = ""; print T
 }
 '
-merge() { { cat "$1" && printf x; } | LC_ALL=C awk -v ADD="$2" -v ID="$ID" "$MERGE" >"$3" 2>/dev/null; }
+json() { { cat "$1" && printf x; } 2>/dev/null | LC_ALL=C awk -v ADD="$2" -v ID="$ID" -v LOOSE="$3" -v DO="$4" "$JSON" 2>/dev/null; }
+merge() {
+  json "$1" "$2" >"$3"
+  case $? in 4) json "$1" "$2" 1 ;; *) return $? ;; esac
+}
+facts() { [ ! -f "$1" ] || json "$1" '' 1 facts; }
+key_fact() { if [ -f "$1" ] && [ -r "$1" ]; then printf 'key\t%s\n' "$(tr -d '[:space:]' <"$1")"; fi; }
 
-# Works out what a file will be, without touching it: the file, what is put in, what that is, and "secret" if it's the key.
-# Its state: new, change, same, or why it has to be done by hand.
+# What is different between the facts of a file before and after, a line each: what sort of change, a tab, the change in words.
+# Nothing when none of it was ours before. The third list has the names of the models now.
+# shellcheck disable=SC2016
+CHANGES='
+function number(n,  s) { while (length(n) > 3) { s = "," substr(n, length(n) - 2) s; n = substr(n, 1, length(n) - 3) } return n s }
+function site(s) { sub(/\/v1$/, "", s); return s }
+function named(s) { if (index(s, ID "/") == 1) { s = substr(s, length(ID) + 2); if (s in TITLE) s = TITLE[s] } return s }
+function change(sort, text) { print sort "\t" text; some = 1 }
+FILENAME == ARGV[3] { TITLE[$1] = $2; next }
+{ w = FILENAME == ARGV[1] ? "old" : "new" }
+$1 != "model" { F[w, $1] = $2; next }
+{ N[w]++; IDS[w, N[w]] = $2; NAME[w, $2] = $3; CONTEXT[w, $2] = $4; ANSWER[w, $2] = $5; TAKES[w, $2] = $6 }
+END {
+  if (F["old", "address"] == "" && F["new", "address"] != "") exit
+  if (F["old", "key"] == "" && F["new", "key"] != "") exit
+  if (F["new", "key"] != F["old", "key"]) change("new key", "new key, ending in " substr(F["new", "key"], length(F["new", "key"]) - 3))
+  if (F["new", "address"] != F["old", "address"]) change("new address", "new address: " site(F["new", "address"]))
+  for (i = 1; i <= N["new"]; i++) {
+    m = IDS["new", i]; name = NAME["new", m]; of = N["new"] > 1 ? name ": " : ""
+    if (!(("old", m) in NAME)) { change("models", "model added: " name ", " number(CONTEXT["new", m]) " tokens of context"); continue }
+    if (NAME["old", m] != name) change("names", "new name: " NAME["old", m] " → " name)
+    if (CONTEXT["old", m] != CONTEXT["new", m]) change("context", of "context " number(CONTEXT["old", m]) " → " number(CONTEXT["new", m]))
+    if (ANSWER["old", m] != ANSWER["new", m]) change("longest answer", of "longest answer " number(ANSWER["old", m]) " → " number(ANSWER["new", m]))
+    if (TAKES["old", m] != TAKES["new", m]) change("pictures", of (TAKES["new", m] == "pictures" ? "reads pictures now" : "no longer reads pictures"))
+  }
+  if (N["new"]) for (i = 1; i <= N["old"]; i++) if (!(("new", IDS["old", i]) in NAME)) change("models", "model removed: " NAME["old", IDS["old", i]])
+  if (F["new", "default"] != "" && F["new", "default"] != F["old", "default"]) change("default model", "default model " (F["old", "default"] == "" ? "" : named(F["old", "default"]) " → ") named(F["new", "default"]))
+  if (!some && F["new", "address"] != "") change("other settings", "other settings of the models")
+}
+'
+
+# Works out what a file will be, without touching it: the file, what is put in, what that is, the agent, and "secret" if it's
+# the key. Its state: new, change, same, or why it has to be done by hand. What changes goes to the file did0, did1, …
 plan() {
-  local file=$1 add=$2 real=$1 i=${#FILES[@]} n=0 link up state
+  local file=$1 add=$2 real=$1 i=${#FILES[@]} n=0 about=$3 link up state
   while [ -L "$real" ] && [ "$n" -lt 20 ]; do
     link=$(readlink "$real") n=$((n + 1))
     case $link in /*) real=$link ;; *) real=$(dirname "$real")/$link ;; esac
   done
   up=$(dirname "$real")
   while [ ! -e "$up" ]; do up=$(dirname "$up"); done
-  if [ ! -d "$up" ] || [ ! -w "$up" ] || { [ -e "$real" ] && [ ! -w "$real" ]; }; then state="can't be written to"
-  elif [ ! -e "$real" ]; then cp "$add" "$TMP/new$i" && state=new
+  if [ ! -e "$real" ]; then
+    if [ -d "$up" ] && [ -w "$up" ]; then cp "$add" "$TMP/new$i" && state=new; else state="can't be written to"; fi
   elif [ "$add" = "$TMP/key" ]; then
     if cmp -s "$add" "$real"; then state=same; else cp "$add" "$TMP/new$i" && state=change; fi
   else
@@ -417,7 +647,14 @@ plan() {
       *) state="couldn't be read" ;;
     esac
   fi
-  FILES[i]=$file REALS[i]=$real ADDS[i]=$add STATES[i]=${state:-"couldn't be prepared"} ABOUT[i]=$3 SECRET[i]=$4
+  if [ "$state" = change ] && { [ ! -w "$up" ] || [ ! -w "$real" ]; }; then state="can't be written to"; fi
+  : >"$TMP/did$i"
+  if [ "$state" != same ] && [ "$state" != new ] && [ -n "${HAD[$4]}" ]; then
+    if [ "$add" = "$TMP/key" ]; then key_fact "$real" >"$TMP/before"; key_fact "$add" >"$TMP/after"; else facts "$real" >"$TMP/before"; facts "$add" >"$TMP/after"; fi
+    awk -F '\t' -v ID="$ID" "$CHANGES" "$TMP/before" "$TMP/after" "$TMP/models" >"$TMP/did$i"
+    [ ! -s "$TMP/did$i" ] || about=$(cut -f 1 "$TMP/did$i" | awk '!(($0) in SEEN) { SEEN[$0]; ALL = ALL (ALL == "" ? "" : ", ") $0 } END { print ALL }')
+  fi
+  FILES[i]=$file REALS[i]=$real ADDS[i]=$add STATES[i]=${state:-"couldn't be prepared"} ABOUT[i]=$about OF[i]=$4 SECRET[i]=$5
 }
 
 # Settings from the server, into a file.
@@ -430,38 +667,36 @@ settings() {
 }
 
 prepare() {
-  local dir
-  if [ "$PI" = 1 ]; then
-    dir=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
-    # shellcheck disable=SC2088 # as pi reads it
-    case $dir in '~') dir=$HOME ;; '~/'*) dir=$HOME/${dir#??} ;; esac
+  local row
+  if [ "${PICKED[0]}" = 1 ]; then
+    row=${BEGIN[0]}
     printf '{\n  "%s": {\n    "type": "api_key",\n    "key": "%s"\n  }\n}\n' "$ID" "$KEY" >"$TMP/pi-key"
     settings /v1/setup/pi "$TMP/pi"
-    plan "$dir/auth.json" "$TMP/pi-key" 'your key' secret
-    plan "$dir/models.json" "$TMP/pi" "$(models)"
-    if [ "$DEFAULT" = 1 ]; then
-      settings /v1/setup/pi/default "$TMP/pi-default" --data-urlencode "default=$MODEL"
-      plan "$dir/settings.json" "$TMP/pi-default" 'default model'
+    plan "$PI_DIR/auth.json" "$TMP/pi-key" 'your key' 0 secret
+    plan "$PI_DIR/models.json" "$TMP/pi" "$(models)" 0
+    if [ -n "$row" ]; then
+      settings /v1/setup/pi/default "$TMP/pi-default" --data-urlencode "default=${MODEL_IDS[row]}"
+      plan "$PI_DIR/settings.json" "$TMP/pi-default" 'default model' 0
     fi
   fi
-  if [ "$OPENCODE" = 1 ]; then
-    dir=${XDG_CONFIG_HOME:-$HOME/.config}/opencode
+  if [ "${PICKED[1]}" = 1 ]; then
+    row=${BEGIN[1]}
     printf '%s' "$KEY" >"$TMP/key"
-    if [ "$DEFAULT" = 1 ]; then settings /v1/setup/opencode "$TMP/opencode" --data-urlencode "default=$MODEL"; else settings /v1/setup/opencode "$TMP/opencode"; fi
-    plan "$HOME/.local/share/opencode/$ID.key" "$TMP/key" 'your key' secret
-    if [ ! -e "$dir/opencode.json" ] && [ -e "$dir/opencode.jsonc" ]; then dir=$dir/opencode.jsonc; else dir=$dir/opencode.json; fi
-    plan "$dir" "$TMP/opencode" "$(models)$([ "$DEFAULT" = 0 ] || printf ', default model')"
+    if [ -n "$row" ]; then settings /v1/setup/opencode "$TMP/opencode" --data-urlencode "default=${MODEL_IDS[row]}"; else settings /v1/setup/opencode "$TMP/opencode"; fi
+    plan "$OPENCODE_KEY" "$TMP/key" 'your key' 1 secret
+    plan "$OPENCODE_FILE" "$TMP/opencode" "$(models)$([ -z "$row" ] || printf ', default model')" 1
   fi
 }
 
 # Each file is made whole beside its place, then takes it in one step.
 # shellcheck disable=SC2015 # write_failed is for each of them, and ends the script
 write_files() {
-  local i real new stamp backup note
+  local i real new stamp backup note file
   stamp=$(date +%Y%m%d-%H%M%S)
   trap '' INT TERM HUP # from here it's a moment, and all or nothing is better
   title 'Your files'
-  BY_HAND=''
+  BY_HAND='' WRITTEN=''
+  : >"$TMP/did"
   for ((i = 0; i < ${#FILES[@]}; i++)); do
     real=${REALS[i]} new=$real.$ID-$$ backup='' note=${ABOUT[i]}
     case ${STATES[i]} in
@@ -473,11 +708,14 @@ write_files() {
           cp -p "$real" "$new" || write_failed "$i" "$new"
         fi
         { [ -z "${SECRET[i]}" ] || { : >>"$new" && chmod 600 "$new"; }; } && cat "$TMP/new$i" >"$new" && mv -f "$new" "$real" || write_failed "$i" "$new"
+        WRITTEN=1
+        sed "s/^/${OF[i]}	/" "$TMP/did$i" >>"$TMP/did"
         ;;
       same) note='already up to date' ;;
       *) BY_HAND="$BY_HAND $i"; continue ;;
     esac
-    good "$(short "${FILES[i]}")  $DIM$note$OFF"
+    file=$(short "${FILES[i]}")
+    if [ $((${#file} + ${#note} + 6)) -le "$COLS" ]; then good "$file  $DIM$note$OFF"; else good "$file"; hint "  $note"; fi
     [ -z "$backup" ] || hint "  before: ${backup##*/}"
   done
   trap stop INT TERM HUP
@@ -489,24 +727,43 @@ write_failed() {
 
 # ---- the end ----
 
+# In a few lines what is different from before. What is true of one agent only, where both were set up, says which.
+summary() {
+  local both=''
+  [ -n "${HAD[0]}${HAD[1]}" ] || return
+  if [ -z "$WRITTEN$BY_HAND" ]; then printf '\n'; good 'Everything was up to date already. Nothing was written.'; return; fi
+  [ -s "$TMP/did" ] || return
+  title 'What changed'
+  [ "${PICKED[0]}${PICKED[1]}" != 11 ] || both=1
+  awk -F '\t' -v BOTH="$both" '
+    { if (!($3 in IN)) LINE[++n] = $3; IN[$3] = IN[$3] $1 }
+    END { for (i = 1; i <= n; i++) { of = IN[LINE[i]]; print (BOTH && of !~ /0.*1/ ? (of ~ /0/ ? "pi: " : "opencode: ") : "") LINE[i] } }
+  ' "$TMP/did" | while IFS= read -r line; do say "$line"; done
+}
+
+# Whether an agent now begins with one of our models.
+ours_first() { [ -n "${BEGIN[$1]}" ] || [ -n "$(row_of "${DEFAULTS[$1]}")" ]; }
+
 finish() {
-  local i add ref=$ID/$MODEL
+  local i add ref=$ID/${MODEL_IDS[BEST]}
   trap - INT
+  summary
   for i in $BY_HAND; do
     printf '\n'
     bad "$(short "${FILES[i]}") ${STATES[i]}, so I left it as it is."
+    sed 's/^[^	]*	/    /' "$TMP/did$i"
     printf '    Add this to it yourself, each part to the one of the same\n    name if there is one:\n\n'
     add=$(cat "${ADDS[i]}")
     printf '%s\n' "${add//"$KEY"/YOUR_KEY}" # the key stays off the screen here too
   done
   if [ -n "$BY_HAND" ]; then title 'After that, start with'; else title 'Start with'; fi
-  if [ "$PI" = 1 ]; then
-    if [ "$DEFAULT" = 1 ]; then printf '  %spi%s\n' "$ACCENT" "$OFF"; else printf '  %spi --model %s%s\n' "$ACCENT" "$ref" "$OFF"; fi
-    [ "$HAVE_PI" = 1 ] || hint "It isn't installed here yet: https://pi.dev"
+  if [ "${PICKED[0]}" = 1 ]; then
+    if ours_first 0; then printf '  %spi%s\n' "$ACCENT" "$OFF"; else printf '  %spi --model %s%s\n' "$ACCENT" "$ref" "$OFF"; fi
+    [ "${INSTALLED[0]}" = 1 ] || hint "It isn't installed here yet: https://pi.dev"
   fi
-  if [ "$OPENCODE" = 1 ]; then
-    if [ "$DEFAULT" = 1 ]; then printf '  %sopencode%s\n' "$ACCENT" "$OFF"; else printf '  %sopencode%s  then choose the model with /models\n' "$ACCENT" "$OFF"; fi
-    [ "$HAVE_OPENCODE" = 1 ] || hint "It isn't installed here yet: https://opencode.ai"
+  if [ "${PICKED[1]}" = 1 ]; then
+    if ours_first 1; then printf '  %sopencode%s\n' "$ACCENT" "$OFF"; else printf '  %sopencode%s  then choose the model with /models\n' "$ACCENT" "$OFF"; fi
+    [ "${INSTALLED[1]}" = 1 ] || hint "It isn't installed here yet: https://opencode.ai"
   fi
   printf '\n'
 }

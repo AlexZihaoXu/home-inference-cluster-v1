@@ -888,7 +888,7 @@ export function createApp(
       stopReplies: (userId) => accounts.chatIds(userId).forEach((id) => runs.stop(id)),
     }),
 
-    ...keyRoutes({ keys, accounts, changed: () => outside.recheck() }),
+    ...keyRoutes({ keys, accounts, changed: () => outside.recheck(), models: outside.offers }),
     ...outside.routes,
 
     ...usageRoutes({ accounts, reports: new Reports(store.db, models.prices), requests: new Requests(store.db), models, settings, nodes, now: opts.now ?? Date.now }),

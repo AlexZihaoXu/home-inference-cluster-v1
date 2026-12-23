@@ -9,7 +9,7 @@ import { parseConfig } from "../src/config.ts";
 import { addressOf, connectScript, forBash, forPowerShell } from "../src/connect/scripts.ts";
 import { KEY_PREFIX } from "../src/keys/store.ts";
 import type { NodeModelInfo } from "../src/llm.ts";
-import { forOpencode, forPi, modelLines, PROVIDER, type SetupOf } from "../src/outside/setup.ts";
+import { forOpencode, forPi, modelLines, offers, piDefault, PROVIDER, type SetupOf } from "../src/outside/setup.ts";
 
 type Json = Record<string, any>;
 const root = mkdtempSync(join(tmpdir(), "web-connect-"));
@@ -47,8 +47,19 @@ describe("the settings", () => {
     expect((forOpencode(LIST, OF, "small") as Json).model).toBe(`${PROVIDER}/small`);
   });
 
-  test("the list: a line for each model, whatever its name has in it", () => {
-    expect(modelLines([...LIST, { info: { ...SMALL, id: "x" }, name: "a\tb\nc" }])).toBe("big/one\tThe big one\nsmall\tsmall\nx\ta b c\n");
+  test("the list: a line for each model, whatever its name has in it, and more columns only when asked for", () => {
+    const list = offers([...LIST, { info: { ...SMALL, id: "x" }, name: "a\tb\nc" }], OF.maxOutput);
+    expect(modelLines(list, false)).toBe("big/one\tThe big one\nsmall\tsmall\nx\ta b c\n");
+    expect(modelLines(list, true)).toBe("big/one\tThe big one\t300000\t65536\tpictures\nsmall\tsmall\t32768\t8192\ttext\nx\ta b c\t32768\t8192\ttext\n");
+  });
+
+  test("what is said about a model is what both agents get", () => {
+    const pi = (forPi(LIST, OF) as Json).providers[PROVIDER].models, opencode = (forOpencode(LIST, OF, null) as Json).provider[PROVIDER].models;
+    offers(LIST, OF.maxOutput).forEach((o, i) => {
+      expect(pi[i]).toMatchObject({ id: o.id, name: o.name, contextWindow: o.context, maxTokens: o.answer });
+      expect(opencode[o.id]).toMatchObject({ name: o.name, limit: { context: o.context, output: o.answer }, attachment: o.images });
+      expect(pi[i].input.includes("image")).toBe(o.images);
+    });
   });
 });
 
@@ -109,14 +120,17 @@ describe("the scripts", () => {
     expect(cut.stdout.toString()).toBe("");
   });
 
+  /** Runs some of connect.sh; $1 is a folder with the files. */
+  const bash = async (code: string, files: Record<string, string> = {}, host = "host", https = false) => {
+    const sh = await of(host, https)("/connect.sh")!.text();
+    writeFileSync(join(root, "sh"), sh.slice(0, sh.lastIndexOf('main "$@"')));
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
+    return Bun.spawnSync(["bash", "-c", `. "$1/sh"; ID=${PROVIDER} ADDRESS='${https ? "https" : "http"}://${host}'; ${code}`, "x", root]).stdout.toString();
+  };
+  const file = (v: object) => `${JSON.stringify(v, null, 2)}\n`;
   /** What connect.sh makes of a file. */
   const merged = async (old: string, add: object) => {
-    const sh = await of("host")("/connect.sh")!.text();
-    writeFileSync(join(root, "sh"), sh.slice(0, sh.lastIndexOf('main "$@"')));
-    writeFileSync(join(root, "old"), old);
-    writeFileSync(join(root, "add"), `${JSON.stringify(add, null, 2)}\n`);
-    const r = Bun.spawnSync(["bash", "-c", `. "$1/sh"; ID=${PROVIDER}; merge "$1/old" "$1/add" "$1/new"; echo $?`, "x", root]);
-    const code = Number(r.stdout.toString());
+    const code = Number(await bash('merge "$1/old" "$1/add" "$1/new"; echo $?', { old, add: file(add) }));
     return { code, text: code === 0 ? await Bun.file(join(root, "new")).text() : null };
   };
   const ADD = { $schema: "s", model: `${PROVIDER}/m`, provider: { [PROVIDER]: { options: { a: [1] } } } };
@@ -141,5 +155,49 @@ describe("the scripts", () => {
 
   test("what isn't plain JSON, or has something else in our place, is left alone", async () => {
     for (const old of ['{ // mine\n "a": 1 }', '{"a": 1,}', "{'a': 1}", '{"a": 01}', '{"a": 1', "[]", '"a"', '{"a": 1} x', '{"provider": []}', '{"provider": null}', '{"a": "\t"}']) expect([old, (await merged(old, ADD)).code]).toEqual([old, 4]);
+  });
+
+  test("what is there already isn't written again, however it's laid out, and in a file with comments it's found too", async () => {
+    const ours = JSON.stringify(ADD);
+    expect((await merged(ours, ADD)).code).toBe(3);
+    expect((await merged(ours.replace("{", "{ // mine\n").replace("[1]", "[1, /* one */]"), ADD)).code).toBe(3);
+    expect((await merged(ours.replace("{", "{ // mine\n").replace("[1]", "[2]"), ADD)).code).toBe(4);
+  });
+
+  const KEY = `${KEY_PREFIX}${"a".repeat(39)}Wx1Z`;
+  test("what an earlier run set up is read back, from either agent's files", async () => {
+    const facts = (v: string) => bash('facts "$1/f"', { f: v });
+    const models = "model\tbig/one\tThe big one\t300000\t65536\tpictures\nmodel\tsmall\tsmall\t32768\t8192\ttext\n";
+    expect(await facts(file(forPi(LIST, OF)))).toBe(`address\t${OF.base}\n${models}`);
+    expect(await facts(file(forOpencode(LIST, OF, "small")))).toBe(`address\t${OF.base}\n${models}default\t${PROVIDER}/small\n`);
+    expect(await facts(`// mine\n${file(piDefault("small"))}`)).toBe(`default\t${PROVIDER}/small\n`);
+    expect(await facts(file({ other: { key: "x" }, [PROVIDER]: { type: "api_key", key: KEY } }))).toBe(`key\t${KEY}\n`);
+    for (const none of ["", "{}", "[]", "{", '{"provider": {"acme": {"models": {"a": {}}}}}', `{"providers": {"${PROVIDER}": []}}`]) expect([none, await facts(none)]).toEqual([none, ""]);
+  });
+
+  test("a key from before only goes to the server it was for", async () => {
+    const same = async (was: string, host: string, https = false) => (await bash(`same_server '${was}' && echo yes`, {}, host, https)) === "yes\n";
+    expect(await same("http://host:8490/v1", "host:8490")).toBe(true);
+    expect(await same("https://Host/v1", "host", true)).toBe(true);
+    expect(await same("http://host/v1", "host", true)).toBe(true);
+    expect(await same("https://host/v1", "host")).toBe(false); // it would go out unencrypted
+    for (const was of ["", "host", "http://host:8491/v1", "http://100.64.0.1:8490/v1", "http://host.example/v1", "http://host@other/v1", "http://host/@other:80", "ftp://host/v1"]) expect([was, await same(was, "host:8490")]).toEqual([was, false]);
+  });
+
+  test("what changed, in words, and never the key", async () => {
+    const changes = async (old: object, now: object, list = LIST) =>
+      (await bash('facts "$1/a" >"$1/fa"; facts "$1/b" >"$1/fb"; awk -F "\\t" -v ID="$ID" "$CHANGES" "$1/fa" "$1/fb" "$1/list"', { a: file(old), b: file(now), list: modelLines(offers(list, OF.maxOutput), true) })).split("\n").slice(0, -1);
+    const more = [{ info: { ...BIG, max_context: 200_000, capabilities: { ...BIG.capabilities, images: false } }, name: "Big" }, { info: { ...SMALL, id: "gone" }, name: "Gone" }];
+    for (const make of [(l: typeof LIST) => forPi(l, OF), (l: typeof LIST) => forOpencode(l, OF, null)]) {
+      expect(await changes(make(more), make(LIST))).toEqual([
+        "names\tnew name: Big \u2192 The big one", "context\tThe big one: context 200,000 \u2192 300,000", "longest answer\tThe big one: longest answer 50,000 \u2192 65,536",
+        "pictures\tThe big one: reads pictures now", "models\tmodel added: small, 32,768 tokens of context", "models\tmodel removed: Gone",
+      ]);
+      expect(await changes({}, make(LIST))).toEqual([]); // nothing of ours was there
+    }
+    expect(await changes(forPi(LIST.slice(1), { ...OF, base: "http://old/v1", maxOutput: 100 }), forPi(LIST.slice(1), OF))).toEqual(["new address\tnew address: http://host:8490", "longest answer\tlongest answer 100 \u2192 8,192"]);
+    expect(await changes(forPi(LIST, OF), forPi(LIST, { ...OF, product: "Other" }))).toEqual(["other settings\tother settings of the models"]);
+    expect(await changes({ [PROVIDER]: { key: "sk-inf-old" } }, { [PROVIDER]: { key: KEY } })).toEqual(["new key\tnew key, ending in Wx1Z"]);
+    expect(await changes({ defaultProvider: "acme", defaultModel: "x" }, piDefault("big/one"))).toEqual(["default model\tdefault model acme/x \u2192 The big one"]);
   });
 });

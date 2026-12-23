@@ -18,7 +18,7 @@ import { ApiError, bad, fromNode } from "./errors.ts";
 import { Limits, MAX_BODY } from "./limits.ts";
 import { bodyForNode, parseBody, readAsked } from "./request.ts";
 import { addressOf } from "../connect/scripts.ts";
-import { forOpencode, forPi, modelLines, piDefault, type SetupModel, type SetupOf } from "./setup.ts";
+import { forOpencode, forPi, modelLines, type Offer, offers, piDefault, type SetupModel, type SetupOf } from "./setup.ts";
 
 export interface OutsideDeps {
   config: Config;
@@ -52,8 +52,8 @@ export class Outside {
       withKey("GET", "/v1/models", async () => Response.json({ object: "list", data: (await this.models()).map((m) => this.card(m)) }, { headers: NO_STORE })),
       withKey("GET", "/v1/models/:model", async (c) => Response.json(this.card(await this.model(decoded(c.params.model!))), { headers: NO_STORE })),
       withKey("POST", "/v1/chat/completions", (c, key) => this.complete(c, key)),
-      // For the scripts that set up a coding agent (connect/). `?default=`: a model's id.
-      withKey("GET", "/v1/setup/models", async () => new Response(modelLines(await this.setupModels()), { headers: { ...NO_STORE, "Content-Type": "text/plain; charset=utf-8" } })),
+      // For the scripts that set up a coding agent (connect/). `?details`: more columns. `?default=`: a model's id.
+      withKey("GET", "/v1/setup/models", async (c) => new Response(modelLines(offers(await this.setupModels(), this.d.config.maxOutputTokens), c.url.searchParams.has("details")), { headers: { ...NO_STORE, "Content-Type": "text/plain; charset=utf-8" } })),
       withKey("GET", "/v1/setup/pi", async (c) => settings(forPi(await this.setupModels(), this.setupOf(c)))),
       withKey("GET", "/v1/setup/pi/default", async (c) => settings(piDefault(chosenOf(c, await this.setupModels()) ?? missingDefault()))),
       withKey("GET", "/v1/setup/opencode", async (c) => { const list = await this.setupModels(); return settings(forOpencode(list, this.setupOf(c), chosenOf(c, list))); }),
@@ -139,8 +139,13 @@ export class Outside {
 
   // ---- setting up a coding agent ----
 
+  private named = (list: NodeModelInfo[]): SetupModel[] => list.map((info) => ({ info, name: this.d.models.nameOf(info.id) }));
+
+  /** The models as an agent gets them, for the settings page. */
+  offers = (): Offer[] => offers(this.named(this.d.pool.models()), this.d.config.maxOutputTokens);
+
   private async setupModels(): Promise<SetupModel[]> {
-    const list = (await this.models()).map((info) => ({ info, name: this.d.models.nameOf(info.id) }));
+    const list = this.named(await this.models());
     if (!list.length) throw new ApiError(503, "model_unavailable", "There is no model to use right now. Try again later.", null, 30);
     return list;
   }
