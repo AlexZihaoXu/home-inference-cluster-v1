@@ -12,6 +12,7 @@ import { HowToBegin } from "./HowToBegin";
 import { Mark } from "./Mark";
 import { byComputer, type Computer } from "./list";
 import { forget, reload, useRows, useTrouble } from "./rows";
+import { SessionMenu } from "./SessionMenu";
 import type { Row } from "./types";
 import { useNow } from "./use-now";
 import { stateOf } from "./words";
@@ -83,35 +84,40 @@ function LiveRow({ row, now, active, onOpen }: { row: Row; now: number; active: 
   const { tone, words } = stateOf(row, now);
   const { node, measure } = useSlidingTitle(row.name);
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      onMouseEnter={measure}
-      aria-current={active ? "page" : undefined}
-      title={`${row.name}\n${row.folder}`}
-      className={cn("group/row flex w-full items-center gap-2.5 rounded-lg py-2 pr-[15.25px] pl-2.5 text-left transition-colors hover:bg-sidebar-hover", active && "bg-sidebar-active hover:bg-sidebar-active")}
-    >
-      <span className="min-w-0 flex-1">
-        <span className="flex leading-5">{node}</span>
-        <span className={cn("block truncate text-[13px] leading-[18px]", active ? "text-foreground/75" : "text-muted-foreground")}>{words}</span>
-      </span>
-      <Mark tone={tone} />
-    </button>
+    <SessionMenu row={row}>
+      <button
+        type="button"
+        onClick={onOpen}
+        onMouseEnter={measure}
+        aria-current={active ? "page" : undefined}
+        title={`${row.name}\n${row.folder}`}
+        className={cn("group/row flex w-full items-center gap-2.5 rounded-lg py-2 pr-[15.25px] pl-2.5 text-left transition-colors hover:bg-sidebar-hover data-[state=open]:bg-sidebar-active", active && "bg-sidebar-active hover:bg-sidebar-active")}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="flex leading-5">{node}</span>
+          <span className={cn("block truncate text-[13px] leading-[18px]", active ? "text-foreground/75" : "text-muted-foreground")}>{words}</span>
+        </span>
+        <Mark tone={tone} />
+      </button>
+    </SessionMenu>
   );
 }
 
 function OfflineRow({ row, now, onRemove }: { row: Row; now: number; onRemove: () => void }) {
   const box = useRef<HTMLDivElement>(null);
+  const away = () => fold(box.current, onRemove);
   return (
-    <div ref={box} className="flex items-center gap-2.5 rounded-lg py-2 pr-[7px] pl-2.5" title={`${row.name}\n${row.folder}`}>
-      <span className="min-w-0 flex-1 cursor-default text-muted-foreground">
-        <span className="block truncate leading-5 opacity-85">{row.name}</span>
-        <span className="block truncate text-[13px] leading-[18px] opacity-85">{stateOf(row, now).words}</span>
-      </span>
-      <IconButton label="Remove from the list" size="sm" className="text-muted-foreground hover:text-foreground" onClick={() => fold(box.current, onRemove)}>
-        <XIcon className="size-4" />
-      </IconButton>
-    </div>
+    <SessionMenu row={row} onRemove={away}>
+      <div ref={box} className="flex items-center gap-2.5 rounded-lg py-2 pr-[7px] pl-2.5 transition-colors data-[state=open]:bg-sidebar-hover" title={`${row.name}\n${row.folder}`}>
+        <span className="min-w-0 flex-1 cursor-default text-muted-foreground">
+          <span className="block truncate leading-5 opacity-85">{row.name}</span>
+          <span className="block truncate text-[13px] leading-[18px] opacity-85">{stateOf(row, now).words}</span>
+        </span>
+        <IconButton label="Remove from the list" size="sm" className="text-muted-foreground hover:text-foreground" onClick={away}>
+          <XIcon className="size-4" />
+        </IconButton>
+      </div>
+    </SessionMenu>
   );
 }
 

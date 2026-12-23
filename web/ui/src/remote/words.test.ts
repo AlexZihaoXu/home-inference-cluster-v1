@@ -55,6 +55,8 @@ describe("the list", () => {
     expect(change("row", { row: row("c", "A", true) }, one)!.length).toBe(3);
     expect(change("removed", { id: "a" }, one)!.map((r) => r.id)).toEqual(["b"]);
     expect(change("row", { row: { ...row("n", "A", true), name: "" } }, one)![2]!.name).toBe("Untitled session");
+    const named = (folder: string) => change("row", { row: { ...row("n", "A", true), name: "", folder } }, one)![2]!.name;
+    expect(["~/work/shop", "C:\\work\\shop\\", "/", ""].map(named)).toEqual(["shop", "shop", "Untitled session", "Untitled session"]);
   });
 });
 

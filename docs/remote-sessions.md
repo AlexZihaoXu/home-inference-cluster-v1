@@ -6,7 +6,8 @@ any device where they're signed in, and they can reply from there. Three parts: 
 
 ## Rules
 
-1. **Installed isn't shared.** A session is shared only after `/remote-control`, and pi's status line shows it the whole time.
+1. **Installed isn't shared.** A session is shared only after `/remote-control`, and pi's status line shows it the whole time. One that was
+   shared when pi closed is shared again when it's opened again, until somebody stops it.
 2. **Nothing of a session is stored by the server:** not in the database, a log or a backup. It passes through. A page gets what
    happened before from pi itself. Kept is the row: name, folder, computer, last seen; and of a computer when it was first seen.
 3. **What nobody looks at isn't sent.** While no page has the session open, pi sends only its row and state.
@@ -38,13 +39,14 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
+`can` in `hello` says what else the package understands: `name` since 1.2.0.
 In `hello`, `state` comes with `since` and `ended` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
 
 | `t` | Fields | When |
 |---|---|---|
-| `hello` | `v: 1`, `key`, `device {id, name, os}`, `session {id, name, folder}`, `state`, `facts`, `replies` | first; again after a reconnect |
+| `hello` | `v: 1`, `key`, `device {id, name, os}`, `session {id, name, folder}`, `state`, `facts`, `replies`, `can` | first; again after a reconnect |
 | `state` | `state: "working" \| "question" \| "idle"`, `since` | `question`: a dialog waits. `idle`: your turn or finished, `ended: "done" \| "stopped" \| "error"` |
 | `facts` | `model`, `level`, `context {used, size}`, `name` | when one changes |
 | `snap` | `to` (viewer), `n`, `items[]`, `more`, `last` | the answer to `open`, in parts of at most 200 KB |
@@ -66,6 +68,7 @@ The server says:
 | `send` | `id`, `text` | a message for pi |
 | `answer` | `id`, `item`, `choice` (which of `options`, from 0) or `text` | the answer to a `question` item |
 | `stop` | `id` | like Escape |
+| `name` | `id`, `text` | a new name for the session; pi's own name changes. Only if `can` has `name` |
 | `off` | `id` | end the sharing. |
 
 Items, in order, each with `id` and `at`, and `cut` when something of it was left out:
@@ -114,7 +117,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 ## The page and the server
 
 `GET /api/remote` (rows and which are live), `GET /api/remote/stream` (SSE: rows as they change), `GET /api/remote/:id/stream` (SSE:
-`snap`, `item`, `add`, `state`, `facts`, `replies`, `gone`), `POST /api/remote/:id/{send,answer,stop,off}`, `DELETE /api/remote/:id`
+`snap`, `item`, `add`, `state`, `facts`, `replies`, `gone`), `POST /api/remote/:id/{send,answer,stop,name,off}`, `DELETE /api/remote/:id`
 (an offline row), `DELETE /api/remote/devices/:id` (its offline rows). `DELETE /v1/remote/device?id=ID` with the key and the id pi gave in
 `hello`: when HIC is removed from a computer. Its sessions end, its rows go.
 
@@ -126,7 +129,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
   `t` and `to`. `snap` with `n: 0` starts over. `gone {why}`: `lost` (the stream stays, and goes on with a new `snap` when pi is back) or
   `off`, `closed`, `removed` (the stream ends).
 - **The POSTs** answer once pi has: `send {text}`, `answer {item, choice}` or
-  `{item, text}`, `stop {}`, `off {}` give `{ok: true}`, or an error whose message is for people (409 refused or offline, 403 replies aren't
+  `{item, text}`, `stop {}`, `name {name}`, `off {}` give `{ok: true}`, or an error whose message is for people (409 refused or offline, 403 replies aren't
   allowed, 429 too many, 504 pi didn't answer).
 
 **Questions that can't be seen whole:** the server sets `there` too, and takes away options and input, when its own limits, or characters that
@@ -148,11 +151,13 @@ provider's address in `models.json` is that of `hic.json`. The script gets the f
 fixed when the server is built (`web/server/src/connect/pi-package.ts`), and checks its SHA-256, which it brings along. pi has the
 package once, so it follows one server; the script of another one says so before it takes its place.
 
-`state.json` there has the computer's id, and stays when the files are replaced. The id holds only on the computer it was made on: beside it
+`state.json` there has the computer's id and which sessions are shared, and stays when the files are replaced. The id holds only on the computer it was made on: beside it
 is a hash of what tells the machine from others (host name, home folder and machine id; on a Mac, whose host name changes, the hardware),
 which is never sent. On another one the file gives a new id. Files: `remote/pi/README.md`.
 
-After `/reload` a shared session goes on; after `/new`, `/resume` or `/fork` nothing is shared. What was done from HIC is marked in the
+After `/reload` a shared session goes on, and also when it's opened again (`pi -r`, `pi -c`, `/resume`): `state.json` has the ids of the last 200,
+with the server and the person. Stopped in pi or on the page it's forgotten, and with the key of someone else it isn't shared. A new session
+(`/new`, `/fork`) never is by itself. What was done from HIC is marked in the
 conversation with entries of type `hic`, which the model doesn't get. Slash commands from HIC aren't run: they arrive as text.
 
 **Requests to HIC's models** go out with only what's new in the conversation, packed, whether a session is shared or not

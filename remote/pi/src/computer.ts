@@ -1,11 +1,16 @@
-// What is kept beside the package: this computer's number, and the switch for sending only what's new.
+// What is kept beside the package: this computer's number, which sessions are shared, and the switch for sending only what's new.
 
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, homedir, hostname, totalmem } from "node:os";
 import { dirname } from "node:path";
 
-interface Kept { device: string; machine: string; threads?: boolean }
+/** `person`: whose HIC it was, by the server's number of them; "" when it was never reached. */
+export interface Shared { id: string; server: string; person: string }
+interface Kept { device: string; machine: string; shared?: Shared[]; threads?: boolean }
+
+/** So many sessions are remembered, the last ones. */
+const MOST = 200;
 
 /** What tells this computer from another one that has a copy of its files. It stays here, as a hash. On a Mac the host name changes with
  * the network, so there it's the hardware and when the home folder was made. */
@@ -32,7 +37,9 @@ export class Computer {
     const more = k.threads === false ? { threads: false } : {};
     const device = typeof k.device === "string" ? k.device : "";
     // Files that were copied to another computer: that one gets a number of its own.
-    return device && k.machine === this.mark(device) ? { device, machine: k.machine, ...more } : { device: "", machine: "", ...more };
+    if (!device || k.machine !== this.mark(device)) return { device: "", machine: "", ...more };
+    const shared = (Array.isArray(k.shared) ? k.shared : []).filter((s) => [s?.id, s?.server, s?.person].every((x) => typeof x === "string"));
+    return { device, machine: k.machine, ...(shared.length > 0 ? { shared } : {}), ...more };
   }
   private write(k: Kept): void {
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
@@ -56,5 +63,19 @@ export class Computer {
       this.write(k);
     }
     return k.device;
+  }
+
+  /** A session that is shared stays so when it's opened again, until somebody stops it. */
+  shared(id: string, server: string): Shared | undefined { return this.read().shared?.find((s) => s.id === id && s.server === server); }
+  keep(s: Shared): void {
+    const was = this.shared(s.id, s.server);
+    if (was?.person === s.person) return;
+    this.device();
+    const k = this.read();
+    this.write({ ...k, shared: [...(k.shared ?? []).filter((x) => x.id !== s.id), s].slice(-MOST) });
+  }
+  forget(id: string): void {
+    const k = this.read(), shared = k.shared?.filter((s) => s.id !== id);
+    if (shared && shared.length !== k.shared!.length) this.write({ ...k, shared });
   }
 }

@@ -110,6 +110,7 @@ export class Link {
       this.ready = true;
       this.tries = 0;
       this.o.hear(m);
+      if (this.over) return; // it isn't wanted there
       this.o.up(true);
       this.ask();
       return;

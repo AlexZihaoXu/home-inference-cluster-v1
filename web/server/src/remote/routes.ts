@@ -4,7 +4,7 @@
 import { type Call, HttpError, json, type Me, readJson, type Route, signedIn, withKey } from "../http.ts";
 import { ApiError } from "../outside/errors.ts";
 import { RateLimit } from "../shares/limit.ts";
-import { id as idOf } from "./check.ts";
+import { id as idOf, sessionName } from "./check.ts";
 import type { Hub, Outcome } from "./hub.ts";
 import { MAX_LIVE, MAX_SEND } from "./limits.ts";
 import type { Outbox } from "./outbox.ts";
@@ -113,6 +113,13 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
       return answer(await hub.command(row, { t: "answer", item, choice }));
     }),
     post("stop", async (c, me) => answer(await hub.command((await sent(c, me)).row, { t: "stop" }))),
+    post("name", async (c, me) => {
+      const { row, body } = await sent(c, me);
+      const name = sessionName(body.name);
+      if (!name) throw new HttpError(400, "empty name");
+      if (!hub.can(row, "name")) throw new HttpError(409, `To rename it from here, update HIC on ${row.device_name}: run the command in Settings > API keys there again.`);
+      return answer(await hub.command(row, { t: "name", text: name })); // the row follows, once pi calls it that
+    }),
     post("off", async (c, me) => {
       await hub.off((await sent(c, me, false)).row);
       return json({ ok: true });

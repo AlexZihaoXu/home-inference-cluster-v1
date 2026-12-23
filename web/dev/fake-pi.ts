@@ -19,7 +19,7 @@
 type Json = Record<string, any>;
 export interface FakeOptions {
   url: string; key: string; device?: { id: string; name: string; os: string }; session: { id: string; name: string; folder: string };
-  allowed?: boolean; log?: (line: string) => void;
+  allowed?: boolean; can?: string[]; log?: (line: string) => void;
   /** How fast it writes: 1 is like a model, 0 without any waiting. */
   pace?: number;
   /** After a break: seconds before it's tried again. Undefined: never. */
@@ -60,7 +60,7 @@ export class FakePi {
       const ws = (this.ws = new WebSocket(`${this.o.url.replace(/^http/, "ws").replace(/\/$/, "")}/v1/remote`));
       ws.onopen = () => {
         const { device = { id: "fake-pi-device", name: "Fake PC", os: "linux" }, session, key } = this.o;
-        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, facts: this.facts, replies: this.allowed });
+        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, facts: this.facts, replies: this.allowed, can: this.o.can ?? ["name"] });
         this.quiet = setInterval(() => this.say({ t: "ping" }), 25_000);
       };
       ws.onmessage = (e) => {
@@ -120,8 +120,12 @@ export class FakePi {
         ack(true);
         return this.leave("off");
     }
-    if (m.t !== "send" && m.t !== "answer" && m.t !== "stop") return;
+    if (m.t !== "send" && m.t !== "answer" && m.t !== "stop" && m.t !== "name") return;
     if (!this.allowed) return ack(false, "permission");
+    if (m.t === "name") {
+      this.know({ name: m.text });
+      return ack(true);
+    }
     if (m.t === "stop") {
       ack(true);
       return this.stopped?.abort();

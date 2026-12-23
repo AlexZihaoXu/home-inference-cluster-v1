@@ -19,6 +19,7 @@ export interface Host {
   send: (text: string) => string | undefined;
   answer: (item: string, a: { choice?: number; text?: string }) => string | undefined;
   stop: () => void;
+  rename: (name: string) => void;
   show: (b: look.Block | undefined) => void;
   /** The status line may be different. */
   changed: () => void;
@@ -29,6 +30,8 @@ export interface ShareOptions {
   setup: Setup; key: string; computer: Computer; feed: Feed; host: Host;
   /** After /reload: nobody has to be told that it goes on. */
   quiet?: boolean;
+  /** It was shared when it was open the last time: only goes on for the same person. */
+  again?: boolean;
   make?: (url: string) => Socket;
 }
 
@@ -58,6 +61,7 @@ export class Share {
     this.o = o;
     this.told = o.quiet ?? false;
     const device = o.computer.device();
+    if (!o.again) this.keep("");
     this.link = new Link({
       url: `${o.setup.address.replace(/^http/, "ws")}/v1/remote`,
       ...(o.make ? { make: o.make } : {}),
@@ -67,7 +71,7 @@ export class Share {
         return {
           t: "hello", v: 1, key: o.key, device: { id: device, name: oneLine(hostname(), 100), os: OS[process.platform] ?? process.platform },
           session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()) },
-          state, since, ...(ended ? { ended } : {}), facts, replies: true,
+          state, since, ...(ended ? { ended } : {}), facts, replies: true, can: ["name"],
         };
       },
       hear: (m) => this.hear(m),
@@ -102,6 +106,11 @@ export class Share {
     this.o.host.changed();
   }
 
+  /** Without it the session is shared all the same. */
+  private keep(person: string): void { try { this.o.computer.keep({ id: this.o.host.session.id, server: this.o.setup.address, person }); } catch { /* it isn't when it's opened again */ } }
+  /** Somebody stopped it: it isn't shared again by itself. */
+  forget(): void { try { this.o.computer.forget(this.o.host.session.id); } catch { /* the file can't be written */ } }
+
   say(m: { t: string } & Record<string, unknown>): void { this.link.send(m); }
   sayState(): void { const n = this.o.host.now(); this.say({ t: "state", state: n.state, since: n.since, ...(n.ended ? { ended: n.ended } : {}) }); }
   /** Only when one is different. */
@@ -123,16 +132,19 @@ export class Share {
         this.address = page && new URL(page).origin === this.o.setup.address ? oneLine(page) : this.o.setup.address;
         const p = (m.person !== null && typeof m.person === "object" ? m.person : {}) as Record<string, unknown>;
         this.person = { id: typeof p.id === "string" || typeof p.id === "number" ? String(p.id).slice(0, 200) : "", name: oneLine(p.name, 60) };
+        const before = this.o.again ? this.o.computer.shared(host.session.id, this.o.setup.address)?.person : "";
+        if (before && before !== this.person.id) { this.forget(); host.ended(look.otherPerson(this.person.name)); break; }
+        this.keep(this.person.id);
         this.up = true;
         if (!this.told) { this.told = true; host.show(look.sharing(this.address, this.person.name)); }
         break;
       }
-      case "no": if (typeof m.retry !== "number") host.ended(look.refused(String(m.code))); break;
+      case "no": if (m.code === "off") this.forget(); if (typeof m.retry !== "number") host.ended(look.refused(String(m.code))); break;
       case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) feed.view(m.viewer); break;
       case "close": if (typeof m.viewer === "string") feed.unview(m.viewer); break;
       case "watching": this.pages = typeof m.n === "number" && m.n > 0 ? Math.min(999, Math.floor(m.n)) : 0; host.changed(); break;
-      case "off": this.ack(m, undefined); host.ended(look.stoppedThere()); break;
-      case "send": case "answer": case "stop": this.command(m);
+      case "off": this.forget(); this.ack(m, undefined); host.ended(look.stoppedThere()); break;
+      case "send": case "answer": case "stop": case "name": this.command(m);
     }
   }
   private ack(m: Heard, why: string | undefined): void { this.say({ t: "ack", id: m.id, ok: why === undefined, ...(why ? { why } : {}) }); }
@@ -144,6 +156,7 @@ export class Share {
     const { host } = this.o;
     let why: string | undefined;
     if (m.t === "stop") host.stop();
+    else if (m.t === "name") { const name = oneLine(m.text, 100); if (name) host.rename(name); else why = "empty"; }
     else if (m.t === "answer") why = host.answer(String(m.item), { ...(typeof m.choice === "number" ? { choice: m.choice } : {}), ...(typeof m.text === "string" ? { text: plain(m.text.slice(0, MESSAGE)) } : {}) });
     else if (typeof m.text !== "string" || m.text.length > MESSAGE) why = typeof m.text === "string" ? "long" : "empty";
     else {

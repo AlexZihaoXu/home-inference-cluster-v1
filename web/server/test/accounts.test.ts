@@ -682,6 +682,7 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "GET /api/remote/:id/stream": { rule: "own-thing" },
   "POST /api/remote/:id/send": { rule: "own-thing", body: { text: "hello" } },
   "POST /api/remote/:id/answer": { rule: "own-thing", body: { item: "x", choice: 0 } },
+  "POST /api/remote/:id/name": { rule: "own-thing", body: { name: "x" } },
   "POST /api/remote/:id/stop": { rule: "own-thing", body: {} },
   "POST /api/remote/:id/off": { rule: "own-thing", body: {} },
   "DELETE /api/remote/:id": { rule: "own-thing" },

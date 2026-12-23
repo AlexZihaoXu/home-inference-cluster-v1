@@ -97,6 +97,7 @@ class Room {
   state!: check.State;
   facts!: check.Facts;
   allowed = false;
+  can: string[] = [];
   /** Open questions that can only be answered on the computer (check.ts). */
   readonly there = new Set<string>();
   constructor(readonly user: string, readonly id: string, readonly device: string) {}
@@ -231,7 +232,7 @@ export class Hub {
     }
     c.keyId = key.id;
     c.room = room;
-    Object.assign(room, { conn: c, state: h.state, facts: h.facts, allowed: h.allowed, name: row.name });
+    Object.assign(room, { conn: c, state: h.state, facts: h.facts, allowed: h.allowed, can: h.can, name: row.name });
     c.say({ t: "welcome", row: row.id, address: `${c.page}/${row.id}`, person: this.d.person(user) });
     c.say({ t: "watching", n: room.viewers.size });
     for (const v of room.viewers) if (v.phase !== "behind") this.begin(room, v);
@@ -505,6 +506,8 @@ export class Hub {
   onlyThere = (row: RemoteRow, item: string) => this.rooms.get(row.id)?.there.has(item) === true;
   allows = (row: RemoteRow) => this.rooms.get(row.id)?.allowed === true;
 
+  can = (row: RemoteRow, what: "name") => this.rooms.get(row.id)?.can.includes(what) === true;
+
   /** Removes rows of one person, live or not. */
   remove(user: string, rows: readonly RemoteRow[]) {
     this.d.rows.remove(user, rows.map((r) => r.id));
@@ -520,7 +523,7 @@ export class Hub {
   // ---- what the owner says ----
 
   /** Tells pi something and waits for what became of it. */
-  command(row: RemoteRow, m: { t: "send" | "answer" | "stop" | "off" } & Record<string, unknown>): Promise<Outcome> {
+  command(row: RemoteRow, m: { t: "send" | "answer" | "stop" | "name" | "off" } & Record<string, unknown>): Promise<Outcome> {
     const room = this.rooms.get(row.id);
     if (!room?.conn) return Promise.resolve("lost");
     if (room.commands.size >= MAX_COMMANDS) return Promise.resolve("many");

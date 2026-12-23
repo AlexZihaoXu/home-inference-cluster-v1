@@ -43,6 +43,7 @@ export const notReached = (): Block => [notNow("HIC can't be reached right now")
 export const stopped = (): Block => [done("This session isn't shared any more")];
 export const stoppedThere = (): Block => [done("Sharing was stopped from HIC"), muted("Share it again with /remote-control")];
 export const notShared = (): Block => [muted("This session isn't shared. Share it with /remote-control")];
+export const otherPerson = (name: string): Block => [notNow(`This session isn't shared any more: the key in pi is ${name ? `${name}'s` : "someone else's"} now`), muted("To share it there, use /remote-control")];
 export const removedElsewhere = (): Block => [done("HIC was removed from pi"), muted("Finish with /reload")];
 
 // ---- what didn't work ----

@@ -269,6 +269,23 @@ describe("replies", () => {
     expect(pongs()).toEqual([{ t: "pong", n: 7 }, { t: "pong" }]);
   });
 
+  test("a session gets another name in pi, and then here", async () => {
+    const s = new Site();
+    const ada = s.person("Ada");
+    const [p, old] = [await ada.pi("one", { allowed: true }), await ada.pi("two", { allowed: true, can: [] })];
+    const list = await ada.list();
+    await until(() => list.of("rows").length);
+    expect((await post(ada, rowOf(p), "name", { name: "  Fix\nthe login\u202e " })).body).toEqual({ ok: true });
+    await until(() => list.of("row").at(-1)?.row.name === "Fix the login");
+    for (const name of ["", "  ", 5]) expect((await post(ada, rowOf(p), "name", { name })).status).toBe(400);
+    const r = await post(ada, rowOf(old), "name", { name: "x" });
+    expect([r.status, r.body.error.message]).toEqual([409, "To rename it from here, update HIC on Fake PC: run the command in Settings > API keys there again."]);
+    expect(old.got.some((m) => m.t === "name")).toBe(false);
+    p.leave();
+    await until(async () => !(await ada.rows()).find((x) => x.id === rowOf(p))!.live);
+    expect((await ada.rows()).find((x) => x.id === rowOf(p))!.name).toBe("Fix the login");
+  });
+
   test("a question is answered by choice or in words, and what runs can be stopped", async () => {
     const s = new Site();
     const ada = s.person("Ada");
@@ -394,7 +411,7 @@ describe("only the owner", () => {
     for (const who of [bo, boss]) {
       for (const [method, path, body] of [
         ["GET", "ID/stream"], ["POST", "ID/send", { text: "hi" }], ["POST", "ID/answer", { item: "i1", choice: 0 }],
-        ["POST", "ID/stop", {}], ["POST", "ID/off", {}], ["DELETE", "ID"], ["DELETE", `devices/${a!.device.id}`],
+        ["POST", "ID/stop", {}], ["POST", "ID/name", { name: "x" }], ["POST", "ID/off", {}], ["DELETE", "ID"], ["DELETE", `devices/${a!.device.id}`],
       ] as const) {
         const got = await who.ask(method, `/api/remote/${path.replace("ID", a!.id)}`, body);
         expect([path, got.status]).toEqual([path, 404]);

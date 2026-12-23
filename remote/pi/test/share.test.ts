@@ -23,7 +23,7 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
   const host: Host = {
     session: { id: "s1", name: () => "A name", folder: "/work/shop" }, now: () => ({ state: "idle", since: 5, ended: "done" }),
     facts: () => ({ model: "M", level: "high", context: { used: 1, size: 2 }, name: "A name" }),
-    send: (t) => { did.push(`send ${t}`); return undefined; }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); },
+    send: (t) => { did.push(`send ${t}`); return undefined; }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, rename: (n) => { did.push(`name ${n}`); },
     show: (b: Block | undefined) => { seen.push(b ? plainText(b) : "-"); }, changed: () => {}, ended: (b) => { did.push("ended"); seen.push(plainText(b)); void s.close("off"); },
   };
   s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, host, ...more });
@@ -52,6 +52,11 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   expect(did.at(-1)).toBe("send a bred[2J2J\tc\nde");
   expect(await answer({ t: "answer", id: "6z", item: "q", text: "\u001b[2Jorders\u0007" })).toMatchObject({ ok: true });
   expect(did.at(-1)).toBe('answer q {"text":"orders"}');
+  expect(hello.can).toEqual(["name"]);
+  expect(await answer({ t: "name", id: "7", text: " Fix\u001b[2J the\nlogin " })).toMatchObject({ ok: true });
+  expect(did.at(-1)).toBe("name Fix the login");
+  for (const [k, text] of ["", " \u202e", 5].entries()) expect(await answer({ t: "name", id: `7${k}`, text })).toMatchObject({ ok: false, why: "empty" });
+  expect(did.at(-1)).toBe("name Fix the login");
   const bye = server.until((m) => m.t === "bye");
   server.say({ t: "off", id: "8" });
   expect(await bye).toEqual({ t: "bye", why: "off" });
@@ -137,6 +142,41 @@ test("a silent connection is kept alive, and a dead one is left", async () => {
   await sleep(250);
   expect(ups).toEqual([true, false]);
   await link.stop();
+});
+
+test("what was shared is remembered until somebody stops it, and only for the same person", async () => {
+  const { s, computer, answer } = share(), was = () => computer.shared("s1", server.address);
+  expect(was()).toEqual({ id: "s1", server: server.address, person: "" }); // also when HIC can't be reached yet
+  while (!s.up) await sleep(5);
+  const person = was()!.person;
+  expect(person).not.toBe("");
+  expect([computer.shared("s2", server.address), computer.shared("s1", "https://other.example")]).toEqual([undefined, undefined]);
+  await s.close("closed");
+  expect(was()?.person).toBe(person);
+  const next = share({ again: true });
+  while (!next.s.up) await sleep(5);
+  expect(next.seen[0]).toContain("now, for Sam");
+  await next.s.close("closed");
+  computer.keep({ id: "s1", server: server.address, person: "somebody-else" });
+  const other = share({ again: true });
+  while (!other.did.includes("ended")) await sleep(5);
+  expect([other.s.up, other.seen.at(-1), was()]).toEqual([false, "○ This session isn't shared any more: the key in pi is Sam's now\n  To share it there, use /remote-control", undefined]);
+  // Stopped on the page.
+  const last = share();
+  while (!last.s.up) await sleep(5);
+  expect(was()?.person).toBe(person);
+  await last.answer({ t: "off", id: "1" });
+  expect(was()).toBeUndefined();
+});
+
+test("a copy of the file on another computer shares nothing by itself, and there are at most 200", () => {
+  const a = new Computer(join(dir, "k.json"), "one");
+  for (let i = 0; i < 205; i++) a.keep({ id: `s${i}`, server: "https://h", person: "p" });
+  expect([a.shared("s4", "https://h"), a.shared("s5", "https://h")?.id, new Computer(a.file, "two").shared("s9", "https://h")]).toEqual([undefined, "s5", undefined]);
+  a.forget("s9");
+  expect([a.shared("s9", "https://h"), a.shared("s10", "https://h")?.id]).toEqual([undefined, "s10"]);
+  writeFileSync(a.file, JSON.stringify({ ...JSON.parse(readFileSync(a.file, "utf8")), shared: [null, 5, { id: "x" }] }));
+  expect(a.shared("x", "https://h")).toBeUndefined();
 });
 
 test("a computer has one number; a copy of the file on another one gets its own; a broken file is no trouble", () => {

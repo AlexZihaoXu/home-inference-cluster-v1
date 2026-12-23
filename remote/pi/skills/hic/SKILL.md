@@ -9,7 +9,7 @@ HIC is a server with models. In pi there is its provider, and this package, whic
 
 ## Explain sharing
 
-- `/remote-control` shares the session that is open; `/remote-control NAME` gives it a name too. `/remote-control-off` stops it, and so does "Stop sharing" on the page. Nothing is shared before, and a new session isn't shared by itself.
+- `/remote-control` shares the session that is open; `/remote-control NAME` gives it a name too. `/remote-control-off` stops it, and so does "Stop sharing" on the page. Nothing is shared before, and a new session isn't shared by itself. A shared one that is opened again (`pi -r`) is shared again, until it's stopped.
 - HIC passes the session through and doesn't store what is said in it. Common forms of passwords and keys are hidden before.
 - While it's shared, whoever is signed in to HIC as the user can reply from the web page, and so use pi on this computer.
 - The status line has `RC ON`, the session's name and how long the way to HIC takes: green is good, yellow slow or connecting, red not connected.

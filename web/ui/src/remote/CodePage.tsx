@@ -3,15 +3,11 @@
 
 import { Face } from "@/components/Face";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { useApp } from "@/state";
 import { useRef, useState } from "react";
-import { remote } from "./calls";
 import { HowToBegin } from "./HowToBegin";
 import { useRows } from "./rows";
+import { StopSharing } from "./SessionMenu";
 import { SessionPage } from "./SessionPage";
 import type { Row } from "./types";
 
@@ -58,11 +54,7 @@ function NotHere({ row }: { row: Row | null }) {
 
 /** The session's name and where it runs, for the top bar, and the end of its sharing. */
 export function SessionHead({ row }: { row: Row }) {
-  const { navigate, notify } = useApp();
   const [asks, setAsks] = useState(false);
-  const off = () => {
-    remote.off(row.id).then(() => navigate("/code"), (err: Error) => notify(err.message));
-  };
   return (
     <>
       <div className="min-w-0 flex-1 px-2.5 md:px-2">
@@ -77,18 +69,7 @@ export function SessionHead({ row }: { row: Row }) {
           Stop sharing
         </Button>
       )}
-      <AlertDialog open={asks} onOpenChange={setAsks}>
-        <AlertDialogContent className="rounded-2xl sm:max-w-md">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Stop sharing this session?</AlertDialogTitle>
-            <AlertDialogDescription>It goes on in pi on {row.device.name}, but can't be seen here any more. Type /remote-control there to share it again.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-full">Cancel</AlertDialogCancel>
-            <AlertDialogAction className="rounded-full" onClick={off}>Stop sharing</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <StopSharing row={row} open={asks} onOpenChange={setAsks} />
     </>
   );
 }

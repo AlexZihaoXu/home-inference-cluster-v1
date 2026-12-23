@@ -2,8 +2,10 @@
 
 import type { Row } from "./types";
 
+/** One without a name goes by its folder, as in pi's status line. */
+const nameOf = (r: Row) => r.name || /[^\\/~]+(?=[\\/]*$)/.exec(r.folder ?? "")?.[0] || "Untitled session";
 /** Only what is known is asked of a row; the rest of it may be missing. */
-const sound = (r: Row): Row => ({ ...r, name: r.name || "Untitled session", folder: r.folder || "", device: { ...r.device, id: r.device?.id ?? "", name: r.device?.name || "Computer" } });
+const sound = (r: Row): Row => ({ ...r, name: nameOf(r), folder: r.folder || "", device: { ...r.device, id: r.device?.id ?? "", name: r.device?.name || "Computer" } });
 
 export function change(name: string, data: unknown, old: Row[] | null): Row[] | null {
   const d = data as { rows?: Row[]; row?: Row; id?: string };

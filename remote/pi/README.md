@@ -4,7 +4,7 @@ A package for [pi](https://pi.dev). `/remote-control [name]` shares the open ses
 `/remote-control-off` stops it. `/hic` has the rest, also taking all of HIC out of pi again. The rules, the protocol and how it looks: `docs/remote-sessions.md`.
 
 The setup script (`web/server/src/connect/`) gets these files from the server as one text and puts them into `<pi's agent folder>/hic/`, adds a `hic.json` with `{"provider": "HOST", "address": "https://HOST"}` and
-enters the folder in pi's `settings.json`. An update replaces the files, but not `state.json`: that's this computer's id. `test/` stays here.
+enters the folder in pi's `settings.json`. An update replaces the files, but not `state.json`: that's this computer's id and which sessions are shared. `test/` stays here.
 
 | File | |
 |---|---|
@@ -16,7 +16,7 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/waiting.ts` | messages from HIC that pi can't take yet |
 | `src/secrets.ts` | hides passwords and keys, also in a text that is still written |
 | `src/questions.ts` | dialogs of extensions, answered in pi or in HIC |
-| `src/computer.ts` | what is kept on the computer: its id, and a switch for `threads.ts` |
+| `src/computer.ts` | what is kept on the computer: its id, which sessions are shared, and a switch for `threads.ts` |
 | `src/look.ts`, `view.ts` | every text in the terminal, and its drawing in pi's colors |
 | `src/remove.ts`, `json.ts`, `remove.mjs` | taking it out, from pi and from a command line |
 | `skills/hic/` | so that pi can do it when asked |

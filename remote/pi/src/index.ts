@@ -75,7 +75,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   const deliver = (text: string) => { coming.push(text.trim()); if (coming.length > 50) coming.shift(); pi.sendUserMessage(text, { deliverAs: "steer" }); };
   const held = new Waiting(deliver, () => share !== undefined);
 
-  function begin(c: ExtensionContext, setup: Setup, key: string, over?: Handover): void {
+  function begin(c: ExtensionContext, setup: Setup, key: string, over?: Handover, again = false): void {
     const f = feed;
     if (!f) return;
     hidden = [key];
@@ -88,7 +88,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     });
     questions.wrap(c.ui as never);
     share = new Share({
-      setup, key, computer, feed: f, quiet: over !== undefined,
+      setup, key, computer, feed: f, quiet: over !== undefined, again,
       host: {
         session: { id: c.sessionManager.getSessionId(), name: () => pi.getSessionName() ?? "", folder: c.cwd },
         now,
@@ -110,6 +110,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           questions?.dismiss();
           ctx?.abort();
         },
+        rename: (name) => { pi.setSessionName(name); share?.sayFacts(); status(); },
         show, changed: status,
         ended: (b) => { void end("off"); show(b); },
       },
@@ -142,13 +143,13 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     return origin === setup.address ? { setup, key } : look.otherServer(setup.provider);
   }
 
-  async function start(c: ExtensionContext, over?: Handover): Promise<void> {
+  async function start(c: ExtensionContext, over?: Handover, again = false): Promise<void> {
     const a = await access(c);
-    if (share) return;
+    if (share || (again && ctx !== c)) return;
     if (Array.isArray(a)) { show(a); return; }
-    try { begin(c, a.setup, a.key, over); } catch { void end(); show(look.cantWrite(computer.file)); }
+    try { begin(c, a.setup, a.key, over, again); } catch { void end(); show(look.cantWrite(computer.file)); }
   }
-  const stop = () => { void end("off"); show(look.stopped()); };
+  const stop = () => { share?.forget(); void end("off"); show(look.stopped()); };
 
   /** The package was removed from outside while this runs. */
   const gone = (): boolean => {
@@ -245,7 +246,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       ended = m.stopReason === "aborted" ? "stopped" : m.stopReason === "error" ? "error" : "done";
       break;
     }
+    // One that was shared when it was closed goes on being shared, however it's opened again (pi -r, pi -c, /resume).
     if (mine) void start(c, mine).catch(() => {});
+    else if (here && computer.shared(c.sessionManager.getSessionId(), here.address)) void start(c, undefined, true).catch(() => {});
   }));
 
   pi.on("session_shutdown", async (e) => {
