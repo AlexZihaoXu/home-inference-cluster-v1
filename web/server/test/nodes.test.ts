@@ -491,7 +491,8 @@ describe("when a node fails", () => {
     await boss.add(m1);
     await boss.add(m2);
     const whole = (await boss.reply(await boss.say("tell me /long"))).content;
-    await Promise.all([m1.set({ dieAfter: 30 }), m2.set({})]);
+    // Late enough: what is on its way when the node dies is lost, more or less of it each time.
+    await Promise.all([m1.set({ dieAfter: 120 }), m2.set({})]);
     const c = await boss.say("tell me /long");
     const m = await boss.reply(c);
     expect([m.status, m.error]).toEqual(["error", CUT_OFF]);
