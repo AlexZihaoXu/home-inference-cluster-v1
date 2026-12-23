@@ -139,7 +139,6 @@ export function removed(plan: Plan, only: "all" | "plugin", problems: readonly s
   if (plan.webAccess) out.push(muted(`pi-web-access stays. To remove it: pi remove ${plan.webAccess}`));
   return out;
 }
-export const nothingToRemove = (): Block => [done("There is nothing of HIC in this pi")];
 
 /** Without colors, for remove.mjs and pi's other modes. `width` for the names in a table. */
 export function plainText(block: Block): string {

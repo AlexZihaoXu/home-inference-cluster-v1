@@ -50,9 +50,9 @@ export default function (pi: ExtensionAPI): void {
   });
   /** Somebody goes on working: only a code that is still needed stays. */
   const tidy = () => {
-    if (!shown) return;
-    if (share) share.small = true;
-    show(share?.code ? look.codeOnly(share.code, share.wrong) : undefined);
+    if (!shown || ctx?.mode !== "tui") return;
+    if (share) { share.small = true; share.wrong = false; }
+    show(share?.code ? look.codeOnly(share.code) : undefined);
   };
   const mark = safe((m: Omit<Mark, "from">) => pi.appendEntry(MARK, { from: "hic", ...m } satisfies Mark));
 
@@ -62,7 +62,7 @@ export default function (pi: ExtensionAPI): void {
     const before = shown;
     show(undefined);
     const pick = await ask(c, d).finally(() => { if (questions) questions.own = false; });
-    if (pick === undefined && before) show(before);
+    if (pick === undefined && before && !shown && c.mode === "tui") show(before);
     return pick;
   }
   async function ask<T extends string>(c: ExtensionContext, d: look.Dialog<T>): Promise<T | undefined> {
@@ -288,7 +288,7 @@ export default function (pi: ExtensionAPI): void {
   // Both give nothing back: that would change what pi does next.
   pi.on("turn_end", (() => { try { feed?.sync(); share?.sayFacts(); } catch { /* as above */ } }) as never);
 
-  const room = safe(() => { compacting = false; feed?.sync(); share?.sayFacts(); for (const text of held.splice(0)) setTimeout(safe(() => deliver(text)), 0); });
+  const room = safe(() => { compacting = false; feed?.sync(); share?.sayFacts(); for (const text of held.splice(0)) setTimeout(safe(() => deliver(text)), 100); });
   pi.on("session_before_compact", () => { compacting = true; });
   pi.on("session_compact", room);
   pi.on("session_compact_failed", room);

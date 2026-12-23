@@ -23,7 +23,10 @@ export function draw(block: Block, width: number, theme: Theme, pad = 1, marks =
   const put = (left: string, text: string, by: number) => {
     wrapTextWithAnsi(text, Math.max(8, room - by)).forEach((l, i) => out.push((i === 0 ? left : " ".repeat(edge + by)) + l));
   };
-  const names = Math.max(0, ...block.map((r) => (r?.name ? visibleWidth(r.name) : 0))), table = names + 2 + VALUE <= room;
+  // A table, if the second column has room and doesn't break a name in the middle.
+  const named = block.filter((r) => r?.name !== undefined), names = Math.max(0, ...named.map((r) => visibleWidth(r!.name!)));
+  const word = Math.max(VALUE, ...named.flatMap((r) => r!.parts.flatMap((p) => p.text.split(" ").map(visibleWidth))));
+  const table = names + 2 + word <= room;
   for (const r of block) {
     if (!r) { out.push(""); continue; }
     const left = " ".repeat(pad) + (marks ? (r.mark ? `${paint(theme, [r.mark])} ` : "  ") : "");
