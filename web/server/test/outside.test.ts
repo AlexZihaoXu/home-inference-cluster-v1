@@ -126,6 +126,10 @@ describe("setting up a coding agent", () => {
     const at = `?default=${encodeURIComponent(MODEL)}`;
     expect(await (await s.ask(secret, `/setup/pi/default${at}`)).json()).toEqual({ defaultProvider: "inference-v1", defaultModel: MODEL });
     expect(((await (await s.ask(secret, `/setup/opencode${at}`)).json()) as Json).model).toBe(`inference-v1/${MODEL}`);
+    // With the scripts of now, the provider has this host's name.
+    expect(Object.keys(((await (await s.ask(secret, "/setup/pi?provider=host")).json()) as Json).providers)).toEqual(["127.0.0.1"]);
+    expect(await (await s.ask(secret, `/setup/pi/default${at}&provider=host`)).json()).toEqual({ defaultProvider: "127.0.0.1", defaultModel: MODEL });
+    expect(((await (await s.ask(secret, `/setup/opencode${at}&provider=host`)).json()) as Json).model).toBe(`127.0.0.1/${MODEL}`);
     const plain = await (await s.ask(secret, "/setup/opencode")).text();
     expect(JSON.parse(plain).model).toBeUndefined();
     expect(plain).not.toContain(secret.slice(0, 12));

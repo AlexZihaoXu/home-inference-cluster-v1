@@ -196,17 +196,20 @@ key, shows which models there are with their context, and asks which of the two 
 **Settings > API keys** has the command with the right address, and a link to read the script first. It needs nothing but
 bash and curl, or PowerShell 5.1 or newer.
 
+In both agents the server goes by its host name, here `YOUR-SERVER`, so a model is `YOUR-SERVER/MODEL`. Two servers can be set
+up side by side. (Without the port. An IPv6 address has `-` for `:`, and a name without a dot gets `-server` behind it.)
+
 **What it writes.** Only these files, and in them only what is ours. A file that was there before gets a copy beside it,
 named like `models.json.backup-20261223-101500`. A file with comments, or one that can't be written to, is left alone, and
 the script shows what to add.
 
 | | File | What |
 |---|---|---|
-| pi | `~/.pi/agent/auth.json` | the key, as `inference-v1` |
-| | `~/.pi/agent/models.json` | the models, as `inference-v1` under `providers` |
+| pi | `~/.pi/agent/auth.json` | the key, as `YOUR-SERVER` |
+| | `~/.pi/agent/models.json` | the models, as `YOUR-SERVER` under `providers` |
 | | `~/.pi/agent/settings.json` | `defaultProvider` and `defaultModel`, only when asked for |
-| opencode | `~/.local/share/opencode/inference-v1.key` | the key, readable only by you |
-| | `~/.config/opencode/opencode.json` (or `.jsonc`) | the models, as `inference-v1` under `provider`; `model`, only when asked for |
+| opencode | `~/.local/share/opencode/YOUR-SERVER.key` | the key, readable only by you |
+| | `~/.config/opencode/opencode.json` (or `.jsonc`) | the models, as `YOUR-SERVER` under `provider`; `model`, only when asked for |
 
 On Windows `~` is your user folder. `PI_CODING_AGENT_DIR` and `XDG_CONFIG_HOME` are followed.
 
@@ -221,11 +224,16 @@ On Windows `~` is your user folder. `PI_CODING_AGENT_DIR` and `XDG_CONFIG_HOME` 
   script says so and suggests one that is.
 - It says what changed, for example `context 204,800 → 307,200`, and replaces only its own entries. When nothing changed it
   writes nothing.
-- A key from before is only sent to the server it was for. If the setup was made for another address, it moves to the new one
-  and the script asks for a key again.
+- A key from before is only sent to the server it was for: the same host and port.
+- **Setups from before the host name** have `inference-v1` in its place. They get the new name: the entry itself, the default
+  models and whatever else in these files refers to it (`enabledModels`, `modelThinkingLevels` and `compaction.modelOverrides`
+  in pi, `small_model`, the models of agents, modes and commands, and the lists of providers in opencode). The key stays, and
+  `inference-v1.key` is removed. One that was made for an older address of the server moves to this one, and the script asks
+  for a key. Saved sessions aren't touched: choose the model again when you continue one.
 
-**To undo it,** take `inference-v1` out of these files, and the default model if you had it set, and delete the `.key` file.
-Take it out of `opencode.json` first. Or put the copies back, if nothing else has changed since. The key goes on working
+**To undo it,** take `YOUR-SERVER` out of these files, and the default model if you had it set, and delete the `.key` file.
+Take it out of `opencode.json` first. Or put the copies back, if nothing else has changed since. (A copy from
+before the new name reads the key from `inference-v1.key`: copy `YOUR-SERVER.key` to that.) The key goes on working
 until you delete it in **Settings > API keys**.
 
 **What the script gets from the server**, with the key, for those who would rather do it themselves:
@@ -236,3 +244,5 @@ until you delete it in **Settings > API keys**.
 | `GET /v1/setup/pi` | what to put in `models.json` |
 | `GET /v1/setup/pi/default?default=MODEL` | what to put in `settings.json` |
 | `GET /v1/setup/opencode` | what to put in `opencode.json`; with `?default=MODEL` also the default |
+
+With `?provider=host` the last three have the server under its host name, as the scripts write it; without, as `inference-v1`.

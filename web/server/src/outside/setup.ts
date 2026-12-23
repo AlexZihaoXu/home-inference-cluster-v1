@@ -4,15 +4,29 @@
 
 import { buildModel, type NodeModelInfo } from "../llm.ts";
 
-/** What we're called in an agent's settings; models are PROVIDER/id there. ("inference" is taken: opencode's catalog has a
- * provider with that id, and would add its models to ours.) connect.sh and connect.ps1 have it too. */
-export const PROVIDER = "inference-v1";
+/**
+ * What this server is called in an agent's settings, where a model is PROVIDER/its-id: its host name, so that two servers can be
+ * side by side. For the scripts too (connect/scripts.ts). Neither agent takes just anything: in a reference to a model the
+ * first "/" ends the provider, opencode begins a variant at "#", and pi reads a thinking level behind ":", so there is no port,
+ * and an IPv6 address has "-" for ":" and no brackets. A name without a dot could be that of a provider the agents know
+ * themselves ("inference" is one of opencode's), whose models would mix with ours.
+ */
+export function providerId(address: string): string {
+  const host = new URL(address).hostname.toLowerCase();
+  if (host.startsWith("[")) return host.slice(1, -1).replaceAll(":", "-");
+  return host.includes(".") ? host : `${host}-server`;
+}
+/** What it was called everywhere at first. The scripts of then still ask for settings with it, so it's what one gets without
+ * `?provider=host`; those of now rename it (connect.sh, connect.ps1). */
+export const OLD_PROVIDER = "inference-v1";
 /** Where the scripts put opencode's key. In opencode's folder for data, beside its own keys: the one for settings is what
- * people keep in a git repository. */
-const OPENCODE_KEY = `~/.local/share/opencode/${PROVIDER}.key`;
+ * people keep in a git repository. One for each server, as they have different keys. */
+const opencodeKey = (id: string) => `~/.local/share/opencode/${id}.key`;
 
 export interface SetupModel { info: NodeModelInfo; name: string }
 export interface SetupOf {
+  /** The provider's id (above), and its name for people. */
+  id: string;
   product: string;
   /** The address of /v1, as the caller reached it. */
   base: string;
@@ -42,7 +56,7 @@ const levelName = (l: string) => (l === "xhigh" ? "max" : l);
 export function forPi(list: readonly SetupModel[], of: SetupOf): object {
   return {
     providers: {
-      [PROVIDER]: {
+      [of.id]: {
         name: of.product, baseUrl: of.base, api: "openai-completions",
         models: list.map(({ info, name }) => {
           // The same as our own server uses, which runs on pi's library too.
@@ -57,7 +71,7 @@ export function forPi(list: readonly SetupModel[], of: SetupOf): object {
 }
 
 /** For pi's settings.json. */
-export const piDefault = (model: string): object => ({ defaultProvider: PROVIDER, defaultModel: model });
+export const piDefault = (id: string, model: string): object => ({ defaultProvider: id, defaultModel: model });
 
 /**
  * For opencode.json. In the form of opencode 1, which version 2 reads as well (tried with 1.19.6 and 2.6.7): with the form of
@@ -66,10 +80,10 @@ export const piDefault = (model: string): object => ({ defaultProvider: PROVIDER
 export function forOpencode(list: readonly SetupModel[], of: SetupOf, chosen: string | null): object {
   return {
     $schema: "https://opencode.ai/config.json",
-    ...(chosen === null ? {} : { model: `${PROVIDER}/${chosen}` }),
+    ...(chosen === null ? {} : { model: `${of.id}/${chosen}` }),
     provider: {
-      [PROVIDER]: {
-        npm: "@ai-sdk/openai-compatible", name: of.product, options: { baseURL: of.base, apiKey: `{file:${OPENCODE_KEY}}` },
+      [of.id]: {
+        npm: "@ai-sdk/openai-compatible", name: of.product, options: { baseURL: of.base, apiKey: `{file:${opencodeKey(of.id)}}` },
         models: Object.fromEntries(list.map(({ info, name }) => {
           const m = buildModel(info, "", of.maxOutput);
           const { context, answer, images } = limitsOf(info, of.maxOutput);

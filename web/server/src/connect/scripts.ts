@@ -1,7 +1,9 @@
 // GET /connect.sh and /connect.ps1: the scripts that set up a coding agent on someone's computer (docs/api.md). For anyone,
-// and the same for everyone but for two texts: the app's name and the address it was asked at. Nothing secret is in them.
+// and the same for everyone but for three texts: the app's name, the address it was asked at, and what that server is called in
+// the agents' settings. Nothing secret is in them.
 
 import type { Config } from "../config.ts";
+import { providerId } from "../outside/setup.ts";
 import ps1 from "./connect.ps1" with { type: "text" };
 import sh from "./connect.sh" with { type: "text" };
 
@@ -30,6 +32,7 @@ export function connectScript(req: Request, path: string, config: Pick<Config, "
   const headers = { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" };
   const address = addressOf(req, config.https);
   if (!address) return new Response("This server doesn't answer under this name.\n", { status: 421, headers });
-  const filled = script.text.replace(/@@(ADDRESS|PRODUCT)@@/g, (_, what) => script.quoted(what === "ADDRESS" ? address : config.productName));
+  const texts: Record<string, string> = { ADDRESS: address, PRODUCT: config.productName, ID: providerId(address) };
+  const filled = script.text.replace(/@@(ADDRESS|PRODUCT|ID)@@/g, (_, what) => script.quoted(texts[what]!));
   return new Response(filled, { headers });
 }

@@ -18,7 +18,7 @@ import { ApiError, bad, fromNode } from "./errors.ts";
 import { Limits, MAX_BODY } from "./limits.ts";
 import { bodyForNode, parseBody, readAsked } from "./request.ts";
 import { addressOf } from "../connect/scripts.ts";
-import { forOpencode, forPi, modelLines, type Offer, offers, piDefault, type SetupModel, type SetupOf } from "./setup.ts";
+import { forOpencode, forPi, modelLines, type Offer, offers, OLD_PROVIDER, piDefault, providerId, type SetupModel, type SetupOf } from "./setup.ts";
 
 export interface OutsideDeps {
   config: Config;
@@ -53,9 +53,10 @@ export class Outside {
       withKey("GET", "/v1/models/:model", async (c) => Response.json(this.card(await this.model(decoded(c.params.model!))), { headers: NO_STORE })),
       withKey("POST", "/v1/chat/completions", (c, key) => this.complete(c, key)),
       // For the scripts that set up a coding agent (connect/). `?details`: more columns. `?default=`: a model's id.
+      // `?provider=host`: the provider under the name of this host.
       withKey("GET", "/v1/setup/models", async (c) => new Response(modelLines(offers(await this.setupModels(), this.d.config.maxOutputTokens), c.url.searchParams.has("details")), { headers: { ...NO_STORE, "Content-Type": "text/plain; charset=utf-8" } })),
       withKey("GET", "/v1/setup/pi", async (c) => settings(forPi(await this.setupModels(), this.setupOf(c)))),
-      withKey("GET", "/v1/setup/pi/default", async (c) => settings(piDefault(chosenOf(c, await this.setupModels()) ?? missingDefault()))),
+      withKey("GET", "/v1/setup/pi/default", async (c) => settings(piDefault(this.setupOf(c).id, chosenOf(c, await this.setupModels()) ?? missingDefault()))),
       withKey("GET", "/v1/setup/opencode", async (c) => { const list = await this.setupModels(); return settings(forOpencode(list, this.setupOf(c), chosenOf(c, list))); }),
     ];
   }
@@ -153,7 +154,7 @@ export class Outside {
   private setupOf(c: Call): SetupOf {
     const address = addressOf(c.req, this.d.config.https);
     if (!address) throw new ApiError(421, "unknown_host", "This server doesn't answer under this name.");
-    return { product: this.d.config.productName, base: `${address}/v1`, maxOutput: this.d.config.maxOutputTokens };
+    return { id: c.url.searchParams.get("provider") === "host" ? providerId(address) : OLD_PROVIDER, product: this.d.config.productName, base: `${address}/v1`, maxOutput: this.d.config.maxOutputTokens };
   }
 
   // ---- answers ----

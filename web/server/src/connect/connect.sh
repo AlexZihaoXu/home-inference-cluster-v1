@@ -6,7 +6,8 @@
 # finds what it set up before, brings that up to date and says what changed. A key from then is used again, and only ever sent
 # to the server it was for; with NEW_KEY=1 in the environment it asks for another:
 #   pi         ~/.pi/agent/auth.json (the key), models.json, and settings.json for the default model
-#   opencode   ~/.local/share/opencode/inference-v1.key (the key), ~/.config/opencode/opencode.json
+#   opencode   ~/.local/share/opencode/SERVER.key (the key), ~/.config/opencode/opencode.json
+# In all of them the server goes by its host name. It was inference-v1 at first: a setup from then gets the new name.
 #
 # For bash 3.2 and newer, with curl. All of it is in main, which the last line calls, so a download that breaks off does nothing.
 
@@ -15,9 +16,9 @@
 main() {
   ADDRESS='@@ADDRESS@@'
   PRODUCT='@@PRODUCT@@'
-  ID=inference-v1
+  ID='@@ID@@' OLD_ID=inference-v1
   AGENTS=(pi opencode) # an agent is 0 or 1 in all lists about them
-  FILES=() REALS=() ADDS=() STATES=() ABOUT=() SECRET=() OF=()
+  FILES=() REALS=() ADDS=() STATES=() ABOUT=() SECRET=() OF=() RENAME=()
   umask 077
 
   command -v curl >/dev/null || { echo 'This needs curl. Install it, then try again.' >&2; exit 1; }
@@ -244,23 +245,31 @@ same_server() {
 whole_key() { case $1 in sk-inf-*[!A-Za-z0-9]* | sk-inf-) return 1 ;; sk-inf-*) ;; *) return 1 ;; esac; }
 ending() { printf 'ending in %s' "${1:$((${#1} - 4))}"; }
 
-# Of each agent: HAD, whether it's set up; KEYS, its key, when it's for this server; DEFAULTS, the model it begins with.
+# Of each agent: HAD, whether it's set up; KEYS, its key, when it's for this server; DEFAULTS, the model it begins with; MOVE,
+# whether what has the old name there is this server's, or moves to it, and so gets the new one.
 find_earlier() {
-  local i was key names='' moved='' from=()
+  local i was key old old_key names='' moved='' from=()
   PI_DIR=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
   # shellcheck disable=SC2088 # as pi reads it
   case $PI_DIR in '~') PI_DIR=$HOME ;; '~/'*) PI_DIR=$HOME/${PI_DIR#??} ;; esac
   OPENCODE_FILE=${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode.json
   if [ ! -e "$OPENCODE_FILE" ] && [ -e "${OPENCODE_FILE}c" ]; then OPENCODE_FILE=${OPENCODE_FILE}c; fi
-  OPENCODE_KEY=$HOME/.local/share/opencode/$ID.key
+  OPENCODE_KEYS=$HOME/.local/share/opencode
 
-  { facts "$PI_DIR/auth.json"; facts "$PI_DIR/models.json"; facts "$PI_DIR/settings.json"; } >"$TMP/was0"
-  { facts "$OPENCODE_FILE"; key_fact "$OPENCODE_KEY"; } >"$TMP/was1"
-  HAD=() KEYS=() DEFAULTS=()
+  for i in "$ID" "$OLD_ID"; do
+    { facts "$PI_DIR/auth.json" "$i"; facts "$PI_DIR/models.json" "$i"; facts "$PI_DIR/settings.json" "$i"; } >"$TMP/$i.0"
+    { facts "$OPENCODE_FILE" "$i"; key_fact "$OPENCODE_KEYS/$i.key"; } >"$TMP/$i.1"
+  done
+  HAD=() KEYS=() DEFAULTS=() MOVE=()
   for i in 0 1; do
-    was=$(fact address "$TMP/was$i") key=$(fact key "$TMP/was$i")
-    DEFAULTS[i]=$(fact default "$TMP/was$i") KEYS[i]='' HAD[i]=''
-    [ -n "$was$key" ] || continue
+    was=$(fact address "$TMP/$ID.$i") key=$(fact key "$TMP/$ID.$i") old=$(fact address "$TMP/$OLD_ID.$i") old_key=$(fact key "$TMP/$OLD_ID.$i")
+    DEFAULTS[i]=$(fact default "$TMP/$ID.$i") KEYS[i]='' HAD[i]='' MOVE[i]=''
+    [ -n "$was$key$old$old_key" ] || continue
+    # With both names there, one that is for another server stays what it is.
+    if [ -z "$was" ] || [ -z "$old" ] || same_server "$old"; then
+      MOVE[i]=1 was=${was:-$old} key=${key:-$old_key}
+      case ${DEFAULTS[i]} in "$OLD_ID"/*) DEFAULTS[i]=$ID/${DEFAULTS[i]#*/} ;; esac
+    fi
     HAD[i]=1 names=${names:+$names and }${AGENTS[i]}
     if same_server "$was"; then if whole_key "$key"; then KEYS[i]=$key; fi; else from[i]=$(origin "$was") from[i]=${from[i]:-another server} moved=1; fi
   done
@@ -388,7 +397,7 @@ ask_agents() {
   good "$CHOSEN"
 }
 
-# The row of a model of ours, from what a setting has: inference-v1/its-id.
+# The row of a model of ours, from what a setting has: PROVIDER/its-id.
 row_of() {
   local i
   for ((i = 0; i < ${#MODEL_IDS[@]}; i++)); do [ "$ID/${MODEL_IDS[i]}" != "$1" ] || { printf '%s' "$i"; return; }; done
@@ -442,7 +451,8 @@ ask_default() {
 # Puts our part of one JSON file (ADD, as the server made it) into the text of another (standard input), and leaves all the
 # rest as it's written, to the last space. Ends with 0; 3: nothing to change; 4: it isn't plain JSON. With LOOSE it reads
 # comments too, and only says whether there is something to change (4) or not (3). With DO=facts it prints what a file has of
-# ours instead: address, key, default and model lines, with tabs. (awk, because every computer has it. The one of a Mac is
+# ours instead: address, key, default and model lines, with tabs. With DO=rename it gives what has the name OLD ours, ID, and ends
+# in the same way. (awk, because every computer has it. The one of a Mac is
 # old: no {n} in patterns, no functions of gawk. And no single quote in here.)
 # shellcheck disable=SC2016
 JSON='
@@ -471,7 +481,7 @@ function string(  from, c) {
   return substr(T, from, P++ - from)
 }
 # The value at P: where it begins and ends, and the members of an object or a list. Its number is the result.
-function value(depth,  id, c, end, k, v) {
+function value(depth,  id, c, end, k, v, a) {
   if (depth > 200) no()
   skip(); id = ++VALUES; FROM[id] = P; COUNT[id] = 0; c = substr(T, P, 1); OBJECT[id] = (c == "{"); LIST[id] = (c == "[")
   if (c == "\"") string()
@@ -480,9 +490,9 @@ function value(depth,  id, c, end, k, v) {
     P++; skip()
     if (substr(T, P, 1) == end) P++
     else do {
-      if (OBJECT[id]) { skip(); k = string(); skip(); if (substr(T, P++, 1) != ":") no() }
+      if (OBJECT[id]) { skip(); a = P + 1; k = string(); skip(); if (substr(T, P++, 1) != ":") no() }
       v = value(depth + 1)
-      KEY[id, ++COUNT[id]] = k; MEMBER[id, COUNT[id]] = v
+      KEY[id, ++COUNT[id]] = k; KEY_AT[id, COUNT[id]] = a; MEMBER[id, COUNT[id]] = v
       skip(); c = substr(T, P++, 1)
       if (c != "," && c != end) no()
       if (LOOSE && c == ",") { skip(); if (substr(T, P, 1) == end) { P++; break } }
@@ -513,20 +523,45 @@ function plain(id,  s) {
 }
 function pictures(list,  i) { for (i = 1; i <= COUNT[list]; i++) if (plain(MEMBER[list, i]) == "image") return "pictures"; return "text" }
 function fact(what, s) { if (s != "") print what "\t" s }
-function model(id, m, context, answer, input) { print "model\t" id "\t" (plain(member(m, "name")) == "" ? id : plain(member(m, "name"))) "\t" (plain(context) + 0) "\t" (plain(answer) + 0) "\t" pictures(input) }
+# The names of the thinking levels; those with null there are not.
+function levels(map,  i, k, s) { for (i = 1; i <= COUNT[map]; i++) if (plain(MEMBER[map, i]) != "null") { k = KEY[map, i]; s = s (s == "" ? "" : ", ") (k == "none" ? "off" : k) } return s == "" ? "none" : s }
+function model(id, m, context, answer, input, thinking) { print "model\t" id "\t" (plain(member(m, "name")) == "" ? id : plain(member(m, "name"))) "\t" (plain(context) + 0) "\t" (plain(answer) + 0) "\t" pictures(input) "\t" levels(thinking) }
 function facts(  top, our, list, i, m) {
   top = object(T)
   fact("key", plain(member(member(top, ID), "key")))
   if (our = member(member(top, "providers"), ID)) {
     fact("address", plain(member(our, "baseUrl"))); list = member(our, "models")
-    for (i = 1; i <= COUNT[list]; i++) { m = MEMBER[list, i]; model(plain(member(m, "id")), m, member(m, "contextWindow"), member(m, "maxTokens"), member(m, "input")) }
+    for (i = 1; i <= COUNT[list]; i++) { m = MEMBER[list, i]; model(plain(member(m, "id")), m, member(m, "contextWindow"), member(m, "maxTokens"), member(m, "input"), member(m, "thinkingLevelMap")) }
   }
   if (our = member(member(top, "provider"), ID)) {
     fact("address", plain(member(member(our, "options"), "baseURL"))); list = member(our, "models")
-    for (i = 1; i <= COUNT[list]; i++) { m = MEMBER[list, i]; model(KEY[list, i], m, member(member(m, "limit"), "context"), member(member(m, "limit"), "output"), member(member(m, "modalities"), "input")) }
+    for (i = 1; i <= COUNT[list]; i++) { m = MEMBER[list, i]; model(KEY[list, i], m, member(member(m, "limit"), "context"), member(member(m, "limit"), "output"), member(member(m, "modalities"), "input"), member(m, "variants")) }
   }
   if (plain(member(top, "defaultModel")) != "") fact("default", plain(member(top, "defaultProvider")) "/" plain(member(top, "defaultModel")))
   fact("default", plain(member(top, "model")))
+}
+# Gives what is called OLD the name ID, where these agents have such names: our part itself, and what refers to it or to one of
+# its models. Where both names have a part, the one with the old name goes.
+function edit(from, to, new) { EDIT[++EDITS] = from; EDIT_TO[EDITS] = to; EDIT_NEW[EDITS] = new }
+function rename(id, path,  i, k, v, n, next_) {
+  n = length(OLD)
+  if (!OBJECT[id] && !LIST[id]) {
+    if (substr(T, FROM[id], n + 1) != "\"" OLD) return
+    next_ = substr(T, FROM[id] + n + 1, 1)
+    if (next_ == "\"" ? path ~ /^\t(defaultProvider|(enabled|disabled)_providers\t)$/ : (next_ == "/" || next_ == "\\") && path ~ /^\t(model|small_model|enabledModels\t|(agents?|mode|commands?)\t[^\t]*\tmodel)$/) edit(FROM[id] + 1, FROM[id] + n + 1, ID)
+    return
+  }
+  for (i = 1; i <= COUNT[id]; i++) {
+    k = KEY[id, i]; v = MEMBER[id, i]
+    if (k == OLD && OBJECT[v] && path ~ /^(\tproviders?)?$/) {
+      if (!member(id, ID)) edit(KEY_AT[id, i], KEY_AT[id, i] + n, ID)
+      else if (i < COUNT[id]) edit(KEY_AT[id, i] - 1, KEY_AT[id, i + 1] - 1, "")
+      else edit(TO[MEMBER[id, i - 1]], TO[v], "")
+    } else {
+      if (index(k, OLD "/") == 1 && path ~ /^\t(modelThinkingLevels|compaction\tmodelOverrides)$/) edit(KEY_AT[id, i], KEY_AT[id, i] + n, ID)
+      rename(v, path "\t" k)
+    }
+  }
 }
 function times(n,  s) { while (n-- > 0) s = s TAB; return s }
 # Our values are indented by two spaces a step; the file may do it otherwise.
@@ -559,6 +594,13 @@ END {
   if (substr(TEXT, 1, 3) == "\357\273\277") TEXT = substr(TEXT, 4)
   old = TEXT ~ /[^ \t\r\n]/ ? TEXT : "{}\n"
   if (DO == "facts") { T = old; facts(); exit 0 }
+  if (DO == "rename") {
+    T = old; rename(object(T), "")
+    if (!EDITS) exit 3
+    if (LOOSE) no()
+    for (i = 1; i <= EDITS; i++) { out = out substr(T, i > 1 ? EDIT_TO[i - 1] : 1, EDIT[i] - (i > 1 ? EDIT_TO[i - 1] : 1)) EDIT_NEW[i] }
+    ORS = ""; print out substr(T, EDIT_TO[EDITS]); exit 0
+  }
   LINE = index(old, "\r\n") ? "\r\n" : "\n"
   # As far as its first line inside is from the edge; two spaces when it is all on one line.
   TAB = match(old, /^[ \t\r\n]*[{][ \t\r\n]*\n[ \t]+"/) ? substr(old, 1, RLENGTH - 1) : "  "
@@ -585,12 +627,13 @@ END {
   ORS = ""; print T
 }
 '
-json() { { cat "$1" && printf x; } 2>/dev/null | LC_ALL=C awk -v ADD="$2" -v ID="$ID" -v LOOSE="$3" -v DO="$4" "$JSON" 2>/dev/null; }
+json() { { cat "$1" && printf x; } 2>/dev/null | LC_ALL=C awk -v ADD="$2" -v ID="${5:-$ID}" -v OLD="$OLD_ID" -v LOOSE="$3" -v DO="$4" "$JSON" 2>/dev/null; }
 merge() {
   json "$1" "$2" >"$3"
   case $? in 4) json "$1" "$2" 1 ;; *) return $? ;; esac
 }
-facts() { [ ! -f "$1" ] || json "$1" '' 1 facts; }
+# Of the part with our name, or with another.
+facts() { [ ! -f "$1" ] || json "$1" '' 1 facts "$2"; }
 key_fact() { if [ -f "$1" ] && [ -r "$1" ]; then printf 'key\t%s\n' "$(tr -d '[:space:]' <"$1")"; fi; }
 
 # What is different between the facts of a file before and after, a line each: what sort of change, a tab, the change in words.
@@ -604,7 +647,7 @@ function change(sort, text) { print sort "\t" text; some = 1 }
 FILENAME == ARGV[3] { TITLE[$1] = $2; next }
 { w = FILENAME == ARGV[1] ? "old" : "new" }
 $1 != "model" { F[w, $1] = $2; next }
-{ N[w]++; IDS[w, N[w]] = $2; NAME[w, $2] = $3; CONTEXT[w, $2] = $4; ANSWER[w, $2] = $5; TAKES[w, $2] = $6 }
+{ N[w]++; IDS[w, N[w]] = $2; NAME[w, $2] = $3; CONTEXT[w, $2] = $4; ANSWER[w, $2] = $5; TAKES[w, $2] = $6; LEVELS[w, $2] = $7 }
 END {
   if (F["old", "address"] == "" && F["new", "address"] != "") exit
   if (F["old", "key"] == "" && F["new", "key"] != "") exit
@@ -613,10 +656,11 @@ END {
   for (i = 1; i <= N["new"]; i++) {
     m = IDS["new", i]; name = NAME["new", m]; of = N["new"] > 1 ? name ": " : ""
     if (!(("old", m) in NAME)) { change("models", "model added: " name ", " number(CONTEXT["new", m]) " tokens of context"); continue }
-    if (NAME["old", m] != name) change("names", "new name: " NAME["old", m] " → " name)
+    if (NAME["old", m] != name) change("names", "model renamed: " NAME["old", m] " → " name)
     if (CONTEXT["old", m] != CONTEXT["new", m]) change("context", of "context " number(CONTEXT["old", m]) " → " number(CONTEXT["new", m]))
     if (ANSWER["old", m] != ANSWER["new", m]) change("longest answer", of "longest answer " number(ANSWER["old", m]) " → " number(ANSWER["new", m]))
     if (TAKES["old", m] != TAKES["new", m]) change("pictures", of (TAKES["new", m] == "pictures" ? "reads pictures now" : "no longer reads pictures"))
+    if (LEVELS["old", m] != LEVELS["new", m]) change("thinking levels", of "thinking levels: " LEVELS["new", m])
   }
   if (N["new"]) for (i = 1; i <= N["old"]; i++) if (!(("new", IDS["old", i]) in NAME)) change("models", "model removed: " NAME["old", IDS["old", i]])
   if (F["new", "default"] != "" && F["new", "default"] != F["old", "default"]) change("default model", "default model " (F["old", "default"] == "" ? "" : named(F["old", "default"]) " → ") named(F["new", "default"]))
@@ -627,7 +671,7 @@ END {
 # Works out what a file will be, without touching it: the file, what is put in, what that is, the agent, and "secret" if it's
 # the key. Its state: new, change, same, or why it has to be done by hand. What changes goes to the file did0, did1, …
 plan() {
-  local file=$1 add=$2 real=$1 i=${#FILES[@]} n=0 about=$3 link up state
+  local file=$1 add=$2 real=$1 i=${#FILES[@]} n=0 about=$3 link up state from renamed=''
   while [ -L "$real" ] && [ "$n" -lt 20 ]; do
     link=$(readlink "$real") n=$((n + 1))
     case $link in /*) real=$link ;; *) real=$(dirname "$real")/$link ;; esac
@@ -639,23 +683,39 @@ plan() {
   elif [ "$add" = "$TMP/key" ]; then
     if cmp -s "$add" "$real"; then state=same; else cp "$add" "$TMP/new$i" && state=change; fi
   else
-    merge "$real" "$add" "$TMP/new$i"
-    case $? in
-      0) state=change ;;
+    from=$real
+    if [ -n "${MOVE[$4]}" ]; then
+      json "$real" '' '' rename >"$TMP/renamed$i"
+      case $? in
+        0) renamed=1 from=$TMP/renamed$i ;;
+        4) json "$real" '' 1 rename >/dev/null; [ $? != 4 ] || renamed=hand ;;
+      esac
+    fi
+    merge "$from" "$add" "$TMP/new$i"
+    case $?$renamed in
+      0 | 01) state=change ;;
       3) state=same ;;
-      4) state="has comments or isn't plain JSON" ;;
+      31) cp "$from" "$TMP/new$i" && state=change ;;
+      4* | ?hand) state="has comments or isn't plain JSON" ;;
       *) state="couldn't be read" ;;
     esac
   fi
   if [ "$state" = change ] && { [ ! -w "$up" ] || [ ! -w "$real" ]; }; then state="can't be written to"; fi
   : >"$TMP/did$i"
   if [ "$state" != same ] && [ "$state" != new ] && [ -n "${HAD[$4]}" ]; then
-    if [ "$add" = "$TMP/key" ]; then key_fact "$real" >"$TMP/before"; key_fact "$add" >"$TMP/after"; else facts "$real" >"$TMP/before"; facts "$add" >"$TMP/after"; fi
-    awk -F '\t' -v ID="$ID" "$CHANGES" "$TMP/before" "$TMP/after" "$TMP/models" >"$TMP/did$i"
+    if [ "$add" = "$TMP/key" ]; then key_fact "$real" >"$TMP/before"; key_fact "$add" >"$TMP/after"; 
+    else
+      facts "$from" "$([ "$renamed" != hand ] || echo "$OLD_ID")" >"$TMP/before"
+      facts "$add" >"$TMP/after"
+    fi
+    [ "$renamed" != 1 ] || printf 'new name\tnew name: %s → %s\n' "$OLD_ID" "$ID" >"$TMP/did$i"
+    awk -F '\t' -v ID="$ID" "$CHANGES" "$TMP/before" "$TMP/after" "$TMP/models" >>"$TMP/did$i"
     [ ! -s "$TMP/did$i" ] || about=$(cut -f 1 "$TMP/did$i" | awk '!(($0) in SEEN) { SEEN[$0]; ALL = ALL (ALL == "" ? "" : ", ") $0 } END { print ALL }')
   fi
   FILES[i]=$file REALS[i]=$real ADDS[i]=$add STATES[i]=${state:-"couldn't be prepared"} ABOUT[i]=$about OF[i]=$4 SECRET[i]=$5
+  RENAME[i]=$renamed
 }
+planned() { case ${STATES[${#STATES[@]} - 1]} in new | change | same) ;; *) return 1 ;; esac; }
 
 # Settings from the server, into a file.
 settings() {
@@ -667,24 +727,30 @@ settings() {
 }
 
 prepare() {
-  local row
+  local row old=$OPENCODE_KEYS/$OLD_ID.key
   if [ "${PICKED[0]}" = 1 ]; then
     row=${BEGIN[0]}
     printf '{\n  "%s": {\n    "type": "api_key",\n    "key": "%s"\n  }\n}\n' "$ID" "$KEY" >"$TMP/pi-key"
-    settings /v1/setup/pi "$TMP/pi"
-    plan "$PI_DIR/auth.json" "$TMP/pi-key" 'your key' 0 secret
+    settings /v1/setup/pi "$TMP/pi" -d provider=host
     plan "$PI_DIR/models.json" "$TMP/pi" "$(models)" 0
+    planned || MOVE[0]='' # what still has the old name there needs its key and its default model
+    plan "$PI_DIR/auth.json" "$TMP/pi-key" 'your key' 0 secret
     if [ -n "$row" ]; then
-      settings /v1/setup/pi/default "$TMP/pi-default" --data-urlencode "default=${MODEL_IDS[row]}"
+      settings /v1/setup/pi/default "$TMP/pi-default" -d provider=host --data-urlencode "default=${MODEL_IDS[row]}"
       plan "$PI_DIR/settings.json" "$TMP/pi-default" 'default model' 0
+    elif [ -n "${MOVE[0]}" ] && [ -f "$PI_DIR/settings.json" ]; then
+      json "$PI_DIR/settings.json" '' 1 rename >/dev/null
+      if [ $? = 4 ]; then echo '{}' >"$TMP/nothing"; plan "$PI_DIR/settings.json" "$TMP/nothing" '' 0; fi
     fi
   fi
   if [ "${PICKED[1]}" = 1 ]; then
     row=${BEGIN[1]}
     printf '%s' "$KEY" >"$TMP/key"
-    if [ -n "$row" ]; then settings /v1/setup/opencode "$TMP/opencode" --data-urlencode "default=${MODEL_IDS[row]}"; else settings /v1/setup/opencode "$TMP/opencode"; fi
-    plan "$OPENCODE_KEY" "$TMP/key" 'your key' 1 secret
+    if [ -n "$row" ]; then settings /v1/setup/opencode "$TMP/opencode" -d provider=host --data-urlencode "default=${MODEL_IDS[row]}"; else settings /v1/setup/opencode "$TMP/opencode" -d provider=host; fi
+    plan "$OPENCODE_KEYS/$ID.key" "$TMP/key" 'your key' 1 secret
     plan "$OPENCODE_FILE" "$TMP/opencode" "$(models)$([ -z "$row" ] || printf ', default model')" 1
+    # Last, when nothing needs it any more.
+    if planned && [ -n "${MOVE[1]}" ] && [ -f "$old" ]; then row=${#FILES[@]} FILES[row]=$old REALS[row]=$old STATES[row]=remove ABOUT[row]='removed, it has the new name now' OF[row]=1; : >"$TMP/did$row"; fi
   fi
 }
 
@@ -711,6 +777,7 @@ write_files() {
         WRITTEN=1
         sed "s/^/${OF[i]}	/" "$TMP/did$i" >>"$TMP/did"
         ;;
+      remove) rm -f "$real" || write_failed "$i"; WRITTEN=1 ;;
       same) note='already up to date' ;;
       *) BY_HAND="$BY_HAND $i"; continue ;;
     esac
@@ -752,6 +819,8 @@ finish() {
     printf '\n'
     bad "$(short "${FILES[i]}") ${STATES[i]}, so I left it as it is."
     sed 's/^[^	]*	/    /' "$TMP/did$i"
+    [ -z "${RENAME[i]}" ] || wrap "$OLD_ID is called $ID now: put the new name in its place there, wherever it is, and take out what is there twice." | sed 's/^/    /'
+    if [ "$(cat "${ADDS[i]}")" = '{}' ]; then continue; fi
     printf '    Add this to it yourself, each part to the one of the same\n    name if there is one:\n\n'
     add=$(cat "${ADDS[i]}")
     printf '%s\n' "${add//"$KEY"/YOUR_KEY}" # the key stays off the screen here too
