@@ -246,10 +246,12 @@ export interface ComputeNode {
   engine: { state: string | null; name: string | null; version: string | null };
   version: string | null;
   slots: number | null;
+  /** Each slot, in tokens; null: the node doesn't say. */
+  slotList: Array<{ size: number; filled: number; busy: boolean }> | null;
   running: number | null;
   waiting: number | null;
   tokensPerS: number | null;
-  machine: { memory: Bytes | null; gpuMemory: Bytes | null; cpuPct: number | null; gpuPct: number | null; powerW: number | null; hottest: { c: number; part: string } | null; diskFree: number | null } | null;
+  machine: { memory: Bytes | null; memoryFree: number | null; memoryLimit: number | null; gpuMemory: Bytes | null; cpuPct: number | null; gpuPct: number | null; powerW: number | null; hottest: { c: number; part: string } | null; diskFree: number | null } | null;
 }
 /** What a check found at an address. */
 export interface FoundNode {
@@ -269,6 +271,8 @@ export interface EngineSettings {
   /** Saved, for the next start. */
   pending: EngineValues | null;
   schema: Record<string, EngineOption>;
+  /** What each token of a slot's size takes, and each slot besides, in bytes; null: the node doesn't say. */
+  memory: { token: number; slot: number } | null;
   /** The last ones that didn't start. */
   failed: { settings: EngineValues; error: string; at: number | null } | null;
 }

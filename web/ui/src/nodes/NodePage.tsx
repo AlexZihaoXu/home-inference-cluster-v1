@@ -17,7 +17,7 @@ import { useLive } from "./data";
 import { EngineOptions } from "./EngineOptions";
 import { Log } from "./Log";
 import { Changes, Fact, Note, State } from "./shared";
-import { gigabytes, nameOf, NONE, replies, running, said, shown, speed, usedOf } from "./text";
+import { changesShown, count, gigabytes, nameOf, NONE, replies, running, speed, usedOf } from "./text";
 
 const LIST = `${SETTINGS_PATH}/nodes`;
 type Ask = "stop" | "restart" | "remove" | null;
@@ -92,6 +92,7 @@ export function NodePage({ id }: { id: string }) {
             {(failed ?? n.trouble) && <Note tone="bad"><p>{failed ?? n.trouble}</p></Note>}
           </div>
           <Figures node={n} />
+          {n.slotList && <Slots list={n.slotList} />}
           {known.current && n.state !== "web" && n.keys.inference && (
             n.keys.admin ? (
               <Engine node={n} onStart={() => void act(api.nodeEngine(id, "start", false))} onAsk={setAsk} />
@@ -167,6 +168,24 @@ function Figures({ node: n }: { node: ComputeNode }) {
   );
 }
 
+/** Each slot of the engine: its size, how much of it is filled, and whether a reply has it. */
+function Slots({ list }: { list: NonNullable<ComputeNode["slotList"]> }) {
+  return (
+    <Part title="Slots" description="Each is for one conversation. A free one keeps its last, so that it goes on quickly.">
+      <ul className="node-slots">
+        {list.map((s, i) => (
+          <li key={i} data-busy={s.busy}>
+            <span className="node-slot-size">{count(s.size)} tokens</span>
+            <span className="node-slot-state"><i className="node-dot" data-tone={s.busy ? "good" : "off"} aria-hidden />{s.busy ? "In use" : "Free"}</span>
+            <span className="node-slot-bar" aria-hidden><i style={{ width: `${(100 * s.filled) / s.size}%` }} /></span>
+            <span className="node-slot-filled">{s.filled ? `${count(s.filled)} filled` : "Empty"}</span>
+          </li>
+        ))}
+      </ul>
+    </Part>
+  );
+}
+
 function Engine({ node: n, onStart, onAsk }: { node: ComputeNode; onStart: () => void; onAsk: (a: Ask) => void }) {
   const id = useId();
   const [settings, setSettings] = useState<EngineSettings | null>(null);
@@ -187,8 +206,7 @@ function Engine({ node: n, onStart, onAsk }: { node: ComputeNode; onStart: () =>
       throw err;
     }
   };
-  const diff = (a: EngineSettings["active"], b: EngineSettings["active"]) => Object.keys(a).filter((k) => a[k] !== b[k]);
-  const list = (names: string[], from: EngineSettings["active"]) => names.map((k) => `${said(k, settings!.schema[k] ?? { type: "string" }).title} ${shown(from[k], said(k, settings!.schema[k] ?? { type: "string" }))}`).join(", ");
+  const list = (to: EngineSettings["active"]) => changesShown(settings!.active, to, settings!.schema);
   return (
     <Part title="Engine">
       <div className="mt-3">
@@ -218,18 +236,18 @@ function Engine({ node: n, onStart, onAsk }: { node: ComputeNode; onStart: () =>
                 <p>The engine didn&apos;t start with the new settings, so the node went back to the last ones that worked.</p>
                 <p>
                   {settings.failed.at && `${dateTimeLabel(settings.failed.at)}. `}
-                  Tried: {list(diff(settings.failed.settings, settings.active), settings.failed.settings) || "the same settings"}. The log says more.
+                  Tried: {list(settings.failed.settings) || "the same settings"}. The log says more.
                 </p>
               </Note>
             )}
             {settings.pending && (
               <Note actions={<Button variant="outline" className={PILL} onClick={() => void save(settings.active).catch((err: Error) => setError(err.message))}>Discard</Button>}>
                 <p>Saved for the next start of the engine</p>
-                <p>{list(diff(settings.pending, settings.active), settings.pending)}</p>
+                <p>{list(settings.pending)}</p>
               </Note>
             )}
           </div>
-          <EngineOptions settings={settings} onSave={save} onRestart={() => (down ? onStart() : onAsk("restart"))} />
+          <EngineOptions settings={settings} machine={up ? n.machine : null} onSave={save} onRestart={() => (down ? onStart() : onAsk("restart"))} />
         </>
       )}
     </Part>

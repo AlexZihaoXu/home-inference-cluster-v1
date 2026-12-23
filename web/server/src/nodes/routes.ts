@@ -67,7 +67,7 @@ export function nodeRoutes(d: NodeDeps): Route[] {
       models: n.models.map((m) => ({ id: m.id, name: models.nameOf(m.id), maxContext: m.max_context })),
       engine: { state: known ? n.engine : null, name: (n.info.engine?.name as string | undefined) || null, version: (n.info.engine?.version as string | undefined) || null },
       version: typeof n.info.version === "string" ? n.info.version : null,
-      slots: known ? n.slots : null, ...(known ? n.busy : { running: null, waiting: null }),
+      slots: known ? n.slots : null, slotList: known && n.engine !== "stopped" ? n.slotList : null, ...(known ? n.busy : { running: null, waiting: null }),
       tokensPerS: known ? n.tokensPerS : null, machine: known ? n.machine : null,
     };
   }
@@ -176,6 +176,8 @@ export function nodeRoutes(d: NodeDeps): Route[] {
   }
 
   const settingsView = (s: any) => ({
+    /** What each token of a slot's size takes, and each slot besides, in bytes; null: the node doesn't say. */
+    memory: s.memory?.token_bytes > 0 ? { token: Number(s.memory.token_bytes), slot: Number(s.memory.slot_bytes) || 0 } : null,
     version: Number(s.version) || 0, active: s.active ?? {}, pending: s.pending ?? null, schema: s.schema?.properties ?? {},
     failed: s.last_failed ? { settings: s.last_failed.settings ?? {}, error: String(s.last_failed.error ?? "").slice(0, 500), at: Date.parse(s.last_failed.time) || null } : null,
   });

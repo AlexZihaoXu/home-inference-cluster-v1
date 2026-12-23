@@ -43,7 +43,7 @@ export const ENTRIES: Entry[] = [
   { section: "models", words: "context thinking node" },
   { section: "models", title: "Model for replies", words: "default llm ai choose" },
   { section: "models", title: "Prices", words: "cost dollars input output cached savings" },
-  { section: "nodes", words: "machines computers gpu engine context slots restart stop start log keys address web access memory temperature" },
+  { section: "nodes", words: "machines computers gpu engine context slots sizes conversation length same time restart stop start log keys address web access memory temperature" },
   { section: "server", words: "configuration" },
   { section: "server", title: "Slice length", words: "tokens turns queue waiting fair" },
   { section: "server", title: "People at the same time", words: "users maximum concurrent active queue line waiting limit" },

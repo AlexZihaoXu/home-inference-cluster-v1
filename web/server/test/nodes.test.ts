@@ -711,6 +711,35 @@ describe("configuring", () => {
     ]);
   }, 20_000);
 
+  test("slots of different sizes: shown, changed, and an older node says nothing of them", async () => {
+    const [m, old] = [await Mock.start("one"), await Mock.start("old", { MOCK_SIZED: "0" })];
+    const s = new Site();
+    const boss = s.as();
+    const id = await boss.add(m);
+    const node = async (n = id) => (await boss.get(`/api/admin/nodes/${n}`)).body.node;
+    const before = await node();
+    expect(before.slotList).toEqual([{ size: 204800, filled: 126976, busy: false }, { size: 204800, filled: 49152, busy: false }]);
+    expect(before.machine).toMatchObject({ memoryFree: Math.round(5.8 * 2 ** 30), memoryLimit: 2.5 * 2 ** 30 });
+    const path = `/api/admin/nodes/${id}/settings`;
+    const { body: first } = await boss.get(path);
+    expect([first.memory, first.active.slot_ctx]).toEqual([{ token: 6400, slot: 198_912_000 }, ""]);
+    const save = (slot_ctx: string) => boss.patch(path, { version: first.version, settings: { ...first.active, slot_ctx } });
+    expect((await save("8192,")).body.error.fields.slot_ctx).toContain("match");
+    expect((await save("1000,8192")).body.error.fields.slot_ctx).toBe("Each size must be in 4096..1048576.");
+    expect((await save("196608,196608,196608,393216")).status).toBe(200);
+    await boss.post(`/api/admin/nodes/${id}/engine`, { action: "restart" });
+    await until(async () => (await node()).slots === 4);
+    await until(async () => (await node()).slotList?.length === 4);
+    const after = await node();
+    expect(after.slotList.map((x: any) => x.size)).toEqual([196608, 196608, 196608, 393216]);
+    expect(after.models[0].maxContext).toBe(393216);
+    expect(JSON.stringify(after.slotList[0])).toBe(JSON.stringify({ size: 196608, filled: 121897, busy: false })); // nothing of whose it is
+    const other = await boss.add(old);
+    expect([(await node(other)).slotList, (await node(other)).slots]).toEqual([null, 2]);
+    const { body } = await boss.get(`/api/admin/nodes/${other}/settings`);
+    expect([body.memory, "slot_ctx" in body.schema]).toEqual([null, false]);
+  }, 20_000);
+
   test("without an admin key it writes replies, but nothing can be configured", async () => {
     const s = new Site();
     const boss = s.as();

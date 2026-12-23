@@ -3,6 +3,8 @@
 //
 // MOCK_LOAD_S (default 6): how long loading takes. A start with `ctx` over MOCK_MAX_CTX (default 400000) fails, as when the
 // card has too little memory. MOCK_ENGINE_STATE: the state to begin with ("ready", "starting", "stopped", "tripped").
+// MOCK_SLOT_CTX="196608,196608,393216": slots of different sizes. MOCK_SIZED=0: an older node that knows neither these nor
+// how full its slots are.
 
 type Json = Record<string, any>;
 type State = "stopped" | "starting" | "ready" | "draining" | "stopping" | "failed" | "tripped" | "none";
@@ -13,6 +15,7 @@ const bool = (def: boolean, description: string) => ({ type: "boolean", default:
 const PROPERTIES: Record<string, Json> = {
   ctx: int(4096, 1048576, 307200, "Context length per slot, tokens (--ctx)"),
   slots: int(1, 8, 2, "Requests served at once (--slots)"),
+  slot_ctx: { type: "string", pattern: "^$|^[0-9]{4,7}(,[0-9]{4,7}){0,7}$", maxLength: 64, default: "", description: "Slots of different sizes: the tokens of each, e.g. 196608,196608,393216, used instead of ctx and slots (--slot-ctx); empty = off" },
   kv: one(["bf16", "q8_0", "q4_0"], "q8_0", "KV cache format (--kv)"),
   chunk: int(0, 65536, 12288, "Prefill chunk, tokens; 0 = auto (--chunk)"),
   cpu_threads: int(0, 256, 8, "CPU threads for cold experts; 0 = auto (--cpu-threads)"),
@@ -31,6 +34,11 @@ const PROPERTIES: Record<string, Json> = {
   slot_plan: { type: "string", pattern: "^$|^[0-9]{1,2}:[0-9]{1,3}(,[0-9]{1,2}:[0-9]{1,3}){0,63}$", maxLength: 512, default: "4:45,5:60,7:95,8:60,9:70,10:30", description: "Extra GPU experts per block, block:count,... (STRATA_SLOT_PLAN); empty = off" },
 };
 const MIN_DISK_GIB = 15;
+const sized = process.env.MOCK_SIZED !== "0";
+if (!sized) delete PROPERTIES.slot_ctx;
+
+/** The size of each slot. */
+export const slotSizes = (s: Json): number[] => (s.slot_ctx ? String(s.slot_ctx).split(",").map(Number) : Array.from({ length: s.slots }, () => s.ctx));
 
 /** The same messages as the node's (engine/schema.go, strata.go). */
 function validate(s: Json): Array<{ field: string; message: string }> {
@@ -48,6 +56,7 @@ function validate(s: Json): Array<{ field: string; message: string }> {
     else if (p.pattern && !new RegExp(p.pattern).test(v)) wrong(`does not match ${p.pattern}`);
   }
   for (const k of Object.keys(s)) if (!Object.hasOwn(PROPERTIES, k)) errs.push({ field: k, message: "unknown setting" });
+  if (!errs.length && s.slot_ctx && slotSizes(s).some((n) => n < 4096 || n > 1048576)) errs.push({ field: "slot_ctx", message: "each size must be in 4096..1048576" });
   if (!errs.length && s.ckpt && s.ckpt_min_free_gb <= MIN_DISK_GIB) errs.push({ field: "ckpt_min_free_gb", message: `must be above the watchdog disk limit (${MIN_DISK_GIB} GiB), or the watchdog stops the engine first` });
   return errs;
 }
@@ -78,7 +87,7 @@ export class MockEngine {
     private readonly o: { slots: number; ctx: number; loadMs: number; maxCtx: number; proxyOnly: boolean; busy: () => number; first?: string; stopped: () => void },
   ) {
     this.active = Object.fromEntries(Object.entries(PROPERTIES).map(([k, p]) => [k, p.default]));
-    Object.assign(this.active, { slots: o.slots, ctx: o.ctx });
+    Object.assign(this.active, { slots: o.slots, ctx: o.ctx }, sized && process.env.MOCK_SLOT_CTX ? { slot_ctx: process.env.MOCK_SLOT_CTX } : {});
     this.lastGood = this.active;
     this.state = o.proxyOnly ? "none" : ((o.first as State | undefined) ?? "ready");
     this.log("node", JSON.stringify({ level: "INFO", msg: "node started" }));
@@ -100,7 +109,7 @@ export class MockEngine {
     this.readers.forEach((r) => r(l));
   }
   private loadingLines = (s: Json) => [
-    `[nc] ctx ${s.ctx}, ${s.slots} slots, kv ${s.kv}`, "[nc] loading 2 shards", "[nc] experts: 1184 on the GPU, 2656 in memory", `[nc] kv cache: ${((s.ctx * s.slots * 9) / 2 ** 20).toFixed(1)} GiB`, "[nc-http] listening on 127.0.0.1",
+    `[nc] slots of ${slotSizes(s).join(", ")} tokens, kv ${s.kv}`, "[nc] loading 2 shards", "[nc] experts: 1184 on the GPU, 2656 in memory", `[nc] kv cache: ${((slotSizes(s).reduce((a, b) => a + b, 0) * 6400) / GIB).toFixed(1)} GiB`, "[nc-http] listening on 127.0.0.1",
   ];
 
   // ---- engine ----
@@ -114,7 +123,7 @@ export class MockEngine {
       this.log("engine", l);
     }
     await Bun.sleep(this.o.loadMs / lines.length);
-    if (s.ctx > this.o.maxCtx) {
+    if (Math.max(...slotSizes(s)) > this.o.maxCtx) {
       this.log("engine", "[nc] error: not enough GPU memory for the KV cache");
       return false;
     }
@@ -163,12 +172,16 @@ export class MockEngine {
 
   status() {
     return {
-      state: this.state, since: this.since, adapter: this.o.proxyOnly ? "none" : "strata", engine: { name: "strata-nemochonk", version: "0.0.0-mock" }, slots: this.active.slots, max_context: this.active.ctx,
+      state: this.state, since: this.since, adapter: this.o.proxyOnly ? "none" : "strata", engine: { name: "strata-nemochonk", version: "0.0.0-mock" }, slots: this.sizes.length, max_context: Math.max(...this.sizes),
       slots_busy: this.o.busy(), queued: 0, operation: this.operation, last_error: this.lastError, last_exit: this.lastExit, restart_required: this.pending !== null,
     };
   }
+  get sizes(): number[] {
+    return slotSizes(this.active);
+  }
   settings() {
     return {
+      ...(sized && this.state === "ready" ? { memory: { token_bytes: 6400, slot_bytes: 198_912_000 } } : {}),
       adapter: "strata", version: this.version, active: this.active, pending: this.pending, last_good: this.lastGood, last_failed: this.lastFailed, restart_required: this.pending !== null, updated_at: this.updated,
       schema: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: PROPERTIES, required: Object.keys(PROPERTIES), additionalProperties: false },
     };
@@ -176,9 +189,14 @@ export class MockEngine {
   load_(speed: { read: number; write: number }) {
     const ready = this.state === "ready";
     return {
-      object: "node.load", state: this.state, accepting: ready, slots: this.active.slots, slots_busy: this.o.busy(), queued: 0, max_queue: 16,
+      object: "node.load", state: this.state, accepting: ready, slots: this.sizes.length, ...(sized && ready ? { slot_list: this.slotList() } : {}), slots_busy: this.o.busy(), queued: 0, max_queue: 16,
       recent: { requests: 20, prompt_tok_s: speed.read, write_tok_s: speed.write, requests_total: 812, failed_total: 3 },
     };
+  }
+  /** As many of them in use as replies are being written, with made-up but steady numbers of tokens. */
+  private slotList() {
+    const busy = this.o.busy();
+    return this.sizes.map((ctx, i) => ({ ctx, tokens: Math.round(ctx * ([0.62, 0.24, 0, 0.41][i % 4]!)), busy: i < busy }));
   }
   /** Figures that move a little, as a machine's do. */
   stats() {
@@ -188,11 +206,11 @@ export class MockEngine {
     return {
       object: "node.stats", time: new Date().toISOString(),
       cpu: { usage_pct: wave(works ? 62 : 6, 4, 3), cores: 12, temp_c: wave(works ? 71 : 48, 2, 7), load: [1, 1, 1] },
-      memory: { total_bytes: 64 * GIB, used_bytes: Math.round((loaded ? 51.3 : 6.2) * GIB + wave(0, 0.2, 5) * GIB), available_bytes: 12 * GIB, swap_total_bytes: 8 * GIB, swap_used_bytes: 0 },
+      memory: { total_bytes: 64 * GIB, used_bytes: Math.round((loaded ? 51.3 : 6.2) * GIB + wave(0, 0.2, 5) * GIB), available_bytes: Math.round(5.8 * GIB), swap_total_bytes: 8 * GIB, swap_used_bytes: 0 },
       gpus: this.o.proxyOnly ? [] : [{ pci: "0000:03:00.0", vram_used_bytes: Math.round((loaded ? 22.6 : 0.4) * GIB), vram_total_bytes: 24 * GIB, busy_pct: works ? 97 : 0, temp_edge_c: wave(works ? 64 : 41, 1, 5), temp_hotspot_c: wave(works ? 83 : 46, 2, 5), temp_mem_c: wave(works ? 78 : 52, 1, 6), power_w: wave(works ? 268 : 21, 6, 2), power_limit_w: 339, fan_rpm: null, fan_pct: null }],
       disks: [{ role: "root", free_bytes: 212 * GIB, total_bytes: 930 * GIB }, { role: "checkpoints", free_bytes: 212 * GIB, total_bytes: 930 * GIB }],
       engine: { state: this.state, since: this.since, slots_busy: this.o.busy(), queued: 0, last_error: this.lastError, last_exit: this.lastExit },
-      watchdog: { active: !this.o.proxyOnly, limits: {}, events: [] }, web: { enabled: this.o.proxyOnly },
+      watchdog: { active: !this.o.proxyOnly, limits: { enabled: true, min_ram_gib: 2.5 }, events: [] }, web: { enabled: this.o.proxyOnly },
     };
   }
 

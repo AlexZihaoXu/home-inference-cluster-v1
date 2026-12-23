@@ -20,6 +20,9 @@ const str = (v: unknown, max = 300): string | null => (typeof v === "string" && 
 /** Figures of the machine, for the admin's pages. */
 export interface Machine {
   memory: { used: number; total: number } | null;
+  /** What programs can still have, and below what the watchdog stops the engine. */
+  memoryFree: number | null;
+  memoryLimit: number | null;
   gpuMemory: { used: number; total: number } | null;
   cpuPct: number | null;
   gpuPct: number | null;
@@ -29,6 +32,9 @@ export interface Machine {
   /** The least free space of its disks. */
   diskFree: number | null;
 }
+
+/** One of the engine's slots: its size, how much of it is filled, whether a reply has it. All in tokens. */
+export interface Slot { size: number; filled: number; busy: boolean }
 
 export interface NodeTimes {
   checkMs?: number;
@@ -75,6 +81,8 @@ export class ComputeNode {
   engine: EngineState = "stopped";
   models: NodeModelInfo[] = [];
   slots: number | null = null;
+  /** Each slot, when the node says it. */
+  slotList: Slot[] | null = null;
   /** Requests there that aren't ours. */
   private others = 0;
   private load: Json = {};
@@ -275,6 +283,8 @@ export class ComputeNode {
     const slots = num(load.slots) ?? this.models.find((m) => m.slots)?.slots ?? null;
     this.slots = slots && slots > 0 ? slots : null;
     this.queue.turns.setSlots(this.slots ?? Infinity);
+    const list = Array.isArray(load.slot_list) ? (load.slot_list as Json[]).slice(0, 64) : [];
+    this.slotList = list.length && list.every((s) => num(s?.ctx) && num(s?.tokens) !== null) ? list.map((s) => ({ size: s.ctx, filled: Math.min(s.ctx, s.tokens), busy: s.busy === true })) : null;
     this.others = Math.max(0, (num(load.slots_busy) ?? 0) + (num(load.queued) ?? 0) - ours);
   }
 
@@ -333,7 +343,8 @@ export function machineOf(s: Json): Machine {
   const hottest = temps.reduce<Machine["hottest"]>((a, [part, t]) => (num(t) !== null && num(t)! > (a?.c ?? -Infinity) ? { c: num(t)!, part } : a), null);
   const free = ((Array.isArray(s.disks) ? s.disks : []) as Json[]).map((d) => num(d?.free_bytes)).filter((n) => n !== null);
   return {
-    memory: pair(s.memory?.used_bytes, s.memory?.total_bytes), gpuMemory: pair(gpu?.vram_used_bytes, gpu?.vram_total_bytes),
+    memory: pair(s.memory?.used_bytes, s.memory?.total_bytes), memoryFree: num(s.memory?.available_bytes),
+    memoryLimit: s.watchdog?.active === true && s.watchdog.limits?.enabled !== false && num(s.watchdog.limits?.min_ram_gib) ? s.watchdog.limits.min_ram_gib * 2 ** 30 : null, gpuMemory: pair(gpu?.vram_used_bytes, gpu?.vram_total_bytes),
     cpuPct: num(s.cpu?.usage_pct), gpuPct: num(gpu?.busy_pct), powerW: num(gpu?.power_w), hottest, diskFree: free.length ? Math.min(...free) : null,
   };
 }
