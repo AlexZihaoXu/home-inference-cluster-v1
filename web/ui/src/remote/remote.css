@@ -1,0 +1,60 @@
+/* The Code page: pi's sessions, followed from here. */
+
+/* ---- the dot of a state ---- */
+.remote-mark { position: relative; flex-shrink: 0; width: 8px; height: 8px; border-radius: 999px; background: var(--muted-foreground); }
+.remote-mark[data-tone="working"] { background: var(--primary); animation: remote-pulse 1.8s ease-in-out infinite; }
+.remote-mark[data-tone="turn"] { background: none; box-shadow: inset 0 0 0 2px var(--link); }
+.remote-mark[data-tone="done"] { background: var(--wg-good-fill); }
+.remote-mark[data-tone="failed"] { background: var(--wg-bad-fill); }
+.remote-mark[data-tone="stopped"] { opacity: 0.6; }
+.remote-mark[data-tone="off"] { background: none; box-shadow: inset 0 0 0 1.5px var(--muted-foreground); opacity: 0.7; }
+@keyframes remote-pulse { 50% { opacity: 0.35; } }
+
+/* ---- how to begin ---- */
+.remote-steps { counter-reset: step; display: grid; gap: 12px; }
+.remote-steps > li { counter-increment: step; display: block; position: relative; padding-left: 38px; }
+.remote-steps > li::before {
+  content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent); color: var(--muted-foreground); font-size: 13px; font-weight: 600; line-height: 1;
+}
+.remote-code { padding: 0.15em 0.4em; border-radius: 0.4em; background: color-mix(in srgb, var(--foreground) 7%, transparent); font-family: var(--font-mono); font-size: 13px; }
+
+/* ---- a text of pi ---- */
+/* What follows a text that ends in a code block or a table is as far away as after a paragraph. */
+.remote-text .markdown > .md-group:last-child > :last-child { &:is([data-streamdown], .math-display), > [data-streamdown]:only-child { margin-bottom: 4px; } }
+.remote-text .markdown > .md-group:first-child > :first-child { &:is([data-streamdown], .math-display), > [data-streamdown]:only-child { margin-top: 4px; } }
+
+/* ---- a command's output ---- */
+.remote-out {
+  border: 1px solid var(--border); border-radius: 12px; background: var(--code); overflow: hidden;
+  font-family: var(--font-mono); font-size: var(--font-code); line-height: 1.6; color: var(--foreground);
+}
+.remote-out-scroll { max-height: min(24rem, 60dvh); overflow-y: auto; overscroll-behavior: contain; padding: 10px 14px; outline: none; }
+.remote-out-scroll:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ring) 50%, transparent); border-radius: 11px; }
+.remote-out[data-live] .remote-out-scroll { max-height: calc(11 * 1.6 * var(--font-code) + 20px); }
+.remote-out pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.remote-out-command { padding-bottom: 6px; color: var(--muted-foreground); }
+.remote-out-cut { padding-bottom: 6px; font-family: var(--font-sans); color: var(--muted-foreground); }
+
+/* pi doesn't work, or can't be seen: what looks as if it were going on stands still. */
+[data-still] :is(.animate-spin, .searching, .shimmer-text, [data-writes] *, [data-scans] *, [data-thinks], [data-thinks] *) { animation: none; }
+[data-still] .shimmer-text { color: inherit; background: none; }
+
+/* ---- the foot ---- */
+.remote-meter { flex-shrink: 0; width: 56px; height: 4px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 12%, transparent); }
+.remote-meter > i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width 400ms ease-out; }
+.remote-in { animation: remote-in 220ms ease-out; }
+@keyframes remote-in { from { opacity: 0; } }
+/* A wrong code. */
+.remote-no { animation: remote-no 320ms ease-in-out; }
+@keyframes remote-no { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .remote-mark, .remote-in, .remote-no { animation: none !important; }
+  .remote-meter > i { transition: none; }
+}
+.changes-added-line { color: var(--wg-good); }
+.changes-removed-line { color: var(--wg-bad); }
+/* Only said when it takes a while. */
+.remote-late { animation: remote-in 300ms ease-out 500ms backwards; }
+@media (prefers-reduced-motion: reduce) { .remote-late { animation-duration: 1ms; } }

@@ -1,7 +1,6 @@
 // Chat or Code (reference: INF-1 screenshots 21 and 22): the mode's name in the sidebar's header and the
-// two-icon switch at its right. Code is a later feature: for now its page only says so.
+// two-icon switch at its right. Code is pi's sessions, followed from here (src/remote/).
 
-import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
@@ -12,22 +11,24 @@ export type Mode = "chat" | "code";
 export const CODE_PATH = "/code";
 export const modeOf = (path: string): Mode => (path === CODE_PATH || path.startsWith(`${CODE_PATH}/`) ? "code" : "chat");
 
-/** The chat page to go back to from Code (until the app is reloaded). */
+/** The pages to go back to (until the app is reloaded). */
 let lastChatPath = "/";
+let lastCodePath = CODE_PATH;
 
 const MODES = [
   { mode: "chat", label: "Chat", Icon: MessagesSquareIcon },
   { mode: "code", label: "Code", Icon: CodeXmlIcon },
 ] as const;
 
-/** Changes mode; Chat opens where it was left. */
+/** Changes mode; each opens where it was left. */
 export function useMode(): [Mode, (m: Mode) => void] {
   const { path, navigate } = useApp();
   const mode = modeOf(path);
   useEffect(() => {
     if (mode === "chat") lastChatPath = path;
+    else lastCodePath = path;
   }, [mode, path]);
-  return [mode, (m) => m !== mode && navigate(m === "code" ? CODE_PATH : lastChatPath)];
+  return [mode, (m) => m !== mode && navigate(m === "code" ? lastCodePath : lastChatPath)];
 }
 
 export function ModeName({ mode }: { mode: Mode }) {
@@ -66,23 +67,9 @@ export function ModeSwitch() {
               <Icon className="size-4" aria-hidden />
             </button>
           </TooltipTrigger>
-          <TooltipContent side="bottom">{m === "code" ? "Code (coming later)" : label}</TooltipContent>
+          <TooltipContent side="bottom">{label}</TooltipContent>
         </Tooltip>
       ))}
     </nav>
-  );
-}
-
-export function CodePage() {
-  const [, setMode] = useMode();
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[12vh] text-center">
-      <CodeXmlIcon className="mb-4 size-8 text-muted-foreground" strokeWidth={1.5} aria-hidden />
-      <h1 className="font-serif text-[1.75rem] leading-tight">Code is coming later</h1>
-      <p className="mt-2 max-w-sm text-[15px] text-muted-foreground">This is where you'll work on code. For now, everything happens in Chat.</p>
-      <Button variant="outline" className="mt-6 rounded-full" onClick={() => setMode("chat")}>
-        Back to Chat
-      </Button>
-    </div>
   );
 }

@@ -1,5 +1,6 @@
-// The sidebar: collapse, the mode (Chat or Code) and its switch, New chat, Search, Pinned, Recents and the account.
-// On a desktop it is resizable (drag the right edge); on a phone it opens as a drawer.
+// The sidebar: collapse, the mode (Chat or Code) and its switch, New chat, Search, Pinned, Recents and the account; in Code
+// the shared sessions. On a desktop it is resizable (drag the right edge); on a phone it opens as a drawer, and in Code it's
+// a page of its own.
 
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -9,17 +10,19 @@ import { leave } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { SETTINGS_PATH, useApp } from "@/state";
 import { EllipsisIcon, LogOutIcon, PanelLeftIcon, PinIcon, PinOffIcon, SearchIcon, SettingsIcon, SquarePenIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useRef, useState } from "react";
 import { ChatMenuItems, MENU_ITEM } from "./ChatMenu";
 import { modeOf, ModeName, ModeSwitch } from "./ModeSwitch";
+import { useSlidingTitle } from "./SlidingTitle";
 import { initialsOf } from "@/lib/initials";
+import { SessionList } from "@/remote/SessionList";
 import { SETTINGS_BUTTON } from "@/settings/parts";
 
 export const SIDEBAR_MIN = 200;
 export const SIDEBAR_MAX = 480;
 export const SIDEBAR_DEFAULT = 260;
 
-export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; onNavigate?: () => void }) {
+export function Sidebar({ onCollapse, onNavigate }: { /** None: it can't be closed. */ onCollapse?: () => void; onNavigate?: () => void }) {
   const { chats, path, navigate, setDialog } = useApp();
   const mode = modeOf(path);
   const pinned = chats.filter((c) => c.pinned);
@@ -33,10 +36,12 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
     <div className="flex h-full min-h-0 flex-col bg-sidebar">
       {/* px-2 puts the collapse icon above the rows' icons, and in the same place as the top bar's when closed. */}
       <div className="flex h-14 shrink-0 items-center px-2">
-        <IconButton label="Close sidebar" onClick={onCollapse}>
-          <PanelLeftIcon />
-        </IconButton>
-        <div className="flex min-w-0 flex-1 pr-1">
+        {onCollapse && (
+          <IconButton label="Close sidebar" onClick={onCollapse}>
+            <PanelLeftIcon />
+          </IconButton>
+        )}
+        <div className={cn("flex min-w-0 flex-1 pr-1", !onCollapse && "pl-2.5")}>
           <ModeName mode={mode} />
         </div>
         <ModeSwitch />
@@ -68,14 +73,14 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
 
       {/* A 6 px scrollbar in a space kept for it, plus 1 px: the same 7 px as px-2, so the rows' "..." stay
           under the gear whether the list scrolls or not. */}
-      <nav className="fade-end thin-scroll sidebar-scroll min-h-0 flex-1 overflow-y-auto pb-5 pl-2 pr-px" aria-label="Chats">
+      <nav className="fade-end thin-scroll sidebar-scroll min-h-0 flex-1 overflow-y-auto pb-5 pl-2 pr-px" aria-label={mode === "chat" ? "Chats" : "Sessions"}>
         {mode === "chat" ? (
           <>
             {pinned.length > 0 && <Section title="Pinned" chats={pinned} path={path} go={go} />}
             <Section title="Recents" chats={recents} path={path} go={go} empty="No chats yet" />
           </>
         ) : (
-          <p className="px-2.5 pt-2 text-muted-foreground">Nothing here yet</p>
+          <SessionList path={path} go={go} alone={!onCollapse} />
         )}
       </nav>
 
@@ -157,18 +162,8 @@ function Section({
 function ChatRow({ chat, active, go }: { chat: ChatSummary; active: boolean; go: (to: string) => void }) {
   const { togglePin } = useApp();
   const [menuOpen, setMenuOpen] = useState(false);
-  const box = useRef<HTMLSpanElement>(null);
-  const text = useRef<HTMLSpanElement>(null);
-  const [overflow, setOverflow] = useState(0);
   const title = chat.title ?? "New chat";
-
-  // How far the title must scroll so its end shows (measured on hover, when the buttons take space).
-  const measure = () => {
-    if (box.current && text.current) setOverflow(Math.max(0, text.current.scrollWidth - box.current.clientWidth));
-  };
-  useLayoutEffect(measure, [title]);
-
-  const style = { "--overflow": `${overflow}px`, "--scroll-time": `${Math.max(0.6, overflow / 45)}s` } as CSSProperties;
+  const { node: name, measure } = useSlidingTitle(title);
 
   return (
     <div
@@ -176,8 +171,8 @@ function ChatRow({ chat, active, go }: { chat: ChatSummary; active: boolean; go:
         "group/row relative flex h-9 items-center rounded-lg transition-colors hover:bg-sidebar-hover",
         (active || menuOpen) && "bg-sidebar-active hover:bg-sidebar-active",
       )}
-      onMouseEnter={() => requestAnimationFrame(measure)}
-      onMouseLeave={() => requestAnimationFrame(measure)}
+      onMouseEnter={measure}
+      onMouseLeave={measure}
     >
       <button
         type="button"
@@ -186,11 +181,7 @@ function ChatRow({ chat, active, go }: { chat: ChatSummary; active: boolean; go:
         className={cn("flex h-full min-w-0 flex-1 items-center pl-2.5 text-left", menuOpen ? "pr-1" : "pr-2.5 group-hover/row:pr-1 [@media(hover:none)]:pr-1")}
         title={title}
       >
-        <span ref={box} className="title-box min-w-0 flex-1 overflow-hidden whitespace-nowrap" data-overflow={overflow > 0}>
-          <span ref={text} className="title-scroll inline-block" data-overflow={overflow > 0} style={style}>
-            {title}
-          </span>
-        </span>
+        {name}
         {chat.running && <span className="ml-2 size-1.5 shrink-0 animate-pulse rounded-full bg-primary" aria-label="Writing" />}
       </button>
       <div

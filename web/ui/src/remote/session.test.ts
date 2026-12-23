@@ -1,0 +1,108 @@
+import { describe, expect, test } from "bun:test";
+import { blocksOf, EMPTY, endOf, follow, type Live, merge, type Sent, settle, turnsOf } from "./session.ts";
+import type { Item, SessionEvent } from "./types.ts";
+
+const user = (id: string, text = id, from: "pi" | "hic" = "pi"): Item => ({ kind: "user", id, at: 1, text, from });
+const text = (id: string, t = id, open = false): Item => ({ kind: "text", id, at: 1, text: t, open });
+const run = (id: string, out = ""): Item => ({ kind: "tool", id, at: 1, tool: "run", state: "running", what: "x", out });
+const snap = (items: Item[], more = false): SessionEvent => ({ t: "snap", n: 0, items, more, last: true });
+const after = (...events: SessionEvent[]) => follow(EMPTY, events);
+const ids = (l: Live) => l.items?.map((i) => i.id);
+
+describe("a followed session", () => {
+  test("nothing is shown before the first snapshot is complete", () => {
+    const half = after({ t: "snap", n: 0, items: [user("a")] });
+    expect(half.items).toBeNull();
+    expect(ids(follow(half, [{ t: "snap", n: 1, items: [text("b")], last: true }]))).toEqual(["a", "b"]);
+  });
+
+  test("what comes between the parts of a snapshot is added after it", () => {
+    const l = after({ t: "snap", n: 0, items: [user("a")] }, { t: "add", id: "b", text: " more" }, { t: "item", item: user("c") }, { t: "snap", n: 1, items: [text("b")], last: true });
+    expect(ids(l)).toEqual(["a", "b", "c"]);
+    expect(l.items![1]).toMatchObject({ text: "b more" });
+  });
+
+  test("a snapshot that starts over replaces the half of another", () => {
+    expect(ids(after({ t: "snap", n: 0, items: [user("a")] }, snap([user("b")])))).toEqual(["b"]);
+  });
+
+  test("items: new ones at the end, known ones in place; more text and output", () => {
+    const l = after(snap([user("a"), text("b", "He", true), run("c", "1\n")]), { t: "add", id: "b", text: "llo" }, { t: "add", id: "c", text: "2\n" }, { t: "add", id: "nope", text: "x" }, { t: "item", item: text("d") }, { t: "item", item: text("b", "Hello.") });
+    expect(l.items).toEqual([user("a"), text("b", "Hello."), run("c", "1\n2\n"), text("d")].map((i) => expect.objectContaining(i)) as unknown as Item[]);
+  });
+
+  test("the state it had isn't changed", () => {
+    const one = after(snap([text("a", "x", true)]));
+    const items = one.items;
+    const two = follow(one, [{ t: "add", id: "a", text: "y" }]);
+    expect(items![0]).toMatchObject({ text: "x" });
+    expect(two.items![0]).toMatchObject({ text: "xy" });
+  });
+
+  test("facts, state and permission; a missing fact stays as it was", () => {
+    const l = after({ t: "facts", model: "M", level: "high", context: { used: 1, size: 2 } }, { t: "facts", level: "low" }, { t: "state", state: "idle", since: 5, ended: "done" }, { t: "replies", allowed: true });
+    expect(l).toMatchObject({ model: "M", level: "low", context: { used: 1, size: 2 }, state: "idle", since: 5, ended: "done", replies: true });
+  });
+
+  test("gone, and back with the next snapshot", () => {
+    const l = after(snap([user("a")]), { t: "gone", why: "lost" });
+    expect([l.gone, ids(l)]).toEqual(["lost", ["a"]]);
+    expect(follow(l, [snap([user("a")])]).gone).toBeNull();
+  });
+});
+
+describe("a new snapshot", () => {
+  test("what didn't change stays the same object", () => {
+    const old = [user("a"), text("b")];
+    const now = merge(old, [user("a"), text("b", "changed")], false).items;
+    expect(now[0]).toBe(old[0]!);
+    expect(now[1]).not.toBe(old[1]!);
+  });
+  test("earlier items that are known here stay, if they were only left out", () => {
+    const l = follow(after(snap([user("a"), text("b"), user("c")])), [snap([user("c"), text("d")], true)]);
+    expect([ids(l), l.more]).toEqual([["a", "b", "c", "d"], false]);
+    expect(ids(follow(l, [snap([user("x")], true)]))).toEqual(["x"]);
+    expect(ids(follow(l, [snap([user("c")])]))).toEqual(["c"]); // all there is: the others are really gone
+  });
+});
+
+test("a long output keeps its end, from the start of a line", () => {
+  expect(endOf("short")).toEqual({ out: "short", cut: false });
+  const { out, cut } = endOf(Array.from({ length: 5000 }, (_, i) => `line ${i}\n`).join(""));
+  expect(cut).toBe(true);
+  expect(out).toStartWith("line ");
+  expect(out).toEndWith("line 4999\n");
+  expect(out.length).toBeLessThan(12_100);
+});
+
+describe("turns", () => {
+  test("a message with what came after it; the beginning may have none", () => {
+    const t = turnsOf([text("x"), user("a"), text("b"), run("c"), user("d")], []);
+    expect(t.map((x) => [x.key, x.user?.id ?? null, x.rest.map((i) => i.id)])).toEqual([["x", null, ["x"]], ["a", "a", ["b", "c"]], ["d", "d", []]]);
+  });
+  test("those that didn't change stay the same objects", () => {
+    const [a, b, c, d] = [user("a"), text("b"), user("c"), text("d")];
+    const one = turnsOf([a, b, c, d], []);
+    const two = turnsOf([a, b, c, { ...d, text: "more" } as Item], one);
+    expect(two[0]).toBe(one[0]!);
+    expect(two[1]).not.toBe(one[1]!);
+  });
+  test("steps next to each other are one list", () => {
+    expect(blocksOf([run("a"), { kind: "thinking", id: "t", at: 1, text: "" }, text("b"), run("c")]).map((b) => ("steps" in b ? b.steps.map((s) => s.id) : b.key))).toEqual([["a", "t"], "b", ["c"]]);
+  });
+});
+
+describe("messages from here", () => {
+  const sent = (key: string, t: string, last: string | null, state: Sent["state"] = "there"): Sent => ({ key, text: t, state, after: last });
+  test("go once they're in the conversation, each for one", () => {
+    const list = [sent("1", "go on", "a"), sent("2", "go on", "a")];
+    expect(settle(list, [user("a", "go on", "hic")])).toBe(list); // that was before
+    expect(settle(list, [user("a"), user("b", "go on", "hic")]).map((m) => m.key)).toEqual(["2"]);
+    expect(settle(list, [user("a"), user("b", "go on", "hic"), user("c", " go on\n", "hic")])).toEqual([]);
+  });
+  test("not by what was typed in pi, and not when it didn't arrive", () => {
+    const list = [sent("1", "go on", null, "failed"), sent("2", "go on", null)];
+    expect(settle(list, [user("b", "go on", "pi")])).toBe(list);
+    expect(settle(list, [user("b", "go on", "hic")]).map((m) => m.key)).toEqual(["1"]);
+  });
+});

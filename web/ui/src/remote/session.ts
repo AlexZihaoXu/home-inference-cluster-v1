@@ -1,0 +1,198 @@
+// A followed session: what its stream says, put together. No React here, so it can be tested with bun test.
+
+import type { Context, Ended, Gone, Item, SessionEvent, SessionState } from "./types";
+
+export interface Live {
+  /** Null until the first snapshot is complete. */
+  items: Item[] | null;
+  /** Earlier items were left out. */
+  more: boolean;
+  state: SessionState;
+  since: number | null;
+  ended: Ended | null;
+  model: string | null;
+  level: string | null;
+  context: Context | null;
+  /** pi takes messages from here; null: not known yet. */
+  replies: boolean | null;
+  gone: Gone | null;
+  /** Snapshots so far. */
+  snaps: number;
+  /** A snapshot on its way, and what came meanwhile. */
+  coming: { items: Item[]; more: boolean; later: SessionEvent[] } | null;
+}
+
+export const EMPTY: Live = {
+  items: null, more: false, state: "idle", since: null, ended: null, model: null, level: null, context: null, replies: null, gone: null, snaps: 0, coming: null,
+};
+
+/** The newest are asked for most. */
+function placeOf(items: readonly Item[], id: string): number {
+  for (let i = items.length - 1; i >= 0; i--) if (items[i]!.id === id) return i;
+  return -1;
+}
+
+/** More than this of a command's output isn't kept; pi sends 8 KB of it at the end. */
+const OUT_MOST = 24_000;
+const OUT_KEPT = 12_000;
+/** The end of a long output, from the start of a line. */
+export function endOf(out: string): { out: string; cut: boolean } {
+  if (out.length <= OUT_MOST) return { out, cut: false };
+  const from = out.length - OUT_KEPT;
+  const line = out.indexOf("\n", from) + 1;
+  return { out: out.slice(line > 0 && line < from + 2000 ? line : from), cut: true };
+}
+
+function longer(item: Item, text: string): Item {
+  if (item.kind === "tool") {
+    const { out, cut } = endOf((item.out ?? "") + text);
+    return { ...item, out, cut: cut || item.cut };
+  }
+  return item.kind === "text" || item.kind === "thinking" || item.kind === "user" ? { ...item, text: item.text + text } : item;
+}
+
+const same = (a: Item, b: Item) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * What a new snapshot makes of the items: those that didn't change stay the same objects, so nothing is drawn again. If
+ * earlier ones were left out but are known here, they stay, so that nothing disappears above what one reads.
+ */
+export function merge(old: readonly Item[] | null, now: Item[], more: boolean): { items: Item[]; more: boolean; kept: boolean } {
+  if (!old?.length) return { items: now, more, kept: false };
+  const by = new Map(old.map((i) => [i.id, i]));
+  const items = now.map((i) => {
+    const was = by.get(i.id);
+    return was && same(was, i) ? was : i;
+  });
+  const first = more && now[0] ? placeOf(old, now[0].id) : -1;
+  return first > 0 ? { items: [...old.slice(0, first), ...items], more, kept: true } : { items, more, kept: false };
+}
+
+/** All of `events`, in order. */
+export function follow(live: Live, events: readonly SessionEvent[]): Live {
+  let s = live;
+  /** `s.items`, once it's a copy that can be changed. */
+  let own: Item[] | null = null;
+  const change = () => {
+    if (!own) s = { ...s, items: (own = [...(s.items ?? [])]) };
+    return own;
+  };
+  const one = (e: SessionEvent) => {
+    switch (e.t) {
+      case "snap": {
+        const coming = e.n === 0 || !s.coming ? { items: [], more: false, later: [] } : s.coming;
+        const next = { items: [...coming.items, ...(e.items ?? [])], more: coming.more || !!e.more, later: coming.later };
+        if (!e.last) {
+          s = { ...s, coming: next, gone: null };
+          return;
+        }
+        const m = merge(s.items, next.items, next.more);
+        own = null;
+        s = { ...s, items: m.items, more: m.kept ? live.more : m.more, snaps: s.snaps + 1, coming: null, gone: null };
+        next.later.forEach(one);
+        return;
+      }
+      case "item": {
+        if (s.coming) return void (s = { ...s, coming: { ...s.coming, later: [...s.coming.later, e] } });
+        if (!e.item?.id) return;
+        const items = change();
+        const at = placeOf(items, e.item.id);
+        if (at < 0) items.push(e.item);
+        else items[at] = e.item;
+        return;
+      }
+      case "add": {
+        if (s.coming) return void (s = { ...s, coming: { ...s.coming, later: [...s.coming.later, e] } });
+        const items = change();
+        const at = placeOf(items, e.id);
+        if (at >= 0) items[at] = longer(items[at]!, e.text);
+        return;
+      }
+      case "state":
+        s = { ...s, state: e.state, since: e.since ?? null, ended: e.ended ?? null };
+        return;
+      case "facts":
+        s = { ...s, model: e.model === undefined ? s.model : e.model, level: e.level === undefined ? s.level : e.level, context: e.context === undefined ? s.context : e.context };
+        return;
+      case "replies":
+        s = { ...s, replies: e.allowed };
+        return;
+      case "gone":
+        s = { ...s, gone: e.why ?? "lost", coming: null };
+    }
+  };
+  events.forEach(one);
+  return s;
+}
+
+/** A message with all that pi did until the next one. */
+export interface Turn {
+  key: string;
+  user: Extract<Item, { kind: "user" }> | null;
+  rest: Item[];
+}
+
+/** The items by message. Turns that didn't change stay the same objects. */
+export function turnsOf(items: readonly Item[], before: readonly Turn[]): Turn[] {
+  const out: Turn[] = [];
+  let from = 0;
+  const close = (to: number) => {
+    if (to === from) return;
+    const first = items[from]!;
+    const user = first.kind === "user" ? first : null;
+    const old = before[out.length];
+    const start = from + (user ? 1 : 0);
+    const kept = old && old.user === user && old.rest.length === to - start && old.rest.every((x, i) => x === items[start + i]);
+    out.push(kept ? old : { key: first.id, user, rest: items.slice(start, to) });
+    from = to;
+  };
+  items.forEach((x, i) => x.kind === "user" && close(i));
+  close(items.length);
+  return out;
+}
+
+/** What pi does between two texts belongs together: a list of short lines. */
+export type Block = { key: string; steps: Array<Extract<Item, { kind: "tool" | "thinking" }>> } | { key: string; item: Exclude<Item, { kind: "tool" | "thinking" }> };
+export function blocksOf(rest: readonly Item[]): Block[] {
+  const out: Block[] = [];
+  for (const item of rest) {
+    if (item.kind !== "tool" && item.kind !== "thinking") {
+      out.push({ key: item.id, item });
+      continue;
+    }
+    const last = out[out.length - 1];
+    if (last && "steps" in last) last.steps.push(item);
+    else out.push({ key: `s-${item.id}`, steps: [item] });
+  }
+  return out;
+}
+
+// ---- messages from here ----
+
+export interface Sent {
+  key: string;
+  text: string;
+  /** `there`: pi has it, and reads it when it can. */
+  state: "sending" | "there" | "failed";
+  why?: string;
+  /** The items known when it was sent end here. */
+  after: string | null;
+}
+
+/** Takes away what has arrived in the conversation: for each one, the first message with its text that came after it was sent. */
+export function settle(sent: readonly Sent[], items: readonly Item[]): readonly Sent[] {
+  if (!sent.length) return sent;
+  const used = new Set<string>();
+  const left = sent.filter((m) => {
+    if (m.state === "failed") return true;
+    const from = m.after === null ? 0 : placeOf(items, m.after) + 1;
+    for (let i = from; i < items.length; i++) {
+      const it = items[i]!;
+      if (it.kind !== "user" || it.from !== "hic" || used.has(it.id) || it.text.trim() !== m.text.trim()) continue;
+      used.add(it.id);
+      return false;
+    }
+    return true;
+  });
+  return left.length === sent.length ? sent : left;
+}

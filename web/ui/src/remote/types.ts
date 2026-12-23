@@ -1,0 +1,71 @@
+// What the server tells a page about remote sessions (docs/remote-sessions.md).
+
+export type SessionState = "working" | "question" | "idle";
+export type Ended = "done" | "stopped" | "error";
+export interface Context { used: number | null; size: number | null }
+
+/** A shared session in the list. What it's doing is only known while it's live. */
+export interface Row {
+  id: string;
+  name: string;
+  folder: string;
+  device: { id: string; name: string; os?: string };
+  live: boolean;
+  seenAt: number;
+  state: SessionState | null;
+  since: number | null;
+  ended: Ended | null;
+  model: string | null;
+  level: string | null;
+  context: Context | null;
+  replies: boolean | null;
+}
+
+interface Of<K extends string> { kind: K; id: string; at: number }
+export interface UserItem extends Of<"user"> { text: string; images?: number; from?: "pi" | "hic" }
+export interface TextItem extends Of<"text"> { text: string; open?: boolean }
+export interface ThinkingItem extends Of<"thinking"> { text: string; open?: boolean; ms?: number | null }
+export type Tool = "run" | "read" | "edit" | "write" | "list" | "find" | "search" | "page" | "other";
+export interface ToolItem extends Of<"tool"> {
+  tool: Tool;
+  /** pi's name for it. */
+  name?: string;
+  /** The command, path, query or address. */
+  what?: string;
+  state: "running" | "ok" | "error";
+  ms?: number | null;
+  add?: number;
+  del?: number;
+  lines?: number;
+  /** The end of what it wrote; `cut`: the beginning is missing. */
+  out?: string;
+  cut?: boolean;
+  results?: Array<{ title?: string; url: string; text?: string; date?: string }>;
+  page?: { url: string; title?: string };
+}
+export interface QuestionItem extends Of<"question"> {
+  title?: string;
+  text?: string;
+  options?: string[];
+  /** It takes a text. */
+  input?: boolean;
+  answer?: string | null;
+  by?: "pi" | "hic" | null;
+}
+export interface NoteItem extends Of<"note"> { text: string; sort?: "error" | "compacted" | "model" | "other" }
+export type Item = UserItem | TextItem | ThinkingItem | ToolItem | QuestionItem | NoteItem;
+
+export type Gone = "lost" | "off" | "closed" | "removed";
+
+/** What a session's stream sends. */
+export type SessionEvent =
+  | { t: "snap"; n: number; items: Item[]; more?: boolean; last?: boolean }
+  | { t: "item"; item: Item }
+  | { t: "add"; id: string; text: string }
+  | { t: "state"; state: SessionState; since?: number | null; ended?: Ended | null }
+  | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string }
+  | { t: "replies"; allowed: boolean }
+  | { t: "gone"; why?: Gone };
+
+/** The answer to a code: tries left, seconds to wait. */
+export interface PairAnswer { ok: boolean; left?: number | null; wait?: number | null }

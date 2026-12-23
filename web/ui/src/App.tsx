@@ -1,5 +1,5 @@
 // Layout: the sidebar (resizable on a desktop, a drawer on a phone), the top bar with the chat's title
-// menu and the incognito toggle, and the home or chat page.
+// menu and the incognito toggle, and the home or chat page, or in Code a session of pi.
 
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { SettingsLayer } from "@/settings/SettingsPage";
 import { goSignIn } from "@/google/trip";
 import { AppProvider, useApp } from "@/state";
-import { ChevronDownIcon, PanelLeftIcon, SquarePenIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronLeftIcon, PanelLeftIcon, SquarePenIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AppDialogs, ChatMenuItems } from "./components/ChatMenu";
 import { ChatPage } from "./components/ChatPage";
@@ -22,9 +22,12 @@ import { LinkDialogHost } from "./components/LinkDialog";
 import { Composer } from "./components/Composer";
 import { ChooseOwnPassword, CreateAdmin, SetupClosed, SignIn, Unreachable } from "./components/SignIn";
 import { IncognitoIcon } from "./components/IncognitoIcon";
-import { CodePage, type Mode, modeOf } from "./components/ModeSwitch";
+import { CODE_PATH, type Mode, modeOf } from "./components/ModeSwitch";
 import { setTabTitle } from "./lib/tab-title";
 import { PanelPlace } from "./files/panel-host";
+import { CodePage, SessionHead, sessionOf } from "./remote/CodePage";
+import { useRows } from "./remote/rows";
+import type { Row } from "./remote/types";
 import { clamp, IconButton, ResizeHandle, Sidebar, SIDEBAR_DEFAULT } from "./components/Sidebar";
 
 const WIDTH_KEY = "sidebar-width";
@@ -76,7 +79,9 @@ function Shell() {
   // While a chat loads, the list knows its name; if that doesn't either, the tab stays as it is.
   const listed = chats.find((c) => c.id === chatId);
   const shown = chat && chat.id === chatId ? { ...chat, title: listed?.title ?? chat.title } : listed;
-  const here = mode === "code" ? "Code" : !chatId ? "Chat" : !shown ? null : shown.incognito ? "Chat" : (shown.title ?? "New chat");
+  const sessions = useRows(mode === "code");
+  const session = sessions?.find((r) => r.id === sessionOf(path)) ?? null;
+  const here = mode === "code" ? (!sessions ? null : (session?.name ?? "Code")) : !chatId ? "Chat" : !shown ? null : shown.incognito ? "Chat" : (shown.title ?? "New chat");
   useEffect(() => {
     if (here !== null) setTabTitle(here);
   }, [here, path]);
@@ -86,6 +91,11 @@ function Shell() {
   useEffect(() => {
     if (!chatId) setChat(null);
   }, [chatId]);
+  // On a phone Code's list is a page, not a drawer.
+  const listPage = mobile && mode === "code" && !sessionOf(path);
+  useEffect(() => {
+    if (mode === "code") setDrawer(false);
+  }, [mode]);
   const onChat = useCallback((c: ChatSummary | null) => setChat(c), []);
 
   // Opening and closing slides (index.css .slide-*); only then, so dragging the edge follows the pointer.
@@ -133,6 +143,11 @@ function Shell() {
         </Sheet>
       )}
       <PanelPlace>
+      {listPage ? (
+        <main className="min-w-0 flex-1 pb-[env(safe-area-inset-bottom)] [background:var(--sidebar)]">
+          <Sidebar />
+        </main>
+      ) : (
       <main className="flex min-w-0 flex-1 flex-col">
         <TopBar
           chat={(chatId && shown) || null}
@@ -141,12 +156,14 @@ function Shell() {
           showSidebarButton={mobile || !open}
           onSidebar={() => (mobile ? setDrawer(true) : slideTo(true))}
           mobile={mobile}
+          session={session}
         />
         {bootError && (
           <div className="mx-auto mt-2 rounded-lg bg-destructive/8 px-3 py-2 text-destructive">Can't reach the server: {bootError}</div>
         )}
-        {mode === "code" ? <CodePage /> : chatId ? <ChatPage chatId={chatId} onChat={onChat} /> : <HomePage />}
+        {mode === "code" ? <CodePage path={path} /> : chatId ? <ChatPage chatId={chatId} onChat={onChat} /> : <HomePage />}
       </main>
+      )}
       </PanelPlace>
       <InlineCodeCopy />
     </div>
@@ -163,7 +180,7 @@ function Shell() {
 }
 
 function TopBar({
-  chat, inChat, mode, showSidebarButton, onSidebar, mobile,
+  chat, inChat, mode, showSidebarButton, onSidebar, mobile, session,
 }: {
   chat: ChatSummary | null;
   inChat: boolean;
@@ -171,9 +188,22 @@ function TopBar({
   showSidebarButton: boolean;
   onSidebar: () => void;
   mobile: boolean;
+  /** In Code: the open one. */
+  session: Row | null;
 }) {
   const { navigate, incognito, setIncognito, boot } = useApp();
   const minutes = Math.round((boot?.incognitoTtlS ?? 600) / 60);
+  const code = mode === "code";
+  if (code && mobile) {
+    return (
+      <header className="flex h-14 shrink-0 items-center px-2">
+        <IconButton label="All sessions" onClick={() => navigate(CODE_PATH)}>
+          <ChevronLeftIcon className="size-5" />
+        </IconButton>
+        {session && <SessionHead key={session.id} row={session} />}
+      </header>
+    );
+  }
   return (
     <header className="flex h-14 shrink-0 items-center gap-1 px-2 md:pr-3">
       {/* On a desktop these two slide in as the sidebar slides out; hidden, they take no room (nor the row's gap). */}
@@ -182,13 +212,13 @@ function TopBar({
         className={cn(
           "flex shrink-0 gap-1 [overflow-clip-margin:4px] overflow-clip", // the margin keeps focus rings whole
           !mobile && "slide-buttons",
-          !mobile && (showSidebarButton ? "w-19 opacity-100" : "-mr-1 w-0 opacity-0"),
+          !mobile && (showSidebarButton ? (code ? "w-9 opacity-100" : "w-19 opacity-100") : "-mr-1 w-0 opacity-0"),
         )}
       >
         <IconButton label="Open sidebar" onClick={onSidebar}>
           <PanelLeftIcon />
         </IconButton>
-        {(inChat || !mobile) && (
+        {!code && (inChat || !mobile) && (
           <IconButton label="New chat" onClick={() => navigate("/")}>
             <SquarePenIcon />
           </IconButton>
@@ -210,8 +240,8 @@ function TopBar({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      <div className="flex-1" />
-      {mode === "code" ? null : inChat ? (
+      {code && session ? <SessionHead key={session.id} row={session} /> : <div className="flex-1" />}
+      {code ? null : inChat ? (
         chat?.incognito && (
           <Tooltip>
             <TooltipTrigger asChild>

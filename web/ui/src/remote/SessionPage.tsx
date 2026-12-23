@@ -1,0 +1,196 @@
+// One session, followed live: the conversation, the state, and the box to answer it.
+
+import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
+import { Message, MessageActions } from "@/components/ai-elements/message";
+import { SourcesContext } from "@/components/SourceChip";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { useStable } from "@/lib/use-stable";
+import { useApp } from "@/state";
+import { ChevronLeftIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { remote } from "./calls";
+import { Pair } from "./Pair";
+import { type Answering, AnsweringContext } from "./Question";
+import { ReplyBox } from "./ReplyBox";
+import { type Live, type Sent, type Turn, turnsOf } from "./session";
+import { StateLine } from "./StateLine";
+import { Bubble, Turns } from "./Turns";
+import type { Item, Row } from "./types";
+import { useLive } from "./use-live";
+import { useSent } from "./use-sent";
+import { sourcesOf } from "./web-items";
+
+/** A short break of the connection isn't the end: only one of this length counts as offline. */
+const AWAY_MS = 2000;
+
+/** Whether `on` has been so for a while. */
+function useLasting(on: boolean, ms: number): boolean {
+  const [lasting, setLasting] = useState(false);
+  useEffect(() => {
+    if (!on) return setLasting(false);
+    const t = setTimeout(() => setLasting(true), ms);
+    return () => clearTimeout(t);
+  }, [on, ms]);
+  return on && lasting;
+}
+
+/** `row`: null once it was taken off the list. Mounted anew for each session. */
+export function SessionPage({ id, row }: { id: string; row: Row | null }) {
+  const { navigate, notify } = useApp();
+  const known = useRef(row);
+  if (row) known.current = row;
+  const where = known.current?.device.name ?? "that computer";
+
+  const [ended, setEnded] = useState(false);
+  const listed = !!row?.live;
+  const away = useLasting(!listed, AWAY_MS);
+  const { live, broken } = useLive(id, listed || (!away && !ended));
+  const over = live.gone !== null && live.gone !== "lost" && !listed;
+  useEffect(() => setEnded(over), [over]);
+  const offline = away || over || row === null;
+
+  const { items } = live;
+  const { sent, send, drop } = useSent(id, items);
+  const turns = useTurns(items);
+  const sources = useSources(items);
+
+  // It opens at its end, at once. Later the view glides there when something is added.
+  const [landed, setLanded] = useState(false);
+  const there = items !== null;
+  useEffect(() => {
+    if (!there) return;
+    const t = setTimeout(() => setLanded(true), 600);
+    return () => clearTimeout(t);
+  }, [there]);
+
+  const open = !offline && live.replies === true;
+  const answerIt = useStable((item: string, a: { choice: number } | { text: string }) =>
+    remote.answer(id, item, a).then(() => {}, (err: Error) => {
+      notify(err.message);
+      throw err;
+    }),
+  );
+  const answering = useMemo<Answering>(() => ({ answer: open ? answerIt : null, where, locked: !offline && live.replies === false }), [open, answerIt, where, offline, live.replies]);
+  const stop = useStable(() => remote.stop(id).catch((err: Error) => {
+    notify(err.message);
+    throw err;
+  }));
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {items === null ? (
+        <Waiting where={where} />
+      ) : (
+        <Conversation resize={landed ? "smooth" : "instant"} className="remote-in" data-still={offline || broken || live.state === "idle" || undefined}>
+          <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-6 pb-10 md:px-6">
+            {live.more && <p className="pb-4 text-center text-[13px] text-muted-foreground">The beginning is only in pi: this session is too long to show all of it.</p>}
+            {items.length === 0 && !sent.length && <p className="pt-[18vh] text-center text-[15px] text-muted-foreground">Nothing was said in this session yet.</p>}
+            <SourcesContext.Provider value={sources}>
+              <AnsweringContext.Provider value={answering}>
+                <Turns turns={turns} landed={landed} busy={live.state === "working"} />
+              </AnsweringContext.Provider>
+            </SourcesContext.Provider>
+            {sent.map((m) => (
+              <SentMessage key={m.key} m={m} working={live.state !== "idle"} again={open ? () => (drop(m.key), send(m.text)) : null} onDrop={() => drop(m.key)} />
+            ))}
+            <Thinks live={live} on={!offline && !broken} />
+          </ConversationContent>
+          <ConversationScrollButton />
+        </Conversation>
+      )}
+      <div className="mx-auto w-full max-w-[810px] px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
+        {offline ? (
+          <Offline where={where} why={live.gone} onLeave={() => navigate("/code")} />
+        ) : (
+          items !== null && (
+            <div className="remote-in flex flex-col gap-2.5">
+              <StateLine live={live} broken={broken} />
+              {live.replies === false ? (
+                <Pair id={id} where={where} off={broken} />
+              ) : live.replies ? (
+                <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} onSend={send} onStop={stop} />
+              ) : null}
+            </div>
+          )
+        )}
+      </div>
+    </div>
+  );
+}
+
+function useTurns(items: Item[] | null): Turn[] {
+  const last = useRef<Turn[]>([]);
+  return useMemo(() => (last.current = turnsOf(items ?? [], last.current)), [items]);
+}
+
+/** A new map only when something was found or read. */
+function useSources(items: Item[] | null) {
+  const web = useRef<Item[]>([]);
+  const now = (items ?? []).filter((i) => i.kind === "tool" && (i.tool === "search" || i.tool === "page"));
+  if (now.length !== web.current.length || now.some((x, i) => x !== web.current[i])) web.current = now;
+  const list = web.current;
+  return useMemo(() => sourcesOf(list), [list]);
+}
+
+/** The dot of the chat, while pi works and nothing else on the page moves. */
+function Thinks({ live, on }: { live: Live; on: boolean }) {
+  const moves = live.items?.slice(-20).some((i) => (i.kind === "tool" && i.state === "running") || ((i.kind === "text" || i.kind === "thinking") && i.open));
+  if (!on || live.state !== "working" || moves) return null;
+  return <div className="pending-dot my-2 shrink-0" aria-label="Working" />;
+}
+
+function Waiting({ where }: { where: string }) {
+  return (
+    <div className="flex flex-1 items-center justify-center p-6">
+      <p className="remote-late flex items-center gap-3 text-[15px] text-muted-foreground" role="status">
+        <span className="pending-dot shrink-0" aria-hidden />
+        Getting it from {where}…
+      </p>
+    </div>
+  );
+}
+
+/** A message from here, until pi has read it. */
+function SentMessage({ m, working, again, onDrop }: { m: Sent; working: boolean; again: (() => void) | null; onDrop: () => void }) {
+  return (
+    <Message from="user" className="remote-in pt-2 pb-0">
+      <Bubble text={m.text} className={cn("transition-opacity duration-300", m.state === "sending" && "opacity-60", m.state === "failed" && "opacity-60")} />
+      {/* As high as the row under a message that arrived. */}
+      <MessageActions className="min-h-7 max-w-full justify-end px-1 text-[13px] leading-5 text-muted-foreground">
+        {m.state === "failed" ? (
+          <>
+            <span className="min-w-0 text-destructive" role="alert">It didn't arrive. {m.why}</span>
+            {again && (
+              <Button variant="ghost" size="sm" className="h-7 rounded-full px-2.5 text-[13px] text-foreground" onClick={again}>
+                <RotateCwIcon className="!size-3.5" aria-hidden />
+                Send again
+              </Button>
+            )}
+            <Button variant="ghost" size="icon-sm" className="size-7 rounded-full text-muted-foreground" aria-label="Take it away" onClick={onDrop}>
+              <XIcon className="!size-3.5" aria-hidden />
+            </Button>
+          </>
+        ) : (
+          m.state === "there" && working && <span className="remote-in">Waiting for this step to end</span>
+        )}
+      </MessageActions>
+    </Message>
+  );
+}
+
+/** It went offline while it was open. What is on the page can still be read, but nothing can be done with it. */
+function Offline({ where, why, onLeave }: { where: string; why: Live["gone"]; onLeave: () => void }) {
+  const text = why === "off" ? "This session isn't shared any more." : why === "closed" ? `pi was closed on ${where}.` : why === "removed" ? "This session was removed." : `The connection to ${where} is gone.`;
+  return (
+    <div role="status" className="remote-in flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[28px] border bg-card py-2 pr-2 pl-5">
+      <div className="min-w-0 flex-1 basis-56 py-1.5 text-[15px] leading-6">
+        {text} {why === "lost" || !why ? <span className="text-muted-foreground">It goes on here once pi is back.</span> : null}
+      </div>
+      <Button variant="outline" className="rounded-full bg-card max-sm:mb-1 max-sm:-ml-2" onClick={onLeave}>
+        <ChevronLeftIcon aria-hidden />
+        All sessions
+      </Button>
+    </div>
+  );
+}

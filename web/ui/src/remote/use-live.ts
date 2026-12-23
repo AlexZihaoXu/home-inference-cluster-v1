@@ -1,0 +1,94 @@
+// Follows one session. What comes in is put together at most once a frame.
+
+import { normalizeMath } from "@/lib/math";
+import { loadMath, mathRenderer } from "@/lib/math-loader";
+import { useEffect, useRef, useState } from "react";
+import { EMPTY, follow, type Live } from "./session";
+import { stream } from "./stream";
+import type { SessionEvent } from "./types";
+
+const EVENTS = ["snap", "item", "add", "state", "facts", "replies", "gone"] as const;
+/** A break shorter than this isn't mentioned. */
+const PATIENCE_MS = 1500;
+/** Out of sight there are no frames. */
+const HIDDEN_MS = 500;
+
+const hasMath = (live: Live) => live.items?.some((i) => i.kind === "text" && normalizeMath(i.text).hasMath) ?? false;
+
+export interface Following {
+  live: Live;
+  /** The connection broke a while ago: the page's own, or pi's. */
+  broken: boolean;
+}
+
+/** `on`: the session is live. Off, and for another session, it starts over. */
+export function useLive(id: string, on: boolean): Following {
+  const [live, setLive] = useState(EMPTY);
+  const [broken, setBroken] = useState(false);
+  const now = useRef(EMPTY);
+
+  useEffect(() => {
+    if (!on) return;
+    let queue: SessionEvent[] = [];
+    let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let patience: ReturnType<typeof setTimeout> | undefined;
+    let over = false;
+    let holding = false;
+
+    const whole = () => {
+      clearTimeout(patience);
+      patience = undefined;
+      setBroken(false);
+    };
+    const breaks = () => {
+      patience ??= setTimeout(() => setBroken(true), PATIENCE_MS);
+    };
+    const flush = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      frame = 0;
+      timer = undefined;
+      if (over || holding || !queue.length) return;
+      const events = queue;
+      queue = [];
+      const before = now.current;
+      const next = follow(before, events);
+      now.current = next;
+      if (next.gone === "lost") breaks();
+      else if (next.gone || next.snaps !== before.snaps) whole();
+      // Formulas don't show as source first and then jump.
+      if (!before.items && next.items && !mathRenderer() && hasMath(next)) {
+        holding = true;
+        void loadMath().catch(() => {}).then(() => {
+          holding = false;
+          if (over) return;
+          setLive(now.current);
+          flush();
+        });
+        return;
+      }
+      setLive(next);
+    };
+    const stop = stream(
+      `/api/remote/${encodeURIComponent(id)}/stream`,
+      EVENTS,
+      (t, data) => {
+        queue.push({ ...(data as object), t } as SessionEvent);
+        if (document.hidden) timer ??= setTimeout(flush, HIDDEN_MS);
+        else frame ||= requestAnimationFrame(flush);
+      },
+      breaks,
+    );
+    return () => {
+      over = true;
+      stop();
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      clearTimeout(patience);
+      setBroken(false);
+    };
+  }, [id, on]);
+
+  return { live, broken };
+}

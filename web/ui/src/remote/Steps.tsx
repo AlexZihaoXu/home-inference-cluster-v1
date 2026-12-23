@@ -1,0 +1,139 @@
+// One step of pi, in the look of the web chat's steps (WebSteps.tsx). Web searches and pages are drawn by those themselves.
+
+import { FolderTreeIcon } from "@/components/icons/FolderTreeIcon";
+import { ScanTextIcon } from "@/components/icons/ScanTextIcon";
+import { WritingIcon } from "@/components/icons/WritingIcon";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { CAP, FOLD, ROW, RowChevron, StepLine } from "@/components/WebSteps";
+import { Changes } from "@/files/Changes";
+import "@/files/files.css";
+import { seconds } from "@/lib/timeline";
+import { cn } from "@/lib/utils";
+import { FilePenIcon, FileSearchIcon, FileTextIcon, LoaderCircleIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Output } from "./Output";
+import type { Tool, ToolItem } from "./types";
+import { webStep } from "./web-items";
+import { pathParts } from "./words";
+
+/** While it runs, done, and when it didn't work. */
+const VERBS: Record<Exclude<Tool, "search" | "page">, [string, string, string]> = {
+  run: ["Running", "Ran", "Failed"],
+  read: ["Reading", "Read", "Couldn't read"],
+  edit: ["Editing", "Edited", "Couldn't edit"],
+  write: ["Writing", "Wrote", "Couldn't write"],
+  list: ["Listing files", "Listed files", "Couldn't list files"],
+  find: ["Looking for", "Looked for", "Couldn't look for"],
+  other: ["Using", "Used", "Didn't work"],
+};
+const PATHS: ReadonlySet<Tool> = new Set(["read", "edit", "write", "list"]);
+
+/** A command that runs this long shows what it writes; one that is done goes on showing it this long. */
+const OPENS_MS = 500;
+const CLOSES_MS = 900;
+/** Longer ones don't fit on a line, on most screens. */
+const LONG = 48;
+const int = (n: number) => n.toLocaleString("en-US");
+
+export const ToolLine = memo(function ToolLine({ item, fresh }: { item: ToolItem; fresh: boolean }) {
+  return item.tool === "search" || item.tool === "page" ? <WebLine item={item} fresh={fresh} /> : <Line item={item} fresh={fresh} />;
+});
+
+function WebLine({ item, fresh }: { item: ToolItem; fresh: boolean }) {
+  return <StepLine step={useMemo(() => webStep(item), [item])} live={fresh} />;
+}
+
+function Icon({ item, fresh }: { item: ToolItem; fresh: boolean }) {
+  const [appears] = useState(fresh);
+  const cls = "size-3.5 shrink-0";
+  if (item.state === "error") return <TriangleAlertIcon className={cls} aria-hidden />;
+  const on = item.state === "running";
+  switch (item.tool) {
+    case "run": return on ? <LoaderCircleIcon className={cn(cls, "animate-spin")} aria-hidden /> : <TerminalIcon className={cls} aria-hidden />;
+    case "read": return on ? <ScanTextIcon on className={cls} /> : <FileTextIcon className={cls} aria-hidden />;
+    case "edit": case "write": return on ? <WritingIcon on className={cls} /> : <FilePenIcon className={cls} aria-hidden />;
+    case "list": return <FolderTreeIcon draws={appears} className={cls} />;
+    case "find": return <FileSearchIcon className={cn(cls, on && "searching")} aria-hidden />;
+    default: return on ? <LoaderCircleIcon className={cn(cls, "animate-spin")} aria-hidden /> : <WrenchIcon className={cls} aria-hidden />;
+  }
+}
+
+function What({ item }: { item: ToolItem }): ReactNode {
+  const what = item.what ?? "";
+  if (item.tool === "run") return <span className="min-w-0 truncate font-mono text-[13px]">{what.trimStart().split("\n")[0]}</span>;
+  if (PATHS.has(item.tool)) {
+    // What is cut off is the folder, not the file's name.
+    const { dir, name } = pathParts(what);
+    return (
+      <span className="flex min-w-0 items-baseline">
+        {dir && <span className="min-w-0 truncate">{dir}</span>}
+        <span className={cn("max-w-full truncate", dir ? "shrink-0" : "min-w-0")}>{name}</span>
+      </span>
+    );
+  }
+  return <span className="min-w-0 truncate">{item.tool === "other" ? [item.name, what].filter(Boolean).join(" ") : what}</span>;
+}
+
+function Line({ item, fresh }: { item: ToolItem; fresh: boolean }) {
+  const running = item.state === "running";
+  const tool = item.tool as keyof typeof VERBS;
+  const verb = VERBS[tool][running ? 0 : item.state === "error" ? 2 : 1];
+  const what = item.what || (tool === "other" ? item.name : "");
+  const out = item.out ?? "";
+  const long = !!item.what && (item.what.length > LONG || item.what.includes("\n"));
+  const opens = !!out.trim() || long || item.lines !== undefined;
+  const took = tool === "run" && !running && item.ms != null && item.ms >= 1000 ? seconds(item.ms) : null;
+
+  // What a command writes is seen while it runs, and folds away once it's done, unless the reader opened or closed it.
+  const shows = running && tool === "run" && !!out.trim();
+  const [open, setOpen] = useState(shows && !fresh);
+  const touched = useRef(false);
+  useEffect(() => {
+    if (touched.current) return;
+    if (!shows && !open) return;
+    const t = setTimeout(() => setOpen(shows), shows ? OPENS_MS : CLOSES_MS);
+    return () => clearTimeout(t);
+  }, [shows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const line = (
+    <>
+      <Icon item={item} fresh={fresh} />
+      <span className="flex min-w-0 items-baseline gap-1.5">
+        <span className={cn("shrink-0", running && "shimmer-text")}>{what ? `${verb}:` : verb}</span>
+        {what && <What item={item} />}
+        <Changes added={item.add} removed={item.del} className="shrink-0" />
+        {took && <span className="shrink-0 pl-1 text-[13px] tabular-nums">{took}</span>}
+      </span>
+    </>
+  );
+  if (!opens) return <div className={cn(ROW, "hover:text-muted-foreground")}>{line}</div>;
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={(o) => {
+        touched.current = true;
+        setOpen(o);
+      }}
+      className="not-prose min-w-0"
+    >
+      <CollapsibleTrigger className={ROW}>
+        {line}
+        <RowChevron />
+      </CollapsibleTrigger>
+      <CollapsibleContent className={FOLD}>
+        {tool === "run" || out.trim() ? (
+          <div className="pt-1.5 pb-2">
+            <Output text={out} cut={item.cut} live={running} command={long ? item.what : undefined} diff={tool === "edit"} />
+          </div>
+        ) : (
+          <div className={cn("pt-1 pb-1", CAP)}>
+            <div className="ml-[7px] border-l-2 border-border pl-4 text-[13px] text-muted-foreground">
+              {long && <p className="break-words whitespace-pre-wrap">{item.what}</p>}
+              {item.lines !== undefined && <p>{item.lines === 1 ? "1 line" : `${int(item.lines)} lines`}</p>}
+            </div>
+          </div>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
