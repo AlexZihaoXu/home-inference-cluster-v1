@@ -321,6 +321,8 @@ with. A simple program can also do without computing: it uses the last `X-Thread
 
 - The server remembers for about 10 minutes after a conversation's last request, in memory only, and with limited room: any name
   can be gone at any time. Nothing is lost by it but the time to send everything.
+- The node remembers in the same way, for the web app too: every conversation, incognito chats as well, stays in the node's memory for up
+  to about 10 minutes after its last use. Deleting a chat doesn't take it out sooner.
 - Names belong to the person, not to the key: another key of the same person can go on. For anyone else a name is
   as unknown as one that never was. What else stands in `thread` is ignored.
 - The [limits](#7-limits) are on the whole conversation, however it was sent, and `usage` counts all of it.

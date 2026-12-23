@@ -42,6 +42,8 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
   if (row) known.current = row;
   const where = known.current?.device.name ?? "that computer";
 
+  const isNew = known.current?.device.new === true;
+
   const [ended, setEnded] = useState(false);
   const listed = !!row?.live;
   const away = useLasting(!listed, AWAY_MS);
@@ -107,9 +109,13 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
             <div className="remote-in flex flex-col gap-2.5">
               <StateLine live={live} broken={broken} />
               {live.replies === false ? (
-                <Pair id={id} where={where} off={broken} />
+                <Pair id={id} where={where} isNew={isNew} off={broken} />
               ) : live.replies ? (
-                <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} onSend={send} onStop={stop} />
+                <>
+                  {/* It says itself that it takes replies: nobody typed a code here. */}
+                  {isNew && <p className="px-2 text-[14px] leading-5 text-pretty text-muted-foreground">This computer is new here: only write to it if you shared this session yourself.</p>}
+                  <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} onSend={send} onStop={stop} />
+                </>
               ) : null}
             </div>
           )

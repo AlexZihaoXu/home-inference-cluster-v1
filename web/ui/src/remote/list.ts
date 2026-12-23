@@ -14,13 +14,14 @@ export function change(name: string, data: unknown, old: Row[] | null): Row[] | 
   return !old ? old : old.some((r) => r.id === row.id) ? old.map((r) => (r.id === row.id ? row : r)) : [...old, row];
 }
 
-export interface Computer { id: string; name: string; os: string; live: boolean; rows: Row[] }
+export interface Computer { id: string; name: string; os: string; live: boolean; new: boolean; rows: Row[] }
 /** By computer: those with live sessions first, then by name. In each, the live ones keep their order and the others follow, the last seen first. */
 export function byComputer(list: readonly Row[]): Computer[] {
   const all = new Map<string, Computer>();
   for (const r of list) {
-    const c = all.get(r.device.id) ?? { id: r.device.id, name: r.device.name, os: r.device.os ?? "", live: false, rows: [] };
+    const c = all.get(r.device.id) ?? { id: r.device.id, name: r.device.name, os: r.device.os ?? "", live: false, new: false, rows: [] };
     if (r.live) [c.live, c.name] = [true, r.device.name];
+    c.new ||= r.device.new === true;
     c.rows.push(r);
     all.set(r.device.id, c);
   }

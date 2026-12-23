@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 
-/** Migration 18: pi sessions shown on the Code page (remote/). Only the row: what happens in a session is stored nowhere. */
+/** Migration 18: pi sessions shown on the Code page (remote/). Only the row, and
+ * since when a computer is known: what happens in a session is stored nowhere. */
 export function migrateRemote(db: Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS remote_sessions (
@@ -15,6 +16,13 @@ export function migrateRemote(db: Database) {
       created_at INTEGER NOT NULL,
       seen_at INTEGER NOT NULL,
       UNIQUE (user_id, device_id, session_id)
+    );
+    CREATE TABLE IF NOT EXISTS remote_devices (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      device_id TEXT NOT NULL,
+      first_seen_at INTEGER NOT NULL,
+      paired_at INTEGER, -- when a code was typed here that this computer took
+      PRIMARY KEY (user_id, device_id)
     );
   `);
 }

@@ -19,6 +19,16 @@ const text = (v: unknown, max = MAX_TEXT) => (typeof v === "string" ? cut(v, max
 export const line = (v: unknown, max: number) => (typeof v === "string" ? cut(v.slice(0, max * 4).replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim(), max) : undefined);
 const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER ? Math.round(v) : undefined);
 const oneOf = <T extends string>(v: unknown, all: readonly T[]) => (all.includes(v as T) ? (v as T) : undefined);
+/** Characters that nobody sees, or that change the order of others: control, direction, width 0, tags, halves. (Not the joiners
+ * U+200C and U+200D, which some languages and emoji need.) */
+const UNSEEN = /[^\P{Cc}\n\t]|[\u00ad\u061c\u115f\u1160\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0\u{e0000}-\u{e0fff}]|\p{Cs}/gu;
+/** A text someone decides by, without those. `whole`: it's still all that pi sent. */
+function shown(v: unknown, max: number): { text: string; whole: boolean } {
+  if (typeof v !== "string") return { text: "", whole: v === undefined };
+  const all = v.replaceAll("\r\n", "\n");
+  const text = cut(all, max).replace(UNSEEN, "");
+  return { text, whole: text.length === all.length };
+}
 /** An id pi made: of an item, a session, a computer. It's only ever compared and handed back. */
 export const id = (v: unknown, max = 200) => (typeof v === "string" && v.length >= 1 && v.length <= max && !/\p{C}/u.test(v) ? v : undefined);
 
@@ -54,10 +64,16 @@ export function item(v: unknown): Json | null {
       };
     }
     case "question": {
-      // All options or none: the answer names one by its place.
-      const options = v.options === undefined ? [] : v.options;
-      if (!Array.isArray(options) || options.length > MAX_OPTIONS || !options.every((o) => typeof o === "string")) return null;
-      return { ...common, title: text(v.title, 1000) ?? "", text: text(v.text, 16 * 1024), options: options.map((o: string) => cut(o, 1000)), input: v.input === true, answer: text(v.answer, 16 * 1024), by: oneOf(v.by, ["pi", "hic"]) };
+      // Nobody should say yes to something they can't see all of: if a part is missing, by pi's word or by our limits, it's
+      // only answered on the computer.
+      const [title, more] = [shown(v.title, 1000), shown(v.text, 16 * 1024)];
+      const given = v.options === undefined ? [] : v.options;
+      const options = Array.isArray(given) && given.length <= MAX_OPTIONS ? given.map((o) => shown(o ?? null, 1000)) : null;
+      const there = v.there === true || v.cut === true || !options || ![title, more, ...options].every((x) => x.whole);
+      return {
+        ...common, title: title.text, text: v.text === undefined ? undefined : more.text, options: there ? [] : options.map((o) => o.text), input: !there && v.input === true, there: there || undefined,
+        answer: typeof v.answer === "string" ? shown(v.answer, 16 * 1024).text : undefined, by: oneOf(v.by, ["pi", "hic"]),
+      };
     }
     case "note":
       return { ...common, text: text(v.text, 16 * 1024) ?? "", sort: oneOf(v.sort, ["error", "compacted", "model", "other"]) ?? "other" };

@@ -19,6 +19,7 @@ const OFFLINE = "This session isn't connected right now.";
 /** Why pi refused. Only these are known: what a computer writes there isn't shown as ours. */
 const WHY: Record<string, string> = {
   permission: "This computer hasn't allowed replies from here.",
+  there: "Part of this question is only shown on the computer. Answer it there.",
   answered: "This question isn't open any more.",
   empty: "The message is empty.",
   long: "The message is too long.",
@@ -136,6 +137,7 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
       const { row, body } = await sent(c, me);
       const item = idOf(body.item);
       if (item === undefined) throw new HttpError(400, "unknown question");
+      if (hub.onlyThere(row, item)) throw new HttpError(409, WHY.there!);
       const { choice } = body;
       if (choice === undefined) return answer(await hub.command(row, { t: "answer", item, text: words(body.text, "answer") }));
       if (!Number.isInteger(choice) || (choice as number) < 0 || (choice as number) > 1000) throw new HttpError(400, "unknown choice");
@@ -167,7 +169,9 @@ export const remoteKeyRoutes = ({ hub, rows }: Pick<RemoteDeps, "hub" | "rows">)
   withKey("DELETE", `${REMOTE_PATH}/device`, (c, key) => {
     const id = idOf(c.url.searchParams.get("id"));
     if (id === undefined) throw new ApiError(400, "missing_required_parameter", "Say which computer with ?id=.", "id");
-    hub.remove(key.user_id, rows.ofDevice(key.user_id, deviceId(key.user_id, id)));
+    const device = deviceId(key.user_id, id);
+    hub.remove(key.user_id, rows.ofDevice(key.user_id, device));
+    rows.forget(key.user_id, device);
     return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   }),
 ];
