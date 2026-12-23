@@ -93,6 +93,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - **A session's stream** begins with `state`, `facts`, `replies`; 409 while it's offline. The data are the fields of pi's messages, without
   `t` and `to`. `snap` with `n: 0` starts over. `gone {why}`: `lost` (the stream stays, and goes on with a new `snap` when pi is back) or
   `off`, `closed`, `removed` (the stream ends).
+- **The code** has six letters or digits. The page shows them in pairs (K7 42 QM) and sends them in capitals without the gaps.
 - **The POSTs** answer once pi has: `code {code}` gives `{ok, left, wait}` and needs an open stream; `send {text}`, `answer {item, choice}` or
   `{item, text}`, `stop {}`, `off {}` give `{ok: true}`, or an error whose message is for people (409 refused or offline, 403 replies aren't
   allowed, 429 too many, 504 pi didn't answer).
