@@ -38,6 +38,10 @@ A node with only a web key gets no replies.
 The reply stays there, with all its slices and tool calls. If the node fails before anything was written, the next one gets it,
 each once. After that, what was written stays and the reply ends with a note.
 
+While more replies take turns than a node has slots, the server tells each page how long a round is and which part of it is its own. The
+page then shows the text at the average over one round, about half a round behind, instead of in bursts (`web/ui/src/lib/pace.ts`; Settings,
+General, "Even pace", saved in the browser). What is saved and what programs get isn't held back.
+
 **Only what's new goes there.** Nodes remember conversations for about 10 minutes ([node-api.md](node-api.md#sending-only-whats-new)),
 so the server sends each one only the messages it doesn't have, for the chats and for every program with an API key. It keeps the
 names of conversations (hashes) for that, never their content; pictures of a chat are only read from the disk when a node

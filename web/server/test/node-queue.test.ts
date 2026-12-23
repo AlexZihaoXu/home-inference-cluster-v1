@@ -278,6 +278,21 @@ describe("slices", () => {
     expect(rs[2]!.usage!.timings.queue_ms).toBeGreaterThan(2);
   });
 
+  test("while others wait it says how long a round is and which part of it is its own; alone it says nothing of it", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.delay = 1;
+    const q = new NodeQueue(3, { fetch: node.fetch });
+    q.turns.setSlots(2);
+    const rounds: Record<string, unknown[]> = { a: [], b: [], c: [] };
+    const say = (chat: string) => ask(q, { chat, onRound: (r) => rounds[chat]!.push(r) }).then(read);
+    await say("a");
+    expect(rounds.a!.length).toBeGreaterThan(0);
+    expect(rounds.a!.every((r) => r === null)).toBe(true);
+    await Promise.all(["a", "b", "c"].map(say));
+    // Nothing is measured yet: 3 tokens at 50 a second, over two thirds of the time.
+    for (const chat of ["b", "c"]) expect(rounds[chat]).toContainEqual({ ms: 90, share: 2 / 3 });
+  });
+
   test("a reply's next request goes on with its turn until it's used up", async () => {
     const node = new FakeNode(SCRIPT); // 9 tokens
     const q = new NodeQueue(20, { fetch: node.fetch });

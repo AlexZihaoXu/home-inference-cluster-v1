@@ -6,13 +6,16 @@ const KEY = "answers";
 export interface Prefs {
   /** The model may answer with widgets. Off: it isn't told about them; old ones still show. */
   widgets: boolean;
+  /** While replies take turns, their text comes at an even pace instead of in bursts. */
+  even: boolean;
 }
-export const DEFAULT_PREFS: Prefs = { widgets: true };
+export const DEFAULT_PREFS: Prefs = { widgets: true, even: true };
 
 export function parsePrefs(raw: string | null): Prefs {
   try {
     const v = JSON.parse(raw ?? "null") as Partial<Prefs> | null;
-    return { widgets: typeof v?.widgets === "boolean" ? v.widgets : DEFAULT_PREFS.widgets };
+    const flag = (k: keyof Prefs) => (typeof v?.[k] === "boolean" ? v[k] : DEFAULT_PREFS[k]);
+    return { widgets: flag("widgets"), even: flag("even") };
   } catch {
     return DEFAULT_PREFS;
   }

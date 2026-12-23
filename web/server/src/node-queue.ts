@@ -30,6 +30,9 @@ export interface Caller {
   /** true: it now waits for its turn; false: it's writing (again). Only called when it has to wait. `ahead`: it waits in line
    * to be let in at all, with so many people before it. */
   onWait?: (waiting: boolean, ahead: number | null) => void;
+  /** How long a round of all who take turns is, and the part of it in which this reply writes; null: nobody waits. Said at
+   * the start of each of its turns, and at the end of one when others wait. */
+  onRound?: (round: Round | null) => void;
   /** Whether another node could take the request as well. Asked when this one is full. */
   elsewhere?: () => boolean;
   /** Aborts when the node is taken away at once: what it was writing is over. */
@@ -37,6 +40,10 @@ export interface Caller {
   /** The messages have pictures by their id (nodes/threads.ts): this reads them, when they have to be sent. */
   pictures?: Pictures;
 }
+
+export interface Round { ms: number; share: number }
+/** Before anything was measured: tokens a second of one reply. */
+const SPEED_GUESS = 50;
 
 /** Why a request came to nothing. Nothing was written, so another node can have it. */
 export interface Failed {
@@ -117,6 +124,12 @@ export class Turns {
         t.tell(line.indexOf(t.person));
       }
     }
+  }
+
+  /** The part of the time in which each of those who take turns can write: 1 when nobody waits. */
+  get share(): number {
+    const n = this.busy + this.waiting.filter((t) => !t.short && this.may(t)).length;
+    return n > this.slots ? this.slots / n : 1;
   }
 
   /** How many write now, and how many wait. */
@@ -260,6 +273,11 @@ export class NodeQueue {
   /** How fast one reply is written, from the last ones; null when nothing was written yet. */
   get tokensPerS(): number | null {
     return this.written.tokens >= 100 && this.written.ms > 0 ? (this.written.tokens / this.written.ms) * 1000 : null;
+  }
+
+  private round(): Round | null {
+    const { share } = this.turns;
+    return share < 1 ? { ms: Math.round((this.slice() / (this.tokensPerS ?? SPEED_GUESS)) * 1000 / share), share } : null;
   }
 
   private measured(tokens: number, ms: number) {
@@ -441,6 +459,7 @@ export class NodeQueue {
           if (!c.short) turn.leave ??= () => this.turns.leave(c.person ?? c.chat);
           if (!resumeId) wait(false);
         }
+        c.onRound?.(this.round());
         if (turn.left <= 0) turn.left = this.slice();
         if (!resumeId) all.queuedMs = performance.now() - out.since;
         asked = true;
@@ -478,7 +497,10 @@ export class NodeQueue {
         resumeId = r.next;
         turn.left = 0;
         signal.throwIfAborted();
-        if (this.turns.someoneWaits) give();
+        if (this.turns.someoneWaits) {
+          c.onRound?.(this.round());
+          give();
+        }
       }
     } catch (err) {
       if (stopped()) {

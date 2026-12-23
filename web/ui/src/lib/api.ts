@@ -483,6 +483,8 @@ export interface RunSnapshot {
   phase: Phase;
   waiting?: boolean;
   ahead?: number | null;
+  /** It takes turns with others: how long a round is (ms), and the part of it in which it writes. */
+  round?: { ms: number; share: number } | null;
   status: "running" | "done" | "stopped" | "error";
   thinking: string;
   text: string;

@@ -280,7 +280,7 @@ export class NodeClient {
     widgets?: boolean;
   }): Promise<GenerateResult> {
     // Just after the start, or while nothing is known yet: what do the nodes say?
-    const caller: Caller = { chat: opts.sessionId, person: opts.person, category: "chat", since: opts.since ?? performance.now(), onWait: opts.sink.waiting, pictures: opts.pictures };
+    const caller: Caller = { chat: opts.sessionId, person: opts.person, category: "chat", since: opts.since ?? performance.now(), onWait: opts.sink.waiting, onRound: opts.sink.round, pictures: opts.pictures };
     if (!this.info) await this.pool.look();
     const model = this.modelFor(caller);
     const tools = opts.tools?.length && this.info?.capabilities?.tools === true ? opts.tools : [];

@@ -54,7 +54,7 @@ function AppearanceSettings() {
 }
 
 function AnswerSettings() {
-  const { widgets } = usePrefs();
+  const { widgets, even } = usePrefs();
   const { boot } = useApp();
   const id = useId();
   return (
@@ -68,6 +68,11 @@ function AnswerSettings() {
     )}
     <Row id={`${id}-widgets`} title="Widgets" description="Calculators, graphs, charts, checklists, diagrams, quizzes and small apps inside answers, where they help">
       <Switch.Root checked={widgets} onCheckedChange={(on) => setPrefs({ widgets: on })} aria-labelledby={`${id}-widgets`} className="wg-switch">
+        <Switch.Thumb className="wg-switch-thumb" />
+      </Switch.Root>
+    </Row>
+    <Row id={`${id}-even`} title="Even pace" description="When several replies take turns, text appears at a steady speed, a few seconds behind, instead of in bursts with pauses">
+      <Switch.Root checked={even} onCheckedChange={(on) => setPrefs({ even: on })} aria-labelledby={`${id}-even`} className="wg-switch">
         <Switch.Thumb className="wg-switch-thumb" />
       </Switch.Root>
     </Row>

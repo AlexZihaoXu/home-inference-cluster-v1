@@ -6,6 +6,7 @@
 // Persistence goes through a small interface: the partial reply and the new events are saved
 // about once a second, and the final message when the run ends.
 
+import type { Round } from "./node-queue.ts";
 import { type Delta, deltaSoFar } from "./files/delta.ts";
 import { deriveStats, type NodeFinal, type StoredStats } from "./stats.ts";
 import { countLines } from "./files/lines.ts";
@@ -18,7 +19,7 @@ export type Phase = "waiting" | "thinking" | "answering" | "tool" | "ended";
 export interface WireEvent {
   /** 0: progress that isn't kept or replayed (a file being written). */
   seq: number;
-  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "file" | "progress" | "wait" | "end" | "title" | "closed";
+  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "file" | "progress" | "wait" | "round" | "end" | "title" | "closed";
   data: Record<string, unknown>;
 }
 
@@ -48,6 +49,7 @@ export interface Snapshot {
   phase: Phase;
   /** The reply waits for its turn at the node (at first or in the middle). */
   waiting: boolean;
+  round: Round | null;
   /** It waits in line to be let in, with so many people before it. */
   ahead: number | null;
   status: RunStatus;
@@ -65,6 +67,8 @@ export interface Snapshot {
 export interface GenerateSink {
   /** The reply waits for its turn at the node, or goes on. */
   waiting(on: boolean, ahead?: number | null): void;
+  /** It takes turns with others: how long a round is, and its part of it. Null: it writes without a pause. */
+  round?(round: Round | null): void;
   thinking(delta: string): void;
   text(delta: string): void;
   /** A model turn begins (the first, or the next one after tool results). */
@@ -148,6 +152,7 @@ export class Run {
   private thinkingStartedAt: number | null = null;
   /** Since when it waits for its turn. That time isn't thinking time. */
   private waitingSince: number | null = null;
+  private round: Round | null = null;
   private ahead: number | null = null;
   private unsaved: WireEvent[] = [];
   /** A new model turn began: its first thinking or text starts a new paragraph. */
@@ -223,6 +228,15 @@ export class Run {
     this.waitingSince = on ? Date.now() : null;
     this.ahead = ahead;
     this.emit("wait", { on, ahead });
+  }
+
+  /** Only when it's really different: it's measured anew each time. */
+  onRound(round: Round | null) {
+    if (this.status !== "running") return;
+    const was = this.round;
+    if (round === was || (round && was && round.share === was.share && Math.abs(round.ms - was.ms) < was.ms / 5)) return;
+    this.round = round;
+    this.emit("round", { round });
   }
 
   private countWait() {
@@ -405,7 +419,7 @@ export class Run {
 
   snapshot(): Snapshot {
     return {
-      runId: this.id, chatId: this.chatId, messageId: this.messageId, seq: this.seq, phase: this.phase, waiting: this.waitingSince !== null, ahead: this.ahead,
+      runId: this.id, chatId: this.chatId, messageId: this.messageId, seq: this.seq, phase: this.phase, waiting: this.waitingSince !== null, ahead: this.ahead, round: this.round,
       status: this.status, thinking: this.thinking, text: this.text, thinkingMs: this.thinkingMs, startedAt: this.startedAt,
       steps: uiSteps({ v: 1, turns: this.turns }, this.status === "running"),
       rounds: uiRounds({ v: 1, turns: this.turns }) ?? [],
@@ -496,6 +510,7 @@ export class RunManager {
     run.emit("start", { runId: run.id, messageId, effort });
     const sink: GenerateSink = {
       waiting: (on, ahead) => run.onWaiting(on, ahead),
+      round: (r) => run.onRound(r),
       thinking: (d) => run.onThinking(d),
       text: (d) => {
         run.onText(d);

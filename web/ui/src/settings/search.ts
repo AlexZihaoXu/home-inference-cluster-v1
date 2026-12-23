@@ -19,6 +19,7 @@ export const ENTRIES: Entry[] = [
   { section: "general", title: "Accent", words: "color colour buttons links appearance" },
   { section: "general", title: "Reset to defaults", words: "undo original colors appearance" },
   { section: "general", title: "Model", words: "ai llm" },
+  { section: "general", title: "Even pace", words: "smooth steady speed bursts pauses waiting turn streaming text" },
   { section: "general", title: "Widgets", words: "graphs charts calculators quizzes diagrams apps interactive answers" },
   { section: "account", words: "profile me" },
   { section: "account", title: "Name", words: "rename profile" },
