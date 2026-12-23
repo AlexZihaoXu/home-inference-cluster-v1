@@ -335,7 +335,7 @@ export interface AnswerStats {
 /** What a tool step shows (server: web/server/src/steps.ts). */
 export type StepView =
   | { kind: "search"; query: string; results: Array<{ title: string; url: string; published: string | null; snippet?: string; id?: string }>; error?: string }
-  | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string; id?: string }
+  | { kind: "page"; url: string; finalUrl: string | null; title: string; /** Not known of a page that pi read. */ chars?: number; cut: boolean; error?: string; id?: string }
   | FileStepView;
 
 export interface FileStepView {

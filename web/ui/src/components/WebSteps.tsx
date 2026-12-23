@@ -139,9 +139,11 @@ function StepDetails({ step }: { step: Step }) {
         {v.title || url}
       </ExternalLink>
       <span className="block truncate text-[12px]">{url}</span>
-      <span className="block text-[12px]">
-        {int(v.chars)} characters{v.cut ? `, cut to the first 20,000` : ""}
-      </span>
+      {v.chars !== undefined && (
+        <span className="block text-[12px]">
+          {int(v.chars)} characters{v.cut ? `, cut to the first 20,000` : ""}
+        </span>
+      )}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useRun, type LiveRun } from "@/lib/use-run";
 import { useSmoothText } from "@/lib/use-smooth-text";
 import { useStable } from "@/lib/use-stable";
+import { hidePartialFence } from "@/lib/partial-fence";
 import { useApp } from "@/state";
 import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -483,13 +484,6 @@ const UserMessage = memo(function UserMessage({
     </Message>
   );
 });
-
-// While streaming, a code fence arrives a backtick at a time; until all three are in, the last line
-// shows as a stray "`" or "``". Hide that line until it becomes a fence (or something else).
-function hidePartialFence(text: string) {
-  const line = /(?:^|\n)( {0,3}(?:`{1,2}|~{1,2}))$/.exec(text.slice(-6))?.[1];
-  return line ? text.slice(0, -line.length) : text;
-}
 
 const AssistantMessage = memo(function AssistantMessage({
   m, chatId, chatIds, live, following, last, disabled, onRetry, onBranch, onSwitch, widgets, ask, files,
