@@ -61,11 +61,15 @@ func (s *Server) engineAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) settingsJSON(st config.SettingsState) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"adapter": s.Engine.Adapter.Name(), "version": st.Version, "active": st.Active, "pending": st.Pending,
 		"last_good": st.LastGood, "last_failed": st.LastFailed, "restart_required": st.Pending != nil,
 		"updated_at": st.UpdatedAt, "schema": s.Engine.Adapter.Schema().JSONSchema(),
 	}
+	if r := s.Engine.SlotReport(); r != nil && r.Memory != nil {
+		out["memory"] = r.Memory
+	}
+	return out
 }
 
 func etag(v int) string { return `"` + strconv.Itoa(v) + `"` }

@@ -99,7 +99,10 @@ type Manager struct {
 	slots     int
 	maxCtx    int
 	busy      int
+	away      int // requests that wait inside the engine for a slot that is large enough
 	waiters   []*waiter
+	report    *SlotReport
+	reportAt  time.Time
 	runCtx    context.Context
 	runCancel context.CancelFunc
 	recent    *Recent
@@ -131,7 +134,7 @@ func (m *Manager) Status() Status {
 	defer m.mu.Unlock()
 	return Status{
 		State: m.state, Since: m.since, Adapter: m.Adapter.Name(), Engine: m.info,
-		Slots: m.slots, MaxContext: m.maxCtx, SlotsBusy: m.busy, Queued: len(m.waiters),
+		Slots: m.slots, MaxContext: m.maxCtx, SlotsBusy: min(m.busy, m.slots), Queued: len(m.waiters) + m.away,
 		Operation: m.op, LastError: m.lastError, LastExit: m.lastExit, StartedAt: m.startedAt,
 		RestartRequired: m.Store.Get().Pending != nil,
 	}
@@ -140,22 +143,73 @@ func (m *Manager) Status() Status {
 // Recent returns recent request speeds.
 func (m *Manager) Recent() *Recent { return m.recent }
 
-// Acquire waits for a free slot. It returns a context that is cancelled when the engine stops, and a release
-// function that must be called when the request ends. onQueue (may be nil) runs once if the request has to wait,
-// before it starts waiting, so a streaming reply can send its headers and keep-alives.
-func (m *Manager) Acquire(ctx context.Context, onQueue func()) (context.Context, func(), error) {
+// Place is a request's place among those the engine works on. Release must be called when the request ends.
+type Place struct {
+	Ctx context.Context // cancelled when the engine stops, or when the request waited too long inside the engine
+
+	m      *Manager
+	cancel context.CancelCauseFunc
+	stop   func() bool
+	mu     sync.Mutex
+	timer  *time.Timer // running while the request waits inside the engine
+	done   bool
+}
+
+// Release gives the place back; more than once is fine.
+func (p *Place) Release() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.done {
+		return
+	}
+	p.done = true
+	p.stop()
+	p.cancel(nil)
+	if p.timer != nil {
+		p.timer.Stop()
+		p.m.count(0, -1)
+		return
+	}
+	p.m.count(-1, 0)
+}
+
+// Wait says that the request waits inside the engine (on), for a slot that is large enough for it, or no longer does.
+// Meanwhile another request can have its place: one that fits in a slot that is free.
+func (p *Place) Wait(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.done || on == (p.timer != nil) {
+		return
+	}
+	if on {
+		p.timer = time.AfterFunc(p.m.QueueTimeout, func() { p.cancel(ErrQueueWait) })
+		p.m.count(-1, 1)
+		return
+	}
+	p.timer.Stop()
+	p.timer = nil
+	p.m.count(1, -1) // for a moment there can be one more than slots: the engine lets that one wait
+}
+
+// maxAway is how many requests may wait inside the engine: each keeps a connection open there, and it has a few more
+// than this (slots + 28). Others wait here meanwhile.
+const maxAway = 24
+
+// Acquire waits for a free slot and returns the request's place. onQueue (may be nil) runs once if the request has to
+// wait, before it starts waiting, so a streaming reply can send its headers and keep-alives.
+func (m *Manager) Acquire(ctx context.Context, onQueue func()) (*Place, error) {
 	m.mu.Lock()
 	if m.state != Ready {
 		m.mu.Unlock()
-		return nil, nil, ErrUnavailable
+		return nil, ErrUnavailable
 	}
-	if m.busy < m.slots {
+	if m.busy < m.slots && m.away < maxAway && len(m.waiters) == 0 {
 		m.busy++
-		return m.grant(ctx)
+		return m.grant(ctx), nil
 	}
-	if len(m.waiters) >= m.MaxQueue {
+	if len(m.waiters)+m.away >= m.MaxQueue {
 		m.mu.Unlock()
-		return nil, nil, ErrQueueFull
+		return nil, ErrQueueFull
 	}
 	w := &waiter{ch: make(chan error, 1)}
 	m.waiters = append(m.waiters, w)
@@ -170,10 +224,10 @@ func (m *Manager) Acquire(ctx context.Context, onQueue func()) (context.Context,
 	select {
 	case err := <-w.ch:
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		m.mu.Lock()
-		return m.grant(ctx)
+		return m.grant(ctx), nil
 	case <-ctx.Done():
 		cause = ctx.Err()
 	case <-timer.C:
@@ -184,37 +238,60 @@ func (m *Manager) Acquire(ctx context.Context, onQueue func()) (context.Context,
 		if x == w {
 			m.waiters = append(m.waiters[:i], m.waiters[i+1:]...)
 			m.mu.Unlock()
-			return nil, nil, cause
+			return nil, cause
 		}
 	}
 	m.mu.Unlock()
 	if err := <-w.ch; err == nil { // a slot was handed over just as we gave up: give it back
-		m.release()
+		m.count(-1, 0)
 	}
-	return nil, nil, cause
+	return nil, cause
 }
 
 // grant is called with m.mu held and a slot counted in m.busy; it unlocks.
-func (m *Manager) grant(ctx context.Context) (context.Context, func(), error) {
+func (m *Manager) grant(ctx context.Context) *Place {
 	run := m.runCtx
 	m.mu.Unlock()
-	rctx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(run, cancel)
-	var once sync.Once
-	return rctx, func() {
-		once.Do(func() {
-			stop()
-			cancel()
-			m.release()
-		})
-	}, nil
+	rctx, cancel := context.WithCancelCause(ctx)
+	return &Place{Ctx: rctx, m: m, cancel: cancel, stop: context.AfterFunc(run, func() { cancel(nil) })}
 }
 
-func (m *Manager) release() {
+// SlotReport is what the running engine says of its slots, at most a second old; nil when it does not say.
+func (m *Manager) SlotReport() *SlotReport {
+	ad, ok := m.Adapter.(SlotReporter)
+	m.mu.Lock()
+	if !ok || (m.state != Ready && m.state != Draining) {
+		m.mu.Unlock()
+		return nil
+	}
+	if time.Since(m.reportAt) < time.Second {
+		defer m.mu.Unlock()
+		return m.report
+	}
+	m.reportAt = time.Now() // others get the last one meanwhile
+	run := m.runCtx
+	m.mu.Unlock()
+	ctx, cancel := context.WithTimeout(run, time.Second)
+	defer cancel()
+	r, err := ad.SlotReport(ctx)
+	if err != nil {
+		r = nil
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.busy--
-	if len(m.waiters) > 0 && m.state == Ready && m.busy < m.slots {
+	if m.runCtx == run {
+		m.report = r
+	}
+	return r
+}
+
+// count changes how many requests the engine works on and how many wait inside it, and lets the next ones in.
+func (m *Manager) count(busy, away int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.busy += busy
+	m.away += away
+	for len(m.waiters) > 0 && m.state == Ready && m.busy < m.slots && m.away < maxAway {
 		w := m.waiters[0]
 		m.waiters = m.waiters[1:]
 		m.busy++
@@ -463,6 +540,7 @@ func (m *Manager) launch(settings map[string]any) error {
 	}
 	now := time.Now().UTC()
 	m.info, m.slots, m.maxCtx, m.startedAt = info, slots, maxCtx, &now
+	m.report, m.reportAt = nil, time.Time{}
 	m.runCtx, m.runCancel = context.WithCancel(context.Background())
 	m.setState(Ready)
 	m.Log.Info("engine ready", "engine", info.Name, "version", info.Version, "slots", slots, "max_context", maxCtx)
@@ -546,7 +624,7 @@ func (m *Manager) doStop(drain time.Duration, reason string) {
 	deadline := time.Now().Add(drain)
 	for {
 		m.mu.Lock()
-		busy := m.busy
+		busy := m.busy + m.away
 		m.mu.Unlock()
 		if busy == 0 || time.Now().After(deadline) {
 			if busy > 0 {

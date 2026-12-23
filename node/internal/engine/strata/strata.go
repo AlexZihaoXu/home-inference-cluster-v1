@@ -17,9 +17,11 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/AlexZihaoXu/inference-v1/node/internal/engine"
@@ -46,6 +48,7 @@ type Adapter struct {
 	client *http.Client
 	binFP  string
 
+	sized   atomic.Bool // the engine was started with slots of different sizes
 	verOnce sync.Once
 	version string
 }
@@ -69,8 +72,10 @@ func (a *Adapter) Name() string { return "strata" }
 func (a *Adapter) base() string { return "http://127.0.0.1:" + strconv.Itoa(a.opt.Port) }
 
 var schema = engine.Schema{
-	{Name: "ctx", Type: "integer", Min: 4096, Max: 1048576, Default: 307200, Description: "Context length per slot, tokens (--ctx)"},
+	{Name: "ctx", Type: "integer", Min: minCtx, Max: maxCtx, Default: 307200, Description: "Context length per slot, tokens (--ctx)"},
 	{Name: "slots", Type: "integer", Min: 1, Max: 8, Default: 2, Description: "Requests served at once (--slots)"},
+	{Name: "slot_ctx", Type: "string", Pattern: `^$|^[0-9]{4,7}(,[0-9]{4,7}){0,7}$`, MaxLen: 64, Default: "",
+		Description: "Slots of different sizes: the tokens of each, e.g. 196608,196608,393216, used instead of ctx and slots (--slot-ctx); empty = off"},
 	{Name: "kv", Type: "string", Enum: []string{"bf16", "q8_0", "q4_0"}, Default: "q8_0", Description: "KV cache format (--kv)"},
 	{Name: "chunk", Type: "integer", Min: 0, Max: 65536, Default: 12288, Description: "Prefill chunk, tokens; 0 = auto (--chunk)"},
 	{Name: "cpu_threads", Type: "integer", Min: 0, Max: 256, Default: 8, Description: "CPU threads for cold experts; 0 = auto (--cpu-threads)"},
@@ -101,10 +106,36 @@ func (a *Adapter) Check(s map[string]any) []engine.FieldError {
 		errs = append(errs, engine.FieldError{Field: "ckpt_min_free_gb",
 			Message: fmt.Sprintf("must be above the watchdog disk limit (%g GiB), or the watchdog stops the engine first", a.opt.MinDiskGiB)})
 	}
+	for _, n := range slotSizes(s) {
+		if n < minCtx || n > maxCtx {
+			errs = append(errs, engine.FieldError{Field: "slot_ctx", Message: fmt.Sprintf("each size must be in %d..%d", minCtx, maxCtx)})
+			break
+		}
+	}
 	return errs
 }
 
+const minCtx, maxCtx = 4096, 1048576 // tokens of a slot
+
+// slotSizes are the sizes of slots that differ, or nil: then there are slots times ctx.
+func slotSizes(s map[string]any) []int {
+	v := engine.Str(s, "slot_ctx")
+	if v == "" {
+		return nil
+	}
+	var out []int
+	for _, x := range strings.Split(v, ",") {
+		n, _ := strconv.Atoi(x)
+		out = append(out, n)
+	}
+	return out
+}
+
+// Capacity: the longest conversation is what the largest slot has room for.
 func (a *Adapter) Capacity(s map[string]any) (int, int) {
+	if sizes := slotSizes(s); sizes != nil {
+		return len(sizes), slices.Max(sizes)
+	}
 	return engine.Int(s, "slots"), engine.Int(s, "ctx")
 }
 
@@ -114,6 +145,11 @@ func (a *Adapter) Numerics(s map[string]any) string {
 
 // Launch builds argv and env. The engine listens on 127.0.0.1 only.
 func (a *Adapter) Launch(s map[string]any) (engine.Launch, error) {
+	a.sized.Store(engine.Str(s, "slot_ctx") != "")
+	return a.launch(s)
+}
+
+func (a *Adapter) launch(s map[string]any) (engine.Launch, error) {
 	itoa := strconv.Itoa
 	args := []string{"--model", a.opt.Weights}
 	if a.opt.Mmproj != "" {
@@ -123,8 +159,13 @@ func (a *Adapter) Launch(s map[string]any) (engine.Launch, error) {
 		"--served-model-name", a.opt.ModelID,
 		"--host", "127.0.0.1",
 		"--port", itoa(a.opt.Port),
-		"--ctx", itoa(engine.Int(s, "ctx")),
-		"--slots", itoa(engine.Int(s, "slots")),
+	)
+	if v := engine.Str(s, "slot_ctx"); v != "" {
+		args = append(args, "--slot-ctx", v)
+	} else {
+		args = append(args, "--ctx", itoa(engine.Int(s, "ctx")), "--slots", itoa(engine.Int(s, "slots")))
+	}
+	args = append(args,
 		"--kv", engine.Str(s, "kv"),
 		"--promote", itoa(engine.Int(s, "promote")),
 		"--expert-profile", engine.Str(s, "expert_profile"),
@@ -169,24 +210,48 @@ func (a *Adapter) Launch(s map[string]any) (engine.Launch, error) {
 	return engine.Launch{Path: a.opt.Binary, Args: args, Env: env, Dir: a.opt.WorkDir, Port: a.opt.Port}, nil
 }
 
-// Health asks the engine's /health.
-func (a *Adapter) Health(ctx context.Context) error {
+type health struct {
+	Status     string           `json:"status"`
+	SlotList   []engine.SlotUse `json:"slot_list"` // this and the next two: not from older builds
+	TokenBytes int64            `json:"kv_token_bytes"`
+	StateBytes int64            `json:"state_bytes"`
+}
+
+func (a *Adapter) health(ctx context.Context) (*health, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, a.base()+"/health", nil)
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
-	var h struct {
-		Status string `json:"status"`
-	}
+	var h health
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&h); err != nil {
-		return err
+		return nil, err
 	}
 	if resp.StatusCode != 200 || h.Status != "ok" {
-		return fmt.Errorf("health: HTTP %d, status %q", resp.StatusCode, h.Status)
+		return nil, fmt.Errorf("health: HTTP %d, status %q", resp.StatusCode, h.Status)
 	}
-	return nil
+	return &h, nil
+}
+
+// Health asks the engine's /health.
+func (a *Adapter) Health(ctx context.Context) error {
+	_, err := a.health(ctx)
+	return err
+}
+
+// SlotReport reads the slots from the engine's /health.
+func (a *Adapter) SlotReport(ctx context.Context) (*engine.SlotReport, error) {
+	h, err := a.health(ctx)
+	if err != nil || h.SlotList == nil {
+		return nil, err
+	}
+	r := &engine.SlotReport{Slots: h.SlotList}
+	if h.TokenBytes > 0 {
+		// Each slot has its state and a copy of it on the card, a buffer for saving it, and up to four points to go back to.
+		r.Memory = &engine.Memory{TokenBytes: h.TokenBytes, SlotBytes: 7 * h.StateBytes}
+	}
+	return r, nil
 }
 
 // Info runs "binary --version" once (it prints and exits before touching the GPU).
@@ -196,7 +261,7 @@ func (a *Adapter) Info(ctx context.Context) engine.Info {
 		if !a.opt.VersionProbe {
 			return
 		}
-		l, _ := a.Launch(schema.Defaults())
+		l, _ := a.launch(schema.Defaults())
 		cmd := exec.CommandContext(ctx, a.opt.Binary, "--version")
 		cmd.Env = l.Env
 		out, err := cmd.Output()
@@ -226,6 +291,7 @@ type engineReq struct {
 	ResponseFormat json.RawMessage `json:"response_format,omitempty"`
 	Effort         string          `json:"reasoning_effort,omitempty"`
 	PauseAfter     int             `json:"pause_after,omitempty"`
+	SayWaiting     bool            `json:"say_waiting,omitempty"` // only for slots of different sizes
 }
 
 // resumeReq goes on with a paused reply: the engine kept the rest of the first request.
@@ -233,6 +299,7 @@ type resumeReq struct {
 	ResumeID   string `json:"resume_id"`
 	Stream     bool   `json:"stream"`
 	PauseAfter int    `json:"pause_after,omitempty"`
+	SayWaiting bool   `json:"say_waiting,omitempty"`
 }
 
 type chunk struct {
@@ -259,10 +326,33 @@ type chunk struct {
 	} `json:"usage"`
 	Timings *engine.Timings    `json:"timings"`
 	Prompt  *engine.PromptRead `json:"prompt"`
-	Error   *struct {
-		Message string `json:"message"`
-		Code    string `json:"code"`
-	} `json:"error"`
+	Error   *engineError       `json:"error"`
+	Queued  *bool              `json:"queued"`  // it waits inside the engine for a slot that is large enough:
+	Slots   int                `json:"slots"`   // there are so many,
+	Waiting int                `json:"waiting"` // and so many requests wait for one of them
+}
+
+type engineError struct {
+	Message string `json:"message"`
+	Type    string `json:"type"`
+	Code    string `json:"code"`
+}
+
+// asError turns what the engine says into the node's error. status is 0 when it came in a stream that had begun.
+func (e *engineError) asError(status int) error {
+	msg := fmt.Sprintf("engine returned HTTP %d", status)
+	if e != nil && e.Message != "" {
+		msg = e.Message
+	}
+	switch {
+	case e != nil && e.Code == errNoSuchReply.Code:
+		return errNoSuchReply
+	case strings.Contains(msg, "exceeds configured max_ctx"):
+		return &engine.Error{Status: 400, Code: "context_length_exceeded", Message: "the prompt is longer than the model's context window"}
+	case status == 400 || (status == 0 && e.Type == "invalid_request_error"):
+		return &engine.Error{Status: 400, Code: "invalid_request", Message: msg}
+	}
+	return &engine.Error{Status: 502, Code: "engine_error", Message: msg}
 }
 
 // bodyOf adds the messages to a request's other fields. They are read from where they are kept, without a copy: a
@@ -296,10 +386,10 @@ func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(eng
 		Model: r.Model, Stream: true, MaxTokens: r.MaxTokens,
 		Temperature: r.Temperature, TopP: r.TopP, MinP: r.MinP, TopK: r.TopK, Seed: r.Seed, Stop: r.Stop,
 		Tools: r.Tools, ToolChoice: r.ToolChoice, ResponseFormat: r.ResponseFormat, Effort: r.Effort,
-		PauseAfter: r.PauseAfter,
+		PauseAfter: r.PauseAfter, SayWaiting: a.sized.Load(),
 	}
 	if r.ResumeID != "" {
-		in = resumeReq{ResumeID: r.ResumeID, Stream: true, PauseAfter: r.PauseAfter}
+		in = resumeReq{ResumeID: r.ResumeID, Stream: true, PauseAfter: r.PauseAfter, SayWaiting: a.sized.Load()}
 	}
 	fields, err := json.Marshal(in)
 	if err != nil {
@@ -322,19 +412,7 @@ func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(eng
 	if resp.StatusCode != 200 {
 		var e chunk
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&e)
-		msg := fmt.Sprintf("engine returned HTTP %d", resp.StatusCode)
-		if e.Error != nil && e.Error.Message != "" {
-			msg = e.Error.Message
-		}
-		switch {
-		case e.Error != nil && e.Error.Code == errNoSuchReply.Code:
-			return nil, errNoSuchReply
-		case strings.Contains(msg, "exceeds configured max_ctx"):
-			return nil, &engine.Error{Status: 400, Code: "context_length_exceeded", Message: "the prompt is longer than the model's context window"}
-		case resp.StatusCode == 400:
-			return nil, &engine.Error{Status: 400, Code: "invalid_request", Message: msg}
-		}
-		return nil, &engine.Error{Status: 502, Code: "engine_error", Message: msg}
+		return nil, e.Error.asError(resp.StatusCode)
 	}
 	rd := bufio.NewReaderSize(resp.Body, 64<<10)
 	var final *engine.Final
@@ -365,7 +443,14 @@ func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(eng
 			return nil, &engine.Error{Status: 502, Code: "engine_error", Message: "engine sent a malformed chunk"}
 		}
 		if c.Error != nil {
-			return nil, &engine.Error{Status: 502, Code: "engine_error", Message: c.Error.Message}
+			return nil, c.Error.asError(0)
+		}
+		if c.Queued != nil {
+			q := engine.Queued{On: *c.Queued, Slots: c.Slots, Waiting: c.Waiting}
+			if err := emit(engine.Delta{Queued: &q}); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		if c.Prompt != nil {
 			if err := emit(engine.Delta{Prompt: c.Prompt}); err != nil {

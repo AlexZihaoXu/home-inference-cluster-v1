@@ -35,6 +35,31 @@ type Adapter interface {
 	Release(ctx context.Context, resumeID string) error
 }
 
+// SlotReporter is an adapter whose engine says how its slots are used.
+type SlotReporter interface {
+	// SlotReport asks the running engine; nil when it does not say (an older build).
+	SlotReport(ctx context.Context) (*SlotReport, error)
+}
+
+// SlotReport is what a running engine says of its slots: sizes and token counts, never whose conversations they are.
+type SlotReport struct {
+	Slots  []SlotUse
+	Memory *Memory
+}
+
+// SlotUse is one slot.
+type SlotUse struct {
+	Ctx    int  `json:"ctx"`    // tokens it has room for
+	Tokens int  `json:"tokens"` // tokens it holds
+	Busy   bool `json:"busy"`   // a request has it
+}
+
+// Memory is what slots take, so that a choice of sizes can be judged before the engine starts with it.
+type Memory struct {
+	TokenBytes int64 `json:"token_bytes"` // for each token of a slot's size
+	SlotBytes  int64 `json:"slot_bytes"`  // for each slot, besides its tokens, at most
+}
+
 // Launch is a process to start.
 type Launch struct {
 	Path string
@@ -75,6 +100,15 @@ type Delta struct {
 	Content   string
 	ToolCalls []json.RawMessage
 	Prompt    *PromptRead // once, when the prompt has been read; nil from engines that do not say
+	Queued    *Queued     // the request waits inside the engine; nothing else is in this piece
+}
+
+// Queued says that a request has to wait for a slot that is large enough for it, though others may be free. It is
+// repeated while it waits, and comes once more with On false when it goes on.
+type Queued struct {
+	On      bool `json:"-"`
+	Slots   int  `json:"slots"`   // slots that are large enough for it
+	Waiting int  `json:"waiting"` // requests that wait for one of them, this one included
 }
 
 // PromptRead is the size of a prompt, known as soon as the engine has read it.

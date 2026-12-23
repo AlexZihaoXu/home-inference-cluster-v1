@@ -791,6 +791,117 @@ func TestQueuedIsSaid(t *testing.T) {
 	}
 }
 
+// Slots of different sizes: a request can wait inside the engine for the large one. Others go on meanwhile, and it is
+// counted, said and timed like any other wait.
+func TestWaitingInsideTheEngine(t *testing.T) {
+	h := newHarness(t, opts{settings: map[string]any{"slot_ctx": "8192,8192,16384"}, limits: func(l *config.LimitsConfig) { l.QueueTimeoutS = 2 }})
+	usage := map[string]any{"stream": true, "stream_options": map[string]any{"include_usage": true}}
+	type answer struct {
+		lines []string
+		took  time.Duration
+	}
+	ask := func(content string, extra map[string]any) answer {
+		t0 := time.Now()
+		b, _ := json.Marshal(chatBody(content, extra))
+		req, _ := http.NewRequest("POST", h.srv.URL+"/v1/chat/completions", bytes.NewReader(b))
+		req.Header.Set("Authorization", "Bearer "+h.inf)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return answer{[]string{err.Error()}, 0}
+		}
+		defer resp.Body.Close()
+		return answer{readSSE(t, resp.Body), time.Since(t0)}
+	}
+	later := func(content string, extra map[string]any) chan answer {
+		c := make(chan answer, 1)
+		go func() { c <- ask(content, extra) }()
+		time.Sleep(100 * time.Millisecond)
+		return c
+	}
+	first, second, third := later("large:900", usage), later("large:1", usage), later("large:1", map[string]any{"stream": true})
+	_, load := h.do("GET", "/v1/node/load", h.inf, nil)
+	list, _ := load["slot_list"].([]any)
+	if load["slots"] != 3.0 || load["slots_busy"] != 1.0 || load["queued"] != 2.0 || len(list) != 3 {
+		t.Fatalf("load: %v", load)
+	}
+	if l := list[2].(map[string]any); l["ctx"] != 16384.0 || l["tokens"] != 200.0 || l["busy"] != true || len(l) != 3 {
+		t.Fatalf("slot: %v", l)
+	}
+	// Two short ones at once: both have a place, though three requests came before them.
+	a, b := later("slow:200", usage), later("slow:200", usage)
+	for _, c := range []chan answer{a, b} {
+		if x := <-c; x.took > 600*time.Millisecond || strings.Contains(strings.Join(x.lines, ""), "queued") {
+			t.Fatalf("a short one waited %v: %v", x.took, x.lines)
+		}
+	}
+	<-first
+	s := <-second
+	all := strings.Join(s.lines, "\n")
+	on, off := strings.Index(all, `"queue":{"slots":1,"waiting":1},"queued":true`), strings.Index(all, `"queued":false`)
+	if on < 0 || off < on || !strings.Contains(all, `"queue":{"slots":1,"waiting":2}`) || !strings.HasSuffix(all, "[DONE]") {
+		t.Fatalf("the one that waits: %s", all)
+	}
+	var last struct {
+		Timings struct {
+			Queue float64 `json:"queue_ms"`
+		} `json:"timings"`
+	}
+	_ = json.Unmarshal([]byte(strings.TrimPrefix(s.lines[len(s.lines)-2], "data: ")), &last)
+	if last.Timings.Queue < 500 || last.Timings.Queue > float64(s.took.Milliseconds()) {
+		t.Fatalf("queue_ms %v of %v", last.Timings.Queue, s.took)
+	}
+	if x := strings.Join((<-third).lines, ""); strings.Contains(x, "queue") || !strings.Contains(x, "[DONE]") {
+		t.Fatalf("not asked for, but: %s", x)
+	}
+	// An error of the engine after its stream began keeps its status; and waiting has an end.
+	hold := later("large:2600", nil)
+	if resp, m := h.do("POST", "/v1/chat/completions", h.inf, chatBody("large:1", nil)); resp.StatusCode != 503 || errCode(m) != "queue_timeout" {
+		t.Fatalf("waited too long: %d %v", resp.StatusCode, m)
+	}
+	<-hold
+	if resp, m := h.do("POST", "/v1/chat/completions", h.inf, chatBody("large:bad", nil)); resp.StatusCode != 400 || errCode(m) != "invalid_request" {
+		t.Fatalf("an error in the stream: %d %v", resp.StatusCode, m)
+	}
+	_, load = h.do("GET", "/v1/node/load", h.inf, nil)
+	if load["slots_busy"] != 0.0 || load["queued"] != 0.0 {
+		t.Fatalf("at the end: %v", load)
+	}
+}
+
+func TestSlotSizesSetting(t *testing.T) {
+	h := newHarness(t, opts{env: map[string]string{"FAKE_FAIL_CTX": "8192,65536"}})
+	_, m := h.do("GET", "/v1/admin/settings", h.adm, nil)
+	_, load := h.do("GET", "/v1/node/load", h.inf, nil)
+	if m["memory"] != nil || load["slot_list"] != nil || m["active"].(map[string]any)["slot_ctx"] != "" {
+		t.Fatalf("an engine that does not say: %v %v", m, load)
+	}
+	settings := m["active"].(map[string]any)
+	apply := func(v string) (map[string]any, map[string]any) {
+		settings["slot_ctx"] = v
+		if resp, m := h.do("PUT", "/v1/admin/settings", h.adm, map[string]any{"settings": settings}); resp.StatusCode != 200 {
+			t.Fatalf("%s: %v", v, m)
+		}
+		h.do("POST", "/v1/admin/engine/restart?drain_timeout_s=5", h.adm, nil)
+		h.node.Engine.Wait()
+		_, model := h.do("GET", "/v1/models/nemochonk-nano-95b-a7b_mxfp4", h.inf, nil)
+		_, m := h.do("GET", "/v1/admin/settings", h.adm, nil)
+		return model, m
+	}
+	model, m := apply("8192,8192,8192,32768")
+	mem, _ := m["memory"].(map[string]any)
+	if model["slots"] != 4.0 || model["max_context"] != 32768.0 || mem["token_bytes"] != 6400.0 || mem["slot_bytes"] != 7000.0 {
+		t.Fatalf("four slots: %v %v", model, mem)
+	}
+	model, m = apply("8192,65536") // the engine does not start with these
+	if model["slots"] != 4.0 || model["max_context"] != 32768.0 || m["last_failed"] == nil || m["active"].(map[string]any)["slot_ctx"] != "8192,8192,8192,32768" {
+		t.Fatalf("rolled back: %v %v", model, m)
+	}
+	model, _ = apply("")
+	if model["slots"] != 2.0 || model["max_context"] != 8192.0 {
+		t.Fatalf("back to ctx and slots: %v", model)
+	}
+}
+
 func TestSettingsValidationAndRollback(t *testing.T) {
 	h := newHarness(t, opts{env: map[string]string{"FAKE_FAIL_CTX": "12288"}})
 	resp, m := h.do("GET", "/v1/admin/settings", h.adm, nil)

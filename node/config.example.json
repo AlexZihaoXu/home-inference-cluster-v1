@@ -28,6 +28,7 @@
     "settings": {
       "ctx": 307200,
       "slots": 2,
+      "slot_ctx": "",
       "kv": "q8_0",
       "chunk": 12288,
       "cpu_threads": 8,

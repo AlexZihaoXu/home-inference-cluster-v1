@@ -720,6 +720,13 @@ components:
               truncated_in_thinking: { const: true }
         reasoning_effort: { $ref: "#/components/schemas/ReasoningEffort", description: First and usage chunks. }
         warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }
+        queued: { type: boolean, description: "With include_usage: the request waits for a slot (true), or has one now (false)." }
+        queue:
+          type: object
+          description: With queued, when it waits for a slot that is large enough and slots have different sizes. Repeated while it waits.
+          properties:
+            slots: { type: integer, description: Slots that are large enough for it. }
+            waiting: { type: integer, description: "Requests that wait for one of them, this one included." }
         usage: { $ref: "#/components/schemas/Usage" }
         timings: { $ref: "#/components/schemas/Timings" }
 
@@ -805,6 +812,16 @@ components:
         slots_busy: { type: integer }
         queued: { type: integer }
         max_queue: { type: integer }
+        slot_list:
+          type: array
+          description: Each slot, when the engine says it. Never whose conversation it holds.
+          items:
+            type: object
+            required: [ctx, tokens, busy]
+            properties:
+              ctx: { type: integer, description: Tokens it has room for. }
+              tokens: { type: integer, description: Tokens it holds; also when it is free. }
+              busy: { type: boolean }
         recent:
           type: object
           description: Token-weighted over the last 20 finished requests.
@@ -977,6 +994,12 @@ components:
         schema:
           type: object
           description: JSON Schema (2020-12) of the adapter's settings.
+        memory:
+          type: object
+          description: What slots take with the active settings, while an engine runs that says it.
+          properties:
+            token_bytes: { type: integer, description: For each token of a slot's size. }
+            slot_bytes: { type: integer, description: "For each slot besides its tokens, at most." }
 
     LogLine:
       type: object

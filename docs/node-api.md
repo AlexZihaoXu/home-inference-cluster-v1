@@ -177,7 +177,9 @@ Other OpenAI fields (`user`, `metadata`, …) are ignored.
 1. Right away: a chunk with `delta: {"role":"assistant","content":""}`, plus `reasoning_effort` and any `warnings`.
 2. Comments `: keep-alive` while the engine reads the prompt (and whenever nothing was sent for `keepalive_s`).
 3. With `stream_options.include_usage`, when all slots are busy: a chunk with `"choices": []` and `"queued": true`, and the
-   same with `false` once it has a slot. Without a wait there is neither.
+   same with `false` once it has a slot. Without a wait there is neither. When it waits for a slot that is large enough
+   ([slots of different sizes](#slots-of-different-sizes)), it also has `"queue": {"slots", "waiting"}` (how many slots would
+   do, and how many requests wait for one of them), and it is repeated every few seconds.
 4. With `stream_options.include_usage`, as soon as the prompt is read: a chunk with `"choices": []` and
    `"prompt": {"tokens", "cached_tokens", "disk_tokens", "new_tokens"}`, if the engine says so. Not on a resume.
    `disk_tokens` (here and in `usage.prompt_tokens_details`): the part of the cached tokens that was loaded from disk;
@@ -248,6 +250,19 @@ images to 1540 px on the longest side before sending costs nothing in quality (t
 **Queueing**: each engine has a fixed number of slots (`slots` in `/v1/models`). Requests beyond that wait in a
 queue (`limits.max_queue`, `limits.queue_timeout_s`); a streaming request already gets its headers and keep-alives
 while it waits. A full queue answers `429 queue_full`.
+
+### Slots of different sizes
+
+With the setting `slot_ctx` every slot has its own size, for example three of 196,608 tokens and one of 393,216. The
+largest is the model's `max_context`. Callers don't choose a slot; the engine does:
+
+- A conversation stays in the slot that still holds it, as long as it fits there. Else it gets the smallest free one with
+  room for it and about 4,096 more tokens, so the large ones stay free for those that need them.
+- One that outgrows its slot moves to a larger one, exactly as it is: between two requests, or in the middle of a reply. With
+  `pause_after` a reply can therefore pause earlier than asked, when its slot is full. Only the end of the largest slot is a
+  `length`.
+- If all slots that are large enough are busy, the request waits for those only. Others go on meanwhile, also ones that came
+  later. It counts as `queued`, `limits.queue_timeout_s` applies, and the wait is part of `queue_ms`.
 
 ### Pausing and resuming
 
@@ -398,7 +413,8 @@ out while thinking has `truncated_in_thinking: true` (see above).
 
 - **ID rule**: 1–64 characters of `a-z`, `0-9`, `.`, `_`, `-`, starting and ending with a letter or digit
   (e.g. `qwen-3-8-flash-next_iq4_xxs`). Display names belong to the web UI.
-- `max_context` and `slots` come from the engine's active settings (`ctx`, `slots`), so they always match what runs.
+- `max_context` and `slots` come from the engine's active settings (`ctx` and `slots`, or `slot_ctx`: then the
+  largest size and their number), so they always match what runs.
 - `status` is `ready` or `unavailable` (engine not ready).
 - `capabilities.images` is `true` exactly when the engine runs with a vision projector (`mmproj` in the config).
 - **Fingerprint**: a short hash of the weights (size, mtime, first and last MiB of every shard, and of the vision
@@ -424,6 +440,10 @@ proxy nodes by `capabilities.web_fetch`. A proxy-only node has `adapter: "none"`
 ```
 
 `recent` is token-weighted over the last 20 finished requests; speeds are `null` until there is data.
+
+`slot_list` is there when the engine says it: for each slot `{"ctx": 196608, "tokens": 51200, "busy": true}`, its size, how
+many tokens it holds, and whether a request has it. At most a second old. A slot that is free still holds its last
+conversation, so that it goes on quickly. Nothing says whose it is.
 
 **`GET /v1/node/stats`**: `cpu` (`usage_pct`, `per_core_pct`, `cores`, `temp_c`, `load`), `memory` (bytes: total,
 available, used, swap total, swap used), `gpus` (per AMD GPU: `pci`, `vram_used_bytes`, `vram_total_bytes`,
@@ -468,7 +488,9 @@ The adapter defines typed settings with ranges or fixed lists; there is no free-
 binary, model, checkpoint folder) are only in the config file, never in the API.
 
 `GET /v1/admin/settings` returns `version` (also the `ETag`), `active`, `pending`, `last_good`, `last_failed`,
-`restart_required`, `updated_at`, and `schema` (JSON Schema 2020-12, ready to draw a form).
+`restart_required`, `updated_at`, and `schema` (JSON Schema 2020-12, ready to draw a form). While an engine runs that says it,
+also `memory: {token_bytes, slot_bytes}`: what each token of a slot's size takes with the settings that run, and each slot
+besides, at most. It is memory of the card, but the model's parts that no longer fit there go to RAM, so RAM is what gets less.
 
 `PUT /v1/admin/settings` with `{"settings": {…every field…}}` and optionally `If-Match: "<version>"`:
 
@@ -485,6 +507,7 @@ On start, the node uses `pending` if present. If the engine does not become heal
 |---|---|---|---|---|
 | `ctx` | integer | 4096–1048576 | 307200 | `--ctx` |
 | `slots` | integer | 1–8 | 2 | `--slots` |
+| `slot_ctx` | string | empty, or 1 to 8 sizes of 4096–1048576 with commas: `196608,196608,393216` | empty | `--slot-ctx` instead of `--ctx` and `--slots` |
 | `kv` | string | `bf16`, `q8_0`, `q4_0` | `q8_0` | `--kv` |
 | `chunk` | integer | 0–65536 (0 auto) | 12288 | `--chunk` |
 | `cpu_threads` | integer | 0–256 (0 auto) | 8 | `--cpu-threads` |
@@ -601,7 +624,8 @@ How the web UI uses all this (choosing a node, configuring one, where the keys a
 - **Only what's new**: the web server uses `thread` for all of its callers, with a scope made of the person's id
   (`web/server/src/nodes/threads.ts`). It keeps names, never content.
 - **Long replies in turns**: with more chats than slots, send `pause_after` and let someone else write between two parts
-  (see [Pausing and resuming](#pausing-and-resuming)). `limits.request_timeout_s` applies to each part.
+  (see [Pausing and resuming](#pausing-and-resuming)). `limits.request_timeout_s` applies to each part. With slots of
+  different sizes, `queue` in the `queued` chunk says how many share the slots that are large enough.
 - Use streaming for long prompts: a non-streaming request sends no bytes until the reply is done, and proxies may
   cut it.
 

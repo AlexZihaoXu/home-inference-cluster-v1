@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/AlexZihaoXu/inference-v1/node/internal/engine"
 )
 
 func TestLaunchArgvAndEnv(t *testing.T) {
@@ -30,6 +32,39 @@ func TestLaunchArgvAndEnv(t *testing.T) {
 		if !strings.Contains(env, e) {
 			t.Errorf("env lacks %s", e)
 		}
+	}
+}
+
+func TestSlotSizes(t *testing.T) {
+	a := New(Options{Binary: "/x", Port: 1, CkptDir: "auto", MinDiskGiB: 15, ModelID: "m", Weights: "/m.gguf"})
+	set := func(v any) (map[string]any, []engine.FieldError) {
+		s, errs := a.Schema().Validate(map[string]any{"slot_ctx": v}, true)
+		if len(errs) == 0 {
+			errs = a.Check(s)
+		}
+		return s, errs
+	}
+	for _, v := range []any{"196608,196608,", "196608 393216", "1024,8192", "8192,2000000", "a", 8192.0, []any{8192.0},
+		"8192,8192,8192,8192,8192,8192,8192,8192,8192"} {
+		if _, errs := set(v); len(errs) != 1 || errs[0].Field != "slot_ctx" {
+			t.Errorf("%v: %v", v, errs)
+		}
+	}
+	s, errs := set("196608,196608,393216,196608")
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	if n, ctx := a.Capacity(s); n != 4 || ctx != 393216 {
+		t.Fatalf("capacity: %d %d", n, ctx)
+	}
+	l, _ := a.Launch(s)
+	if i := slices.Index(l.Args, "--slot-ctx"); i < 0 || l.Args[i+1] != "196608,196608,393216,196608" ||
+		slices.Contains(l.Args, "--ctx") || slices.Contains(l.Args, "--slots") || !a.sized.Load() {
+		t.Fatalf("argv: %q", l.Args)
+	}
+	s, _ = set("")
+	if n, ctx := a.Capacity(s); n != 2 || ctx != 307200 {
+		t.Fatalf("without sizes: %d %d", n, ctx)
 	}
 }
 

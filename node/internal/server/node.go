@@ -74,11 +74,15 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) load(w http.ResponseWriter, r *http.Request) {
 	st := s.Engine.Status()
-	writeJSON(w, 200, map[string]any{
+	out := map[string]any{
 		"object": "node.load", "state": st.State, "accepting": st.State == engine.Ready,
 		"slots": st.Slots, "slots_busy": st.SlotsBusy, "queued": st.Queued, "max_queue": s.Cfg.Limits.MaxQueue,
 		"recent": s.Engine.Recent().Speeds(),
-	})
+	}
+	if r := s.Engine.SlotReport(); r != nil {
+		out["slot_list"] = r.Slots
+	}
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) statsJSON() map[string]any {

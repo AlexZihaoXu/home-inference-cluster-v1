@@ -10,6 +10,8 @@
 //	"long"     stream 400 pieces, 20 ms apart
 //	"toolong"  answer 400 "Prompt exceeds configured max_ctx", like the engine
 //	"tool"     answer with a tool call
+//	"large:N"  needs the largest of the slots in --slot-ctx, for N ms; when another has it, it waits and says so
+//	           (say_waiting) every 50 ms, like the engine
 //	"count:N"  the numbers 1..N, one token each: thinking, then text, then the arguments of a tool call, a third each
 //	anything else: think "hmm " pieces (unless reasoning_effort is none or absent), then answer
 //	           "effort=<reasoning_effort>", plus " images=N" when user messages held N image parts
@@ -20,7 +22,7 @@
 // URLs it received are recorded as "images" in requests.jsonl, in order, and all messages as "messages".
 //
 // FAKE_RECORD=dir writes argv.json, env.json, and one line per request to requests.jsonl, "cancelled" lines to
-// events.log. FAKE_FAIL_CTX=n exits at start when --ctx is n. FAKE_START_MS delays the start.
+// events.log. FAKE_FAIL_CTX=n exits at start when --ctx or --slot-ctx is n. FAKE_START_MS delays the start.
 package fakeengine
 
 import (
@@ -74,7 +76,7 @@ func Main() {
 		e, _ := json.Marshal(os.Environ())
 		_ = os.WriteFile(filepath.Join(dir, "env.json"), e, 0o600)
 	}
-	if f := os.Getenv("FAKE_FAIL_CTX"); f != "" && f == get("--ctx") {
+	if f := os.Getenv("FAKE_FAIL_CTX"); f != "" && (f == get("--ctx") || f == get("--slot-ctx")) {
 		fmt.Fprintln(os.Stderr, "fake: refusing this --ctx")
 		os.Exit(1)
 	}
@@ -85,7 +87,17 @@ func Main() {
 	mmproj := get("--mmproj") != ""
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"status":"ok","slots":2}`))
+		if get("--slot-ctx") == "" { // like a build that does not know it
+			w.Write([]byte(`{"status":"ok","slots":2}`))
+			return
+		}
+		var list []string
+		sizes := strings.Split(get("--slot-ctx"), ",")
+		for i, n := range sizes {
+			busy := i == len(sizes)-1 && len(large) > 0
+			list = append(list, fmt.Sprintf(`{"ctx":%s,"tokens":%d,"busy":%t}`, n, 100*i, busy))
+		}
+		fmt.Fprintf(w, `{"status":"ok","slots":%d,"slot_list":[%s],"kv_token_bytes":6400,"state_bytes":1000}`, len(sizes), strings.Join(list, ","))
 	})
 	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) { chat(w, r, model, mmproj) })
 	mux.HandleFunc("DELETE /v1/chat/completions/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -141,6 +153,41 @@ var (
 	pausedID atomic.Int64
 )
 
+// Who has the large slot, and how many wait for it.
+var (
+	large        = make(chan struct{}, 1)
+	largeWaiting atomic.Int64
+)
+
+// takeLarge waits for the large slot; false: the client is gone.
+func takeLarge(w http.ResponseWriter, r *http.Request, say bool) bool {
+	select {
+	case large <- struct{}{}:
+		return true
+	default:
+	}
+	largeWaiting.Add(1)
+	defer largeWaiting.Add(-1)
+	word := func(s string) {
+		if say {
+			fmt.Fprintf(w, "data: %s\n\n", s)
+			w.(http.Flusher).Flush()
+		}
+	}
+	for {
+		word(fmt.Sprintf(`{"queued":true,"slots":1,"waiting":%d}`, largeWaiting.Load()))
+		select {
+		case large <- struct{}{}:
+			word(`{"queued":false}`)
+			return true
+		case <-r.Context().Done():
+			record("events.log", "cancelled while waiting")
+			return false
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
 func noSuchReply(w http.ResponseWriter) {
 	w.WriteHeader(404)
 	w.Write([]byte(`{"error":{"message":"No paused reply with this resume_id","type":"invalid_request_error","code":"resume_not_found"}}`))
@@ -157,6 +204,7 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 		Effort    string `json:"reasoning_effort"`
 		Pause     int    `json:"pause_after"`
 		Resume    string `json:"resume_id"`
+		Say       bool   `json:"say_waiting"`
 	}
 	raw := map[string]any{}
 	dec := json.NewDecoder(r.Body)
@@ -192,6 +240,18 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 		return
 	}
 	if ms, ok := strings.CutPrefix(last, "slow:"); ok {
+		n, _ := strconv.Atoi(ms)
+		time.Sleep(time.Duration(n) * time.Millisecond)
+	}
+	if ms, ok := strings.CutPrefix(last, "large:"); ok {
+		if !takeLarge(w, r, req.Say) {
+			return
+		}
+		defer func() { <-large }()
+		if ms == "bad" { // an error after the stream has begun
+			fmt.Fprint(w, `data: {"error":{"message":"image 1: broken","type":"invalid_request_error"}}`+"\n\n")
+			return
+		}
 		n, _ := strconv.Atoi(ms)
 		time.Sleep(time.Duration(n) * time.Millisecond)
 	}

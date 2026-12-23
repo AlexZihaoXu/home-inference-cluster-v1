@@ -487,6 +487,9 @@ func engineErr(err error) *APIError {
 	if errors.As(err, &ee) {
 		return apiErr(ee.Status, ee.Code, ee.Message)
 	}
+	if errors.Is(err, engine.ErrQueueWait) {
+		return acquireErr(err)
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return apiErr(504, "timeout", "the request took longer than the node allows")
 	}
@@ -566,12 +569,15 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	t0 := time.Now()
 	// Whether it waits for a slot, only for callers that also expect chunks without choices: they can't tell it from reading.
 	waited := false
-	sayQueued := func(on bool) {
+	sayQueued := func(q engine.Queued) {
 		if !p.usage {
 			return
 		}
 		c := base()
-		c["choices"], c["queued"] = []any{}, on
+		c["choices"], c["queued"] = []any{}, q.On
+		if q.Slots > 0 {
+			c["queue"] = q
+		}
 		sse.event("", c)
 	}
 	var onQueue func()
@@ -579,10 +585,10 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		onQueue = func() {
 			openStream()
 			waited = true
-			sayQueued(true)
+			sayQueued(engine.Queued{On: true})
 		}
 	}
-	rctx, release, err := s.Engine.Acquire(ctx, onQueue)
+	place, err := s.Engine.Acquire(ctx, onQueue)
 	if err != nil {
 		ae := acquireErr(err)
 		if sse != nil {
@@ -594,18 +600,47 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, ae)
 		return
 	}
-	defer release()
+	defer place.Release()
 	queueMs := time.Since(t0).Milliseconds()
+	// With slots of different sizes a request can wait inside the engine, for one that is large enough. That is queueing
+	// as well, and others may go on meanwhile.
+	var since time.Time
+	inEngine := func(q *engine.Queued) {
+		if q.On == since.IsZero() {
+			if q.On {
+				since = time.Now()
+			} else {
+				queueMs += time.Since(since).Milliseconds()
+				since = time.Time{}
+			}
+		}
+		place.Wait(q.On)
+	}
+	run := func(emit func(engine.Delta) error) (*engine.Final, error) {
+		final, err := s.Engine.Adapter.Chat(place.Ctx, &p.req, emit)
+		if err != nil && errors.Is(context.Cause(place.Ctx), engine.ErrQueueWait) {
+			err = engine.ErrQueueWait
+		}
+		return final, err
+	}
 
 	if p.stream {
 		openStream()
 		defer sse.close()
 		if waited {
-			sayQueued(false)
+			sayQueued(engine.Queued{})
 		}
 		var content, reasoning bool
 		tools := false
-		final, err := s.Engine.Adapter.Chat(rctx, &p.req, func(d engine.Delta) error {
+		final, err := run(func(d engine.Delta) error {
+			if d.Queued != nil {
+				inEngine(d.Queued)
+				sayQueued(*d.Queued)
+				if !sse.ok() {
+					return errors.New("client gone")
+				}
+				return nil
+			}
 			if d.Prompt != nil {
 				if !p.usage {
 					return nil // only for callers that also expect chunks without choices
@@ -679,7 +714,11 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 
 	var content, reasoning strings.Builder
 	var tools []*toolAcc
-	final, err := s.Engine.Adapter.Chat(rctx, &p.req, func(d engine.Delta) error {
+	final, err := run(func(d engine.Delta) error {
+		if d.Queued != nil {
+			inEngine(d.Queued)
+			return nil
+		}
 		reasoning.WriteString(d.Reasoning)
 		content.WriteString(d.Content)
 		tools = mergeTools(tools, d.ToolCalls)
