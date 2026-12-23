@@ -112,6 +112,37 @@ const errorOf = async (r: Response) => [r.status, ((await r.json()) as Json).err
 const events = (text: string) => text.split("\n\n").filter((l) => l.startsWith("data: ")).map((l) => (l === "data: [DONE]" ? "done" : (JSON.parse(l.slice(6)) as Json)));
 const textOf = (list: Array<Json | string>, field = "content") => list.map((e) => (typeof e === "string" ? "" : (e.choices?.[0]?.delta?.[field] ?? ""))).join("");
 
+describe("setting up a coding agent", () => {
+  test("with a key: the models as lines, and each agent's settings with the address it was asked at", async () => {
+    const s = new Site();
+    const { secret } = await s.person().key();
+    const lines = await s.ask(secret, "/setup/models");
+    expect(lines.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect((await lines.text()).split("\n")).toContain(`${MODEL}\t${MODEL}`);
+    const pi = (await (await s.ask(secret, "/setup/pi")).json()) as Json;
+    expect(pi.providers["inference-v1"].baseUrl).toBe(`${s.base}/v1`);
+    expect(pi.providers["inference-v1"].models.map((m: Json) => m.id)).toContain(MODEL);
+    const at = `?default=${encodeURIComponent(MODEL)}`;
+    expect(await (await s.ask(secret, `/setup/pi/default${at}`)).json()).toEqual({ defaultProvider: "inference-v1", defaultModel: MODEL });
+    expect(((await (await s.ask(secret, `/setup/opencode${at}`)).json()) as Json).model).toBe(`inference-v1/${MODEL}`);
+    const plain = await (await s.ask(secret, "/setup/opencode")).text();
+    expect(JSON.parse(plain).model).toBeUndefined();
+    expect(plain).not.toContain(secret.slice(0, 12));
+    expect(plain.endsWith("}\n")).toBe(true); // a file as it is
+  });
+
+  test("without a key, with a model there isn't, without any model", async () => {
+    const s = new Site();
+    const { secret } = await s.person().key();
+    for (const path of ["/setup/models", "/setup/pi", "/setup/pi/default", "/setup/opencode"]) expect(await errorOf(await s.ask(null, path))).toEqual([401, "missing_api_key"]);
+    expect(await errorOf(await s.ask(secret, "/setup/opencode?default=nothing"))).toEqual([404, "model_not_found"]);
+    expect(await errorOf(await s.ask(secret, "/setup/pi/default"))).toEqual([400, "missing_required_parameter"]);
+    const none = new Site(undefined, { node: undefined });
+    const other = await none.person().key();
+    expect(await errorOf(await none.ask(other.secret, "/setup/models"))).toEqual([503, "model_unavailable"]);
+  });
+});
+
 describe("keys", () => {
   test("made with a name, shown once, listed without the key; only its hash is stored", async () => {
     const s = new Site();

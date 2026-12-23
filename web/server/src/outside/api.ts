@@ -14,9 +14,11 @@ import type { Models } from "../models.ts";
 import type { NodePool, Reply } from "../nodes/pool.ts";
 import type { Server } from "bun";
 import { pieces, streamed, whole } from "./answer.ts";
-import { ApiError, fromNode } from "./errors.ts";
+import { ApiError, bad, fromNode } from "./errors.ts";
 import { Limits, MAX_BODY } from "./limits.ts";
 import { bodyForNode, parseBody, readAsked } from "./request.ts";
+import { addressOf } from "../connect/scripts.ts";
+import { forOpencode, forPi, modelLines, piDefault, type SetupModel, type SetupOf } from "./setup.ts";
 
 export interface OutsideDeps {
   config: Config;
@@ -49,6 +51,11 @@ export class Outside {
       withKey("GET", "/v1/models", async () => Response.json({ object: "list", data: (await this.models()).map((m) => this.card(m)) }, { headers: NO_STORE })),
       withKey("GET", "/v1/models/:model", async (c) => Response.json(this.card(await this.model(decoded(c.params.model!))), { headers: NO_STORE })),
       withKey("POST", "/v1/chat/completions", (c, key) => this.complete(c, key)),
+      // For the scripts that set up a coding agent (connect/). `?default=`: a model's id.
+      withKey("GET", "/v1/setup/models", async () => new Response(modelLines(await this.setupModels()), { headers: { ...NO_STORE, "Content-Type": "text/plain; charset=utf-8" } })),
+      withKey("GET", "/v1/setup/pi", async (c) => settings(forPi(await this.setupModels(), this.setupOf(c)))),
+      withKey("GET", "/v1/setup/pi/default", async (c) => settings(piDefault(chosenOf(c, await this.setupModels()) ?? missingDefault()))),
+      withKey("GET", "/v1/setup/opencode", async (c) => { const list = await this.setupModels(); return settings(forOpencode(list, this.setupOf(c), chosenOf(c, list))); }),
     ];
   }
 
@@ -129,6 +136,20 @@ export class Outside {
     };
   }
 
+  // ---- setting up a coding agent ----
+
+  private async setupModels(): Promise<SetupModel[]> {
+    const list = (await this.models()).map((info) => ({ info, name: this.d.models.nameOf(info.id) }));
+    if (!list.length) throw new ApiError(503, "model_unavailable", "There is no model to use right now. Try again later.", null, 30);
+    return list;
+  }
+
+  private setupOf(c: Call): SetupOf {
+    const address = addressOf(c.req, this.d.config.https);
+    if (!address) throw new ApiError(421, "unknown_host", "This server doesn't answer under this name.");
+    return { product: this.d.config.productName, base: `${address}/v1`, maxOutput: this.d.config.maxOutputTokens };
+  }
+
   // ---- answers ----
 
   private async complete(c: Call, key: KeyRow): Promise<Response> {
@@ -206,6 +227,15 @@ export class Outside {
 }
 
 const NO_STORE = { "Cache-Control": "no-store" };
+
+/** Settings as a file has them: a script can save them as they are. */
+const settings = (v: object) => new Response(`${JSON.stringify(v, null, 2)}\n`, { headers: { ...NO_STORE, "Content-Type": "application/json; charset=utf-8" } });
+const missingDefault = () => { throw bad("default", "Name a model with ?default=. GET /v1/setup/models lists them.", "missing_required_parameter"); };
+function chosenOf(c: Call, list: readonly SetupModel[]): string | null {
+  const id = c.url.searchParams.get("default");
+  if (id !== null && !list.some((m) => m.info.id === id)) throw new ApiError(404, "model_not_found", `There is no model "${id.slice(0, 100)}". GET /v1/setup/models lists them.`, "default");
+  return id;
+}
 
 function decoded(s: string): string {
   try {

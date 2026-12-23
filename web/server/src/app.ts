@@ -6,6 +6,7 @@ import type { Server } from "bun";
 import { accountRoutes, SessionCookie, Setup } from "./accounts/routes.ts";
 import { Accounts } from "./accounts/store.ts";
 import type { Config } from "./config.ts";
+import { connectScript } from "./connect/scripts.ts";
 import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from "./db.ts";
 import { fileNote, Files } from "./files/state.ts";
 import { type Delta, delta, sum } from "./files/delta.ts";
@@ -926,6 +927,8 @@ export function createApp(
       if (blocked) return withSecurityHeaders(blocked);
       const secured = (r: Response) => withSecurityHeaders(isShared(url.pathname) ? unlisted(r) : r);
       if (url.pathname === "/widget-frame" && req.method === "GET") return withSecurityHeaders(frameResponse(), true);
+      const script = req.method === "GET" || req.method === "HEAD" ? connectScript(req, url.pathname, config) : null;
+      if (script) return withSecurityHeaders(script);
       try {
         if (url.pathname.startsWith("/api/")) return secured(await answer(req, server, url));
         // The page itself and its files: the same for everyone, nothing of anyone's.
