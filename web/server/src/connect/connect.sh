@@ -1100,7 +1100,7 @@ drop_package() {
   local file
   [ ! -L "$HIC_DIR" ] || { rm -f "$HIC_DIR"; return; }
   [ -d "$HIC_DIR" ] || return 0
-  for file in "$HIC_DIR"/package.json "$HIC_DIR"/hic.json "$HIC_DIR"/state.json "$HIC_DIR"/remove.mjs "$HIC_DIR"/README.md "$HIC_DIR"/skills/*/SKILL.md "$HIC_DIR"/src/*.ts; do rm -f "$file" || return 1; done
+  for file in "$HIC_DIR"/package.json "$HIC_DIR"/hic.json "$HIC_DIR"/state.json "$HIC_DIR"/remove.mjs "$HIC_DIR"/README.md "$HIC_DIR"/skills/hic/SKILL.md "$HIC_DIR"/skills/background-commands/SKILL.md "$HIC_DIR"/src/*.ts; do rm -f "$file" || return 1; done
   rmdir "$HIC_DIR/src" "$HIC_DIR/skills/hic" "$HIC_DIR/skills/background-commands" "$HIC_DIR/skills" "$HIC_DIR" 2>/dev/null
   return 0
 }
