@@ -20,7 +20,9 @@ any device where they're signed in, and they can reply from there. Three parts: 
 ## pi and the server: `wss://HOST/v1/remote`
 
 A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don't know. The key goes in the first message, never in
-the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100).
+the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
+`{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers it; after 90 s without a word the other one is gone.
+In `hello`, `state`, `facts` and `replies` are objects with the fields of the messages of these names. Times are ms since 1970.
 
 pi says:
 
@@ -33,7 +35,7 @@ pi says:
 | `item` | `item` | a new item, or a whole new state of one with the same `id` |
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
 | `replies` | `allowed: boolean` | the permission changed |
-| `pair` | `to`, `ok`, `left`, `wait` | the answer to a code: tries left, seconds to wait |
+| `pair` | `to` (the `viewer` of the code), `ok`, `left`, `wait` | the answer to a code: tries left, seconds to wait |
 | `ack` | `id`, `ok`, `why` | what became of a command |
 | `bye` | `why: "off" \| "closed"` | before leaving |
 
@@ -42,12 +44,12 @@ The server says:
 | `t` | Fields | |
 |---|---|---|
 | `welcome` | `row`, `address` | `address`: of the page, for people |
-| `no` | `code`, `text`, `retry` | refused: `key`, `version`, `limit`, `busy`. Without `retry` pi stops trying |
+| `no` | `code`, `text`, `retry` | refused: `key`, `version`, `limit`, `busy`. `retry`: try again after so many seconds; without it pi stops trying. Also later: the key was deleted, or another pi shares the same session (`busy`) |
 | `open` / `close` | `viewer` | a page opened or left the session; pi sends that viewer a `snap` |
 | `watching` | `n` | pages that have it open |
 | `code` | `viewer`, `code` | what the owner typed |
 | `send` | `id`, `text` | a message for pi |
-| `answer` | `id`, `item`, `choice` or `text` | the answer to a `question` item |
+| `answer` | `id`, `item`, `choice` (which of `options`, from 0) or `text` | the answer to a `question` item |
 | `stop` | `id` | like Escape |
 | `off` | `id` | end the sharing. The only one that works without permission |
 
@@ -65,8 +67,13 @@ Items, in order, each with `id` and `at`:
 `search` and `page` are pi-web-access's `web_search`, `fetch_content` and `get_search_content`; the page draws them, and the sources
 in an answer, with the parts of the web chat.
 
-**Limits:** a message 256 KB; 10 live sessions a person; about 1 MB/s each, with more in short bursts; a snapshot 3 MB, the newest first
-(`more`: earlier ones were left out). Over it, the server says `no` with `limit`. A page that can't keep up gets a new snapshot.
+**A snapshot** is how things stood when its first part (`n: 0`) was sent, with the items in order over all parts; `last` ends it. pi goes on
+sending `item` and `add` to everyone meanwhile: the server holds them back for that viewer until `last`. A viewer's id is for one
+snapshot: whoever needs another gets a new id, and parts for an id that was closed go nowhere.
+
+**Limits:** a message 256 KB; 10 live sessions a person; about 1 MB/s and 100 messages/s each, with more in short bursts (snapshots that
+were asked for don't count); a snapshot 3 MB, the newest items (`more`: earlier ones were left out). Over it, the server says `no` with
+`limit`. A page that can't keep up gets a new snapshot. Texts that are too long are cut, unknown fields and wrong items left out.
 
 **Coming back:** pi tries again after 1, 2, 4 … 30 s, with some chance in it, and starts with `hello`. The server then asks for each open
 page again, and the page replaces what it has: no gap, nothing twice. A command that was on its way fails with a message.
@@ -75,8 +82,18 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 
 `GET /api/remote` (rows and which are live), `GET /api/remote/stream` (SSE: rows as they change), `GET /api/remote/:id/stream` (SSE:
 `snap`, `item`, `add`, `state`, `facts`, `replies`, `gone`), `POST /api/remote/:id/{code,send,answer,stop,off}`, `DELETE /api/remote/:id`
-(an offline row), `DELETE /api/remote/devices/:id` (its rows). `DELETE /v1/remote/device` with the key and the device's id: when HIC is
-removed from a computer.
+(an offline row), `DELETE /api/remote/devices/:id` (its offline rows). `DELETE /v1/remote/device?id=ID` with the key and the id pi gave in
+`hello`: when HIC is removed from a computer. Its sessions end, its rows go.
+
+- **A row:** `id`, `name`, `folder`, `device {id, name, os}`, `live`, `seenAt`, and while live `state`, `since`, `ended`, `model`, `level`,
+  `context`, `replies` (else null). The device's id is the server's own, not pi's. A session's page is `/code/ROW`.
+- **The rows' stream** begins with `rows {rows}`, which replaces all, then `row {row}` (new or changed) and `removed {id}`.
+- **A session's stream** begins with `state`, `facts`, `replies`; 409 while it's offline. The data are the fields of pi's messages, without
+  `t` and `to`. `snap` with `n: 0` starts over. `gone {why}`: `lost` (the stream stays, and goes on with a new `snap` when pi is back) or
+  `off`, `closed`, `removed` (the stream ends).
+- **The POSTs** answer once pi has: `code {code}` gives `{ok, left, wait}` and needs an open stream; `send {text}`, `answer {item, choice}` or
+  `{item, text}`, `stop {}`, `off {}` give `{ok: true}`, or an error whose message is for people (409 refused or offline, 403 replies aren't
+  allowed, 429 too many, 504 pi didn't answer).
 
 A row that is offline is gray, can't be opened, and can be removed.
 
