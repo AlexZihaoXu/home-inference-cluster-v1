@@ -14,6 +14,7 @@
     "keepalive_s": 5,
     "drain_timeout_s": 120
   },
+  "threads": { "max_mib": 256, "ttl_s": 600 },
   "engine": {
     "adapter": "strata",
     "binary": "/opt/strata/strata-nemochonk",

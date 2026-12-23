@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -37,6 +38,7 @@ import (
 	"github.com/AlexZihaoXu/inference-v1/node/internal/models"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/server"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/stats"
+	"github.com/AlexZihaoXu/inference-v1/node/internal/threads"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/watchdog"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/webfetch"
 )
@@ -179,8 +181,12 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	// The collector lets the process grow to twice what it needs. The engine has better use for that memory: from here on it
+	// collects sooner.
+	debug.SetMemoryLimit(int64(cfg.Threads.MaxMiB)<<20 + 128<<20)
 	stop := make(chan struct{})
 	go n.Stats.Run(stop)
+	go n.Server.Threads.Run(stop)
 	if cfg.ProxyOnly() {
 		log.Info("proxy-only node: no engine, no models, no watchdog; web proxy only")
 	} else {
@@ -358,7 +364,8 @@ func buildRest(cfg *config.Config, logs *logbuf.Buffer, log *slog.Logger, ad eng
 	mgr.Preflight, mgr.OnLaunch = wd.Preflight, wd.ResetBaseline
 	mgr.Init()
 	srv := &server.Server{Cfg: cfg, Auth: au, Models: ms, WeightFP: weightFP, Engine: mgr, Stats: col,
-		Watchdog: wd, Logs: logs, Audit: audit, Log: log, Version: Version}
+		Watchdog: wd, Logs: logs, Audit: audit, Log: log, Version: Version,
+		Threads: &threads.Store{Max: int64(cfg.Threads.MaxMiB) << 20, TTL: time.Duration(cfg.Threads.TTLS) * time.Second, Short: wd.NearLimit}}
 	if cfg.Web.Enabled {
 		secret, err := webfetch.ReadSecret(cfg.Web.FetcherSecretFile)
 		if err != nil {

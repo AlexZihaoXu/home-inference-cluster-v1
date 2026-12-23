@@ -25,6 +25,7 @@ type Config struct {
 	AllowedSources []string       `json:"allowed_sources"`
 	Keys           []KeyConfig    `json:"keys"`
 	Limits         LimitsConfig   `json:"limits"`
+	Threads        ThreadsConfig  `json:"threads"`
 	Engine         EngineConfig   `json:"engine"`
 	Models         []ModelConfig  `json:"models"`
 	Watchdog       WatchdogConfig `json:"watchdog"`
@@ -92,6 +93,12 @@ type LimitsConfig struct {
 	DrainTimeoutS   int `json:"drain_timeout_s"`
 }
 
+// ThreadsConfig: how much of the conversations is remembered, in memory only, so that a request can bring just what's new.
+type ThreadsConfig struct {
+	MaxMiB int `json:"max_mib"` // over all of them; 0 = off
+	TTLS   int `json:"ttl_s"`   // since the last use
+}
+
 // EngineConfig selects the adapter. Paths live here, not in the admin settings, so the API can never point the
 // engine at another program or folder.
 type EngineConfig struct {
@@ -157,9 +164,10 @@ var envName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
 // Defaults returns a configuration with every optional field filled.
 func Defaults() Config {
 	return Config{
-		Listen: ListenConfig{Address: "127.0.0.1", Port: 8090},
-		Limits: LimitsConfig{MaxBodyMiB: 32, MaxQueue: 16, QueueTimeoutS: 300, RequestTimeoutS: 3600, KeepAliveS: 5, DrainTimeoutS: 120},
-		Engine: EngineConfig{Adapter: "strata", InternalPort: 18080, CkptDir: "", Autostart: true, StartTimeoutS: 600, StopTimeoutS: 15},
+		Listen:  ListenConfig{Address: "127.0.0.1", Port: 8090},
+		Limits:  LimitsConfig{MaxBodyMiB: 32, MaxQueue: 16, QueueTimeoutS: 300, RequestTimeoutS: 3600, KeepAliveS: 5, DrainTimeoutS: 120},
+		Threads: ThreadsConfig{MaxMiB: 256, TTLS: 600},
+		Engine:  EngineConfig{Adapter: "strata", InternalPort: 18080, CkptDir: "", Autostart: true, StartTimeoutS: 600, StopTimeoutS: 15},
 		Watchdog: WatchdogConfig{
 			Enabled: true, IntervalMs: 500,
 			MinRAMGiB: 2.5, FloorRAMGiB: 1.2, MaxSwapGrowthGiB: 2,
@@ -264,6 +272,8 @@ func (c *Config) Check() error {
 	inRange("limits.request_timeout_s", l.RequestTimeoutS, 10, 86400)
 	inRange("limits.keepalive_s", l.KeepAliveS, 1, 60)
 	inRange("limits.drain_timeout_s", l.DrainTimeoutS, 0, 3600)
+	inRange("threads.max_mib", c.Threads.MaxMiB, 0, 65536)
+	inRange("threads.ttl_s", c.Threads.TTLS, 10, 86400)
 
 	c.checkWeb(bad)
 	if c.ProxyOnly() {

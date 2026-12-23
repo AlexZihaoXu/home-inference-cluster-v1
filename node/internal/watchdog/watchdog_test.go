@@ -118,3 +118,29 @@ func TestIdleWhenEngineStopped(t *testing.T) {
 		t.Fatal("nothing to stop")
 	}
 }
+
+func TestNearLimit(t *testing.T) {
+	const gib = 1 << 20 // kB
+	fx := stats.NewFixture(t.TempDir())
+	w := &Watchdog{Limits: config.Defaults().Watchdog, FS: stats.FS{Root: fx.Root}}
+	near := func(availGiB uint64, want bool) {
+		t.Helper()
+		fx.SetMemory(64*gib, availGiB*gib, 0, 0)
+		if w.NearLimit() != want {
+			t.Errorf("%d GiB available: %v", availGiB, !want)
+		}
+	}
+	near(4, false)
+	near(2, true)
+	// The unit's own limit (MemoryMax=): files in the cache don't count, the rest does.
+	fx.Set("/proc/self/cgroup", "0::/system.slice/node.service\n")
+	dir := "/sys/fs/cgroup/system.slice/node.service/"
+	fx.Set(dir+"memory.max", "10737418240\n")
+	fx.Set(dir+"memory.current", "10737418240\n")
+	fx.Set(dir+"memory.stat", "anon 1\nfile 3000000000\ninactive_file 1500000000\nactive_file 1500000000\n")
+	near(30, false)
+	fx.Set(dir+"memory.stat", "anon 1\nfile 3000000000\ninactive_file 100000000\nactive_file 0\n")
+	near(30, true)
+	fx.Set(dir+"memory.max", "max\n")
+	near(30, false)
+}

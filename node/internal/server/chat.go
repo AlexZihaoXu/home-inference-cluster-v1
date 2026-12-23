@@ -1,6 +1,9 @@
 package server
 
 import (
+	"bytes"
+	"compress/flate"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -16,11 +19,13 @@ import (
 	"github.com/AlexZihaoXu/inference-v1/node/internal/engine"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/models"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/thinking"
+	"github.com/AlexZihaoXu/inference-v1/node/internal/threads"
 )
 
 type chatBody struct {
 	Model         string          `json:"model"`
 	Messages      json.RawMessage `json:"messages"`
+	Thread        *threadBody     `json:"thread"`
 	Stream        bool            `json:"stream"`
 	StreamOptions *struct {
 		IncludeUsage bool `json:"include_usage"`
@@ -43,6 +48,12 @@ type chatBody struct {
 	thinking.Fields
 }
 
+// threadBody asks to remember the conversation, or goes on with one that is remembered.
+type threadBody struct {
+	Scope string `json:"scope"`
+	Base  string `json:"base"`
+}
+
 type warning struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -54,7 +65,12 @@ func bad(param, msg string) *APIError {
 	return e
 }
 
-// readBody reads a JSON body with a size limit and a read deadline.
+// tooLarge is the answer to a body, or a conversation, over the limit.
+func (s *Server) tooLarge() *APIError {
+	return apiErr(413, "payload_too_large", fmt.Sprintf("larger than %d MiB: a request, with the earlier messages of its conversation (images count about 4/3 of their file size as base64)", s.Cfg.Limits.MaxBodyMiB))
+}
+
+// readBody reads a JSON body, gzip or not, with a read deadline and a limit on what it is once unpacked.
 func (s *Server) readBody(w http.ResponseWriter, r *http.Request, v any) *APIError {
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(60 * time.Second))
@@ -62,13 +78,33 @@ func (s *Server) readBody(w http.ResponseWriter, r *http.Request, v any) *APIErr
 	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "application/json") {
 		return apiErr(415, "unsupported_media_type", "send application/json")
 	}
-	body := http.MaxBytesReader(w, r.Body, int64(s.Cfg.Limits.MaxBodyMiB)<<20)
-	data, err := io.ReadAll(body)
-	if err != nil {
-		var mbe *http.MaxBytesError
-		if errors.As(err, &mbe) {
-			return apiErr(413, "payload_too_large", fmt.Sprintf("body larger than %d MiB (images count about 4/3 of their file size as base64, and every earlier image of the conversation is sent again)", s.Cfg.Limits.MaxBodyMiB))
+	limit := int64(s.Cfg.Limits.MaxBodyMiB) << 20
+	var body io.Reader = http.MaxBytesReader(w, r.Body, limit)
+	switch strings.ToLower(strings.Join(r.Header.Values("Content-Encoding"), ",")) {
+	case "", "identity":
+	case "gzip":
+		z, err := gzip.NewReader(body)
+		if err != nil {
+			return apiErr(400, "invalid_encoding", "the body is not gzip")
 		}
+		body = z
+	default:
+		e := apiErr(415, "unsupported_media_type", "a body can be sent as it is or with Content-Encoding: gzip")
+		e.Headers = map[string]string{"Accept-Encoding": "gzip"}
+		return e
+	}
+	// Room for all of it from the start, where the size is known: growing leaves several times as much behind.
+	buf := bytes.NewBuffer(make([]byte, 0, min(max(r.ContentLength, 0), limit)+bytes.MinRead))
+	_, err := buf.ReadFrom(io.LimitReader(body, limit+1))
+	data := buf.Bytes()
+	var mbe *http.MaxBytesError
+	var corrupt flate.CorruptInputError
+	switch {
+	case errors.As(err, &mbe), int64(len(data)) > limit:
+		return s.tooLarge()
+	case errors.Is(err, gzip.ErrChecksum), errors.Is(err, gzip.ErrHeader), errors.As(err, &corrupt):
+		return apiErr(400, "invalid_encoding", "the body is not gzip")
+	case err != nil:
 		return apiErr(400, "invalid_json", "could not read the body")
 	}
 	if err := json.Unmarshal(data, v); err != nil {
@@ -79,46 +115,122 @@ func (s *Server) readBody(w http.ResponseWriter, r *http.Request, v any) *APIErr
 
 var roles = map[string]bool{"system": true, "developer": true, "user": true, "assistant": true, "tool": true}
 
-// checkMessages checks shape only; the text is never logged.
-func checkMessages(raw json.RawMessage, m *models.Model) *APIError {
-	var msgs []map[string]json.RawMessage
-	if len(raw) == 0 || json.Unmarshal(raw, &msgs) != nil || len(msgs) == 0 {
-		return bad("messages", "messages must be a non-empty array of objects")
+// readMessages checks shape only; the text is never logged. more: they follow others, so there may be none.
+func readMessages(raw json.RawMessage, m *models.Model, more bool) ([]threads.Message, *APIError) {
+	var list []json.RawMessage
+	if !(more && isNull(raw)) && json.Unmarshal(raw, &list) != nil || (len(list) == 0 && !more) {
+		return nil, bad("messages", "messages must be a non-empty array of objects")
 	}
-	for i, msg := range msgs {
-		var role string
-		if json.Unmarshal(msg["role"], &role) != nil || !roles[role] {
-			return bad(fmt.Sprintf("messages[%d].role", i), "role must be system, developer, user, assistant or tool")
+	out := make([]threads.Message, len(list))
+	for i, raw := range list {
+		image, e := checkMessage(raw, m, i)
+		if e != nil {
+			return nil, e
 		}
-		c := msg["content"]
-		if len(c) == 0 || string(c) == "null" {
-			continue
-		}
-		var str string
-		if json.Unmarshal(c, &str) == nil {
-			continue
-		}
-		var parts []imagePart
-		if json.Unmarshal(c, &parts) != nil {
-			return bad(fmt.Sprintf("messages[%d].content", i), "content must be a string or an array of parts")
-		}
-		for j, p := range parts {
-			param := fmt.Sprintf("messages[%d].content[%d]", i, j)
-			switch p.Type {
-			case "text", "input_text":
-			case "image_url", "input_image", "image":
-				if !m.Images {
-					return imageErr(400, "images_not_supported", param, "this model does not take images")
-				}
-				if e := checkImagePart(p, role, param); e != nil {
-					return e
-				}
-			default:
-				return bad(param, fmt.Sprintf("content part type %q is not supported", p.Type))
+		out[i] = threads.Message{Raw: raw, Image: image}
+	}
+	return out, nil
+}
+
+// checkMessage checks message i, and says whether it has a picture.
+func checkMessage(raw json.RawMessage, m *models.Model, i int) (image bool, _ *APIError) {
+	var msg map[string]json.RawMessage
+	if json.Unmarshal(raw, &msg) != nil || msg == nil {
+		return false, bad("messages", "messages must be a non-empty array of objects")
+	}
+	var role string
+	if json.Unmarshal(msg["role"], &role) != nil || !roles[role] {
+		return false, bad(fmt.Sprintf("messages[%d].role", i), "role must be system, developer, user, assistant or tool")
+	}
+	c := msg["content"]
+	if isNull(c) || c[0] == '"' {
+		return false, nil
+	}
+	var parts []imagePart
+	if json.Unmarshal(c, &parts) != nil {
+		return false, bad(fmt.Sprintf("messages[%d].content", i), "content must be a string or an array of parts")
+	}
+	for j, p := range parts {
+		param := fmt.Sprintf("messages[%d].content[%d]", i, j)
+		switch p.Type {
+		case "text", "input_text":
+		case "image_url", "input_image", "image":
+			if !m.Images {
+				return false, noImages(param)
 			}
+			if e := checkImagePart(p, role, param); e != nil {
+				return false, e
+			}
+			image = true
+		default:
+			return false, bad(param, fmt.Sprintf("content part type %q is not supported", p.Type))
 		}
 	}
-	return nil
+	return image, nil
+}
+
+func noImages(param string) *APIError {
+	return imageErr(400, "images_not_supported", param, "this model does not take images")
+}
+
+// errThreadUnknown: the caller has to send the whole conversation. Said before the request waits for a slot.
+func errThreadUnknown() *APIError {
+	e := apiErr(409, "thread_unknown", "this conversation is not remembered (any more): send all of its messages")
+	e.Param = "thread.base"
+	return e
+}
+
+var scopePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{0,128}$`)
+
+// scopeOf is where a request's conversations are kept: each key has its own, and in it each scope the caller names.
+func scopeOf(key, scope string) string { return key + "\x00" + scope }
+
+// thread checks the thread field: the scope, and the name to go on from, if any.
+func (b *chatBody) thread(key string) (scope string, base *threads.Name, _ *APIError) {
+	if b.Thread == nil {
+		return "", nil, nil
+	}
+	if !scopePattern.MatchString(b.Thread.Scope) {
+		return "", nil, bad("thread.scope", "up to 128 of A-Z a-z 0-9 _ -")
+	}
+	if b.Thread.Base != "" {
+		n, ok := threads.ParseName(b.Thread.Base)
+		if !ok {
+			return "", nil, bad("thread.base", "must be 64 lower-case hex digits")
+		}
+		base = &n
+	}
+	return scopeOf(key, b.Thread.Scope), base, nil
+}
+
+// conversation puts the messages together, with those that are remembered.
+func (s *Server) conversation(b *chatBody, m *models.Model, scope string, base *threads.Name) (*threads.Conversation, *APIError) {
+	added, e := readMessages(b.Messages, m, base != nil)
+	if e != nil {
+		return nil, e
+	}
+	b.Messages = nil
+	if b.Thread == nil {
+		c := &threads.Conversation{Done: func() {}}
+		for _, m := range added {
+			c.Messages = append(c.Messages, m.Raw)
+		}
+		return c, nil
+	}
+	c, err := s.Threads.Open(scope, base, added, int64(s.Cfg.Limits.MaxBodyMiB)<<20)
+	switch {
+	case errors.Is(err, threads.ErrTooLarge):
+		return nil, s.tooLarge()
+	case err != nil:
+		return nil, errThreadUnknown()
+	case c.Images && !m.Images:
+		c.Done()
+		return nil, noImages("thread.base")
+	case len(c.Messages) == 0:
+		c.Done()
+		return nil, bad("messages", "messages must be a non-empty array of objects")
+	}
+	return c, nil
 }
 
 func parseStop(raw json.RawMessage) ([]string, *APIError) {
@@ -151,9 +263,11 @@ type prepared struct {
 	usage    bool
 	effort   thinking.Result
 	warnings []warning
+	thread   *threads.Name // what the conversation can be called in a later request; nil: it isn't remembered
+	done     func()        // to be called when the request is over
 }
 
-func (s *Server) prepare(b *chatBody) (*prepared, *APIError) {
+func (s *Server) prepare(b *chatBody, key string) (*prepared, *APIError) {
 	m := s.model(b.Model)
 	if m == nil {
 		e := apiErr(404, "model_not_found", fmt.Sprintf("model %q is not served by this node", b.Model))
@@ -174,11 +288,16 @@ func (s *Server) prepare(b *chatBody) (*prepared, *APIError) {
 			pause = min(pause, st.MaxContext) // no reply is longer
 		}
 	}
-	if b.ResumeID != nil {
-		return resume(b, m, pause)
-	}
-	if e := checkMessages(b.Messages, m); e != nil {
+	scope, base, e := b.thread(key)
+	if e != nil {
 		return nil, e
+	}
+	if b.ResumeID != nil {
+		p, e := resume(b, m, pause)
+		if e == nil && base != nil {
+			p.done = s.Threads.Hold(scope, *base)
+		}
+		return p, e
 	}
 	if b.N != nil && *b.N != 1 {
 		return nil, bad("n", "only n=1 is supported")
@@ -189,7 +308,7 @@ func (s *Server) prepare(b *chatBody) (*prepared, *APIError) {
 	if !isNull(b.Tools) && !m.Tools {
 		return nil, bad("tools", "this model does not take tools")
 	}
-	p := &prepared{model: m, stream: b.Stream, usage: b.includeUsage()}
+	p := &prepared{model: m, stream: b.Stream, usage: b.includeUsage(), done: func() {}}
 	if !b.Stream {
 		p.usage = true
 	}
@@ -202,7 +321,7 @@ func (s *Server) prepare(b *chatBody) (*prepared, *APIError) {
 	if maxTok < 1 || (st.MaxContext > 0 && maxTok > st.MaxContext) {
 		return nil, bad("max_completion_tokens", fmt.Sprintf("must be 1..%d (counts thinking and answer)", st.MaxContext))
 	}
-	r := engine.ChatRequest{Model: m.ID, Messages: b.Messages, MaxTokens: maxTok, Seed: b.Seed,
+	r := engine.ChatRequest{Model: m.ID, MaxTokens: maxTok, Seed: b.Seed,
 		Tools: b.Tools, ToolChoice: b.ToolChoice, ResponseFormat: b.ResponseFormat, PauseAfter: pause}
 	pick := func(v, d *float64) *float64 {
 		if v != nil {
@@ -227,7 +346,6 @@ func (s *Server) prepare(b *chatBody) (*prepared, *APIError) {
 	case r.Seed != nil && *r.Seed < 0:
 		return nil, bad("seed", "must be 0 or more")
 	}
-	var e *APIError
 	if r.Stop, e = parseStop(b.Stop); e != nil {
 		return nil, e
 	}
@@ -240,6 +358,12 @@ func (s *Server) prepare(b *chatBody) (*prepared, *APIError) {
 	if p.effort.Note != "" {
 		p.warnings = append(p.warnings, warning{Code: "reasoning_effort_adjusted", Message: p.effort.Note})
 	}
+	// Last: only what is fine in every other way is remembered.
+	c, e := s.conversation(b, m, scope, base)
+	if e != nil {
+		return nil, e
+	}
+	r.Messages, p.thread, p.done = c.Messages, c.Name, c.Done
 	p.req = r
 	return p, nil
 }
@@ -257,7 +381,7 @@ func resume(b *chatBody, m *models.Model, pause int) (*prepared, *APIError) {
 	case !isNull(b.Messages):
 		return nil, bad("messages", "messages can't be sent with resume_id: the reply goes on from its first request")
 	}
-	return &prepared{model: m, stream: true, usage: b.includeUsage(),
+	return &prepared{model: m, stream: true, usage: b.includeUsage(), done: func() {},
 		req: engine.ChatRequest{Model: m.ID, PauseAfter: pause, ResumeID: *b.ResumeID}}, nil
 }
 
@@ -400,10 +524,14 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, e)
 		return
 	}
-	p, e := s.prepare(&b)
+	p, e := s.prepare(&b, actorOf(r).key.Name)
 	if e != nil {
 		writeError(w, r, e)
 		return
+	}
+	defer p.done()
+	if p.thread != nil {
+		w.Header().Set("X-Thread", p.thread.String()) // on whatever is answered: it's remembered now
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(s.Cfg.Limits.RequestTimeoutS)*time.Second)
 	defer cancel()

@@ -41,7 +41,9 @@ func checkImagePart(p imagePart, role, param string) *APIError {
 		return imageErr(400, "image_role_not_allowed", param, fmt.Sprintf("images are accepted in user messages only, not in %s messages", role))
 	}
 	var url string
-	if json.Unmarshal(p.ImageURL, &url) != nil {
+	if len(p.ImageURL) > 0 && p.ImageURL[0] == '"' {
+		_ = json.Unmarshal(p.ImageURL, &url)
+	} else {
 		var obj struct {
 			URL string `json:"url"`
 		}

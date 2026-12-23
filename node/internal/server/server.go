@@ -16,6 +16,7 @@ import (
 	"github.com/AlexZihaoXu/inference-v1/node/internal/logbuf"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/models"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/stats"
+	"github.com/AlexZihaoXu/inference-v1/node/internal/threads"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/watchdog"
 )
 
@@ -36,6 +37,7 @@ type Server struct {
 	Log      *slog.Logger
 	Version  string
 	Web      *WebProxy // nil when the web proxy is off
+	Threads  *threads.Store
 
 	started time.Time
 }

@@ -50,6 +50,30 @@ type Memory struct {
 	SwapUsedBytes  uint64 `json:"swap_used_bytes"`
 }
 
+// ReadCgroupRoom is how much more memory, in GiB, the process's cgroup (systemd's MemoryMax=) lets it and its children take.
+// Cached files don't count as taken. Not ok: there is no limit.
+func (f FS) ReadCgroupRoom() (float64, bool) {
+	own, _ := f.readString("/proc/self/cgroup")
+	path, found := strings.CutPrefix(own, "0::/")
+	if !found || strings.Contains(path, "\n") {
+		return 0, false
+	}
+	dir := filepath.Join("/sys/fs/cgroup", path)
+	limit, ok := f.readInt(filepath.Join(dir, "memory.max")) // "max" is none
+	taken, ok2 := f.readInt(filepath.Join(dir, "memory.current"))
+	stat, ok3 := f.readString(filepath.Join(dir, "memory.stat"))
+	if !ok || !ok2 || !ok3 {
+		return 0, false
+	}
+	for _, line := range strings.Split(stat, "\n") {
+		if k, v, _ := strings.Cut(line, " "); k == "active_file" || k == "inactive_file" {
+			n, _ := strconv.ParseInt(v, 10, 64)
+			taken -= n
+		}
+	}
+	return float64(limit-taken) / gib, true
+}
+
 // AvailableGiB is MemAvailable in GiB.
 func (m Memory) AvailableGiB() float64 { return float64(m.AvailableBytes) / gib }
 
