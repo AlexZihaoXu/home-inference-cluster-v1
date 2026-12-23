@@ -4,7 +4,7 @@
   "node": { "url": "http://<node tailscale address>:<port>", "key_file": "/run/secrets/node_key", "admin_key_file": "/run/secrets/node-admin/node.key" },
   "data_dir": "/data",
   "ui_dir": "/app/public",
-  "product_name": "Placeholder",
+  "product_name": "HIC",
   "admin_setup_window_s": 300,
   "https": false,
   "incognito_ttl_s": 600,

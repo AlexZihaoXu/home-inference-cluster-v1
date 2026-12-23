@@ -146,7 +146,7 @@ describe("the first admin", () => {
   test("the window: open, open to its last moment, then closed until a restart", async () => {
     const s = new Site();
     const b = s.browser();
-    expect((await b.get("/api/session")).body).toEqual({ product: "Placeholder", user: null, setup: { state: "open", secondsLeft: 300 } });
+    expect((await b.get("/api/session")).body).toEqual({ product: "HIC", user: null, setup: { state: "open", secondsLeft: 300 } });
     s.time.clock += 299_999;
     expect((await b.get("/api/session")).body.setup).toEqual({ state: "open", secondsLeft: 1 });
     s.time.now += 10 * DAY; // the time of day doesn't matter

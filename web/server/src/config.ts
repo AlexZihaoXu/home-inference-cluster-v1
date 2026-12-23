@@ -190,7 +190,7 @@ export function parseConfig(
     firstNodes: raw.node || proxies.length > 0 ? firstNodes : null,
     serverKeyFile: raw.server_key_file ?? join(dataDir, "server.key"),
     dataDir,
-    productName: raw.product_name ?? "Placeholder",
+    productName: raw.product_name ?? "HIC",
     google,
     adminSetupWindowS,
     https: raw.https ?? false,

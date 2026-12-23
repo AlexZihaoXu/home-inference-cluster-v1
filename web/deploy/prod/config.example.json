@@ -5,7 +5,7 @@
   "data_dir": "/data",
   "server_key_file": "/keys/server.key",
   "ui_dir": "/app/public",
-  "product_name": "Placeholder",
+  "product_name": "HIC",
   "sign_in": "google",
   "firebase": { "api_key": "<apiKey>", "auth_domain": "<project>.firebaseapp.com", "project_id": "<projectId>", "app_id": "<appId>" },
   "first_admin_email": "<your Google account's address>",

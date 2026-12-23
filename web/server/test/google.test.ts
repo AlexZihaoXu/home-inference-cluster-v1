@@ -696,7 +696,7 @@ describe("what isn't there with Google", () => {
     log.mockRestore();
     expect(lines.join("\n")).not.toContain("setup: OPEN");
     const b = s.browser();
-    expect((await b.get("/api/session")).body).toEqual({ product: "Placeholder", user: null, setup: { state: "done" }, google: { apiKey: FIREBASE.api_key, authDomain: FIREBASE.auth_domain, projectId: PROJECT, appId: FIREBASE.app_id } });
+    expect((await b.get("/api/session")).body).toEqual({ product: "HIC", user: null, setup: { state: "done" }, google: { apiKey: FIREBASE.api_key, authDomain: FIREBASE.auth_domain, projectId: PROJECT, appId: FIREBASE.app_id } });
     const account = { name: "Eve", email: "eve@example.com", password: "correct horse battery" };
     for (const path of ["/api/setup", "/api/sign-in"]) expect([path, (await b.post(path, account)).status]).toEqual([path, 403]);
     const ada = await s.as("ada@example.com");
@@ -712,7 +712,7 @@ describe("what isn't there with Google", () => {
   test("with passwords: nothing of Google's", async () => {
     const s = new Site({});
     const b = s.browser();
-    expect((await b.get("/api/session")).body).toEqual({ product: "Placeholder", user: null, setup: { state: "open", secondsLeft: 300 } });
+    expect((await b.get("/api/session")).body).toEqual({ product: "HIC", user: null, setup: { state: "open", secondsLeft: 300 } });
     expect((await b.google(await s.token(s.claims("ada@example.com")))).status).toBe(404);
     expect((await b.post("/api/setup", { name: "Ada", email: "ada@example.com", password: "correct horse battery" })).status).toBe(201);
     expect((await b.get("/api/admin/allowed")).status).toBe(404);
