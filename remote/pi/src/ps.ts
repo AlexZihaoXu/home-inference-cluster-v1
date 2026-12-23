@@ -23,17 +23,20 @@ export function psView(o: PsOptions) {
   const hints = (running: boolean): [string, string][] => (sure ? [["x", "again to stop it"], ["any other key", "keep it"]] : open
     ? [["↑↓", "scroll"], ...(running ? [["x", "stop"] as [string, string]] : []), [key("tui.select.cancel"), "back"]]
     : [["↑↓", "navigate"], [key("tui.select.confirm"), "output"], ...(running ? [["x", "stop"] as [string, string]] : []), [key("tui.select.cancel"), "close"]]);
+  /** What is free beside pi's own lines at the bottom: nothing of this may be out of sight. */
+  const left = (used: number) => Math.max(3, o.rows() - 6 - used);
   return {
     render(width: number): string[] {
-      const p = chosen(), room = Math.max(4, o.rows() - 14), end = [...(problem ? ["", ...draw(look.problem(problem), width, o.theme)] : []), "", ...draw(look.keys(p ? hints(p.ended === undefined) : [[key("tui.select.cancel"), "close"]]), width, o.theme), "", line(width)];
+      const p = chosen(), end = [...(problem ? ["", ...draw(look.problem(problem), width, o.theme)] : []), "", ...draw(look.keys(p ? hints(p.ended === undefined) : [[key("tui.select.cancel"), "close"]]), width, o.theme), "", line(width)];
       if (!p) return [line(width), "", ...draw(look.nothingRuns(), width, o.theme), ...end];
       if (open) {
+        const head = [line(width), "", ...draw(look.oneProgram(p, up, Math.min(72, width - 4)), width, o.theme), ""], room = left(head.length + end.length);
         const all = lines(o.read(p), 5000, 1000), most = Math.max(0, all.length - room);
         up = Math.min(up, most);
         const shown = all.slice(Math.max(0, all.length - room - up), all.length - up);
-        return [line(width), "", ...draw(look.oneProgram(p, up), width, o.theme), "", ...(shown.length > 0 ? shown.map((l) => `   ${o.theme.fg("text", truncateToWidth(l, Math.max(8, width - 6), "…"))}`) : draw(look.noOutput(), width, o.theme)), ...end];
+        return [...head, ...(shown.length > 0 ? shown.map((l) => `   ${o.theme.fg("text", truncateToWidth(l, Math.max(8, width - 6), "…"))}`) : draw(look.noOutput(), width, o.theme)), ...end];
       }
-      const all = newest(), fit = Math.max(1, Math.floor(room / 2)), from = Math.max(0, Math.min(all.indexOf(p) - Math.floor(fit / 2), all.length - fit));
+      const all = newest(), fit = Math.max(1, Math.floor(left(6 + end.length) / 2)), from = Math.max(0, Math.min(all.indexOf(p) - Math.floor(fit / 2), all.length - fit));
       const rows = all.slice(from, from + fit).flatMap((x) => look.programRow(x, x === p, Math.max(8, Math.min(width, 100) - 13)).map((r) => ` ${r.map((q) => o.theme.fg(q.role, q.text)).join("")}`));
       const more = all.length > fit ? draw(look.moreOf(from, all.length - from - fit), width, o.theme) : [];
       return [line(width), "", ...draw(look.psTitle(), width, o.theme), "", ...rows, ...more, ...end];

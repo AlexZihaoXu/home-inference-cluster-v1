@@ -278,6 +278,7 @@ export class Programs {
     if (own.wait) {
       const { wait } = own;
       this.background(p, "left");
+      p.code = own.exited!.code; // the command's own; what is left has none
       wait.done(true);
     }
     const look = () => {

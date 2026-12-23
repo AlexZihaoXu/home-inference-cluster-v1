@@ -61,7 +61,13 @@ export const programRow = (p: Program, chosen: boolean, room: number): Part[][] 
   [part("accent", chosen ? "→ " : "  "), markOf(p), part("muted", ` ${p.id.padEnd(5)} `), part(chosen ? "accent" : "text", short(p.command, room))],
   [part("muted", `${" ".repeat(10)}${stateOf(p)}`)],
 ];
-export const oneProgram = (p: Program, up: number): Block => [{ mark: markOf(p), parts: [part("muted", `${p.id}  `), part("text", short(p.command), true)] }, muted(`${stateOf(p)}${up > 0 ? `, ${up} lines further up` : ""}`), dim(p.log)];
+export const oneProgram = (p: Program, up: number, room = 60): Block => [{ mark: markOf(p), parts: [part("muted", `${p.id}  `), part("text", short(p.command, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : stateOf(p)), dim(p.log)];
+/** In the result of bash, while it's folded: what the model reads there is long. */
+export function movedLine(p: Program): string {
+  if (p.how === "late") return `○ Still running after ${span(p.moved! - p.started)}, so it goes on in the background as ${p.id} (/ps)`;
+  if (p.how === "message") return `○ Goes on in the background as ${p.id}, so that pi reads your message (/ps)`;
+  return p.seen ? `● Runs in the background as ${p.id} (/ps): ${p.seen}` : `● Runs in the background as ${p.id} (/ps)`;
+}
 /** In the conversation, one line for each. */
 export function newsLine(what: News, p: Program): string {
   const which = `${p.id}, ${short(p.command, 60)}`;

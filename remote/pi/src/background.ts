@@ -8,6 +8,7 @@ import type { Entry } from "./items.ts";
 import * as look from "./look.ts";
 import { clearLogs, Programs, sleep, type Handed, type How, type Program, type Shell } from "./programs.ts";
 import * as tell from "./tell.ts";
+import { blockView, type Theme } from "./view.ts";
 
 /** Our messages in the conversation. */
 export const NEWS = "hic-background";
@@ -32,8 +33,11 @@ const BOX = Symbol.for("hic.background.handover"), TOLD = Symbol.for("hic.backgr
 const global = globalThis as unknown as { [BOX]?: Box | undefined; [TOLD]?: boolean };
 
 type Result = { content: { type: string; text?: string }[]; details?: unknown; isError?: boolean };
-const say = (text: string, p?: Program, isError = false): Result => ({ content: [{ type: "text", text }], details: p ? { background: { id: p.id, command: p.command } } : undefined, ...(isError ? { isError } : {}) });
+const say = (text: string, p?: Program, isError = false, line?: string): Result => ({ content: [{ type: "text", text }], details: p ? { background: { id: p.id, command: p.command, ...(line ? { line } : {}) } } : undefined, ...(isError ? { isError } : {}) });
 const record = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" ? (v as Record<string, unknown>) : {});
+
+/** pi's renderer goes on with the component it made before, which mustn't be ours. */
+const forOurs = (context: unknown) => { const c = record(context), last = c.lastComponent as { addChild?: unknown } | undefined; return last && !last.addChild ? Object.assign(Object.create(Object.getPrototypeOf(c)), c, { lastComponent: undefined }) : c; };
 
 export interface BackgroundOptions {
   /** After how many ms a command goes to the background; undefined: pi's bash stays as it is. */
@@ -211,6 +215,11 @@ export class Background {
       ...base,
       description: base.description + tell.bashText(this.after),
       parameters: { ...schema, properties: { ...schema.properties, ...tell.MORE } },
+      renderResult: (r: Result, options: { expanded: boolean }, theme: Theme, context: unknown) => {
+        const { line } = record(record(r.details).background);
+        if (typeof line !== "string" || options.expanded) return base.renderResult!(r as never, options as never, theme as never, forOurs(context) as never);
+        return blockView([null, ...look.newsBlock([line])], theme, 0);
+      },
       execute: async (id: string, a: Asked, signal: AbortSignal | undefined, update: ((r: Result) => void) | undefined, c: ExtensionContext | undefined) => {
         const asked = { command: a.command, ...(a.timeout === undefined ? {} : { timeout: a.timeout }) }, cwd = c?.cwd ?? this.ctx?.cwd ?? process.cwd();
         // The id of a call that another tool made ends with "/1", "/2", …
@@ -260,7 +269,7 @@ export class Background {
               this.programs.background(p, how);
               this.silence(p);
               const last = this.programs.last(p, 10);
-              moved(say(how === "late" ? tell.late(p, last, this.after, this.o.guide) : tell.forMessage(p, last), p));
+              moved(say(how === "late" ? tell.late(p, last, this.after, this.o.guide) : tell.forMessage(p, last), p, false, look.movedLine(p)));
             }
             r("away");
           });
@@ -286,7 +295,7 @@ export class Background {
     if (!waited) return gone;
     if (!left && !lost) return r;
     const text = r.content[0];
-    return { ...r, content: [{ ...text!, text: `${text?.text ?? ""}${left ? tell.leftBehind(left, this.o.guide) : tell.lost(this.o.guide)}` }, ...r.content.slice(1)], ...(left ? { details: { ...record(r.details), background: { id: left.id, command: left.command } } } : {}) };
+    return { ...r, content: [{ ...text!, text: `${(text?.text ?? "").trimEnd()}${left ? tell.leftBehind(left, this.o.guide) : tell.lost(this.o.guide)}` }, ...r.content.slice(1)], ...(left ? { details: { ...record(r.details), background: { id: left.id, command: left.command } } } : {}) };
   }
 
   /** In the background from the start. */
@@ -306,7 +315,7 @@ export class Background {
     for (const end = Date.now() + GRACE; Date.now() < end && is.ended === undefined && !is.seen && !signal?.aborted; ) await sleep(25);
     if (signal?.aborted && is.ended === undefined) { await this.programs.stop(is, "stopped", true); this.fresh.delete(is); throw new Error("Command aborted"); }
     this.fresh.delete(is);
-    if (is.ended === undefined) return say(tell.started(is, this.programs.last(is, 10)), is);
+    if (is.ended === undefined) return say(tell.started(is, this.programs.last(is, 10)), is, false, look.movedLine(is));
     if (is.why === "failed") throw new Error(is.error);
     return say(tell.endedAtOnce(is, this.programs.last(is, 50, 500)), is, is.code !== 0);
   }

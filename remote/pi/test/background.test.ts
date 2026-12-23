@@ -11,6 +11,7 @@ import { sleep } from "../src/programs.ts";
 import * as tell from "../src/tell.ts";
 
 type Json = Record<string, any>;
+mock.module("@earendil-works/pi-tui", () => ({ visibleWidth: (s: string) => s.length, wrapTextWithAnsi: (s: string) => [s], truncateToWidth: (s: string, n: number) => s.slice(0, n) }));
 mock.module("@earendil-works/pi-coding-agent", () => ({
   getShellConfig: (path?: string) => ({ shell: path ?? "/bin/bash", args: ["-c"] }),
   createBashToolDefinition: (cwd: string, o: Json = {}) => ({
@@ -21,6 +22,7 @@ mock.module("@earendil-works/pi-coding-agent", () => ({
       let out = "";
       try {
         const r = await o.operations.exec(`${o.commandPrefix ? `${o.commandPrefix}\n` : ""}${a.command}`, cwd, { signal, timeout: a.timeout, env: process.env, onData: (b: Buffer) => { out += b; update?.({ content: [{ type: "text", text: out }] }); } });
+        if (r.exitCode === null) throw new Error("Command terminated without an exit code");
         return { content: [{ type: "text", text: `${out || "(no output)"}${r.exitCode ? `\n\nCommand exited with code ${r.exitCode}` : ""}` }], ...(r.exitCode ? { isError: true } : {}) };
       } catch (e) {
         const m = (e as Error).message;
@@ -69,7 +71,7 @@ test("in the background: told at once what it is, then a message when it's ready
   const r = await t.bash("sleep 1.7; echo 'Local: http://localhost:1'; sleep 0.5; echo bad; exit 2", { run_in_background: true, notify_on: "Local:" });
   expect(r.text).toStartWith("Started in the background (id: bg-1). It is running.\nLog: ");
   expect(r.text).toContain('You get a message when "Local:" appears, and when it ends.\nDo not wait for it');
-  expect(r.details).toEqual({ background: { id: "bg-1", command: expect.any(String) } });
+  expect(r.details).toEqual({ background: { id: "bg-1", command: expect.any(String), line: "● Runs in the background as bg-1 (/ps)" } });
   expect(t.status.at(-1)).toBe("1 running (/ps)");
   await until(() => t.sent.length === 2);
   expect(t.sent.map((s) => s.o)).toEqual([{ triggerTurn: true, deliverAs: "steer" }, { triggerTurn: true, deliverAs: "steer" }]);
@@ -151,7 +153,7 @@ test("at most eight; one that takes too long then is ended and says why", async 
 
 test("what a command leaves behind is said in its result", async () => {
   const t = make(), r = await t.bash("sleep 99 & echo started");
-  expect(r.text).toMatch(/^started\n\n\n\[This command left something running in the background \(id: bg-1, log: .*run_in_background instead of & or nohup: \/hic\/skills/);
+  expect(r.text).toMatch(/^started\n\n\[This command left something running in the background \(id: bg-1, log: .*run_in_background instead of & or nohup: \/hic\/skills/);
   await t.call("task_stop", { id: "bg-1" });
   expect(t.sent).toEqual([]);
 });
