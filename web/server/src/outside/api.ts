@@ -28,9 +28,11 @@ export interface OutsideDeps {
   /** ms, never set back. */
   clock: () => number;
   quiet?: Quiet;
+  /** More routes for a key. */
+  more?: readonly Route[];
 }
 
-const REFUSED: Record<NoUse, string> = {
+export const REFUSED: Record<NoUse, string> = {
   unknown: "This API key isn't valid. It may have been deleted.",
   off: "This API key was switched off by an admin.",
   "owner-disabled": "The account this API key belongs to is disabled.",
@@ -58,6 +60,7 @@ export class Outside {
       withKey("GET", "/v1/setup/pi", async (c) => settings(forPi(await this.setupModels(), this.setupOf(c)))),
       withKey("GET", "/v1/setup/pi/default", async (c) => settings(piDefault(this.setupOf(c).id, chosenOf(c, await this.setupModels()) ?? missingDefault()))),
       withKey("GET", "/v1/setup/opencode", async (c) => { const list = await this.setupModels(); return settings(forOpencode(list, this.setupOf(c), chosenOf(c, list))); }),
+      ...(d.more ?? []),
     ];
   }
 
@@ -91,9 +94,14 @@ export class Outside {
   private keyOf(req: Request, server: Server<unknown>): KeyRow {
     const given = /^Bearer +(\S{1,512}) *$/i.exec(req.headers.get("authorization") ?? "")?.[1];
     if (!given) throw new ApiError(401, "missing_api_key", "Send your API key in a header: Authorization: Bearer YOUR_KEY");
+    return this.keyFor(given, clientAddress(req, server.requestIP(req)?.address, this.d.config.clientAddressHeader));
+  }
+
+  /** The same for one that came another way (remote/). */
+  keyFor(given: string, address: string): KeyRow {
     const found = this.d.keys.find(given);
     if (typeof found !== "string") return found;
-    const t = this.throttle.begin(hashOfKey(given), clientAddress(req, server.requestIP(req)?.address, this.d.config.clientAddressHeader));
+    const t = this.throttle.begin(hashOfKey(given), address);
     if (t.waitMs > 0) throw new ApiError(429, "too_many_wrong_keys", "Too many tries with keys that don't work. Check the key, then try again later.", null, Math.ceil(t.waitMs / 1000));
     throw new ApiError(401, "invalid_api_key", REFUSED[found]);
   }

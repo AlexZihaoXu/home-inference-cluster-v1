@@ -1,0 +1,72 @@
+// How much one computer may send and one page may leave unread. Everyone shares the server's memory and its one thread, so a
+// session gone wild costs its owner that session and nobody else anything.
+
+const KB = 1024;
+const MB = 1024 * KB;
+
+/** One message of pi's. A larger one is refused, a much larger one isn't even read (index.ts takes this to Bun). */
+export const MAX_MESSAGE = 256 * KB;
+export const MAX_FRAME = MAX_MESSAGE + 64 * KB;
+/** All parts of one snapshot. (With some room: pi may count without the frames around its items.) */
+export const MAX_SNAPSHOT = 3 * MB + 256 * KB;
+/** Live sessions one person can have. */
+export const MAX_LIVE = 10;
+/** Connections that haven't said who they are, from one address and from all. */
+export const MAX_NEW = { address: 30, all: 200 };
+/** Commands on their way to one session. */
+export const MAX_COMMANDS = 20;
+/** Characters of a message for pi, or of a written answer. */
+export const MAX_SEND = 100_000;
+
+const RATE = { bytes: MB, messages: 100 };
+const BURST = { bytes: 4 * MB, messages: 500 };
+
+/** What a connection may send: so much at once, then so much a second. */
+export class Meter {
+  private left = { ...BURST };
+  private at: number;
+  constructor(private readonly clock: () => number) {
+    this.at = clock();
+  }
+
+  /** False: that was too much. */
+  take(bytes: number): boolean {
+    const now = this.clock();
+    const s = (now - this.at) / 1000;
+    this.at = now;
+    for (const k of ["bytes", "messages"] as const) if (this.left[k] < BURST[k]) this.left[k] = Math.min(BURST[k], this.left[k] + s * RATE[k]);
+    this.left.bytes -= bytes;
+    this.left.messages--;
+    return this.left.bytes >= 0 && this.left.messages >= 0;
+  }
+
+  /** A snapshot was asked for: it doesn't count. */
+  allowSnapshot() {
+    this.left.bytes += MAX_SNAPSHOT;
+    this.left.messages += 100;
+  }
+}
+
+/** Bytes waiting for pages to read them. A page that is over gets nothing more until it has read, then a new snapshot. */
+const WAITING = { page: 4 * MB, person: 16 * MB, all: 64 * MB };
+
+export class Waiting {
+  private readonly people = new Map<string, number>();
+  all = 0;
+
+  /** False: no room for that. `page`: what this page has waiting already. */
+  add(person: string, page: number, bytes: number): boolean {
+    const theirs = this.people.get(person) ?? 0;
+    if (page + bytes > WAITING.page || theirs + bytes > WAITING.person || this.all + bytes > WAITING.all) return false;
+    this.people.set(person, theirs + bytes);
+    this.all += bytes;
+    return true;
+  }
+
+  remove(person: string, bytes: number) {
+    const left = (this.people.get(person) ?? 0) - bytes;
+    if (left > 0) this.people.set(person, left);
+    else this.people.delete(person);
+    this.all -= bytes;
+  }
+}

@@ -2,13 +2,13 @@
 
 import { copyFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
-import type { Server } from "bun";
+import type { Server, WebSocketHandler } from "bun";
 import { AllowedPeople } from "./accounts/allowed.ts";
 import { type FetchKeys, GoogleKeys } from "./accounts/google.ts";
-import { accountRoutes, SessionCookie, Setup } from "./accounts/routes.ts";
+import { accountRoutes, clientAddress, SessionCookie, Setup } from "./accounts/routes.ts";
 import { Accounts } from "./accounts/store.ts";
 import type { Config } from "./config.ts";
-import { connectScript } from "./connect/scripts.ts";
+import { addressOf, connectScript } from "./connect/scripts.ts";
 import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from "./db.ts";
 import { fileNote, Files } from "./files/state.ts";
 import { type Delta, delta, sum } from "./files/delta.ts";
@@ -26,13 +26,16 @@ import { NodePool } from "./nodes/pool.ts";
 import { nodeRoutes } from "./nodes/routes.ts";
 import { KeyBox } from "./nodes/secrets.ts";
 import { NodeStore } from "./nodes/store.ts";
-import { Outside } from "./outside/api.ts";
+import { Outside, REFUSED } from "./outside/api.ts";
 import type { Quiet } from "./outside/answer.ts";
 import { ApiError } from "./outside/errors.ts";
 import { Photos, type PictureFetch } from "./photos/photos.ts";
 import { type ImageSearch, ParallelImageSearch } from "./photos/search.ts";
 import { StubImageSearch, stubPicture } from "./photos/stub.ts";
 import { errorText, parseEventId, RunManager, type Generate, type GenerateSink, type Run, type WireEvent } from "./runs.ts";
+import { Hub, type Times } from "./remote/hub.ts";
+import { REMOTE_PATH, remoteKeyRoutes, remoteRoutes } from "./remote/routes.ts";
+import { RemoteRows } from "./remote/rows.ts";
 import { Settings } from "./settings.ts";
 import { isShared, shareRoutes, unlisted, withoutToken } from "./shares/routes.ts";
 import { Shares } from "./shares/store.ts";
@@ -54,7 +57,9 @@ import { frameResponse } from "./widget-frame.ts";
 import { parseWidgetValues, readWidgetValues, widgetNote } from "./widgets.ts";
 
 export interface App {
-  fetch(req: Request, server: Server<unknown>): Promise<Response>;
+  fetch(req: Request, server: Server<any>): Promise<Response>;
+  /** What the server needs for /v1/remote. */
+  websocket: WebSocketHandler<any>;
   sweep(): void;
   shutdown(): Promise<void>;
   store: Store;
@@ -64,6 +69,8 @@ export interface App {
   nodes: NodePool;
   /** The API for other programs, /v1. */
   outside: Outside;
+  /** pi sessions on people's computers. */
+  remote: Hub;
   /** Every route of the API, with who may use it. */
   routes: readonly Route[];
 }
@@ -164,6 +171,8 @@ export function createApp(
     nodeTimes?: NodeTimes;
     /** When a long /v1 answer in one piece begins to show that it's alive. */
     quiet?: Quiet;
+    /** How long remote sessions wait for things. */
+    remoteTimes?: Partial<Times>;
   } = {},
 ): App {
   mkdirSync(config.dataDir, { recursive: true });
@@ -196,7 +205,13 @@ export function createApp(
   });
   const node = opts.node ?? new NodeClient(nodes, config.maxOutputTokens);
   const keys = new Keys(store.db, opts.now);
-  const outside = new Outside({ config, keys, pool: nodes, models, clock, quiet: opts.quiet });
+  const remoteRows = new RemoteRows(store.db, opts.now);
+  const remote = new Hub({
+    rows: remoteRows, keys, clock, times: opts.remoteTimes,
+    keyOf: (given, address) => outside.keyFor(given, address),
+    refused: (id) => { const k = keys.stillWorks(id); return typeof k === "string" ? REFUSED[k] : null; },
+  });
+  const outside: Outside = new Outside({ config, keys, pool: nodes, models, clock, quiet: opts.quiet, more: remoteKeyRoutes({ hub: remote, rows: remoteRows }) });
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
   // The web tools send their requests through the nodes that have web access switched on and working, else from here.
@@ -480,10 +495,14 @@ export function createApp(
       const user = users.get(session);
       if (!user || (admin && user.role !== "admin")) close();
     }
-    outside.recheck(); // an account that can't sign in any more has no working API keys either
+    keysChanged(); // an account that can't sign in any more has no working API keys either
+  }
+  function keysChanged() {
+    outside.recheck();
+    remote.recheck();
   }
   // A session can also end by itself, or by the reset command, which is another process.
-  const streamCheck = setInterval(() => (streams.size > 0 || outside.busy) && sessionsEnded(), 2000);
+  const streamCheck = setInterval(() => (streams.size > 0 || outside.busy || remote.busy) && sessionsEnded(), 2000);
 
   /** Copy a message's images (files too) to another message. Returns the new file names. */
   function copyAttachments(fromMessageId: string, toChatId: string, toMessageId: string): string[] {
@@ -880,6 +899,19 @@ export function createApp(
     return null;
   }
 
+  /** pi opens a WebSocket; its key comes in the first message. A response: why it can't. */
+  function remoteSocket(req: Request, server: Server<unknown>): Response | null {
+    try {
+      const address = addressOf(req, config.https);
+      if (!address) throw new ApiError(421, "unknown_host", "This server doesn't answer under this name.");
+      remote.upgrade(req, server, clientAddress(req, server.requestIP(req)?.address, config.clientAddressHeader), `${address}/code`);
+      return null;
+    } catch (err) {
+      if (err instanceof ApiError) return err.response();
+      throw err;
+    }
+  }
+
   // ---- the API's routes ----
 
   const routes: readonly Route[] = [
@@ -888,7 +920,7 @@ export function createApp(
       stopReplies: (userId) => accounts.chatIds(userId).forEach((id) => runs.stop(id)),
     }),
 
-    ...keyRoutes({ keys, accounts, changed: () => outside.recheck(), models: outside.offers }),
+    ...keyRoutes({ keys, accounts, changed: keysChanged, models: outside.offers }),
     ...outside.routes,
 
     ...usageRoutes({ accounts, reports: new Reports(store.db, models.prices), requests: new Requests(store.db), models, settings, nodes, now: opts.now ?? Date.now }),
@@ -900,6 +932,14 @@ export function createApp(
       },
     }),
     ...shareRoutes({ config, store, shares, accounts, cookie, settings, clock }),
+    ...remoteRoutes({
+      hub: remote, rows: remoteRows, clock,
+      follow: (me, close) => {
+        assertRoomForStream(me.user.id);
+        streams.set(close, { session: me.session, user: me.user.id });
+        return () => void streams.delete(close);
+      },
+    }),
 
     signedIn("GET", "/api/bootstrap", async () => {
       // Only right after the start is there anything to wait for, and not for long: a node can be dead.
@@ -988,6 +1028,8 @@ export function createApp(
   return {
     store,
     outside,
+    remote,
+    websocket: remote.socket,
     accounts,
     runs,
     node,
@@ -1002,6 +1044,11 @@ export function createApp(
       // Other programs. Their key says who they are and no cookie does, so a page of another site can't misuse anyone's
       // session here, and it doesn't matter where a request comes from (desktop apps send an Origin of their own).
       if (/^\/v1(\/|$)/.test(url.pathname)) {
+        if (knownHost(req) && url.pathname === REMOTE_PATH && req.method === "GET") {
+          const refused = remoteSocket(req, server);
+          // Nothing is what Bun wants for a WebSocket; its type has that only for a server with `websocket`.
+          return refused ? withSecurityHeaders(refused) : (undefined as unknown as Response);
+        }
         if (knownHost(req)) return withSecurityHeaders(await outside.fetch(req, server, url));
         return withSecurityHeaders(new ApiError(421, "unknown_host", "This server doesn't answer under this name. Use the address shown in the settings, under API keys.").response());
       }
@@ -1043,6 +1090,7 @@ export function createApp(
       setup?.stop();
       photos.shutdown();
       clearInterval(streamCheck);
+      remote.shutdown();
       runs.shutdown();
       await nodes.shutdown();
       store.close();

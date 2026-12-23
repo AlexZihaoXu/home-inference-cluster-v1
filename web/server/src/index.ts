@@ -36,6 +36,7 @@ const server = Bun.serve({
   // may be silent for longer sets its own limit (server.timeout).
   idleTimeout: 120,
   fetch: (req, srv) => app.fetch(req, srv),
+  websocket: app.websocket,
 });
 
 console.log(`web: listening on http://${server.hostname}:${server.port}`);

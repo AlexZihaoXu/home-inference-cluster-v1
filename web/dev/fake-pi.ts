@@ -1,0 +1,398 @@
+// A pretend pi for the Code page: signs in with an API key and plays sessions through the real protocol (docs/remote-sessions.md),
+// so the page and the server can be tried without pi or a model.
+//
+//   HIC_KEY_FILE=path bun web/dev/fake-pi.ts http://127.0.0.1:8480 [--only working,search] [--code 246810] [--allowed] [--device "Main PC"]
+//
+// The key is one from Settings > API keys (HIC_KEY_FILE, or HIC_KEY; never as an argument, which others could see). Ctrl+C ends all.
+// The sessions (--only NAME,NAME for some of them):
+//   working   goes on writing: thinking, text and steps with edits, then a pause, then again
+//   question  a question with options waits; answering lets it go on, then it asks one with a text field
+//   idle      finished, your turn; has headings, lists, code, a failed step, notes
+//   search    web searches with sources, opened pages, an answer that cites them
+//   long      a history of more than 3 MB (`more`), and long output of commands
+//   drops     its connection breaks off every 20 s and is back after 5
+//   gone      leaves after 3 s: a gray row
+// Replies need the code first (--allowed: not). It's printed here; three wrong ones make a pause of 10 s, with left and wait.
+// What you send decides what comes: "slow" (one word a second), "long" (much output), "search", "ask" (a question), "fail" (an
+// error), "bye" (leaves), anything else a normal answer. Stop works while it writes.
+
+type Json = Record<string, any>;
+export interface FakeOptions {
+  url: string; key: string; device?: { id: string; name: string; os: string }; session: { id: string; name: string; folder: string };
+  code?: string; allowed?: boolean; log?: (line: string) => void;
+  /** How fast it writes: 1 is like a model, 0 without any waiting. */
+  pace?: number;
+  /** After a break: seconds before it's tried again. Undefined: never. */
+  again?: number;
+}
+
+const SNAP_BYTES = 200 * 1024;
+const SNAPSHOT_BYTES = 3 * 1024 * 1024;
+const TRIES = 3;
+
+/** The protocol: one session, what it holds, and the owner's commands. What it plays is below. */
+export class FakePi {
+  readonly items: Json[] = [];
+  readonly viewers = new Set<string>();
+  /** Everything the server said. */
+  readonly got: Json[] = [];
+  welcome: Json | null = null;
+  refused: Json | null = null;
+  allowed: boolean;
+  watching = 0;
+  state: Json = { state: "idle", since: Date.now(), ended: "done" };
+  facts: Json = { model: "nemochonk-nano-95b", level: "medium", context: { used: 41_200, size: 300_000 } };
+  /** The owner's message, once pi would take it. */
+  onSend: (text: string) => void = () => {};
+  private ws: WebSocket | null = null;
+  private left = TRIES;
+  private until = 0;
+  private n = 0;
+  private leaving = false;
+  private quiet?: ReturnType<typeof setInterval>;
+  private stopped: AbortController | null = null;
+  private questions = new Map<string, (a: string) => void>();
+
+  constructor(readonly o: FakeOptions) {
+    this.allowed = o.allowed ?? false;
+  }
+
+  connect(): Promise<void> {
+    this.leaving = false;
+    return new Promise((done) => {
+      const ws = (this.ws = new WebSocket(`${this.o.url.replace(/^http/, "ws").replace(/\/$/, "")}/v1/remote`));
+      ws.onopen = () => {
+        const { device = { id: "fake-pi-device", name: "Fake PC", os: "linux" }, session, key } = this.o;
+        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, state: this.state, facts: this.facts, replies: { allowed: this.allowed } });
+        this.quiet = setInterval(() => this.say({ t: "ping" }), 25_000);
+      };
+      ws.onmessage = (e) => {
+        const m = JSON.parse(String(e.data)) as Json;
+        this.got.push(m);
+        this.hear(m);
+        if (m.t === "welcome" || m.t === "no") done();
+      };
+      ws.onclose = () => {
+        clearInterval(this.quiet);
+        if (this.ws === ws) this.ws = null;
+        this.viewers.clear();
+        done();
+        const wait = this.refused ? this.refused.retry : this.o.again;
+        if (!this.leaving && wait !== undefined && this.o.again !== undefined) setTimeout(() => !this.leaving && void this.connect(), wait * 1000);
+      };
+    });
+  }
+
+  say(m: Json) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
+  }
+  /** As it is, right or wrong. */
+  raw = (text: string | Uint8Array<ArrayBuffer>) => this.ws?.send(text);
+  get live(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN && !!this.welcome;
+  }
+  /** The connection breaks off, without a word. */
+  drop = () => this.ws?.close();
+  leave(why: "off" | "closed" = "closed") {
+    this.leaving = true;
+    this.stopped?.abort();
+    this.say({ t: "bye", why });
+    this.ws?.close();
+  }
+
+  private hear(m: Json) {
+    const ack = (ok: boolean, why?: string) => this.say({ t: "ack", id: m.id, ok, why });
+    switch (m.t) {
+      case "welcome":
+        this.welcome = m;
+        this.refused = null;
+        return this.o.log?.(`${this.o.session.name}: ${m.address}`);
+      case "no":
+        this.refused = m;
+        this.welcome = null;
+        return this.o.log?.(`${this.o.session.name}: refused (${m.code}): ${m.text}`);
+      case "open":
+        this.viewers.add(m.viewer);
+        return this.snapshot(m.viewer);
+      case "close":
+        return void this.viewers.delete(m.viewer);
+      case "watching":
+        this.watching = m.n;
+        return;
+      case "code":
+        return this.pair(m);
+      case "off":
+        ack(true);
+        return this.leave("off");
+    }
+    if (m.t !== "send" && m.t !== "answer" && m.t !== "stop") return;
+    if (!this.allowed) return ack(false, "Replies aren't allowed on this computer.");
+    if (m.t === "stop") {
+      ack(!!this.stopped, this.stopped ? undefined : "Nothing is running.");
+      return this.stopped?.abort();
+    }
+    if (m.t === "send") {
+      ack(true);
+      this.item({ kind: "user", text: m.text, images: 0, from: "hic" });
+      return this.onSend(m.text);
+    }
+    const q = this.items.find((i) => i.id === m.item && i.kind === "question");
+    const answer = m.choice !== undefined ? q?.options[m.choice] : q?.input ? m.text : undefined;
+    const waits = this.questions.get(m.item);
+    if (!q || !waits || answer === undefined) return ack(false, "This question isn't open any more.");
+    ack(true);
+    this.item({ ...q, answer, by: "hic" });
+    this.questions.delete(m.item);
+    waits(answer);
+  }
+
+  private pair(m: Json) {
+    const now = Date.now();
+    const say = (ok: boolean) => this.say({ t: "pair", to: m.viewer, ok, left: this.left, wait: Math.max(0, Math.ceil((this.until - now) / 1000)) });
+    if (now < this.until) return say(false);
+    if (m.code === (this.o.code ?? "246810")) {
+      this.left = TRIES;
+      say(true);
+      this.allowed = true;
+      return this.say({ t: "replies", allowed: true });
+    }
+    if (--this.left <= 0) [this.left, this.until] = [TRIES, now + 10_000];
+    say(false);
+  }
+
+  private snapshot(to: string) {
+    let size = 0;
+    let from = this.items.length;
+    while (from > 0 && (size += JSON.stringify(this.items[from - 1]).length) < SNAPSHOT_BYTES - SNAP_BYTES) from--;
+    const parts: Json[][] = [[]];
+    let part = 0;
+    for (const i of this.items.slice(from)) {
+      const s = Buffer.byteLength(JSON.stringify(i));
+      if (part + s > SNAP_BYTES && parts.at(-1)!.length) [part] = [0, parts.push([])];
+      parts.at(-1)!.push(i);
+      part += s;
+    }
+    parts.forEach((items, n) => this.say({ t: "snap", to, n, items, more: from > 0, last: n === parts.length - 1 }));
+  }
+
+  // ---- what a session does ----
+
+  /** A new item, or a new state of one that has an id already. */
+  item(i: Json): Json {
+    const full = { id: `i${++this.n}`, at: Date.now(), ...i } as Json;
+    const at = this.items.findIndex((x) => x.id === full.id);
+    if (at < 0) this.items.push(full);
+    else this.items[at] = full;
+    if (this.viewers.size) this.say({ t: "item", item: full });
+    return full;
+  }
+  add(i: Json, text: string) {
+    i.text += text;
+    if (this.viewers.size) this.say({ t: "add", id: i.id, text });
+  }
+  is(state: "working" | "question" | "idle", ended?: "done" | "stopped" | "error") {
+    this.state = { state, since: Date.now(), ended };
+    this.say({ t: "state", ...this.state });
+  }
+  know(f: Json) {
+    this.facts = { ...this.facts, ...f };
+    this.say({ t: "facts", ...f });
+  }
+  /** Throws "stopped" when the owner stops it meanwhile. */
+  async wait(ms: number) {
+    await Bun.sleep(ms * (this.o.pace ?? 1));
+    if (this.stopped?.signal.aborted) throw new Error("stopped");
+  }
+  /** Text as a model writes it, joined for 100 ms. */
+  async write(kind: "text" | "thinking", text: string, wordsAtOnce = 6) {
+    const since = Date.now();
+    const i = this.item({ kind, text: "", open: true });
+    const words = text.split(/(?<=\s)/);
+    try {
+      for (let n = 0; n < words.length; n += Math.ceil(wordsAtOnce)) {
+        await this.wait(wordsAtOnce < 1 ? 1000 : 100);
+        this.add(i, words.slice(n, n + Math.ceil(wordsAtOnce)).join(""));
+      }
+    } finally {
+      this.item({ ...i, open: false, ...(kind === "thinking" ? { ms: Date.now() - since } : {}) });
+    }
+  }
+  async tool(tool: string, what: string, ms: number, end: Json = {}) {
+    const i = this.item({ kind: "tool", tool, name: NAMES[tool] ?? tool, what, state: "running" });
+    let state = "error";
+    try {
+      await this.wait(ms);
+      state = end.state ?? "ok";
+    } finally {
+      this.item({ ...i, ms, ...(state === "ok" || end.state ? end : {}), state });
+    }
+  }
+  /** Waits for an answer; from the page only, as nobody sits here. */
+  async ask(title: string, options: string[], input = false, text = ""): Promise<string> {
+    const i = this.item({ kind: "question", title, text, options, input });
+    this.is("question");
+    const answer = await new Promise<string>((done, stop) => {
+      this.questions.set(i.id, done);
+      this.stopped?.signal.addEventListener("abort", () => (this.questions.delete(i.id), stop(new Error("stopped"))));
+    });
+    this.is("working");
+    return answer;
+  }
+  /** One turn: works, then it's your turn again. */
+  async turn(play: () => Promise<void>) {
+    this.stopped?.abort();
+    const mine = (this.stopped = new AbortController());
+    this.is("working");
+    let ended: "done" | "stopped" | "error" = "done";
+    try {
+      await play();
+    } catch (err) {
+      ended = mine.signal.aborted ? "stopped" : "error";
+    }
+    if (this.stopped !== mine) return;
+    this.stopped = null;
+    this.is("idle", ended);
+  }
+}
+
+const NAMES: Record<string, string> = { run: "bash", list: "ls", search: "web_search", page: "fetch_content" };
+
+// ---- what they play ----
+
+const DIFF = `--- src/auth/login.ts
+-  if (user.password == given) return user;
++  if (await verify(given, user.hash)) return user;`;
+const ANSWER = `I found it. The form sends the password **before** the page has a token, so the first try always fails.
+
+1. The token is asked for when the page opens.
+2. The button waits for it.
+
+\`\`\`ts
+const token = await ready;
+await signIn(email, password, token);
+\`\`\`
+
+Run \`bun test\` to see it pass. <b>This isn't bold</b>, it's what was in the file.
+`;
+const RESULTS = [
+  { title: "Bun 1.4: what's new", url: "https://bun.sh/blog", text: "SQLite got faster, and WebSockets have fewer copies.", date: "2026-10-02" },
+  { title: "WebSocket: MDN", url: "https://developer.mozilla.org/en-US/docs/Web/API/WebSocket", text: "The WebSocket object provides the API for creating and managing a connection to a server.", date: "2026-08-14" },
+  { title: "RFC 6455: The WebSocket Protocol", url: "https://www.rfc-editor.org/rfc/rfc6455", text: "The protocol enables two-way communication between a client and a remote host.", date: "2011-12-01" },
+];
+
+export const normal = async (p: FakePi) => {
+  await p.write("thinking", "The login fails only the first time, so something isn't there yet when the form is sent. I'll look at the form and at what the server expects.");
+  await p.tool("find", "src/**/login*", 300, { lines: 3, out: "src/auth/login.ts\nsrc/auth/login.test.ts\nsrc/ui/LoginForm.tsx" });
+  await p.tool("read", "src/auth/login.ts", 200, { lines: 84 });
+  await p.tool("edit", "src/auth/login.ts", 400, { add: 1, del: 1, out: DIFF });
+  await p.tool("write", "src/auth/ready.ts", 300, { add: 22, del: 0, lines: 22 });
+  await p.tool("run", "bun test src/auth", 2500, { out: "bun test v1.4.5\n\n 12 pass\n 0 fail\nRan 12 tests across 2 files. [310.00ms]" });
+  await p.write("text", ANSWER);
+  p.know({ context: { used: p.facts.context.used + 3100, size: 300_000 } });
+};
+export const search = async (p: FakePi) => {
+  await p.tool("search", "bun websocket backpressure", 1200, { results: RESULTS });
+  await p.tool("search", "websocket ping interval behind a proxy", 900, { results: RESULTS.slice(1) });
+  await p.tool("page", "https://www.rfc-editor.org/rfc/rfc6455", 1500, { page: { url: RESULTS[2]!.url, title: RESULTS[2]!.title }, lines: 3977 });
+  await p.tool("search", "a search that finds nothing", 500, { results: [] });
+  await p.write("text", `A server can send a ping at any time, and the other side has to answer it ([RFC 6455](${RESULTS[2]!.url})). In browsers there is no way to send one yourself ([MDN](${RESULTS[1]!.url})), so programs send a small message of their own.\n`);
+};
+const long = async (p: FakePi) => {
+  const lines = Array.from({ length: 400 }, (_, i) => `[${String(i + 1).padStart(3)}/400] compiling module ${i + 1} with a rather long name, so that the line has to break or scroll on a phone`).join("\n");
+  await p.tool("run", "make -j8 all && ./scripts/check-everything.sh --with-a-very-long-option=yes --and-another-one=/a/path/that/goes/on/and/on", 3000, { out: lines.slice(-8000), cut: true, lines: 400 });
+  await p.tool("run", "ls /nowhere", 100, { state: "error", out: "ls: cannot access '/nowhere': No such file or directory" });
+  await p.write("text", Array.from({ length: 60 }, (_, i) => `**Step ${i + 1}.** Everything was built, and the checks of module ${i + 1} passed without a warning.`).join("\n\n"), 20);
+};
+const questions = async (p: FakePi) => {
+  await p.write("text", "Before I change the schema I need to know where it runs.\n");
+  const db = await p.ask("Which database?", ["SQLite", "PostgreSQL", "Neither, keep the files"], false, "The tables are made differently in each.");
+  await p.write("text", `${db} it is.\n`);
+  const name = await p.ask("What should the table be called?", [], true);
+  await p.write("text", `Done: the table is called \`${name}\`.\n`);
+};
+
+export function answers(p: FakePi) {
+  p.onSend = (text) => void p.turn(async () => {
+    const t = text.toLowerCase();
+    if (/\bslow\b/.test(t)) await p.write("text", "This comes one word at a time, so that there is time to look at it, to scroll, to close the page and to open it again.", 0.5);
+    else if (/\blong\b/.test(t)) await long(p);
+    else if (/\bsearch\b/.test(t)) await search(p);
+    else if (/\bask\b/.test(t)) await questions(p);
+    else if (/\bfail\b/.test(t)) {
+      p.item({ kind: "note", text: "The provider didn't answer: 503 model_unavailable", sort: "error" });
+      throw new Error("failed");
+    } else if (/\bbye\b/.test(t)) p.leave("closed");
+    else await normal(p);
+  });
+}
+
+const history = (p: FakePi, text: string) => p.item({ kind: "user", text, images: 0, from: "pi" });
+
+const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi) => Promise<void> }> = {
+  working: { name: "Fix the login form", folder: "~/projects/shop", play: async (p) => {
+    for (;;) {
+      history(p, "The login fails the first time, every time. Why?");
+      await p.turn(() => normal(p));
+      await Bun.sleep(8000);
+      if (p.items.length > 300) p.items.splice(0, 100);
+    }
+  } },
+  question: { name: "Move the notes into a database", folder: "~/projects/notes", play: async (p) => { history(p, "Put my notes into a database"); await p.turn(() => questions(p)); } },
+  idle: { name: "Tidy up the build", folder: "~/projects/site", play: async (p) => {
+    p.item({ kind: "user", text: "What's wrong in this picture?", images: 2, from: "pi" });
+    p.item({ kind: "thinking", text: "Two pictures: the first is the page, the second the log.", open: false, ms: 4200 });
+    p.item({ kind: "text", text: `## What I see\n\n- The page is **empty**\n- The log has one error\n\n${ANSWER}`, open: false });
+    p.item({ kind: "note", text: "The conversation was made shorter to fit", sort: "compacted" });
+    p.item({ kind: "note", text: "nemochonk-nano-95b, thinking high", sort: "model" });
+    p.item({ kind: "tool", tool: "run", name: "bash", what: "npm run build", state: "error", ms: 5100, out: "Error: Cannot find module './missing'" });
+    p.item({ kind: "question", title: "Delete the old build folder?", text: "", options: ["Yes", "No"], input: false, answer: "Yes", by: "pi" });
+    p.item({ kind: "text", text: "The old folder is gone. Shall I write the new config?", open: false });
+    p.is("idle", "done");
+  } },
+  search: { name: "How to keep a WebSocket open", folder: "~/projects/notes", play: async (p) => { history(p, "How do I keep a WebSocket open behind a proxy?"); await p.turn(() => search(p)); } },
+  long: { name: "A very long session with a name that doesn't fit into one line of a phone, or of the list either", folder: "~/work/clients/a-company-with-a-long-name/monorepo/packages/frontend", play: async (p) => {
+    for (let i = 0; i < 900; i++) {
+      history(p, `Question ${i + 1}`);
+      p.item({ kind: "tool", tool: "run", name: "bash", what: `make part-${i + 1}`, state: "ok", ms: 900, out: `line of output ${i}\n`.repeat(100) });
+      p.item({ kind: "text", text: `Answer ${i + 1}. ${"It goes on for a while. ".repeat(80)}`, open: false });
+    }
+    await p.turn(() => long(p));
+  } },
+  drops: { name: "On the train", folder: "~/projects/maps", play: async (p) => {
+    history(p, "Draw the route");
+    void p.turn(async () => { for (let i = 1; i < 500; i++) await p.write("text", `Station ${i} is on the map now.\n`, 1); });
+    for (;;) {
+      await Bun.sleep(20_000);
+      p.drop();
+    }
+  } },
+  gone: { name: "Yesterday's session", folder: "~/projects/old", play: async (p) => { await Bun.sleep(3000); p.leave("closed"); } },
+};
+
+if (import.meta.main) {
+  const [url, ...rest] = process.argv.slice(2);
+  const flag = (name: string) => (rest.includes(`--${name}`) ? (rest[rest.indexOf(`--${name}`) + 1] ?? "") : undefined);
+  const key = (process.env.HIC_KEY_FILE ? await Bun.file(process.env.HIC_KEY_FILE).text() : (process.env.HIC_KEY ?? "")).trim();
+  const names = flag("only")?.split(",") ?? Object.keys(SESSIONS);
+  if (!url || !/^https?:\/\//.test(url) || !key || names.some((n) => !SESSIONS[n])) {
+    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--code 246810] [--allowed] [--device NAME]`);
+    process.exit(2);
+  }
+  const device = flag("device") ?? "Fake PC";
+  const code = flag("code") ?? "246810";
+  const all = names.map((n) => {
+    const s = SESSIONS[n]!;
+    const p = new FakePi({
+      url, key, code, allowed: rest.includes("--allowed"), again: n === "drops" ? 5 : 2, log: console.log,
+      device: { id: `fake-${device}`, name: device, os: "linux" }, session: { id: `fake-${n}`, name: s.name, folder: s.folder },
+    });
+    answers(p);
+    void p.connect().then(() => s.play(p));
+    return p;
+  });
+  console.log(`The code: ${code}`);
+  process.on("SIGINT", () => {
+    for (const p of all) p.leave("closed");
+    setTimeout(() => process.exit(0), 300);
+  });
+}
