@@ -2,9 +2,10 @@
 // `bun test` covers the source; this catches bundler-only breakage (module init order and the like).
 // Usage: bun test/bundle-smoke.ts [path/to/index.js]   (exits non-zero on failure)
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
 import type { Subprocess } from "bun";
 
 const bundle = resolve(process.argv[2] ?? join(import.meta.dir, "../dist/index.js"));
@@ -130,6 +131,14 @@ async function main() {
   const told = await new Response(fill.stdout).text();
   if ((await fill.exited) !== 0 || !told.includes("1 added")) throw new Error(`allow-people failed: ${told}${await new Response(fill.stderr).text()}`);
   console.log("bundle smoke: allow-people ok");
+
+  // A backup, next to the running server, in a process of its own.
+  mkdirSync(join(dir, "backups"));
+  const saved = Bun.spawn(["bun", bundle, "backup", join(dir, "backups")], { env: { ...process.env, WEB_CONFIG: join(dir, "config.json") }, stdout: "pipe", stderr: "pipe" });
+  if ((await saved.exited) !== 0) throw new Error(`backup failed: ${await new Response(saved.stderr).text()}`);
+  const copy = readdirSync(join(dir, "backups")).find((f) => f.endsWith(".sqlite.gz"));
+  if (!copy || !gunzipSync(readFileSync(join(dir, "backups", copy))).includes("Show me a table /table")) throw new Error("backup: the chat isn't in it");
+  console.log("bundle smoke: backup ok");
 
   // The process that reads web pages (the stub tools above went through it too, with plain text), and its libraries
   // (linkedom, Readability, Turndown) after bundling.
