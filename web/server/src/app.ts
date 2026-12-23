@@ -1,6 +1,6 @@
 // HTTP API, SSE and static files for the web UI.
 
-import { copyFileSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import type { Server } from "bun";
 import { AllowedPeople } from "./accounts/allowed.ts";
@@ -15,6 +15,7 @@ import { type Delta, delta, sum } from "./files/delta.ts";
 import { FileSpace, makeFileTools } from "./files/tools.ts";
 import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
 import { cameOverHttp, toHttps } from "./https.ts";
+import { checkImages, ImageRoom, leftOutNote, newestThatFit } from "./images.ts";
 import { keyRoutes } from "./keys/routes.ts";
 import { Keys } from "./keys/store.ts";
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
@@ -31,7 +32,7 @@ import { ApiError } from "./outside/errors.ts";
 import { Photos, type PictureFetch } from "./photos/photos.ts";
 import { type ImageSearch, ParallelImageSearch } from "./photos/search.ts";
 import { StubImageSearch, stubPicture } from "./photos/stub.ts";
-import { errorText, parseEventId, RunManager, type Generate, type Run, type WireEvent } from "./runs.ts";
+import { errorText, parseEventId, RunManager, type Generate, type GenerateSink, type Run, type WireEvent } from "./runs.ts";
 import { Settings } from "./settings.ts";
 import { isShared, shareRoutes, unlisted, withoutToken } from "./shares/routes.ts";
 import { Shares } from "./shares/store.ts";
@@ -336,7 +337,11 @@ export function createApp(
     };
   }
 
-  async function historyFor(path: MessageRow[], files: Files): Promise<HistoryItem[]> {
+  const imageRoom = new ImageRoom();
+  const imagesOf = (path: readonly MessageRow[]) => newestThatFit(path.flatMap((m) => (m.role === "user" ? store.attachmentsOfMessage(m.id) : [])));
+
+  /** `sent`: the images to send along. */
+  async function historyFor(path: MessageRow[], files: Files, sent: ReadonlySet<string>): Promise<HistoryItem[]> {
     const items: HistoryItem[] = [];
     for (const m of path) {
       const notes = m.role === "user" ? widgetNote(parseWidgetValues(m.widget_values)) + fileNote(files, m.parent_id) : "";
@@ -346,7 +351,9 @@ export function createApp(
         const atts = store.attachmentsOfMessage(m.id);
         if (atts.length) {
           item.images = [];
+          item.text += leftOutNote(atts.filter((a) => !sent.has(a.id)).length, atts.length);
           for (const a of atts) {
+            if (!sent.has(a.id)) continue;
             const f = Bun.file(join(filesDir, a.file));
             if (await f.exists()) item.images.push({ data: Buffer.from(await f.arrayBuffer()).toString("base64"), mimeType: a.mime });
           }
@@ -377,8 +384,17 @@ export function createApp(
     const path = new Tree(store.messagesOf(chat.id)).pathTo(a.parent_id);
     const generate: Generate = async (signal, sink) => {
       const since = performance.now();
+      const images = imagesOf(path);
+      const giveBack = await imageRoom.take(images.size, signal, sink.waiting);
+      try {
+        return await write(signal, sink, since, images.sent);
+      } finally {
+        giveBack();
+      }
+    };
+    const write = async (signal: AbortSignal, sink: GenerateSink, since: number, images: ReadonlySet<string>) => {
       const space = fileSpace(chat.id, path, a.id);
-      const history = await historyFor(path, space.files);
+      const history = await historyFor(path, space.files, images);
       // open_page may only open links from the user's messages and the search results on this path
       // (and from this reply's own searches, added as they come in).
       const tools = makeFileTools(space);
@@ -494,10 +510,12 @@ export function createApp(
     } else if (store.messagesOf(chat.id).length > 0 && body.edit !== true) {
       throw new HttpError(400, "parentId is required in a chat with messages");
     }
-    for (const id of attIds) {
+    const images = attIds.map((id) => {
       const a = store.getAttachment(id, chat.user_id);
       if (!a || a.message_id) throw new HttpError(400, "unknown attachment");
-    }
+      return a;
+    });
+    checkImages(images);
     const effort = node.pickEffort(body.effort);
     const values = readWidgetValues(body.widgetValues);
     const u = store.insertMessage({
@@ -632,9 +650,15 @@ export function createApp(
     const id = newId();
     const name = `${id}.${kind.ext}`;
     me.check();
-    writeFileSync(join(filesDir, name), bytes);
     const row: AttachmentRow = { id, user_id: me.user.id, chat_id: null, message_id: null, mime: kind.mime, size: bytes.length, file: name, created_at: Date.now(), position: 0 };
-    store.insertAttachment(row);
+    await Bun.write(join(filesDir, name), bytes); // not writeFileSync: a busy disk would hold up everyone
+    try {
+      me.check();
+      store.insertAttachment(row);
+    } catch (err) {
+      removeFiles([name]);
+      throw err;
+    }
     return json({ id, url: attachmentUrl(row), mime: kind.mime, size: bytes.length }, 201);
   }
 

@@ -176,7 +176,7 @@ export function AppProvider({ product, user, children }: { product: string; user
 
   const notify = useCallback((msg: string) => {
     setNotice(msg);
-    window.setTimeout(() => setNotice((cur) => (cur === msg ? null : cur)), 4000);
+    window.setTimeout(() => setNotice((cur) => (cur === msg ? null : cur)), Math.max(4000, msg.length * 70)); // time to read it
   }, []);
 
   const patchChat = useCallback((id: string, patch: Partial<ChatSummary>) => {
