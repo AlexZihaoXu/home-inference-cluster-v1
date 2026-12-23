@@ -23,7 +23,7 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
   const host: Host = {
     session: { id: "s1", name: () => "A name", folder: "/work/shop" }, now: () => ({ state: "idle", since: 5, ended: "done" }),
     facts: () => ({ model: "M", level: "high", context: { used: 1, size: 2 }, name: "A name" }),
-    send: (t) => { did.push(`send ${t}`); return undefined; }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q"; }, stop: () => { did.push("stop"); },
+    send: (t) => { did.push(`send ${t}`); return undefined; }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); },
     show: (b: Block | undefined) => { seen.push(b ? plainText(b) : "-"); }, changed: () => {}, ended: (b) => { did.push("ended"); seen.push(plainText(b)); void s.close("off"); },
   };
   s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, permission, feed, host, ...more });
@@ -50,8 +50,15 @@ test("nothing but the end of it without permission, then a code, then everything
   // The same command again isn't done twice.
   expect(await answer({ t: "send", id: "4", text: "go" })).toMatchObject({ id: "4", ok: true });
   expect(await answer({ t: "answer", id: "5", item: "old", choice: 0 })).toMatchObject({ ok: false, why: "answered" });
-  expect(await answer({ t: "send", id: "6", text: " " })).toMatchObject({ ok: false, why: "empty" });
-  expect(did).toEqual(["send go", 'answer old {"choice":0}']);
+  expect(await answer({ t: "answer", id: "5b", item: "t", choice: 0 })).toMatchObject({ ok: false, why: "there" });
+  for (const [k, text] of ["", " ", "\u001b[2J", "\u202e"].entries()) expect(await answer({ t: "send", id: `6${k}`, text })).toMatchObject({ ok: false, why: "empty" });
+  expect(await answer({ t: "send", id: "6x", text: "x".repeat(64_001) })).toMatchObject({ ok: false, why: "long" });
+  expect(did).toEqual(["send go", 'answer old {"choice":0}', 'answer t {"choice":0}']);
+  // What a terminal would obey doesn't get into pi; tabs and lines do.
+  expect(await answer({ t: "send", id: "6y", text: "a \u001b]52;c;UFdORUQ=\u0007\u001b]0;TITLE\u0007b\u001b[31mred\u001b[0m\u001b[2J\u001b\u001b[2J[2J\u009b2J\tc\r\nd\u202ee" })).toMatchObject({ ok: true });
+  expect(did.at(-1)).toBe("send a bred[2J2J\tc\nde");
+  expect(await answer({ t: "answer", id: "6z", item: "q", text: "\u001b[2Jorders\u0007" })).toMatchObject({ ok: true });
+  expect(did.at(-1)).toBe('answer q {"text":"orders"}');
   // Taken back in another pi: this one asks the file each time.
   new Permission(permission.file).take(server.address);
   expect(await answer({ t: "send", id: "7", text: "go" })).toMatchObject({ ok: false, why: "permission" });

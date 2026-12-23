@@ -11,7 +11,7 @@ export type Item = { id: string; at: number; cut?: boolean } & (
     kind: "tool"; tool: ToolKind; name: string; what: string; state: "running" | "ok" | "error"; ms?: number;
     add?: number; del?: number; lines?: number; out?: string; results?: Source[]; page?: { url: string; title: string };
   }
-  | { kind: "question"; title: string; text: string; options: string[]; input: boolean; answer?: string; by?: "pi" | "hic" }
+  | { kind: "question"; title: string; text: string; options: string[]; input: boolean; answer?: string; by?: "pi" | "hic"; /** Can't be answered in HIC: not all of it is shown there. */ there?: boolean }
   | { kind: "note"; text: string; sort: "error" | "compacted" | "model" | "other" }
 );
 export type ItemOf<K extends Item["kind"]> = Extract<Item, { kind: K }>;
@@ -45,7 +45,12 @@ export function fit(text: string, bytes: number, end = false): { text: string; c
   return { text: out, cut: true };
 }
 
-const CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+/** What isn't seen, or makes other text look different: direction marks, spaces without width, fillers, tags. */
+const UNSEEN = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff0-\ufffb]|[\u{e0000}-\u{e0fff}]|(?<![\p{Extended_Pictographic}\ufe0f\u{1f3fb}-\u{1f3ff}])\u200d/u;
+/** Whether a text shows everything that is in it. */
+export const isPlain = (s: string): boolean => plain(s) === s && !UNSEEN.test(s);
+
+const CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 /** What a program wrote for a terminal, as text. */
 export const plain = (s: string) => s
   .replace(/\u001b(?:\[[0-9;?<=>]{0,64}[ -/]{0,4}[@-~]|\][^\u0007\u001b]{0,2048}(?:\u0007|\u001b\\)?|[@-Z\\-_])/g, "")

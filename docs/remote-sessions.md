@@ -36,7 +36,7 @@ pi says:
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
 | `replies` | `allowed: boolean` | the permission changed |
 | `pair` | `to` (the `viewer` of the code), `ok`, `left`, `wait` | the answer to a code: tries left, seconds to wait |
-| `ack` | `id`, `ok`, `why: "permission" \| "answered" \| "empty" \| "long"` | what became of a command; the server has the words for people |
+| `ack` | `id`, `ok`, `why: "permission" \| "answered" \| "empty" \| "long" \| "there"` | what became of a command; the server has the words for people |
 | `bye` | `why: "off" \| "closed"` | before leaving |
 
 The server says:
@@ -61,7 +61,7 @@ Items, in order, each with `id` and `at`, and `cut` when something of it was lef
 | `text` | `text`, `open` while it's written |
 | `thinking` | `text`, `open`, `ms` |
 | `tool` | `tool: "run" \| "read" \| "edit" \| "write" \| "list" \| "find" \| "search" \| "page" \| "other"`, `name`, `what` (command, path, query, address), `state: "running" \| "ok" \| "error"`, `ms`, `add`, `del`, `lines`, `out` (its end, at most 8 KB), `cut`, `results [{title, url, text, date}]` for `search`, `page {url, title}` |
-| `question` | `title`, `text`, `options[]`, `input: boolean`, `answer`, `by: "pi" \| "hic"` |
+| `question` | `title`, `text`, `options[]`, `input: boolean`, `answer`, `by: "pi" \| "hic"`, `there: true` when it can only be answered in pi |
 | `note` | `text`, `sort: "error" \| "compacted" \| "model" \| "other"` |
 
 `search` and `page` are pi-web-access's `web_search`, `fetch_content` and `get_search_content`; the page draws them, and the sources
@@ -70,6 +70,12 @@ in an answer, with the parts of the web chat.
 What pi puts in them: `what` has one query or address a line if there are several. `out` of an edit is its patch, from the beginning; reading
 and writing have only counts, not the content. A typed answer isn't told to anyone (`answer: ""`), as it may be a password. A session's
 `name` is only one that was given: the first message would be content. `pi` in `from` is also what other extensions send.
+
+**A question that isn't shown in full can't be answered from HIC.** If hiding secrets, cutting or cleaning changed anything in its title, text
+or options, it has `there: true`, without `options` and `input`, and pi refuses an `answer` to it (`ack` with `there`): what was left out
+may be the part that counts. Characters that aren't seen or turn the direction of text around count too.
+
+**What the owner writes** reaches pi without control sequences and direction characters: it's shown in a terminal. Tabs and line breaks stay.
 
 **A snapshot** is how things stood when its first part (`n: 0`) was sent, with the items in order over all parts; `last` ends it. pi goes on
 sending `item` and `add` to everyone meanwhile: the server holds them back for that viewer until `last`. A viewer's id is for one

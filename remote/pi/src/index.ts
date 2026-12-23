@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Feed } from "./feed.ts";
+import { Feed, isWhole } from "./feed.ts";
 import { MARK, textOf, type Entry, type Mark, type Message, type Result } from "./items.ts";
 import * as look from "./look.ts";
 import { Permission, type Code } from "./permission.ts";
@@ -83,6 +83,7 @@ export default function (pi: ExtensionAPI): void {
     questions?.close();
     questions = new Questions({
       tell: safe((q) => f.question(q)),
+      whole: (q) => { try { return isWhole(q, hidden); } catch { return false; } },
       waiting: safe((at) => { if (at === asked) return; asked = at; share?.sayState(); }),
       answered: (answer) => mark({ what: "answer", ...(answer === undefined ? {} : { answer }) }),
     });
@@ -102,7 +103,7 @@ export default function (pi: ExtensionAPI): void {
           if (compacting) { if (held.length >= 20) return "busy"; held.push(text); } else deliver(text);
           return undefined;
         },
-        answer: (item, a) => questions?.answer(item, a) ?? false,
+        answer: (item, a) => (questions ? questions.answer(item, a) : "answered"),
         stop: () => {
           // Said when pi has stopped, so that it's below what was stopped.
           if (working) halted = true; else if (asked !== undefined) mark({ what: "stop" });
