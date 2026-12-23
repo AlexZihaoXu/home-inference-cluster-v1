@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# Sets up a coding agent on this computer (pi or opencode) with the models of the server this came from.
+# Sets up a coding agent on this computer (pi or opencode) with the models of the server this came from, updates that, or takes
+# it out again.
 #
-# It asks for an API key, which agents to set up and whether to make a model their default one. Then it writes to these files,
-# and nowhere else. Whatever else is in them stays, and a file that was there before gets a dated copy beside it. Run again, it
-# finds what it set up before, brings that up to date and says what changed. A key from then is used again, and only ever sent
-# to the server it was for; with NEW_KEY=1 in the environment it asks for another:
-#   pi         ~/.pi/agent/auth.json (the key), models.json, and settings.json for the default model
+# It asks for an API key, which agents to set up and whether to make a model their first one, and for pi two things more:
+# whether to follow it from the server's web page, and whether it may search the web. Then it writes to these files, and nowhere
+# else. Whatever else is in them stays, and a file that was there before gets a dated copy beside it:
+#   pi         ~/.pi/agent/auth.json (the key), models.json, and settings.json for the first model and the package;
+#              the package is the folder hic there, from @@ADDRESS@@/connect-pi.txt
 #   opencode   ~/.local/share/opencode/SERVER.key (the key), ~/.config/opencode/opencode.json
 # In all of them the server goes by its host name. It was inference-v1 at first: a setup from then gets the new name.
+#
+# Run again, it finds all that and offers to update or to remove it. A key from then is used again, and only ever sent to the
+# server it was for. In the environment, NEW_KEY=1 makes it ask for another key, and REMOVE=1 goes straight to removing:
+#   curl -fsSL @@ADDRESS@@/connect.sh | REMOVE=1 bash
 #
 # For bash 3.2 and newer, with curl. All of it is in main, which the last line calls, so a download that breaks off does nothing.
 
@@ -17,8 +22,12 @@ main() {
   ADDRESS='@@ADDRESS@@'
   PRODUCT='@@PRODUCT@@'
   ID='@@ID@@' OLD_ID=inference-v1
+  # Our package for pi, as this script expects it.
+  HIC_VERSION='@@VERSION@@' HIC_SHA='@@SHA@@'
+  # Somebody else's package that lets pi search the web. Without a version here it isn't offered.
+  WEB_VERSION=0.49.0 WEB_BEFORE=2026-12-18
   AGENTS=(pi opencode) # an agent is 0 or 1 in all lists about them
-  FILES=() REALS=() ADDS=() STATES=() ABOUT=() SECRET=() OF=() RENAME=()
+  FILES=() REALS=() ADDS=() STATES=() ABOUT=() SECRET=() OF=() RENAME=() WRITTEN=() BY_HAND=()
   umask 077
 
   command -v curl >/dev/null || { echo 'This needs curl. Install it, then try again.' >&2; exit 1; }
@@ -36,15 +45,19 @@ main() {
 
   header
   find_earlier
+  ask_what
+  if [ "$WHAT" = remove ]; then remove; return; fi
   ask_key
   ask_agents
-  ask_default
+  ask_first
+  ask_follow
+  ask_web
   prepare
   write_files
   finish
 }
 
-# ---- how it looks ----
+# ---- how it looks: docs/remote-sessions.md, "How it looks in a terminal" ----
 
 look() {
   local size
@@ -52,27 +65,99 @@ look() {
   ROWS=${size% *} COLS=${size#* }
   [ "${ROWS:-0}" -gt 0 ] 2>/dev/null || ROWS=24
   [ "${COLS:-0}" -gt 0 ] 2>/dev/null || COLS=80
-  FANCY=1 ACCENT=$'\033[38;5;173m' GREEN=$'\033[32m' RED=$'\033[31m' BOLD=$'\033[1m' DIM=$'\033[2m' OFF=$'\033[0m'
-  [ -z "$NO_COLOR" ] || ACCENT='' GREEN='' RED=''
-  case ${TERM:-dumb} in dumb) FANCY='' ACCENT='' GREEN='' RED='' BOLD='' DIM='' OFF='' ;; esac
+  FANCY=1 ACCENT=$'\033[38;5;173m' GREEN=$'\033[32m' RED=$'\033[31m' YELLOW=$'\033[33m' BOLD=$'\033[1m' DIM=$'\033[2m' OFF=$'\033[0m'
+  [ -z "$NO_COLOR" ] || ACCENT='' GREEN='' RED='' YELLOW=''
+  case ${TERM:-dumb} in dumb) FANCY='' ACCENT='' GREEN='' RED='' YELLOW='' BOLD='' DIM='' OFF='' ;; esac
+  # How far text goes, and where long answers stand: behind their names, or below them where that's too narrow.
+  WIDE=$((COLS - 1))
+  [ "$WIDE" -le 76 ] || WIDE=76
+  VALUES=17
+  [ "$COLS" -ge 48 ] || VALUES=4
 }
 
 header() {
+  GAP=1
   printf '\n'
+  if [ "$COLS" -lt 48 ]; then printf '  %s%s%s\n  Set up your coding agent\n' "$BOLD" "$PRODUCT" "$OFF"; return; fi
   printf '  %s%s%s   %s\n' \
     "$ACCENT" '  ▄▄█████▄▄ ' "$OFF" '' \
     "$ACCENT" '▄███▀██▀███▄' "$OFF" "$BOLD$PRODUCT$OFF" \
     "$ACCENT" '████ ██ ████' "$OFF" 'Set up your coding agent' \
-    "$ACCENT" '▀██████████▀' "$OFF" "$DIM$ADDRESS$OFF" \
+    "$ACCENT" '▀██████████▀' "$OFF" "$DIM$(fit "$ADDRESS" $((COLS - 18)))$OFF" \
     "$ACCENT" '  ▀▀████▀▀  ' "$OFF" ''
 }
+# An empty line, before the first answer only: they stand together.
+gap() { [ -z "$GAP" ] || printf '\n'; GAP=''; }
 
+# A text in lines of at most so many characters, in WRAPPED. (fold would count bytes on some computers.)
+wrap() {
+  local word line='' word_wide=$2 globs=$-
+  set -f
+  WRAPPED=()
+  for word in $1; do
+    if [ -z "$line" ]; then line=$word
+    elif [ $((${#line} + ${#word} + 1)) -le "$word_wide" ]; then line="$line $word"
+    else WRAPPED+=("$line") line=$word; fi
+  done
+  WRAPPED+=("$line")
+  case $globs in *f*) ;; *) set +f ;; esac
+}
+# A text with a color, from a column on.
+say() {
+  local line
+  wrap "$2" $((WIDE - $3))
+  for line in "${WRAPPED[@]}"; do printf '%*s%s%s%s\n' "$3" '' "$1" "$line" "$OFF"; done
+}
+# The same for one line of a list: what doesn't fit goes on two further.
+item() {
+  local i
+  wrap "$1" $((WIDE - 4))
+  printf '  %s\n' "${WRAPPED[0]}"
+  for ((i = 1; i < ${#WRAPPED[@]}; i++)); do printf '    %s\n' "${WRAPPED[i]}"; done
+}
 title() { printf '\n  %s%s%s\n' "$BOLD" "$1" "$OFF"; }
-hint() { wrap "$1" | while IFS= read -r line; do printf '  %s%s%s\n' "$DIM" "$line" "$OFF"; done; }
-good() { printf '  %s✓%s %s\n' "$GREEN" "$OFF" "$1"; }
-wrap() { printf '%s\n' "$1" | fold -s -w $((COLS - 5)); }
-say() { wrap "$1" | sed 's/^/  /'; }
-bad() { printf '  %s✗%s %s\n' "$RED" "$OFF" "$(wrap "$1" | sed '2,$s/^/    /')"; }
+hint() { say "$DIM" "$1" "${2:-2}"; }
+# A line with a mark in the first column.
+marked() {
+  local i
+  gap
+  wrap "$3" $((WIDE - 4))
+  printf '  %s%s%s %s\n' "$1" "$2" "$OFF" "${WRAPPED[0]}"
+  for ((i = 1; i < ${#WRAPPED[@]}; i++)); do printf '    %s\n' "${WRAPPED[i]}"; done
+}
+good() { marked "$GREEN" ✓ "$1"; }
+bad() { marked "$RED" ✗ "$1"; }
+not_now() { marked "$YELLOW" ○ "$1"; }
+# What was answered: its name, and the answer beside it. "whole": it's one line as it is.
+answered() {
+  local i
+  gap
+  if [ "$3" = whole ]; then WRAPPED=("$2"); else wrap "$2" $((WIDE - VALUES)); fi
+  if [ "$VALUES" = 4 ] && { [ -n "$3" ] || [ $((${#2} + 18)) -gt "$COLS" ]; }; then
+    printf '  %s✓%s %s\n' "$GREEN" "$OFF" "$1"
+    for i in "${WRAPPED[@]}"; do printf '    %s\n' "$i"; done
+    return
+  fi
+  printf '  %s✓%s %s%s\n' "$GREEN" "$OFF" "$(pad "$1" 13)" "${WRAPPED[0]}"
+  for ((i = 1; i < ${#WRAPPED[@]}; i++)); do printf '%*s%s\n' "$VALUES" '' "${WRAPPED[i]}"; done
+}
+# Rows of two columns, from the lists LEFT and RIGHT. Where one doesn't fit, all have the right one below.
+columns() {
+  local i wide=0 below='' mark='' room=$((COLS - $1 - 1))
+  # Of a path that is too long, its end says more.
+  for ((i = 0; i < ${#LEFT[@]}; i++)); do [ "${#LEFT[i]}" -le "$room" ] || LEFT[i]=…${LEFT[i]:$((${#LEFT[i]} - room + 1))}; done
+  for ((i = 0; i < ${#LEFT[@]}; i++)); do [ "${#LEFT[i]}" -le "$wide" ] || wide=${#LEFT[i]}; done
+  for ((i = 0; i < ${#LEFT[@]}; i++)); do [ $((wide + ${#RIGHT[i]} + $1 + 3)) -le "$COLS" ] || below=1; done
+  [ -z "$2" ] || mark="$GREEN$2$OFF "
+  for ((i = 0; i < ${#LEFT[@]}; i++)); do
+    if [ -z "$below" ]; then printf '%*s%s%s   %s%s%s\n' $(($1 - (${#2} ? 2 : 0))) '' "$mark" "$(pad "${LEFT[i]}" "$wide")" "$DIM" "${RIGHT[i]}" "$OFF"
+    else
+      [ -z "${LEFT[i]}" ] || printf '%*s%s%s\n' $(($1 - (${#2} ? 2 : 0))) '' "$mark" "${LEFT[i]}"
+      [ -z "${RIGHT[i]}" ] || hint "${RIGHT[i]}" $(($1 + (${#2} ? 0 : 2)))
+    fi
+  done
+}
+
 # A path as people write it.
 short() { case $1 in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
 # 307200 as 307,200.
@@ -82,8 +167,8 @@ number() {
   printf '%s' "$n$rest"
 }
 # A text with spaces after it, or before it, up to a width. (printf would count bytes.)
-pad() { printf '%s%*s' "$1" $(($2 - ${#1})) ''; }
-pad_left() { printf '%*s%s' $(($2 - ${#1})) '' "$1"; }
+pad() { if [ "${#1}" -lt "$2" ]; then printf '%s%*s' "$1" $(($2 - ${#1})) ''; else printf '%s' "$1"; fi; }
+pad_left() { if [ "${#1}" -lt "$2" ]; then printf '%*s%s' $(($2 - ${#1})) '' "$1"; else printf '%s' "$1"; fi; }
 # At most this long.
 fit() { if [ "${#1}" -gt "$2" ]; then printf '%s…' "${1:0:$(($2 - 1))}"; else printf '%s' "$1"; fi; }
 models() { if [ "${#MODEL_IDS[@]}" = 1 ]; then printf '1 model'; else printf '%s models' "${#MODEL_IDS[@]}"; fi; }
@@ -98,6 +183,7 @@ stop() {
   exit 130
 }
 give_up() {
+  [ -n "$GAP" ] || printf '\n'
   bad "$1"
   printf '\n'
   exit 1
@@ -134,6 +220,35 @@ keys_on() {
 }
 keys_off() { stty "$SAVED" <&3; }
 
+# ---- a question: a block of lines that goes when it's answered ----
+
+# Begins one, in BLOCK: a title, something beside it, and what there is to know, in lines of their own. A line there that begins
+# with "! " is about something that didn't work, one with "= " is as it should look.
+block() {
+  local text line mark
+  BLOCK=('')
+  wrap "$1" $((WIDE - 2))
+  for line in "${WRAPPED[@]}"; do BLOCK+=("  $BOLD$line$OFF"); done
+  if [ $((${#line} + ${#2} + 4)) -gt "$WIDE" ]; then BLOCK+=("  $DIM$2$OFF"); elif [ -n "$2" ]; then BLOCK[${#BLOCK[@]} - 1]="  $BOLD$line$OFF  $DIM$2$OFF"; fi
+  shift 2
+  for text; do
+    case $text in
+      '= '*) BLOCK+=("${text#= }"); continue ;;
+      '! '*) mark="  $RED✗$OFF " text=${text#! }; wrap "$text" $((WIDE - 4)) ;;
+      *) mark="  $DIM"; wrap "$text" $((WIDE - 2)) ;;
+    esac
+    for line in "${WRAPPED[@]}"; do
+      BLOCK+=("$mark$line$OFF")
+      case $mark in *✗*) mark='    ' ;; esac
+    done
+  done
+}
+draw() {
+  local line
+  for line in "${BLOCK[@]}"; do if [ -n "$FANCY" ]; then printf '%s\033[K\n' "$line"; else printf '%s\n' "$line"; fi; done
+}
+erase() { [ -z "$FANCY" ] || printf '\033[%dA\r\033[J' "${#BLOCK[@]}"; }
+
 # The API key, in KEY: a dot for each character, up to 32.
 read_hidden() {
   local dots n
@@ -165,29 +280,33 @@ read_hidden() {
   keys_off
 }
 
-# Chooses among LABELS, with NOTES beside them, beginning at row AT. "many": what is picked is 1 in ON. "one": the row is AT.
+# Chooses among LABELS, with NOTES beside them, beginning at row AT, below what `block` has begun. "many": what is picked is 1 in
+# ON. "one": the row is AT.
 menu() {
-  local kind=$1 help=$2 n=${#LABELS[@]} wide=0 drawn='' warn='' i row note
-  [ -z "$3" ] || title "$3"
+  local kind=$1 n=${#LABELS[@]} wide=0 below='' warn='' drawn='' i row mark
+  [ "${#BLOCK[@]}" -le 2 ] || BLOCK+=('')
+  local top=("${BLOCK[@]}")
   for ((i = 0; i < n; i++)); do [ "${#LABELS[i]}" -le "$wide" ] || wide=${#LABELS[i]}; done
-  if [ -z "$FANCY" ] || [ $((n + 4)) -gt "$ROWS" ]; then menu_plain "$kind" "$wide"; return; fi
-  [ "$wide" -le $((COLS - 8)) ] || wide=$((COLS - 8))
+  for ((i = 0; i < n; i++)); do [ $((wide + ${#NOTES[i]} + 10)) -le "$COLS" ] || [ -z "${NOTES[i]}" ] || below=1; done
+  if [ -z "$FANCY" ] || [ $((${#BLOCK[@]} + n * (${#below} + 1) + 2)) -gt "$ROWS" ]; then menu_plain "$kind" "$wide"; return; fi
   keys_on
   printf '\033[?25l'
   while :; do
-    [ -z "$drawn" ] || printf '\033[%dA' $((n + 1))
-    drawn=1
-    if [ -n "$warn" ]; then printf '  %s%s%s\033[K\n' "$RED" "$warn" "$OFF"; else printf '  %s%s%s\033[K\n' "$DIM" "$help" "$OFF"; fi
-    warn=''
+    [ -z "$drawn" ] || printf '\033[%dA\r' "${#BLOCK[@]}"
+    drawn=1 BLOCK=("${top[@]}")
     for ((i = 0; i < n; i++)); do
-      row='  '
-      [ "$i" != "$AT" ] || row="$ACCENT›$OFF "
-      if [ "$kind" = many ]; then if [ "${ON[i]}" = 1 ]; then row="$row$ACCENT●$OFF "; else row="$row$DIM○$OFF "; fi; fi
-      note=${NOTES[i]}
-      [ $((wide + ${#note} + 9)) -le "$COLS" ] || note=''
-      if [ "$i" = "$AT" ]; then row=$row$BOLD; fi
-      printf '  %s%s%s  %s%s%s\033[K\n' "$row" "$(pad "${LABELS[i]:0:wide}" "$wide")" "$OFF" "$DIM" "$note" "$OFF"
+      mark=''
+      if [ "$kind" = many ]; then if [ "${ON[i]}" = 1 ]; then mark='● '; else mark='○ '; fi; fi
+      if [ "$i" = "$AT" ]; then row="  $ACCENT› $mark"; else row="    $mark"; fi
+      if [ -z "$below" ]; then BLOCK+=("$row$(pad "${LABELS[i]}" "$wide")$OFF   $DIM${NOTES[i]}$OFF"); continue; fi
+      BLOCK+=("$row$(fit "${LABELS[i]}" $((COLS - 7)))$OFF")
+      [ -z "${NOTES[i]}" ] || BLOCK+=("      $DIM$(fit "${NOTES[i]}" $((COLS - 7)))$OFF")
     done
+    if [ -n "$warn" ]; then BLOCK+=("  $RED✗$OFF $warn")
+    elif [ "$kind" = many ]; then BLOCK+=("  $DIM↑↓ move, Space picks, Enter goes on$OFF")
+    else BLOCK+=("  $DIM↑↓ choose, Enter goes on$OFF"); fi
+    warn=''
+    draw
     key
     case $K in
       up | k) AT=$(((AT + n - 1) % n)) ;;
@@ -196,20 +315,23 @@ menu() {
       enter)
         [ "$kind" = many ] || break
         case ${ON[*]} in *1*) break ;; esac
-        warn='Pick at least one with Space.'
+        warn='Pick at least one with Space'
         ;;
     esac
   done
-  # What was chosen takes the place of the list.
-  printf '\033[%dA\033[J\033[?25h' $((n + 1))
+  erase
+  printf '\033[?25h'
   keys_off
 }
 
 # The same for a terminal that can't move the cursor, by number.
 menu_plain() {
   local n=${#LABELS[@]} i now='' answer one good_ones
+  draw
   for ((i = 0; i < n; i++)); do
-    printf '  %*s  %s  %s\n' "${#n}" $((i + 1)) "$(pad "${LABELS[i]}" "$2")" "${NOTES[i]}"
+    if [ -z "${NOTES[i]}" ]; then printf '  %*s  %s\n' "${#n}" $((i + 1)) "${LABELS[i]}"
+    elif [ $(($2 + ${#NOTES[i]} + 9)) -le "$COLS" ]; then printf '  %*s  %s   %s\n' "${#n}" $((i + 1)) "$(pad "${LABELS[i]}" "$2")" "${NOTES[i]}"
+    else printf '  %*s  %s\n     %s\n' "${#n}" $((i + 1)) "${LABELS[i]}" "${NOTES[i]}"; fi
     if [ "$1" = many ]; then [ "${ON[i]}" != 1 ] || now="$now $((i + 1))"; fi
   done
   [ "$1" = many ] || now=" $((AT + 1))"
@@ -227,6 +349,13 @@ menu_plain() {
     for one in $good_ones; do ON[one]=1 AT=$one; done
     return
   done
+}
+# Yes or no, beginning with one of them; the answer is the status.
+yes_no() {
+  LABELS=(Yes No) NOTES=('' '') AT=0
+  [ "$1" = yes ] || AT=1
+  menu one
+  return "$AT"
 }
 
 # ---- what an earlier run set up ----
@@ -246,12 +375,17 @@ whole_key() { case $1 in sk-inf-*[!A-Za-z0-9]* | sk-inf-) return 1 ;; sk-inf-*) 
 ending() { printf 'ending in %s' "${1:$((${#1} - 4))}"; }
 
 # Of each agent: HAD, whether it's set up; KEYS, its key, when it's for this server; DEFAULTS, the model it begins with; MOVE,
-# whether what has the old name there is this server's, or moves to it, and so gets the new one.
+# whether what has the old name there is this server's, or moves to it, and so gets the new one. FROM: another server it was for.
+# NAMES: those that are set up. Of our package for pi: HIC, its version, when pi has it; HIC_ASKED, whether it was offered before;
+# HIC_OTHER, another server it follows, as pi has it only once.
+# WEB_IS: how pi-web-access is there already, or why it can't be offered; WEB_ASKED.
 find_earlier() {
-  local i was key old old_key names='' moved='' from=()
+  local i was key old old_key
   PI_DIR=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
   # shellcheck disable=SC2088 # as pi reads it
   case $PI_DIR in '~') PI_DIR=$HOME ;; '~/'*) PI_DIR=$HOME/${PI_DIR#??} ;; esac
+  PI_DIR=${PI_DIR%/}
+  HIC_DIR=$PI_DIR/hic
   OPENCODE_FILE=${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode.json
   if [ ! -e "$OPENCODE_FILE" ] && [ -e "${OPENCODE_FILE}c" ]; then OPENCODE_FILE=${OPENCODE_FILE}c; fi
   OPENCODE_KEYS=$HOME/.local/share/opencode
@@ -260,7 +394,7 @@ find_earlier() {
     { facts "$PI_DIR/auth.json" "$i"; facts "$PI_DIR/models.json" "$i"; facts "$PI_DIR/settings.json" "$i"; } >"$TMP/$i.0"
     { facts "$OPENCODE_FILE" "$i"; key_fact "$OPENCODE_KEYS/$i.key"; } >"$TMP/$i.1"
   done
-  HAD=() KEYS=() DEFAULTS=() MOVE=()
+  HAD=() KEYS=() DEFAULTS=() MOVE=() FROM=('' '') NAMES=''
   for i in 0 1; do
     was=$(fact address "$TMP/$ID.$i") key=$(fact key "$TMP/$ID.$i") old=$(fact address "$TMP/$OLD_ID.$i") old_key=$(fact key "$TMP/$OLD_ID.$i")
     DEFAULTS[i]=$(fact default "$TMP/$ID.$i") KEYS[i]='' HAD[i]='' MOVE[i]=''
@@ -270,15 +404,35 @@ find_earlier() {
       MOVE[i]=1 was=${was:-$old} key=${key:-$old_key}
       case ${DEFAULTS[i]} in "$OLD_ID"/*) DEFAULTS[i]=$ID/${DEFAULTS[i]#*/} ;; esac
     fi
-    HAD[i]=1 names=${names:+$names and }${AGENTS[i]}
-    if same_server "$was"; then if whole_key "$key"; then KEYS[i]=$key; fi; else from[i]=$(origin "$was") from[i]=${from[i]:-another server} moved=1; fi
+    HAD[i]=1 NAMES=${NAMES:+$NAMES and }${AGENTS[i]}
+    if same_server "$was"; then if whole_key "$key"; then KEYS[i]=$key; fi; else FROM[i]=$(origin "$was") FROM[i]=${FROM[i]:-another server}; fi
   done
-  [ -n "$names" ] || return
-  printf '\n'
-  say "You set up $names with this before. Now it's brought up to date."
-  [ -n "$moved" ] || return
-  if [ "${from[0]}" = "${from[1]}" ]; then say "Both are set up for ${from[0]} and move to this address."; return; fi
-  for i in 0 1; do [ -z "${from[i]}" ] || say "${AGENTS[i]} is set up for ${from[i]} and moves to this address."; done
+
+  HIC='' HIC_ASKED='' HIC_OTHER='' WEB_IS=$(fact web "$TMP/$ID.0") WEB_ASKED=''
+  if [ -e "$HIC_DIR" ] || [ -L "$HIC_DIR" ]; then
+    HIC_ASKED=1
+    { facts "$HIC_DIR/package.json"; facts "$HIC_DIR/hic.json"; } >"$TMP/hic-was"
+    WEB_ASKED=$(fact asked "$TMP/hic-was") HIC_OTHER=$(fact of "$TMP/hic-was")
+    case $HIC_OTHER in "$ID" | "$OLD_ID") HIC_OTHER='' ;; esac
+    if [ -n "$(fact entry "$TMP/$ID.0")" ] && [ -f "$HIC_DIR/package.json" ]; then HIC=$(fact version "$TMP/hic-was") HIC=${HIC:-0}; else HIC_OTHER=''; fi
+    [ -z "$HIC_OTHER" ] || HIC=''
+  fi
+  [ ! -e "$PI_DIR/extensions/pi-web-access" ] || WEB_IS=${WEB_IS:-$PI_DIR/extensions/pi-web-access}
+}
+
+# WHAT: set up, update, change or remove.
+ask_what() {
+  WHAT='set up'
+  if [ -n "$REMOVE" ]; then WHAT=remove; return; fi
+  [ -n "$NAMES" ] || return
+  LABELS=(Update Change 'Remove HIC') NOTES=('keeps your key and your answers' 'agents, first model and extras' "from $NAMES") AT=0
+  LABELS[2]="Remove $PRODUCT"
+  block "$PRODUCT is set up here for $NAMES" ''
+  menu one
+  case $AT in 0) WHAT=update ;; 1) WHAT=change ;; 2) WHAT=remove; return ;; esac
+  answered "${LABELS[AT]}" "$NAMES"
+  if [ -n "${FROM[0]}" ] && [ "${FROM[0]}" = "${FROM[1]}" ]; then not_now "Both were for ${FROM[0]} so far and move here"; return; fi
+  for AT in 0 1; do [ -z "${FROM[AT]}" ] || not_now "${AGENTS[AT]} was for ${FROM[AT]} so far and moves here"; done
 }
 
 # ---- the questions ----
@@ -299,7 +453,7 @@ reason() {
 # Whether the server takes this key; STATUS is 401 when it doesn't, 429 when it's asked too often.
 check_key() {
   KEY=$1
-  [ -z "$FANCY" ] || printf '  %sChecking it…%s' "$DIM" "$OFF"
+  [ -z "$FANCY" ] || printf '  %sChecking the key…%s' "$DIM" "$OFF"
   ask_server /v1/setup/models "$TMP/answer" -d details=1
   [ -z "$FANCY" ] || printf '\r\033[K'
   case $STATUS in
@@ -310,42 +464,42 @@ check_key() {
   esac
 }
 
-# KEY: the one an earlier run left, if the server still takes it. With two different ones, the first that works, for both.
+# KEY: the one an earlier run left, if the server still takes it. With two different ones, the first that works, for both. What
+# is wrong with one goes to WRONG.
 use_earlier() {
   local i one='' whose
+  WRONG=()
   [ -z "$NEW_KEY" ] || return 1
   if [ -z "${HAD[0]}" ] || [ -z "${HAD[1]}" ]; then one=1
   elif [ "${KEYS[0]}" = "${KEYS[1]}" ]; then one=1 KEYS[1]=''; fi
   for i in 0 1; do
     [ -n "${KEYS[i]}" ] || continue
     if [ -n "$one" ]; then whose='the key you have'; else whose="the key of ${AGENTS[i]}"; fi
-    if check_key "${KEYS[i]}"; then
-      good "Using $whose, $(ending "$KEY")$([ -n "$one" ] || printf ', for both')"
-      hint 'For another one, end the command with NEW_KEY=1 bash.'
-      return
-    fi
-    bad "T${whose#t}, $(ending "$KEY"), can't be used. $(reason)"
+    if check_key "${KEYS[i]}"; then answered 'API key' "the one ${whose#the key }, $(ending "$KEY")$([ -n "$one" ] || printf ', for both')"; return; fi
+    WRONG+=("! T${whose#t}, $(ending "$KEY"), can't be used. $(reason)")
   done
   return 1
 }
 
 ask_key() {
-  local id name context answer takes most=0
-  title 'Your API key'
+  local id name context answer takes most=0 wrong
   if ! use_earlier; then
-    hint 'Paste one from Settings > API keys. It stays hidden.'
+    wrong=("${WRONG[@]}")
     while :; do
+      block 'Your API key' '' "${wrong[@]}" "Paste one from $PRODUCT, under Settings > API keys. It stays hidden."
+      draw
       read_hidden
-      KEY=${KEY//[[:space:]]/}
+      erase
+      KEY=${KEY//[[:space:]]/} wrong=()
       case $KEY in
         '') continue ;;
-        sk-inf-*) if ! whole_key "$KEY"; then bad "That isn't a whole key. Copy it once more and paste it here."; continue; fi ;;
-        *) bad "That isn't a key from here. They begin with sk-inf-."; continue ;;
+        sk-inf-*) if ! whole_key "$KEY"; then wrong=("! That isn't a whole key. Copy it once more."); continue; fi ;;
+        *) wrong=("! That isn't a key from here. They begin with sk-inf-."); continue ;;
       esac
       if check_key "$KEY"; then break; fi
-      bad "$(reason)"
+      wrong=("! $(reason)")
     done
-    good 'Your key works'
+    answered 'API key' "$(ending "$KEY")"
   fi
 
   # BEST: the one with the most context, to suggest when one has to be named.
@@ -359,20 +513,17 @@ ask_key() {
   show_models
 }
 
-# What there is to use: the same numbers that go into the files.
+# What there is to use: the same numbers that go into the files. A name, then what it can take; one line each when there are many.
 show_models() {
-  local i n=${#MODEL_IDS[@]} names=0 contexts=0 answers=0
-  if [ "$n" = 1 ]; then title 'This model is available'; else title "These $n models are available"; fi
+  local i n=${#MODEL_IDS[@]} room=$((WIDE - VALUES)) name facts takes
   for ((i = 0; i < n; i++)); do
-    [ "${#MODEL_NAMES[i]}" -le "$names" ] || names=${#MODEL_NAMES[i]}
-    [ "${#CONTEXTS[i]}" -le "$contexts" ] || contexts=${#CONTEXTS[i]}
-    [ "${#ANSWERS[i]}" -le "$answers" ] || answers=${#ANSWERS[i]}
-  done
-  [ "$names" -le $((COLS - 19)) ] || names=$((COLS - 19))
-  for ((i = 0; i < n; i++)); do
-    [ "$i" = 0 ] || printf '\n'
-    printf '  %s%s%s  %s%s%s\n' "$ACCENT" "$(pad "$(fit "${MODEL_NAMES[i]}" "$names")" "$names")" "$OFF" "$DIM" "${TAKES[i]}" "$OFF"
-    printf '  %s tokens of context, answers up to %s\n' "$(pad_left "${CONTEXTS[i]}" "$contexts")" "$(pad_left "${ANSWERS[i]}" "$answers")"
+    name=$(fit "${MODEL_NAMES[i]}" "$room") takes=${TAKES[i]}
+    if [ $((${#name} + ${#takes} + 2)) -le "$room" ] && [ "$n" -le 5 ]; then name="$name  $DIM$takes$OFF" takes=''; fi
+    if [ "$i" = 0 ]; then answered "$([ "$n" = 1 ] && echo Model || echo Models)" "$name" whole; else printf '%*s%s\n' "$VALUES" '' "$name"; fi
+    if [ "$n" -gt 5 ]; then hint "${CONTEXTS[i]} tokens of context" "$VALUES"; continue; fi
+    facts="${CONTEXTS[i]} tokens of context, answers up to ${ANSWERS[i]}"
+    if [ "${#facts}" -le "$room" ]; then hint "$facts" "$VALUES"; [ -z "$takes" ] || hint "$takes" "$VALUES"
+    else hint "${CONTEXTS[i]} tokens of context" "$VALUES"; hint "answers up to ${ANSWERS[i]}" "$VALUES"; [ -z "$takes" ] || hint "$takes" "$VALUES"; fi
   done
 }
 
@@ -387,14 +538,16 @@ ask_agents() {
   for i in 0 1; do
     NOTES[i]=$(version_of "${AGENTS[i]}")
     if [ -n "${NOTES[i]}" ]; then INSTALLED[i]=1; else INSTALLED[i]=0 NOTES[i]='not installed here'; fi
-    if [ -z "${HAD[0]}${HAD[1]}" ]; then ON[i]=${INSTALLED[i]}; else ON[i]=${HAD[i]:-0}; fi
+    if [ -z "$NAMES" ]; then ON[i]=${INSTALLED[i]}; else ON[i]=${HAD[i]:-0}; fi
     [ -z "${HAD[i]}" ] || NOTES[i]="${NOTES[i]}, set up already"
   done
+  if [ "$WHAT" = update ]; then PICKED=("${ON[@]}") CHOSEN=$NAMES; return; fi
   [ "${ON[0]}${ON[1]}" != 01 ] || AT=1
-  menu many 'Space to pick, Enter to go on' 'Which agents?'
+  block 'Which agents?' ''
+  menu many
   PICKED=("${ON[@]}") CHOSEN=''
   for i in 0 1; do [ "${PICKED[i]}" = 0 ] || CHOSEN=${CHOSEN:+$CHOSEN and }${AGENTS[i]}; done
-  good "$CHOSEN"
+  answered Agents "$CHOSEN"
 }
 
 # The row of a model of ours, from what a setting has: PROVIDER/its-id.
@@ -403,10 +556,10 @@ row_of() {
   for ((i = 0; i < ${#MODEL_IDS[@]}; i++)); do [ "$ID/${MODEL_IDS[i]}" != "$1" ] || { printf '%s' "$i"; return; }; done
 }
 
-# BEGIN: for each agent the row of the model that becomes its default one, or nothing.
-ask_default() {
-  local i row now who begins gone='' kept='' room only=(0 1) offset=1 unit=' tokens of context' wide=0
-  title "Which model should $CHOSEN begin with?"
+# BEGIN: for each agent the row of the model that becomes its first one, or nothing.
+ask_first() {
+  local i row now who begins gone='' kept='' none=1 room=0 only=(0 1) offset=1 text=()
+  BEGIN=('' '')
   for i in 0 1; do
     [ "${PICKED[i]}" = 1 ] || continue
     now=${DEFAULTS[i]} row=$(row_of "${DEFAULTS[i]}") who=${AGENTS[i]} begins=begins
@@ -414,36 +567,59 @@ ask_default() {
       [ "$i" = 0 ] || break
       who=Both begins=begin
     fi
-    if [ -z "$now" ]; then say "No default model is set in $(if [ "$who" = Both ]; then echo either; else echo "$who"; fi) now."; kept=1
-    elif [ -n "$row" ]; then say "$who $begins with ${MODEL_NAMES[row]} now."; kept=1
+    if [ -z "$now" ]; then kept=1; [ "$who" = Both ] || [ "${PICKED[0]}${PICKED[1]}" != 11 ] || text+=("$who has none set now."); continue; fi
+    none=''
+    if [ -n "$row" ]; then text+=("$who $begins with ${MODEL_NAMES[row]} now."); kept=1
     else
       case $now in
-        "$ID"/*) bad "$who $begins with ${now#*/} now, which isn't available any more."; gone=$i ;;
-        *) say "$who $begins with $now now."; kept=1 ;;
+        "$ID"/*) text+=("! $who $begins with ${now#*/} now, which isn't available any more"); gone=$i ;;
+        *) text+=("$who $begins with $now now."); kept=1 ;;
       esac
     fi
   done
-  AT=0 LABELS=('Keep it as it is') NOTES=('')
-  if [ -n "$gone" ]; then
+  # An update keeps it, unless it's gone.
+  if [ "$WHAT" = update ] && [ -z "$gone" ]; then return; fi
+
+  LABELS=("$(if [ -n "$none" ]; then echo 'None of these'; else echo 'Keep it as it is'; fi)") NOTES=('') AT=0
+  if [ -n "$none" ]; then AT=$((BEST + 1))
+  elif [ -n "$gone" ]; then
     AT=$((BEST + 1))
-    # Another agent's default isn't touched by replacing the one that's gone.
+    # Another agent's model isn't touched by replacing the one that's gone.
     if [ -n "$kept" ]; then AT=1 LABELS+=("${MODEL_NAMES[BEST]}, only in ${AGENTS[gone]}") NOTES+=('') only=("$gone") offset=2; fi
   fi
-  for ((i = 0; i < ${#MODEL_IDS[@]}; i++)); do
-    [ "${#MODEL_NAMES[i]}" -le "$wide" ] || wide=${#MODEL_NAMES[i]}
-    [ "${#CONTEXTS[i]}" -le "${room:-0}" ] || room=${#CONTEXTS[i]}
-  done
-  [ $((wide + room + ${#unit} + 9)) -le "$COLS" ] || unit=' tokens'
-  for ((i = 0; i < ${#MODEL_IDS[@]}; i++)); do
-    LABELS+=("$(fit "${MODEL_NAMES[i]}" $((COLS - room - ${#unit} - 9)))") NOTES+=("$(pad_left "${CONTEXTS[i]}" "$room")$unit")
-  done
-  menu one 'Up and down to choose, Enter to go on' ''
-  BEGIN=('' '')
-  if [ "$AT" = 0 ]; then good 'It stays as it is'; return; fi
+  for ((i = 0; i < ${#MODEL_IDS[@]}; i++)); do [ "${#CONTEXTS[i]}" -le "$room" ] || room=${#CONTEXTS[i]}; done
+  for ((i = 0; i < ${#MODEL_IDS[@]}; i++)); do LABELS+=("${MODEL_NAMES[i]}") NOTES+=("$(pad_left "${CONTEXTS[i]}" "$room") tokens"); done
+  block "Which model to begin with?" '' "${text[@]}"
+  menu one
+  if [ "$AT" = 0 ]; then answered 'First model' "$(if [ -n "$none" ]; then echo none; else echo 'as it is'; fi)"; return; fi
   row=$((AT - offset))
   if [ "$offset" = 2 ] && [ "$AT" -ge 2 ]; then only=(0 1); elif [ "$offset" = 2 ]; then row=$BEST; fi
   for i in "${only[@]}"; do [ "${PICKED[i]}" = 0 ] || BEGIN[i]=$row; done
-  good "${LABELS[AT]}"
+  answered 'First model' "${LABELS[AT]}"
+}
+
+# FOLLOW: whether pi gets our package. One that is there is only updated. Whoever said no, or took it out, is asked again, with
+# no selected.
+ask_follow() {
+  FOLLOW=''
+  [ "${PICKED[0]}" = 1 ] || return
+  if [ -L "$HIC_DIR" ]; then return; fi # somebody works on it
+  if [ -n "$HIC" ] && [ "$WHAT" = update ]; then FOLLOW=1; return; fi
+  block "Follow pi from $PRODUCT?" '' 'Adds /remote to pi: it shows a session on your page, live, and you can reply from there. Nothing is shared until you type it.' ${HIC_OTHER:+"Now it's $HIC_OTHER that it is followed from. This takes its place."}
+  if yes_no "$(if [ -n "$HIC" ] || [ -z "$HIC_ASKED" ]; then echo yes; else echo no; fi)"; then FOLLOW=1; answered 'Follow pi' 'yes, with /remote'; else answered 'Follow pi' no; fi
+}
+
+# WEB: whether to install pi-web-access, which isn't ours. Only with npm behind pi: with another, its dependencies can't be held
+# at a date. An answer from before holds, unless it's to be changed.
+ask_web() {
+  WEB='' WEB_OFFERED=''
+  [ -n "$WEB_VERSION" ] && [ "${PICKED[0]}${INSTALLED[0]}" = 11 ] && [ -z "$WEB_IS" ] && [ -z "$(fact npm "$TMP/$ID.0")" ] || return
+  [ "$WHAT" != update ] || [ "$WEB_ASKED" != no ] || return
+  block 'Let pi search the web?' recommended \
+    "Installs pi-web-access $WEB_VERSION by nicobailon. It isn't part of $PRODUCT and runs with your rights." \
+    'Searches go to Exa. A page can contain text that tries to steer pi.'
+  WEB_OFFERED=1 WEB_ASKED=''
+  if yes_no no; then WEB=1; answered 'Web search' "yes, pi-web-access $WEB_VERSION"; else answered 'Web search' no; fi
 }
 
 # ---- the files ----
@@ -451,9 +627,10 @@ ask_default() {
 # Puts our part of one JSON file (ADD, as the server made it) into the text of another (standard input), and leaves all the
 # rest as it's written, to the last space. Ends with 0; 3: nothing to change; 4: it isn't plain JSON. With LOOSE it reads
 # comments too, and only says whether there is something to change (4) or not (3). With DO=facts it prints what a file has of
-# ours instead: address, key, default and model lines, with tabs. With DO=rename it gives what has the name OLD ours, ID, and ends
-# in the same way. (awk, because every computer has it. The one of a Mac is
-# old: no {n} in patterns, no functions of gawk. And no single quote in here.)
+# ours instead: address, key, default and model lines and some more, with tabs. With DO=rename it gives what has the name OLD
+# ours, ID, and with DO=strip it takes out what is ours, or with ONLY only our package; both end in the same way. DO=what says in
+# words what that would be. (awk, because every computer has it. The one of a Mac is old: no {n} in patterns, no functions of
+# gawk. And no single quote in here.)
 # shellcheck disable=SC2016
 JSON='
 function no() { exit 4 }
@@ -481,7 +658,7 @@ function string(  from, c) {
   return substr(T, from, P++ - from)
 }
 # The value at P: where it begins and ends, and the members of an object or a list. Its number is the result.
-function value(depth,  id, c, end, k, v, a) {
+function value(depth,  id, c, end, k, v, a, s) {
   if (depth > 200) no()
   skip(); id = ++VALUES; FROM[id] = P; COUNT[id] = 0; c = substr(T, P, 1); OBJECT[id] = (c == "{"); LIST[id] = (c == "[")
   if (c == "\"") string()
@@ -490,9 +667,10 @@ function value(depth,  id, c, end, k, v, a) {
     P++; skip()
     if (substr(T, P, 1) == end) P++
     else do {
-      if (OBJECT[id]) { skip(); a = P + 1; k = string(); skip(); if (substr(T, P++, 1) != ":") no() }
+      skip(); s = P
+      if (OBJECT[id]) { a = P + 1; k = string(); skip(); if (substr(T, P++, 1) != ":") no() }
       v = value(depth + 1)
-      KEY[id, ++COUNT[id]] = k; KEY_AT[id, COUNT[id]] = a; MEMBER[id, COUNT[id]] = v
+      KEY[id, ++COUNT[id]] = k; KEY_AT[id, COUNT[id]] = a; START[id, COUNT[id]] = s; MEMBER[id, COUNT[id]] = v
       skip(); c = substr(T, P++, 1)
       if (c != "," && c != end) no()
       if (LOOSE && c == ",") { skip(); if (substr(T, P, 1) == end) { P++; break } }
@@ -526,8 +704,25 @@ function fact(what, s) { if (s != "") print what "\t" s }
 # The names of the thinking levels; those with null there are not.
 function levels(map,  i, k, s) { for (i = 1; i <= COUNT[map]; i++) if (plain(MEMBER[map, i]) != "null") { k = KEY[map, i]; s = s (s == "" ? "" : ", ") (k == "none" ? "off" : k) } return s == "" ? "none" : s }
 function model(id, m, context, answer, input, thinking) { print "model\t" id "\t" (plain(member(m, "name")) == "" ? id : plain(member(m, "name"))) "\t" (plain(context) + 0) "\t" (plain(answer) + 0) "\t" pictures(input) "\t" levels(thinking) }
+# Whether an entry of pi packages is ours: the folder hic beside its settings, however that is written.
+function source(v) { return plain(v) == "" ? plain(member(v, "source")) : plain(v) }
+function is_us(s) {
+  if (s == "" || s ~ /^(npm|git|github|https?|ssh|builtin):/) return 0
+  if (substr(s, 1, 2) == "~/") s = ENVIRON["HOME"] substr(s, 2)
+  if (s !~ /^\//) s = ENVIRON["PI_AT"] "/" s
+  while (sub(/\/\.\//, "/", s)) continue
+  sub(/\/+$/, "", s)
+  return s == ENVIRON["PI_AT"] "/hic"
+}
 function facts(  top, our, list, i, m) {
-  top = object(T)
+  top = object(T); list = member(top, "packages")
+  for (i = 1; i <= COUNT[list]; i++) {
+    m = source(MEMBER[list, i])
+    if (is_us(m)) fact("entry", m)
+    if (m ~ /(^|[\/:])pi-web-access([@#\/.]|$)/) fact("web", m)
+  }
+  if (member(top, "npmCommand")) fact("npm", "other")
+  fact("version", plain(member(top, "version"))); fact("of", plain(member(top, "provider"))); fact("asked", plain(member(top, "web"))); fact("device", plain(member(top, "device")))
   fact("key", plain(member(member(top, ID), "key")))
   if (our = member(member(top, "providers"), ID)) {
     fact("address", plain(member(our, "baseUrl"))); list = member(our, "models")
@@ -563,6 +758,49 @@ function rename(id, path,  i, k, v, n, next_) {
     }
   }
 }
+# What is ours: in words what a member of an object or a list is, or nothing. FIRST is whether the first model is one of ours.
+function of_us(path, k, v,  n) {
+  # What is empty only because of us.
+  if ((path "\t" k) in EMPTIED && !COUNT[v]) return "-"
+  if (path == "\tpackages") return ONLY != "rest" && is_us(source(v)) ? "the package" : ""
+  if (ONLY == "plugin") return ""
+  if (path ~ /^(\tproviders?)?$/ && k == ID && OBJECT[v]) { n = COUNT[member(v, "models")]; return path == "" ? "your key" : n == 1 ? "1 model" : n ? n " models" : "the provider" }
+  if (path == "" && FIRST && (k == "defaultProvider" || k == "defaultModel")) return "first model"
+  if (index(plain(v), ID "/") == 1) {
+    if (path == "" && k == "model") return "first model"
+    if (path == "" && k == "small_model") return "small model"
+    if (path == "\tenabledModels") return "choices for its models"
+    if (k == "model" && path ~ /^\t(agents?|mode|commands?)\t[^\t]*$/) return "models of agents"
+  }
+  if (path ~ /^\t(enabled|disabled)_providers$/ && plain(v) == ID) return "choices"
+  if (path ~ /^\t(modelThinkingLevels|compaction\tmodelOverrides)$/ && index(k, ID "/") == 1) return "choices for its models"
+  return ""
+}
+# Finds what is ours. Says all of it, or takes the first out of T; the status is whether there was some.
+function strip(id, path,  i, n, v, what, k) {
+  for (i = 1; i <= COUNT[id]; i++) {
+    v = MEMBER[id, i]; what = of_us(path, KEY[id, i], v)
+    if (what != "") {
+      FOUND = 1
+      if (DO == "what") { print what; continue }
+      n = COUNT[id]
+      if (n == 1) { T = substr(T, 1, FROM[id]) substr(T, TO[id] - 1); if (path ~ /^\t(packages|enabledModels|modelThinkingLevels|compaction|compaction\tmodelOverrides|(enabled|disabled)_providers)$/) EMPTIED[path] }
+      else if (i < n) T = substr(T, 1, START[id, i] - 1) substr(T, START[id, i + 1])
+      else {
+        n = TO[v]
+        # Where all was on one line, the new one behind ours came with it.
+        if (!index(substr(T, FROM[id], START[id, 1] - FROM[id]), "\n") && substr(T, n, length(LINE)) == LINE) {
+          n += length(LINE); k = path
+          while (sub(/\t[^\t]*$/, "", k) && substr(T, n, length(TAB)) == TAB) n += length(TAB)
+        }
+        T = substr(T, 1, TO[MEMBER[id, i - 1]] - 1) substr(T, n)
+      }
+      return 1
+    }
+    if ((OBJECT[v] || LIST[v]) && strip(v, path "\t" KEY[id, i])) return 1
+  }
+  return 0
+}
 function times(n,  s) { while (n-- > 0) s = s TAB; return s }
 # Our values are indented by two spaces a step; the file may do it otherwise.
 function as_here(json,  out, n, lines, i, deep) {
@@ -588,6 +826,15 @@ function put(n, json,  at, i, k, found, new, last) {
   if (!COUNT[at] || !index(substr(T, last, TO[at] - last), "\n")) new = new LINE times(i - 1)
   T = substr(T, 1, last - 1) (COUNT[at] ? "," : "") new (COUNT[at] ? substr(T, last) : substr(T, TO[at] - 1))
 }
+# Our entry as the last one of a list, written like the one before it.
+function enter(list,  last, before) {
+  if (!LIST[list]) no()
+  if (!COUNT[list]) { T = substr(T, 1, FROM[list]) PACKAGE substr(T, TO[list] - 1); return }
+  last = MEMBER[list, COUNT[list]]
+  before = COUNT[list] > 1 ? substr(T, TO[MEMBER[list, COUNT[list] - 1]], FROM[last] - TO[MEMBER[list, COUNT[list] - 1]]) : "," substr(T, FROM[list] + 1, FROM[last] - FROM[list] - 1)
+  if (COUNT[list] == 1 && before == ",") before = ", "
+  T = substr(T, 1, TO[last] - 1) before PACKAGE substr(T, TO[last])
+}
 { TEXT = TEXT (NR > 1 ? "\n" : "") $0 }
 END {
   TEXT = substr(TEXT, 1, length(TEXT) - 1) # an x, so that a last line without an end can be told from one with
@@ -605,11 +852,19 @@ END {
   # As far as its first line inside is from the edge; two spaces when it is all on one line.
   TAB = match(old, /^[ \t\r\n]*[{][ \t\r\n]*\n[ \t]+"/) ? substr(old, 1, RLENGTH - 1) : "  "
   while (index(TAB, "\n")) TAB = substr(TAB, index(TAB, "\n") + 1)
+  if (DO == "what" || DO == "strip") {
+    T = old; top = object(T); FIRST = plain(member(top, "defaultProvider")) == ID
+    if (DO == "what") { strip(top, ""); exit FOUND ? 0 : 3 }
+    while (strip(top, "")) top = object(T)
+    if (!FOUND) exit 3
+    ORS = ""; print T; exit 0
+  }
   while ((getline line < ADD) > 0) add = add line "\n"
   top = object(add)
   for (i = 1; i <= COUNT[top]; i++) {
     at = MEMBER[top, i]
     if (KEY[top, i] == "$schema") continue
+    if (LIST[at]) { PACKAGE = substr(add, FROM[MEMBER[at, 1]], TO[MEMBER[at, 1]] - FROM[MEMBER[at, 1]]); LISTED = as_here(substr(add, FROM[at], TO[at] - FROM[at])); continue }
     NAME[++parts] = KEY[top, i]; DEEP[parts] = 1
     if (KEY[top, i] != ID && OBJECT[at]) { DEEP[parts] = 2; at = member(at, ID) }
     JSON[parts] = as_here(substr(add, FROM[at], TO[at] - FROM[at])); WANTED[parts] = tight(at)
@@ -622,12 +877,20 @@ END {
     if (LOOSE) no()
     PATH[1] = NAME[i_]; PATH[2] = ID; put(DEEP[i_], JSON[i_])
   }
+  if (PACKAGE != "") {
+    at = member(object(T), "packages"); found = 0
+    for (i = 1; i <= COUNT[at]; i++) if (is_us(source(MEMBER[at, i]))) found = 1
+    if (!found && LOOSE) no()
+    if (!at) { PATH[1] = "packages"; put(1, LISTED) }
+    else if (!found) enter(at)
+  }
   if (LOOSE) exit 3
   if (T == TEXT) exit 3
   ORS = ""; print T
 }
 '
-json() { { cat "$1" && printf x; } 2>/dev/null | LC_ALL=C awk -v ADD="$2" -v ID="${5:-$ID}" -v OLD="$OLD_ID" -v LOOSE="$3" -v DO="$4" "$JSON" 2>/dev/null; }
+# Of a file: what to put in, LOOSE, what to do, the name to do it with, and "plugin" for only our package, "rest" for all but that.
+json() { { cat "$1" && printf x; } 2>/dev/null | PI_AT=$PI_DIR LC_ALL=C awk -v ADD="$2" -v ID="${5:-$ID}" -v OLD="$OLD_ID" -v LOOSE="$3" -v DO="$4" -v ONLY="$6" "$JSON" 2>/dev/null; }
 merge() {
   json "$1" "$2" >"$3"
   case $? in 4) json "$1" "$2" 1 ;; *) return $? ;; esac
@@ -663,7 +926,7 @@ END {
     if (LEVELS["old", m] != LEVELS["new", m]) change("thinking levels", of "thinking levels: " LEVELS["new", m])
   }
   if (N["new"]) for (i = 1; i <= N["old"]; i++) if (!(("new", IDS["old", i]) in NAME)) change("models", "model removed: " NAME["old", IDS["old", i]])
-  if (F["new", "default"] != "" && F["new", "default"] != F["old", "default"]) change("default model", "default model " (F["old", "default"] == "" ? "" : named(F["old", "default"]) " → ") named(F["new", "default"]))
+  if (F["new", "default"] != "" && F["new", "default"] != F["old", "default"]) change("first model", "first model " (F["old", "default"] == "" ? "" : named(F["old", "default"]) " → ") named(F["new", "default"]))
   if (!some && F["new", "address"] != "") change("other settings", "other settings of the models")
 }
 '
@@ -671,7 +934,7 @@ END {
 # Works out what a file will be, without touching it: the file, what is put in, what that is, the agent, and "secret" if it's
 # the key. Its state: new, change, same, or why it has to be done by hand. What changes goes to the file did0, did1, …
 plan() {
-  local file=$1 add=$2 real=$1 i=${#FILES[@]} n=0 about=$3 link up state from renamed=''
+  local file=$1 add=$2 real=$1 i=${#FILES[@]} n=0 about=$3 link up state from renamed='' dropped=''
   while [ -L "$real" ] && [ "$n" -lt 20 ]; do
     link=$(readlink "$real") n=$((n + 1))
     case $link in /*) real=$link ;; *) real=$(dirname "$real")/$link ;; esac
@@ -691,19 +954,23 @@ plan() {
         4) json "$real" '' 1 rename >/dev/null; [ $? != 4 ] || renamed=hand ;;
       esac
     fi
+    if [ -n "$DROP" ] && [ "$file" = "$PI_DIR/settings.json" ]; then
+      json "$from" '' '' strip '' plugin >"$TMP/dropped$i"
+      case $? in 0) dropped=1 from=$TMP/dropped$i ;; 4) dropped=hand ;; esac
+    fi
     merge "$from" "$add" "$TMP/new$i"
-    case $?$renamed in
-      0 | 01) state=change ;;
+    case $?$renamed$dropped in
+      0 | 01 | 011) state=change ;;
       3) state=same ;;
-      31) cp "$from" "$TMP/new$i" && state=change ;;
-      4* | ?hand) state="has comments or isn't plain JSON" ;;
+      31 | 311) cp "$from" "$TMP/new$i" && state=change ;;
+      4* | *hand) state="has comments or isn't plain JSON" ;;
       *) state="couldn't be read" ;;
     esac
   fi
   if [ "$state" = change ] && { [ ! -w "$up" ] || [ ! -w "$real" ]; }; then state="can't be written to"; fi
   : >"$TMP/did$i"
   if [ "$state" != same ] && [ "$state" != new ] && [ -n "${HAD[$4]}" ]; then
-    if [ "$add" = "$TMP/key" ]; then key_fact "$real" >"$TMP/before"; key_fact "$add" >"$TMP/after"; 
+    if [ "$add" = "$TMP/key" ]; then key_fact "$real" >"$TMP/before"; key_fact "$add" >"$TMP/after"
     else
       facts "$from" "$([ "$renamed" != hand ] || echo "$OLD_ID")" >"$TMP/before"
       facts "$add" >"$TMP/after"
@@ -712,10 +979,17 @@ plan() {
     awk -F '\t' -v ID="$ID" "$CHANGES" "$TMP/before" "$TMP/after" "$TMP/models" >>"$TMP/did$i"
     [ ! -s "$TMP/did$i" ] || about=$(cut -f 1 "$TMP/did$i" | awk '!(($0) in SEEN) { SEEN[$0]; ALL = ALL (ALL == "" ? "" : ", ") $0 } END { print ALL }')
   fi
-  FILES[i]=$file REALS[i]=$real ADDS[i]=$add STATES[i]=${state:-"couldn't be prepared"} ABOUT[i]=$about OF[i]=$4 SECRET[i]=$5
+  FILES[i]=$file REALS[i]=$real ADDS[i]=$add STATES[i]=${state:-"couldn't be prepared"} ABOUT[i]=$about OF[i]=$4 SECRET[i]=''
+  [ "$5" != secret ] || SECRET[i]=1
   RENAME[i]=$renamed
 }
 planned() { case ${STATES[${#STATES[@]} - 1]} in new | change | same) ;; *) return 1 ;; esac; }
+# Something else to do, in the same list: what, its state, what it is, the agent, and what changes.
+also() {
+  local i=${#FILES[@]}
+  FILES[i]=$1 REALS[i]=$1 ADDS[i]='' STATES[i]=$2 ABOUT[i]=$3 OF[i]=$4 SECRET[i]='' RENAME[i]=''
+  if [ -n "$5" ]; then printf '%s\t%s\n' "$3" "$5" >"$TMP/did$i"; else : >"$TMP/did$i"; fi
+}
 
 # Settings from the server, into a file.
 settings() {
@@ -726,21 +1000,68 @@ settings() {
   give_up "$(reason)"
 }
 
+sha_of() {
+  local tool
+  for tool in 'sha256sum' 'shasum -a 256' 'openssl dgst -sha256 -r'; do
+    command -v "${tool%% *}" >/dev/null || continue
+    $tool "$1" | cut -c 1-64
+    return
+  done
+}
+# Our package for pi: gets it, checks it, and works out what there is to do with its folder. HIC_STATE is what goes into the list.
+prepare_package() {
+  local file now=$HIC_VERSION web=''
+  mkdir -p "$TMP/hic"
+  if [ -n "$FOLLOW" ]; then
+    curl -fsS -m 30 -o "$TMP/package" "$ADDRESS/connect-pi.txt" 2>/dev/null || give_up "Can't get the package for pi from $ADDRESS. Nothing was changed. Try again."
+    [ "$(sha_of "$TMP/package")" = "$HIC_SHA" ] || give_up "The package for pi didn't arrive as it should be. Nothing was changed. Run the command again."
+    # A file begins after a line with its name, and goes on until the next such line.
+    awk '/^=====> /{ print $2 }' "$TMP/package" >"$TMP/list"
+    while IFS= read -r file; do mkdir -p "$TMP/hic/$(dirname "$file")"; done <"$TMP/list"
+    LC_ALL=C awk -v TO="$TMP/hic/" '/^=====> /{ if (f) close(f); f = TO $2; printf "" > f; next } f { print > f }' "$TMP/package" || give_up "Can't write to $TMP. Is the disk full? Nothing was changed."
+  else : >"$TMP/list"; fi
+  if [ -n "$WEB" ]; then web=yes; elif [ -n "$WEB_ASKED" ]; then web=$WEB_ASKED; elif [ -n "$WEB_OFFERED" ]; then web=no; fi
+  printf '{\n  "provider": "%s",\n  "address": "%s"%s\n}\n' "$ID" "$ADDRESS" "${web:+,
+  \"web\": \"$web\"}" >"$TMP/hic/hic.json"
+  echo hic.json >>"$TMP/list"
+
+  if [ -L "$HIC_DIR" ] || { [ -n "$HIC_OTHER" ] && [ -z "$FOLLOW" ]; }; then return; fi
+  if [ -n "$DROP" ]; then also "$HIC_DIR" drop 'removed' 0 "not followed from $PRODUCT any more"; return; fi
+  # The last one is hic.json.
+  while IFS= read -r file; do cmp -s "$TMP/hic/$file" "$HIC_DIR/$file" || break; file=''; done <"$TMP/list"
+  if [ -z "$file" ]; then also "$HIC_DIR" same '' 0; return; fi
+  if [ -z "$FOLLOW" ] || { [ -n "$HIC" ] && [ "$file" = hic.json ]; }; then also "$HIC_DIR/hic.json" answers 'your answers, for next time' 0; return; fi
+  if [ -z "$HIC" ]; then also "$HIC_DIR" package "hic $now" 0 "followed from $PRODUCT with /remote, by the package hic $now"
+  elif [ "$HIC" = "$now" ]; then also "$HIC_DIR" package "hic $now" 0 "hic $now as it should be"
+  else also "$HIC_DIR" package "hic $HIC → $now" 0 "hic $HIC → $now"; fi
+}
+
 prepare() {
-  local row old=$OPENCODE_KEYS/$OLD_ID.key
+  local row add about
   if [ "${PICKED[0]}" = 1 ]; then
-    row=${BEGIN[0]}
+    row=${BEGIN[0]} DROP=''
+    [ -z "$HIC" ] || [ -n "$FOLLOW" ] || [ -L "$HIC_DIR" ] || DROP=1
     printf '{\n  "%s": {\n    "type": "api_key",\n    "key": "%s"\n  }\n}\n' "$ID" "$KEY" >"$TMP/pi-key"
     settings /v1/setup/pi "$TMP/pi" -d provider=host
     plan "$PI_DIR/models.json" "$TMP/pi" "$(models)" 0
-    planned || MOVE[0]='' # what still has the old name there needs its key and its default model
+    planned || MOVE[0]='' # what still has the old name there needs its key and its first model
     plan "$PI_DIR/auth.json" "$TMP/pi-key" 'your key' 0 secret
+    prepare_package
+    add='' about=''
     if [ -n "$row" ]; then
-      settings /v1/setup/pi/default "$TMP/pi-default" -d provider=host --data-urlencode "default=${MODEL_IDS[row]}"
-      plan "$PI_DIR/settings.json" "$TMP/pi-default" 'default model' 0
-    elif [ -n "${MOVE[0]}" ] && [ -f "$PI_DIR/settings.json" ]; then
-      json "$PI_DIR/settings.json" '' 1 rename >/dev/null
-      if [ $? = 4 ]; then echo '{}' >"$TMP/nothing"; plan "$PI_DIR/settings.json" "$TMP/nothing" '' 0; fi
+      settings /v1/setup/pi/default "$TMP/first" -d provider=host --data-urlencode "default=${MODEL_IDS[row]}"
+      about='first model' add=$(sed '1d;$d' "$TMP/first")
+    fi
+    [ -z "$FOLLOW" ] || about="${about:+$about, }the package hic" add="${add:+$add,
+}  \"packages\": [
+    \"hic\"
+  ]"
+    printf '{\n%s\n}\n' "$add" >"$TMP/pi-settings"
+    [ -n "$add" ] || echo '{}' >"$TMP/pi-settings"
+    if [ -n "$add" ] || [ -f "$PI_DIR/settings.json" ]; then
+      plan "$PI_DIR/settings.json" "$TMP/pi-settings" "$about" 0
+      # Without anything to put in, it was only looked at.
+      if [ -z "$add$DROP" ] && { [ "${STATES[${#STATES[@]} - 1]}" = same ] || [ -z "${RENAME[${#RENAME[@]} - 1]}" ]; }; then STATES[${#STATES[@]} - 1]=same; fi
     fi
   fi
   if [ "${PICKED[1]}" = 1 ]; then
@@ -748,93 +1069,272 @@ prepare() {
     printf '%s' "$KEY" >"$TMP/key"
     if [ -n "$row" ]; then settings /v1/setup/opencode "$TMP/opencode" -d provider=host --data-urlencode "default=${MODEL_IDS[row]}"; else settings /v1/setup/opencode "$TMP/opencode" -d provider=host; fi
     plan "$OPENCODE_KEYS/$ID.key" "$TMP/key" 'your key' 1 secret
-    plan "$OPENCODE_FILE" "$TMP/opencode" "$(models)$([ -z "$row" ] || printf ', default model')" 1
+    plan "$OPENCODE_FILE" "$TMP/opencode" "$(models)$([ -z "$row" ] || printf ', first model')" 1
     # Last, when nothing needs it any more.
-    if planned && [ -n "${MOVE[1]}" ] && [ -f "$old" ]; then row=${#FILES[@]} FILES[row]=$old REALS[row]=$old STATES[row]=remove ABOUT[row]='removed, it has the new name now' OF[row]=1; : >"$TMP/did$row"; fi
+    if planned && [ -n "${MOVE[1]}" ] && [ -f "$OPENCODE_KEYS/$OLD_ID.key" ]; then also "$OPENCODE_KEYS/$OLD_ID.key" remove 'removed, it has the new name now' 1; fi
   fi
 }
 
-# Each file is made whole beside its place, then takes it in one step.
-# shellcheck disable=SC2015 # write_failed is for each of them, and ends the script
+# Text into a file: made whole beside its place, then in one step. With the rights the old one had, or for a key only the user's.
+put_file() {
+  local to=$1 from=$2 beside=$1.$ID-$$
+  mkdir -p "$(dirname "$to")" && { [ ! -e "$to" ] || cp -p "$to" "$beside"; } &&
+    { [ -z "$3" ] || { : >>"$beside" && chmod 600 "$beside"; }; } && cat "$from" >"$beside" && mv -f "$beside" "$to" && return
+  rm -f "$beside"
+  return 1
+}
+# The package's folder, whole and beside its place too; what pi keeps in it (state.json) comes along.
+put_package() {
+  local beside=$HIC_DIR.new-$$ old=$HIC_DIR.old-$$ file
+  { [ ! -d "$HIC_DIR" ] || cp -Rp "$HIC_DIR" "$beside"; } && rm -rf "$beside/src" "$beside/skills" && mkdir -p "$beside" &&
+    while IFS= read -r file; do mkdir -p "$beside/$(dirname "$file")" && cat "$TMP/hic/$file" >"$beside/$file" || break; file=''; done <"$TMP/list" && [ -z "$file" ] &&
+    { [ ! -d "$HIC_DIR" ] || mv "$HIC_DIR" "$old"; } && mv "$beside" "$HIC_DIR" && { rm -rf "$old"; return; }
+  [ ! -d "$old" ] || [ -d "$HIC_DIR" ] || mv "$old" "$HIC_DIR"
+  rm -rf "$beside"
+  return 1
+}
+# Takes the package out, but nothing that isn't its own.
+drop_package() {
+  local file
+  [ ! -L "$HIC_DIR" ] || { rm -f "$HIC_DIR"; return; }
+  [ -d "$HIC_DIR" ] || return 0
+  for file in "$HIC_DIR"/package.json "$HIC_DIR"/hic.json "$HIC_DIR"/state.json "$HIC_DIR"/remove.mjs "$HIC_DIR"/README.md "$HIC_DIR"/skills/hic/SKILL.md "$HIC_DIR"/src/*.ts; do rm -f "$file" || return 1; done
+  rmdir "$HIC_DIR/src" "$HIC_DIR/skills/hic" "$HIC_DIR/skills" "$HIC_DIR" 2>/dev/null
+  return 0
+}
+
 write_files() {
-  local i real new stamp backup note file
-  stamp=$(date +%Y%m%d-%H%M%S)
+  local i real backup
+  STAMP=$(date +%Y%m%d-%H%M%S) KEPT=''
   trap '' INT TERM HUP # from here it's a moment, and all or nothing is better
-  title 'Your files'
-  BY_HAND='' WRITTEN=''
   : >"$TMP/did"
   for ((i = 0; i < ${#FILES[@]}; i++)); do
-    real=${REALS[i]} new=$real.$ID-$$ backup='' note=${ABOUT[i]}
+    real=${REALS[i]}
     case ${STATES[i]} in
-      new | change)
-        mkdir -p "$(dirname "$real")" || write_failed "$i"
-        if [ "${STATES[i]}" = change ]; then
-          backup=${FILES[i]}.backup-$stamp
-          cp -p "$real" "$backup" || write_failed "$i" "$backup"
-          cp -p "$real" "$new" || write_failed "$i" "$new"
-        fi
-        { [ -z "${SECRET[i]}" ] || { : >>"$new" && chmod 600 "$new"; }; } && cat "$TMP/new$i" >"$new" && mv -f "$new" "$real" || write_failed "$i" "$new"
-        WRITTEN=1
-        sed "s/^/${OF[i]}	/" "$TMP/did$i" >>"$TMP/did"
+      new) put_file "$real" "$TMP/new$i" "${SECRET[i]}" || write_failed "$i" ;;
+      change)
+        backup=${FILES[i]}.backup-$STAMP
+        cp -p "$real" "$backup" || { rm -f "$backup"; write_failed "$i"; }
+        put_file "$real" "$TMP/new$i" "${SECRET[i]}" || { rm -f "$backup"; write_failed "$i"; }
+        KEPT=1
         ;;
-      remove) rm -f "$real" || write_failed "$i"; WRITTEN=1 ;;
-      same) note='already up to date' ;;
-      *) BY_HAND="$BY_HAND $i"; continue ;;
+      package) put_package || write_failed "$i" ;;
+      answers) put_file "$real" "$TMP/hic/hic.json" || write_failed "$i" ;;
+      drop) drop_package && put_file "$HIC_DIR/hic.json" "$TMP/hic/hic.json" || write_failed "$i" ;;
+      remove) rm -f "$real" || write_failed "$i" ;;
+      same) continue ;;
+      *) BY_HAND+=("$i"); continue ;;
     esac
-    file=$(short "${FILES[i]}")
-    if [ $((${#file} + ${#note} + 6)) -le "$COLS" ]; then good "$file  $DIM$note$OFF"; else good "$file"; hint "  $note"; fi
-    [ -z "$backup" ] || hint "  before: ${backup##*/}"
+    WRITTEN+=("$i")
+    sed "s/^/${OF[i]}	/" "$TMP/did$i" >>"$TMP/did"
   done
   trap stop INT TERM HUP
 }
 write_failed() {
-  [ -z "$2" ] || rm -f "$2"
-  give_up "Couldn't write $(short "${FILES[$1]}"). Is the disk full? What is listed above was written."
+  show_written
+  give_up "Couldn't write $(short "${FILES[$1]}"). Is the disk full?$([ "${#WRITTEN[@]}" = 0 ] || printf ' What is listed above was written.')"
+}
+show_written() {
+  local i
+  [ "${#WRITTEN[@]}" -gt 0 ] || return
+  LEFT=() RIGHT=()
+  for i in "${WRITTEN[@]}"; do LEFT+=("$(short "${FILES[i]}")") RIGHT+=("${ABOUT[i]}"); done
+  title Written
+  columns 4 ✓
+  [ -z "$KEPT" ] || hint "What was there before is beside each, as .backup-$STAMP" 4
 }
 
 # ---- the end ----
 
 # In a few lines what is different from before. What is true of one agent only, where both were set up, says which.
 summary() {
-  local both=''
-  [ -n "${HAD[0]}${HAD[1]}" ] || return
-  if [ -z "$WRITTEN$BY_HAND" ]; then printf '\n'; good 'Everything was up to date already. Nothing was written.'; return; fi
+  local both='' line
+  [ -n "$NAMES" ] || return
+  if [ "${#WRITTEN[@]}${#BY_HAND[@]}${WEB:+web}" = 00 ]; then printf '\n'; good 'Everything is up to date. Nothing was written.'; return; fi
   [ -s "$TMP/did" ] || return
   title 'What changed'
   [ "${PICKED[0]}${PICKED[1]}" != 11 ] || both=1
   awk -F '\t' -v BOTH="$both" '
     { if (!($3 in IN)) LINE[++n] = $3; IN[$3] = IN[$3] $1 }
     END { for (i = 1; i <= n; i++) { of = IN[LINE[i]]; print (BOTH && of !~ /0.*1/ ? (of ~ /0/ ? "pi: " : "opencode: ") : "") LINE[i] } }
-  ' "$TMP/did" | while IFS= read -r line; do say "$line"; done
+  ' "$TMP/did" >"$TMP/lines"
+  while IFS= read -r line; do item "$line"; done <"$TMP/lines"
+}
+
+# What has to be done by hand, with what to put in.
+by_hand() {
+  local i add
+  for i in "${BY_HAND[@]}"; do
+    printf '\n'
+    bad "$(short "${FILES[i]}") ${STATES[i]}, so it was left as it is"
+    while IFS=$'\t' read -r _ add; do say '' "$add" 4; done <"$TMP/did$i"
+    [ -z "${RENAME[i]}" ] || say '' "$OLD_ID is called $ID now: put the new name in its place there, wherever it is, and take out what is there twice." 4
+    add=$(cat "${ADDS[i]}")
+    [ "$add" != '{}' ] || continue
+    say '' 'Add this to it yourself, each part to the one of the same name if there is one:' 4
+    printf '\n%s\n' "${add//"$KEY"/YOUR_KEY}" # the key stays off the screen here too
+  done
+}
+
+# Somebody else's package, with pi's own command, after our files: that one writes to settings.json too.
+install_web() {
+  local at
+  [ -n "$WEB" ] || return
+  printf '\n'
+  [ -z "$FANCY" ] || printf '  %sInstalling pi-web-access…%s' "$DIM" "$OFF"
+  # Its dependencies as they were at a date, and without running anything of theirs while they're installed.
+  if npm_config_before=$WEB_BEFORE npm_config_ignore_scripts=true pi install "npm:pi-web-access@$WEB_VERSION" </dev/null >"$TMP/log" 2>&1; then
+    # Where it looks for its settings. Without any it would use every key it finds, and may be told to do more than reading.
+    at=$PI_DIR
+    if [ -z "$PI_CODING_AGENT_DIR" ] && [ -n "$XDG_CONFIG_HOME" ]; then at=$XDG_CONFIG_HOME/pi; fi
+    if [ ! -e "$at/web-search.json" ] && [ -e "$HOME/.pi/web-search.json" ]; then at=$HOME/.pi; fi
+    if [ ! -e "$at/web-search.json" ]; then
+      cat >"$TMP/web" <<'JSON'
+{
+  "retrievalOnly": true,
+  "allowBrowserCookies": false,
+  "workflow": "none",
+  "webSearch": { "allowedProviders": ["exa"] },
+  "fetchRouting": { "providers": ["http"] },
+  "pdf": { "provider": "unpdf" },
+  "githubClone": { "enabled": false },
+  "video": { "enabled": false },
+  "youtube": { "enabled": false },
+  "commands": { "google-account": { "enabled": false } }
+}
+JSON
+      put_file "$at/web-search.json" "$TMP/web" || not_now "Couldn't write $(short "$at/web-search.json"), which keeps it to reading pages"
+    fi
+    [ -z "$FANCY" ] || printf '\r\033[K'
+    good "pi-web-access $WEB_VERSION is installed"
+    hint "Its settings: $(short "$at/web-search.json")" 4
+  else
+    [ -z "$FANCY" ] || printf '\r\033[K'
+    not_now "pi-web-access couldn't be installed. All else is done"
+    hint 'Try it later:' 4
+    hint "pi install npm:pi-web-access@$WEB_VERSION" 4
+  fi
 }
 
 # Whether an agent now begins with one of our models.
 ours_first() { [ -n "${BEGIN[$1]}" ] || [ -n "$(row_of "${DEFAULTS[$1]}")" ]; }
 
 finish() {
-  local i add ref=$ID/${MODEL_IDS[BEST]}
-  trap - INT
+  local i pi_changed=''
   summary
-  for i in $BY_HAND; do
+  show_written
+  install_web
+  by_hand
+  trap - INT
+  for i in "${WRITTEN[@]}"; do [ "${OF[i]}" != 0 ] || pi_changed=1; done
+  if [ "$WHAT" = update ]; then
+    [ -z "$pi_changed$WEB" ] || { printf '\n'; hint "A pi that is open takes it over with /reload$([ -z "$FOLLOW" ] || [ -n "$HIC" ] || printf ', then /remote shows its session on %s' "$PRODUCT")"; }
     printf '\n'
-    bad "$(short "${FILES[i]}") ${STATES[i]}, so I left it as it is."
-    sed 's/^[^	]*	/    /' "$TMP/did$i"
-    [ -z "${RENAME[i]}" ] || wrap "$OLD_ID is called $ID now: put the new name in its place there, wherever it is, and take out what is there twice." | sed 's/^/    /'
-    if [ "$(cat "${ADDS[i]}")" = '{}' ]; then continue; fi
-    printf '    Add this to it yourself, each part to the one of the same\n    name if there is one:\n\n'
-    add=$(cat "${ADDS[i]}")
-    printf '%s\n' "${add//"$KEY"/YOUR_KEY}" # the key stays off the screen here too
-  done
-  if [ -n "$BY_HAND" ]; then title 'After that, start with'; else title 'Start with'; fi
+    return
+  fi
+  if [ "${#BY_HAND[@]}" -gt 0 ]; then title 'After that, start with'; else title 'Start with'; fi
+  LEFT=() RIGHT=()
   if [ "${PICKED[0]}" = 1 ]; then
-    if ours_first 0; then printf '  %spi%s\n' "$ACCENT" "$OFF"; else printf '  %spi --model %s%s\n' "$ACCENT" "$ref" "$OFF"; fi
-    [ "${INSTALLED[0]}" = 1 ] || hint "It isn't installed here yet: https://pi.dev"
+    if ours_first 0; then LEFT+=(pi) RIGHT+=(''); else LEFT+=("pi --model $ID/${MODEL_IDS[BEST]}") RIGHT+=(''); fi
+    if [ "${INSTALLED[0]}" != 1 ]; then RIGHT[0]='not installed here yet: https://pi.dev'; elif [ -n "$FOLLOW" ]; then RIGHT[0]="then /remote to follow it from $PRODUCT"; fi
   fi
   if [ "${PICKED[1]}" = 1 ]; then
-    if ours_first 1; then printf '  %sopencode%s\n' "$ACCENT" "$OFF"; else printf '  %sopencode%s  then choose the model with /models\n' "$ACCENT" "$OFF"; fi
-    [ "${INSTALLED[1]}" = 1 ] || hint "It isn't installed here yet: https://opencode.ai"
+    LEFT+=(opencode)
+    if [ "${INSTALLED[1]}" != 1 ]; then RIGHT+=('not installed here yet: https://opencode.ai'); elif ours_first 1; then RIGHT+=(''); else RIGHT+=('then choose the model with /models'); fi
   fi
+  columns 2
   printf '\n'
+}
+
+# ---- taking it out again ----
+
+# What of ours is in a file, in words, for a name we have there; nothing if there is none.
+ours_in() { [ ! -f "$1" ] || json "$1" '' 1 what "$2" "${HIC_OTHER:+rest}" | awk '!($0 in SEEN) { SEEN[$0]; ALL = ALL (ALL == "" ? "" : ", ") $0 } END { printf "%s", ALL }'; }
+
+remove() {
+  local file name what device i ids=("$ID") goes=() copies=() problems=() parts hand=() here=''
+  [ -z "${MOVE[0]}${MOVE[1]}" ] || ids+=("$OLD_ID")
+  LEFT=() RIGHT=()
+  for file in "$PI_DIR/settings.json" "$PI_DIR/models.json" "$PI_DIR/auth.json" "$OPENCODE_FILE"; do
+    if [ "$file" = "$OPENCODE_FILE" ] && [ -d "$HIC_DIR" ] && [ -z "$HIC_OTHER" ]; then
+      here=1 LEFT+=("$(short "$HIC_DIR")")
+      if [ -f "$HIC_DIR/package.json" ]; then RIGHT+=('the package, permission for replies'); else RIGHT+=('your answers'); fi
+    fi
+    parts=''
+    for name in "${ids[@]}"; do what=$(ours_in "$file" "$name"); case ", $parts, " in *", $what, "*) ;; *) parts=${parts:+$parts, }$what ;; esac; done
+    parts=${parts%, }
+    [ -n "$parts" ] || continue
+    goes+=("$file") LEFT+=("$(short "$file")")
+    json "$file" '' '' what >/dev/null
+    if [ $? != 4 ] && [ -w "$file" ] && [ -w "$(dirname "$file")" ]; then RIGHT+=("$parts"); hand+=(''); else RIGHT+=("$parts, by hand"); hand+=("$parts"); fi
+  done
+  for name in "${ids[@]}"; do
+    file=$OPENCODE_KEYS/$name.key
+    [ ! -f "$file" ] || { copies+=("$file") LEFT+=("$(short "$file")") RIGHT+=('your key'); }
+  done
+  # Copies this script made that have a key of ours in them.
+  i=${#copies[@]}
+  for file in "$PI_DIR"/auth.json.backup-* "$OPENCODE_KEYS"/*.key.backup-*; do
+    [ -f "$file" ] || continue
+    for name in "${ids[@]}"; do
+      case $file in *.key.backup-*) [ "${file##*/}" != "${file##*/"$name".key.backup-}" ] || continue ;; *) [ -n "$(facts "$file" "$name" | awk '$1 == "key"')" ] || continue ;; esac
+      copies+=("$file")
+      break
+    done
+  done
+  i=$((${#copies[@]} - i))
+  [ "$i" = 0 ] || { LEFT+=("$i older $([ "$i" = 1 ] && echo copy || echo copies)") RIGHT+=("of $([ "$i" = 1 ] && echo it || echo them) with a key, *.backup-*"); }
+
+  if [ "${#LEFT[@]}" = 0 ]; then not_now "$PRODUCT isn't set up on this computer"; printf '\n'; return; fi
+  what=()
+  while IFS= read -r file; do what+=("= $file"); done < <(columns 2)
+  block "Remove $PRODUCT from this computer" '' "${what[@]}" '= ' 'All else in these files stays, and so do your sessions.'
+  LABELS=(Remove Cancel) NOTES=('' '') AT=0
+  menu one
+  if [ "$AT" = 1 ]; then not_now 'Nothing was changed'; printf '\n'; return; fi
+
+  # The server forgets this computer, so that its gray rows go too. It works without.
+  device=$([ -n "$HIC_OTHER" ] || facts "$HIC_DIR/state.json" | awk -F '\t' '$1 == "device" { print $2 }') KEY=${KEYS[0]}
+  case $device in
+    '' | *[!0-9A-Za-z-]*) ;;
+    *) [ -z "$KEY" ] || printf 'header = "Authorization: Bearer %s"\n' "$KEY" | curl -s -K - -m 3 -X DELETE -o /dev/null "$ADDRESS/v1/remote/device?id=$device" 2>/dev/null ;;
+  esac
+
+  trap '' INT TERM HUP
+  for ((i = 0; i < ${#goes[@]}; i++)); do
+    file=${goes[i]}
+    [ -z "${hand[i]}" ] || continue
+    for name in "${ids[@]}"; do
+      json "$file" '' '' strip "$name" "${HIC_OTHER:+rest}" >"$TMP/stripped"
+      case $? in
+        0) put_through "$file" "$TMP/stripped" || { problems+=("$(short "$file")"); break; } ;;
+        3) ;;
+        *) problems+=("$(short "$file")"); break ;;
+      esac
+    done
+  done
+  for file in "${copies[@]}"; do rm -f "$file" || problems+=("$(short "$file")"); done
+  # The package stays if something went wrong, so that this finds it again.
+  if [ "${#problems[@]}" = 0 ] && [ -z "$HIC_OTHER" ] && ! drop_package; then problems+=("$(short "$HIC_DIR")"); fi
+
+  if [ "${#problems[@]}" -gt 0 ]; then bad "$PRODUCT is only partly removed"; say '' "Couldn't change ${problems[*]}. Try again." 4
+  else good "$PRODUCT is removed from ${NAMES:-pi}"; fi
+  for ((i = 0; i < ${#goes[@]}; i++)); do
+    [ -z "${hand[i]}" ] || { bad "$(short "${goes[i]}") has comments or can't be written to, so it was left as it is"; say '' "Take out what is about $ID there: ${hand[i]}." 4; }
+  done
+  hint "Now delete the key in $PRODUCT, under Settings > API keys" 4
+  [ -z "$here" ] || hint 'A pi that is open lets go of it with /reload' 4
+  case $WEB_IS in '') ;; npm:* | git:*) hint 'pi-web-access stays. To remove it:' 4; hint "pi remove $WEB_IS" 4 ;; *) hint "pi-web-access stays: $(short "$WEB_IS")" 4 ;; esac
+  printf '\n'
+}
+# Like put_file, but where a file is a link, what it points to is written.
+put_through() {
+  local real=$1 link n=0
+  while [ -L "$real" ] && [ "$n" -lt 20 ]; do
+    link=$(readlink "$real") n=$((n + 1))
+    case $link in /*) real=$link ;; *) real=$(dirname "$real")/$link ;; esac
+  done
+  put_file "$real" "$2"
 }
 
 main "$@"

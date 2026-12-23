@@ -1,12 +1,17 @@
-# Sets up a coding agent on this computer (pi or opencode) with the models of the server this came from.
+# Sets up a coding agent on this computer (pi or opencode) with the models of the server this came from, updates that, or takes
+# it out again.
 #
-# It asks for an API key, which agents to set up and whether to make a model their default one. Then it writes to these files,
-# and nowhere else. Whatever else is in them stays, and a file that was there before gets a dated copy beside it. Run again, it
-# finds what it set up before, brings that up to date and says what changed. A key from then is used again, and only ever sent
-# to the server it was for; with NEW_KEY=1 in the environment it asks for another:
-#   pi         ~\.pi\agent\auth.json (the key), models.json, and settings.json for the default model
+# It asks for an API key, which agents to set up and whether to make a model their first one, and for pi two things more:
+# whether to follow it from the server's web page, and whether it may search the web. Then it writes to these files, and nowhere
+# else. Whatever else is in them stays, and a file that was there before gets a dated copy beside it:
+#   pi         ~\.pi\agent\auth.json (the key), models.json, and settings.json for the first model and the package;
+#              the package is the folder hic there, from @@ADDRESS@@/connect-pi.txt
 #   opencode   ~\.local\share\opencode\SERVER.key (the key), ~\.config\opencode\opencode.json
 # In all of them the server goes by its host name. It was inference-v1 at first: a setup from then gets the new name.
+#
+# Run again, it finds all that and offers to update or to remove it. A key from then is used again, and only ever sent to the
+# server it was for. In the environment, NEW_KEY=1 makes it ask for another key, and REMOVE=1 goes straight to removing:
+#   $env:REMOVE=1; irm @@ADDRESS@@/connect.ps1 | iex
 #
 # For Windows PowerShell 5.1 and PowerShell 7, with nothing else. connect.sh is the same for macOS and Linux: what one says and
 # does, the other does too. Only ASCII in here, so that it also works saved as a file. All of it is one block, so a download
@@ -18,54 +23,92 @@
   $Product = '@@PRODUCT@@'
   $Id = '@@ID@@'
   $OldId = 'inference-v1'
+  # Our package for pi, as this script expects it.
+  $HicVersion = '@@VERSION@@'; $HicSha = '@@SHA@@'
+  # Somebody else's package that lets pi search the web. Without a version here it isn't offered.
+  $WebVersion = '0.49.0'; $WebBefore = '2026-12-18'
   $Agents = 'pi', 'opencode' # an agent is 0 or 1 in all lists about them
   $Esc = [string][char]27
   $Stopped = 'connect: stopped'
   $GaveUp = 'connect: gave up'
   $YourKey = 'your key'
 
-  # ---- how it looks ----
+  # ---- how it looks: docs/remote-sessions.md, "How it looks in a terminal" ----
 
   # NO_COLOR takes the colors away, a console that knows no escape sequences everything but plain text.
   $Fancy = $env:TERM -ne 'dumb' -and $Host.UI.SupportsVirtualTerminal
   function Style([string]$code, [bool]$color) { if (-not $Fancy -or ($color -and $env:NO_COLOR)) { '' } else { "$Esc[${code}m" } }
-  $Accent = Style '38;5;173' $true; $Green = Style '32' $true; $Red = Style '31' $true
+  $Accent = Style '38;5;173' $true; $Green = Style '32' $true; $Red = Style '31' $true; $Yellow = Style '33' $true
   $Bold = Style '1' $false; $Dim = Style '2' $false; $Off = Style '0' $false
   # The fonts of the old console window have no check mark or cross.
   $Modern = $env:WT_SESSION -or $env:TERM_PROGRAM -or $IsWindows -eq $false
   $Check = [string][char]$(if ($Modern) { 0x2713 } else { 0x221A })
   $Cross = [string][char]$(if ($Modern) { 0x2717 } else { 0x00D7 })
   $Pointer = [string][char]0x203A; $Dot = [string][char]0x2022; $Picked = [string][char]0x25CF; $NotPicked = [string][char]0x25CB
-  $Arrow = [string][char]0x2192; $Dots = [string][char]0x2026
+  $Arrow = [string][char]0x2192; $Dots = [string][char]0x2026; $UpDown = [string][char]0x2191 + [char]0x2193
 
   function Say([string]$text) { Write-Host $text }
   function Put([string]$text) { Write-Host $text -NoNewline }
-  function Title([string]$text) { Say "`n  $Bold$text$Off" }
-  function Wrap([string]$text) {
+  # An empty line, before the first answer only: they stand together.
+  function Gap { if ($Now.Gap) { Say ''; $Now.Gap = $false } }
+  # A text in lines of at most so many characters.
+  function Wrap([string]$text, [int]$most) {
     $line = $null
-    foreach ($word in $text.TrimStart().Split(' ')) {
-      if ($null -eq $line) { $line = $text.Substring(0, $text.Length - $text.TrimStart().Length) + $word }
-      elseif ($line.Length + $word.Length + 1 -gt $Cols - 5) { $line; $line = $word } else { $line += " $word" }
+    foreach ($word in $text.Split(' ')) {
+      if ($null -eq $line) { $line = $word }
+      elseif ($line.Length + $word.Length + 1 -gt $most) { $line; $line = $word } else { $line += " $word" }
     }
     $line
   }
-  function Tell([string]$text) { foreach ($line in Wrap $text) { Say "  $line" } }
-  function Hint([string]$text) { foreach ($line in Wrap $text) { Say "  $Dim$line$Off" } }
-  function Good([string]$text) { Say "  $Green$Check$Off $text" }
-  function Bad([string]$text) { Say "  $Red$Cross$Off $(@(Wrap $text) -join "`n    ")" }
-  function GiveUp([string]$text) { Bad $text; Say ''; throw $GaveUp }
+  # A text with a color, from a column on.
+  function Tell([string]$color, [string]$text, [int]$at) { foreach ($line in Wrap $text ($Wide - $at)) { Say "$(' ' * $at)$color$line$Off" } }
+  function Hint([string]$text, [int]$at = 2) { Tell $Dim $text $at }
+  function Title([string]$text) { Say "`n  $Bold$text$Off" }
+  # One line of a list: what doesn't fit goes on two further.
+  function Item([string]$text) { Say "  $(@(Wrap $text ($Wide - 4)) -join "`n    ")" }
+  # A line with a mark in the first column.
+  function Marked([string]$color, [string]$mark, [string]$text) { Gap; Say "  $color$mark$Off $(@(Wrap $text ($Wide - 4)) -join "`n    ")" }
+  function Good([string]$text) { Marked $Green $Check $text }
+  function Bad([string]$text) { Marked $Red $Cross $text }
+  function NotNow([string]$text) { Marked $Yellow $NotPicked $text }
+  function GiveUp([string]$text) { if (-not $Now.Gap) { Say '' }; Bad $text; Say ''; throw $GaveUp }
+  # What was answered: its name, and the answer beside it. $whole: it's one line as it is.
+  function Answered([string]$name, [string]$answer, [bool]$whole) {
+    Gap
+    $lines = @(if ($whole) { $answer } else { Wrap $answer ($Wide - $Values) })
+    if ($Values -eq 4 -and ($whole -or $answer.Length + 18 -gt $Cols)) { Say "  $Green$Check$Off $name"; foreach ($line in $lines) { Say "    $line" }; return }
+    Say "  $Green$Check$Off $($name.PadRight(13))$($lines -join "`n$(' ' * $Values)")"
+  }
+  # Rows of two columns, as lines. Where one doesn't fit, all have the right one below.
+  function Columns($table, [int]$at, [string]$mark) {
+    $room = $Cols - $at - 1
+    # Of a path that is too long, its end says more.
+    $left = @($table | ForEach-Object { $t = [string]$_[0]; if ($t.Length -gt $room) { $Dots + $t.Substring($t.Length - $room + 1) } else { $t } })
+    $wide = Longest $left
+    $below = @($table | Where-Object { $wide + ([string]$_[1]).Length + $at + 3 -gt $Cols }).Count -gt 0
+    $start = if ($mark) { "$(' ' * ($at - 2))$Green$mark$Off " } else { ' ' * $at }
+    for ($i = 0; $i -lt $left.Count; $i++) {
+      $right = [string]@($table)[$i][1]
+      if (-not $below) { "$start$($left[$i].PadRight($wide))   $Dim$right$Off"; continue }
+      "$start$($left[$i])"
+      $under = $at + $(if ($mark) { 0 } else { 2 })
+      if ($right) { foreach ($line in Wrap $right ($Wide - $under)) { "$(' ' * $under)$Dim$line$Off" } }
+    }
+  }
   function Short([string]$path) { if ($path.StartsWith($UserHome + [IO.Path]::DirectorySeparatorChar, 'OrdinalIgnoreCase')) { '~' + $path.Substring($UserHome.Length) } else { $path } }
   # 307200 as 307,200.
   function Number($n) { ([decimal]$n).ToString('N0', [Globalization.CultureInfo]::InvariantCulture) }
   # At most this long.
   function Fit([string]$text, [int]$most) { if ($text.Length -gt $most) { $text.Substring(0, $most - 1) + $Dots } else { $text } }
-  function Longest([string[]]$texts) { ($texts | Measure-Object -Property Length -Maximum).Maximum }
+  function Longest([string[]]$texts) { [int]($texts | Measure-Object -Property Length -Maximum).Maximum }
   function CountModels { if ($Models.Count -eq 1) { '1 model' } else { "$($Models.Count) models" } }
 
   function Header {
+    $Now.Gap = $true
+    if ($Cols -lt 48) { Say "`n  $Bold$Product$Off`n  Set up your coding agent"; return }
     $full = [string][char]0x2588; $top = [string][char]0x2580; $low = [string][char]0x2584
     $face = '  ll#####ll ', 'l###t##t###l', '#### ## ####', 't##########t', '  tt####tt  '
-    $beside = '', "$Bold$Product$Off", 'Set up your coding agent', "$Dim$Address$Off", ''
+    $beside = '', "$Bold$Product$Off", 'Set up your coding agent', "$Dim$(Fit $Address ($Cols - 18))$Off", ''
     Say ''
     for ($i = 0; $i -lt $face.Count; $i++) { Say "  $Accent$($face[$i].Replace('#', $full).Replace('t', $top).Replace('l', $low))$Off   $($beside[$i])" }
   }
@@ -103,43 +146,72 @@
     $text
   }
 
-  # Chooses among the labels, with notes beside them, beginning at row $at. Gives the picked rows ($many), or the row.
-  function Menu([bool]$many, [string]$help, [string]$title, [string[]]$labels, [string[]]$notes, [bool[]]$on, [int]$at) {
-    if ($title) { Title $title }
-    $n = $labels.Count
-    if (-not $Fancy -or $n + 4 -gt $Rows) { return MenuPlain $many $labels $notes $on $at }
-    $wide = [Math]::Min((Longest $labels), $Cols - 8)
+  # ---- a question: a block of lines that goes when it's answered ----
+
+  # Begins one, in $Now.Block: a title, something beside it, and what there is to know, in lines of their own. A line there that
+  # begins with "! " is about something that didn't work, one with "= " is as it should look.
+  function Block([string]$title, [string]$beside, [string[]]$texts) {
+    $lines = @('') + @(Wrap $title ($Wide - 2) | ForEach-Object { "  $Bold$_$Off" })
+    if ($beside) { if ($title.Length + $beside.Length + 4 -gt $Wide) { $lines += "  $Dim$beside$Off" } else { $lines[-1] += "  $Dim$beside$Off" } }
+    foreach ($text in $texts) {
+      if ($text.StartsWith('= ')) { $lines += $text.Substring(2) }
+      elseif ($text.StartsWith('! ')) { $mark = "  $Red$Cross$Off "; foreach ($line in Wrap $text.Substring(2) ($Wide - 4)) { $lines += "$mark$line"; $mark = '    ' } }
+      else { foreach ($line in Wrap $text ($Wide - 2)) { $lines += "  $Dim$line$Off" } }
+    }
+    $Now.Block = $lines
+  }
+  function DrawBlock { foreach ($line in $Now.Block) { Say $(if ($Fancy) { "$line$Esc[K" } else { $line }) } }
+  function EraseBlock { if ($Fancy) { Put "$Esc[$($Now.Block.Count)A`r$Esc[J" } }
+
+  # Chooses among the labels, with notes beside them, beginning at row $at, below what Block has begun. Gives the picked rows
+  # ($many), or the row.
+  function Menu([bool]$many, [string[]]$labels, [string[]]$notes, [bool[]]$on, [int]$at) {
+    if ($Now.Block.Count -gt 2) { $Now.Block += '' }
+    $top = $Now.Block
+    $n = $labels.Count; $wide = Longest $labels
+    $below = $false
+    foreach ($note in $notes) { if ($note -and $wide + $note.Length + 10 -gt $Cols) { $below = $true } }
+    if (-not $Fancy -or $top.Count + $n * $(if ($below) { 2 } else { 1 }) + 2 -gt $Rows) { return MenuPlain $many $labels $notes $on $at }
     ForgetKeys
     Put "$Esc[?25l"
     $drawn = $false; $warn = ''
     while ($true) {
-      if ($drawn) { Put "$Esc[$($n + 1)A" }
+      if ($drawn) { Put "$Esc[$($Now.Block.Count)A`r" }
       $drawn = $true
-      if ($warn) { Say "  $Red$warn$Off$Esc[K" } else { Say "  $Dim$help$Off$Esc[K" }
-      $warn = ''
+      $lines = @($top)
       for ($i = 0; $i -lt $n; $i++) {
-        $row = if ($i -eq $at) { "$Accent$Pointer$Off " } else { '  ' }
-        if ($many) { $row += if ($on[$i]) { "$Accent$Picked$Off " } else { "$Dim$NotPicked$Off " } }
-        if ($i -eq $at) { $row += $Bold }
-        $label = $labels[$i].Substring(0, [Math]::Min($labels[$i].Length, $wide)).PadRight($wide)
-        $note = if ($wide + $notes[$i].Length + 9 -le $Cols) { $notes[$i] } else { '' }
-        Say "  $row$label$Off  $Dim$note$Off$Esc[K"
+        $row = if ($i -eq $at) { "  $Accent$Pointer " } else { '    ' }
+        if ($many) { $row += if ($on[$i]) { "$Picked " } else { "$NotPicked " } }
+        if (-not $below) { $lines += "$row$($labels[$i].PadRight($wide))$Off   $Dim$($notes[$i])$Off"; continue }
+        $lines += "$row$(Fit $labels[$i] ($Cols - 7))$Off"
+        if ($notes[$i]) { $lines += "      $Dim$(Fit $notes[$i] ($Cols - 7))$Off" }
       }
+      $lines += if ($warn) { "  $Red$Cross$Off $warn" } elseif ($many) { "  $Dim$UpDown move, Space picks, Enter goes on$Off" } else { "  $Dim$UpDown choose, Enter goes on$Off" }
+      $warn = ''
+      $Now.Block = $lines
+      DrawBlock
       $k = ReadKey
       if ($k.Key -eq 'UpArrow' -or $k.KeyChar -ceq 'k') { $at = ($at + $n - 1) % $n }
       elseif ($k.Key -eq 'DownArrow' -or $k.KeyChar -ceq 'j') { $at = ($at + 1) % $n }
       elseif ($many -and $k.Key -eq 'Spacebar') { $on[$at] = -not $on[$at] }
-      elseif ($k.Key -eq 'Enter') { if (-not $many -or $on -contains $true) { break } else { $warn = 'Pick at least one with Space.' } }
+      elseif ($k.Key -eq 'Enter') { if (-not $many -or $on -contains $true) { break } else { $warn = 'Pick at least one with Space' } }
     }
-    # What was chosen takes the place of the list.
-    Put "$Esc[$($n + 1)A$Esc[J$Esc[?25h"
+    EraseBlock
+    Put "$Esc[?25h"
     if ($many) { for ($i = 0; $i -lt $n; $i++) { if ($on[$i]) { $i } } } else { $at }
   }
 
   # The same for a console that can't move the cursor, by number.
   function MenuPlain([bool]$many, [string[]]$labels, [string[]]$notes, [bool[]]$on, [int]$at) {
     $current = @(if ($many) { for ($i = 0; $i -lt $labels.Count; $i++) { if ($on[$i]) { $i + 1 } } } else { $at + 1 })
-    for ($i = 0; $i -lt $labels.Count; $i++) { Say "  $("$($i + 1)".PadLeft("$($labels.Count)".Length))  $($labels[$i].PadRight((Longest $labels)))  $($notes[$i])" }
+    DrawBlock
+    $wide = Longest $labels
+    for ($i = 0; $i -lt $labels.Count; $i++) {
+      $number = "$($i + 1)".PadLeft("$($labels.Count)".Length)
+      if (-not $notes[$i]) { Say "  $number  $($labels[$i])" }
+      elseif ($wide + $notes[$i].Length + 9 -le $Cols) { Say "  $number  $($labels[$i].PadRight($wide))   $($notes[$i])" }
+      else { Say "  $number  $($labels[$i])`n     $($notes[$i])" }
+    }
     while ($true) {
       $answer = ReadText "  $(if ($many) { 'Numbers, with spaces between them' } else { 'Number' })$(if ($current) { " [$($current -join ' ')]" }): " $false
       if (-not $answer) { $answer = $current -join ' ' }
@@ -147,6 +219,8 @@
       if ($rows.Count) { if ($many) { return $rows } else { return $rows[0] } }
     }
   }
+  # Yes or no, beginning with one of them.
+  function YesNo([bool]$yes) { 0 -eq (Menu $false ('Yes', 'No') ('', '') @() $(if ($yes) { 0 } else { 1 })) }
 
   # ---- the server ----
 
@@ -236,11 +310,28 @@
   # What a text or a number says; nothing for anything else.
   function Plain($v) { if ($v -and $v.IsText) { [regex]::Unescape($v.Text.Substring(1, $v.Text.Length - 2)) -replace '\p{C}', ' ' } elseif ($v -and $null -eq $v.Members -and $null -eq $v.Items) { $v.Text } else { '' } }
 
-  # What a file has of ours, or of the part with another name: address, key, default model and models. Nothing of what can't be
+  # Whether an entry of pi's packages is ours: the folder hic beside its settings, however that is written.
+  function SourceOf($v) { if ($v.IsText) { Plain $v } else { Plain (Inside $v 'source') } }
+  function IsUs([string]$from) {
+    if (-not $from -or $from -match '^(npm|git|github|https?|ssh|builtin):') { return $false }
+    try { $path = [IO.Path]::GetFullPath([IO.Path]::Combine($PiFolder, ($from -replace '^~(?=[\\/])', $UserHome.Replace('$', '$$')))).TrimEnd('\', '/') } catch { return $false }
+    [string]::Equals($path, $HicFolder, $(if ($IsWindows -eq $false) { 'Ordinal' } else { 'OrdinalIgnoreCase' }))
+  }
+
+  # What a file has of ours, or of the part with another name: address, key, first model and models. Nothing of what can't be
   # read.
   function Facts([string]$text, [string]$name = $Id) {
-    $f = @{ Address = ''; ApiKey = ''; Default = ''; Models = @() }
+    $f = @{ Address = ''; ApiKey = ''; Default = ''; Models = @(); Entry = ''; Web = ''; Npm = $false; Version = ''; Asked = ''; Device = ''; Of = '' }
     try { $top = ReadObject $text $true } catch { return $f }
+    $list = Inside $top 'packages'
+    if ($list -and $null -ne $list.Items) {
+      foreach ($item in $list.Items) {
+        $from = SourceOf $item
+        if (IsUs $from) { $f.Entry = $from }
+        if ($from -match '(^|[\\/:])pi-web-access([@#\\/.]|$)') { $f.Web = $from }
+      }
+    }
+    $f.Npm = [bool](Inside $top 'npmCommand'); $f.Version = Plain (Inside $top 'version'); $f.Of = Plain (Inside $top 'provider'); $f.Asked = Plain (Inside $top 'web'); $f.Device = Plain (Inside $top 'device')
     $f.ApiKey = Plain (Inside $top $name, 'key')
     $takes = { param($list) if ($list -and $null -ne $list.Items -and @($list.Items | Where-Object { (Plain $_) -ceq 'image' }).Count) { 'pictures' } else { 'text' } }
     # The names of the thinking levels; those with null there are not.
@@ -285,7 +376,7 @@
         if ($was.Levels -cne $m.Levels) { @{ Sort = 'thinking levels'; Text = "${of}thinking levels: $($m.Levels)" } }
       }
       if ($new.Models.Count) { foreach ($m in $old.Models) { if (@($new.Models | ForEach-Object { $_.Id }) -cnotcontains $m.Id) { @{ Sort = 'models'; Text = "model removed: $($m.Name)" } } } }
-      if ($new.Default -and $new.Default -cne $old.Default) { @{ Sort = 'default model'; Text = "default model $(if ($old.Default) { "$(Named $old.Default) $Arrow " })$(Named $new.Default)" } }
+      if ($new.Default -and $new.Default -cne $old.Default) { @{ Sort = 'first model'; Text = "first model $(if ($old.Default) { "$(Named $old.Default) $Arrow " })$(Named $new.Default)" } }
     )
     if (-not $all.Count -and $new.Address) { $all = @(@{ Sort = 'other settings'; Text = 'other settings of the models' }) }
     $all
@@ -357,6 +448,89 @@
     }
   }
 
+  # What is ours, in words, of a member of an object or a list; nothing for anything else. $s.First: whether the first model is one
+  # of ours. $s.Plugin: only our package counts.
+  function OfUs([string]$path, $m, $s) {
+    $v = $m.Value; $key = $m.Key; $of = "$($s.Name)/"
+    if ($path -ceq '/packages') { if (-not $Hic.Other -and (IsUs (SourceOf $v))) { return 'the package' } }
+    if (-not $s.Plugin) {
+      $text = if ($v.IsText) { Plain $v } else { '' }
+      if ($path -cmatch '^(/providers?)?$' -and $key -ceq $s.Name -and $null -ne $v.Members) {
+        if (-not $path) { return 'your key' }
+        $list = Inside $v 'models'; $n = 0
+        if ($list -and $null -ne $list.Members) { $n = $list.Members.Count } elseif ($list -and $null -ne $list.Items) { $n = $list.Items.Count }
+        return $(if ($n -eq 1) { '1 model' } elseif ($n) { "$n models" } else { 'the provider' })
+      }
+      if (-not $path -and $s.First -and ($key -ceq 'defaultProvider' -or $key -ceq 'defaultModel')) { return 'first model' }
+      if ($text.StartsWith($of, 'Ordinal')) {
+        if (-not $path -and $key -ceq 'model') { return 'first model' }
+        if (-not $path -and $key -ceq 'small_model') { return 'small model' }
+        if ($path -ceq '/enabledModels') { return 'choices for its models' }
+        if ($key -ceq 'model' -and $path -cmatch '^/(agents?|mode|commands?)/[^/]*$') { return 'models of agents' }
+      }
+      if ($path -cmatch '^/(enabled|disabled)_providers$' -and $text -ceq $s.Name) { return 'choices' }
+      if ($path -cmatch '^/(modelThinkingLevels|compaction/modelOverrides)$' -and "$key".StartsWith($of, 'Ordinal')) { return 'choices for its models' }
+    }
+    # What is empty only because of us.
+    if ($s.Emptied -ccontains "$path/$key" -and (($null -ne $v.Members -and -not $v.Members.Count) -or ($null -ne $v.Items -and -not $v.Items.Count))) { return '-' }
+  }
+  # Finds what is ours in a value of $s.Text. With $s.Say all of it, in words; else it takes out the first and gives $true.
+  function FindOurs($v, [string]$path, $s) {
+    $all = @(if ($null -ne $v.Members) { $v.Members } elseif ($null -ne $v.Items) { foreach ($item in $v.Items) { @{ Key = ''; KeyAt = $item.Start + 1; Value = $item } } })
+    for ($i = 0; $i -lt $all.Count; $i++) {
+      $what = OfUs $path $all[$i] $s
+      if ($what) {
+        if ($s.Say) { $what; continue }
+        if ($all.Count -eq 1) { $from = $v.Start + 1; $to = $v.End - 1; if ($path -cmatch '^/(packages|enabledModels|modelThinkingLevels|compaction|compaction/modelOverrides|(enabled|disabled)_providers)$') { $s.Emptied += $path } }
+        elseif ($i -lt $all.Count - 1) { $from = $all[$i].KeyAt - 1; $to = $all[$i + 1].KeyAt - 1 }
+        else {
+          $from = $all[$i - 1].Value.End; $to = $all[$i].Value.End
+          # Where all was on one line, the new one behind ours came with it.
+          $line = if ($s.Text.Contains("`r`n")) { "`r`n" } else { "`n" }
+          if (-not $s.Text.Substring($v.Start, $all[0].KeyAt - 1 - $v.Start).Contains("`n") -and $s.Text.Substring($to).StartsWith($line, 'Ordinal')) {
+            $to += $line.Length
+            $tab = if ($s.Text -match '^[ \t\r\n]*\{[ \t\r\n]*\n([ \t]+)"') { $Matches[1] } else { '  ' }
+            for ($n = $path.Split('/').Count - 1; $n -gt 0 -and $s.Text.Substring($to).StartsWith($tab, 'Ordinal'); $n--) { $to += $tab.Length }
+          }
+        }
+        $s.Text = $s.Text.Substring(0, $from) + $s.Text.Substring($to)
+        return $true
+      }
+      $in = $all[$i].Value
+      if ($null -ne $in.Members -or $null -ne $in.Items) { $found = FindOurs $in "$path/$("$($all[$i].Key)".Replace('/', '|'))" $s; if ($s.Say) { $found } elseif ($found) { return $true } }
+    }
+  }
+  function Looking([string]$text, $top, [string]$name) { @{ Text = $text; Name = $name; First = (Plain (Inside $top 'defaultProvider')) -ceq $name; Plugin = $false; Say = $false; Emptied = @() } }
+  # A text without what is ours, or with $plugin only without our package.
+  function Strip([string]$text, [string]$name, [bool]$plugin) {
+    if (-not $text.Trim()) { return $text }
+    $top = ReadObject $text
+    $s = Looking $text $top $name
+    $s.Plugin = $plugin
+    while (FindOurs (ReadObject $s.Text) '' $s) { }
+    $s.Text
+  }
+  # What of ours is in it, in words.
+  function OursIn([string]$text, [string]$name) {
+    try { $top = ReadObject $text $true } catch { return }
+    $s = Looking $text $top $name
+    $s.Say = $true
+    FindOurs $top '' $s
+  }
+  # $text with our package as the last entry of pi's packages, written like the one before it.
+  function AddPackage([string]$text, [string]$list, [bool]$loose) {
+    $at = Inside (ReadObject $text $loose) 'packages'
+    if ($at -and $null -eq $at.Items) { throw $NotJson }
+    if ($at -and @($at.Items | Where-Object { IsUs (SourceOf $_) }).Count) { return $text }
+    if ($loose) { throw $NotJson }
+    if (-not $at) { return SetValue $text @('packages') $list }
+    if (-not $at.Items.Count) { return $text.Substring(0, $at.Start + 1) + '"hic"' + $text.Substring($at.End - 1) }
+    $last = $at.Items[$at.Items.Count - 1]
+    $before = if ($at.Items.Count -gt 1) { $end = $at.Items[$at.Items.Count - 2].End; $text.Substring($end, $last.Start - $end) } else { ',' + $text.Substring($at.Start + 1, $last.Start - $at.Start - 1) }
+    if ($at.Items.Count -eq 1 -and $before -eq ',') { $before = ', ' }
+    $text.Substring(0, $last.End) + $before + '"hic"' + $text.Substring($last.End)
+  }
+
   # Puts our part of $add into $old. With $loose it reads comments too, and only finds out whether all of it is there already.
   function Merge([string]$old, [string]$add, [bool]$loose) {
     if (-not $old.Trim()) { $old = "{}`n" }
@@ -364,6 +538,7 @@
     foreach ($m in (ReadObject $add).Members) {
       if ($m.Key -ceq '$schema') { continue }
       $path = @($m.Key); $v = $m.Value
+      if ($null -ne $v.Items) { $old = AddPackage $old $add.Substring($v.Start, $v.End - $v.Start) $loose; continue }
       if ($m.Key -cne $Id -and $null -ne $v.Members) { $path = @($m.Key, $Id); $v = (Member $v $Id).Value }
       $there = Inside (ReadObject $old $loose) $path
       if ($there -and (Tight $there) -ceq (Tight $v)) { continue }
@@ -375,15 +550,31 @@
 
   # ---- the files ----
 
-  # Works out what a file will be, without touching it. Its state: new, change, same, or why it has to be done by hand.
-  # What is different from before is in Did.
-  function Plan([string]$file, [string]$add, [string]$about, [int]$agent, [bool]$json = $true) {
-    $real = $file; $old = ''; $did = @(); $secret = $about -eq $YourKey
+  # Where a file really is, if it's a link.
+  function RealOf([string]$file) {
     for ($n = 0; $n -lt 20; $n++) {
-      $item = Get-Item -LiteralPath $real -Force -ErrorAction SilentlyContinue
+      $item = Get-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
       if (-not $item -or $item.LinkType -ne 'SymbolicLink') { break }
-      $real = [IO.Path]::GetFullPath([IO.Path]::Combine((Split-Path $real), @($item.Target)[0]))
+      $file = [IO.Path]::GetFullPath([IO.Path]::Combine((Split-Path $file), @($item.Target)[0]))
     }
+    $file
+  }
+  # Throws if a file can't be written. Whether something can be made in its folder, or where that will be, is only known by doing it.
+  function TryWriting([string]$real) {
+    $folder = Split-Path $real
+    while (-not (Test-Path -LiteralPath $folder)) { $folder = Split-Path $folder }
+    $try = Join-Path $folder ".$Id-$PID"
+    [IO.File]::Create($try).Dispose()
+    [IO.File]::Delete($try)
+    # Opens it for writing and closes it again.
+    if (Test-Path -LiteralPath $real) { [IO.File]::Open($real, 'Open', 'ReadWrite', 'ReadWrite').Dispose() }
+  }
+
+  # Works out what a file will be, without touching it. Its state: new, change, same, or why it has to be done by hand.
+  # What is different from before is in Did. $drop: takes our package out of it.
+  function Plan([string]$file, [string]$add, [string]$about, [int]$agent, [bool]$json = $true, [bool]$drop = $false) {
+    $old = ''; $did = @(); $secret = $about -eq $YourKey
+    $real = RealOf $file
     $new = $add; $from = ''; $byHand = $false
     try {
       if (Test-Path -LiteralPath $real) {
@@ -391,26 +582,18 @@
         if ($json) {
           try {
             if ($Move[$agent]) { $from = Rename $old }
-            $new = Merge $from $add
+            $new = Merge $(if ($drop) { Strip $from $Id $true } else { $from }) $add
           } catch {
             if ("$_" -ne $NotJson) { throw }
             $from = $old
             if ($Move[$agent]) { try { [void](Rename $old $true) } catch { try { [void](ReadObject $old $true); $byHand = $true } catch { } ; throw $NotJson } }
+            if ($drop) { throw }
             $new = Merge $old $add $true
           }
         }
         $state = if ($new -ceq $old) { 'same' } else { 'change' }
       } else { $state = 'new' }
-      if ($state -ne 'same') {
-        # Whether something can be made in its folder, or where that will be, is only known by doing it.
-        $folder = Split-Path $real
-        while (-not (Test-Path -LiteralPath $folder)) { $folder = Split-Path $folder }
-        $try = Join-Path $folder ".$Id-$PID"
-        [IO.File]::Create($try).Dispose()
-        [IO.File]::Delete($try)
-        # Opens it for writing and closes it again.
-        if ($state -eq 'change') { [IO.File]::Open($real, 'Open', 'ReadWrite', 'ReadWrite').Dispose() }
-      }
+      if ($state -ne 'same') { TryWriting $real }
     } catch { $state = if ("$_" -eq $NotJson) { "has comments or isn't plain JSON" } else { "can't be written to" } }
     if ($state -ne 'same' -and $state -ne 'new' -and $Had[$agent]) {
       if ($json) { $did = @(if ($from -cne $old) { @{ Sort = 'new name'; Text = "new name: $OldId $Arrow $Id" } }) + @(Changes (Facts $from $(if ($byHand) { $OldId } else { $Id })) (Facts $add)) } else { $a = Facts ''; $b = Facts ''; $a.ApiKey = "$old".Trim(); $b.ApiKey = $add; $did = @(Changes $a $b) }
@@ -418,36 +601,83 @@
     }
     @{ File = $file; Real = $real; Add = $add; New = $new; State = $state; About = $about; Agent = $agent; Secret = $secret; Did = $did; Rename = $byHand }
   }
-
-  function FileLine([string]$file, [string]$note) {
-    if ((Short $file).Length + $note.Length + 6 -le $Cols) { Good "$(Short $file)  $Dim$note$Off" } else { Good (Short $file); Hint "  $note" }
+  # Something else to do, in the same list.
+  function Also([string]$file, [string]$state, [string]$about, [int]$agent, [string]$change) {
+    @{ File = $file; Real = $file; Add = ''; New = ''; State = $state; About = $about; Agent = $agent; Secret = $false; Did = @(if ($change) { @{ Sort = $about; Text = $change } }); Rename = $false }
   }
 
-  # Each file is made whole beside its place, then takes it in one step.
-  function WriteOne($p, [string]$stamp) {
-    $folder = Split-Path $p.Real
-    $made = "$($p.Real).$Id-$PID"
-    $backup = ''
+  # Text into a file: made whole beside its place, then in one step. With the rights the old one had, or for a key only the user's.
+  function PutFile([string]$real, [string]$text, [bool]$secret) {
+    $made = "$real.$Id-$PID"
     try {
-      [void][IO.Directory]::CreateDirectory($folder)
-      if ($p.State -eq 'change') {
-        $backup = "$($p.File).backup-$stamp"
-        try { [IO.File]::Copy($p.Real, $backup, $true) } catch { [IO.File]::Delete($backup); throw }
-        [IO.File]::Copy($p.Real, $made, $true)
-      } else { [IO.File]::WriteAllText($made, '') }
+      [void][IO.Directory]::CreateDirectory((Split-Path $real))
+      $there = Test-Path -LiteralPath $real
+      if ($there) { [IO.File]::Copy($real, $made, $true) } else { [IO.File]::WriteAllText($made, '') }
       # On Windows the user's own folder is closed to others already.
-      if ($IsWindows -eq $false -and ($p.State -eq 'new' -or $p.Secret)) { & chmod 600 $made }
-      [IO.File]::WriteAllText($made, $p.New, (New-Object Text.UTF8Encoding $false))
-      if ($p.State -eq 'change') {
-        # It keeps the old one's permissions. (Not $null: that would be taken for an empty name.)
-        [IO.File]::Replace($made, $p.Real, [NullString]::Value)
-      } else { [IO.File]::Move($made, $p.Real) }
+      if ($IsWindows -eq $false -and ($secret -or -not $there)) { & chmod 600 $made }
+      [IO.File]::WriteAllText($made, $text, (New-Object Text.UTF8Encoding $false))
+      # It keeps the old one's permissions. (Not $null: that would be taken for an empty name.)
+      if ($there) { [IO.File]::Replace($made, $real, [NullString]::Value) } else { [IO.File]::Move($made, $real) }
     } catch {
       if (Test-Path -LiteralPath $made) { Remove-Item -LiteralPath $made -Force -ErrorAction SilentlyContinue }
-      GiveUp "Couldn't write $(Short $p.File). Is the disk full? What is listed above was written."
+      throw
     }
-    FileLine $p.File $p.About
-    if ($backup) { Hint "  before: $(Split-Path $backup -Leaf)" }
+  }
+  function IsLink([string]$path) { $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue; [bool]($item -and $item.LinkType) }
+
+  # Our package for pi: gets it and checks it. Its files, by name.
+  function GetPackage {
+    try { $bytes = (Invoke-WebRequest -UseBasicParsing -Uri "$Address/connect-pi.txt" -TimeoutSec 30).RawContentStream.ToArray() } catch { GiveUp "Can't get the package for pi from $Address. Nothing was changed. Try again." }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    if ((-join ($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') })) -ne $HicSha) { GiveUp "The package for pi didn't arrive as it should be. Nothing was changed. Run the command again." }
+    $files = @{}
+    # A file begins after a line with its name, and goes on until the next such line.
+    foreach ($m in [regex]::Matches([Text.Encoding]::UTF8.GetString($bytes), '(?ms)^=====> ([^\n]+)\n(.*?)(?=^=====> |\z)')) { $files[$m.Groups[1].Value] = $m.Groups[2].Value }
+    $files
+  }
+  # The package's folder, whole and beside its place too; what pi keeps in it (state.json) comes along.
+  function PutPackage($files) {
+    $beside = "$HicFolder.new-$PID"; $old = "$HicFolder.old-$PID"
+    try {
+      if (Test-Path -LiteralPath $HicFolder) { Copy-Item -LiteralPath $HicFolder -Destination $beside -Recurse -Force }
+      foreach ($part in 'src', 'skills') { $part = Join-Path $beside $part; if (Test-Path -LiteralPath $part) { [IO.Directory]::Delete($part, $true) } }
+      foreach ($name in $files.Keys) {
+        $to = Join-Path $beside $name
+        [void][IO.Directory]::CreateDirectory((Split-Path $to))
+        [IO.File]::WriteAllText($to, $files[$name], (New-Object Text.UTF8Encoding $false))
+      }
+      if (Test-Path -LiteralPath $HicFolder) { [IO.Directory]::Move($HicFolder, $old) }
+      [IO.Directory]::Move($beside, $HicFolder)
+    } catch {
+      if ((Test-Path -LiteralPath $old) -and -not (Test-Path -LiteralPath $HicFolder)) { [IO.Directory]::Move($old, $HicFolder) }
+      if (Test-Path -LiteralPath $beside) { Remove-Item -LiteralPath $beside -Recurse -Force -ErrorAction SilentlyContinue }
+      throw
+    }
+    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+  # Takes the package out, but nothing that isn't its own.
+  function DropPackage {
+    if (-not (Test-Path -LiteralPath $HicFolder)) { return }
+    if (IsLink $HicFolder) { [IO.Directory]::Delete($HicFolder); return }
+    foreach ($name in 'package.json', 'hic.json', 'state.json', 'remove.mjs', 'README.md', 'skills/hic/SKILL.md') { $file = Join-Path $HicFolder $name; if (Test-Path -LiteralPath $file) { [IO.File]::Delete($file) } }
+    $src = Join-Path $HicFolder 'src'
+    if (Test-Path -LiteralPath $src) { foreach ($file in [IO.Directory]::GetFiles($src, '*.ts')) { [IO.File]::Delete($file) } }
+    foreach ($name in 'src', 'skills/hic', 'skills', '.') { $part = [IO.Path]::GetFullPath((Join-Path $HicFolder $name)); if ((Test-Path -LiteralPath $part) -and -not [IO.Directory]::GetFileSystemEntries($part).Count) { [IO.Directory]::Delete($part) } }
+  }
+
+  # The version of a program, or nothing.
+  function VersionOf([string]$name) {
+    $ErrorActionPreference = 'SilentlyContinue' # what a program says on its error stream would end this in 5.1
+    $c = Get-Command $name -CommandType Application | Select-Object -First 1
+    if ($c -and "$(& $c.Source --version 2>$null)" -match '\d+\.\d+\.\d+') { $Matches[0] }
+  }
+  # Runs pi with these arguments, without a word; whether it worked.
+  function RunPi([string[]]$with) {
+    $ErrorActionPreference = 'SilentlyContinue'
+    $c = Get-Command pi -CommandType Application | Select-Object -First 1
+    $global:LASTEXITCODE = 1
+    '' | & $c.Source @with 2>&1 | Out-Null
+    $LASTEXITCODE -eq 0
   }
 
   # ---- what an earlier run set up ----
@@ -462,9 +692,10 @@
   function Ending([string]$key) { "ending in $($key.Substring([Math]::Max(0, $key.Length - 4)))" }
 
   # Of each agent: $Had, whether it's set up; $Keys, its key, when it's for this server; $Defaults, the model it begins with;
-  # $Move, whether what has the old name there is this server's, or moves to it, and so gets the new one.
+  # $Move, whether what has the old name there is this server's, or moves to it, and so gets the new one; $Before, another server
+  # it was for. In $Hic: the version of our package when pi has it, whether it was offered before, another server it follows, as pi
+  # has it only once, and how it is with pi-web-access.
   function FindEarlier {
-    $from = '', ''
     for ($i = 0; $i -lt 2; $i++) {
       $urls = @{}; $found = @{}
       foreach ($name in $Id, $OldId) {
@@ -486,19 +717,26 @@
       }
       $Had[$i] = $true
       if (SameServer $url) { if ($key -cmatch $WholeKey) { $Keys[$i] = $key } }
-      else { $from[$i] = Origin $url; if (-not $from[$i]) { $from[$i] = 'another server' } }
+      else { $Before[$i] = Origin $url; if (-not $Before[$i]) { $Before[$i] = 'another server' } }
     }
-    if ($Had -notcontains $true) { return }
-    Say ''
-    Tell "You set up $(@(0, 1 | Where-Object { $Had[$_] } | ForEach-Object { $Agents[$_] }) -join ' and ') with this before. Now it's brought up to date."
-    if ($from[0] -and $from[0] -ceq $from[1]) { Tell "Both are set up for $($from[0]) and move to this address."; return }
-    for ($i = 0; $i -lt 2; $i++) { if ($from[$i]) { Tell "$($Agents[$i]) is set up for $($from[$i]) and moves to this address." } }
+    $settings = FactsOf (Join-Path $PiFolder 'settings.json') $Id
+    $Hic.WebIs = $settings.Web; $Hic.OtherNpm = $settings.Npm
+    $folder = Join-Path $PiFolder 'extensions/pi-web-access'
+    if (-not $Hic.WebIs -and (Test-Path -LiteralPath $folder)) { $Hic.WebIs = $folder }
+    if (Test-Path -LiteralPath $HicFolder) {
+      $Hic.Asked = $true
+      $was = FactsOf (Join-Path $HicFolder 'hic.json') $Id
+      $Hic.WebAsked = $was.Asked
+      $package = Join-Path $HicFolder 'package.json'
+      if ($settings.Entry -and (Test-Path -LiteralPath $package)) { $Hic.Version = (FactsOf $package $Id).Version; if (-not $Hic.Version) { $Hic.Version = '0' } }
+      if ($Hic.Version -and $was.Of -and $was.Of -cne $Id -and $was.Of -cne $OldId) { $Hic.Other = $was.Of; $Hic.Version = '' }
+    }
   }
 
   # Whether the server takes this key; $Now.Answer is what it said.
   function CheckKey([string]$key) {
     $Now.ApiKey = $key
-    if ($Fancy) { Put "  ${Dim}Checking it$Dots$Off" }
+    if ($Fancy) { Put "  ${Dim}Checking the key$Dots$Off" }
     $a = $Now.Answer = AskServer '/v1/setup/models?details=1'
     if ($Fancy) { Put "`r$Esc[K" }
     if ($a.Status -eq 0) { GiveUp "Can't reach $Address. Check your connection, then try again." }
@@ -506,164 +744,326 @@
     $a.Status -eq 200
   }
 
-  # The key an earlier run left, if the server still takes it. With two different ones, the first that works, for both.
+  # The key an earlier run left, if the server still takes it. With two different ones, the first that works, for both. What is
+  # wrong with one goes to $Now.Wrong.
   function UseEarlier {
+    $Now.Wrong = @()
     if ($env:NEW_KEY) { return $false }
     $one = -not $Had[0] -or -not $Had[1] -or $Keys[0] -ceq $Keys[1]
     if ($Keys[0] -ceq $Keys[1]) { $Keys[1] = '' }
     for ($i = 0; $i -lt 2; $i++) {
       if (-not $Keys[$i]) { continue }
-      $whose = if ($one) { 'he key you have' } else { "he key of $($Agents[$i])" }
-      if (CheckKey $Keys[$i]) {
-        Good "Using t$whose, $(Ending $Keys[$i])$(if (-not $one) { ', for both' })"
-        Hint 'For another one, run $env:NEW_KEY=1 first.'
-        return $true
-      }
-      Bad "T$whose, $(Ending $Keys[$i]), can't be used. $($Now.Answer.Text)"
+      $whose = if ($one) { 'you have' } else { "of $($Agents[$i])" }
+      if (CheckKey $Keys[$i]) { Answered 'API key' "the one $whose, $(Ending $Keys[$i])$(if (-not $one) { ', for both' })"; return $true }
+      $Now.Wrong += "! The key $whose, $(Ending $Keys[$i]), can't be used. $($Now.Answer.Text)"
     }
     $false
-  }
-
-  # The version of a program, or nothing.
-  function VersionOf([string]$name) {
-    $ErrorActionPreference = 'SilentlyContinue' # what a program says on its error stream would end this in 5.1
-    $c = Get-Command $name -CommandType Application | Select-Object -First 1
-    if ($c -and "$(& $c.Source --version 2>$null)" -match '\d+\.\d+\.\d+') { $Matches[0] }
   }
 
   # ---- one question after the other ----
 
   function Connect {
     Header
-
     FindEarlier
-    Title 'Your API key'
-    if (-not (UseEarlier)) {
-      Hint 'Paste one from Settings > API keys. It stays hidden.'
-      while ($true) {
-        $key = (ReadText $(if ($Fancy) { "  $Accent$Pointer$Off " } else { '  > ' }) $true) -replace '\s', ''
-        if (-not $key) { continue }
-        if ($key -cnotmatch '^sk-inf-') { Bad "That isn't a key from here. They begin with sk-inf-."; continue }
-        if ($key -cnotmatch $WholeKey) { Bad "That isn't a whole key. Copy it once more and paste it here."; continue }
-        if (CheckKey $key) { break }
-        Bad $Now.Answer.Text
-      }
-      Good 'Your key works'
+    $names = @(0, 1 | Where-Object { $Had[$_] } | ForEach-Object { $Agents[$_] }) -join ' and '
+
+    $what = 'set up'
+    if ($env:REMOVE) { Remove $names; return }
+    if ($names) {
+      Block "$Product is set up here for $names" ''
+      $what = ('update', 'change', 'remove')[(Menu $false ('Update', 'Change', "Remove $Product") ('keeps your key and your answers', 'agents, first model and extras', "from $names") @() 0)]
+      if ($what -eq 'remove') { Remove $names; return }
+      Answered $(if ($what -eq 'update') { 'Update' } else { 'Change' }) $names
+      if ($Before[0] -and $Before[0] -ceq $Before[1]) { NotNow "Both were for $($Before[0]) so far and move here" }
+      else { for ($i = 0; $i -lt 2; $i++) { if ($Before[$i]) { NotNow "$($Agents[$i]) was for $($Before[$i]) so far and moves here" } } }
     }
 
-    # What there is to use: the same numbers that go into the files.
+    if (-not (UseEarlier)) {
+      $wrong = @($Now.Wrong)
+      while ($true) {
+        Block 'Your API key' '' ($wrong + "Paste one from $Product, under Settings > API keys. It stays hidden.")
+        DrawBlock
+        $key = (ReadText $(if ($Fancy) { "  $Accent$Pointer$Off " } else { '  > ' }) $true) -replace '\s', ''
+        EraseBlock
+        $wrong = @()
+        if (-not $key) { continue }
+        if ($key -cnotmatch '^sk-inf-') { $wrong = @("! That isn't a key from here. They begin with sk-inf-."); continue }
+        if ($key -cnotmatch $WholeKey) { $wrong = @("! That isn't a whole key. Copy it once more."); continue }
+        if (CheckKey $key) { break }
+        $wrong = @("! $($Now.Answer.Text)")
+      }
+      Answered 'API key' (Ending $key)
+    }
+
+    # What there is to use: the same numbers that go into the files. A name, then what it can take; one line each when there are
+    # many.
     $Models = @($Now.Answer.Text.Split("`n") | Where-Object { $_ } | ForEach-Object { $f = $_.Split("`t"); @{ Id = $f[0]; Name = $f[1]; Context = Number $f[2]; Answer = Number $f[3]; Takes = $(if ($f[4] -eq 'pictures') { 'reads pictures' } else { 'text only' }) } })
     if (-not $Models.Count) { GiveUp 'There is no model to use right now. Try again later.' }
-    Title $(if ($Models.Count -eq 1) { 'This model is available' } else { "These $($Models.Count) models are available" })
-    $wide = [Math]::Min((Longest @($Models | ForEach-Object { $_.Name })), $Cols - 19)
-    $contexts = Longest @($Models | ForEach-Object { $_.Context }); $answers = Longest @($Models | ForEach-Object { $_.Answer })
     # The one with the most context, to suggest when one has to be named.
     $best = 0
     for ($i = 1; $i -lt $Models.Count; $i++) { if ([decimal]$Models[$i].Context.Replace(',', '') -gt [decimal]$Models[$best].Context.Replace(',', '')) { $best = $i } }
-    foreach ($m in $Models) {
-      if ($m -ne $Models[0]) { Say '' }
-      Say "  $Accent$((Fit $m.Name $wide).PadRight($wide))$Off  $Dim$($m.Takes)$Off"
-      Say "  $($m.Context.PadLeft($contexts)) tokens of context, answers up to $($m.Answer.PadLeft($answers))"
+    $room = $Wide - $Values
+    for ($i = 0; $i -lt $Models.Count; $i++) {
+      $m = $Models[$i]; $name = Fit $m.Name $room; $takes = $m.Takes
+      if ($name.Length + $takes.Length + 2 -le $room -and $Models.Count -le 5) { $name = "$name  $Dim$takes$Off"; $takes = '' }
+      if ($i) { Say "$(' ' * $Values)$name" } else { Answered $(if ($Models.Count -eq 1) { 'Model' } else { 'Models' }) $name $true }
+      if ($Models.Count -gt 5) { Hint "$($m.Context) tokens of context" $Values; continue }
+      $all = "$($m.Context) tokens of context, answers up to $($m.Answer)"
+      if ($all.Length -le $room) { Hint $all $Values } else { Hint "$($m.Context) tokens of context" $Values; Hint "answers up to $($m.Answer)" $Values }
+      if ($takes) { Hint $takes $Values }
     }
 
     $versions = @($Agents | ForEach-Object { "$(VersionOf $_)" })
     $have = @($versions | ForEach-Object { $_ -ne '' })
-    $notes = @(0, 1 | ForEach-Object { "$(if ($have[$_]) { $versions[$_] } else { 'not installed here' })$(if ($Had[$_]) { ', set up already' })" })
-    $on = if ($Had -contains $true) { @($Had) } else { @($have) }
-    $picked = @(Menu $true 'Space to pick, Enter to go on' 'Which agents?' $Agents $notes $on $(if ($on[1] -and -not $on[0]) { 1 } else { 0 }))
-    $chosen = @($picked | ForEach-Object { $Agents[$_] }) -join ' and '
-    Good $chosen
+    $on = if ($names) { @($Had) } else { @($have) }
+    if ($what -eq 'update') { $picked = @(0, 1 | Where-Object { $Had[$_] }); $chosen = $names }
+    else {
+      $notes = @(0, 1 | ForEach-Object { "$(if ($have[$_]) { $versions[$_] } else { 'not installed here' })$(if ($Had[$_]) { ', set up already' })" })
+      Block 'Which agents?' ''
+      $picked = @(Menu $true $Agents $notes $on $(if ($on[1] -and -not $on[0]) { 1 } else { 0 }))
+      $chosen = @($picked | ForEach-Object { $Agents[$_] }) -join ' and '
+      Answered 'Agents' $chosen
+    }
 
-    Title "Which model should $chosen begin with?"
-    $gone = @(); $kept = $false
+    $gone = @(); $kept = $false; $none = $true; $texts = @()
     foreach ($i in $picked) {
       $both = $picked.Count -eq 2 -and $Defaults[0] -ceq $Defaults[1]
       if ($both -and $i -eq 1) { break }
       $begins = if ($both) { 'Both begin' } else { "$($Agents[$i]) begins" }
-      if (-not $Defaults[$i]) { Tell "No default model is set in $(if ($both) { 'either' } else { $Agents[$i] }) now."; $kept = $true }
-      elseif ((RowOf $Defaults[$i]) -lt 0 -and $Defaults[$i].StartsWith("$Id/")) { Bad "$begins with $(Named $Defaults[$i]) now, which isn't available any more."; $gone += $i }
-      else { Tell "$begins with $(Named $Defaults[$i]) now."; $kept = $true }
+      if (-not $Defaults[$i]) { $kept = $true; if (-not $both -and $picked.Count -eq 2) { $texts += "$($Agents[$i]) has none set now." }; continue }
+      $none = $false
+      if ((RowOf $Defaults[$i]) -lt 0 -and $Defaults[$i].StartsWith("$Id/")) { $texts += "! $begins with $(Named $Defaults[$i]) now, which isn't available any more"; $gone += $i }
+      else { $texts += "$begins with $(Named $Defaults[$i]) now."; $kept = $true }
     }
-    # Each row: its text, a note, the model and the agents it is for.
-    $choices = @(@{ Label = 'Keep it as it is'; Note = ''; Row = -1; Who = @() })
-    # Another agent's default isn't touched by replacing the one that's gone.
-    if ($gone.Count -and $kept) { $choices += @{ Label = "$($Models[$best].Name), only in $($Agents[$gone[0]])"; Note = ''; Row = $best; Who = $gone } }
-    $unit = ' tokens of context'
-    if ((Longest @($Models | ForEach-Object { $_.Name })) + $contexts + $unit.Length + 9 -gt $Cols) { $unit = ' tokens' }
-    for ($i = 0; $i -lt $Models.Count; $i++) {
-      $choices += @{ Label = Fit $Models[$i].Name ($Cols - $contexts - $unit.Length - 9); Note = $Models[$i].Context.PadLeft($contexts) + $unit; Row = $i; Who = $picked }
+    # Each row: its text, a note, the model and the agents it is for. An update keeps it, unless it's gone.
+    $choice = @{ Label = $(if ($none) { 'None of these' } else { 'Keep it as it is' }); Note = ''; Row = -1; Who = @() }
+    if ($what -ne 'update' -or $gone.Count) {
+      $choices = @($choice)
+      # Another agent's model isn't touched by replacing the one that's gone.
+      if ($gone.Count -and $kept) { $choices += @{ Label = "$($Models[$best].Name), only in $($Agents[$gone[0]])"; Note = ''; Row = $best; Who = $gone } }
+      $contexts = Longest @($Models | ForEach-Object { $_.Context })
+      for ($i = 0; $i -lt $Models.Count; $i++) { $choices += @{ Label = $Models[$i].Name; Note = "$($Models[$i].Context.PadLeft($contexts)) tokens"; Row = $i; Who = $picked } }
+      $at = if ($none) { $best + 1 } elseif (-not $gone.Count) { 0 } elseif ($kept) { 1 } else { $best + 1 }
+      Block 'Which model to begin with?' '' $texts
+      $choice = $choices[(Menu $false @($choices | ForEach-Object { $_.Label }) @($choices | ForEach-Object { $_.Note }) @() $at)]
+      Answered 'First model' $(if ($choice.Row -ge 0) { $choice.Label } elseif ($none) { 'none' } else { 'as it is' })
     }
-    $at = if (-not $gone.Count) { 0 } elseif ($kept) { 1 } else { $best + 1 }
-    $choice = $choices[(Menu $false 'Up and down to choose, Enter to go on' '' @($choices | ForEach-Object { $_.Label }) @($choices | ForEach-Object { $_.Note }) @() $at)]
-    Good $(if ($choice.Row -lt 0) { 'It stays as it is' } else { $choice.Label })
     # Whether an agent now begins with one of our models.
     $first = @(0, 1 | ForEach-Object { $choice.Who -contains $_ -or (RowOf $Defaults[$_]) -ge 0 })
 
+    # Whether pi gets our package. One that is there is only updated. Whoever said no, or took it out, is asked again, with no
+    # selected. A link is somebody's who works on it.
+    $follow = $false; $web = ''; $link = IsLink $HicFolder
+    if ($picked -contains 0 -and -not $link) {
+      if ($Hic.Version -and $what -eq 'update') { $follow = $true }
+      else {
+        Block "Follow pi from $($Product)?" '' (@('Adds /remote to pi: it shows a session on your page, live, and you can reply from there. Nothing is shared until you type it.') + @(if ($Hic.Other) { "Now it's $($Hic.Other) that it is followed from. This takes its place." }))
+        $follow = YesNo ($Hic.Version -or -not $Hic.Asked)
+        Answered 'Follow pi' $(if ($follow) { 'yes, with /remote' } else { 'no' })
+      }
+    }
+    # Whether to install pi-web-access, which isn't ours. Only with npm behind pi: with another, its dependencies can't be held at
+    # a date. An answer from before holds, unless it's to be changed.
+    if ($WebVersion -and $picked -contains 0 -and $have[0] -and -not $Hic.WebIs -and -not $Hic.OtherNpm -and ($what -ne 'update' -or $Hic.WebAsked -ne 'no')) {
+      Block 'Let pi search the web?' 'recommended' ("Installs pi-web-access $WebVersion by nicobailon. It isn't part of $Product and runs with your rights.", 'Searches go to Exa. A page can contain text that tries to steer pi.')
+      $web = if (YesNo $false) { 'yes' } else { 'no' }
+      Answered 'Web search' $(if ($web -eq 'yes') { "yes, pi-web-access $WebVersion" } else { 'no' })
+    }
+
     $asked = if ($choice.Row -ge 0) { "&default=$([Uri]::EscapeDataString($Models[$choice.Row].Id))" }
-    $plans = @()
+    $plans = @(); $package = @{}
     if ($picked -contains 0) {
       $plans += Plan (Join-Path $PiFolder 'models.json') (Settings '/v1/setup/pi?provider=host') (CountModels) 0
-      if ($Fine -notcontains $plans[0].State) { $Move[0] = $false } # what still has the old name there needs its key and its default model
+      if ($Fine -notcontains $plans[0].State) { $Move[0] = $false } # what still has the old name there needs its key and its first model
       $plans += Plan (Join-Path $PiFolder 'auth.json') "{`n  ""$Id"": {`n    ""type"": ""api_key"",`n    ""key"": ""$($Now.ApiKey)""`n  }`n}`n" $YourKey 0
+
+      $drop = [bool]$Hic.Version -and -not $follow -and -not $link
+      if ($follow) { $package = GetPackage }
+      $answered = if ($web) { $web } else { $Hic.WebAsked }
+      if ($answered) { $answered = ",`n  ""web"": ""$answered""" }
+      $package['hic.json'] = "{`n  ""provider"": ""$Id"",`n  ""address"": ""$Address""$answered`n}`n"
+      $different = @($package.Keys | Where-Object { $file = Join-Path $HicFolder $_; -not (Test-Path -LiteralPath $file) -or [IO.File]::ReadAllText($file) -cne $package[$_] })
+      if ($link -or ($Hic.Other -and -not $follow)) { }
+      elseif ($drop) { $plans += Also $HicFolder 'drop' 'removed' 0 "not followed from $Product any more" }
+      elseif (-not $different.Count) { }
+      elseif (-not $follow -or ($Hic.Version -and $different.Count -eq 1 -and $different[0] -eq 'hic.json')) { $plans += Also (Join-Path $HicFolder 'hic.json') 'answers' 'your answers, for next time' 0 }
+      elseif (-not $Hic.Version) { $plans += Also $HicFolder 'package' "hic $HicVersion" 0 "followed from $Product with /remote, by the package hic $HicVersion" }
+      elseif ($Hic.Version -eq $HicVersion) { $plans += Also $HicFolder 'package' "hic $HicVersion" 0 "hic $HicVersion as it should be" }
+      else { $plans += Also $HicFolder 'package' "hic $($Hic.Version) $Arrow $HicVersion" 0 "hic $($Hic.Version) $Arrow $HicVersion" }
+
+      $parts = @(); $about = @()
+      if ($choice.Who -contains 0) { $about += 'first model'; $parts += ((Settings "/v1/setup/pi/default?provider=host$asked").Trim().Trim('{}'.ToCharArray()).Trim("`n".ToCharArray())) }
+      if ($follow) { $about += 'the package hic'; $parts += "  ""packages"": [`n    ""hic""`n  ]" }
       $file = Join-Path $PiFolder 'settings.json'
-      if ($choice.Who -contains 0) { $plans += Plan $file (Settings "/v1/setup/pi/default?provider=host$asked") 'default model' 0 }
-      elseif ($Move[0] -and (Test-Path -LiteralPath $file)) { $p = Plan $file '{}' '' 0; if ($p.State -ne 'same' -and ($p.Rename -or $p.Did.Count)) { $plans += $p } }
+      if ($parts.Count) { $plans += Plan $file "{`n$($parts -join ",`n")`n}`n" ($about -join ', ') 0 }
+      elseif (($Move[0] -or $drop) -and (Test-Path -LiteralPath $file)) { $p = Plan $file '{}' '' 0 $true $drop; if ($p.State -ne 'same' -and ($drop -or $p.Rename -or $p.Did.Count)) { $plans += $p } }
     }
     if ($picked -contains 1) {
       $default = $choice.Who -contains 1
       $plans += Plan (Join-Path $OpencodeKeys "$Id.key") $Now.ApiKey $YourKey 1 $false
-      $p = Plan $OpencodeFile (Settings "/v1/setup/opencode?provider=host$(if ($default) { $asked })") "$(CountModels)$(if ($default) { ', default model' })" 1
+      $p = Plan $OpencodeFile (Settings "/v1/setup/opencode?provider=host$(if ($default) { $asked })") "$(CountModels)$(if ($default) { ', first model' })" 1
       $plans += $p
       # Last, when nothing needs it any more.
       $file = Join-Path $OpencodeKeys "$OldId.key"
-      if ($Move[1] -and $Fine -contains $p.State -and (Test-Path -LiteralPath $file)) { $plans += @{ File = $file; State = 'remove'; About = 'removed, it has the new name now'; Agent = 1; Did = @() } }
+      if ($Move[1] -and $Fine -contains $p.State -and (Test-Path -LiteralPath $file)) { $plans += Also $file 'remove' 'removed, it has the new name now' 1 }
     }
 
-    Title 'Your files'
-    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    $byHand = @()
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'; $copied = $false
+    $byHand = @(); $written = @()
     $Now.Writing = $true
     [Console]::TreatControlCAsInput = $true # from here it's a moment, and all or nothing is better
+    $showWritten = {
+      if ($written.Count) {
+        Title 'Written'
+        foreach ($line in Columns @($written | ForEach-Object { , @((Short $_.File), $_.About) }) 4 $Check) { Say $line }
+        if ($copied) { Hint "What was there before is beside each, as .backup-$stamp" 4 }
+      }
+    }
     try {
       foreach ($p in $plans) {
-        if ($p.State -eq 'new' -or $p.State -eq 'change') { WriteOne $p $stamp }
-        elseif ($p.State -eq 'remove') {
-          try { [IO.File]::Delete($p.File) } catch { GiveUp "Couldn't remove $(Short $p.File). What is listed above was written." }
-          FileLine $p.File $p.About
-        } elseif ($p.State -eq 'same') { FileLine $p.File 'already up to date' }
-        else { $byHand += $p }
+        if ($p.State -eq 'same') { continue }
+        try {
+          if ($p.State -eq 'new') { PutFile $p.Real $p.New $p.Secret }
+          elseif ($p.State -eq 'change') {
+            $backup = "$($p.File).backup-$stamp"
+            try { [IO.File]::Copy($p.Real, $backup, $true); PutFile $p.Real $p.New $p.Secret } catch { [IO.File]::Delete($backup); throw }
+            $copied = $true
+          }
+          elseif ($p.State -eq 'package') { PutPackage $package }
+          elseif ($p.State -eq 'answers') { PutFile $p.Real $package['hic.json'] $false }
+          elseif ($p.State -eq 'drop') { DropPackage; PutFile (Join-Path $HicFolder 'hic.json') $package['hic.json'] $false }
+          elseif ($p.State -eq 'remove') { [IO.File]::Delete($p.File) }
+          else { $byHand += $p; continue }
+        } catch {
+          . $showWritten
+          GiveUp "Couldn't write $(Short $p.File). Is the disk full, or a program using it?$(if ($written.Count) { ' What is listed above was written.' })"
+        }
+        $written += $p
       }
     } finally { [Console]::TreatControlCAsInput = $false }
+
     # In a few lines what is different from before. What is true of one agent only, where both were set up, says which.
-    $written = @($plans | Where-Object { $_.State -eq 'new' -or $_.State -eq 'change' -or $_.State -eq 'remove' })
-    if ($Had -contains $true) {
-      if (-not $written.Count -and -not $byHand.Count) { Say ''; Good 'Everything was up to date already. Nothing was written.' }
+    if ($names) {
+      if (-not $written.Count -and -not $byHand.Count -and $web -ne 'yes') { Say ''; Good 'Everything is up to date. Nothing was written.' }
       $lines = @(foreach ($p in $written) { foreach ($d in $p.Did) { @{ Agent = $p.Agent; Text = $d.Text } } })
       if ($lines.Count) { Title 'What changed' }
       foreach ($text in @($lines | ForEach-Object { $_.Text } | Select-Object -Unique)) {
         $of = @($lines | Where-Object { $_.Text -ceq $text } | ForEach-Object { $_.Agent } | Select-Object -Unique)
-        Tell "$(if ($picked.Count -eq 2 -and $of.Count -eq 1) { "$($Agents[$of[0]]): " })$text"
+        Item "$(if ($picked.Count -eq 2 -and $of.Count -eq 1) { "$($Agents[$of[0]]): " })$text"
       }
     }
+    . $showWritten
+    if ($web -eq 'yes') { InstallWeb }
+
+    # What has to be done by hand, with what to put in.
     foreach ($p in $byHand) {
       Say ''
-      Bad "$(Short $p.File) $($p.State), so I left it as it is."
-      foreach ($d in $p.Did) { Say "    $($d.Text)" }
-      if ($p.Rename) { Wrap "$OldId is called $Id now: put the new name in its place there, wherever it is, and take out what is there twice." | ForEach-Object { Say "    $_" } }
+      Bad "$(Short $p.File) $($p.State), so it was left as it is"
+      foreach ($d in $p.Did) { Tell '' $d.Text 4 }
+      if ($p.Rename) { Tell '' "$OldId is called $Id now: put the new name in its place there, wherever it is, and take out what is there twice." 4 }
       if ($p.Add -eq '{}') { continue }
-      Say "    Add this to it yourself, each part to the one of the same`n    name if there is one:`n"
-      Say $p.Add.TrimEnd().Replace($Now.ApiKey, 'YOUR_KEY') # the key stays off the screen here too
+      Tell '' 'Add this to it yourself, each part to the one of the same name if there is one:' 4
+      Say "`n$($p.Add.TrimEnd().Replace($Now.ApiKey, 'YOUR_KEY'))" # the key stays off the screen here too
     }
 
+    if ($what -eq 'update') {
+      if (@($written | Where-Object { $_.Agent -eq 0 }).Count -or $web -eq 'yes') { Say ''; Hint "A pi that is open takes it over with /reload$(if ($follow -and -not $Hic.Version) { ", then /remote shows its session on $Product" })" }
+      Say ''
+      return
+    }
     Title $(if ($byHand) { 'After that, start with' } else { 'Start with' })
-    if ($picked -contains 0) {
-      Say "  ${Accent}pi$(if (-not $first[0]) { " --model $Id/$($Models[$best].Id)" })$Off"
-      if (-not $have[0]) { Hint "It isn't installed here yet: https://pi.dev" }
+    $table = @()
+    if ($picked -contains 0) { $table += , @("pi$(if (-not $first[0]) { " --model $Id/$($Models[$best].Id)" })", $(if (-not $have[0]) { 'not installed here yet: https://pi.dev' } elseif ($follow) { "then /remote to follow it from $Product" } else { '' })) }
+    if ($picked -contains 1) { $table += , @('opencode', $(if (-not $have[1]) { 'not installed here yet: https://opencode.ai' } elseif (-not $first[1]) { 'then choose the model with /models' } else { '' })) }
+    foreach ($line in Columns $table 2 '') { Say $line }
+    Say ''
+  }
+
+  # Somebody else's package, with pi's own command, after our files: that one writes to settings.json too.
+  function InstallWeb {
+    Say ''
+    if ($Fancy) { Put "  ${Dim}Installing pi-web-access$Dots$Off" }
+    # Its dependencies as they were at a date, and without running anything of theirs while they're installed.
+    $was = $env:npm_config_before, $env:npm_config_ignore_scripts
+    $env:npm_config_before = $WebBefore; $env:npm_config_ignore_scripts = 'true'
+    try { $done = RunPi ('install', "npm:pi-web-access@$WebVersion") } catch { $done = $false } finally { $env:npm_config_before, $env:npm_config_ignore_scripts = $was }
+    if ($Fancy) { Put "`r$Esc[K" }
+    if (-not $done) {
+      NotNow "pi-web-access couldn't be installed. All else is done"
+      Hint 'Try it later:' 4
+      Hint "pi install npm:pi-web-access@$WebVersion" 4
+      return
     }
-    if ($picked -contains 1) {
-      Say "  ${Accent}opencode$Off$(if (-not $first[1]) { '  then choose the model with /models' })"
-      if (-not $have[1]) { Hint "It isn't installed here yet: https://opencode.ai" }
+    # Where it looks for its settings. Without any it would use every key it finds, and may be told to do more than reading.
+    $file = Join-Path $PiFolder 'web-search.json'
+    if (-not $env:PI_CODING_AGENT_DIR -and $env:XDG_CONFIG_HOME) { $file = Join-Path $env:XDG_CONFIG_HOME 'pi/web-search.json' }
+    $older = Join-Path $UserHome '.pi/web-search.json'
+    if (-not (Test-Path -LiteralPath $file) -and (Test-Path -LiteralPath $older)) { $file = $older }
+    if (-not (Test-Path -LiteralPath $file)) {
+      $lines = '{', '  "retrievalOnly": true,', '  "allowBrowserCookies": false,', '  "workflow": "none",', '  "webSearch": { "allowedProviders": ["exa"] },',
+        '  "fetchRouting": { "providers": ["http"] },', '  "pdf": { "provider": "unpdf" },', '  "githubClone": { "enabled": false },', '  "video": { "enabled": false },',
+        '  "youtube": { "enabled": false },', '  "commands": { "google-account": { "enabled": false } }', '}', ''
+      try { PutFile $file ($lines -join "`n") $false } catch { NotNow "Couldn't write $(Short $file), which keeps it to reading pages" }
     }
+    Good "pi-web-access $WebVersion is installed"
+    Hint "Its settings: $(Short $file)" 4
+  }
+
+  # ---- taking it out again ----
+
+  function Remove([string]$names) {
+    $ids = @($Id) + @(if ($Move -contains $true) { $OldId })
+    $table = @(); $goes = @(); $copies = @(); $here = -not $Hic.Other -and (Test-Path -LiteralPath $HicFolder)
+    foreach ($file in (Join-Path $PiFolder 'settings.json'), (Join-Path $PiFolder 'models.json'), (Join-Path $PiFolder 'auth.json'), $OpencodeFile) {
+      if ($file -eq $OpencodeFile -and $here) { $table += , @((Short $HicFolder), $(if (Test-Path -LiteralPath (Join-Path $HicFolder 'package.json')) { 'the package, permission for replies' } else { 'your answers' })) }
+      if (-not (Test-Path -LiteralPath $file)) { continue }
+      try { $text = [IO.File]::ReadAllText($file) } catch { continue }
+      $parts = @($ids | ForEach-Object { OursIn $text $_ } | Select-Object -Unique) -join ', '
+      if (-not $parts) { continue }
+      try { [void](ReadObject $text); TryWriting (RealOf $file); $hand = $false } catch { $hand = $true }
+      $goes += @{ File = $file; Parts = $parts; Hand = $hand }
+      $table += , @((Short $file), "$parts$(if ($hand) { ', by hand' })")
+    }
+    foreach ($name in $ids) { $file = Join-Path $OpencodeKeys "$name.key"; if (Test-Path -LiteralPath $file) { $copies += $file; $table += , @((Short $file), 'your key') } }
+    # Copies this script made that have a key of ours in them.
+    $older = @(
+      if (Test-Path -LiteralPath $PiFolder) { [IO.Directory]::GetFiles($PiFolder, 'auth.json.backup-*') | Where-Object { $file = $_; @($ids | Where-Object { (FactsOf $file $_).ApiKey }).Count } }
+      if (Test-Path -LiteralPath $OpencodeKeys) { foreach ($name in $ids) { [IO.Directory]::GetFiles($OpencodeKeys, "$name.key.backup-*") } }
+    )
+    $copies += $older
+    if ($older.Count) { $table += , @("$($older.Count) older $(if ($older.Count -eq 1) { 'copy' } else { 'copies' })", "of $(if ($older.Count -eq 1) { 'it' } else { 'them' }) with a key, *.backup-*") }
+
+    if (-not $table.Count) { NotNow "$Product isn't set up on this computer"; Say ''; return }
+    Block "Remove $Product from this computer" '' (@(Columns $table 2 '' | ForEach-Object { "= $_" }) + '= ' + 'All else in these files stays, and so do your sessions.')
+    if (Menu $false ('Remove', 'Cancel') ('', '') @() 0) { NotNow 'Nothing was changed'; Say ''; return }
+
+    # The server forgets this computer, so that its gray rows go too. It works without.
+    $device = (FactsOf (Join-Path $HicFolder 'state.json') $Id).Device
+    if ($here -and $Keys[0] -and $device -match '^[0-9A-Za-z-]+$') { try { [void](Invoke-WebRequest -UseBasicParsing -Method Delete -Uri "$Address/v1/remote/device?id=$device" -Headers @{ Authorization = "Bearer $($Keys[0])" } -TimeoutSec 3) } catch { } }
+
+    $problems = @()
+    $Now.Writing = $true
+    [Console]::TreatControlCAsInput = $true
+    try {
+      foreach ($p in $goes) {
+        if ($p.Hand) { continue }
+        try {
+          $real = RealOf $p.File; $text = [IO.File]::ReadAllText($real)
+          foreach ($name in $ids) { $text = Strip $text $name $false }
+          PutFile $real $text $false
+        } catch { $problems += Short $p.File }
+      }
+      foreach ($file in $copies) { try { [IO.File]::Delete($file) } catch { $problems += Short $file } }
+      # The package stays if something went wrong, so that this finds it again.
+      if (-not $problems.Count -and -not $Hic.Other) { try { DropPackage } catch { $problems += Short $HicFolder } }
+    } finally { [Console]::TreatControlCAsInput = $false }
+
+    if ($problems.Count) { Bad "$Product is only partly removed"; Tell '' "Couldn't change $($problems -join ' '). Try again." 4 }
+    else { Good "$Product is removed from $(if ($names) { $names } else { 'pi' })" }
+    foreach ($p in $goes) { if ($p.Hand) { Bad "$(Short $p.File) has comments or can't be written to, so it was left as it is"; Tell '' "Take out what is about $Id there: $($p.Parts)." 4 } }
+    Hint "Now delete the key in $Product, under Settings > API keys" 4
+    if ($here) { Hint 'A pi that is open lets go of it with /reload' 4 }
+    if ($Hic.WebIs -match '^(npm|git):') { Hint 'pi-web-access stays. To remove it:' 4; Hint "pi remove $($Hic.WebIs)" 4 } elseif ($Hic.WebIs) { Hint "pi-web-access stays: $(Short $Hic.WebIs)" 4 }
     Say ''
   }
 
@@ -675,13 +1075,17 @@
   $UserHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
   $Rows = $Host.UI.RawUI.WindowSize.Height; if ($Rows -lt 1) { $Rows = 24 }
   $Cols = $Host.UI.RawUI.WindowSize.Width; if ($Cols -lt 1) { $Cols = 80 }
-  $Now = @{ ApiKey = ''; Answer = $null; Writing = $false }
+  $Wide = [Math]::Min($Cols - 1, 76) # how far text goes
+  $Values = if ($Cols -lt 48) { 4 } else { 17 } # where long answers stand: behind their names, or below them where that's too narrow
+  $Now = @{ ApiKey = ''; Answer = $null; Writing = $false; Gap = $false; Block = @(); Wrong = @() }
   $WholeKey = '^sk-inf-[A-Za-z0-9]+$'
-  $Had = $false, $false; $Keys = '', ''; $Defaults = '', ''; $Move = $false, $false
+  $Had = $false, $false; $Keys = '', ''; $Defaults = '', ''; $Move = $false, $false; $Before = '', ''
+  $Hic = @{ Version = ''; Asked = $false; WebIs = ''; WebAsked = ''; OtherNpm = $false; Other = '' }
   $Fine = 'new', 'change', 'same'
   $PiFolder = Join-Path $UserHome '.pi/agent'
   if ($env:PI_CODING_AGENT_DIR) { $PiFolder = $env:PI_CODING_AGENT_DIR -replace '^~(?=$|[\\/])', $UserHome.Replace('$', '$$') }
-  $PiFolder = [IO.Path]::GetFullPath($PiFolder)
+  $PiFolder = [IO.Path]::GetFullPath($PiFolder).TrimEnd('\', '/')
+  $HicFolder = Join-Path $PiFolder 'hic'
   $OpencodeFile = [IO.Path]::GetFullPath((Join-Path $(if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $UserHome '.config' }) 'opencode/opencode.json'))
   if (-not (Test-Path -LiteralPath $OpencodeFile) -and (Test-Path -LiteralPath "${OpencodeFile}c")) { $OpencodeFile += 'c' }
   $OpencodeKeys = [IO.Path]::GetFullPath((Join-Path $UserHome '.local/share/opencode'))

@@ -3,7 +3,7 @@
 A package for [pi](https://pi.dev). `/remote` shares the open session with HIC, where its owner sees it live and can reply. `/hic` has the
 rest, also taking all of HIC out of pi again. The rules, the protocol and how it looks: `docs/remote-sessions.md`.
 
-The setup script puts these files into `<pi's agent folder>/hic/`, adds a `hic.json` with `{"provider": "HOST", "address": "https://HOST"}` and
+The setup script (`web/server/src/connect/`) gets these files from the server as one text and puts them into `<pi's agent folder>/hic/`, adds a `hic.json` with `{"provider": "HOST", "address": "https://HOST"}` and
 enters the folder in pi's `settings.json`. An update replaces the files, but not `state.json`: that's the permission for replies. `test/` stays here.
 
 | File | |

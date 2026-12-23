@@ -110,7 +110,9 @@ A row that is offline is gray, can't be opened, and can be removed.
 
 In `<agent folder>/hic/` (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`), entered in pi's `settings.json` as a local package. The setup script puts
 `hic.json` beside its files: `{"provider": "HOST", "address": "https://HOST"}`. The key stays in pi's `auth.json`; it's only used if the
-provider's address in `models.json` is that of `hic.json`. `state.json` there has the computer's id and the permissions, and stays when
+provider's address in `models.json` is that of `hic.json`. The script gets the files from `/connect-pi.txt`: all of them in one text,
+fixed when the server is built (`web/server/src/connect/pi-package.ts`), and checks its SHA-256, which it brings along. pi has the
+package once, so it follows one server; the script of another one says so before it takes its place. `state.json` there has the computer's id and the permissions, and stays when
 the files are replaced. Files: `remote/pi/README.md`.
 
 After `/reload` a shared session goes on; after `/new`, `/resume` or `/fork` nothing is shared. What was done from HIC is marked in the

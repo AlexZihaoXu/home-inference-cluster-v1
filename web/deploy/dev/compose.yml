@@ -16,6 +16,7 @@ services:
     <<: *hardening
     build:
       context: ../..
+      additional_contexts: { pi-package: ../../../remote/pi }
       target: runtime
       args: { APP_UID: "${WEB_UID:-1000}", APP_GID: "${WEB_GID:-1000}" }
     image: inference-v1-web:dev
@@ -40,6 +41,7 @@ services:
     profiles: [mock]
     build:
       context: ../..
+      additional_contexts: { pi-package: ../../../remote/pi }
       target: mock
       args: { APP_UID: "${WEB_UID:-1000}", APP_GID: "${WEB_GID:-1000}" }
     image: inference-v1-web-mock-node:dev

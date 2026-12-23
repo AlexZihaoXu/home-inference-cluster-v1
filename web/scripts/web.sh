@@ -145,7 +145,7 @@ case "${1:-}" in
     check_ports
     ;;
   logs) compose "${2:-dev}" --profile mock logs --tail=200 -f ;;
-  test) docker build --target test -t inference-v1-web:test "$web" ;;
+  test) docker build --target test --build-context pi-package="$web/../remote/pi" -t inference-v1-web:test "$web" ;;
   mock-key) ensure_mock_key ;;
   reset-password) reset_password "${2:-}" "${3:-}" ;;
   allow-people) allow_people "${2:-}" ;;

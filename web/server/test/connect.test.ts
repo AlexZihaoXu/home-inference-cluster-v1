@@ -1,9 +1,9 @@
 // Setting up a coding agent (INF-11): the settings the server makes for pi and opencode, and the two scripts that put them in.
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createApp } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
 import { addressOf, connectScript, forBash, forPowerShell } from "../src/connect/scripts.ts";
@@ -110,6 +110,25 @@ describe("the scripts", () => {
     expect(forPowerShell("O'Neil \u2019s")).toBe("O''Neil \u2019\u2019s");
   });
 
+  test("the package for pi: all of it as text, and both scripts have its hash", async () => {
+    const s = await from({ allowed_hosts: ["host:8490"] }, "/connect-pi.txt", "host:8490");
+    expect([s.status, s.type]).toEqual([200, "text/plain; charset=utf-8"]);
+    const at = resolve(import.meta.dir, "../../../remote/pi"), files = [...s.text.matchAll(/^=====> ([^\n]+)\n([\s\S]*?)(?=^=====> |$(?![\s\S]))/gm)].map((m) => [m[1]!, m[2]!] as const);
+    for (const [name, text] of files) expect([name, readFileSync(join(at, name), "utf8") === text]).toEqual([name, true]);
+    const names = files.map(([n]) => n);
+    for (const name of ["package.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", ...readdirSync(join(at, "src")).map((f) => `src/${f}`)]) expect(names).toContain(name);
+    expect(names.some((n) => n.startsWith("test"))).toBe(false);
+    const sha = new Bun.CryptoHasher("sha256").update(s.text).digest("hex"), { version } = JSON.parse(files.find(([n]) => n === "package.json")![1]) as { version: string };
+    for (const path of ["/connect.sh", "/connect.ps1"]) { const text = await of("host")(path)!.text(); expect(text).toContain(`'${sha}'`); expect(text).toContain(`'${version}'`); expect(text).not.toContain("@@"); }
+  });
+
+  test("no function in connect.ps1 has the name of an alias: PowerShell would run the other one", async () => {
+    const aliases = "ac asnp cat cd chdir clc clear clhy cli clp cls clv cnsn compare copy cp cpi cpp curl cvpa dbp del diff dir dnsn ebp echo epal epcsv epsn erase etsn exsn fc fhx fl foreach ft fw gal gbp gc gci gcm gcs gdr ghy gi gjb gl gm gmo gp gps gpv group gsn gsnp gsv gu gv gwmi h history icm iex ihy ii ipal ipcsv ipmo ipsn irm ise iwmi iwr kill lp ls man md measure mi mount move mp mv nal ndr ni nmo npssc nsn nv ogv oh popd ps pushd pwd r rbp rcjb rcsn rd rdr ren ri rjb rm rmdir rmo rni rnp rp rsn rsnp rujb rv rvpa rwmi sajb sal saps sasv sbp sc select set shcm si sl sleep sls sort sp spjb spps spsv start sujb sv swmi tee trcm type wget where wjb write".split(" ");
+    const made = [...(await of("host")("/connect.ps1")!.text()).matchAll(/^\s*function (\w+)/gm)].map((m) => m[1]!.toLowerCase());
+    expect(made.length).toBeGreaterThan(40);
+    expect(made.filter((n) => aliases.includes(n) || made.indexOf(n) !== made.lastIndexOf(n))).toEqual([]);
+  });
+
   test("both know what the server's settings go by", async () => {
     for (const path of ["/connect.sh", "/connect.ps1"]) {
       const text = await of("host")(path)!.text();
@@ -207,7 +226,7 @@ describe("the scripts", () => {
     expect(await changes(xhigh, forPi(LIST, OF))).toEqual(["thinking levels\tThe big one: thinking levels: off, low, high, max"]);
     expect(await changes(forPi(LIST, OF), forPi(LIST, { ...OF, product: "Other" }))).toEqual(["other settings\tother settings of the models"]);
     expect(await changes({ [PROVIDER]: { key: "sk-inf-old" } }, { [PROVIDER]: { key: KEY } })).toEqual(["new key\tnew key, ending in Wx1Z"]);
-    expect(await changes({ defaultProvider: "acme", defaultModel: "x" }, piDefault(PROVIDER, "big/one"))).toEqual(["default model\tdefault model acme/x \u2192 The big one"]);
+    expect(await changes({ defaultProvider: "acme", defaultModel: "x" }, piDefault(PROVIDER, "big/one"))).toEqual(["first model\tfirst model acme/x \u2192 The big one"]);
   });
 
   test("what has the old name gets the new one, wherever the agents have it, and nothing else changes", async () => {
@@ -220,5 +239,45 @@ describe("the scripts", () => {
     for (const both of ['"inference-v1": {"a": 1}, "host.example": {}', '"host.example": {}, "inference-v1": {"a": 1}']) expect(await renamed(`{"providers": {${both}}}`)).toBe('{"providers": {"host.example": {}}}');
     expect(await renamed('{"model": "acme/x"}')).toBe(3);
     expect(await renamed(`// mine\n${settings}`)).toBe(4);
+  });
+
+  test("our package among pi's: added once and written like the others, and out again to the last space", async () => {
+    const PI = "/h/.pi/agent", at = `PI_DIR=${PI} HOME=/h; `;
+    const put = async (f: string) => { const code = Number(await bash(`${at}merge "$1/f" "$1/add" "$1/g"; echo $?`, { f, add: file({ packages: ["hic"] }) })); return code ? code : Bun.file(join(root, "g")).text(); };
+    const out = async (f: string, only = "") => { const code = Number(await bash(`${at}json "$1/f" "" "" strip "" "${only}" >"$1/g"; echo $?`, { f })); return code ? code : Bun.file(join(root, "g")).text(); };
+    for (const [before, after] of [
+      ['{\n  "a": 1\n}\n', '{\n  "a": 1,\n  "packages": [\n    "hic"\n  ]\n}\n'],
+      ['{"packages": ["npm:x"]}', '{"packages": ["npm:x", "hic"]}'],
+      ['{"packages": ["npm:x","y"]}', '{"packages": ["npm:x","y","hic"]}'],
+      ['{\r\n\t"packages": [\r\n\t\t{ "source": "../y" }\r\n\t]\r\n}', '{\r\n\t"packages": [\r\n\t\t{ "source": "../y" },\r\n\t\t"hic"\r\n\t]\r\n}'],
+    ] as const) {
+      expect(await put(before)).toBe(after);
+      expect(await put(after)).toBe(3);
+      expect(await out(after)).toBe(before);
+      expect(await out(after, "plugin")).toBe(before);
+      expect(await out(before)).toBe(3);
+    }
+    expect(await put('{"packages": []}')).toBe('{"packages": ["hic"]}');
+    // However it's written, and nothing that only looks like it.
+    for (const ours of ['"./hic"', '"hic/"', '"~/.pi/agent/hic"', '"/h/.pi/agent/./hic"', '{ "source": "./hic", "skills": [] }']) expect([ours, await put(`{"packages": [${ours}]}`)]).toEqual([ours, 3]);
+    for (const other of ['"npm:hic"', '"../hic"', '"/x/hic"', '"hic2"']) expect([other, await put(`{"packages": [${other}]}`)]).toEqual([other, `{"packages": [${other}, "hic"]}`]);
+    expect(await put('{"packages": "x"}')).toBe(4);
+    expect(await put('{"packages": ["hic", /* c */]}')).toBe(3);
+  });
+
+  test("taking all of it out: what is ours, in words, and all else as it was", async () => {
+    const out = async (f: string) => { const say = await bash('PI_DIR=/h/a; ours_in "$1/f" "$ID"; echo; json "$1/f" "" "" strip >"$1/g"; echo $?', { f }); return [say.split("\n")[0], (await Bun.file(join(root, "g")).text())]; };
+    const ID = PROVIDER;
+    expect(await out(`{\n  "defaultProvider": "${ID}",\n  "theme": "x",\n  "defaultModel": "m",\n  "packages": ["hic"],\n  "enabledModels": ["${ID}/m", "a/b"],\n  "modelThinkingLevels": {"${ID}/m": "high"},\n  "compaction": {"modelOverrides": {"${ID}/m": {}}}\n}\n`))
+      .toEqual(["first model, the package, choices for its models", '{\n  "theme": "x",\n  "enabledModels": ["a/b"]\n}\n']);
+    expect(await out(`{"defaultProvider": "acme", "defaultModel": "${ID}/x"}`)).toEqual(["", ""]);
+    expect(await out(`{\n  "model": "${ID}/m", "small_model": "${ID}/s",\n  "agent": { "b": { "model": "${ID}/m", "prompt": "${ID}/m" } },\n  "provider": { "a": {}, "${ID}": { "models": { "m": {}, "s": {} } } }\n}`))
+      .toEqual(["first model, small model, models of agents, 2 models", `{\n  "agent": { "b": { "prompt": "${ID}/m" } },\n  "provider": { "a": {} }\n}`]);
+    expect(await out(`{\n  "${ID}": { "type": "api_key", "key": "k" },\n  "acme": { "key": "z" }\n}\n`)).toEqual(["your key", '{\n  "acme": { "key": "z" }\n}\n']);
+    // Put in and taken out, on one line too.
+    for (const before of ['{"providers":{"a":{}}}', '{ "providers": { "a": {} } }', '{\n    "providers": {\n        "a": {}\n    }\n}\n']) {
+      const there = await merged(before, { providers: { [ID]: { models: [{ id: "m" }] } } });
+      expect((await out(there.text!))).toEqual(["1 model", before]);
+    }
   });
 });

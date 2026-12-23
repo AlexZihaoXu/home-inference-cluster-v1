@@ -5,9 +5,10 @@
 #   scripts/check.sh [--here]
 set -uo pipefail
 web="$(cd "$(dirname "$0")/.." && pwd)"; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-if [ "${1:-}" = --here ]; then tar -C "$web" --exclude=node_modules --exclude=dist --exclude=secrets -cf - . | tar -C "$tmp" -xf -
-else git -C "$web" archive HEAD . | tar -C "$tmp" -xf -; fi
-cd "$tmp"; mkdir log; start=$SECONDS
+# With the package for pi, which the server hands out.
+if [ "${1:-}" = --here ]; then tar -C "$web/.." --exclude=node_modules --exclude=dist --exclude=secrets -cf - web remote/pi | tar -C "$tmp" -xf -
+else git -C "$web/.." archive HEAD web remote/pi | tar -C "$tmp" -xf -; fi
+cd "$tmp/web"; mkdir log; start=$SECONDS
 for d in server ui; do (cd $d && bun install --frozen-lockfile --ignore-scripts >../log/install-$d 2>&1) || { cat log/install-$d; exit 1; }; done
 one() { ( cd "$1" && timeout 300 "${@:3}" ) >"log/$2" 2>&1 || { echo "FAILED: $1 ${*:3}"; grep -E '\(fail\)|rror|Expected|Received' "log/$2" | head -20; touch log/failed; }; }
 export -f one

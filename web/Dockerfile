@@ -26,6 +26,9 @@ COPY server/package.json server/bun.lock server/bunfig.toml ./
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY server/ ./
 COPY dev/ /src/dev/
+# The package for pi, which the server hands out (server/src/connect/pi-package.ts). It's outside of web/, so it comes as a
+# build context of its own: the compose files name it, `docker build` needs --build-context pi-package=remote/pi.
+COPY --from=pi-package . /remote/pi/
 RUN bunx tsc --noEmit -p . \
  && bun build src/index.ts src/web/read-page.ts --target=bun --splitting --outdir dist --entry-naming "[name].[ext]" --minify-syntax --minify-whitespace
 # --splitting is required: without it Bun's bundler wraps pi-ai's lazily imported API module so that
