@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { SignInPage } from "./google/SignInPage";
+import { SIGN_IN_PATH } from "./google/trip";
 import { NewVersion } from "./components/NewVersion";
 import { tabIcon } from "./lib/appearance";
 import { SHARED_PATH } from "./share/data";
@@ -11,6 +13,6 @@ tabIcon();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {window.location.pathname.startsWith(SHARED_PATH) ? <SharePage /> : <><App /><NewVersion /></>}
+    {window.location.pathname.startsWith(SHARED_PATH) ? <SharePage /> : window.location.pathname === SIGN_IN_PATH ? <SignInPage /> : <><App /><NewVersion /></>}
   </StrictMode>,
 );

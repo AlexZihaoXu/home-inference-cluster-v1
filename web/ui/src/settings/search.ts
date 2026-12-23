@@ -7,6 +7,8 @@ export interface Entry {
   title?: string;
   /** Other words people may look for. */
   words: string;
+  /** Only there with this way of signing in. */
+  way?: "password" | "google";
 }
 
 /** Each section and each setting. A new <Row> gets an entry here. */
@@ -21,7 +23,7 @@ export const ENTRIES: Entry[] = [
   { section: "account", words: "profile me" },
   { section: "account", title: "Name", words: "rename profile" },
   { section: "account", title: "Email", words: "mail address sign in" },
-  { section: "account", title: "Password", words: "change security login" },
+  { section: "account", title: "Password", words: "change security login", way: "password" },
   { section: "account", title: "Sign out everywhere", words: "log out logout devices sessions security" },
   { section: "keys", words: "api openai programs apps scripts developer token secret client sdk" },
   { section: "keys", title: "Create key", words: "new api add" },
@@ -34,7 +36,8 @@ export const ENTRIES: Entry[] = [
   { section: "all-usage", words: "everyone all people tokens cost price statistics cache requests ranking chart" },
   { section: "requests", words: "all every log history calls api keys tokens cache hot cold prefill first token time speed failed running" },
   { section: "people", words: "users accounts admin members api keys" },
-  { section: "people", title: "Add person", words: "new user create account invite temporary password" },
+  { section: "people", title: "Add person", words: "new user create account invite temporary password", way: "password" },
+  { section: "people", title: "Add people", words: "new user email address whitelist allow list invite google", way: "google" },
   { section: "models", words: "context thinking node" },
   { section: "models", title: "Model for replies", words: "default llm ai choose" },
   { section: "models", title: "Prices", words: "cost dollars input output cached savings" },
@@ -48,11 +51,11 @@ export const ENTRIES: Entry[] = [
 const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
 
 /** What fits every word of `query`, best first within the sections' order: those that have it in their name, then the others. */
-export function findSettings(query: string, sections: ReadonlyArray<{ id: string; title: string }>): Array<{ section: string; titles: string[] }> {
+export function findSettings(query: string, sections: ReadonlyArray<{ id: string; title: string }>, way: Entry["way"] = "password"): Array<{ section: string; titles: string[] }> {
   const asked = plain(query).split(/\s+/).filter(Boolean);
   if (!asked.length) return [];
   return sections.flatMap(({ id, title }) => {
-    const own = ENTRIES.filter((e) => e.section === id);
+    const own = ENTRIES.filter((e) => e.section === id && (e.way ?? way) === way);
     const fits = (text: string) => asked.every((w) => plain(text).split(/[^\p{L}\p{N}]+/u).some((x) => x.startsWith(w)));
     const rows = own.filter((e) => e.title && fits(`${e.title} ${e.words}`));
     const named = (e: Entry) => (fits(e.title!) ? 0 : 1);

@@ -1,4 +1,5 @@
-// Settings, "People" (admins only): the accounts, with adding, disabling and removing, and new temporary passwords.
+// Settings, "People" (admins only): the accounts, with adding, disabling and removing, and new temporary passwords. Where
+// people sign in with Google: AllowedPeople.tsx.
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -8,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api, type Person } from "@/lib/api";
+import { googleSignIn } from "@/lib/session";
 import { dayInText } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
@@ -16,13 +18,16 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { MENU_ITEM } from "@/components/ChatMenu";
 import { useCopy } from "@/components/CopyCode";
 import { FormError, TextField, useForm } from "@/components/fields";
+import { AllowedPeople } from "./AllowedPeople";
 import { Head, Tag, useLast } from "./parts";
 import { type KeysOf, PersonKeys } from "./PersonKeys";
 import { PILL } from "./Row";
 
 type Ask = { what: "remove" | "admin" | "password"; person: Person } | null;
 
-export function PeopleSettings() {
+export const PeopleSettings = () => (googleSignIn() ? <AllowedPeople /> : <WithPasswords />);
+
+function WithPasswords() {
   const { user } = useApp();
   const [people, setPeople] = useState<Person[] | null>(null);
   const [error, setError] = useState<string | undefined>();
@@ -84,7 +89,8 @@ export function PeopleSettings() {
   );
 }
 
-function Line({ title, tag, text, faded, children }: { title: string; tag?: string; text: string; faded?: boolean; children?: ReactNode }) {
+/** `hint`: more, for when the pointer rests on the text. */
+export function Line({ title, tag, text, hint, faded, children }: { title: string; tag?: string; text: string; hint?: string; faded?: boolean; children?: ReactNode }) {
   return (
     <li className="flex min-h-[67px] items-center justify-between gap-4 border-t py-[14px]">
       <div className="min-w-0">
@@ -92,7 +98,7 @@ function Line({ title, tag, text, faded, children }: { title: string; tag?: stri
           <span className={cn("truncate", faded && "text-muted-foreground")}>{title}</span>
           {tag && <Tag>{tag}</Tag>}
         </div>
-        <div className="mt-0.5 truncate text-[13px] leading-[18px] text-muted-foreground" title={text}>
+        <div className="mt-0.5 truncate text-[13px] leading-[18px] text-muted-foreground" title={hint ? `${text}\n${hint}` : text}>
           {text}
         </div>
       </div>

@@ -22,6 +22,11 @@ test("finds settings by name and by what they're about", () => {
   expect(findSettings("xyz", ALL)).toEqual([]);
   expect(findSettings(" ", ALL)).toEqual([]);
 });
+test("what goes with the way people sign in", () => {
+  expect(findSettings("pass", ALL, "google")).toEqual([]);
+  expect(findSettings("add pe", ALL)).toEqual([{ section: "people", titles: ["Add person"] }]);
+  expect(findSettings("add pe", ALL, "google")).toEqual([{ section: "people", titles: ["Add people"] }]);
+});
 test("others don't find what admins have", () => expect(findSettings("price person slice", MINE)).toEqual([]));
 test("every row can be found, and every entry is there", () => {
   const src = readdirSync(import.meta.dir).filter((f) => f.endsWith(".tsx")).map((f) => readFileSync(join(import.meta.dir, f), "utf8")).join("\n");

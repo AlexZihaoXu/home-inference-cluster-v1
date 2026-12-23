@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import { entered, leave } from "@/lib/session";
+import { entered, googleSignIn, leave } from "@/lib/session";
 import { useApp } from "@/state";
 import { useId, useState } from "react";
 import { FormError, PasswordField, useForm, UsernameHint } from "@/components/fields";
@@ -17,12 +17,12 @@ export function AccountSettings() {
   return (
     <>
       <NameRow />
-      <Row id={`${id}-email`} title="Email" description="What you sign in with">
+      <Row id={`${id}-email`} title="Email" description={googleSignIn() ? "Your Google account, which you sign in with" : "What you sign in with"}>
         <span className="min-w-0 truncate text-sm text-muted-foreground" title={user.email}>
           {user.email}
         </span>
       </Row>
-      <PasswordRow />
+      {!googleSignIn() && <PasswordRow />}
       <Row id={`${id}-out`} title="Sign out everywhere" description={error ?? "On all your devices, this one too"}>
         <Button variant="outline" className={PILL} aria-describedby={`${id}-out`} onClick={() => void leave(true).catch((err: Error) => setError(`Couldn't sign out: ${err.message}`))}>
           Sign out

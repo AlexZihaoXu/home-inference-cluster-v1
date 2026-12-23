@@ -7,9 +7,11 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { useIsMobile } from "@/hooks/use-mobile";
 import { api, type ChatSummary } from "@/lib/api";
 import { prefs } from "@/lib/prefs";
-import { checkSession, useSession } from "@/lib/session";
+import { packDraft } from "@/lib/draft";
+import { checkSession, googleSignIn, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { SettingsLayer } from "@/settings/SettingsPage";
+import { goSignIn } from "@/google/trip";
 import { AppProvider, useApp } from "@/state";
 import { ChevronDownIcon, PanelLeftIcon, SquarePenIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -39,6 +41,7 @@ export function App() {
   }, [outside]);
   if (s.kind === "loading") return null;
   if (s.kind === "unreachable") return <Unreachable message={s.message} />;
+  if (outside && googleSignIn()) return <ToGoogle ended={s.kind === "ended"} />;
   if (s.kind === "ended") return <SignIn product={s.product} ended={s.user} />;
   if (s.kind === "out") return s.setup === "open" ? <CreateAdmin until={s.until} /> : s.setup === "closed" ? <SetupClosed /> : <SignIn product={s.product} />;
   if (s.user.mustChangePassword) return <ChooseOwnPassword user={s.user} />;
@@ -49,6 +52,15 @@ export function App() {
       </TooltipProvider>
     </AppProvider>
   );
+}
+
+/** To the page with Google's button. (After the chat is gone from the page, which leaves its draft.) */
+function ToGoogle({ ended }: { ended: boolean }) {
+  useEffect(() => {
+    if (ended) packDraft();
+    goSignIn(ended);
+  }, [ended]);
+  return null;
 }
 
 function Shell() {

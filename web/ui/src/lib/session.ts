@@ -2,7 +2,7 @@
 // device, or by itself) the app makes room for the sign-in page, and what was typed is kept for the same person.
 
 import { useSyncExternalStore } from "react";
-import { type Account, api, onSignedOut, type Setup } from "./api";
+import { type Account, api, type FirebaseConfig, onSignedOut, type Setup } from "./api";
 import { dropDraft } from "./draft";
 import { belongsTo, keptFor } from "./personal";
 import { reloadPrefs } from "./prefs";
@@ -31,6 +31,9 @@ export const useSession = (): Session =>
     },
     () => now,
   );
+let google: FirebaseConfig | null = null;
+/** People sign in with Google here (known once the server was asked); null: with a password. */
+export const googleSignIn = () => google;
 export const sessionEnded = () => now.kind === "ended";
 
 /** Starts the page over, without what it still holds of the person before. */
@@ -60,6 +63,7 @@ export async function checkSession(): Promise<void> {
   checkedAt = Date.now();
   try {
     const s = await api.session();
+    google = s.google ?? null;
     if (s.user) {
       if (now.kind === "in" && now.user.id !== s.user.id) return startOver(); // someone else, in another tab
       entered(s.user, s.product);

@@ -20,6 +20,9 @@ export interface Account {
 /** Whether the first admin can be created. */
 export type Setup = { state: "open"; secondsLeft: number } | { state: "closed" | "done" };
 
+/** Where people sign in with Google: what the Firebase code needs. */
+export interface FirebaseConfig { apiKey: string; authDomain: string; projectId: string; appId: string }
+
 /** An API key, without the key: that is shown once, when it's made. */
 export interface ApiKey {
   id: string;
@@ -38,6 +41,25 @@ export interface Person extends Account {
   createdAt: number;
   lastUsedAt: number | null;
 }
+
+/** Someone who may sign in with Google. */
+export interface Listed {
+  /** Null: only the server's config names them, so they can't be taken off. */
+  id: string | null;
+  email: string;
+  /** Who it is, as an admin wrote it. */
+  note: string;
+  addedAt: number | null;
+  /** The admin's name, if they still have an account. */
+  addedBy: string | null;
+  fromServer: boolean;
+  /** The first admin, whom nobody can change. */
+  first: boolean;
+  /** Null: hasn't signed in yet. */
+  person: Person | null;
+}
+/** `former`: accounts that aren't on the list (any more). */
+export interface AllowedList { people: Listed[]; former: Person[] }
 
 export interface Bootstrap {
   node: {
@@ -538,9 +560,10 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
 type Entered = { user: Account };
 
 export const api = {
-  session: () => call<{ product: string; user: Account | null; setup: Setup }>("GET", "/api/session"),
+  session: () => call<{ product: string; user: Account | null; setup: Setup; google?: FirebaseConfig }>("GET", "/api/session"),
   setup: (a: { name: string; email: string; password: string }) => call<Entered>("POST", "/api/setup", a),
   signIn: (email: string, password: string) => call<Entered>("POST", "/api/sign-in", { email, password }),
+  signInWithGoogle: (token: string) => call<Entered>("POST", "/api/sign-in/google", { token }),
   signOut: () => call<{ ok: true }>("POST", "/api/sign-out", {}),
   signOutEverywhere: () => call<{ ok: true }>("POST", "/api/account/sign-out-everywhere", {}),
   firstPassword: (password: string) => call<Entered>("POST", "/api/account/first-password", { password }),
@@ -554,6 +577,10 @@ export const api = {
   keysOf: (person: string) => call<{ keys: ApiKey[] }>("GET", `/api/admin/people/${person}/keys`),
   switchKey: (person: string, id: string, off: boolean) => call<{ key: ApiKey }>("PATCH", `/api/admin/people/${person}/keys/${id}`, { off }),
   people: () => call<{ people: Person[] }>("GET", "/api/admin/people"),
+  allowed: () => call<AllowedList>("GET", "/api/admin/allowed"),
+  /** `people`: lines of "email | name". */
+  allow: (people: string) => call<AllowedList>("POST", "/api/admin/allowed", { people }),
+  disallow: (id: string) => call<AllowedList>("DELETE", `/api/admin/allowed/${id}`),
   /** The temporary password comes only now. */
   addPerson: (a: { name: string; email: string }) => call<{ person: Person; password: string }>("POST", "/api/admin/people", a),
   newTemporaryPassword: (id: string) => call<{ person: Person; password: string }>("POST", `/api/admin/people/${id}/password`, {}),

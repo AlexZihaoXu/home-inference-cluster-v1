@@ -3,6 +3,7 @@
 // it was left.
 
 import { IconButton } from "@/components/Sidebar";
+import { googleSignIn } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { SETTINGS_PATH, useApp } from "@/state";
@@ -210,7 +211,7 @@ function SearchField({ query, onQuery, onEscape }: { query: string; onQuery: (q:
 
 /** The sections with something that fits, and those settings under them. */
 function Results({ query, sections, now }: { query: string; sections: Section[]; now: Section | null }) {
-  const found = findSettings(query, sections);
+  const found = findSettings(query, sections, googleSignIn() ? "google" : "password");
   if (!found.length) return <p className="px-2.5 py-2 text-[13px] leading-[18px] text-muted-foreground">Nothing found for “{query.trim()}”.</p>;
   return found.map(({ section, titles }) => {
     const s = sections.find((x) => x.id === section)!;

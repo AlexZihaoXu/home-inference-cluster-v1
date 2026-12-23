@@ -11,7 +11,8 @@ import { CodeText, CopyTool, Drawing, More, Page, Tool, ViewSwitch } from "@/fil
 import { hasPreview, kindOf } from "@/files/model";
 import { saveFile } from "@/files/text";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useSession } from "@/lib/session";
+import { goSignIn } from "@/google/trip";
+import { checkSession, googleSignIn, useSession } from "@/lib/session";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { DownloadIcon, RotateCwIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -57,6 +58,12 @@ export function SharePage() {
     if (entered) window.location.reload();
   }, [entered]);
 
+  const signIn = async () => {
+    await checkSession(); // says how people sign in here
+    if (googleSignIn()) goSignIn();
+    else setSigningIn(true);
+  };
+
   if (!now || entered) return null;
   if (now.kind === "file") return <Shared token={token} file={now.file} onGone={() => void check()} />;
   if (session.kind === "in") return <ChooseOwnPassword user={session.user} />;
@@ -72,7 +79,7 @@ export function SharePage() {
     <EntryPage face="sad" title="This isn't available" text="The link may be wrong or turned off, or it isn't shared with your account." />
   ) : (
     <EntryPage face="sad" title="This isn't available" text="The link may be wrong or turned off. If it was shared with you, sign in to open it.">
-      <Button variant="outline" className={WIDE} onClick={() => setSigningIn(true)}>Sign in</Button>
+      <Button variant="outline" className={WIDE} onClick={() => void signIn()}>Sign in</Button>
     </EntryPage>
   );
 }

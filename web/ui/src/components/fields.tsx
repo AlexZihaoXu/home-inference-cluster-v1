@@ -23,7 +23,7 @@ export function useForm(send: (values: Record<string, string>) => Promise<unknow
   useEffect(() => {
     const field = Object.keys(errors).find((k) => k);
     const el = field && ref.current?.elements.namedItem(field);
-    if (el instanceof HTMLInputElement) el.focus();
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.focus();
   }, [errors]);
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -49,6 +49,8 @@ export function useForm(send: (values: Record<string, string>) => Promise<unknow
 
 /** 16 px on a phone: iOS zooms into smaller fields. */
 export const FIELD = "h-11 rounded-xl bg-card px-3.5 text-[16px] shadow-none md:text-[15px]";
+
+const AREA = "block w-full resize-none rounded-xl border border-input bg-card px-3.5 py-2.5 text-[16px] leading-6 transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 md:text-[15px]";
 
 interface FieldProps extends ComponentProps<"input"> {
   label: string;
@@ -78,6 +80,15 @@ export function TextField({ label, error, hint, className, ...props }: FieldProp
   return (
     <Labelled id={id} label={label} error={error} hint={hint}>
       <Input id={id} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-note` : undefined} className={cn(FIELD, className)} {...props} />
+    </Labelled>
+  );
+}
+
+export function TextArea({ label, error, hint, className, ...props }: Omit<ComponentProps<"textarea">, "name"> & Pick<FieldProps, "label" | "name" | "error" | "hint">) {
+  const id = useId();
+  return (
+    <Labelled id={id} label={label} error={error} hint={hint}>
+      <textarea id={id} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-note` : undefined} className={cn(AREA, className)} {...props} />
     </Labelled>
   );
 }
