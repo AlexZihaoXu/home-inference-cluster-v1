@@ -33,7 +33,40 @@ sudo systemctl enable --now inference-node
 journalctl -u inference-node -f
 ```
 
-Check after starting: `ss -ltnp` shows the node only on the address in `listen` (127.0.0.1 or the Tailscale IP,
+### One machine's own settings
+
+Put them in `/etc/systemd/system/inference-node.service.d/local.conf`, so the unit itself stays the same everywhere:
+
+```ini
+[Service]
+# Nothing it needs lives in a home folder (engine, libraries and models are under /opt/strata).
+ProtectHome=yes
+# It may talk to itself and the web server, nothing else; that also keeps the engine offline.
+IPAddressDeny=any
+IPAddressAllow=localhost 100.x.y.z 100.a.b.c
+# After a reboot the Tailscale address can appear late; the node can't listen on it before that.
+ExecStartPre=/bin/sh -c 'for i in $(seq 60); do ip -o addr show | grep -qF " 100.x.y.z/" && exit 0; sleep 2; done; exit 1'
+TimeoutStartSec=150
+```
+
+Here `100.x.y.z` is the node's own address and `100.a.b.c` the web server's.
+
+### Second watchdog
+
+The node's own watchdog stops the engine on low memory, heat or a full disk. `inference-node-guard` is a second one
+outside the node, with the same limits: it still works when the node hangs, and it also reacts to a GPU reset in the
+kernel log. It starts with the node. When it stops the node, the node stays off until someone starts it.
+
+```sh
+sudo install -D -m 0755 deploy/inference-node-guard.py /usr/local/lib/inference-node/guard.py
+sudo install -m 0644 deploy/inference-node-guard.service /etc/systemd/system/   # --gpu: the GPU's PCI address
+sudo systemctl daemon-reload
+sudo systemctl enable inference-node-guard
+```
+
+### Check
+
+After starting, `ss -ltnp` shows the node only on the address in `listen` (127.0.0.1 or the Tailscale IP,
 never `0.0.0.0` unless the node is meant to be public behind TLS), and the engine's internal port only on
 127.0.0.1.
 

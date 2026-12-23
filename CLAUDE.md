@@ -10,8 +10,8 @@ A small self-hosted inference platform: compute nodes plus a central web UI / AP
 
 - `node/`: the compute node, Go, standard library only. `go test ./...` runs against a fake engine; no GPU needed.
 - `docs/`, `spec/`: the node API contract (Markdown and OpenAPI 3.1) and how to run the node.
-- `deploy/`: the systemd units: the node, and the web fetcher (the optional web proxy, INF-4).
+- `deploy/`: the systemd units: the node, its second watchdog, and the web fetcher (the optional web proxy, INF-4).
 - `web/`: the web app: `server/` (Bun, TypeScript, SQLite) with the chat, accounts, usage, nodes and the outside API at `/v1` (`docs/api.md`), and `ui/` (React). `dev/` holds the mock node. Tests and builds run in Docker (`web/Dockerfile`, targets `test` and `ui`); no GPU needed.
 - The web app runs on the central server: `web/scripts/sync-to-central.sh` copies it there, `web/scripts/web.sh` starts and stops dev or prod, never both at once.
-- The engine lives in its own repo, `strata-7900xtx-oculink`, with tags like `2026.12.1-nemochonk`. It isn't part of this repo.
+- The engine lives in its own repo, `strata-7900xtx-oculink`, with tags like `2026.12.2-nemochonk`. It isn't part of this repo.
 - `.experiments/` (gitignored) holds engine builds, runs, the journal and the serving notes.

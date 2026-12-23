@@ -1,0 +1,22 @@
+# systemd unit for the second watchdog of a GPU node. See docs/running-the-node.md ("Second watchdog").
+# It starts with the node and ends by itself when the node is stopped.
+[Unit]
+Description=inference-v1 node guard (stops the node on low memory, heat, a full disk or a GPU reset)
+After=inference-node.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /usr/local/lib/inference-node/guard.py --unit inference-node.service --gpu 0000:06:00.0 --report-s 300
+Restart=on-failure
+RestartSec=5
+# Runs as root: it stops another service, reads the kernel log and must not be the first to go when memory is short.
+OOMScoreAdjust=-900
+MemoryMax=128M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+
+[Install]
+WantedBy=inference-node.service

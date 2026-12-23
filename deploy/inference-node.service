@@ -4,6 +4,9 @@
 Description=inference-v1 compute node
 Wants=network-online.target
 After=network-online.target tailscaled.service
+# Five failed starts within ten minutes, and systemd leaves it off.
+StartLimitIntervalSec=600
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -23,6 +26,11 @@ LimitNOFILE=65536
 # One cap for node and engine together; no swap for the service.
 MemoryMax=39G
 MemorySwapMax=0
+# If the machine runs out of memory, this goes first, as a whole.
+OOMScoreAdjust=1000
+OOMPolicy=kill
+TasksMax=512
+Nice=5
 
 # State (settings, audit log) and checkpoints live here, owned by NODE_USER.
 # Set "state_dir": "/var/lib/inference-node" and
@@ -42,10 +50,11 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
-# Optional: only accept connections from localhost and the tailnet.
-#IPAddressDeny=any
-#IPAddressAllow=localhost 100.64.0.0/10
+# Settings of one machine go in /etc/systemd/system/inference-node.service.d/local.conf: the addresses it may talk
+# to, and ProtectHome=yes when nothing it needs lives in a home folder. See "One machine's own settings" in the docs.
 
 [Install]
 WantedBy=multi-user.target
