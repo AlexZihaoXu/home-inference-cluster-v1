@@ -22,7 +22,7 @@ any device where they're signed in, and they can reply from there. Three parts: 
 A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don't know. The key goes in the first message, never in
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers it; after 90 s without a word the other one is gone.
-In `hello`, `state`, `facts` and `replies` are objects with the fields of the messages of these names. Times are ms since 1970.
+In `hello`, `state` comes with `since` and `ended` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
 
@@ -36,14 +36,14 @@ pi says:
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
 | `replies` | `allowed: boolean` | the permission changed |
 | `pair` | `to` (the `viewer` of the code), `ok`, `left`, `wait` | the answer to a code: tries left, seconds to wait |
-| `ack` | `id`, `ok`, `why` | what became of a command |
+| `ack` | `id`, `ok`, `why: "permission" \| "answered" \| "empty" \| "long"` | what became of a command; the server has the words for people |
 | `bye` | `why: "off" \| "closed"` | before leaving |
 
 The server says:
 
 | `t` | Fields | |
 |---|---|---|
-| `welcome` | `row`, `address` | `address`: of the page, for people |
+| `welcome` | `row`, `address`, `person {id, name}` | `address`: of the page, for people. `person`: whose key it is, as a permission is for one person |
 | `no` | `code`, `text`, `retry` | refused: `key`, `version`, `limit`, `busy`, `off`. `retry`: try again after so many seconds; without it pi stops trying. Also later: the key was deleted, another pi shares the same session (`busy`), the owner ended it or removed the computer (`off`) |
 | `open` / `close` | `viewer` | a page opened or left the session; pi sends that viewer a `snap` |
 | `watching` | `n` | pages that have it open |
@@ -53,7 +53,7 @@ The server says:
 | `stop` | `id` | like Escape |
 | `off` | `id` | end the sharing. The only one that works without permission |
 
-Items, in order, each with `id` and `at`:
+Items, in order, each with `id` and `at`, and `cut` when something of it was left out:
 
 | `kind` | Fields |
 |---|---|
@@ -69,11 +69,13 @@ in an answer, with the parts of the web chat.
 
 **A snapshot** is how things stood when its first part (`n: 0`) was sent, with the items in order over all parts; `last` ends it. pi goes on
 sending `item` and `add` to everyone meanwhile: the server holds them back for that viewer until `last`. A viewer's id is for one
-snapshot: whoever needs another gets a new id, and parts for an id that was closed go nowhere.
+snapshot: whoever needs another gets a new id, and parts for an id that was closed go nowhere. pi can also begin again by itself for the same
+viewer, with `n: 0`, when the session went to another branch.
 
-**Limits:** a message 256 KB; 10 live sessions a person; about 1 MB/s and 100 messages/s each, with more in short bursts (snapshots that
-were asked for don't count); a snapshot 3 MB, the newest items (`more`: earlier ones were left out). Over it, the server says `no` with
-`limit`. A page that can't keep up gets a new snapshot. Texts that are too long are cut, unknown fields and wrong items left out.
+**Limits:** a message 256 KB; what the owner sends 64,000 characters; 10 live sessions a person; about 1 MB/s and 100 messages/s
+each, with more in short bursts (snapshots that were asked for don't count); a snapshot 3 MB, the newest items (`more`: earlier
+ones were left out). Over it, the server says `no` with `limit`. A page that can't keep up gets a new snapshot. Texts that are
+too long are cut, unknown fields and wrong items left out.
 
 **Coming back:** pi tries again after 1, 2, 4 … 30 s, with some chance in it, and starts with `hello`. The server then asks for each open
 page again, and the page replaces what it has: no gap, nothing twice. A command that was on its way fails with a message.
