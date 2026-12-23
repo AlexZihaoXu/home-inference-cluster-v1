@@ -54,7 +54,7 @@ export function Pair({ id, where, off }: { id: string; where: string; off: boole
       setCode("");
       const s = Math.ceil(a.wait ?? 0);
       if (s > 0) setUntil(performance.now() + s * 1000);
-      if (a.left === 0 && !s) setSaid({ text: `That was the last try. Type /remote in pi on ${where} for a new code.`, bad: true });
+      if (a.left === 0 && !s) setSaid({ text: `This code doesn't work any more. Type /remote in pi on ${where} for a new one.`, bad: true });
       else setSaid({ text: `That isn't the code.${a.left ? ` ${a.left === 1 ? "1 try" : `${a.left} tries`} left.` : ""}`, bad: true });
       requestAnimationFrame(() => field.current?.focus());
     } catch (err) {
