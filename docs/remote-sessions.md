@@ -76,6 +76,8 @@ or options, it has `there: true`, without `options` and `input`, and pi refuses 
 may be the part that counts. Characters that aren't seen or turn the direction of text around count too.
 
 **What the owner writes** reaches pi without control sequences and direction characters: it's shown in a terminal. Tabs and line breaks stay.
+While pi makes room in its context, messages wait in the package; if replies go off or the sharing ends meanwhile, they're dropped. A message
+that is already in pi's own queue, because it was working, can't be called back.
 
 **A snapshot** is how things stood when its first part (`n: 0`) was sent, with the items in order over all parts; `last` ends it. pi goes on
 sending `item` and `add` to everyone meanwhile: the server holds them back for that viewer until `last`. A viewer's id is for one
