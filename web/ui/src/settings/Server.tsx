@@ -24,7 +24,7 @@ export function ServerSettings() {
         onChange={change}
         about={(n) => (
           <>
-            How much a reply writes before someone who is waiting gets a turn. Shorter: others wait less, and long replies stand still more often. Longer: the other way round.
+            How much a reply writes before someone who is waiting gets a turn. Shorter: others wait less, but long replies stand still more often, and each turn writes to the node&apos;s disk. Longer: the other way round.
             {n !== null && seconds(n) !== null && <> At {n.toLocaleString("en-US")} tokens a turn takes about {seconds(n)} s.</>}
           </>
         )}

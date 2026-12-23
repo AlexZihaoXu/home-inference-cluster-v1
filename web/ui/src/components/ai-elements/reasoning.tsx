@@ -6,7 +6,8 @@
 // gliding to each new line, and new letters fade in (smooth streaming);
 // `Shimmer` (motion) replaced by a CSS shimmer; hardened Streamdown from ./message; import paths.
 // INF-1 r8: the trigger is a row like the tool steps (same size, height, chevron). While thinking streams, a
-// click switches between a short and a tall box instead of closing it; both are never the full text.
+// click switches between a short and a tall box instead of closing it; both are never the full text. Only the
+// tall one can be scrolled: the short one always shows the newest line.
 
 import { BrainIcon } from "@/components/icons/BrainIcon";
 import { useControllableState } from "@radix-ui/react-use-controllable-state";
@@ -156,7 +157,7 @@ export const ReasoningContent = memo(({ className, children, fade = null, ...pro
   const ours = useRef(-1);
   const glide = useRef(0);
 
-  // Stick to the bottom while thinking streams, unless the reader scrolled up. A new line glides into
+  // Stick to the bottom while thinking streams, unless the reader scrolled up in the tall box. A new line glides into
   // view (exponential ease toward the bottom) instead of jumping by a line height.
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -188,6 +189,7 @@ export const ReasoningContent = memo(({ className, children, fade = null, ...pro
     const el = scroller.current;
     const from = heightBefore.current;
     heightBefore.current = null;
+    if (!tall) pinned.current = true;
     if (!el || from === null) return;
     const to = el.offsetHeight;
     const follow = () => {
@@ -241,13 +243,19 @@ export const ReasoningContent = memo(({ className, children, fade = null, ...pro
           onScroll={(e) => {
             const el = e.currentTarget;
             if (Math.abs(el.scrollTop - ours.current) < 1) return; // our own glide
+            if (!tall) {
+              // Nobody scrolls the short box, but selecting text or a search in the page can move it: back to the newest line.
+              if (boxed && !glide.current) ours.current = el.scrollTop = el.scrollHeight - el.clientHeight;
+              return;
+            }
             pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_SLACK;
           }}
           className={cn(
             "thinking-body ml-[7px] border-l-2 border-border pl-4 text-[0.93em]",
-            // While streaming: a small box that follows the newest line (or a tall one, by click), with no
-            // scrollbar (it still scrolls); the padding keeps that line clear of the bottom fade.
-            boxed && "overflow-y-auto pb-1.5",
+            // While streaming: a small box that follows the newest line and leaves the wheel to the page, or a tall
+            // one, by click, that scrolls without a scrollbar; the padding keeps that line clear of the bottom fade.
+            boxed && "pb-1.5",
+            boxed && (tall ? "overflow-y-auto" : "overflow-y-hidden"),
             boxed && (isStreaming || !tall ? "thinking-fade no-scrollbar" : "thin-scroll overscroll-contain"),
             boxed && (tall ? "max-h-[80dvh]" : "max-h-[150px]"),
           )}
