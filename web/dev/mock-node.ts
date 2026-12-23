@@ -15,7 +15,8 @@
 // delta.tool_calls with finish_reason "tool_calls", like the real node), and "/read" searches, then
 // opens the first result with open_page; after the tool results come back it answers citing the
 // links it got. "/many" makes 26 calls in one go (one link not from results, two past the call limit).
-// The file scenarios ("/file", "/doc", "/deletefile", …) are in file-samples.ts.
+// The file scenarios ("/file", "/doc", "/deletefile", …) are in file-samples.ts. "/call NAME {json}" calls any tool of the
+// request with these arguments, then says what came back: for other programs (coding agents) with tools of their own.
 // The tools themselves run in the web server (real or stub, per its web_tools).
 // Speed: MOCK_TOKENS_PER_S (default 80, ±30% jitter), MOCK_SLOW_TOKENS_PER_S (default 4, for "/slow"),
 // MOCK_STALL_S (default 15, for "/stall"), MOCK_THINK_SCALE (scales thinking length, default 1).
@@ -186,6 +187,15 @@ function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
   return { answer };
 }
 
+/** "/call bash {"command":"date"}": that call, then its result. */
+function anyPlan(messages: Msg[], userText: string): ToolPlan | null {
+  const m = /(?:^|\s)\/call (\S+) (\{.*\})/.exec(userText);
+  if (!m) return null;
+  const last = messages[messages.length - 1]!;
+  if (last.role !== "tool") return { calls: [{ name: m[1]!, args: JSON.parse(m[2]!) as Record<string, unknown> }] };
+  return { answer: `The tool said: ${typeof last.content === "string" ? last.content : (last.content ?? []).map((p) => p.text ?? "").join("")}` };
+}
+
 /** A file scenario: the next round of calls, by how many the reply has had, then the answer. */
 function filePlan(messages: Msg[], userText: string): ToolPlan | null {
   const plan = FILE_PLANS.find((p) => new RegExp(`(^|\\s)${p.key}(?![\\w-])`, "i").test(userText));
@@ -351,7 +361,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
     sample = { key: "title", about: "", titles: [], think: [], answer: titleFor(text), behaviour: "instant", rotate: false };
     thinking = "";
     answer = sample.answer;
-  } else if (Array.isArray(body.tools) && (plan = toolPlan(messages, text) ?? filePlan(messages, text))) {
+  } else if (Array.isArray(body.tools) && (plan = toolPlan(messages, text) ?? filePlan(messages, text) ?? anyPlan(messages, text))) {
     sample = { key: "/search", about: "", titles: [], think: [], answer: "", rotate: false };
     thinking = level === "none" ? "" : "calls" in plan
       ? plan.calls[0]!.name !== "web_search" && plan.calls[0]!.name !== "open_page"
