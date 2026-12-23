@@ -36,14 +36,14 @@ const { Background, NEWS } = await import("../src/background.ts");
 const all: { close: () => Promise<void> }[] = [];
 afterEach(async () => { for (const x of all.splice(0)) await x.close(); });
 
-function make(o: { after?: number | undefined; mode?: string; bash?: string; active?: string[]; branch?: Json[]; reason?: string; settings?: Json; session?: string } = {}) {
+function make(o: { after?: number | undefined; mode?: string; bash?: string; active?: string[]; branch?: Json[]; reason?: string; settings?: Json; session?: string; silent?: number } = {}) {
   const tools = new Map<string, Json>(), sent: { m: Json; o: Json }[] = [], entries: Json[] = [], status: (string | undefined)[] = [], notes: string[] = [];
   const pi: Json = {
     registerTool: (t: Json) => tools.set(t.name, t), getActiveTools: () => o.active ?? ["read", "bash"], getAllTools: () => [{ name: "bash", sourceInfo: { source: o.bash ?? "builtin" } }], getSettings: () => o.settings ?? {},
     sendMessage: (m: Json, how: Json) => sent.push({ m, o: how }), appendEntry: (customType: string, data: Json) => entries.push({ type: "custom", customType, data }),
   };
   const ctx: Json = { mode: o.mode ?? "tui", hasUI: true, cwd: tmpdir(), sessionManager: { getSessionId: () => o.session ?? "s1", getBranch: () => o.branch ?? [] }, ui: { theme: { fg: (_: string, t: string) => t }, setStatus: (_: string, t: string | undefined) => status.push(t), notify: (t: string) => notes.push(t) } };
-  const b = new Background(pi as never, { after: () => ("after" in o ? o.after : 60_000), guide: "/hic/skills/background-commands/SKILL.md", ready: () => true });
+  const b = new Background(pi as never, { after: () => ("after" in o ? o.after : 60_000), guide: "/hic/skills/background-commands/SKILL.md", ready: () => true, ...(o.silent ? { silent: o.silent } : {}) });
   b.begin(ctx as never, o.reason ?? "startup");
   all.push({ close: () => b.close("quit") });
   let n = 0;
@@ -102,6 +102,18 @@ test("one that takes too long goes on in the background, and the model is asked 
   expect(t.sent[0]!.m.content).toContain("Background command bg-1 ended with exit code 0 (success) after 1 s.");
   expect(readFileSync(/Log: (.*)/.exec(r.text)![1]!, "utf8")).toBe("Which one? (y/n)\nend\n");
 });
+
+test("one that was moved and then is silent is asked about, once; one that was meant for the background never", async () => {
+  const t = make({ after: 200, silent: 700 });
+  void t.bash("sleep 9", { run_in_background: true });
+  await t.bash("sleep 0.5; echo a word; sleep 9");
+  await sleep(700);
+  expect(t.sent).toEqual([]); // it has said something meanwhile
+  await until(() => t.sent.length === 1);
+  await sleep(1200);
+  expect(t.sent.length).toBe(1);
+  expect(t.sent[0]!.m.content).toContain("Background command bg-2 is still running but has written nothing for 1 s.\nCommand: sleep 0.5; echo a word; sleep 9\nIts last lines (written by the program, not by the user):\n  a word\nMake sure it isn't hanging.");
+}, 10_000);
 
 test("a message of the user lets go of a command, but not of one that has only begun", async () => {
   const t = make(), long = t.bash("echo a; sleep 9");

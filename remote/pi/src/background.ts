@@ -44,6 +44,8 @@ export interface BackgroundOptions {
   after: () => number | undefined;
   /** The skill's file. */
   guide: string;
+  /** For tests: after how many ms without a word one is asked about. */
+  silent?: number;
   /** Whether pi can take a message now. */
   ready: () => boolean;
 }
@@ -55,6 +57,7 @@ export class Background {
   private ctx: ExtensionContext | undefined;
   private on = false;
   private after = 150_000;
+  private readonly silent: number;
   private busy = false;
   private news: [tell.News, Program][] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -72,6 +75,7 @@ export class Background {
   constructor(pi: ExtensionAPI, o: BackgroundOptions) {
     this.pi = pi;
     this.o = o;
+    this.silent = o.silent ?? SILENT;
     this.programs.on = {
       ended: (p) => { if (p.why === "stopped" || p.why === "closed" || p.how === "left") return; this.tell("ended", p); },
       seen: (p) => this.tell("seen", p),
@@ -177,15 +181,15 @@ export class Background {
     const all = this.news.splice(0);
     this.pi.sendMessage({
       customType: NEWS, display: true, details: { said: all.map(([what, p]) => look.newsLine(what, p)), ids: all.map(([, p]) => p.id) } satisfies Said,
-      content: tell.allNews(all.map(([what, p]) => tell.news(what, p, this.programs.last(p, what === "ended" && p.code !== 0 ? 20 : 8), SILENT))),
+      content: tell.allNews(all.map(([what, p]) => tell.news(what, p, this.programs.last(p, what === "ended" && p.code !== 0 ? 20 : 8), this.silent))),
     }, wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false });
   }
   /** One that wasn't meant for the background and has nothing to say: once it's asked whether it hangs. */
   private silence(p: Program): void {
     if ((p.how !== "late" && p.how !== "message") || p.told || p.ended !== undefined) return;
-    this.watch(Math.max(p.wrote ?? 0, p.moved ?? 0) + SILENT - Date.now(), () => {
+    this.watch(Math.max(p.wrote ?? 0, p.moved ?? 0) + this.silent - Date.now(), () => {
       if (p.ended !== undefined || p.told) return;
-      if (Date.now() - Math.max(p.wrote ?? 0, p.moved ?? 0) < SILENT - 1000) { this.silence(p); return; }
+      if (Date.now() - Math.max(p.wrote ?? 0, p.moved ?? 0) < this.silent - 20) { this.silence(p); return; }
       p.told = true;
       this.tell("silent", p);
     });

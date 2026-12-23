@@ -196,7 +196,8 @@ takes it out again. It asks for a key, shows which models there are with their c
 which model to begin with. For pi it asks two things more:
 
 - **Follow pi from HIC?** Yes installs the package `hic`, which adds `/remote-control` to pi: it shows a session on the Code page. Nothing
-  is shared before you type it. [remote-sessions.md](remote-sessions.md) says how it works.
+  is shared before you type it. [remote-sessions.md](remote-sessions.md) says how it works. The package also lets pi run commands
+  [in the background](background-commands.md).
 - **Let pi search the web?** Yes installs [pi-web-access](https://github.com/nicobailon/pi-web-access) 0.49.0. It isn't ours and runs with
   your rights. Searches go to Exa, and a web page can contain text that tries to steer pi. The script gives it settings that keep
   it to searching and reading. It's only offered where pi installs with npm, and when it isn't there yet.
