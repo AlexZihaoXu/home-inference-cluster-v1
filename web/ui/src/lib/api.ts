@@ -23,10 +23,10 @@ export type Setup = { state: "open"; secondsLeft: number } | { state: "closed" |
 /** Where people sign in with Google: what the Firebase code needs. */
 export interface FirebaseConfig { apiKey: string; authDomain: string; projectId: string; appId: string }
 
-/** An API key, without the key: that is shown once, when it's made. */
 /** A model as a key opens it. `answer`: the most tokens of one answer that the setup scripts give an agent. */
 export interface OfferedModel { id: string; name: string; context: number; answer: number; images: boolean }
 
+/** An API key, without the key: that is shown once, when it's made. */
 export interface ApiKey {
   id: string;
   name: string;
