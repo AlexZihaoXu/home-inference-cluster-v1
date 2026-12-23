@@ -452,7 +452,7 @@ export class Hub {
     const room = this.rooms.get(row.id);
     const live = room?.conn ? room : null;
     return {
-      id: row.id, name: live?.name ?? row.name, folder: row.folder, device: { id: row.device_id, name: row.device_name, os: row.device_os, new: this.d.rows.isNew(row) }, live: !!live, seenAt: row.seen_at,
+      id: row.id, name: live?.name ?? row.name, folder: row.folder, device: { id: row.device_id, name: row.device_name, os: row.device_os, new: this.d.rows.isNew(row), paired: row.paired_at !== null }, live: !!live, seenAt: row.seen_at,
       state: live?.state.state ?? null, since: live?.state.since ?? null, ended: live?.state.ended ?? null,
       model: live?.facts.model ?? null, level: live?.facts.level ?? null, context: live?.facts.context ?? null, replies: live?.allowed ?? null,
     };

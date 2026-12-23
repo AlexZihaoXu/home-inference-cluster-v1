@@ -137,7 +137,7 @@ describe("a session", () => {
     expect(p.welcome).toEqual({ t: "welcome", row: expect.any(String), address: `${s.base}/code/${rowOf(p)}`, person: { id: ada.id, name: "Ada" } });
     const [row] = await ada.rows();
     expect(row).toEqual({
-      id: rowOf(p), name: "Session one", folder: "~/x", device: { id: expect.stringMatching(/^[0-9a-f]{32}$/), name: "Fake PC", os: "linux", new: true }, live: true, seenAt: expect.any(Number),
+      id: rowOf(p), name: "Session one", folder: "~/x", device: { id: expect.stringMatching(/^[0-9a-f]{32}$/), name: "Fake PC", os: "linux", new: true, paired: false }, live: true, seenAt: expect.any(Number),
       state: "idle", since: expect.any(Number), ended: "done", model: "nemochonk-nano-95b", level: "medium", context: { used: 41_200, size: 300_000 }, replies: false,
     });
     p.is("working");

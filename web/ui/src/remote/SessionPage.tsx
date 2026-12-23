@@ -43,6 +43,8 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
   const where = known.current?.device.name ?? "that computer";
 
   const isNew = known.current?.device.new === true;
+  /** It says that replies are on, but no code was ever typed here: who knows whose it is. */
+  const unproven = known.current?.device.paired === false;
 
   const [ended, setEnded] = useState(false);
   const listed = !!row?.live;
@@ -113,7 +115,7 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
               ) : live.replies ? (
                 <>
                   {/* It says itself that it takes replies: nobody typed a code here. */}
-                  {isNew && <p className="px-2 text-[14px] leading-5 text-pretty text-muted-foreground">This computer is new here: only write to it if you shared this session yourself.</p>}
+                  {unproven && <p className="px-2 text-[14px] leading-5 text-pretty text-muted-foreground">This computer was never allowed with a code here: only write to it if you shared this session yourself.</p>}
                   <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} onSend={send} onStop={stop} />
                 </>
               ) : null}

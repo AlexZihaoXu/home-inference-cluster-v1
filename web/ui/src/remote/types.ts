@@ -10,7 +10,7 @@ export interface Row {
   name: string;
   folder: string;
   /** `new`: seen for the first time, for a day or until it's paired. */
-  device: { id: string; name: string; os?: string; new?: boolean };
+  device: { id: string; name: string; os?: string; new?: boolean; /** A code was typed for it once. */ paired?: boolean };
   live: boolean;
   seenAt: number;
   state: SessionState | null;

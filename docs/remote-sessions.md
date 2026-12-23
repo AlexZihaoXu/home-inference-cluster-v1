@@ -113,7 +113,8 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 
 - **A row:** `id`, `name`, `folder`, `device {id, name, os, new}`, `live`, `seenAt`, and while live `state`, `since`, `ended`, `model`, `level`,
   `context`, `replies` (else null). The device's id is the server's own, not pi's. It's `new`
-  when this person's HIC sees it for the first time, for a day or until it took a code typed on the page; that pi says it takes replies isn't enough. A session's page is `/code/ROW`.
+  when this person's HIC sees it for the first time, for a day or until it took a code typed on the page; that pi says it takes replies isn't enough. A session's page is `/code/ROW`. `paired`: a code was typed for it once. Until then the page says
+  that one should only type what stands on one's own screen.
 - **The rows' stream** begins with `rows {rows}`, which replaces all, then `row {row}` (new or changed) and `removed {id}`.
 - **A session's stream** begins with `state`, `facts`, `replies`; 409 while it's offline. The data are the fields of pi's messages, without
   `t` and `to`. `snap` with `n: 0` starts over. `gone {why}`: `lost` (the stream stays, and goes on with a new `snap` when pi is back) or
