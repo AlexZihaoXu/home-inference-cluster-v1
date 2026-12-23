@@ -20,6 +20,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { FILES_PROMPT } from "./files/prompt.ts";
 import { cleanTitle as fileTitle } from "./files/tools.ts";
 import type { NodePool, Reply } from "./nodes/pool.ts";
+import type { Pictures } from "./nodes/threads.ts";
 import type { Caller } from "./node-queue.ts";
 import { PHOTOS_PROMPT } from "./photos/prompt.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
@@ -114,6 +115,7 @@ const ZERO_USAGE: Usage = {
 export interface HistoryItem {
   role: "user" | "assistant";
   text: string;
+  /** `data`: base64, or what stands for it until it's sent (`pictureRef`). */
   images?: Array<{ data: string; mimeType: string }>;
   /** A reply that used tools: its model turns, calls and results. */
   steps?: StoredSteps | null;
@@ -271,12 +273,14 @@ export class NodeClient {
     since?: number;
     signal: AbortSignal;
     sink: GenerateSink;
+    /** Reads the history's images, when a node needs them. */
+    pictures?: Pictures;
     tools?: AgentTool[];
     /** Teach the model to answer with widgets. */
     widgets?: boolean;
   }): Promise<GenerateResult> {
     // Just after the start, or while nothing is known yet: what do the nodes say?
-    const caller: Caller = { chat: opts.sessionId, person: opts.person, category: "chat", since: opts.since ?? performance.now(), onWait: opts.sink.waiting };
+    const caller: Caller = { chat: opts.sessionId, person: opts.person, category: "chat", since: opts.since ?? performance.now(), onWait: opts.sink.waiting, pictures: opts.pictures };
     if (!this.info) await this.pool.look();
     const model = this.modelFor(caller);
     const tools = opts.tools?.length && this.info?.capabilities?.tools === true ? opts.tools : [];

@@ -18,6 +18,7 @@ name of a model.
 7. [Limits](#7-limits)
 8. [What isn't here](#8-what-isnt-here)
 9. [Coding agents: pi and opencode](#9-coding-agents-pi-and-opencode)
+10. [Sending only what's new](#10-sending-only-whats-new)
 
 ## 1. Examples
 
@@ -108,6 +109,7 @@ search, files or widgets of ours.
 | `tools`, `tool_choice` | functions |
 | `reasoning_effort` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` (or `max`); one the model doesn't have becomes the nearest. Also `reasoning.effort`, `reasoning.enabled`, `chat_template_kwargs.reasoning_effort`, `chat_template_kwargs.enable_thinking` and `enable_thinking`, for programs that use those |
 | `response_format` | passed on to the engine. The current one only does `{"type": "text"}` and refuses the others |
+| `thread` | not OpenAI's: [Sending only what's new](#10-sending-only-whats-new) |
 
 **Images** have to be in the request itself, as `data:image/png;base64,…` (or JPEG, GIF, BMP), in user messages. Links
 aren't opened. More: [node-api.md, Images](node-api.md#images).
@@ -150,9 +152,11 @@ someone else's turn. To the program that is only a pause.
 | 401 | `missing_api_key`, `invalid_api_key` | no key, or one that doesn't work (the message says why) |
 | 403 | `https_required` | the request came over plain `http://`: use `https://`, and replace the key it was sent with |
 | 404 | `model_not_found`, `unknown_url` | |
+| 400 | `invalid_encoding` | the body isn't what `Content-Encoding` says |
 | 405 | `method_not_allowed` | |
+| 409 | `thread_unknown` | only with `thread.base`: send all messages ([Sending only what's new](#10-sending-only-whats-new)) |
 | 413 | `payload_too_large` | over 32 MiB |
-| 415 | `unsupported_media_type` | not `Content-Type: application/json` |
+| 415 | `unsupported_media_type`, `unsupported_encoding` | not `Content-Type: application/json`; packed in a way that isn't known here |
 | 421 | `unknown_host` | the server was reached under a name it doesn't know (`allowed_hosts` in its config) |
 | 429 | `too_many_requests`, `too_much_at_once` | see [Limits](#7-limits) |
 | 429 | `too_many_wrong_keys` | many tries with keys that don't work; working keys aren't held up |
@@ -172,8 +176,8 @@ someone else's turn. To the program that is only a pause.
 ## 7. Limits
 
 - 10 requests at the same time with one key and 20 over all keys of one person, waiting ones included.
-- 32 MiB for one request, images included; 64 MiB for all of one person's running requests, 96 MiB for everyone's.
-- 5,000 messages and 512 tools in one request.
+- 32 MiB for one request, unpacked, with images and the earlier messages of its conversation; 64 MiB for all of one person's running requests, 96 MiB for everyone's.
+- 5,000 messages (earlier ones included) and 512 tools in one request.
 - No limits on tokens.
 
 ## 8. What isn't here
@@ -182,6 +186,8 @@ someone else's turn. To the program that is only a pause.
 - **Web pages of other sites can't use the API from the browser:** there are no CORS headers, so browsers block that. A key
   in a web page would be readable by its visitors anyway. Programs, scripts, servers and desktop apps aren't affected.
 - Prompts and answers aren't stored or logged. Kept are the numbers: when, which key, which model, how many tokens, how long.
+  The node that writes keeps a conversation in its memory for about 10 minutes after its last request, so that it needn't be
+  sent there again.
 
 ## 9. Coding agents: pi and opencode
 
@@ -246,3 +252,85 @@ until you delete it in **Settings > API keys**.
 | `GET /v1/setup/opencode` | what to put in `opencode.json`; with `?default=MODEL` also the default |
 
 With `?provider=host` the last three have the server under its host name, as the scripts write it; without, as `inference-v1`.
+
+## 10. Sending only what's new
+
+A client in OpenAI's format sends the whole conversation with each request, and an agent does so at every step. With many
+pictures that is megabytes each time. **Nothing has to be done about it:** from the server on only what's new travels. But a
+program can save the way to the server too, by sending only the messages the server doesn't have, and by packing its requests.
+
+### Only the new messages
+
+```sh
+# 1. Everything, with "thread": {}
+curl -i https://YOUR-SERVER/v1/chat/completions -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" \
+  -d '{"model": "MODEL", "thread": {}, "messages": [{"role":"user","content":"Hello!"}]}'
+# HTTP/2 200
+# x-thread: f68f0793d491433c8899930ba475607e4a477aceeca3857ed514e2d510fe8f2d
+
+# 2. From then on: the name from X-Thread as "base", the answer, and what's new
+curl -i … -d '{"model": "MODEL", "thread": {"base": "f68f0793…"}, "messages": [{"role":"assistant","content":"Hi!"}, {"role":"user","content":"Tell me more."}]}'
+```
+
+| | |
+|---|---|
+| `thread` missing | an ordinary request |
+| `"thread": {}` | `messages` are the whole conversation; please remember it |
+| `"thread": {"base": NAME}` | `messages` go after the conversation NAME. They may be empty: the same once more |
+| header `X-Thread` in the answer | the name of the conversation up to the last message of this request. **Without it, it isn't remembered:** send everything next time |
+| `409` `thread_unknown` | the server doesn't have NAME, or not any more. Nothing was written. Send everything |
+
+All other fields come with every request as ever: `model`, `tools`, `reasoning_effort`, … The answer isn't part of what is
+remembered: the program sends it back as an assistant message in front of the new ones, as it would anyway.
+
+**Names** are hashes that the program can compute itself. `name₀` is the SHA-256 of the text `inference-thread-v1`; `nameᵢ` is the
+SHA-256 of the 32 bytes of `nameᵢ₋₁` followed by message *i*: **the bytes of its JSON object exactly as they are sent**, in UTF-8,
+from `{` to `}`, without what stands between the messages. Written as 64 lower-case hex digits.
+
+```js
+import { createHash } from "node:crypto";
+const sha = (...parts) => parts.reduce((h, p) => h.update(p), createHash("sha256")).digest();
+let name = sha("inference-thread-v1");
+for (const m of messages) name = sha(name, JSON.stringify(m)); // and the same text has to be in the request
+name.toString("hex");
+```
+
+Nothing is normalised, so that two programs can't disagree about it: another order of the keys, a space or `\u00e9` for `é` make another
+name, and then the server doesn't know it. [`thread-cases.json`](../web/server/test/thread-cases.json) has examples to test
+with. A simple program can also do without computing: it uses the last `X-Thread`, as long as it only adds messages.
+
+**What a program has to do**
+
+1. Turn each message into JSON once, and compute the names of all beginnings of the conversation.
+2. Find the longest beginning whose name the server has given it in an `X-Thread`. That is the `base`; send the messages after
+   it. There is none: send all, with `"thread": {}`. This way a message written anew, a branch and a retry work by themselves: they
+   have an earlier beginning in common.
+3. Keep `X-Thread` when it equals the name the program has for the conversation. (If it never does, the program computes it
+   otherwise than the server: leave `thread` out.) Every beginning of a remembered conversation can be a `base`, too.
+4. At `thread_unknown`: forget that name and send everything, **once**. If that fails, it's an ordinary error.
+   - It is a `409` when the server knows at once.
+   - In a stream that had to wait for its turn it comes **as the first event** (`data: {"error": {… "code": "thread_unknown"}}`, before any
+     chunk): the status was sent before.
+   - An answer in one piece that has waited for more than a minute can only break off ([Waiting](#5-waiting)). Use streams.
+   - The official OpenAI clients try a `409` again by themselves, with the same body. Handle it below them, in their `fetch`.
+
+[`thread-client.ts`](../web/server/test/thread-client.ts) does all of this in a `fetch` for the official client, with nothing but Node's own modules:
+`new OpenAI({ …, fetch: onlyWhatsNew() })`.
+
+**Good to know**
+
+- The server remembers for about 10 minutes after a conversation's last request, in memory only, and with limited room: any name
+  can be gone at any time. Nothing is lost by it but the time to send everything.
+- Names belong to the person, not to the key: another key of the same person can go on. For anyone else a name is
+  as unknown as one that never was. What else stands in `thread` is ignored.
+- The [limits](#7-limits) are on the whole conversation, however it was sent, and `usage` counts all of it.
+- A server that doesn't know `thread` ignores it and sends no `X-Thread`. So a program needs no other check: without the header
+  it never sends a `base`.
+
+### Packed requests
+
+A request body may be packed: `Content-Encoding: gzip` or `zstd` (one of them, once). Text gets three to five times smaller, a
+picture in base64 a quarter. The 32 MiB are counted unpacked.
+
+Every answer under `/v1` says so in a header, `Accept-Encoding: gzip, zstd`. Send the first request unpacked, and pack when that
+header has been seen: a server that can't unpack answers with an error.

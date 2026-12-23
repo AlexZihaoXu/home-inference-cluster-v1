@@ -53,7 +53,7 @@ type Info struct {
 // ChatRequest is a request the node has already checked, with sampling values filled from model defaults.
 type ChatRequest struct {
 	Model          string
-	Messages       json.RawMessage
+	Messages       []json.RawMessage // each as it was sent; not to be changed, they may be shared
 	Tools          json.RawMessage
 	ToolChoice     json.RawMessage
 	ResponseFormat json.RawMessage

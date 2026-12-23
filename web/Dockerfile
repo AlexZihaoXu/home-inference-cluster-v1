@@ -48,6 +48,9 @@ USER ${APP_UID}:${APP_GID}
 # The mock node for UI work without a GPU (dev only; not in the runtime image).
 FROM base AS mock
 COPY dev/mock-node.ts dev/mock-admin.ts dev/samples.ts dev/widget-samples.ts dev/file-samples.ts dev/long-samples.ts /app/
+# How it names conversations is the server's code.
+COPY server/src/nodes/threads.ts /server/src/nodes/
+COPY server/src/outside/slices.ts /server/src/outside/
 EXPOSE 8491
 CMD ["bun", "/app/mock-node.ts", "--host", "0.0.0.0", "--port", "8491"]
 

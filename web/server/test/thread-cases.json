@@ -1,0 +1,84 @@
+{
+  "start": "c11aa6253c517b13640506f3429754abbddabc0413dbf57b03412eb5e70759d2",
+  "cases": [
+    {
+      "about": "one message",
+      "messages": "[{\"role\":\"user\",\"content\":\"Hello!\"}]",
+      "names": [
+        "f68f0793d491433c8899930ba475607e4a477aceeca3857ed514e2d510fe8f2d"
+      ]
+    },
+    {
+      "about": "a conversation with a tool, as JSON.stringify writes it",
+      "messages": "[{\"role\":\"system\",\"content\":\"Be brief.\"},{\"role\":\"user\",\"content\":\"What time is it?\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"get_time\",\"arguments\":\"{\\\"tz\\\":\\\"UTC\\\"}\"}}]},{\"role\":\"tool\",\"content\":\"12:00\",\"tool_call_id\":\"call_1\"},{\"role\":\"assistant\",\"content\":\"Noon.\"}]",
+      "names": [
+        "24248b54e2a5577efecfffabd371ebe25a54c144167335ace070f3cb77d7d8c4",
+        "e9d2f9685c865823f70c3f28914a2215d3bb689b92720aa2de52f7b316bfb430",
+        "e4b52a62858f23aed7aa692274d800107f8d9fb958f470f50f8f3e14c373167c",
+        "b3ab36280f7fb4ab75662a41ab0f48e97dd50636f51190ee969bf9ea3062c20f",
+        "080ee286707ed2c8e71759b5f062e94750990890737b8cb8dc2eb5db0522172f"
+      ]
+    },
+    {
+      "about": "the same, with other spaces and key order: other names",
+      "messages": "[{ \"content\" : \"Hello!\",\n  \"role\":\t\"user\" }]",
+      "names": [
+        "ec629fb3fec1e72d274766943783fedb4acfad54398c141ac4401f3145af4d9a"
+      ]
+    },
+    {
+      "about": "the spaces around and between messages don't count",
+      "messages": " \n[ {\"role\":\"user\",\"content\":\"Hello!\"} ,\n\t{\"role\":\"assistant\",\"content\":\"Hi.\"} ]\r\n",
+      "names": [
+        "f68f0793d491433c8899930ba475607e4a477aceeca3857ed514e2d510fe8f2d",
+        "2fb0ec8754089b2d3ef663abeb78351650e4837474a12ccd749ecbd2aeecafef"
+      ]
+    },
+    {
+      "about": "escapes stay as they are",
+      "messages": "[{\"role\":\"user\",\"content\":\"\\u0048ello\\/\\u00e9\\ud83d\\ude00\"},{\"role\":\"user\",\"content\":\"Hello/\u00e9\ud83d\ude00\"}]",
+      "names": [
+        "056d35b379340af92b8f3937857fd3a243a92c90982707586fbd39f4fbcd02a6",
+        "6ea3f9967519788950219169891e5436d71c0ec2ed8f81d2ad78449b319ccd6b"
+      ]
+    },
+    {
+      "about": "half a pair, a zero byte and line separators",
+      "messages": "[{\"role\":\"user\",\"content\":\"\\ud83d \\u0000 \u2028 \\u2028\"}]",
+      "names": [
+        "a000c7af5a4d16c4159aa935cda48a642a02529a1a7bb1522b0fb7f04ec39e39"
+      ]
+    },
+    {
+      "about": "brackets, quotes and backslashes in texts",
+      "messages": "[{\"role\":\"user\",\"content\":\"]}, {\\\"role\\\": [\\\\\"},{\"role\":\"user\",\"content\":\"\\\\\\\\\\\"\",\"x\":[[{\"y\":\"]\"}],{}]}]",
+      "names": [
+        "6056f1922f3ed97e7849cbbe682bf86394e76ef1bc09b7340e9bae9c5108a849",
+        "865d1e5391019e08279827a96e28c591ae2b27cd3d585813e5502cd7e3809d47"
+      ]
+    },
+    {
+      "about": "numbers as they are written",
+      "messages": "[{\"role\":\"user\",\"content\":\"a\",\"n\":1.0},{\"role\":\"user\",\"content\":\"a\",\"n\":1},{\"role\":\"user\",\"content\":\"a\",\"n\":1e3,\"m\":-0,\"big\":12345678901234567890}]",
+      "names": [
+        "7be0d04c76abde1a2dc7033b863b86d3693ee10e907bfaa51d767b818be91488",
+        "ca604a27b539534bff5797fdb9eaf4e5c0867d3f5c451d7951d46052291caacd",
+        "c9cd411e35df588bf5a4065efbaf11fb7e6abf3d90e2b6362c2707e54d5c3b04"
+      ]
+    },
+    {
+      "about": "a key twice, an empty text, a number as a key",
+      "messages": "[{\"role\":\"user\",\"role\":\"user\",\"content\":\"\",\"2\":0,\"1\":0}]",
+      "names": [
+        "0157aa27a9816eddd6d82d6e7fba3855d5c6352a3488e06ea6dbbd32828d58f8"
+      ]
+    },
+    {
+      "about": "a picture",
+      "messages": "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Look:\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgo=\"}}]}]",
+      "names": [
+        "2c757db85d5589d53a7dac8aa8809403071ee19002f2d7e1cc114381d8858c0c"
+      ]
+    }
+  ]
+}

@@ -116,6 +116,21 @@ func (w *Watchdog) read(withDisk bool) Reading {
 	return r
 }
 
+// From here on memory that isn't needed is given up: this much above the RAM limit, or so much left below the unit's own.
+const (
+	marginGiB     = 0.5
+	cgroupRoomGiB = 0.75
+)
+
+// NearLimit tells whether so little RAM is left that the engine could soon be stopped, by the watchdog or by the system.
+func (w *Watchdog) NearLimit() bool {
+	if room, ok := w.FS.ReadCgroupRoom(); ok && room < cgroupRoomGiB {
+		return true
+	}
+	m, ok := w.FS.ReadMemory()
+	return ok && w.Limits.Enabled && m.AvailableGiB() < w.Limits.MinRAMGiB+marginGiB
+}
+
 // Preflight returns a reason not to start the engine now, or "". Every limit counts, without waiting for a second
 // reading.
 func (w *Watchdog) Preflight() string {

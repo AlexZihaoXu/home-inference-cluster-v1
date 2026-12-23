@@ -75,9 +75,11 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
   | 404 | `not_found`, `model_not_found`, `no_engine`, `web_disabled`, `resume_not_found` | `no_engine`: chat on a proxy-only node; `web_disabled`: the web proxy is off; `resume_not_found`: no such paused reply (section 4) |
   | 405 | `method_not_allowed` | |
   | 409 | `conflict`, `operation_in_progress`, `no_engine` | engine already running/stopped, another start/stop/restart is running, or no engine (proxy-only) |
+  | 409 | `thread_unknown` | the conversation named in `thread.base` isn't remembered: send all of it ([Sending only what's new](#sending-only-whats-new)) |
   | 412 | `precondition_failed` | `If-Match` does not match the settings version |
-  | 413 | `payload_too_large` | body over `limits.max_body_mib` |
-  | 415 | `unsupported_media_type` | body is not `application/json` |
+  | 413 | `payload_too_large` | body over `limits.max_body_mib`, unpacked and with the remembered messages it goes on from |
+  | 415 | `unsupported_media_type` | body is not `application/json`, or packed in another way than gzip |
+  | 400 | `invalid_encoding` | the body isn't the gzip that `Content-Encoding` says |
   | 429 | `queue_full`, `web_busy` | all slots busy and the queue is full; too many web fetches at once; `Retry-After` |
   | 502 | `engine_error`, `fetch_failed` | the engine failed; the web fetch failed (DNS, connect, TLS, redirects) |
   | 503 | `engine_unavailable`, `queue_timeout`, `web_unavailable` | engine starting, draining, stopped or tripped; the web fetcher is not running; `Retry-After` |
@@ -88,6 +90,8 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
 - **No CORS headers.** Browsers cannot call the node directly; the web UI's server does.
 - **Limits**: body size (`max_body_mib`, default 32), 60 s to send the body, 10 s for headers, request time
   (`request_timeout_s`, default 1 h), queue wait (`queue_timeout_s`, default 300 s).
+- **Packed bodies**: a request may come with `Content-Encoding: gzip` (one `gzip`, nothing else; `request_encodings` in
+  `/v1/node/info` says so). The body limit is on the unpacked size and holds while it's unpacked.
 - **Streams** (`text/event-stream`) send a `: keep-alive` comment when nothing else was sent for `keepalive_s`
   (default 5 s), from the very start. Proxies such as Cloudflare close connections idle for about 100 s; a long
   prompt can take longer than that to read.
@@ -131,6 +135,7 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
 | `tools`, `tool_choice` | models with `tools` only |
 | `response_format` | passed to the engine; strata accepts only `{"type":"text"}` |
 | `reasoning_effort` and friends | see [Thinking effort](#5-thinking-effort) |
+| `thread` | remember the conversation, or go on with a remembered one: see [Sending only what's new](#sending-only-whats-new) |
 | `pause_after`, `resume_id` | write a long reply in parts: see [Pausing and resuming](#pausing-and-resuming) |
 | `n` | must be 1 |
 | `logprobs` | not supported (400 if true) |
@@ -226,8 +231,8 @@ tokens = (W/28) · (H/28) + H/28. They count in `usage.prompt_tokens` and agains
 | 4032 × 3024 phone photo | 1540 × 1176 | 2,352 |
 
 **Body size.** Base64 makes an image about a third larger (a 3 MiB photo is 4 MiB of JSON). OpenAI-style clients
-send the whole conversation each turn, so every earlier image is sent again: the 32 MiB cap is for all images of
-the conversation together, about 24 MiB of image files. A larger body gets `413 payload_too_large`. Shrinking
+send the whole conversation each turn, so every earlier image is sent again (unless they [send only what's
+new](#sending-only-whats-new)): the 32 MiB cap is for all images of the conversation together, about 24 MiB of image files. A larger body gets `413 payload_too_large`. Shrinking
 images to 1540 px on the longest side before sending costs nothing in quality (the engine does it anyway).
 
 **Image errors** (all `400`, `param` like `messages[2].content[1]`):
@@ -274,6 +279,45 @@ on; the node keeps no queue of paused replies. Both fields need `"stream": true`
   and loses it when it restarts. An unknown, used or expired id gives `resume_not_found`, as an `error` event since the
   stream has begun. `queue_full` (429) and `queue_timeout` leave the paused reply as it was: try again.
 - Free a paused reply you won't resume: `DELETE /v1/chat/completions/{resume_id}`.
+
+### Sending only what's new
+
+OpenAI-style clients send the whole conversation each turn, pictures included. The node can remember it instead, so that
+the next request brings only the messages that came since. Nodes with `capabilities.threads: true` in `/v1/node/info` can.
+
+```json
+{"model": "…", "thread": {"scope": "u1"}, "messages": [ALL MESSAGES]}
+{"model": "…", "thread": {"scope": "u1", "base": "f68f0793…"}, "messages": [ONLY THE NEW ONES]}
+```
+
+1. With `thread`, the node remembers the request's messages. The answer's header `X-Thread` has the **name** of the
+   conversation up to the last message of the request (64 hex digits). Without that header it isn't remembered.
+2. The next request sends that name as `thread.base`, and the messages after it: first the assistant message that was the
+   answer, in the client's own words, then the new ones. The node never adds an answer by itself: what the model reads is
+   what the client sends. All other fields, tools included, come with each request (packed, 40 KB of tools are 8 KB).
+3. `409 thread_unknown`: the node doesn't have it. It says so before the request waits for a slot or anything runs. Send
+   all messages, once.
+
+**Names.** `name₀` = SHA-256 of the text `inference-thread-v1`; `nameᵢ` = SHA-256 of the 32 bytes of `nameᵢ₋₁` followed by
+message *i*. A message is the bytes of its JSON object exactly as they stand in the (unpacked) body, from `{` to `}`; spaces
+and commas between messages don't count. Nothing is normalised: another key order, `\u00e9` for `é` or `1.0` for `1` is another
+message, and so gets another name, never a wrong answer. [`thread-cases.json`](../web/server/test/thread-cases.json) has
+examples; the tests of the node, the web server and the example client read it.
+
+- **Every name on the way works as a base**, not only the last: to write the last message anew, to branch, or to ask once
+  more (with `messages` empty or left out). Clients can compute the names of all beginnings themselves.
+- **Scope** (up to 128 of `A-Z a-z 0-9 _ -`): conversations are only found with the same node key and the same scope.
+  For all others the answer is the same `thread_unknown` as for one that never was. A caller that serves several people gives
+  each their own scope.
+- **How long**: in memory only, until `threads.ttl_s` (default 10 minutes) after the last request with it has ended. Never on disk or in
+  a log, and gone with a restart (`started_at` in the info changes).
+- **How much**: `threads.max_mib` (default 256) over all scopes. What conversations have in common is kept once. When it's
+  full, the oldest go first, of the scope that has the most. A conversation that doesn't fit at all is answered, but not
+  remembered. Nor is anything while the machine, or the unit's own memory limit, is nearly out of memory: everything is dropped then.
+- **Limits** hold for the whole: remembered and new messages together may have `limits.max_body_mib`.
+- With `resume_id`, `thread` with the same scope and the name of the request's conversation as `base` only keeps it from
+  running out while a long reply is written in parts. There it is never an error.
+- Requests without `thread` are answered as ever, and nothing of them is remembered.
 
 **Cancelling**: when the client disconnects, the node cancels the engine request. Strata notices at its next
 write, so a request cancelled during a long prompt still finishes reading the prompt (its slot stays busy
@@ -367,7 +411,8 @@ out while thinking has `truncated_in_thinking: true` (see above).
 ## 7. Node info, load and stats
 
 **`GET /v1/node/info`**: `name`, `version`, `api_version`, `go_version`, `started_at`, `uptime_s`, `adapter`,
-`engine: {name, version, state}`, `capabilities: {chat, web_fetch}` and `web: {enabled, methods}`. The web UI finds
+`engine: {name, version, state}`, `capabilities: {chat, web_fetch, threads}`, `threads: {ttl_s, max_bytes}`,
+`request_encodings` (`["gzip"]`) and `web: {enabled, methods}`. Older nodes have neither `threads` nor `request_encodings`. The web UI finds
 proxy nodes by `capabilities.web_fetch`. A proxy-only node has `adapter: "none"`, engine state `none` and
 `capabilities.chat: false`.
 
@@ -386,7 +431,8 @@ available, used, swap total, swap used), `gpus` (per AMD GPU: `pci`, `vram_used_
 `sclk_mhz`, `mclk_mhz`; `null` when a card does not report a value), `disks` (by role: `root`, `state`,
 `checkpoints`; free and total bytes, no paths), `checkpoints` (`enabled`, `bytes`, `files`), `engine` (state,
 since, slots busy, queue, last error, last exit), `watchdog` (`active`, limits and the last events; not active on a
-proxy-only node), `web` (`enabled`; when on also `fetcher` `up`/`down`, `active`, `requests_total`,
+proxy-only node), `threads` (`enabled`, `bytes`, `max_bytes`, `ttl_s`, `conversations`, `messages`: how much is remembered),
+`web` (`enabled`; when on also `fetcher` `up`/`down`, `active`, `requests_total`,
 `failed_total`, `refused_total`).
 
 Power limit and fan are **read-only**. No endpoint or setting changes them.
@@ -493,6 +539,8 @@ others). See [`node/config.example.json`](../node/config.example.json). Unknown 
 
 - `node.name`, `listen` (address, port, optional `tls_cert`/`tls_key`), `allowed_sources`, `keys`.
 - `limits`: body size, queue, timeouts, keep-alive, drain.
+- `threads` (optional): how much of the conversations is remembered ([Sending only what's new](#sending-only-whats-new)):
+  `max_mib` (256; 0 = off) and `ttl_s` (600). With a full store the node's process took 375 MB instead of 14 (measured).
 - `engine`: `adapter`, `binary`, `env` (fixed environment, e.g. `LD_LIBRARY_PATH`; `STRATA_*` are settings),
   `internal_port`, `ckpt_dir` (`auto` = `~/.cache/nemochonk-ckpt`, a path, or empty for none), `autostart`,
   timeouts, and the initial `settings`.
@@ -548,8 +596,10 @@ How the web UI uses all this (choosing a node, configuring one, where the keys a
 - **Token limits**: Anthropic `max_tokens` with thinking includes the budget too, so pass it as
   `max_completion_tokens`.
 - **Images**: send uploads as `image_url` data URLs in user messages (see [Images](#images)). Convert HEIC/WebP
-  to JPEG or PNG and shrink to 1540 px on the longest side before sending; all earlier images go out again each
+  to JPEG or PNG and shrink to 1540 px on the longest side before sending; all earlier images count again each
   turn, so keep the conversation's images under about 24 MiB together.
+- **Only what's new**: the web server uses `thread` for all of its callers, with a scope made of the person's id
+  (`web/server/src/nodes/threads.ts`). It keeps names, never content.
 - **Long replies in turns**: with more chats than slots, send `pause_after` and let someone else write between two parts
   (see [Pausing and resuming](#pausing-and-resuming)). `limits.request_timeout_s` applies to each part.
 - Use streaming for long prompts: a non-streaming request sends no bytes until the reply is done, and proxies may

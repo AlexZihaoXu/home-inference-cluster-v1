@@ -210,9 +210,9 @@ func (a *Adapter) Info(ctx context.Context) engine.Info {
 	return engine.Info{Name: "strata-nemochonk", Version: a.version}
 }
 
+// engineReq is a request without its messages: see bodyOf.
 type engineReq struct {
 	Model          string          `json:"model"`
-	Messages       json.RawMessage `json:"messages"`
 	Stream         bool            `json:"stream"`
 	MaxTokens      int             `json:"max_completion_tokens"`
 	Temperature    *float64        `json:"temperature,omitempty"`
@@ -265,10 +265,35 @@ type chunk struct {
 	} `json:"error"`
 }
 
+// bodyOf adds the messages to a request's other fields. They are read from where they are kept, without a copy: a
+// conversation can have many megabytes of pictures.
+func bodyOf(fields []byte, messages []json.RawMessage) (body func() io.Reader, size int64) {
+	parts := [][]byte{fields}
+	if len(messages) > 0 {
+		parts = [][]byte{fields[:len(fields)-1]}
+		sep := []byte(`,"messages":[`)
+		for _, m := range messages {
+			parts = append(parts, sep, m)
+			sep = []byte(",")
+		}
+		parts = append(parts, []byte("]}"))
+	}
+	for _, p := range parts {
+		size += int64(len(p))
+	}
+	return func() io.Reader {
+		readers := make([]io.Reader, len(parts))
+		for i, p := range parts {
+			readers[i] = bytes.NewReader(p)
+		}
+		return io.MultiReader(readers...)
+	}, size
+}
+
 // Chat sends one request to the engine (always streaming) and turns its chunks into Deltas.
 func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(engine.Delta) error) (*engine.Final, error) {
 	var in any = engineReq{
-		Model: r.Model, Messages: r.Messages, Stream: true, MaxTokens: r.MaxTokens,
+		Model: r.Model, Stream: true, MaxTokens: r.MaxTokens,
 		Temperature: r.Temperature, TopP: r.TopP, MinP: r.MinP, TopK: r.TopK, Seed: r.Seed, Stop: r.Stop,
 		Tools: r.Tools, ToolChoice: r.ToolChoice, ResponseFormat: r.ResponseFormat, Effort: r.Effort,
 		PauseAfter: r.PauseAfter,
@@ -276,11 +301,14 @@ func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(eng
 	if r.ResumeID != "" {
 		in = resumeReq{ResumeID: r.ResumeID, Stream: true, PauseAfter: r.PauseAfter}
 	}
-	body, err := json.Marshal(in)
+	fields, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
 	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, a.base()+"/v1/chat/completions", bytes.NewReader(body))
+	body, size := bodyOf(fields, r.Messages)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, a.base()+"/v1/chat/completions", body())
+	req.ContentLength = size
+	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(body()), nil }
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	resp, err := a.client.Do(req)

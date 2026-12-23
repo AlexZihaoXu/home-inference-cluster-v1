@@ -68,9 +68,10 @@ class Site {
     this.relay = Bun.serve({
       hostname: "127.0.0.1", port: 0, idleTimeout: 0,
       fetch: async (q) => {
-        const body = q.method === "POST" ? await q.text() : undefined;
-        if (body && q.url.endsWith("/v1/chat/completions")) this.sent.push(JSON.parse(body));
-        return fetch(node + new URL(q.url).pathname + new URL(q.url).search, { method: q.method, headers: { authorization: q.headers.get("authorization") ?? "", "content-type": "application/json" }, body, signal: q.signal })
+        const body = q.method === "POST" ? Buffer.from(await q.arrayBuffer()) : undefined;
+        const packed = q.headers.get("content-encoding");
+        if (body && q.url.endsWith("/v1/chat/completions")) this.sent.push(JSON.parse(Buffer.from(packed ? Bun.gunzipSync(body) : body).toString()));
+        return fetch(node + new URL(q.url).pathname + new URL(q.url).search, { method: q.method, headers: { authorization: q.headers.get("authorization") ?? "", "content-type": "application/json", ...(packed ? { "content-encoding": packed } : {}) }, body, signal: q.signal })
           .catch(() => Response.json({ error: { code: "engine_error" } }, { status: 502 })); // it broke off before its answer began
       },
     });
@@ -402,7 +403,8 @@ describe("the official client", () => {
     const next = await ai.chat.completions.create({ model: MODEL, tools: TOOLS, messages: [...messages, m, { role: "tool", tool_call_id: call.id, content: result }] });
     expect(next.choices[0]!.message.content).toContain("Here is what I found");
     // What the client sends back of our answer reaches the node as a proper message.
-    const back = s.sent.at(-1)!.messages[2];
+    expect(s.sent.at(-1)!.messages.map((m: Json) => m.role)).toEqual(["assistant", "tool"]); // the node has the rest
+    const back = s.sent.at(-1)!.messages[0];
     expect(Object.keys(back).sort()).toEqual(["content", "reasoning_content", "role", "tool_calls"]);
 
     const asked: unknown[] = [];
@@ -479,6 +481,7 @@ describe("what reaches the node", () => {
     });
     expect(r.status).toBe(200);
     expect(s.sent).toEqual([{
+      thread: { scope: expect.stringMatching(/^[0-9a-f]{32}$/) },
       model: MODEL, stream: true, stream_options: { include_usage: true }, pause_after: 2048, // the queue's own
       messages: [
         { role: "developer", content: "d" },

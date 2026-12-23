@@ -49,6 +49,7 @@ const WHY: Record<string, string> = {
   timeout: "It ran longer than the node allows.",
   context_length_exceeded: "It was longer than the model's context.",
   payload_too_large: "It was too large.",
+  thread_unknown: "The node no longer had the earlier messages. The program was told to send them again.",
   unauthorized: "The node didn't accept the server's key.",
   model_not_found: "The node doesn't have the model.",
   invalid_request: "The node didn't accept the request.",

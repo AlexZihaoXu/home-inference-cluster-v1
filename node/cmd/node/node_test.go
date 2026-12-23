@@ -117,8 +117,8 @@ func newHarness(t *testing.T, o opts) *harness {
 	if err := cfg.Check(); err != nil {
 		t.Fatal(err)
 	}
-	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	n, err := Build(&cfg, logbuf.New(500), log, true)
+	logs := logbuf.New(500)
+	n, err := Build(&cfg, logs, slog.New(slog.NewJSONHandler(logs.Writer("node"), nil)), true)
 	if err != nil {
 		t.Fatal(err)
 	}

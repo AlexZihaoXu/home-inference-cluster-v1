@@ -9,6 +9,7 @@
 // The node pauses and resumes the reply exactly (docs/node-api.md, Pausing and resuming); a node that can't do that
 // ignores `pause_after` and writes the whole reply in one go.
 
+import { Known, lengthOf, NOT_KNOWN, type Pictures, Talk, tokensIn, UNKNOWN } from "./nodes/threads.ts";
 import { type End, Entry, type Going, type Open } from "./usage/entry.ts";
 import type { Count, Use } from "./usage/ledger.ts";
 
@@ -33,6 +34,8 @@ export interface Caller {
   elsewhere?: () => boolean;
   /** Aborts when the node is taken away at once: what it was writing is over. */
   gone?: AbortSignal;
+  /** The messages have pictures by their id (nodes/threads.ts): this reads them, when they have to be sent. */
+  pictures?: Pictures;
 }
 
 /** Why a request came to nothing. Nothing was written, so another node can have it. */
@@ -225,6 +228,8 @@ const SILENT_MS = 1500;
 const DEAD_MS = 60_000;
 /** How often what a running reply has used is saved, in case the server is killed. */
 const COUNT_MS = 1000;
+/** A body from this size on is worth packing: the tools of an agent alone are 20 to 60 KB, and a fifth of that packed. */
+const PACK_FROM = 1024;
 /** The speed is an average over about this many tokens, the newest. */
 const SPEED_OVER = 5000;
 
@@ -240,10 +245,13 @@ export class NodeQueue {
   private readonly unanswered = new Set<AbortController>();
   private stopped = false;
   private readonly written = { tokens: 0, ms: 0 };
+  /** The conversations the node has. */
+  readonly known = new Known();
 
+  /** `can`: what this node can do, besides what all of them can. */
   constructor(
     slice: number | (() => number),
-    private readonly opt: { fetch?: Fetch; retryMs?: number; silentMs?: number; deadMs?: number; count?: Open; people?: () => number } = {},
+    private readonly opt: { can?: () => { threads: boolean; gzip: boolean }; fetch?: Fetch; retryMs?: number; silentMs?: number; deadMs?: number; count?: Open; people?: () => number } = {},
   ) {
     this.turns = new Turns(Infinity, opt.people);
     this.slice = typeof slice === "number" ? () => slice : slice;
@@ -278,10 +286,11 @@ export class NodeQueue {
     let since = c.since;
     return ((input: string | URL | Request, init: RequestInit) =>
       new Promise<Response>((resolve, reject) => {
-        const { model } = JSON.parse(init.body as string) as Json;
+        const talk = new Talk(JSON.parse(init.body as string) as Json, c.short ? {} : { person: c.person, pictures: c.pictures });
+        const { model } = talk.fields;
         const out = new Out(resolve, c.onWait, new Entry(this.opt.count, { person: c.person, category: c.category ?? "chat", key: c.key, model: String(model), since }));
         since = undefined;
-        this.write(c, turn, String(input), init, out).then((failed) => failed && out.refuse(failed, reject), reject).finally(() => {
+        this.write(c, turn, String(input), init, talk, out).then((failed) => failed && out.refuse(failed, reject), reject).finally(() => {
           out.wait(false);
           leave(turn);
         });
@@ -292,9 +301,11 @@ export class NodeQueue {
    * Writes one reply, slice by slice, into `out`. When it comes to nothing before anything was written, it says why and
    * leaves `out` as it is, for another try. Rejects when it was stopped.
    */
-  async write(c: Caller, turn: Turn, url: string, init: RequestInit, out: Out): Promise<Failed | null> {
+  async write(c: Caller, turn: Turn, url: string, init: RequestInit, talk: Talk, out: Out): Promise<Failed | null> {
     const post: Fetch = this.opt.fetch ?? fetch;
-    const body = JSON.parse(init.body as string) as Json;
+    const body = talk.fields;
+    const can = this.opt.can?.() ?? { threads: false, gzip: false };
+    const known = can.threads ? this.known : null;
     const signal = AbortSignal.any([out.closed, ...(init.signal ? [init.signal] : []), ...(c.gone ? [c.gone] : [])]);
     const stopped = () => out.closed.aborted || init.signal?.aborted === true;
     const all = new Joined(out, (n, ms) => this.measured(n, ms));
@@ -308,7 +319,7 @@ export class NodeQueue {
       if (!entry.kept || this.stopped) return;
       const counts = begun || (accepted && stopped());
       const { waited, ...times } = all.times();
-      entry.save(all.count(() => (counts ? guessInput(body) : 0)), { counts, ...times, waited: asked ? waited : end ? performance.now() - out.since : null }, end);
+      entry.save(all.count(() => (counts ? talk.tokens : 0)), { counts, ...times, waited: asked ? waited : end ? performance.now() - out.since : null }, end);
     };
     let end: End | undefined; // stays open when another node can still have it
     this.counting.add(save);
@@ -327,24 +338,53 @@ export class NodeQueue {
       return post(`${url}/${id}`, { method: "DELETE", redirect: "manual", headers: init.headers, signal: AbortSignal.timeout(5000) }).catch(() => {});
     };
 
+    /** One request to the node. `messages`: as JSON, for the first slice. */
+    const send = async (fields: Json, messages?: string): Promise<Response> => {
+      const json = JSON.stringify({ ...fields, stream: true, stream_options: { include_usage: true }, pause_after: turn.left });
+      let data: string | Uint8Array<ArrayBuffer> = messages === undefined ? json : `${json.slice(0, -1)},"messages":[${messages}]}`;
+      const headers = new Headers(init.headers);
+      if (can.gzip && data.length >= PACK_FROM) {
+        data = Bun.gzipSync(data, { level: 1, library: "libdeflate" });
+        headers.set("Content-Encoding", "gzip");
+      }
+      const dead = new AbortController();
+      const life = setTimeout(() => dead.abort(new Error("the node went silent")), this.opt.deadMs ?? DEAD_MS);
+      silence = dead;
+      this.unanswered.add(dead);
+      return post(url, { ...init, headers, redirect: "manual", signal: AbortSignal.any([signal, dead.signal]), body: data }).finally(() => {
+        clearTimeout(life);
+        this.unanswered.delete(dead);
+      });
+    };
+    let silence = new AbortController(); // ends the request of now
+
+    /** The first slice: the messages the node doesn't have, or all of them when it turns out to have none. */
+    const begin = async (whole = false): Promise<Response | { error: Json; status: number }> => {
+      const load = await talk.load(known, whole, signal);
+      if (!load) return { error: NOT_KNOWN, status: 409 };
+      const { from, name } = load;
+      const thread = known && talk.nodeScope ? { thread: { scope: talk.nodeScope, ...(from ? { base: from.toString("hex") } : {}) } } : {};
+      const res = await send({ ...body, ...thread }, load.json).finally(load.done);
+      talk.kept = res.headers.get("x-thread") === name.toString("hex");
+      if (known && talk.kept) load.keep(known);
+      if (res.status !== 409 || !known || !from) return res;
+      const error = await errorOf(res);
+      if (error.code !== UNKNOWN) return { error, status: 409 };
+      talk.lost(known, from);
+      return talk.needs ? { error: NOT_KNOWN, status: 409 } : begin(true); // once: now there is no `from`
+    };
+
     /** One slice. `error`: the node's error; `clean`: nothing was written before it. */
     const part = async (): Promise<{ error?: Json; status?: number; clean?: boolean; next?: string; ended?: boolean }> => {
-      const ask = resumeId ? { model: body.model, resume_id: resumeId } : body;
-      const dead = new AbortController();
+      const res = resumeId ? await send({ model: body.model, resume_id: resumeId, ...(known ? { thread: talk.thread } : {}) }) : await begin();
+      if (!(res instanceof Response)) return { ...res, clean: true };
+      const dead = silence;
       const deadMs = this.opt.deadMs ?? DEAD_MS;
-      let life = setTimeout(() => dead.abort(new Error("the node went silent")), deadMs);
+      let life: ReturnType<typeof setTimeout> | undefined;
       const alive = () => {
         clearTimeout(life);
         life = setTimeout(() => dead.abort(new Error("the node went silent")), deadMs);
       };
-      this.unanswered.add(dead);
-      const res = await post(url, {
-        ...init, redirect: "manual", signal: AbortSignal.any([signal, dead.signal]),
-        body: JSON.stringify({ ...ask, stream: true, stream_options: { include_usage: true }, pause_after: turn.left }),
-      }).finally(() => {
-        clearTimeout(life);
-        this.unanswered.delete(dead);
-      });
       if (!res.ok) return { error: await errorOf(res), status: res.status, clean: true };
       accepted = true;
       if (!resumeId) save();
@@ -367,6 +407,7 @@ export class NodeQueue {
           if (clean && (choice?.finish_reason || (choice && choice.delta?.role === undefined))) {
             clean = false;
             begun = true;
+            talk.free();
             clearTimeout(silent);
             wait(false);
             all.goesOn();
@@ -386,6 +427,7 @@ export class NodeQueue {
       } finally {
         clearTimeout(silent);
         clearTimeout(life);
+        if (known) talk.touch(known); // the time counts from here
       }
       return { next, ended };
     };
@@ -590,7 +632,7 @@ class Joined {
   count(guessInput: () => number): Count {
     const u = this.usage?.usage as Json | undefined;
     // A chunk is a token or a few.
-    const open = Math.max(this.pieces, Math.ceil(this.chars / CHARS_PER_TOKEN));
+    const open = Math.max(this.pieces, tokensIn(this.chars));
     const thinking = u?.completion_tokens_details?.reasoning_tokens;
     return {
       input: u ? Number(u.prompt_tokens) || 0 : (Number(this.prompt?.tokens) || guessInput()),
@@ -662,28 +704,6 @@ class Joined {
       this.usage.timings.paused_ms = Math.round(this.pausedMs); // not the node's: how long the reply stood still
     }
   }
-}
-
-// For replies that ended without the node's numbers.
-const CHARS_PER_TOKEN = 4;
-const IMAGE_TOKENS = 1000;
-
-/** The characters in a piece of a reply, or in a message. */
-function lengthOf(m: Json | undefined): number {
-  const text = (s: unknown) => (typeof s === "string" ? s.length : 0);
-  const calls = Array.isArray(m?.tool_calls) ? (m.tool_calls as Json[]) : [];
-  return text(m?.content) + text(m?.reasoning_content) + calls.reduce((n, c) => n + text(c?.function?.name) + text(c?.function?.arguments), 0);
-}
-
-/** About how many tokens a request's prompt has. */
-export function guessInput(body: Json): number {
-  let chars = body.tools ? JSON.stringify(body.tools).length : 0;
-  let images = 0;
-  for (const m of (body.messages ?? []) as Json[]) {
-    chars += lengthOf(m) + 16; // what stands around each message
-    if (Array.isArray(m.content)) for (const p of m.content as Json[]) p.type === "text" ? (chars += String(p.text ?? "").length) : images++;
-  }
-  return Math.ceil(chars / CHARS_PER_TOKEN) + images * IMAGE_TOKENS;
 }
 
 async function errorOf(res: Response): Promise<Json> {

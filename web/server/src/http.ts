@@ -23,9 +23,8 @@ export function fail(status: number, message: string, field?: string, headers?: 
   return json({ error: { message, field } }, status, headers);
 }
 
-/** The body as text; null when it is longer than that, which is found out without keeping more of it. `take` is told of each
- * piece that comes in, and may throw. */
-export async function readText(req: Request, maxBytes: number, take?: (bytes: number) => void): Promise<string | null> {
+/** The body as text; null when it is longer than that, which is found out without keeping more of it. */
+export async function readText(req: Request, maxBytes: number): Promise<string | null> {
   if (Number(req.headers.get("content-length") ?? "0") > maxBytes) return null;
   if (!req.body) return "";
   const pieces: Uint8Array[] = [];
@@ -33,7 +32,6 @@ export async function readText(req: Request, maxBytes: number, take?: (bytes: nu
   for await (const p of req.body as unknown as AsyncIterable<Uint8Array>) {
     size += p.length;
     if (size > maxBytes) return null;
-    take?.(p.length);
     pieces.push(p);
   }
   return Buffer.concat(pieces, size).toString("utf8");

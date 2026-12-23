@@ -17,7 +17,7 @@
 // "count:N" can be paused and resumed like the engine's replies (pause_after, resume_id, DELETE); a resume_id works once.
 //
 // Like the engine, it refuses (400) image parts without --mmproj, and image parts outside user messages. The image
-// URLs it received are recorded as "images" in requests.jsonl, in order.
+// URLs it received are recorded as "images" in requests.jsonl, in order, and all messages as "messages".
 //
 // FAKE_RECORD=dir writes argv.json, env.json, and one line per request to requests.jsonl, "cancelled" lines to
 // events.log. FAKE_FAIL_CTX=n exits at start when --ctx is n. FAKE_START_MS delays the start.
@@ -171,9 +171,11 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 		keys = append(keys, k)
 	}
 	images, imgErr := imageURLs(req.Messages, mmproj)
-	rec, _ := json.Marshal(map[string]any{"keys": keys, "reasoning_effort": req.Effort, "stream": req.Stream,
-		"max_completion_tokens": req.MaxTokens, "temperature": raw["temperature"], "images": images})
-	record("requests.jsonl", string(rec))
+	if os.Getenv("FAKE_RECORD") != "" {
+		rec, _ := json.Marshal(map[string]any{"keys": keys, "reasoning_effort": req.Effort, "stream": req.Stream,
+			"max_completion_tokens": req.MaxTokens, "temperature": raw["temperature"], "images": images, "messages": raw["messages"]})
+		record("requests.jsonl", string(rec))
+	}
 	if imgErr != "" {
 		w.WriteHeader(400)
 		m, _ := json.Marshal(imgErr)

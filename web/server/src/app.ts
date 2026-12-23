@@ -26,6 +26,7 @@ import { NodePool } from "./nodes/pool.ts";
 import { nodeRoutes } from "./nodes/routes.ts";
 import { KeyBox } from "./nodes/secrets.ts";
 import { NodeStore } from "./nodes/store.ts";
+import { pictureRef, type Pictures } from "./nodes/threads.ts";
 import { Outside, REFUSED } from "./outside/api.ts";
 import type { Quiet } from "./outside/answer.ts";
 import { ApiError } from "./outside/errors.ts";
@@ -375,8 +376,7 @@ export function createApp(
           item.text += leftOutNote(atts.filter((a) => !sent.has(a.id)).length, atts.length);
           for (const a of atts) {
             if (!sent.has(a.id)) continue;
-            const f = Bun.file(join(filesDir, a.file));
-            if (await f.exists()) item.images.push({ data: Buffer.from(await f.arrayBuffer()).toString("base64"), mimeType: a.mime });
+            if (await Bun.file(join(filesDir, a.file)).exists()) item.images.push({ data: pictureRef(a.id), mimeType: a.mime });
           }
         }
       }
@@ -404,13 +404,19 @@ export function createApp(
   function beginRun(chat: ChatRow, a: MessageRow, effort: NodeLevel, widgets: boolean): Run {
     const path = new Tree(store.messagesOf(chat.id)).pathTo(a.parent_id);
     const generate: Generate = async (signal, sink) => {
-      const since = performance.now();
-      const images = imagesOf(path);
-      const giveBack = await imageRoom.take(images.size, signal, sink.waiting);
+      return write(signal, sink, performance.now(), imagesOf(path).sent);
+    };
+    /** The images a node doesn't have yet. There is only room for so many at the same time, while they are sent. */
+    const picturesFor = (sink: GenerateSink): Pictures => async (ids, signal) => {
+      const files = [...new Set(ids)].map((id) => store.getAttachment(id, chat.user_id)!);
+      const done = await imageRoom.take(files.reduce((n, a) => n + a.size, 0), signal, sink.waiting);
       try {
-        return await write(signal, sink, since, images.sent);
-      } finally {
-        giveBack();
+        const data = new Map<string, string>();
+        for (const a of files) data.set(a.id, Buffer.from(await Bun.file(join(filesDir, a.file)).arrayBuffer()).toString("base64"));
+        return { get: (id) => data.get(id)!, done };
+      } catch (err) {
+        done();
+        throw err;
       }
     };
     const write = async (signal: AbortSignal, sink: GenerateSink, since: number, images: ReadonlySet<string>) => {
@@ -438,7 +444,7 @@ export function createApp(
         }
         tools.push(...makeWebTools({ search: web.search, pages: web.pages, allowed, ids }));
       }
-      return node.generate({ history, effort, sessionId: chat.id, person: chat.user_id, since, signal, sink, tools, widgets });
+      return node.generate({ history, effort, sessionId: chat.id, person: chat.user_id, since, signal, sink, pictures: picturesFor(sink), tools, widgets });
     };
     const run = runs.start(chat.id, a.id, effort, generate);
     store.insertRun({ id: run.id, chat_id: chat.id, message_id: a.id, effort });

@@ -41,6 +41,13 @@ paths:
       description: |
         Bodies over limits.max_body_mib (default 32 MiB) get 413 payload_too_large. Images count about 4/3 of their
         file size as base64, and OpenAI-style clients send every earlier image of the conversation again each turn.
+        With "thread" a request brings only the messages the node doesn't have (docs/node-api.md, Sending only what's new).
+        The body may be packed (Content-Encoding: gzip); the limit is on its unpacked size.
+      parameters:
+        - name: Content-Encoding
+          in: header
+          required: false
+          schema: { enum: [gzip, identity] }
       requestBody:
         required: true
         content:
@@ -53,6 +60,11 @@ paths:
             X-Reasoning-Effort:
               description: The applied canonical level.
               schema: { $ref: "#/components/schemas/ReasoningEffort" }
+            X-Thread:
+              description: |
+                Only for requests with "thread", and only when the conversation is remembered: its name, for a later
+                request's thread.base. Also on errors that come after the request was accepted, such as 429.
+              schema: { $ref: "#/components/schemas/ThreadName" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ChatCompletion" }
@@ -66,6 +78,12 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            thread_unknown: the conversation of thread.base isn't remembered. Nothing was run; send all messages, once.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "413": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Retry" }
@@ -416,7 +434,7 @@ components:
                 source_not_allowed, not_found, model_not_found, method_not_allowed, conflict, operation_in_progress,
                 precondition_failed, payload_too_large, unsupported_media_type, queue_full, queue_timeout,
                 engine_unavailable, engine_error, timeout, internal_error, no_engine, web_disabled, blocked, web_busy,
-                fetch_failed, web_unavailable, resume_not_found]
+                fetch_failed, web_unavailable, resume_not_found, thread_unknown, invalid_encoding]
             type:
               type: string
               description: OpenAI-style class, for OpenAI clients.
@@ -443,6 +461,13 @@ components:
       maxLength: 64
       pattern: "^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$"
       examples: [nemochonk-nano-95b-a7b_mxfp4, qwen-3-8-flash-next_iq4_xxs]
+
+    ThreadName:
+      type: string
+      description: |
+        SHA-256 over the name before and the message's bytes, from SHA-256("inference-thread-v1") on. Examples:
+        web/server/test/thread-cases.json.
+      pattern: "^[0-9a-f]{64}$"
 
     ReasoningEffort:
       type: string
@@ -526,12 +551,28 @@ components:
 
     ChatRequest:
       type: object
-      description: messages is required, except with resume_id, where it is refused.
+      description: |
+        messages is required, except with resume_id, where it is refused, and with thread.base, where it may be empty or
+        left out (the same conversation once more).
       required: [model]
-      oneOf:
+      anyOf:
         - required: [messages]
+        - required: [thread]
         - required: [resume_id, stream]
       properties:
+        thread:
+          type: object
+          description: Remember the conversation, in memory and for a while; with base, go on with a remembered one.
+          properties:
+            scope:
+              type: string
+              description: Whose it is. Conversations are only found with the same key and scope.
+              pattern: "^[A-Za-z0-9_-]{0,128}$"
+            base:
+              description: The messages go after those of this conversation. Empty or missing, they are all there are.
+              oneOf:
+                - $ref: "#/components/schemas/ThreadName"
+                - const: ""
         pause_after:
           type: integer
           minimum: 1
@@ -546,7 +587,7 @@ components:
         model: { $ref: "#/components/schemas/ModelID" }
         messages:
           type: array
-          minItems: 1
+          description: At least one, unless there is a thread.base.
           items: { $ref: "#/components/schemas/Message" }
         stream: { type: boolean, default: false }
         stream_options:
@@ -741,6 +782,13 @@ components:
           properties:
             chat: { type: boolean, description: false on a proxy-only node }
             web_fetch: { type: boolean, description: the web proxy is on }
+            threads: { type: boolean, description: requests can bring only what's new (missing on older nodes) }
+        threads:
+          type: object
+          properties:
+            ttl_s: { type: integer, description: how long a conversation is remembered after its last use }
+            max_bytes: { type: integer }
+        request_encodings: { type: array, items: { const: gzip } }
         web:
           type: object
           properties:
@@ -838,6 +886,16 @@ components:
             queued: { type: integer }
             last_error: { type: string }
             last_exit: { $ref: "#/components/schemas/ExitInfo" }
+        threads:
+          type: object
+          description: How much of the conversations is remembered.
+          properties:
+            enabled: { type: boolean }
+            bytes: { type: integer }
+            max_bytes: { type: integer }
+            ttl_s: { type: integer }
+            conversations: { type: integer }
+            messages: { type: integer }
         web:
           type: object
           description: The web proxy. Counts and fetcher state only when enabled.

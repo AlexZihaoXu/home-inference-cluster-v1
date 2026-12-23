@@ -32,11 +32,17 @@
 // engine at all. POST /mock also takes {"allow":false} (this address isn't let in), {"hang":true} (answers nothing any
 // more, like a machine that was switched off), {"dieAfter":n} (the next reply breaks off after n tokens; 0: before the
 // first), {"refuse":"engine_error"} (answers the next request with this error), {"trip":true} (the watchdog).
+//
+// It remembers conversations like the real node (docs/node-api.md, "Sending only what's new"), without its limits; MOCK_THREADS=0:
+// an older node that can't. GET /mock says how many messages it has, how many bytes and messages came with the last request, and
+// how often it didn't know one. POST /mock {"forgetThreads":true} loses them.
 
 import { FILE_PLANS } from "./file-samples.ts";
 import { longReply } from "./long-samples.ts";
 import { MockEngine } from "./mock-admin.ts";
 import { HELP, SAMPLES, THINK_FILLER, type Sample } from "./samples.ts";
+import { next, START } from "../server/src/nodes/threads.ts";
+import { elementsOf } from "../server/src/outside/slices.ts";
 
 const args = new Map<string, string>();
 for (let i = 2; i < Bun.argv.length; i += 2) args.set(Bun.argv[i]!.replace(/^--/, ""), Bun.argv[i + 1] ?? "");
@@ -55,6 +61,7 @@ const secret = async (what: string) => (process.env[`${what}_FILE`] ? await Bun.
 const adminKey = await secret("MOCK_ADMIN_KEY");
 const webKey = await secret("MOCK_WEB_KEY");
 const proxyOnly = flag(process.env.MOCK_PROXY_ONLY, false);
+const canRemember = flag(process.env.MOCK_THREADS, true);
 // Prompt-reading delay and the odd hiccup only at realistic speeds; tests run at >= 1000 tok/s.
 const realistic = tokensPerS < 1000;
 const thinkScale = Number(process.env.MOCK_THINK_SCALE ?? process.env.MOCK_THINK_WORDS ?? 1);
@@ -331,7 +338,7 @@ const FULL = () => error(429, "queue_full", "all slots are busy and the queue is
 
 /** Paused replies: called with the next response to go on in. */
 const paused = new Map<string, (out: ReadableStreamDefaultController, signal: AbortSignal, pauseAfter: number) => void>();
-const state = { writing: 0, most: 0, busy: 0, pause: true, allow: true, hang: false, dieAfter: -1, refuse: "", chats: 0, web: 0 };
+const state = { writing: 0, most: 0, busy: 0, pause: true, allow: true, hang: false, dieAfter: -1, refuse: "", chats: 0, web: 0, unknown: 0, bytes: 0, messages: 0 };
 const SSE = { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" };
 
 function resume(req: Request, body: Record<string, unknown>): Response {
@@ -345,6 +352,28 @@ function resume(req: Request, body: Record<string, unknown>): Response {
     return new Response(`data: ${JSON.stringify(e)}\n\n`, { headers: SSE });
   }
   return new Response(new ReadableStream({ start: (c) => go(c, req.signal, Number(body.pause_after ?? 0)) }), { headers: SSE });
+}
+
+/** The messages it remembers, by whose they are and the name up to them. */
+const remembered = new Map<string, { message: Msg; before: string | null }>();
+
+/** Puts the earlier messages in front of a request's, and says what the whole is called. Null: they aren't here. */
+function wholeOf(body: Record<string, unknown>, bytes: Buffer): string | undefined | null {
+  const t = body.thread as { scope?: string; base?: string } | undefined;
+  if (!t || body.resume_id !== undefined || !canRemember) return undefined;
+  const keyOf = (name: string) => `${t.scope} ${name}`;
+  const earlier: Msg[] = [];
+  if (t.base && !remembered.has(keyOf(t.base))) return null;
+  for (let at: string | null = t.base ?? null; at; at = remembered.get(keyOf(at))!.before) earlier.unshift(remembered.get(keyOf(at))!.message);
+  let name: Buffer = t.base ? Buffer.from(t.base, "hex") : START;
+  const raw = elementsOf(bytes, "messages") ?? [];
+  ((body.messages as Msg[] | undefined) ?? []).forEach((message, i) => {
+    const before = name.equals(START) ? null : name.toString("hex");
+    name = next(name, raw[i]!);
+    remembered.set(keyOf(name.toString("hex")), { message, before });
+  });
+  body.messages = [...earlier, ...((body.messages as Msg[] | undefined) ?? [])];
+  return name.toString("hex");
 }
 
 function chat(req: Request, body: Record<string, unknown>): Response {
@@ -575,7 +604,7 @@ const server = Bun.serve({
     if (req.method === "GET" && url.pathname === "/v1/node/info") {
       return Response.json({
         object: "node.info", name, version: "0.0.0-mock", api_version: "v1", started_at: engine.started, uptime_s: 1, adapter: proxyOnly ? "none" : "strata",
-        engine: { ...engine.status().engine, state: engine.state }, capabilities: { chat: !proxyOnly, web_fetch: webKey !== "" }, web: { enabled: webKey !== "", methods: ["GET", "POST"] },
+        engine: { ...engine.status().engine, state: engine.state }, capabilities: { chat: !proxyOnly, web_fetch: webKey !== "", threads: canRemember }, threads: { ttl_s: 600, max_bytes: 256 << 20 }, ...(canRemember ? { request_encodings: ["gzip"] } : {}), web: { enabled: webKey !== "", methods: ["GET", "POST"] },
       });
     }
     if (req.method === "GET" && url.pathname === "/v1/node/load") return Response.json(engine.load_({ read: PROMPT_TOKENS_PER_S, write: tokensPerS }));
@@ -595,8 +624,12 @@ const server = Bun.serve({
     if (req.method === "GET" && url.pathname === `/v1/models/${MODEL_ID}`) return Response.json(modelInfo());
     if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
       let body: Record<string, unknown>;
+      let bytes: Buffer;
       try {
-        body = (await req.json()) as Record<string, unknown>;
+        const sent = Buffer.from(await req.arrayBuffer());
+        bytes = req.headers.get("content-encoding") === "gzip" ? Buffer.from(Bun.gunzipSync(sent)) : sent;
+        body = JSON.parse(bytes.toString("utf8")) as Record<string, unknown>;
+        if (body.resume_id === undefined) [state.bytes, state.messages] = [sent.length, (body.messages as unknown[] | undefined)?.length ?? 0];
       } catch {
         return error(400, "invalid_json", "body is not JSON");
       }
@@ -606,12 +639,18 @@ const server = Bun.serve({
         state.refuse = "";
         return error(code.startsWith("context") || code.startsWith("invalid") ? 400 : 502, code, `mock: ${code}`, "api_error");
       }
+      const name = wholeOf(body, bytes);
+      if (name === null) {
+        state.unknown++;
+        return error(409, "thread_unknown", "this conversation is not remembered (any more): send all of its messages");
+      }
+      const named = (r: Response) => (name && r.headers.set("X-Thread", name), r);
       if (!isTitleRequest(JSON.stringify(body))) state.chats++;
       if (state.busy > 0) {
         state.busy--;
-        return FULL();
+        return named(FULL());
       }
-      return body.resume_id !== undefined ? resume(req, body) : chat(req, body);
+      return named(body.resume_id !== undefined ? resume(req, body) : chat(req, body));
     }
     const freed = /^\/v1\/chat\/completions\/(\w+)$/.exec(url.pathname);
     if (req.method === "DELETE" && freed) {
@@ -619,7 +658,8 @@ const server = Bun.serve({
     }
     if (url.pathname === "/mock") {
       if (req.method === "POST") {
-        const o = (await req.json()) as { forget?: boolean; busy?: number; pause?: boolean; allow?: boolean; hang?: boolean; dieAfter?: number; refuse?: string; trip?: boolean };
+        const o = (await req.json()) as { forget?: boolean; busy?: number; pause?: boolean; allow?: boolean; hang?: boolean; dieAfter?: number; refuse?: string; trip?: boolean; forgetThreads?: boolean };
+        if (o.forgetThreads) remembered.clear();
         if (o.forget) paused.clear();
         if (o.busy !== undefined) state.busy = o.busy;
         if (o.pause !== undefined) state.pause = o.pause;
@@ -630,7 +670,7 @@ const server = Bun.serve({
         if (o.trip) engine.trip();
         state.most = state.writing;
       }
-      return Response.json({ ...state, paused: paused.size });
+      return Response.json({ ...state, paused: paused.size, remembered: remembered.size });
     }
     return error(404, "not_found", "not found");
   },
