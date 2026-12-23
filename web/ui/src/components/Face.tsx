@@ -3,20 +3,53 @@
 import { useAppearance } from "@/lib/appearance";
 import { BODY, EYES, inkOn } from "@/lib/icon";
 import { cn } from "@/lib/utils";
+import { useEffect, useRef } from "react";
 import "./face.css";
 
-/** sad: what one looks for isn't there. asleep: something doesn't answer. */
-export type Mood = "sad" | "asleep";
+/** awake: as in the tab, and its eyes follow the pointer. sad: what one looks for isn't there. asleep: something doesn't
+ * answer. */
+export type Mood = "awake" | "sad" | "asleep";
+
+/** How far the eyes go, in the drawing's units. */
+const LOOK = 2.1;
+
+/** Turns the eyes to the pointer. */
+function useLook(on: boolean) {
+  const ref = useRef<SVGGElement>(null);
+  useEffect(() => {
+    if (!on) return;
+    const look = (e: PointerEvent) => {
+      const box = ref.current?.ownerSVGElement?.getBoundingClientRect();
+      if (!box) return;
+      const [dx, dy] = [e.clientX - (box.x + box.width / 2), e.clientY - (box.y + box.height / 2)];
+      const far = Math.hypot(dx, dy) || 1;
+      const much = (LOOK * Math.min(1, far / 160)) / far;
+      ref.current!.style.transform = `translate(${(dx * much).toFixed(2)}px, ${(dy * much).toFixed(2)}px)`;
+    };
+    window.addEventListener("pointermove", look);
+    return () => window.removeEventListener("pointermove", look);
+  }, [on]);
+  return ref;
+}
 
 export function Face({ mood, className }: { mood: Mood; className?: string }) {
   useAppearance(); // the accent can change
   const ink = inkOn(document.documentElement.style.getPropertyValue("--primary").trim());
   const [[lx, ly], [rx, ry]] = EYES;
+  const eyes = useLook(mood === "awake");
   return (
-    <svg viewBox="-1 -1 36 34" className={cn("face overflow-visible", className)} data-mood={mood} aria-hidden>
+    <svg viewBox="-1 -1 34 34" className={cn("face overflow-visible", className)} data-mood={mood} aria-hidden>
       <g className="face-all">
         <path className="fill-primary" d={BODY} />
-        {mood === "sad" ? (
+        {mood === "awake" ? (
+          <g ref={eyes} className="face-look">
+            <g className="face-eyes" fill={ink}>
+              {EYES.map(([x, y]) => (
+                <rect key={x} x={x - 1.8} y={y - 4} width="3.6" height="8" rx="1.8" transform={`rotate(-7 ${x} ${y})`} />
+              ))}
+            </g>
+          </g>
+        ) : mood === "sad" ? (
           <>
             <g className="face-eyes" fill={ink}>
               {/* The tops lean towards each other. */}

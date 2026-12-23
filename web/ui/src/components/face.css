@@ -1,6 +1,7 @@
 /* The face's small life: a breath, a blink, a "z". It rests on its lower edge. */
 .face-all { transform-origin: 16px 30px; animation: face-breathe 4.5s ease-in-out infinite; }
 .face-eyes { transform-box: fill-box; transform-origin: center; animation: face-blink 5.5s 1.2s infinite; }
+.face-look { transition: transform 0.18s ease-out; }
 .face-z { opacity: 0; animation: face-z 4.5s ease-in-out infinite; }
 .face-z-2 { animation-delay: 0.7s; }
 @keyframes face-breathe { 50% { transform: scale(1.015, 0.975); } }

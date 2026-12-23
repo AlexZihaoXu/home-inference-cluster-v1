@@ -1,7 +1,8 @@
 // The page to sign in with Google, /sign-in: one button, which opens Google's window. Whoever isn't on the list hears so,
 // with the address they used, and can try another account.
 
-import { EntryPage, Unreachable, WIDE } from "@/components/SignIn";
+import { Face, type Mood } from "@/components/Face";
+import { Unreachable, WIDE } from "@/components/SignIn";
 import { Button } from "@/components/ui/button";
 import { api, ApiError, type FirebaseConfig } from "@/lib/api";
 import { belongsTo, keptFor } from "@/lib/personal";
@@ -9,7 +10,8 @@ import { checkSession, googleSignIn, useSession } from "@/lib/session";
 import { setTabTitle } from "@/lib/tab-title";
 import { cn } from "@/lib/utils";
 import { LoaderIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Dots } from "./Dots";
 import { GoogleIcon } from "./GoogleIcon";
 import { goBack, type Trip, tripNow } from "./trip";
 import { NOT_LOADED, type Trouble, troubleOf } from "./trouble";
@@ -80,27 +82,39 @@ function WithGoogle({ google, product, trip: { to, ended } }: { google: Firebase
     }
   };
 
-  const button = (label: string) => (
-    <>
-      <Button variant="outline" className={cn(WIDE, "gap-3")} aria-busy={now !== "idle"} disabled={now === "server"} onClick={() => void start()}>
-        {now === "idle" ? <GoogleIcon className="size-[18px]" /> : <LoaderIcon className="size-[18px] animate-spin" aria-hidden />}
-        {label}
-      </Button>
-      <p role={trouble && !trouble.calm ? "alert" : "status"} className={cn("mt-4 min-h-10 text-center text-[14px] leading-5 text-pretty", trouble && !trouble.calm ? "text-destructive" : "text-muted-foreground")}>
-        {now === "window" ? "Go on in Google's window. If you don't see it, press the button again." : now === "server" ? "Signing you in…" : trouble?.text}
-      </p>
-    </>
-  );
-  if (unlisted !== null) {
-    return (
-      <EntryPage key="no" face="sad" title="You're not on the list" text={<><strong className="font-semibold break-words text-foreground">{unlisted || "This account"}</strong> can&apos;t sign in here. Ask the admin to add it, or use another account.</>}>
-        {button("Use another account")}
-      </EntryPage>
-    );
-  }
+  const no = unlisted !== null;
+  const line = now === "window" ? "Go on in Google's window. If you don't see it, press the button again." : now === "server" ? "Signing you in…" : (trouble?.text || (no ? "" : "Only people on the list can sign in."));
+  const loud = now === "idle" && !!trouble?.text && !trouble.calm;
   return (
-    <EntryPage key="in" title={ended ? "Sign in to go on" : `Sign in to ${product}`} text={ended ? "Your session has ended. What you typed is kept." : undefined}>
-      {button("Continue with Google")}
-    </EntryPage>
+    <Screen
+      face={no ? "sad" : "awake"}
+      title={no ? "You're not on the list" : ended ? "Sign in to go on" : `Welcome to ${product}`}
+      text={no ? <><strong className="font-semibold break-words text-foreground">{unlisted || "This account"}</strong> can&apos;t sign in here. Ask the admin to add it, or use another account.</> : ended ? "Your session has ended. What you typed is kept." : "Chat and code with an AI that runs at home."}
+    >
+      <Button className={cn(WIDE, "gap-3 bg-foreground text-background hover:bg-foreground/88 disabled:opacity-80")} aria-busy={now !== "idle"} disabled={now === "server"} onClick={() => void start()}>
+        <span className="grid size-[18px] place-items-center">{now === "idle" ? <GoogleIcon className="size-[18px]" /> : <LoaderIcon className="size-[18px] animate-spin" aria-hidden />}</span>
+        {no ? "Use another account" : "Continue with Google"}
+      </Button>
+      <p key={line} role={loud ? "alert" : "status"} className={cn("mt-4 min-h-10 animate-in text-center text-[14px] leading-5 text-pretty duration-200 fade-in-0 motion-reduce:animate-none", loud ? "text-destructive" : "text-muted-foreground")}>
+        {line}
+      </p>
+    </Screen>
+  );
+}
+
+/** In the middle of the page. The line below the button always has its room, so nothing moves when it changes. */
+function Screen({ face, title, text, children }: { face: Mood; title: string; text: ReactNode; children: ReactNode }) {
+  return (
+    <>
+      <Dots />
+      <main className="relative mx-auto flex min-h-dvh w-full max-w-[400px] flex-col justify-center px-5 pt-8 pb-[max(2rem,7dvh)]">
+        <div key={title} className="animate-in duration-500 fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none">
+          <Face mood={face} className="mx-auto size-[92px]" />
+          <h1 className="mt-7 text-center font-serif text-[2.5rem] leading-[1.15] tracking-tight text-balance">{title}</h1>
+          <p className="mt-3 text-center text-[16px] leading-6 text-pretty text-muted-foreground">{text}</p>
+        </div>
+        <div className="mt-9">{children}</div>
+      </main>
+    </>
   );
 }
