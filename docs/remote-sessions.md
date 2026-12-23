@@ -111,7 +111,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 (an offline row), `DELETE /api/remote/devices/:id` (its offline rows). `DELETE /v1/remote/device?id=ID` with the key and the id pi gave in
 `hello`: when HIC is removed from a computer. Its sessions end, its rows go.
 
-- **A row:** `id`, `name`, `folder`, `device {id, name, os, new}`, `live`, `seenAt`, and while live `state`, `since`, `ended`, `model`, `level`,
+- **A row:** `id`, `name`, `folder`, `device {id, name, os, new, paired}`, `live`, `seenAt`, and while live `state`, `since`, `ended`, `model`, `level`,
   `context`, `replies` (else null). The device's id is the server's own, not pi's. It's `new`
   when this person's HIC sees it for the first time, for a day or until it took a code typed on the page; that pi says it takes replies isn't enough. A session's page is `/code/ROW`. `paired`: a code was typed for it once. Until then the page says
   that one should only type what stands on one's own screen.
