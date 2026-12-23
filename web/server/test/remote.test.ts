@@ -132,7 +132,7 @@ describe("a session", () => {
     await until(() => list.of("rows").length);
     expect(list.of("rows")).toEqual([{ rows: [] }]);
     const p = await ada.pi();
-    expect(p.welcome!.address).toBe(`${s.base}/code/${rowOf(p)}`);
+    expect(p.welcome).toEqual({ t: "welcome", row: expect.any(String), address: `${s.base}/code/${rowOf(p)}`, person: { id: ada.id, name: "Ada" } });
     const [row] = await ada.rows();
     expect(row).toEqual({
       id: rowOf(p), name: "Session one", folder: "~/x", device: { id: expect.stringMatching(/^[0-9a-f]{32}$/), name: "Fake PC", os: "linux" }, live: true, seenAt: expect.any(Number),
@@ -192,6 +192,9 @@ describe("a session", () => {
     expect(page.items.length).toBeGreaterThan(250);
     p.item({ kind: "text", text: "after" });
     await until(() => page.items.at(-1)!.text === "after");
+    p.again([p.items[0]!]); // another branch
+    p.add(p.items[0]!, " and on");
+    await until(() => page.items.length === 1 && page.items[0]!.text.endsWith(" and on"));
   });
 });
 
@@ -233,10 +236,17 @@ describe("replies", () => {
     await until(() => p.items.length === 2);
     expect((await post(ada, id, "answer", { item: p.items[1]!.id, text: "notes" })).status).toBe(200);
     await until(() => got === "B notes");
+    const hear = p["hear"].bind(p);
+    for (const [why, status, message] of [["permission", 403, "This computer hasn't allowed replies from here."], ["<b>Your password?</b>", 409, "pi didn't take this."], ["constructor", 409, "pi didn't take this."]] as const) {
+      p["hear"] = (m: Json) => p.say({ t: "ack", id: m.id, ok: false, why });
+      const r = await post(ada, id, "stop");
+      expect([r.status, r.body.error.message]).toEqual([status, message]);
+    }
+    p["hear"] = hear;
     expect((await post(ada, id, "stop")).status).toBe(200);
     await Bun.sleep(5);
     p.o.pace = 0;
-    expect((await post(ada, id, "send", { text: "x".repeat(100_001) })).status).toBe(413);
+    expect((await post(ada, id, "send", { text: "x".repeat(64_001) })).status).toBe(413);
     expect((await post(ada, id, "send", { text: "  " })).status).toBe(400);
   });
 
@@ -297,7 +307,7 @@ describe("ending it", () => {
       expect((await post(ada, rowOf(p), "off")).body).toEqual({ ok: true });
       await until(() => page.ended);
       expect(page.of("gone")).toEqual([{ why: "off" }]);
-      if (deaf) expect(p.got.at(-1)).toMatchObject({ t: "no", code: "off" });
+      if (deaf) await until(() => p.got.at(-1)?.t === "no" && p.got.at(-1)?.code === "off");
       expect((await ada.rows()).map((r) => r.live)).toEqual([false]);
     }
   });
@@ -434,7 +444,7 @@ describe("only the owner", () => {
       await new Promise((r) => (ws.onclose = r));
       return got;
     };
-    const hello = { t: "hello", v: 1, key: ada.key, device: { id: "d", name: "D", os: "" }, session: { id: "s", name: "", folder: "" }, state: { state: "idle" }, facts: {}, replies: { allowed: false } };
+    const hello = { t: "hello", v: 1, key: ada.key, device: { id: "d", name: "D", os: "" }, session: { id: "s", name: "", folder: "" }, state: "idle", facts: {}, replies: false };
     for (const first of [undefined, "", "{", "[]", "null", JSON.stringify({ t: "state", state: "idle" }), JSON.stringify({ ...hello, key: undefined }), JSON.stringify({ ...hello, device: null }), JSON.stringify({ ...hello, session: { id: "a\nb" } }), JSON.stringify({ ...hello, device: { id: 5 } })]) expect(await socket(first)).toEqual([]);
     expect(JSON.parse((await socket(JSON.stringify({ ...hello, v: 2 })))[0]!)).toMatchObject({ t: "no", code: "version" });
     expect(s.rows()).toHaveLength(1);
@@ -590,7 +600,7 @@ describe("a computer that lies or floods", () => {
       p.say({ t: "snap", to, n: 0, items: [one, { bad: true }], last: false });
       p.say({ t: "add", id: "x", text: "+late" });
       p.say({ t: "snap", to, n: 1, items: [], last: true });
-      p.say({ t: "snap", to, n: 0, items: [], last: true });
+      p.say({ t: "snap", to, n: 5, items: [], last: true });
       for (const m of [{ t: "state", state: "odd" }, { t: "facts", context: { used: "x" } }, { t: "add", id: "x" }, { t: "ack" }, { t: "pair" }, { t: "constructor" }, {}, { t: null }]) p.say(m);
     };
     const page = await ada.page(rowOf(p));

@@ -16,6 +16,13 @@ export const REMOTE_PATH = "/v1/remote";
 const MAX_BODY = 512 * 1024;
 
 const OFFLINE = "This session isn't connected right now.";
+/** Why pi refused. Only these are known: what a computer writes there isn't shown as ours. */
+const WHY: Record<string, string> = {
+  permission: "This computer hasn't allowed replies from here.",
+  answered: "This question isn't open any more.",
+  empty: "The message is empty.",
+  long: "The message is too long.",
+};
 const BROKE_OFF = "The connection to the computer broke off. This may not have arrived.";
 
 export interface RemoteDeps {
@@ -62,7 +69,7 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
     me.check();
     const row = own(c, me);
     if (!hub.isLive(row)) throw new HttpError(409, OFFLINE);
-    if (replies && !hub.allows(row)) throw new HttpError(403, "This computer hasn't allowed replies from here.");
+    if (replies && !hub.allows(row)) throw new HttpError(403, WHY.permission!);
     return { row, body };
   }
 
@@ -70,7 +77,10 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
     if (o === "lost") throw new HttpError(409, BROKE_OFF);
     if (o === "late") throw new HttpError(504, "The computer didn't answer. This may not have arrived.");
     if (o === "many") throw new HttpError(429, "Too much is on its way to this session. Wait a moment.", undefined, { "Retry-After": "2" });
-    if (!o.ok) throw new HttpError(409, o.why || "pi didn't take this.");
+    if (!o.ok) {
+      const why = o.why !== undefined && Object.hasOwn(WHY, o.why) ? WHY[o.why]! : "pi didn't take this.";
+      throw new HttpError(o.why === "permission" ? 403 : 409, why);
+    }
     return json({ ok: true });
   }
 

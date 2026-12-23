@@ -63,7 +63,7 @@ export class FakePi {
       const ws = (this.ws = new WebSocket(`${this.o.url.replace(/^http/, "ws").replace(/\/$/, "")}/v1/remote`));
       ws.onopen = () => {
         const { device = { id: "fake-pi-device", name: "Fake PC", os: "linux" }, session, key } = this.o;
-        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, state: this.state, facts: this.facts, replies: { allowed: this.allowed } });
+        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, facts: this.facts, replies: this.allowed });
         this.quiet = setInterval(() => this.say({ t: "ping" }), 25_000);
       };
       ws.onmessage = (e) => {
@@ -126,9 +126,9 @@ export class FakePi {
         return this.leave("off");
     }
     if (m.t !== "send" && m.t !== "answer" && m.t !== "stop") return;
-    if (!this.allowed) return ack(false, "Replies aren't allowed on this computer.");
+    if (!this.allowed) return ack(false, "permission");
     if (m.t === "stop") {
-      ack(!!this.stopped, this.stopped ? undefined : "Nothing is running.");
+      ack(true);
       return this.stopped?.abort();
     }
     if (m.t === "send") {
@@ -139,7 +139,7 @@ export class FakePi {
     const q = this.items.find((i) => i.id === m.item && i.kind === "question");
     const answer = m.choice !== undefined ? q?.options[m.choice] : q?.input ? m.text : undefined;
     const waits = this.questions.get(m.item);
-    if (!q || !waits || answer === undefined) return ack(false, "This question isn't open any more.");
+    if (!q || !waits || answer === undefined) return ack(false, "answered");
     ack(true);
     this.item({ ...q, answer, by: "hic" });
     this.questions.delete(m.item);
@@ -158,6 +158,12 @@ export class FakePi {
     }
     if (--this.left <= 0) [this.left, this.until] = [TRIES, now + 10_000];
     say(false);
+  }
+
+  /** Another branch: every page gets everything again. */
+  again(items: Json[]) {
+    this.items.splice(0, this.items.length, ...items);
+    for (const v of this.viewers) this.snapshot(v);
   }
 
   private snapshot(to: string) {

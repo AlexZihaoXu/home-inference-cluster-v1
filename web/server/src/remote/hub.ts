@@ -46,6 +46,8 @@ export interface HubDeps {
   keyOf(given: string, address: string): KeyRow;
   /** Why a key that worked doesn't any more. */
   refused(key: string): string | null;
+  /** Whose key it is, for pi: a permission is for one person. */
+  person(id: string): { id: string; name: string };
   /** ms, never set back. */
   clock: () => number;
   times?: Partial<Times>;
@@ -223,7 +225,7 @@ export class Hub {
     c.keyId = key.id;
     c.room = room;
     Object.assign(room, { conn: c, state: h.state, facts: h.facts, allowed: h.allowed, name: row.name });
-    c.say({ t: "welcome", row: row.id, address: `${c.page}/${row.id}` });
+    c.say({ t: "welcome", row: row.id, address: `${c.page}/${row.id}`, person: this.d.person(user) });
     c.say({ t: "watching", n: room.viewers.size });
     for (const v of room.viewers) if (v.phase !== "behind") this.begin(room, v);
     this.touch(room);
@@ -327,7 +329,12 @@ export class Hub {
 
   private snap(room: Room, c: Conn, m: Record<string, unknown>, size: number) {
     const v = [...room.viewers].find((v) => v.id !== null && v.id === m.to);
-    if (!v || (v.phase !== "asked" && v.phase !== "filling") || m.n !== v.part || !Array.isArray(m.items)) return;
+    if (!v || v.phase === "behind" || !Array.isArray(m.items)) return;
+    if (m.n === 0) {
+      // Also when pi begins again: what was kept back is in this one.
+      Object.assign(v, { part: 0, bytes: 0 });
+      v.out.drop();
+    } else if (v.phase !== "filling" || m.n !== v.part) return;
     v.bytes += size;
     if (v.bytes > MAX_SNAPSHOT) return this.no(c, "limit", "This session's history was too large.");
     v.phase = "filling";

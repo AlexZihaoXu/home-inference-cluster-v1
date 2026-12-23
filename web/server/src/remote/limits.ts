@@ -16,7 +16,7 @@ export const MAX_NEW = { address: 30, all: 200 };
 /** Commands on their way to one session. */
 export const MAX_COMMANDS = 20;
 /** Characters of a message for pi, or of a written answer. */
-export const MAX_SEND = 100_000;
+export const MAX_SEND = 64_000;
 
 const RATE = { bytes: MB, messages: 100 };
 const BURST = { bytes: 4 * MB, messages: 500 };
