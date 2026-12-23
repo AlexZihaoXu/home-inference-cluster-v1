@@ -174,7 +174,7 @@ fit() { if [ "${#1}" -gt "$2" ]; then printf '%s…' "${1:0:$(($2 - 1))}"; else 
 models() { if [ "${#MODEL_IDS[@]}" = 1 ]; then printf '1 model'; else printf '%s models' "${#MODEL_IDS[@]}"; fi; }
 
 leave() {
-  stty "$SAVED" <&3 2>/dev/null
+  tty_mode "$SAVED"
   [ -z "$FANCY" ] || printf '\033[?25h'
   rm -rf "$TMP"
 }
@@ -212,13 +212,15 @@ key() {
   esac
 }
 
+# The one of a Mac warns about where its output goes, though all is well.
+tty_mode() { stty "$@" <&3 >&3 2>/dev/null; }
 # Ready for single keys. What was typed or pasted before the question was there doesn't answer it.
 keys_on() {
-  stty -echo -icanon min 0 time 0 <&3
+  tty_mode -echo -icanon min 0 time 0
   dd bs=4096 count=1 <&3 >/dev/null 2>&1
-  stty min 1 time 0 <&3
+  tty_mode min 1 time 0
 }
-keys_off() { stty "$SAVED" <&3; }
+keys_off() { tty_mode "$SAVED"; }
 
 # ---- a question: a block of lines that goes when it's answered ----
 
@@ -234,7 +236,7 @@ block() {
   for text; do
     case $text in
       '= '*) BLOCK+=("${text#= }"); continue ;;
-      '! '*) mark="  $RED✗$OFF " text=${text#! }; wrap "$text" $((WIDE - 4)) ;;
+      '! '*) mark="  ${RED}✗$OFF " text=${text#! }; wrap "$text" $((WIDE - 4)) ;;
       *) mark="  $DIM"; wrap "$text" $((WIDE - 2)) ;;
     esac
     for line in "${WRAPPED[@]}"; do
@@ -255,7 +257,7 @@ read_hidden() {
   KEY=''
   if [ -z "$FANCY" ]; then
     printf '  > '
-    stty -echo <&3
+    tty_mode -echo
     IFS= read -r KEY <&3 || stop
     keys_off
     printf '\n'
@@ -297,14 +299,14 @@ menu() {
     for ((i = 0; i < n; i++)); do
       mark=''
       if [ "$kind" = many ]; then if [ "${ON[i]}" = 1 ]; then mark='● '; else mark='○ '; fi; fi
-      if [ "$i" = "$AT" ]; then row="  $ACCENT› $mark"; else row="    $mark"; fi
+      if [ "$i" = "$AT" ]; then row="  ${ACCENT}› $mark"; else row="    $mark"; fi
       if [ -z "$below" ]; then BLOCK+=("$row$(pad "${LABELS[i]}" "$wide")$OFF   $DIM${NOTES[i]}$OFF"); continue; fi
       BLOCK+=("$row$(fit "${LABELS[i]}" $((COLS - 7)))$OFF")
       [ -z "${NOTES[i]}" ] || BLOCK+=("      $DIM$(fit "${NOTES[i]}" $((COLS - 7)))$OFF")
     done
-    if [ -n "$warn" ]; then BLOCK+=("  $RED✗$OFF $warn")
-    elif [ "$kind" = many ]; then BLOCK+=("  $DIM↑↓ move, Space picks, Enter goes on$OFF")
-    else BLOCK+=("  $DIM↑↓ choose, Enter goes on$OFF"); fi
+    if [ -n "$warn" ]; then BLOCK+=("  ${RED}✗$OFF $warn")
+    elif [ "$kind" = many ]; then BLOCK+=("  ${DIM}↑↓ move, Space picks, Enter goes on$OFF")
+    else BLOCK+=("  ${DIM}↑↓ choose, Enter goes on$OFF"); fi
     warn=''
     draw
     key

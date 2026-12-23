@@ -138,6 +138,13 @@ describe("the scripts", () => {
     expect(await of("host")("/connect.ps1")!.text()).toMatch(/^[\x00-\x7f]*$/);
   });
 
+  test("nothing that the bash and stty of a Mac show wrong", async () => {
+    const sh = await Bun.file(new URL("../src/connect/connect.sh", import.meta.url)).text();
+    // Its bash 3.2 takes the first byte of a sign like "›" for a part of the name before it: ${NAME}› instead.
+    expect(sh.match(/\$[A-Za-z_]\w*[^\x00-\x7f]/g)).toBeNull();
+    // Its stty warns on the screen, unless it's asked in one of the two ways that keep quiet.
+    expect(sh.split("\n").filter((l) => /\bstty\b/.test(l) && !/^\s*#/.test(l) && !l.includes("2>/dev/null") && !l.includes("stty -g"))).toEqual([]);
+  });
   test("bash reads it, and one that breaks off does nothing", async () => {
     const sh = await of("host")("/connect.sh")!.text();
     expect(Bun.spawnSync(["bash", "-n"], { stdin: Buffer.from(sh) }).exitCode).toBe(0);
