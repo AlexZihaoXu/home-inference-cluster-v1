@@ -67,6 +67,10 @@ Items, in order, each with `id` and `at`, and `cut` when something of it was lef
 `search` and `page` are pi-web-access's `web_search`, `fetch_content` and `get_search_content`; the page draws them, and the sources
 in an answer, with the parts of the web chat.
 
+What pi puts in them: `what` has one query or address a line if there are several. `out` of an edit is its patch, from the beginning; reading
+and writing have only counts, not the content. A typed answer isn't told to anyone (`answer: ""`), as it may be a password. A session's
+`name` is only one that was given: the first message would be content. `pi` in `from` is also what other extensions send.
+
 **A snapshot** is how things stood when its first part (`n: 0`) was sent, with the items in order over all parts; `last` ends it. pi goes on
 sending `item` and `add` to everyone meanwhile: the server holds them back for that viewer until `last`. A viewer's id is for one
 snapshot: whoever needs another gets a new id, and parts for an id that was closed go nowhere. pi can also begin again by itself for the same
@@ -101,6 +105,21 @@ To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real proto
 
 A row that is offline is gray, can't be opened, and can be removed.
 
+## The package
+
+In `<agent folder>/hic/` (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`), entered in pi's `settings.json` as a local package. The setup script puts
+`hic.json` beside its files: `{"provider": "HOST", "address": "https://HOST"}`. The key stays in pi's `auth.json`; it's only used if the
+provider's address in `models.json` is that of `hic.json`. `state.json` there has the computer's id and the permissions, and stays when
+the files are replaced. Files: `remote/pi/README.md`.
+
+After `/reload` a shared session goes on; after `/new`, `/resume` or `/fork` nothing is shared. What was done from HIC is marked in the
+conversation with entries of type `hic`, which the model doesn't get. Slash commands from HIC aren't run: they arrive as text.
+
+`/hic remove`, or `node <package>/remove.mjs --plan` and `--yes`: takes out the package's entry, the provider, the key, the default model
+if it's HIC's, choices for its models, copies of `auth.json` with a key that the setup script made (unless they're to be kept), the
+permissions and the package's files; `--plugin` only what belongs to sharing. A file with comments is left as it is, with what to do.
+A folder outside of pi's own isn't deleted, nor files in it that aren't ours.
+
 ## How it looks in a terminal
 
 For the package and the setup script. The aim is that it feels like a part of pi, not like an advert in it.
@@ -109,11 +128,18 @@ For the package and the setup script. The aim is that it feels like a part of pi
   row, the code, the live mark), `text` for what is said, `muted` for what explains, `dim` for keys and paths, `success` only for done,
   `warning` only for "not now", `error` only for "didn't work". The setup script has the same roles with its own accent.
 - **One accent at a time.** If two things in a block have the accent, one is wrong. Bold only for a title and the code.
-- **Never by color alone:** `●` live, `○` not connected, `✓` done, `✗` failed, `›` the chosen row. All of it reads well with `NO_COLOR`.
+- **Never by color alone:** `●` live, `○` not connected, `✓` done, `✗` failed. The chosen row has `→` in pi, as in its own lists, and
+  `›` in the setup script. All of it reads well without colors. (pi itself doesn't know `NO_COLOR`.)
 - **One left edge.** Marks in the first column, text two further; what belongs to a line stands under its text. An empty line between
   blocks, none within. Values that belong together stand under each other. No boxes and no lines but those pi draws around its dialogs.
 - **Short.** Sentence case, no exclamation marks, no emoji, no "·". At most 72 columns of text; at 60 it breaks well, at 40 it still reads.
-  A block has at most 6 lines. What can be left out is left out: first what is dim.
+  A block has at most 6 lines, but for the list of what is removed. What can be left out is left out: first what is dim.
 - **Quiet.** Nothing moves or blinks. The status line is a few words and changes only when something is different. Nothing is printed into the
   conversation that the next message makes worthless: what passes is a widget or a status, and goes.
-- **The end of every dialog names its keys,** in `dim`, the way pi does it.
+- **Nothing jumps.** What changes stands at the end of its line: the status is `● Shared with HIC`, then `, replies on`, then `, 1 viewer`;
+  not connected it's `○ Shared with HIC, not connected`. Behind the code it's `until 15:42`, or `✗ wrong, 4 tries left`. With the next
+  message what the widget said goes, and a code that is still needed takes one line, at the same place.
+- **In the conversation** there's only what happened: `From HIC:` above a message, `Answered from HIC: …`, `Stopped from HIC`, in `muted`. The
+  colon ties it to what follows, as pi puts an empty line between.
+- **Dialogs** have pi's line above and below, a bold title in `text`, then what there is to know, then the choices. Names on the left, values
+  under each other; where that's too narrow a value goes under its name. The end names the keys, in `dim`, the way pi does it.
