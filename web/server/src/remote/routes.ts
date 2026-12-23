@@ -23,6 +23,8 @@ const WHY: Record<string, string> = {
   answered: "This question isn't open any more.",
   empty: "The message is empty.",
   long: "The message is too long.",
+  model: "No model is chosen in pi. Choose one there first.",
+  busy: "Too many messages are waiting in pi already. Try again in a moment.",
 };
 const BROKE_OFF = "The connection to the computer broke off. This may not have arrived.";
 

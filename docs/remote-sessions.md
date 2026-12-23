@@ -77,7 +77,7 @@ Items, in order, each with `id` and `at`, and `cut` when something of it was lef
 | `text` | `text`, `open` while it's written |
 | `thinking` | `text`, `open`, `ms` |
 | `tool` | `tool: "run" \| "read" \| "edit" \| "write" \| "list" \| "find" \| "search" \| "page" \| "other"`, `name`, `what` (command, path, query, address), `state: "running" \| "ok" \| "error"`, `ms`, `add`, `del`, `lines`, `out` (its end, at most 8 KB), `cut`, `results [{title, url, text, date}]` for `search`, `page {url, title}` |
-| `question` | `title`, `text`, `options[]`, `input: boolean`, `there`, `answer`, `by: "pi" \| "hic"` |
+| `question` | `title`, `text`, `options[]`, `input: boolean`, `answer`, `by: "pi" \| "hic"`, `there: true` when it can only be answered in pi |
 | `note` | `text`, `sort: "error" \| "compacted" \| "model" \| "other"` |
 
 `search` and `page` are pi-web-access's `web_search`, `fetch_content` and `get_search_content`; the page draws them, and the sources
@@ -86,11 +86,6 @@ in an answer, with the parts of the web chat.
 What pi puts in them: `what` has one query or address a line if there are several. `out` of an edit is its patch, from the beginning; reading
 and writing have only counts, not the content. A typed answer isn't told to anyone (`answer: ""`), as it may be a password. A session's
 `name` is only one that was given: the first message would be content. `pi` in `from` is also what other extensions send.
-
-**A question that can't be seen whole** isn't answered from here. If something in its title, text or options was hidden, cut or cleaned, pi sends
-it with `there: true` and without options or input. The server does the same when its own limits, or characters nobody can see (control,
-direction, width 0), change something. The page shows what there is and says where to answer; an answer is refused, by the server and by
-pi (`why: "there"`).
 
 **A snapshot** is how things stood when its first part (`n: 0`) was sent, with the items in order over all parts; `last` ends it. pi goes on
 sending `item` and `add` to everyone meanwhile: the server holds them back for that viewer until `last`. A viewer's id is for one
@@ -127,6 +122,13 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - **The POSTs** answer once pi has: `code {code}` gives `{ok, left, wait}` and needs an open stream; `send {text}`, `answer {item, choice}` or
   `{item, text}`, `stop {}`, `off {}` give `{ok: true}`, or an error whose message is for people (409 refused or offline, 403 replies aren't
   allowed, 429 too many, 504 pi didn't answer).
+
+**Questions that can't be seen whole:** the server sets `there` too, and takes away options and input, when its own limits, or characters that
+nobody sees or that turn the direction around, changed something in title, text or options. It refuses an answer to such a question itself.
+The page shows what there is and says where to answer.
+
+**What pi can refuse a command with** besides the words above: `model` (none is chosen in pi) and `busy` (too many messages wait there). The page
+gets a sentence of ours for each; a word we don't know is "pi didn't take this."
 
 To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol.
 

@@ -292,7 +292,7 @@ describe("replies", () => {
     expect((await post(ada, id, "answer", { item: p.items[1]!.id, text: "notes" })).status).toBe(200);
     await until(() => got === "B notes");
     const hear = p["hear"].bind(p);
-    for (const [why, status, message] of [["permission", 403, "This computer hasn't allowed replies from here."], ["<b>Your password?</b>", 409, "pi didn't take this."], ["constructor", 409, "pi didn't take this."]] as const) {
+    for (const [why, status, message] of [["permission", 403, "This computer hasn't allowed replies from here."], ["model", 409, "No model is chosen in pi. Choose one there first."], ["busy", 409, "Too many messages are waiting in pi already. Try again in a moment."], ["<b>Your password?</b>", 409, "pi didn't take this."], ["constructor", 409, "pi didn't take this."]] as const) {
       p["hear"] = (m: Json) => p.say({ t: "ack", id: m.id, ok: false, why });
       const r = await post(ada, id, "stop");
       expect([r.status, r.body.error.message]).toEqual([status, message]);
