@@ -1,0 +1,188 @@
+// From what pi has to what the page shows: one mapping for the messages of a session, whether they come from its file or happen
+// now, so that both give the same items with the same ids. No secrets are hidden here, and nothing is shortened much: seal() in
+// feed.ts does that to every item on its way out.
+
+import { oneLine, plain, webAddress, type Item, type ItemOf, type Source, type ToolKind } from "./protocol.ts";
+
+// Loose on purpose: pi may add to these, and other extensions bring tools of their own.
+export interface Message {
+  role: string; timestamp?: number; content?: unknown; toolCallId?: string; toolName?: string; details?: unknown; isError?: boolean;
+  stopReason?: string; errorMessage?: string; command?: string; output?: string; exitCode?: number; cancelled?: boolean; excludeFromContext?: boolean; display?: boolean; customType?: string;
+}
+export interface Entry {
+  type: string; id: string; parentId: string | null; timestamp: string; message?: Message; customType?: string; data?: unknown;
+  content?: unknown; display?: boolean; provider?: string; modelId?: string; tokensBefore?: number;
+}
+export interface Result { content?: unknown; details?: unknown }
+interface Call { id: string; at: number; name: string; args: Record<string, unknown> }
+
+/** Our own entries in a session: what is done from HIC is marked in it. The model doesn't get them. */
+export const MARK = "hic";
+export interface Mark { from: "hic"; what: "message" | "answer" | "stop"; answer?: string }
+
+const TOOLS: Record<string, ToolKind> = {
+  bash: "run", powershell: "run", read: "read", edit: "edit", write: "write", ls: "list", grep: "find", find: "find",
+  web_search: "search", fetch_content: "page", get_search_content: "page",
+};
+
+const record = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" ? (v as Record<string, unknown>) : {});
+const string = (v: unknown): string => (typeof v === "string" ? v : "");
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+const blocks = (content: unknown): Record<string, unknown>[] => (Array.isArray(content) ? content.map(record) : typeof content === "string" ? [{ type: "text", text: content }] : []);
+export const textOf = (content: unknown): string => blocks(content).filter((b) => b.type === "text").map((b) => string(b.text)).join("\n");
+const imagesOf = (content: unknown): number => blocks(content).filter((b) => b.type === "image").length;
+const linesIn = (s: string): number => (s === "" ? 0 : s.split("\n").length - (s.endsWith("\n") ? 1 : 0));
+
+/** The titles and links in what web_search says: "1. Title", and its address on the next line. */
+export function sourcesIn(text: string): Source[] {
+  const out: Source[] = [], lines = text.split("\n"), seen = new Set<string>();
+  for (let i = 0; i + 1 < lines.length && out.length < 50; i++) {
+    const title = /^\d{1,3}\. (.{0,1000})$/.exec(lines[i]!), url = webAddress(lines[i + 1]!.trim());
+    if (title && url && lines[i + 1]!.startsWith("   ") && !seen.has(url)) { seen.add(url); out.push({ title: oneLine(title[1]) || url, url }); i++; }
+  }
+  return out;
+}
+
+/** What a tool was asked, in one text. */
+function whatOf(tool: ToolKind, name: string, a: Record<string, unknown>): string {
+  switch (tool) {
+    case "run": return string(a.command);
+    case "read": case "edit": case "write": return string(a.path) || string(a.file_path);
+    case "list": return string(a.path) || ".";
+    case "find": return [string(a.pattern), string(a.path) && `in ${string(a.path)}`, string(a.glob) && `(${string(a.glob)})`].filter(Boolean).join(" ");
+    case "search": { const q = strings(a.queries); return (q.length ? q : [string(a.query)]).join("\n"); }
+    case "page": { const u = strings(a.urls); return u.length ? u.join("\n") : string(a.url) || string(a.query) || (name === "get_search_content" ? string(a.findText) || strings(a.findText).join(", ") : ""); }
+    case "other": return Object.entries(a).slice(0, 12).map(([k, v]) => `${k}: ${typeof v === "string" ? v.slice(0, 400) : (JSON.stringify(v) ?? "").slice(0, 400)}`).join("\n");
+  }
+}
+
+/** The lines that a unified patch adds and takes out. */
+export function countPatch(patch: string): { add: number; del: number } {
+  let add = 0, del = 0, inside = false;
+  for (const l of patch.split("\n")) {
+    if (l.startsWith("@@")) inside = true;
+    else if (inside && l.startsWith("+")) add++;
+    else if (inside && l.startsWith("-")) del++;
+  }
+  return { add, del };
+}
+
+export class Mapping {
+  /** How long things took. pi's file doesn't say, so it's only known of what happened while this ran. */
+  readonly ms: Map<string, number>;
+  private readonly calls = new Map<string, Call>();
+  /** What pi-web-access kept of its searches: it has a few words of each page. */
+  private readonly searches = new Map<string, Source[]>();
+  private fromHic = false;
+  private talked = false;
+  constructor(ms = new Map<string, number>()) { this.ms = ms; }
+
+  /** The item of a call, by pi's id of it. */
+  idOf(call: string): string | undefined { return this.calls.get(call)?.id; }
+
+  entry(e: Entry): Item[] {
+    const at = Date.parse(e.timestamp) || 0, id = `e${e.id}`;
+    switch (e.type) {
+      case "message": return e.message ? this.message(e.message) : [];
+      case "custom_message": return e.display ? this.message({ role: "custom", customType: e.customType, content: e.content, display: true, timestamp: at }) : [];
+      case "custom": {
+        const d = record(e.data);
+        if (e.customType === MARK) this.fromHic = d.what === "message";
+        if (e.customType === "web-search-results" && typeof d.id === "string") {
+          const found = (Array.isArray(d.queries) ? d.queries : []).flatMap((q) => { const r = record(q).results; return Array.isArray(r) ? r.map(record) : []; });
+          this.searches.set(d.id, found.map((r) => ({ title: oneLine(r.title), url: webAddress(r.url), text: oneLine(r.snippet, 300) })).filter((r) => r.url));
+        }
+        return [];
+      }
+      case "compaction": return [{ kind: "note", id, at, sort: "compacted", text: "Earlier messages were summarized to make room" }];
+      case "branch_summary": return [{ kind: "note", id, at, sort: "other", text: "Went back to an earlier point" }];
+      // The one a session begins with says nothing new.
+      case "model_change": return this.talked ? [{ kind: "note", id, at, sort: "model", text: string(e.modelId) }] : [];
+      default: return [];
+    }
+  }
+
+  message(m: Message): Item[] {
+    const at = m.timestamp ?? 0;
+    switch (m.role) {
+      case "user": {
+        const from = this.fromHic ? "hic" : "pi";
+        this.fromHic = false;
+        this.talked = true;
+        return [{ kind: "user", id: `u${at}`, at, text: textOf(m.content), images: imagesOf(m.content), from }];
+      }
+      case "assistant": return this.assistant(m, at);
+      case "toolResult": {
+        const item = this.tool(string(m.toolCallId), { content: m.content, details: m.details }, m.isError ? "error" : "ok");
+        return item ? [item] : [];
+      }
+      case "bashExecution": return [{
+        kind: "tool", id: `b${at}`, at, tool: "run", name: m.excludeFromContext ? "!!" : "!", what: string(m.command), state: m.cancelled || m.exitCode ? "error" : "ok", out: plain(string(m.output)),
+      } as ItemOf<"tool">];
+      case "custom": { const text = textOf(m.content); return m.display && text.trim() ? [{ kind: "note", id: `c${at}`, at, sort: "other", text }] : []; }
+      default: return [];
+    }
+  }
+
+  private assistant(m: Message, at: number): Item[] {
+    const out: Item[] = [];
+    blocks(m.content).forEach((b, i) => { const item = this.block(b, i, at); if (item) out.push(item); });
+    if (m.stopReason === "error") out.push({ kind: "note", id: `a${at}.error`, at, sort: "error", text: oneLine(m.errorMessage, 600) || "The model's answer failed" });
+    if (m.stopReason === "aborted") out.push({ kind: "note", id: `a${at}.error`, at, sort: "other", text: "Stopped" });
+    return out;
+  }
+
+  /** One part of an answer: a text, a thought or a call. */
+  block(b: Record<string, unknown>, i: number, at: number): Item | undefined {
+    const id = `a${at}.${i}`;
+    if (b.type === "text") return string(b.text).trim() ? { kind: "text", id, at, text: string(b.text) } : undefined;
+    if (b.type === "thinking") return string(b.thinking).trim() ? { kind: "thinking", id, at, text: string(b.thinking), ...this.took(id) } : undefined;
+    if (b.type !== "toolCall") return undefined;
+    const call = { id, at, name: string(b.name), args: record(b.arguments) };
+    this.calls.set(string(b.id), call);
+    return this.called(call);
+  }
+
+  private took(id: string): { ms?: number } { const ms = this.ms.get(id); return ms === undefined ? {} : { ms }; }
+
+  private called(call: Call): ItemOf<"tool"> {
+    const tool = Object.hasOwn(TOOLS, call.name) ? TOOLS[call.name]! : "other";
+    const item: ItemOf<"tool"> = { kind: "tool", id: call.id, at: call.at, tool, name: call.name, what: whatOf(tool, call.name, call.args), state: "running", ...this.took(call.id) };
+    if (tool === "write") item.add = linesIn(string(call.args.content));
+    return item;
+  }
+
+  /** A call with what came of it, or what there is of that so far. */
+  tool(callId: string, result: Result, state: "running" | "ok" | "error"): ItemOf<"tool"> | undefined {
+    const call = this.calls.get(callId);
+    if (!call) return undefined; // one that another tool made
+    const item = this.called(call), d = record(result.details), text = plain(textOf(result.content));
+    // pi-web-access says so in its details.
+    item.state = state === "ok" && (item.tool === "search" || item.tool === "page") && string(d.error) ? "error" : state;
+    if (item.state === "error") return { ...item, out: text || string(d.error) };
+    switch (item.tool) {
+      case "read": if (state === "ok") item.lines = linesIn(text); break;
+      case "write": break;
+      case "edit": { const patch = string(d.patch); if (patch) Object.assign(item, countPatch(patch), { out: patch }); break; }
+      case "find": case "list": item.out = text; if (state === "ok") item.lines = /^No (?:files|matches)|^\(empty/.test(text) ? 0 : linesIn(text); break;
+      case "search": {
+        if (state !== "ok") break;
+        const kept = this.searches.get(string(d.searchId)), found = sourcesIn(text);
+        const words = new Map(kept?.map((s) => [s.url, s.text]));
+        item.results = (found.length ? found : (kept ?? [])).map((s) => { const w = words.get(s.url); return w ? { ...s, text: w } : s; });
+        break;
+      }
+      case "page": {
+        if (state !== "ok") break;
+        const urls = strings(d.urls);
+        // Several at once: they are in `what`.
+        if (urls.length > 1) break;
+        const url = webAddress(d.url) || webAddress(urls[0]) || webAddress(call.args.url);
+        if (url) item.page = { url, title: oneLine(d.title) };
+        break;
+      }
+      default: item.out = text;
+    }
+    return item;
+  }
+}

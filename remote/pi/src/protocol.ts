@@ -1,0 +1,63 @@
+// What pi and the server say to each other: docs/remote-sessions.md.
+
+export type ToolKind = "run" | "read" | "edit" | "write" | "list" | "find" | "search" | "page" | "other";
+export interface Source { title: string; url: string; text?: string; date?: string }
+
+export type Item = { id: string; at: number; cut?: boolean } & (
+  | { kind: "user"; text: string; images: number; from: "pi" | "hic" }
+  | { kind: "text"; text: string; open?: boolean }
+  | { kind: "thinking"; text: string; open?: boolean; ms?: number }
+  | {
+    kind: "tool"; tool: ToolKind; name: string; what: string; state: "running" | "ok" | "error"; ms?: number;
+    add?: number; del?: number; lines?: number; out?: string; results?: Source[]; page?: { url: string; title: string };
+  }
+  | { kind: "question"; title: string; text: string; options: string[]; input: boolean; answer?: string; by?: "pi" | "hic" }
+  | { kind: "note"; text: string; sort: "error" | "compacted" | "model" | "other" }
+);
+export type ItemOf<K extends Item["kind"]> = Extract<Item, { kind: K }>;
+
+export type State = "working" | "question" | "idle";
+export type Ended = "done" | "stopped" | "error";
+export interface Facts { model: string; level: string; context: { used: number; size: number } | null; name: string }
+
+/** What pi says; each with `t`. */
+export type Said = { t: string } & Record<string, unknown>;
+
+/** Of one text, as it's sent; a message may have 256 KB. */
+export const TEXT_BYTES = 120_000;
+export const OUT_BYTES = 8_000;
+export const PART_BYTES = 180_000;
+export const SNAP_BYTES = 3_000_000;
+
+const encoded = (s: string) => Buffer.byteLength(JSON.stringify(s)) - 2;
+/** How many bytes something is on its way. */
+export const sizeOf = (o: unknown): number => Buffer.byteLength(JSON.stringify(o));
+
+/** At most so many bytes of a text as JSON, from its beginning or its end. Never half a character. */
+export function fit(text: string, bytes: number, end = false): { text: string; cut: boolean } {
+  if (text.length * 6 <= bytes || (text.length <= bytes && encoded(text) <= bytes)) return { text, cut: false };
+  let low = 0, high = Math.min(text.length, bytes);
+  const part = (n: number) => (end ? text.slice(text.length - n) : text.slice(0, n));
+  while (low < high) { const n = (low + high + 1) >> 1; if (encoded(part(n)) <= bytes) low = n; else high = n - 1; }
+  let out = part(low);
+  if (end) { if (/^[\uDC00-\uDFFF]/.test(out)) out = out.slice(1); }
+  else if (/[\uD800-\uDBFF]$/.test(out)) out = out.slice(0, -1);
+  return { text: out, cut: true };
+}
+
+const CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+/** What a program wrote for a terminal, as text. */
+export const plain = (s: string) => s
+  .replace(/\u001b(?:\[[0-9;?<=>]{0,64}[ -/]{0,4}[@-~]|\][^\u0007\u001b]{0,2048}(?:\u0007|\u001b\\)?|[@-Z\\-_])/g, "")
+  .replace(/\r\n?/g, "\n")
+  .replace(CONTROLS, "");
+/** One line from somewhere else, for the terminal or a row: no colors, no line breaks, not long. */
+export const oneLine = (s: unknown, most = 200): string => {
+  const t = plain(typeof s === "string" ? s.slice(0, most * 8) : "").replace(/\s+/g, " ").trim();
+  return t.length > most ? `${t.slice(0, most - 1)}…` : t;
+};
+/** An address of the web, or nothing. */
+export function webAddress(s: unknown): string {
+  if (typeof s !== "string" || s.length > 4000) return "";
+  try { const u = new URL(s); return u.protocol === "https:" || u.protocol === "http:" ? s : ""; } catch { return ""; }
+}

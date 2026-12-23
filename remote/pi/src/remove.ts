@@ -1,0 +1,181 @@
+// Takes HIC out of pi: what the setup script put into pi's files, and this package. First a plan, which changes nothing and is
+// what people see; then the same plan is carried out. For /hic remove and for remove.mjs, with nothing of pi's in it.
+
+import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { member, parse, say, take, type Node } from "./json.ts";
+import { Permission } from "./permission.ts";
+
+/** Beside package.json, from the setup script: which provider in pi's settings is HIC, and where it is. */
+export interface Setup { provider: string; address: string }
+export function readSetup(folder: string): Setup | undefined {
+  try {
+    const o = JSON.parse(readFileSync(join(folder, "hic.json"), "utf8")) as Partial<Setup>;
+    const url = new URL(String(o.address));
+    if (typeof o.provider !== "string" || !o.provider || (url.protocol !== "https:" && url.protocol !== "http:")) return undefined;
+    return { provider: o.provider, address: url.origin };
+  } catch { return undefined; }
+}
+export const stateFile = (agentDir: string): string => join(agentDir, "hic", "state.json");
+
+export interface PlanFile {
+  path: string; short: string;
+  /** What of ours is in it; `plugin` is what of that belongs to sharing. */
+  what: string[]; plugin?: string[];
+  /** Why it has to be done by hand. */
+  byHand?: string;
+}
+export interface Plan {
+  agentDir: string; setup: Setup | undefined; files: PlanFile[];
+  /** Older copies of auth.json with a key of ours, which the setup script made. */
+  copies: string[];
+  folder: { path: string; short: string; stays: boolean };
+  /** How pi-web-access is called in the settings, if it's there. */
+  webAccess: string;
+  /** Another agent on this computer with the same key. */
+  alsoIn: string;
+}
+export type What = "all" | "plugin";
+
+/** What this package consists of; anything else in its folder isn't ours to delete. */
+const OURS = [
+  "package.json", "hic.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", "state.json",
+  ...["feed", "index", "items", "json", "link", "look", "permission", "protocol", "questions", "remove", "secrets", "share", "view"].map((n) => `src/${n}.ts`),
+];
+
+const real = (p: string): string => { try { return realpathSync(p); } catch { return resolve(p); } };
+const same = (a: string, b: string): boolean => (process.platform === "win32" ? real(a).toLowerCase() === real(b).toLowerCase() : real(a) === real(b));
+export const short = (p: string, home = homedir()): string => (p === home || p.startsWith(home + sep) ? `~${p.slice(home.length)}` : p);
+const read = (p: string): string | undefined => { try { return readFileSync(p, "utf8"); } catch { return undefined; } };
+
+/** Whether an entry of `packages` is the package in `folder`. */
+function isUs(source: string, agentDir: string, folder: string): boolean {
+  if (/^(?:npm|git|https?|ssh):/.test(source) || source === "") return false;
+  const p = source === "~" || /^~[\\/]/.test(source) ? join(homedir(), source.slice(1)) : source;
+  return same(isAbsolute(p) ? p : resolve(agentDir, p), folder);
+}
+const sourceOf = (t: string, n: Node): string => say(t, n) || say(t, member(n, "source"));
+
+/** A file's text without what is ours, and what that was. `loose` only finds it. */
+function strip(name: string, t: string, id: string, what: What, agentDir: string, folder: string, loose = false): { text: string; found: string[]; plugin: string[] } {
+  const found: string[] = [], plugin: string[] = [];
+  const top = parse(t, loose), ofUs = (s: string) => id !== "" && s.startsWith(`${id}/`);
+  const cut = (path: string[], which: (key: string, value: Node, t: string) => boolean, clean = false) => { if (!loose) t = take(t, path, which, clean); };
+  if (name === "settings.json") {
+    if (member(top, "packages")?.members.some((m) => isUs(sourceOf(t, m.value), agentDir, folder))) {
+      plugin.push("the entry of this package");
+      cut(["packages"], (_, v, now) => isUs(sourceOf(now, v), agentDir, folder), true);
+    }
+    if (what === "all" && id) {
+      if (say(t, member(parse(t, loose), "defaultProvider")) === id) { found.push("the default model"); cut([], (k) => k === "defaultProvider" || k === "defaultModel"); }
+      let more = 0;
+      const some = (path: string[], which: (m: Node["members"][number]) => boolean) => { const n = member(parse(t, loose), ...path)?.members.filter(which).length ?? 0; more += n; return n > 0; };
+      if (some(["enabledModels"], (m) => ofUs(say(t, m.value)))) cut(["enabledModels"], (_, v, now) => ofUs(say(now, v)), true);
+      for (const path of [["modelThinkingLevels"], ["compaction", "modelOverrides"]]) if (some(path, (m) => ofUs(m.key))) cut(path, (k) => ofUs(k), true);
+      if (more > 0) found.push("choices for its models");
+    }
+  } else if (what === "all" && id && name === "models.json") {
+    const ours = member(top, "providers", id);
+    if (ours) {
+      const n = member(ours, "models")?.members.length ?? 0;
+      found.push(n > 0 ? `its ${n === 1 ? "model" : `${n} models`}` : "its provider");
+      cut(["providers"], (k) => k === id);
+    }
+  } else if (what === "all" && id && name === "auth.json" && member(top, id)) {
+    found.push("your API key");
+    cut([], (k) => k === id);
+  }
+  return { text: t, found: [...plugin, ...found], plugin };
+}
+
+const NAMES = ["settings.json", "models.json", "auth.json"];
+const COPY = /^(?:auth|models|settings)\.json\.backup-\d{8}-\d{6}$/;
+
+export function makePlan(agentDir: string, folder: string): Plan {
+  const setup = readSetup(folder), id = setup?.provider ?? "";
+  const files: PlanFile[] = [];
+  let webAccess = "", key = "";
+  for (const name of NAMES) {
+    const path = join(agentDir, name), t = read(path);
+    if (t === undefined) continue;
+    let byHand: string | undefined, r: ReturnType<typeof strip>;
+    try { r = strip(name, t, id, "all", agentDir, folder); } catch {
+      byHand = "has comments or isn't plain JSON";
+      try { r = strip(name, t, id, "all", agentDir, folder, true); } catch { if (!(id && t.includes(id)) && name !== "settings.json") continue; r = { text: t, found: ["what is about HIC"], plugin: name === "settings.json" ? ["the entry of this package"] : [] }; }
+    }
+    try {
+      const top = parse(t, true);
+      if (name === "settings.json") webAccess = (member(top, "packages")?.members ?? []).map((m) => sourceOf(t, m.value)).find((s) => /(?:^|[/:\\])pi-web-access(?:[@#/\\.]|$)/.test(s)) ?? "";
+      if (name === "auth.json" && id) key = say(t, member(top, id, "key"));
+    } catch { /* said above */ }
+    if (r.found.length > 0) files.push({ path, short: short(path), what: r.found, ...(r.plugin.length > 0 ? { plugin: r.plugin } : {}), ...(byHand ? { byHand } : {}) });
+  }
+  let copies: string[] = [];
+  try {
+    copies = readdirSync(agentDir).filter((n) => COPY.test(n)).sort().map((n) => join(agentDir, n)).filter((p) => {
+      const t = read(p) ?? "";
+      if (key && t.includes(key)) return true;
+      try { return basename(p).startsWith("auth.") && id !== "" && say(t, member(parse(t, true), id, "key")) !== ""; } catch { return false; }
+    });
+  } catch { /* no folder, no copies */ }
+  // Only a folder in pi's own is one the setup script made; anywhere else it may be somebody's work.
+  const inside = real(folder).startsWith(real(agentDir) + sep);
+  const other = join(homedir(), ".local", "share", "opencode", `${id}.key`);
+  return { agentDir, setup, files, copies, folder: { path: folder, short: short(folder), stays: !inside }, webAccess, alsoIn: key && read(other)?.trim() === key ? "opencode" : "" };
+}
+
+/** Whole, then in one step into its place, with the rights the old one had. A link stays a link. */
+function replace(path: string, text: string): void {
+  let at = path;
+  for (let i = 0; i < 20 && lstatSync(at).isSymbolicLink(); i++) at = resolve(dirname(at), readlinkSync(at));
+  const beside = `${at}.hic-${process.pid}`, mode = statSync(at).mode & 0o777;
+  try {
+    writeFileSync(beside, text, { mode, flag: "wx" });
+    try { chmodSync(beside, mode); } catch { /* Windows */ }
+    renameSync(beside, at);
+  } catch (e) { rmSync(beside, { force: true }); throw e; }
+}
+
+function removeFolder(folder: string): void {
+  if (!existsSync(folder)) return;
+  if (lstatSync(folder).isSymbolicLink()) { rmSync(folder); return; }
+  for (const f of OURS) rmSync(join(folder, f), { force: true });
+  for (const d of ["src", join("skills", "hic"), "skills", ""]) { const p = join(folder, d); if (existsSync(p) && readdirSync(p).length === 0) rmdirSync(p); }
+}
+
+/** Tells the server that this computer is gone, so that its rows go too. It works without. */
+export async function tellServer(plan: Plan, ms = 3000): Promise<boolean> {
+  const t = read(join(plan.agentDir, "auth.json"));
+  const kept = read(stateFile(plan.agentDir));
+  if (!plan.setup || !t || !kept) return false;
+  try {
+    const key = say(t, member(parse(t, true), plan.setup.provider, "key")), device = new Permission(stateFile(plan.agentDir)).device();
+    if (!key || !device) return false;
+    const r = await fetch(`${plan.setup.address}/v1/remote/device?id=${encodeURIComponent(device)}`, { method: "DELETE", headers: { authorization: `Bearer ${key}` }, redirect: "error", signal: AbortSignal.timeout(ms) });
+    return r.ok;
+  } catch { return false; }
+}
+
+/** Does it. What went wrong is the result, for people; what worked stays done, and it can be run again. */
+export function carryOut(plan: Plan, what: What, copies: boolean): string[] {
+  const problems: string[] = [], why = (e: unknown) => String((e as NodeJS.ErrnoException)?.code ?? (e as Error)?.message ?? e);
+  for (const f of plan.files) {
+    if (f.byHand || (what === "plugin" && !f.plugin)) continue;
+    try {
+      // Read again: pi or somebody else may have written it since.
+      const t = readFileSync(f.path, "utf8"), next = strip(basename(f.path), t, plan.setup?.provider ?? "", what, plan.agentDir, plan.folder.path).text;
+      if (next !== t) replace(f.path, next);
+    } catch (e) { problems.push(`${f.short} couldn't be changed (${why(e)})`); }
+  }
+  if (what === "all" && copies) for (const c of plan.copies) try { rmSync(c); } catch (e) { problems.push(`${short(c)} couldn't be deleted (${why(e)})`); }
+  // The package stays if something went wrong, to try again.
+  if (problems.length > 0) return problems;
+  try {
+    const state = stateFile(plan.agentDir);
+    rmSync(state, { force: true });
+    if (!plan.folder.stays) removeFolder(plan.folder.path);
+    if (existsSync(dirname(state)) && readdirSync(dirname(state)).length === 0) rmdirSync(dirname(state));
+  } catch (e) { problems.push(`${plan.folder.short} couldn't be deleted (${why(e)})`); }
+  return problems;
+}
