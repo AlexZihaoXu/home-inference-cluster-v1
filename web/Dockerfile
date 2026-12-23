@@ -4,14 +4,21 @@
 # Base image pinned by digest: oven/bun 1.4.5 (checked against the official release, INF-1 log).
 ARG BUN_IMAGE=oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
 
-FROM ${BUN_IMAGE} AS ui
+FROM ${BUN_IMAGE} AS ui-source
 WORKDIR /src/ui
 COPY ui/package.json ui/bun.lock ui/bunfig.toml ./
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY ui/ ./
 # Test data for the parser and the drawing: the mock's samples, and what counts as a <photos> tag.
 COPY dev/ /src/dev/
-RUN bunx tsc --noEmit -p . && bun test src && bunx --bun vite build
+
+# The page without its tests, so that putting a tested version live is quick: scripts/check.sh runs them all first.
+FROM ui-source AS ui
+RUN bunx --bun vite build
+
+# `docker build --target ui-test .`: the types and tests of the page.
+FROM ui-source AS ui-test
+RUN bunx tsc --noEmit -p . && bun test src
 
 FROM ${BUN_IMAGE} AS server
 WORKDIR /src/server
