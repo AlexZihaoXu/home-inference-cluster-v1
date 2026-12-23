@@ -13,20 +13,20 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { api, type ApiKey } from "@/lib/api";
+import { api, type ApiKey, type OfferedModel } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { CheckIcon, CopyIcon, EllipsisIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { RadioGroup } from "radix-ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import "@/nodes/nodes.css";
-import { aboutKey, type Example, example, ending, SCRIPTS, setupCommand, type System } from "./key-text";
+import { aboutKey, addsNow, type Example, example, ending, SCRIPTS, setupCommand, type System } from "./key-text";
 import "./keys.css";
 import { Head, Tag, useLast } from "./parts";
 import { Part, PILL, Row } from "./Row";
 
 export function KeySettings() {
-  const [list, setList] = useState<{ keys: ApiKey[]; max: number } | null>(null);
+  const [list, setList] = useState<{ keys: ApiKey[]; max: number; models: OfferedModel[] } | null>(null);
   const [error, setError] = useState<string>();
   /** The window that asks for a name: for a new key, or one that gets another name. */
   const [naming, setNaming] = useState<"new" | ApiKey | null>(null);
@@ -75,7 +75,7 @@ export function KeySettings() {
           )}
           {full && <p className="set-note border-t pt-[14px]">You have {list.max} keys, the most there can be. Delete one you no longer use to make another.</p>}
           <HowTo />
-          <SetUpAgent />
+          <SetUpAgent models={list.models} />
         </div>
       )}
       <NameWindow
@@ -280,7 +280,7 @@ function HowTo() {
 
 const SYSTEMS: Array<[System, string]> = [["unix", "macOS and Linux"], ["windows", "Windows"]];
 
-function SetUpAgent() {
+function SetUpAgent({ models }: { models: OfferedModel[] }) {
   const [on, setOn] = useState<System>(() => (/^Win/.test(navigator.platform) ? "windows" : "unix"));
   return (
     <div className="mt-[var(--set-part-gap)]">
@@ -288,7 +288,7 @@ function SetUpAgent() {
         <div data-setting="Set up a coding agent">
           <CodeBox label="Command" kinds={SYSTEMS} kind={on} onKind={setOn} text={setupCommand(on, location.origin)} language={on === "unix" ? "bash" : "powershell"} what="the command" />
           <p className="set-note mt-3">
-            Run it in {on === "unix" ? "a terminal" : "PowerShell"}. You can{" "}
+            {addsNow(models)} Run it in {on === "unix" ? "a terminal" : "PowerShell"}, and again when something here has changed: that brings an existing setup up to date. You can{" "}
             <a href={SCRIPTS[on]} target="_blank" rel="noreferrer" className="rounded-sm text-link underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">read the script</a> first.
           </p>
         </div>

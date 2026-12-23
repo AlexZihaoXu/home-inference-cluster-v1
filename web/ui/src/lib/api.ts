@@ -24,6 +24,9 @@ export type Setup = { state: "open"; secondsLeft: number } | { state: "closed" |
 export interface FirebaseConfig { apiKey: string; authDomain: string; projectId: string; appId: string }
 
 /** An API key, without the key: that is shown once, when it's made. */
+/** A model as a key opens it. `answer`: the most tokens of one answer that the setup scripts give an agent. */
+export interface OfferedModel { id: string; name: string; context: number; answer: number; images: boolean }
+
 export interface ApiKey {
   id: string;
   name: string;
@@ -569,7 +572,7 @@ export const api = {
   firstPassword: (password: string) => call<Entered>("POST", "/api/account/first-password", { password }),
   rename: (name: string) => call<Entered>("PATCH", "/api/account", { name }),
   changePassword: (current: string, password: string) => call<Entered>("POST", "/api/account/password", { current, password }),
-  keys: () => call<{ keys: ApiKey[]; max: number }>("GET", "/api/keys"),
+  keys: () => call<{ keys: ApiKey[]; max: number; models: OfferedModel[] }>("GET", "/api/keys"),
   /** `secret`: the key itself, only now. */
   createKey: (name: string) => call<{ key: ApiKey; secret: string }>("POST", "/api/keys", { name }),
   renameKey: (id: string, name: string) => call<{ key: ApiKey }>("PATCH", `/api/keys/${id}`, { name }),

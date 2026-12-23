@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { aboutKey, example, setupCommand } from "./key-text";
+import { aboutKey, addsNow, example, setupCommand } from "./key-text";
 
 test("a key's line: which one it is, since when, and when it was last used", () => {
   const now = new Date(2026, 11, 22, 18, 0).getTime();
@@ -21,4 +21,13 @@ test("the examples are for this address and model, and the one for curl sends pr
 test("the commands that set up a coding agent, one line for each kind of computer", () => {
   expect(setupCommand("unix", "http://host:8490")).toBe("curl -fsSL http://host:8490/connect.sh | bash");
   expect(setupCommand("windows", "http://host:8490")).toBe("irm http://host:8490/connect.ps1 | iex");
+});
+
+test("what the setup command adds: the models with their context", () => {
+  const [a, b, c] = [{ name: "A", context: 307_200 }, { name: "B", context: 32_768 }, { name: "C", context: 8192 }];
+  expect(addsNow([])).toBeNull();
+  expect(addsNow([a!])).toBe("It adds A with 307,200 tokens of context.");
+  expect(addsNow([a!, b!])).toBe("It adds A with 307,200 tokens of context and B with 32,768 tokens of context.");
+  expect(addsNow([a!, a!, a!])).toBe("It adds 3 models with 307,200 tokens of context.");
+  expect(addsNow([a!, b!, c!])).toBe("It adds 3 models with 8,192 to 307,200 tokens of context.");
 });

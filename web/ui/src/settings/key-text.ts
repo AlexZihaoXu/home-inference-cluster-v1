@@ -1,6 +1,6 @@
 // The words and examples on the pages about API keys.
 
-import type { ApiKey } from "@/lib/api";
+import type { ApiKey, OfferedModel } from "@/lib/api";
 import { dayInText, timeLabel } from "@/lib/time";
 
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
@@ -48,3 +48,12 @@ export const SCRIPTS: Record<System, string> = { unix: "/connect.sh", windows: "
 /** `origin`: the app's address, without a path. */
 export const setupCommand = (on: System, origin: string): string =>
   on === "unix" ? `curl -fsSL ${origin}${SCRIPTS.unix} | bash` : `irm ${origin}${SCRIPTS.windows} | iex`;
+
+/** What the script adds now: one or two models by name with their context, more by number. Null when none is known yet. */
+export function addsNow(models: ReadonlyArray<Pick<OfferedModel, "name" | "context">>): string | null {
+  if (models.length === 0) return null;
+  const tokens = (n: number) => n.toLocaleString("en-US");
+  if (models.length < 3) return `It adds ${models.map((m) => `${m.name} with ${tokens(m.context)} tokens of context`).join(" and ")}.`;
+  const [least, most] = [Math.min, Math.max].map((of) => tokens(of(...models.map((m) => m.context))));
+  return `It adds ${models.length} models with ${least === most ? most : `${least} to ${most}`} tokens of context.`;
+}
