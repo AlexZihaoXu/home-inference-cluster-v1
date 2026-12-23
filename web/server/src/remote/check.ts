@@ -34,7 +34,7 @@ const TOOLS = ["run", "read", "edit", "write", "list", "find", "search", "page",
 /** An item with its known fields; null when it isn't one. */
 export function item(v: unknown): Json | null {
   if (!isObject(v)) return null;
-  const common = { id: id(v.id), kind: v.kind, at: number(v.at) };
+  const common = { id: id(v.id), kind: v.kind, at: number(v.at), cut: v.cut === true || undefined };
   if (common.id === undefined || common.at === undefined) return null;
   switch (v.kind) {
     case "user":
@@ -48,7 +48,7 @@ export function item(v: unknown): Json | null {
       return {
         ...common, tool: oneOf(v.tool, TOOLS) ?? "other", name: line(v.name, 100) ?? "", what: text(v.what, 8 * 1024) ?? "", state: oneOf(v.state, ["running", "ok", "error"]) ?? "running",
         ms: number(v.ms), add: number(v.add), del: number(v.del), lines: number(v.lines),
-        out: out && out.length > MAX_OUT ? out.slice(-MAX_OUT) : out, cut: v.cut === true || (out !== undefined && out.length > MAX_OUT) || undefined,
+        out: out && out.length > MAX_OUT ? out.slice(-MAX_OUT) : out, cut: common.cut || (out !== undefined && out.length > MAX_OUT) || undefined,
         results: v.tool === "search" && Array.isArray(v.results) ? v.results.slice(0, MAX_RESULTS).flatMap(result) : undefined,
         page: v.tool === "page" && isObject(v.page) ? result(v.page).map(({ url, title }) => ({ url, title }))[0] : undefined,
       };
@@ -107,7 +107,7 @@ export function hello(v: Json): Hello | "version" | null {
     key: v.key,
     device: { id: device, name: line(v.device.name, 80) || "Computer", os: line(v.device.os, 40) ?? "" },
     session: { id: session, name: sessionName(v.session.name) ?? "", folder: line(v.session.folder, 500) ?? "" },
-    state: state(v.state) ?? { state: "idle", since: Date.now() }, facts: facts(v.facts), allowed: isObject(v.replies) && v.replies.allowed === true,
+    state: state(v) ?? { state: "idle", since: Date.now() }, facts: facts(v.facts), allowed: v.replies === true,
   };
 }
 

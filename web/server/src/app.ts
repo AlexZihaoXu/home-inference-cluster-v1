@@ -208,6 +208,7 @@ export function createApp(
   const remoteRows = new RemoteRows(store.db, opts.now);
   const remote = new Hub({
     rows: remoteRows, keys, clock, times: opts.remoteTimes,
+    person: (id) => ({ id, name: accounts.user(id)?.name ?? "" }),
     keyOf: (given, address) => outside.keyFor(given, address),
     refused: (id) => { const k = keys.stillWorks(id); return typeof k === "string" ? REFUSED[k] : null; },
   });
