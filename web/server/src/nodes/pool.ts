@@ -6,12 +6,13 @@
 
 import type { NodeModelInfo } from "../llm.ts";
 import type { Models } from "../models.ts";
-import { type Caller, CUT_OFF_BY_ADMIN, type Failed, guessInput, leave as letGo, Out, type Turn } from "../node-queue.ts";
+import { type Caller, CUT_OFF_BY_ADMIN, type Failed, leave as letGo, Out, type Turn } from "../node-queue.ts";
 import { Entry, type Open } from "../usage/entry.ts";
 import type { ProxyNode } from "../web/node-proxy.ts";
 import type { FetchFn } from "./link.ts";
 import { type After, ComputeNode, type Guest, type NodeTimes } from "./node.ts";
 import type { NodeChange, NodeStore, StoredNode } from "./store.ts";
+import { knownAs, NOT_KNOWN, type Size, Talk } from "./threads.ts";
 
 // What a reply says when no node can write it. The UI shows them as they are.
 const SAVED = "Your message is saved; use Retry when it's back.";
@@ -48,6 +49,8 @@ export interface PoolDeps {
 export interface Reply {
   /** For all its requests to /v1/chat/completions, whatever host they name. */
   fetch: typeof fetch;
+  /** The same for one that is taken apart already. */
+  send(talk: Talk, init: RequestInit): Promise<Response>;
   /** Why no node could write it; null when a node did, or said itself what was wrong. */
   readonly refused: string | null;
   end(): void;
@@ -161,7 +164,7 @@ export class NodePool {
    * waiting there doesn't take longer than reading everything anew elsewhere. Else the one where it's soonest its turn,
    * and among those the emptiest.
    */
-  choose(model: string, o: { chat?: string; person?: string; skip?: ReadonlySet<ComputeNode>; input?: number; longerThan?: number } = {}): ComputeNode | null {
+  choose(model: string, o: { chat?: string; person?: string; skip?: ReadonlySet<ComputeNode>; input?: number; longerThan?: number; talk?: Talk } = {}): ComputeNode | null {
     let able = this.all().filter((n) => n.canWrite(model) && !o.skip?.has(n) && (n.model(model)?.max_context ?? 0) > (o.longerThan ?? 0));
     if (able.length === 0) return null;
     // Not to where they would have to wait in line, if they'd be let in elsewhere.
@@ -170,7 +173,7 @@ export class NodePool {
     if (open.length > 0) able = open;
     const best = able.reduce((a, b) => ((b.waitS - a.waitS || b.fullness - a.fullness) < 0 ? b : a));
     const lastId = o.chat ? this.d.lastNode(o.chat) : null;
-    const last = able.find((n) => n.id === lastId);
+    const last = (o.talk?.needs && able.find((n) => o.talk!.isKnownTo(n.queue.known))) || able.find((n) => n.id === lastId);
     return last && last.waitS <= best.waitS + (o.input ?? 0) / best.readsPerS + SPARE_S ? last : best;
   }
 
@@ -199,6 +202,15 @@ export class NodePool {
   }
 
   // ---- replies ----
+
+  /** How much of a person's conversation has this name, if a node that can be used now still has it. */
+  knows(person: string, name: Buffer, model: string): Size | null {
+    for (const n of this.all()) {
+      const size = n.canWrite(model) && n.queue.known.get(knownAs(person), name);
+      if (size) return size;
+    }
+    return null;
+  }
 
   /** The row of a request. */
   private entry(c: Caller, model: string): Entry {
@@ -232,27 +244,30 @@ export class NodePool {
       gone = new AbortController();
       n.guests.add(guest);
     };
+    const ask = (talk: Talk, init: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        const out = new Out(resolve, c.onWait, this.entry({ ...c, since }, String(talk.fields.model)));
+        since = undefined;
+        write(init, talk, out).then((failed) => failed && out.refuse(failed, reject), (err) => (out.fail(err), reject(err))).finally(() => out.wait(false));
+      });
     const reply = {
       refused: null as string | null,
+      send: ask,
       fetch: ((_input: string | URL | Request, init: RequestInit) =>
-        new Promise<Response>((resolve, reject) => {
-          const body = JSON.parse(init.body as string) as { model: string };
-          const out = new Out(resolve, c.onWait, this.entry({ ...c, since }, String(body.model)));
-          since = undefined;
-          write(init, body, out).then((failed) => failed && out.refuse(failed, reject), (err) => (out.fail(err), reject(err))).finally(() => out.wait(false));
-        })) as typeof fetch,
+        ask(new Talk(JSON.parse(init.body as string) as { model: string }, c.short ? {} : { person: c.person, pictures: c.pictures }), init)) as typeof fetch,
       end: () => {
         over = true;
         leave();
       },
     };
-    const send = async (n: ComputeNode, init: RequestInit, out: Out, elsewhere?: () => boolean): Promise<Failed | null> => {
+    const send = async (n: ComputeNode, init: RequestInit, talk: Talk, out: Out, elsewhere?: () => boolean): Promise<Failed | null> => {
       out.entry.node = n.id;
       const headers = new Headers(init.headers);
       headers.set("Authorization", `Bearer ${n.row.keys.inference}`);
+      talk.kept = n.canRemember;
       let written = true;
       try {
-        const failed = await n.queue.write({ ...c, gone: gone.signal, elsewhere }, turn, `${n.row.address}/v1/chat/completions`, { ...init, headers }, out);
+        const failed = await n.queue.write({ ...c, gone: gone.signal, elsewhere }, turn, `${n.row.address}/v1/chat/completions`, { ...init, headers }, talk, out);
         written = failed === null;
         // Whoever asked reads the node's words: not with its key in them, should it repeat that.
         if (failed && typeof failed.error.message === "string" && n.row.keys.inference) failed.error.message = failed.error.message.replaceAll(n.row.keys.inference, "…");
@@ -264,30 +279,34 @@ export class NodePool {
         }
       }
     };
-    const write = async (init: RequestInit, body: { model: string }, out: Out): Promise<Failed | null> => {
+    const write = async (init: RequestInit, talk: Talk, out: Out): Promise<Failed | null> => {
       reply.refused = null;
       if (begun) {
-        const failed = await send(node!, init, out);
+        const failed = await send(node!, init, talk, out);
         if (failed?.cause !== undefined) reply.refused = gone.signal.aborted ? CUT_OFF_BY_ADMIN : NODE_OFFLINE;
         return failed;
       }
       const signal = init.signal ? AbortSignal.any([init.signal, out.closed]) : out.closed;
       const skip = new Set<ComputeNode>();
-      const input = guessInput(body);
+      const model = String(talk.fields.model);
+      const input = talk.tokens;
       let longerThan = 0;
       let last: Failed | null = null;
       for (;;) {
-        const n = await this.find(body.model, { chat: c.chat, person: c.short ? undefined : (c.person ?? c.chat), skip, input, longerThan }, signal);
+        const n = await this.find(model, { chat: c.chat, person: c.short ? undefined : (c.person ?? c.chat), skip, input, longerThan, talk }, signal);
         if (!n) break;
         enter(n);
         n.coming--;
-        const failed = await send(n, init, out, () => this.choose(body.model, { skip: new Set([...skip, n]), longerThan }) !== null);
+        // This one would be the better place, but it doesn't have the conversation, and neither does this server.
+        if (talk.needs && !talk.isKnownTo(n.queue.known)) return { error: NOT_KNOWN, status: 409 };
+        const failed = await send(n, init, talk, out, () => this.choose(model, { skip: new Set([...skip, n]), longerThan }) !== null);
         if (!failed) return null;
         if (failed.moved) continue; // that node takes nothing new: it isn't found again
+        if (failed.error === NOT_KNOWN) return failed;
         skip.add(n);
         last = failed;
         const code = String(failed.error.code ?? "");
-        if (code === TOO_LONG) longerThan = n.model(body.model)?.max_context ?? longerThan;
+        if (code === TOO_LONG) longerThan = n.model(model)?.max_context ?? longerThan;
         else if (failed.cause === undefined && OWN_FAULT.test(code)) break;
         else {
           this.log(n, `didn't take a reply (${failed.status ?? "no answer"} ${code})`);
@@ -299,7 +318,7 @@ export class NodePool {
       if (said) return last;
       // What they are up to now.
       await orAbort(Promise.race([Promise.all([...skip].map((n) => n.look(FRESH_MS))), Bun.sleep(FRESH_MS)]), signal);
-      reply.refused = this.why(body.model);
+      reply.refused = this.why(model);
       return { error: { code: "no_node", type: "server_error", message: reply.refused }, status: 503 };
     };
     return reply;

@@ -2,6 +2,7 @@
 // try again (they do for 429 and 5xx, after `Retry-After`).
 
 import { NODE_LOADING, NODE_PAUSED } from "../nodes/pool.ts";
+import { NOT_KNOWN, UNKNOWN } from "../nodes/threads.ts";
 
 type Json = Record<string, unknown>;
 
@@ -38,6 +39,8 @@ export function fromNode(e: Json, refused: string | null = null): ApiError {
   if (/response_format/.test(String(e.message ?? ""))) return new ApiError(400, "unsupported_parameter", "This model can't be held to a JSON format. Ask for JSON in the prompt, or give it a tool with the fields you need.", "response_format");
   if (OWN_FAULT.test(code)) return new ApiError(400, code, String(e.message ?? "The request is not valid."), typeof e.param === "string" ? e.param : null);
   switch (code) {
+    case UNKNOWN:
+      return threadUnknown();
     case "payload_too_large":
       return new ApiError(413, code, "The request is too large for the model's node.");
     case "model_not_found":
@@ -58,5 +61,8 @@ export function fromNode(e: Json, refused: string | null = null): ApiError {
       return new ApiError(502, "engine_error", "The model's engine reported an error.");
   }
 }
+
+/** The program has to send the whole conversation. */
+export const threadUnknown = () => new ApiError(409, UNKNOWN, NOT_KNOWN.message, NOT_KNOWN.param);
 
 export const cutOff = () => new ApiError(502, "cut_off", "The answer broke off: its node stopped or was restarted.");

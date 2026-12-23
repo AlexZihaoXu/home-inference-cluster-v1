@@ -1,5 +1,6 @@
-// How much of the images people send is taken, sent on and held in memory. A message's images go to the model again with
-// each later one, as base64 in one JSON body, and exist several times over while it's put together.
+// How much of the images people send is taken, sent on and held in memory. A message's images belong to each later request
+// too. A node usually still has them (nodes/threads.ts); when it doesn't, they go there again, as base64 in one JSON body, and
+// exist several times over while it's put together.
 
 import type { AttachmentRow } from "./db.ts";
 import { HttpError } from "./http.ts";
@@ -9,7 +10,7 @@ const MIB = 1024 * 1024;
 export const MESSAGE_IMAGES = 20 * MIB;
 /** All images of a chat that are sent to the model: the newest ones that fit. */
 export const CHAT_IMAGES = 20 * MIB;
-/** Images of all replies being written at the same time; the others wait. The server has 1 GiB. */
+/** Images on their way to the nodes at the same time; the others wait. The server has 1 GiB. */
 const ALL_IMAGES = 24 * MIB;
 
 type Image = Pick<AttachmentRow, "id" | "size">;
@@ -40,7 +41,7 @@ export function leftOutNote(left: number, of: number): string {
   return `\n\n[${which} left out: this chat's images are too large to send all of them. You can't see ${left === 1 ? "it" : "them"} now. If it matters, say so and ask for ${left === 1 ? "it" : "them"} again.]`;
 }
 
-/** Room for the images of the replies being written. Whoever finds none waits for their turn. */
+/** Room for images that are being sent. Whoever finds none waits for their turn. */
 export class ImageRoom {
   private used = 0;
   private readonly queue: Array<{ size: number; go: () => void }> = [];

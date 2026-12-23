@@ -38,6 +38,11 @@ A node with only a web key gets no replies.
 The reply stays there, with all its slices and tool calls. If the node fails before anything was written, the next one gets it,
 each once. After that, what was written stays and the reply ends with a note.
 
+**Only what's new goes there.** Nodes remember conversations for about 10 minutes ([node-api.md](node-api.md#sending-only-whats-new)),
+so the server sends each one only the messages it doesn't have, for the chats and for every program with an API key. It keeps the
+names of conversations (hashes) for that, never their content; pictures of a chat are only read from the disk when a node
+needs them. A node that has forgotten one, or that never had it, gets everything once. Older nodes always do.
+
 **Which model:** the one an admin chose under Settings > Models. Without a choice: the first known one that can be used now. A
 model on several nodes is one model; effort levels, pictures, tools and context are what all of its nodes can do.
 

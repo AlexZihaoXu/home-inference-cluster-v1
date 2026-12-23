@@ -7,18 +7,21 @@
 import { clientAddress } from "../accounts/routes.ts";
 import { Throttle } from "../accounts/throttle.ts";
 import type { Config } from "../config.ts";
-import { type Call, matchRoute, readText, type Route, withKey } from "../http.ts";
+import { type Call, matchRoute, type Route, withKey } from "../http.ts";
 import { hashOfKey, type KeyRow, type Keys, type NoUse } from "../keys/store.ts";
 import type { NodeModelInfo } from "../llm.ts";
 import type { Models } from "../models.ts";
 import type { NodePool, Reply } from "../nodes/pool.ts";
+import { Talk } from "../nodes/threads.ts";
 import type { Server } from "bun";
 import { later, pieces, QUIET, type Quiet, streamed, whole } from "./answer.ts";
-import { ApiError, bad, fromNode } from "./errors.ts";
+import { ENCODINGS, readBody } from "./body.ts";
+import { ApiError, bad, fromNode, threadUnknown } from "./errors.ts";
 import { Limits, MAX_BODY } from "./limits.ts";
-import { bodyForNode, parseBody, readAsked } from "./request.ts";
+import { type Asked, bodyForNode, parseBody, readAsked } from "./request.ts";
 import { addressOf } from "../connect/scripts.ts";
 import { forOpencode, forPi, modelLines, type Offer, offers, OLD_PROVIDER, piDefault, providerId, type SetupModel, type SetupOf } from "./setup.ts";
+import { elementsOf } from "./slices.ts";
 
 export interface OutsideDeps {
   config: Config;
@@ -72,6 +75,7 @@ export class Outside {
       res = (err instanceof ApiError ? err : new ApiError(500, "internal_error", "Something went wrong on the server.")).response();
     }
     res.headers.set("X-Request-Id", id);
+    res.headers.set("Accept-Encoding", ENCODINGS); // what a request may be packed as
     return res;
   }
 
@@ -159,9 +163,31 @@ export class Outside {
 
   // ---- answers ----
 
+  /** What a request asks, checked and in the node's form. Nothing of the body itself is kept. */
+  private async read(c: Call, key: KeyRow, take: (bytes: number) => void): Promise<{ asked: Asked; talk: Talk; bodyAt: number }> {
+    const { pool, config } = this.d;
+    if (!/^application\/json\b/i.test(c.req.headers.get("content-type") ?? "")) throw new ApiError(415, "unsupported_media_type", "Send JSON, with Content-Type: application/json.");
+    const bytes = await readBody(c.req, MAX_BODY, take);
+    const bodyAt = performance.now();
+    // From here on it may be silent for as long as it takes: Bun would end the connection after its idle timeout.
+    c.server.timeout(c.req, 0);
+    const sent = parseBody(bytes.toString("utf8"));
+    const asked = readAsked(sent);
+    const model = await this.model(asked.model);
+    const name = asked.thread?.base;
+    const size = name ? pool.knows(key.user_id, name, model.id) : null;
+    if (name && !size) throw threadUnknown(); // at once, not after a wait for its turn
+    const body = bodyForNode(sent, model, config.maxOutputTokens, size);
+    const raw = asked.thread && body.messages.length ? elementsOf(bytes, "messages") : null;
+    if (raw && raw.length !== body.messages.length) throw bad("messages", "messages must be there once.");
+    const talk = new Talk({ ...body, stream: true, stream_options: { include_usage: true } }, { person: key.user_id, ...(raw ? { raw } : {}), ...(name ? { base: { name, size: size! } } : {}) });
+    if (size && talk.size.bytes > MAX_BODY) throw new ApiError(413, "payload_too_large", `A conversation can be at most ${MAX_BODY / 1024 / 1024} MiB, images included.`);
+    return { asked, talk, bodyAt };
+  }
+
   private async complete(c: Call, key: KeyRow): Promise<Response> {
     const since = performance.now();
-    const { keys, pool, config } = this.d;
+    const { keys, pool } = this.d;
     const seat = this.limits.enter(key.id, key.user_id);
     const stop = new AbortController();
     let reply: Reply | null = null;
@@ -189,17 +215,7 @@ export class Outside {
       return new ApiError(502, "engine_error", "The model's node didn't answer.");
     };
     try {
-      if (!/^application\/json\b/i.test(c.req.headers.get("content-type") ?? "")) throw new ApiError(415, "unsupported_media_type", "Send JSON, with Content-Type: application/json.");
-      const text = await readText(c.req, MAX_BODY, seat.take);
-      if (text === null) throw new ApiError(413, "payload_too_large", `A request can be at most ${MAX_BODY / 1024 / 1024} MiB, images included.`);
-      const asOf = performance.now();
-      // From here on it may be silent for as long as it takes: Bun would end the connection after its idle timeout.
-      c.server.timeout(c.req, 0);
-      const sent = parseBody(text);
-      const asked = readAsked(sent);
-      const model = await this.model(asked.model);
-      const body = JSON.stringify({ ...bodyForNode(sent, model, config.maxOutputTokens), stream: true, stream_options: { include_usage: true } });
-
+      const { asked, talk, bodyAt } = await this.read(c, key, seat.take);
       const still = keys.stillWorks(key.id); // the body can have taken a while
       if (typeof still === "string") throw new ApiError(401, "invalid_api_key", REFUSED[still]);
       keys.used(still);
@@ -213,24 +229,26 @@ export class Outside {
         // Asked each time: it can be renamed while this runs. A deleted key keeps its last name.
         key: { id: key.id, get name() { return keys.nameOf(key.id) ?? still.name; } },
       });
-      const { fetch } = reply;
+      const { send } = reply;
+      /** What the program can go on from, if it asked. */
+      const named = () => ({ ...NO_STORE, ...(asked.thread && talk.kept ? { "X-Thread": talk.name } : {}) });
       const why = () => reply?.refused ?? null;
       const begin = async () => {
-        const res = await fetch("", { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: stop.signal });
+        const res = await send(talk, { method: "POST", headers: { "Content-Type": "application/json" }, signal: stop.signal });
         if (!res.ok || !res.body) throw fromNode(((await res.json().catch(() => null)) as { error?: Record<string, unknown> } | null)?.error ?? {}, why());
         return pieces(res.body);
       };
       if (asked.stream) {
         const out = streamed(await begin(), asked.usage, { why, left, over, failed });
-        return new Response(out, { headers: { ...NO_STORE, "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" } });
+        return new Response(out, { headers: { ...named(), "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" } });
       }
       const quiet = this.d.quiet ?? QUIET;
       const work = begin().then((from) => whole(from, why));
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const long = new Promise<null>((r) => (timer = setTimeout(() => r(null), asOf + quiet.afterMs - performance.now())));
+      const long = new Promise<null>((r) => (timer = setTimeout(() => r(null), bodyAt + quiet.afterMs - performance.now())));
       const done = await Promise.race([work, long]).finally(() => clearTimeout(timer));
-      if (!done) return new Response(later(work, quiet.everyMs, { left, over, failed }), { headers: { ...NO_STORE, "Content-Type": "application/json;charset=utf-8", "X-Accel-Buffering": "no" } });
-      const answer = Response.json(done, { headers: NO_STORE });
+      if (!done) return new Response(later(work, quiet.everyMs, { left, over, failed }), { headers: { ...named(), "Content-Type": "application/json;charset=utf-8", "X-Accel-Buffering": "no" } });
+      const answer = Response.json(done, { headers: named() });
       over();
       return answer;
     } catch (err) {

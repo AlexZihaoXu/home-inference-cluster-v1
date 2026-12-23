@@ -105,7 +105,7 @@ export class ComputeNode {
   ) {
     this.row = row;
     this.link = new NodeLink(row.address, opt.fetch);
-    this.queue = new NodeQueue(opt.slice, { fetch: opt.fetch, people: opt.people });
+    this.queue = new NodeQueue(opt.slice, { fetch: opt.fetch, people: opt.people, can: () => ({ threads: this.canRemember, gzip: Array.isArray(this.info.request_encodings) && this.info.request_encodings.includes("gzip") }) });
     this.update(row);
   }
 
@@ -132,6 +132,7 @@ export class ComputeNode {
     if (moved) {
       this.link = new NodeLink(row.address, this.opt.fetch);
       this.info = {};
+      this.queue.known.clear();
       this.problem = null;
       this.machine = null;
       this.models = [];
@@ -163,6 +164,11 @@ export class ComputeNode {
   /** What it says about a model; null: it doesn't have it, or isn't there for replies. */
   model(id: string): NodeModelInfo | null {
     return (this.row.keys.inference && this.models.find((m) => m.id === id)) || null;
+  }
+
+  /** It keeps conversations for a while, so that only what's new has to be sent. */
+  get canRemember(): boolean {
+    return this.info.capabilities?.threads === true;
   }
 
   // ---- how busy it is ----
@@ -258,7 +264,11 @@ export class ComputeNode {
   private learn(models: Json, load: Json, info: Json, ours: number) {
     this.models = (models.data as Json[]).filter((m) => m && typeof m.id === "string" && m.id.length <= 200 && typeof m.max_context === "number").slice(0, 100) as unknown as NodeModelInfo[];
     this.load = load;
-    if (info.object === "node.info") this.info = info;
+    if (info.object === "node.info") {
+      if (info.started_at !== this.info.started_at) this.queue.known.clear(); // it has forgotten everything
+      this.queue.known.ttlMs = (num(info.threads?.ttl_s) ?? 0) * 1000;
+      this.info = info;
+    }
     const ready = this.models.some((m) => m.status === undefined || m.status === "ready");
     this.setEngine(load.state, ready ? "ready" : "stopped");
     const slots = num(load.slots) ?? this.models.find((m) => m.slots)?.slots ?? null;

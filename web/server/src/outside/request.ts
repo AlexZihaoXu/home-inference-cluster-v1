@@ -6,6 +6,7 @@
 // user, metadata, penalties, … Those that ask for something that can't be given are refused: several choices, logprobs, audio.
 
 import type { NodeModelInfo } from "../llm.ts";
+import type { Size } from "../nodes/threads.ts";
 import { ApiError, bad } from "./errors.ts";
 
 type Json = Record<string, unknown>;
@@ -25,6 +26,8 @@ export interface Asked {
   stream: boolean;
   /** Usage at the end of a stream; without streaming it's always there. */
   usage: boolean;
+  /** The conversation is to be remembered (docs/api.md, "Sending only what's new"). `base`: the messages go on from this one. */
+  thread: { base: Buffer | null } | null;
 }
 
 /** What can be known without knowing the model. */
@@ -32,13 +35,22 @@ export function readAsked(b: Json): Asked {
   if (typeof b.model !== "string" || !b.model) throw bad("model", "Name a model. GET /v1/models lists them.", "missing_required_parameter");
   if (!absent(b.stream) && typeof b.stream !== "boolean") throw bad("stream", "stream must be true or false.");
   if (!absent(b.stream_options) && !isObject(b.stream_options)) throw bad("stream_options", "stream_options must be an object.");
-  return { model: b.model, stream: b.stream === true, usage: (b.stream_options as Json | null | undefined)?.include_usage === true };
+  return { model: b.model, stream: b.stream === true, usage: (b.stream_options as Json | null | undefined)?.include_usage === true, thread: threadOf(b.thread) };
 }
 
-/** `longest`: the tokens an answer may have when the request doesn't say. */
-export function bodyForNode(b: Json, model: NodeModelInfo, longest: number): Json {
+function threadOf(t: unknown): Asked["thread"] {
+  if (absent(t)) return null;
+  if (!isObject(t)) throw bad("thread", "thread must be an object.");
+  if (absent(t.base)) return { base: null };
+  if (typeof t.base !== "string" || !/^[0-9a-f]{64}$/.test(t.base)) throw bad("thread.base", "thread.base must be 64 lower-case hex digits, as X-Thread has them.");
+  return { base: Buffer.from(t.base, "hex") };
+}
+
+/** `longest`: the tokens an answer may have when the request doesn't say. `before`: what the messages go on from. */
+export function bodyForNode(b: Json, model: NodeModelInfo, longest: number, before: Size | null = null): Json & { messages: Json[] } {
   refuseOthers(b);
-  const out: Json = { model: model.id, messages: messagesOf(b.messages, model) };
+  if (before?.images && model.capabilities?.images !== true) throw bad("thread.base", "This model doesn't take images, and the conversation has some.", "images_not_supported");
+  const out: Json & { messages: Json[] } = { model: model.id, messages: messagesOf(b.messages, model, before?.messages ?? 0) };
   const number = (name: string, fits: (n: number) => boolean, range: string, whole = false) => {
     const v = b[name];
     if (absent(v)) return;
@@ -81,9 +93,10 @@ function refuseOthers(b: Json) {
   if (!absent(b.web_search_options)) throw not("web_search_options", "There is no web search here. Bring your own with tools.");
 }
 
-function messagesOf(raw: unknown, model: NodeModelInfo): Json[] {
+function messagesOf(raw: unknown, model: NodeModelInfo, before: number): Json[] {
+  if (before && (absent(raw) || (Array.isArray(raw) && raw.length === 0))) return []; // the same once more
   if (!Array.isArray(raw) || raw.length === 0) throw bad("messages", "messages must be a list with at least one message.", absent(raw) ? "missing_required_parameter" : undefined);
-  if (raw.length > MAX_MESSAGES) throw bad("messages", `At most ${MAX_MESSAGES} messages fit in a request.`, "too_many_messages");
+  if (before + raw.length > MAX_MESSAGES) throw bad("messages", `At most ${MAX_MESSAGES} messages fit in a request.`, "too_many_messages");
   return raw.map((m: unknown, i) => {
     const at = `messages[${i}]`;
     if (!isObject(m)) throw bad(at, "Each message must be an object.");
