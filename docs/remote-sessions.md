@@ -119,7 +119,9 @@ A row that is offline is gray, can't be opened, and can be removed.
 In `<agent folder>/hic/` (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`), entered in pi's `settings.json` as a local package. The setup script puts
 `hic.json` beside its files: `{"provider": "HOST", "address": "https://HOST"}`. The key stays in pi's `auth.json`; it's only used if the
 provider's address in `models.json` is that of `hic.json`. `state.json` there has the computer's id and the permissions, and stays when
-the files are replaced. Files: `remote/pi/README.md`.
+the files are replaced. A permission ends after 30 days without use. It holds only on the computer it was given on: beside it is a hash of
+what tells the machine from others (host name, home folder and machine id; on a Mac, whose host name changes, the hardware), which is never
+sent. On another one the file gives a new id and no permission. Files: `remote/pi/README.md`.
 
 After `/reload` a shared session goes on; after `/new`, `/resume` or `/fork` nothing is shared. What was done from HIC is marked in the
 conversation with entries of type `hic`, which the model doesn't get. Slash commands from HIC aren't run: they arrive as text.
@@ -143,6 +145,8 @@ For the package and the setup script. The aim is that it feels like a part of pi
   blocks, none within. Values that belong together stand under each other. No boxes and no lines but those pi draws around its dialogs.
 - **Short.** Sentence case, no exclamation marks, no emoji, no "·". At most 72 columns of text; at 60 it breaks well, at 40 it still reads.
   A block has at most 6 lines, but for the list of what is removed. What can be left out is left out: first what is dim.
+- **Who can do what is said:** whose HIC it is from the start (`…, for NAME`), and at the code and in `/hic` that whoever is signed in there as
+  that person can then use pi here.
 - **Quiet.** Nothing moves or blinks. The status line is a few words and changes only when something is different. Nothing is printed into the
   conversation that the next message makes worthless: what passes is a widget or a status, and goes.
 - **Nothing jumps.** What changes stands at the end of its line: the status is `● Shared with HIC`, then `, replies on`, then `, 1 viewer`;

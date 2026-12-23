@@ -35,14 +35,17 @@ export function status(s: { up: boolean; tried: boolean; replies: boolean; pages
 
 const codeRow = (c: Code, wrong: boolean, what = ""): Row => row(part("accent", shown(c.code), true), ...(wrong ? [part("error", "   ✗"), part("muted", ` wrong, ${many(c.left, "try", "tries")} left`)] : [part("dim", `   ${what}until ${clock(c.until)}`)]));
 
-export function sharing(address: string, code?: Code, wrong = false): Block {
-  const top: Block = [done("This session is on HIC now"), ...(address ? [dim(address)] : [])];
-  return code ? [...top, null, muted("To reply from there, type this code on the page"), codeRow(code, wrong)] : top;
+/** What a permission means, wherever one is given or shown. */
+const WHO = "Whoever is signed in to HIC as you can then use pi here";
+/** `name`: whose key it is, so that a wrong one is noticed at once. */
+export function sharing(address: string, name: string, code?: Code, wrong = false): Block {
+  const top: Block = [done(`This session is on HIC now${name ? `, for ${name}` : ""}`), ...(address ? [dim(address)] : [])];
+  return code ? [...top, null, muted("To reply from there, type this code on the page"), codeRow(code, wrong), muted(WHO)] : top;
 }
 /** The same after the next message: only what is still needed, and the code stays where it was. */
 export const codeOnly = (code: Code, wrong = false): Block => [codeRow(code, wrong, "for replies ")];
-export const showCode = (code: Code): Block => [muted("To reply from HIC, type this code on the page"), codeRow(code, false)];
-export const codeRight = (): Block => [done("Replies from HIC are on for this computer"), muted("Turn them off with /hic")];
+export const showCode = (code: Code): Block => [muted("To reply from HIC, type this code on the page"), codeRow(code, false), muted(WHO)];
+export const codeRight = (): Block => [done("Replies from HIC are on for this computer"), muted("They go off after 30 days without one, or with /hic")];
 export const codeUsedUp = (): Block => [failed("The code was typed wrong too often"), muted("Get a new one with /remote")];
 export const codeOver = (): Block => [muted("The code for replies has run out. Get a new one with /remote")];
 export const notReached = (): Block => [notNow("HIC can't be reached right now"), muted("The session shows there as soon as it can. Stop with /remote")];
@@ -96,6 +99,7 @@ export function hicDialog(s: { provider: string; shared: boolean; up: boolean; p
       named("Server", s.provider),
       named("This session", !s.shared ? "Not shared" : !s.up ? "Shared, not connected" : s.pages > 0 ? `Shared, ${many(s.pages, "viewer")}` : "Shared"),
       named("Replies", s.allowed ? `On${s.allowed.name ? ` for ${s.allowed.name}` : ""}${day}` : "Off"),
+      ...(s.allowed ? [null, muted("Whoever is signed in to HIC as you can use pi here.")] : []),
     ],
     choices: [
       s.shared ? { value: "stop", label: "Stop sharing this session" } : { value: "share", label: "Share this session" },

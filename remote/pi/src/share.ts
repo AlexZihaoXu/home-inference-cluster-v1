@@ -154,7 +154,7 @@ export class Share {
     pair(false, r.left);
     if (!this.code) return;
     if (r.gone) { this.setCode(undefined); this.o.host.show(look.codeUsedUp()); }
-    else { this.wrong = true; this.o.host.show(this.small ? look.codeOnly(this.code, true) : look.sharing(this.address, this.code, true)); }
+    else { this.wrong = true; this.o.host.show(this.small ? look.codeOnly(this.code, true) : look.sharing(this.address, this.person.name, this.code, true)); }
   }
   /** The permission is gone: from /hic, here or in another pi. */
   repliesOff(): void { this.setCode(undefined); this.sayReplies(); }
@@ -173,7 +173,7 @@ export class Share {
         this.person = { id: typeof p.id === "string" || typeof p.id === "number" ? String(p.id).slice(0, 200) : "", name: oneLine(p.name, 60) };
         this.up = true;
         this.sayReplies();
-        if (!this.told) { this.told = true; host.show(look.sharing(this.address, this.allowed || this.person.id === "" ? undefined : this.needCode(), this.wrong)); }
+        if (!this.told) { this.told = true; host.show(look.sharing(this.address, this.person.name, this.allowed || this.person.id === "" ? undefined : this.needCode(), this.wrong)); }
         break;
       }
       case "no": if (typeof m.retry !== "number") host.ended(look.refused(String(m.code))); break;
@@ -192,6 +192,7 @@ export class Share {
     if (!this.allowed) { this.ack(m, "permission"); if (this.replies) this.sayReplies(); return; }
     // The same one again is only confirmed again.
     if (this.seen.includes(m.id)) { this.ack(m, undefined); return; }
+    try { this.o.permission.use(this.o.setup.address, this.person.id); } catch { /* then it ends sooner */ }
     const { host } = this.o;
     let why: string | undefined;
     if (m.t === "stop") host.stop();

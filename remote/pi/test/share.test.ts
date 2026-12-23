@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Feed } from "../src/feed.ts";
 import { Link, type Socket } from "../src/link.ts";
 import { plainText, type Block } from "../src/look.ts";
-import { newCode, Permission, shown, tryCode } from "../src/permission.ts";
+import { newCode, Permission, shown, tryCode, UNUSED_DAYS } from "../src/permission.ts";
 import { Share, type Host } from "../src/share.ts";
 import { Standin } from "./standin.ts";
 
@@ -37,6 +37,7 @@ test("nothing but the end of it without permission, then a code, then everything
   expect(hello).toMatchObject({ v: 1, key: KEY, session: { id: "s1", name: "A name", folder: "/work/shop" }, state: "idle", since: 5, ended: "done", facts: { model: "M" }, replies: false });
   await server.until((m) => m.t === "replies" && m.allowed === false);
   expect(seen[0]).toContain(shown(s.code!.code));
+  expect(seen[0]).toContain("now, for Sam");
   for (const m of [{ t: "send", id: "1", text: "x" }, { t: "answer", id: "2", item: "q", choice: 0 }, { t: "stop", id: "3" }]) expect(await answer(m)).toMatchObject({ ok: false, why: "permission" });
   expect(did).toEqual([]);
   expect(await answer({ t: "code", viewer: "v", code: "AAAAAA" })).toMatchObject({ t: "pair", to: "v", ok: false, left: 4 });
@@ -178,4 +179,41 @@ test("a silent connection is kept alive, and a dead one is left", async () => {
   await sleep(250);
   expect(ups).toEqual([true, false]);
   await link.stop();
+});
+
+test("a permission ends after a month without use, and using it makes it last", () => {
+  const DAY = 86_400_000, file = join(dir, "s.json");
+  let now = Date.parse("2026-12-23T12:00:00Z");
+  const p = new Permission(file, "here", () => now), has = () => p.given("s", "a") !== undefined;
+  p.give("s", "a", "Sam");
+  now += (UNUSED_DAYS - 1) * DAY;
+  expect(has()).toBe(true);
+  p.use("s", "a");
+  now += (UNUSED_DAYS - 1) * DAY;
+  expect([has(), p.any("s")?.name]).toEqual([true, "Sam"]);
+  now += 2 * DAY;
+  expect([has(), p.any("s")]).toEqual([false, undefined]);
+  // It doesn't come back by using it, and a clock that was wrong doesn't make it last for ever.
+  p.use("s", "a");
+  expect(has()).toBe(false);
+  p.give("s", "a", "Sam");
+  now -= 400 * DAY;
+  expect(has()).toBe(false);
+});
+
+test("copied to another computer the file allows nothing, and that one gets a number of its own", () => {
+  const a = new Permission(join(dir, "a.json"), "one"), id = a.device();
+  a.give("s", "p", "Sam");
+  expect(new Permission(a.file, "one").given("s", "p")).toBeDefined();
+  copyFileSync(a.file, join(dir, "b.json"));
+  const b = new Permission(join(dir, "b.json"), "two");
+  expect(b.given("s", "p")).toBeUndefined();
+  expect(b.device()).not.toBe(id);
+  expect(b.device()).toBe(b.device());
+  b.give("s", "p", "Sam");
+  expect(b.given("s", "p")).toBeDefined();
+  expect(a.device()).toBe(id);
+  // What it knows the computer by isn't in the file.
+  expect(readFileSync(a.file, "utf8")).not.toContain("one");
+  expect(new Permission(a.file).given("s", "p")).toBeUndefined();
 });
