@@ -1,0 +1,115 @@
+// What pi says, looked at field by field (docs/remote-sessions.md). It comes from someone's computer, which can be broken or
+// lying: only fields that are known go on, each with its type and length, and only http(s) addresses. All texts stay texts: the
+// page never takes one for HTML.
+
+import type { Device, Session } from "./rows.ts";
+
+type Json = Record<string, unknown>;
+export const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+
+const MAX_TEXT = 256 * 1024;
+const MAX_OUT = 8 * 1024;
+const MAX_RESULTS = 50;
+const MAX_OPTIONS = 100;
+
+/** Not through the middle of a character. */
+const cut = (s: string, max: number) => (s.length <= max ? s : s.slice(0, /[\ud800-\udbff]/.test(s[max - 1]!) ? max - 1 : max));
+const text = (v: unknown, max = MAX_TEXT) => (typeof v === "string" ? cut(v, max) : undefined);
+/** One line, without control and direction characters, which could make a name look like another one. */
+export const line = (v: unknown, max: number) => (typeof v === "string" ? cut(v.slice(0, max * 4).replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim(), max) : undefined);
+const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER ? Math.round(v) : undefined);
+const oneOf = <T extends string>(v: unknown, all: readonly T[]) => (all.includes(v as T) ? (v as T) : undefined);
+/** An id pi made: of an item, a session, a computer. It's only ever compared and handed back. */
+export const id = (v: unknown, max = 200) => (typeof v === "string" && v.length >= 1 && v.length <= max && !/\p{C}/u.test(v) ? v : undefined);
+
+export function address(v: unknown): string | undefined {
+  if (typeof v !== "string" || v.length > 2048) return undefined;
+  const u = URL.parse(v);
+  // (Nobody writes a name into an address any more, but to make "https://bank.example@other.example" look like the first.)
+  return u && (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password ? u.href : undefined;
+}
+
+const TOOLS = ["run", "read", "edit", "write", "list", "find", "search", "page", "other"] as const;
+
+/** An item with its known fields; null when it isn't one. */
+export function item(v: unknown): Json | null {
+  if (!isObject(v)) return null;
+  const common = { id: id(v.id), kind: v.kind, at: number(v.at) };
+  if (common.id === undefined || common.at === undefined) return null;
+  switch (v.kind) {
+    case "user":
+      return { ...common, text: text(v.text) ?? "", images: number(v.images) ?? 0, from: oneOf(v.from, ["pi", "hic"]) ?? "pi" };
+    case "text":
+      return { ...common, text: text(v.text) ?? "", open: v.open === true };
+    case "thinking":
+      return { ...common, text: text(v.text) ?? "", open: v.open === true, ms: number(v.ms) };
+    case "tool": {
+      const out = typeof v.out === "string" ? v.out : undefined;
+      return {
+        ...common, tool: oneOf(v.tool, TOOLS) ?? "other", name: line(v.name, 100) ?? "", what: text(v.what, 8 * 1024) ?? "", state: oneOf(v.state, ["running", "ok", "error"]) ?? "running",
+        ms: number(v.ms), add: number(v.add), del: number(v.del), lines: number(v.lines),
+        out: out && out.length > MAX_OUT ? out.slice(-MAX_OUT) : out, cut: v.cut === true || (out !== undefined && out.length > MAX_OUT) || undefined,
+        results: v.tool === "search" && Array.isArray(v.results) ? v.results.slice(0, MAX_RESULTS).flatMap(result) : undefined,
+        page: v.tool === "page" && isObject(v.page) ? result(v.page).map(({ url, title }) => ({ url, title }))[0] : undefined,
+      };
+    }
+    case "question": {
+      // All options or none: the answer names one by its place.
+      const options = v.options === undefined ? [] : v.options;
+      if (!Array.isArray(options) || options.length > MAX_OPTIONS || !options.every((o) => typeof o === "string")) return null;
+      return { ...common, title: text(v.title, 1000) ?? "", text: text(v.text, 16 * 1024), options: options.map((o: string) => cut(o, 1000)), input: v.input === true, answer: text(v.answer, 16 * 1024), by: oneOf(v.by, ["pi", "hic"]) };
+    }
+    case "note":
+      return { ...common, text: text(v.text, 16 * 1024) ?? "", sort: oneOf(v.sort, ["error", "compacted", "model", "other"]) ?? "other" };
+    default:
+      return null;
+  }
+}
+
+function result(v: unknown): Array<{ url: string; title: string; text?: string; date?: string }> {
+  const url = isObject(v) ? address(v.url) : undefined;
+  return url === undefined ? [] : [{ url, title: line((v as Json).title, 300) ?? "", text: text((v as Json).text, 2000), date: line((v as Json).date, 40) }];
+}
+
+export interface State { state: "working" | "question" | "idle"; since: number; ended?: "done" | "stopped" | "error" }
+export interface Facts { model: string | null; level: string | null; context: { used: number; size: number } | null }
+
+/** Null: that's no state. */
+export function state(v: unknown): State | null {
+  const s = isObject(v) ? oneOf(v.state, ["working", "question", "idle"]) : undefined;
+  if (!isObject(v) || !s) return null;
+  return { state: s, since: number(v.since) ?? Date.now(), ended: s === "idle" ? oneOf(v.ended, ["done", "stopped", "error"]) : undefined };
+}
+
+/** With what was known before: a message has only what changed. */
+export function facts(v: unknown, before: Facts = { model: null, level: null, context: null }): Facts {
+  if (!isObject(v)) return before;
+  const c = isObject(v.context) ? { used: number(v.context.used), size: number(v.context.size) } : null;
+  return {
+    model: line(v.model, 100) ?? before.model, level: line(v.level, 20) ?? before.level,
+    context: c && c.used !== undefined && c.size !== undefined ? { used: c.used, size: c.size } : before.context,
+  };
+}
+
+/** The name of a row; "" is no name yet. */
+export const sessionName = (v: unknown) => line(v, 120);
+
+export interface Hello { key: string; device: Device; session: Session; state: State; facts: Facts; allowed: boolean }
+
+/** The first message, or why it's none. */
+export function hello(v: Json): Hello | "version" | null {
+  if (v.t !== "hello") return null;
+  if (v.v !== 1) return "version";
+  if (typeof v.key !== "string" || v.key.length > 512 || !isObject(v.device) || !isObject(v.session)) return null;
+  const [device, session] = [id(v.device.id), id(v.session.id)];
+  if (device === undefined || session === undefined) return null;
+  return {
+    key: v.key,
+    device: { id: device, name: line(v.device.name, 80) || "Computer", os: line(v.device.os, 40) ?? "" },
+    session: { id: session, name: sessionName(v.session.name) ?? "", folder: line(v.session.folder, 500) ?? "" },
+    state: state(v.state) ?? { state: "idle", since: Date.now() }, facts: facts(v.facts), allowed: isObject(v.replies) && v.replies.allowed === true,
+  };
+}
+
+/** Pi's answer to a code. */
+export const pair = (v: Json) => ({ ok: v.ok === true, left: Math.min(number(v.left) ?? 0, 100), wait: Math.min(number(v.wait) ?? 0, 86_400) });
