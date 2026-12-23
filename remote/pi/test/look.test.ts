@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import * as look from "../src/look.ts";
+import type { Program } from "../src/programs.ts";
 import type { Plan } from "../src/remove.ts";
 
 const host = "chat.example.com", url = `https://${host}/code/dUDzGUggKDViMcoH`;
@@ -8,7 +9,9 @@ const plan: Plan = {
   files: [{ path: "/a/settings.json", short: "~/.pi/agent/settings.json", what: ["the entry of this package", "the default model"], plugin: ["the entry of this package"] }, { path: "/a/auth.json", short: "~/.pi/agent/auth.json", what: ["your API key"] }],
   copies: Array.from({ length: 5 }, (_, i) => `/a/auth.json.backup-2026120${i}-101500`),
 };
+const program = (more: Partial<Program> = {}): Program => ({ id: "bg-1", command: "npm run dev -- --host", cwd: "/", started: 0, how: "asked", log: "/tmp/hic-bg-Ab12Cd/bg-1.log", child: undefined as never, ...more });
 const blocks: Record<string, look.Block> = {
+  ps: look.psTitle(), nothing: look.nothingRuns(), silent: look.noOutput(), problem: look.problem("bg-1 couldn't be stopped"), more: look.moreOf(1, 2), otherBash: look.otherBash(), one: look.oneProgram(program({ ended: 41_000, why: "exit", code: 0 }), 3), someone: look.otherPerson("Sam"),
   first: look.sharing(url, "Sam"), bare: look.sharing(url, ""), notShared: look.notShared(), cantWrite: look.cantWrite("/a/state.json"),
   notReached: look.notReached(), stopped: look.stopped(), stoppedThere: look.stoppedThere(), elsewhere: look.removedElsewhere(), notSetUp: look.notSetUp(), noKey: look.noKey(host), other: look.otherServer(host), write: look.cantWrite("/a/hic/state.json"),
   ...Object.fromEntries(["key", "version", "limit", "busy", "off", "what"].map((c) => [c, look.refused(c)])), from: look.fromHic(), answered: look.answeredThere("In Redis"), halted: look.stoppedByHic(), removed: look.removed(plan, "all", [], true), plugin: look.removed({ ...plan, files: [] }, "plugin", [], false),
@@ -35,6 +38,16 @@ test("the dialog of removing says it all, with the newest copies by name", () =>
   expect(d.choices.map((c) => c.value)).toEqual(["all", "keep-copies", "plugin", "no"]);
   expect(look.removeDialog({ ...plan, copies: [] }).choices.map((c) => c.value)).toEqual(["all", "plugin", "no"]);
   expect(look.plainText(look.removed(plan, "all", ["x couldn't be changed (EACCES)"], false))).toStartWith("✗ HIC is only partly removed from pi");
+});
+
+test("a command in the background: how it is, in one line of the conversation and two of the list", () => {
+  const over = { ended: 170_000 } as const, now = 200_000;
+  expect([program(), program({ wrote: 195_000, how: "left" }), program({ stopping: "stopped" }), program({ ...over, why: "exit", code: 0 }), program({ ...over, why: "exit", code: 1 }), program({ ...over, why: "stopped", code: 143 }), program({ ...over, why: "time", code: 137 })].map((p) => look.stateOf(p, now))).toEqual([
+    "Running for 3 min, no output yet", "Running for 3 min, last output 5 s ago, left behind by a command", "Stopping…", "Done after 3 min", "Failed after 3 min, exit code 1", "Stopped after 3 min", "Ended after 3 min, its time was up"]);
+  expect(look.newsLine("ended", program({ ...over, why: "exit", code: 1, command: "npm test\necho x" }))).toBe("✗ bg-1, npm test …: failed after 3 min, exit code 1");
+  expect(look.newsBlock(["✗ a", "✓ b", "○ c"]).map((r) => r!.mark!.role)).toEqual(["error", "success", "warning"]);
+  const rows = look.programRow(program({ ...over, why: "exit", code: 0 }), true, 12).map((r) => r.map((p) => p.text).join(""));
+  expect(rows).toEqual(["→ ✓ bg-1  npm run dev…", "          Done after 3 min"]);
 });
 
 test("who can use pi is said where it matters", () => {

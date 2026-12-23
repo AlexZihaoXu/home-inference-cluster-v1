@@ -1,0 +1,337 @@
+// Commands in the background: pi's bash with two more options, task_stop, and the messages that wake pi. programs.ts runs them,
+// tell.ts has what the model reads, ps.ts what the user sees.
+
+import { homedir } from "node:os";
+import { accessSync } from "node:fs";
+import { createBashToolDefinition, getShellConfig, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { Entry } from "./items.ts";
+import * as look from "./look.ts";
+import { clearLogs, Programs, sleep, type Handed, type How, type Program, type Shell } from "./programs.ts";
+import * as tell from "./tell.ts";
+
+/** Our messages in the conversation. */
+export const NEWS = "hic-background";
+/** What ran when pi was closed. */
+const CLOSED = "hic-background-closed";
+export interface Said { said: string[]; ids?: string[]; closed?: true }
+
+/** So long a start waits, to say at once that it failed or is ready. */
+const GRACE = 1500;
+/** A message moves a command that has run for so long: most end before. */
+const SOON = 3000;
+/** One that went to the background by itself and says nothing for so long. */
+const SILENT = 10 * 60_000;
+const MOST = 8;
+/** News that come together are one message. */
+const TOGETHER = 300;
+const OLD_LOGS = 3 * 24 * 3600_000;
+
+/** What /reload would lose: the package is loaded again, the process stays. */
+interface Box { session: string; at: number; handed: Handed; news: [tell.News, Program][] }
+const BOX = Symbol.for("hic.background.handover"), TOLD = Symbol.for("hic.background.told");
+const global = globalThis as unknown as { [BOX]?: Box | undefined; [TOLD]?: boolean };
+
+type Result = { content: { type: string; text?: string }[]; details?: unknown; isError?: boolean };
+const say = (text: string, p?: Program, isError = false): Result => ({ content: [{ type: "text", text }], details: p ? { background: { id: p.id, command: p.command } } : undefined, ...(isError ? { isError } : {}) });
+const record = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" ? (v as Record<string, unknown>) : {});
+
+export interface BackgroundOptions {
+  /** After how many ms a command goes to the background; undefined: pi's bash stays as it is. */
+  after: () => number | undefined;
+  /** The skill's file. */
+  guide: string;
+  /** Whether pi can take a message now. */
+  ready: () => boolean;
+}
+
+export class Background {
+  readonly programs = new Programs();
+  private readonly pi: ExtensionAPI;
+  private readonly o: BackgroundOptions;
+  private ctx: ExtensionContext | undefined;
+  private on = false;
+  private after = 150_000;
+  private busy = false;
+  private news: [tell.News, Program][] = [];
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly watches = new Set<ReturnType<typeof setTimeout>>();
+  /** Started a moment ago: what happens to them now is in the tool's result. */
+  private readonly fresh = new Set<Program>();
+  /** How to move those that somebody waits for. */
+  private readonly move = new Map<Program, (how: How) => void>();
+  /** Calls that another tool made, like a codemode script: they need the exit code. */
+  private readonly nested = new Set<string>();
+  private shell: { path: string | undefined; found: Shell } | undefined;
+  /** /ps is open. */
+  redraw: (() => void) | undefined;
+
+  constructor(pi: ExtensionAPI, o: BackgroundOptions) {
+    this.pi = pi;
+    this.o = o;
+    this.programs.on = {
+      ended: (p) => { if (p.why === "stopped" || p.why === "closed" || p.how === "left") return; this.tell("ended", p); },
+      seen: (p) => this.tell("seen", p),
+      changed: () => this.status(),
+    };
+  }
+
+  // ---- pi's events ----
+
+  begin(c: ExtensionContext, reason: string): void {
+    this.ctx = c;
+    const box = global[BOX];
+    global[BOX] = undefined;
+    const mine = box && box.handed.v === 1 && reason === "reload" && box.session === c.sessionManager.getSessionId();
+    if (box) {
+      const { on } = this.programs;
+      if (!mine) this.programs.on = {};
+      this.programs.take(box.handed);
+      if (mine) { this.news = box.news; for (const p of this.programs.running()) this.silence(p); }
+      else void this.programs.stopAll("closed").finally(() => { this.programs.on = on; });
+    }
+    const after = this.o.after();
+    // Helpers and scripts (print and JSON mode) end when they're done, and what they'd leave running with them.
+    if (after === undefined || (c.mode !== "tui" && c.mode !== "rpc") || !this.pi.getActiveTools().includes("bash")) return;
+    if (this.pi.getAllTools().find((t) => t.name === "bash")?.sourceInfo.source !== "builtin") {
+      if (!global[TOLD] && c.hasUI) c.ui.notify(look.plainText(look.otherBash()), "info");
+      global[TOLD] = true;
+      return;
+    }
+    this.on = true;
+    this.after = after;
+    this.register();
+    setTimeout(() => clearLogs(OLD_LOGS), 5000).unref?.();
+    if (!mine) this.again(c);
+    this.status();
+    this.soon();
+  }
+
+  /** The session was open before: its numbers go on, and what was stopped with it is said once. */
+  private again(c: ExtensionContext): void {
+    let closed: { id: string; command: string }[] = [], most = 0;
+    const count = (id: unknown) => { const n = Number(/^bg-(\d+)$/.exec(String(id))?.[1]); if (n > most) most = n; };
+    for (const e of c.sessionManager.getBranch() as unknown as Entry[]) {
+      const d = record(e.message?.details ?? e.details);
+      count(record(d.background).id);
+      if (e.type === "custom" && e.customType === CLOSED) { closed = (record(e.data).programs as typeof closed) ?? []; for (const p of closed) count(p.id); }
+      if (e.type === "custom_message" && e.customType === NEWS && d.closed) closed = [];
+    }
+    this.programs.countFrom(most);
+    if (closed.length > 0) this.pi.sendMessage({ customType: NEWS, content: tell.closed(closed), display: true, details: { said: look.closedLines(closed), closed: true } satisfies Said }, { triggerTurn: false });
+  }
+
+  /** `reload`: all goes on. Else it ends with the session, and the session keeps what it was. */
+  async close(reason: string): Promise<void> {
+    clearTimeout(this.timer);
+    for (const t of this.watches) clearTimeout(t);
+    this.on = false;
+    const c = this.ctx;
+    this.ctx = undefined;
+    if (reason === "reload" && c) {
+      global[BOX] = { session: c.sessionManager.getSessionId(), at: Date.now(), handed: this.programs.hand(), news: this.news };
+      return;
+    }
+    const all = this.programs.running();
+    this.programs.on = {};
+    try { if (all.length > 0) this.pi.appendEntry(CLOSED, { programs: all.map((p) => ({ id: p.id, command: tell.short(p.command) })) }); } catch { /* it's stopped all the same */ }
+    await this.programs.stopAll("closed");
+  }
+
+  called(id: string, by: string | undefined): void { if (by) { this.nested.add(id); if (this.nested.size > 500) this.nested.delete(this.nested.values().next().value!); } }
+  /** The user wrote something while pi works. It's read as soon as the tools are done, so none may keep it waiting. */
+  wrote(): void {
+    for (const p of this.programs.waited()) this.watch(SOON - (Date.now() - p.started), () => this.move.get(p)?.("message"));
+  }
+  working(on: boolean, aborted = false): void {
+    this.busy = on;
+    // Who has just stopped pi doesn't want it to begin again at once.
+    if (!on && aborted) this.send(false); else if (!on) this.soon();
+  }
+  /** Between two answers of the model: a message from now is what it reads next. */
+  turn(aborted: boolean): void { if (!aborted) this.send(); }
+
+  private watch(ms: number, f: () => void): void {
+    const t = setTimeout(() => { this.watches.delete(t); f(); }, Math.max(0, ms));
+    t.unref?.();
+    this.watches.add(t);
+  }
+
+  // ---- news ----
+
+  private tell(what: tell.News, p: Program): void {
+    if (this.fresh.has(p)) return;
+    this.news.push([what, p]);
+    this.soon();
+  }
+  private soon(): void {
+    if (this.news.length === 0 || this.busy || !this.on) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => { if (this.busy) return; if (this.o.ready()) this.send(); else this.soon(); }, TOGETHER);
+  }
+  private send(wake = true): void {
+    if (this.news.length === 0 || !this.on) return;
+    const all = this.news.splice(0);
+    this.pi.sendMessage({
+      customType: NEWS, display: true, details: { said: all.map(([what, p]) => look.newsLine(what, p)), ids: all.map(([, p]) => p.id) } satisfies Said,
+      content: tell.allNews(all.map(([what, p]) => tell.news(what, p, this.programs.last(p, what === "ended" && p.code !== 0 ? 20 : 8), SILENT))),
+    }, wake ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false });
+  }
+  /** One that wasn't meant for the background and has nothing to say: once it's asked whether it hangs. */
+  private silence(p: Program): void {
+    if ((p.how !== "late" && p.how !== "message") || p.told || p.ended !== undefined) return;
+    this.watch(Math.max(p.wrote ?? 0, p.moved ?? 0) + SILENT - Date.now(), () => {
+      if (p.ended !== undefined || p.told) return;
+      if (Date.now() - Math.max(p.wrote ?? 0, p.moved ?? 0) < SILENT - 1000) { this.silence(p); return; }
+      p.told = true;
+      this.tell("silent", p);
+    });
+  }
+
+  // ---- the tools ----
+
+  private config(): Shell {
+    const s = this.pi.getSettings() as { shellPath?: string }, path = s.shellPath?.replace(/^~(?=$|[\\/])/, homedir());
+    // On Windows looking for it takes a moment, so it's kept while it's there.
+    if (this.shell && this.shell.path === path) try { accessSync(this.shell.found.shell); return this.shell.found; } catch { /* gone */ }
+    this.shell = { path, found: getShellConfig(path) as Shell };
+    return this.shell.found;
+  }
+
+  private register(): void {
+    const { pi } = this;
+    type Way = (command: string, cwd: string, o: { onData: (b: Buffer) => void; signal?: AbortSignal; timeout?: number; env?: NodeJS.ProcessEnv }) => Promise<{ exitCode: number | null }>;
+    /** pi's own tool; `exec` is how it runs the command. */
+    const own = (cwd: string, exec?: Way) => {
+      const s = pi.getSettings() as { shellPath?: string; shellCommandPrefix?: string };
+      return createBashToolDefinition(cwd, { ...(exec ? { operations: { exec } } : {}), ...(s.shellCommandPrefix ? { commandPrefix: s.shellCommandPrefix } : {}), ...(s.shellPath ? { shellPath: this.config().shell } : {}) } as never);
+    };
+    const base = own(this.ctx!.cwd), schema = base.parameters as unknown as { properties: Record<string, unknown> };
+    type Asked = { command: string; timeout?: number; run_in_background?: boolean; notify_on?: string };
+    pi.registerTool({
+      ...base,
+      description: base.description + tell.bashText(this.after),
+      parameters: { ...schema, properties: { ...schema.properties, ...tell.MORE } },
+      execute: async (id: string, a: Asked, signal: AbortSignal | undefined, update: ((r: Result) => void) | undefined, c: ExtensionContext | undefined) => {
+        const asked = { command: a.command, ...(a.timeout === undefined ? {} : { timeout: a.timeout }) }, cwd = c?.cwd ?? this.ctx?.cwd ?? process.cwd();
+        // The id of a call that another tool made ends with "/1", "/2", …
+        if (!this.on || this.nested.delete(id) || /\/\d+$/.test(id)) return own(cwd).execute(id, asked, signal, update as never, c as never);
+        return (a.run_in_background ?? !!a.notify_on) ? this.apart(id, a, asked, cwd, own, signal, c) : this.here(id, a, asked, cwd, own, signal, update, c);
+      },
+    } as never);
+    pi.registerTool({
+      ...tell.STOP,
+      prepareArguments: (a: unknown) => { const r = record(a); return r.id === undefined && r.task_id !== undefined ? { id: String(r.task_id) } : a; },
+      execute: async (_id: string, a: { id: string }) => {
+        const p = this.programs.get(a.id);
+        if (!p) throw new Error(tell.unknown(a.id, this.programs.running()));
+        if (p.ended !== undefined) return say(tell.over(p));
+        if (!(await this.programs.stop(p, "stopped"))) throw new Error(tell.notStopped(p));
+        return say(tell.stopped(p), p);
+      },
+    } as never);
+  }
+
+  /** A normal command: pi's own way, until it takes too long or the user writes something. */
+  private async here(id: string, a: { command: string }, asked: object, cwd: string, own: (cwd: string, exec: never) => ReturnType<typeof createBashToolDefinition>, signal: AbortSignal | undefined, update: ((r: Result) => void) | undefined, c: ExtensionContext | undefined): Promise<Result> {
+    let moved!: (r: Result) => void, failed!: (e: Error) => void, waited = true, left: Program | undefined, lost = false;
+    const gone = new Promise<Result>((r, f) => { moved = r; failed = f; });
+    gone.catch(() => {});
+    const exec = async (run: string, at: string, o: { onData: (b: Buffer) => void; signal?: AbortSignal; timeout?: number; env?: NodeJS.ProcessEnv }): Promise<{ exitCode: number | null }> => {
+      if (o.signal?.aborted) throw new Error("aborted");
+      const p = this.launch({ command: a.command, run, at, env: o.env, data: o.onData, limit: o.timeout });
+      let stuck!: () => void;
+      const cant = new Promise<"stuck">((r) => { stuck = () => r("stuck"); });
+      const stop = () => { void this.programs.stop(p, "stopped", true).then((ok) => { if (!ok) stuck(); }); };
+      o.signal?.addEventListener("abort", stop, { once: true });
+      try {
+        const over = this.programs.wait(p);
+        const away = new Promise<"away">((r) => {
+          this.move.set(p, (how) => {
+            if (p.ended !== undefined || p.how || p.stopping) return;
+            const others = this.programs.running().filter((x) => x.how !== "left"), full = others.length >= MOST;
+            if (full && how === "message") return; // it has until its time is up
+            this.move.delete(p);
+            waited = false;
+            o.signal?.removeEventListener("abort", stop);
+            if (full) {
+              void this.programs.stop(p, "stopped", true);
+              failed(new Error(tell.endedForRoom(this.after, others)));
+            } else {
+              this.programs.background(p, how);
+              this.silence(p);
+              const last = this.programs.last(p, 10);
+              moved(say(how === "late" ? tell.late(p, last, this.after, this.o.guide) : tell.forMessage(p, last), p));
+            }
+            r("away");
+          });
+          this.watch(this.after, () => this.move.get(p)?.("late"));
+        });
+        const r = await Promise.race([over, away, cant]);
+        if (r === "away") return { exitCode: 0 };
+        if (r === "stuck") throw new Error("aborted");
+        if (p.why === "stopped" || p.why === "closed") throw new Error("aborted");
+        if (p.why === "time") throw new Error(`timeout:${o.timeout}`);
+        if (r.left) left = p;
+        lost = p.lost === true;
+        return { exitCode: p.code ?? null };
+      } finally {
+        this.move.delete(p);
+        o.signal?.removeEventListener("abort", stop);
+      }
+    };
+    const usual = own(cwd, exec as never).execute(id, asked as never, signal, ((r: Result) => { if (waited) update?.(r); }) as never, c as never) as Promise<Result>;
+    usual.catch(() => {});
+    const r = await Promise.race([gone, usual]);
+    // The race may be won by the end of pi's own part, just after it was moved.
+    if (!waited) return gone;
+    if (!left && !lost) return r;
+    const text = r.content[0];
+    return { ...r, content: [{ ...text!, text: `${text?.text ?? ""}${left ? tell.leftBehind(left, this.o.guide) : tell.lost(this.o.guide)}` }, ...r.content.slice(1)], ...(left ? { details: { ...record(r.details), background: { id: left.id, command: left.command } } } : {}) };
+  }
+
+  /** In the background from the start. */
+  private async apart(id: string, a: { command: string; notify_on?: string }, asked: object, cwd: string, own: (cwd: string, exec: never) => ReturnType<typeof createBashToolDefinition>, signal: AbortSignal | undefined, c: ExtensionContext | undefined): Promise<Result> {
+    const others = this.programs.running().filter((x) => x.how !== "left");
+    if (others.length >= MOST) throw new Error(tell.tooMany(others));
+    let p: Program | undefined;
+    // Through pi's tool too, for the environment and the prefix.
+    const exec = async (run: string, at: string, o: { timeout?: number; env?: NodeJS.ProcessEnv }) => {
+      p = this.launch({ command: a.command, run, at, env: o.env, limit: o.timeout, watch: a.notify_on });
+      this.fresh.add(p);
+      this.programs.background(p, "asked");
+      return { exitCode: 0 };
+    };
+    await own(cwd, exec as never).execute(id, asked as never, signal, undefined, c as never);
+    const is = p!;
+    for (const end = Date.now() + GRACE; Date.now() < end && is.ended === undefined && !is.seen && !signal?.aborted; ) await sleep(25);
+    if (signal?.aborted && is.ended === undefined) { await this.programs.stop(is, "stopped", true); this.fresh.delete(is); throw new Error("Command aborted"); }
+    this.fresh.delete(is);
+    if (is.ended === undefined) return say(tell.started(is, this.programs.last(is, 10)), is);
+    if (is.why === "failed") throw new Error(is.error);
+    return say(tell.endedAtOnce(is, this.programs.last(is, 50, 500)), is, is.code !== 0);
+  }
+
+  private launch(o: { command: string; run: string; at: string; env?: NodeJS.ProcessEnv | undefined; data?: (b: Buffer) => void; limit?: number | undefined; watch?: string | undefined }): Program {
+    if (o.limit !== undefined && !(Number.isFinite(o.limit) && o.limit > 0)) throw new Error("Invalid timeout: must be a finite number of seconds");
+    try { accessSync(o.at); } catch { throw new Error(`Working directory does not exist: ${o.at}\nCannot execute bash commands.`); }
+    return this.programs.start({ command: o.command, run: o.run, cwd: o.at, env: o.env ?? process.env, shell: this.config(), ...(o.data ? { data: o.data } : {}), ...(o.limit === undefined ? {} : { limit: o.limit }), ...(o.watch ? { watch: o.watch } : {}) });
+  }
+
+  // ---- what the user sees and does ----
+
+  private status(): void {
+    try {
+      const n = this.programs.running().length, theme = this.ctx?.ui.theme as unknown as { fg(c: string, t: string): string } | undefined;
+      this.ctx?.ui.setStatus("hic-background", n > 0 && theme ? look.running(n).map((p) => theme.fg(p.role, p.text)).join("") : undefined);
+      this.redraw?.();
+    } catch { /* only the status line */ }
+  }
+
+  /** The user ends one. The model is told, but not woken. */
+  async stopByUser(p: Program): Promise<boolean> {
+    if (p.ended !== undefined) return true;
+    const done = await this.programs.stop(p, "stopped");
+    if (done && this.on) this.pi.sendMessage({ customType: NEWS, content: tell.byUser(p), display: true, details: { said: [look.newsLine("ended", p)], ids: [p.id] } satisfies Said }, { triggerTurn: false });
+    return done;
+  }
+}

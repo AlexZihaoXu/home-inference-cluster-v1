@@ -1,7 +1,9 @@
 // Every text people see in the terminal, and how it's laid out: docs/remote-sessions.md, "How it looks in a terminal". Pure: a
 // block is a list of rows with roles instead of colors; view.ts gives them pi's theme, remove.mjs plain text.
 
+import type { Program } from "./programs.ts";
 import type { Plan } from "./remove.ts";
+import { short, span, type News } from "./tell.ts";
 
 export type Role = "accent" | "text" | "muted" | "dim" | "success" | "warning" | "error";
 export interface Part { text: string; role: Role; bold?: boolean }
@@ -31,6 +33,46 @@ export function status(s: { up: boolean; gone: boolean; slow: boolean; ms: numbe
   const words = s.up ? "RC ON" : s.gone ? "RC OFFLINE" : "RC CONNECTING", behind = !s.up ? "" : s.slow ? " (no answer)" : s.ms === undefined ? "" : ` (${Math.max(1, Math.round(s.ms))}ms)`;
   return [part(role, s.up ? "●" : "○"), part(role === "success" ? "muted" : role, ` ${words}`), part("dim", `: ${s.title}${behind}`)];
 }
+
+// ---- commands in the background ----
+
+export const running = (n: number): Part[] => [part("muted", `${n} running`), part("dim", " (/ps)")];
+export const psTitle = (): Block => [title("Commands in the background")];
+export const nothingRuns = (): Block => [title("Commands in the background"), null, muted("Nothing was started in the background in this session.")];
+export const noOutput = (): Block => [muted("It has written nothing yet.")];
+export const problem = (s: string): Block => [failed(s)];
+export const moreOf = (above: number, below: number): Block => [dim([above > 0 ? `${above} more above` : "", below > 0 ? `${below} more below` : ""].filter(Boolean).join(", "))];
+export const keys = (all: readonly [string, string][]): Block => [row(...all.flatMap(([k, what], i) => [part("dim", `${i > 0 ? "  " : ""}${k}`), part("muted", ` ${what}`)]))];
+const markOf = (p: Program): Part => (p.ended === undefined ? part("success", "●") : p.why === "stopped" || p.why === "closed" ? part("muted", "○") : p.why === "exit" && p.code === 0 ? part("success", "✓") : part("error", "✗"));
+/** How it is or how it ended, for people. */
+export function stateOf(p: Program, now = Date.now()): string {
+  const after = span((p.ended ?? now) - p.started);
+  if (p.stopping) return "Stopping…";
+  if (p.ended === undefined) return `Running for ${after}, ${p.wrote ? `last output ${span(now - p.wrote)} ago` : "no output yet"}${p.how === "left" ? ", left behind by a command" : ""}`;
+  switch (p.why) {
+    case "stopped": case "closed": return `Stopped after ${after}`;
+    case "time": return `Ended after ${after}, its time was up`;
+    case "failed": return "Couldn't be started";
+    default: return p.code === 0 ? `Done after ${after}` : `Failed after ${after}, exit code ${p.code}`;
+  }
+}
+/** Two rows of the list: the arrow in the first column, the mark in the third. */
+export const programRow = (p: Program, chosen: boolean, room: number): Part[][] => [
+  [part("accent", chosen ? "→ " : "  "), markOf(p), part("muted", ` ${p.id.padEnd(5)} `), part(chosen ? "accent" : "text", short(p.command, room))],
+  [part("muted", `${" ".repeat(10)}${stateOf(p)}`)],
+];
+export const oneProgram = (p: Program, up: number): Block => [{ mark: markOf(p), parts: [part("muted", `${p.id}  `), part("text", short(p.command), true)] }, muted(`${stateOf(p)}${up > 0 ? `, ${up} lines further up` : ""}`), dim(p.log)];
+/** In the conversation, one line for each. */
+export function newsLine(what: News, p: Program): string {
+  const which = `${p.id}, ${short(p.command, 60)}`;
+  if (what === "seen") return `● ${which}: ${p.seen}`;
+  if (what === "silent") return `○ ${which}: running, but silent`;
+  return `${markOf(p).text} ${which}: ${stateOf(p).replace(/^./, (l) => l.toLowerCase())}`;
+}
+export const closedLines = (all: readonly { id: string; command: string }[]): string[] => all.map((p) => `○ ${p.id}, ${short(p.command, 60)}: stopped when pi closed`);
+/** Those lines with their marks in color. */
+export const newsBlock = (said: readonly string[]): Block => said.map((l) => ({ mark: part(l[0] === "✗" ? "error" : l[0] === "○" ? "warning" : "success", l[0] ?? " "), parts: [part("muted", l.slice(2))] }));
+export const otherBash = (): Block => [notNow("Commands in the background are off"), muted("Another package has brought its own bash. HIC leaves it as it is")];
 
 // ---- above the editor, until the next message ----
 

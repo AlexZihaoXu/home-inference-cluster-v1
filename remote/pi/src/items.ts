@@ -11,7 +11,7 @@ export interface Message {
 }
 export interface Entry {
   type: string; id: string; parentId: string | null; timestamp: string; message?: Message; customType?: string; data?: unknown;
-  content?: unknown; display?: boolean; provider?: string; modelId?: string; tokensBefore?: number;
+  content?: unknown; details?: unknown; display?: boolean; provider?: string; modelId?: string; tokensBefore?: number;
 }
 export interface Result { content?: unknown; details?: unknown }
 interface Call { id: string; at: number; name: string; args: Record<string, unknown> }
@@ -84,7 +84,7 @@ export class Mapping {
     const at = Date.parse(e.timestamp) || 0, id = `e${e.id}`;
     switch (e.type) {
       case "message": return e.message ? this.message(e.message) : [];
-      case "custom_message": return e.display ? this.message({ role: "custom", customType: e.customType, content: e.content, display: true, timestamp: at }) : [];
+      case "custom_message": return e.display ? this.message({ role: "custom", customType: e.customType, content: e.content, details: e.details, display: true, timestamp: at }) : [];
       case "custom": {
         const d = record(e.data);
         if (e.customType === MARK) this.fromHic = d.what === "message";
@@ -121,7 +121,10 @@ export class Mapping {
       case "bashExecution": return [{
         kind: "tool", id: `b${at}`, at, tool: "run", name: m.excludeFromContext ? "!!" : "!", what: string(m.command), state: m.cancelled || m.exitCode ? "error" : "ok", out: plain(string(m.output)),
       } as ItemOf<"tool">];
-      case "custom": { const text = textOf(m.content); return m.display && text.trim() ? [{ kind: "note", id: `c${at}`, at, sort: "other", text }] : []; }
+      case "custom": {
+        // Ours have the same for people, in short: what the model reads is long.
+        const said = m.customType === "hic-background" ? strings(record(m.details).said) : [], text = said.length > 0 ? said.join("\n") : textOf(m.content);         return m.display && text.trim() ? [{ kind: "note", id: `c${at}`, at, sort: "other", text }] : [];
+      }
       default: return [];
     }
   }

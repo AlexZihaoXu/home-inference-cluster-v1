@@ -1,4 +1,5 @@
-// What is kept beside the package: this computer's number, which sessions are shared, and the switch for sending only what's new.
+// What is kept beside the package: this computer's number, which sessions are shared, and the switches for sending only what's new and for
+// commands in the background.
 
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -7,7 +8,7 @@ import { dirname } from "node:path";
 
 /** `person`: whose HIC it was, by the server's number of them; "" when it was never reached. */
 export interface Shared { id: string; server: string; person: string }
-interface Kept { device: string; machine: string; shared?: Shared[]; threads?: boolean }
+interface Kept { device: string; machine: string; shared?: Shared[]; threads?: boolean; background?: boolean | { after: number } }
 
 /** So many sessions are remembered, the last ones. */
 const MOST = 200;
@@ -34,7 +35,7 @@ export class Computer {
     let o: unknown;
     try { o = JSON.parse(readFileSync(this.file, "utf8")); } catch { /* none yet, or broken */ }
     const k = (o !== null && typeof o === "object" ? o : {}) as Partial<Kept>;
-    const more = k.threads === false ? { threads: false } : {};
+    const b = k.background, more = { ...(k.threads === false ? { threads: false } : {}), ...(b === false || (b && typeof b === "object" && typeof b.after === "number") ? { background: b } : {}) };
     const device = typeof k.device === "string" ? k.device : "";
     // Files that were copied to another computer: that one gets a number of its own.
     if (!device || k.machine !== this.mark(device)) return { device: "", machine: "", ...more };
@@ -53,6 +54,12 @@ export class Computer {
 
   /** Whether only what's new is sent (threads.ts). `"threads": false` in the file turns it off, to look for a fault. */
   threads(): boolean { return this.read().threads !== false; }
+  /** After how many ms a command goes to the background (background.ts). `"background": false` in the file leaves pi's bash as it is,
+   * `{"after": 300}` gives commands five minutes. */
+  background(): number | undefined {
+    const b = this.read().background;
+    return b === false ? undefined : Math.max(1, typeof b === "object" ? b.after : 150) * 1000;
+  }
 
   /** This computer's number: by chance, so that it says nothing about it. */
   device(): string {

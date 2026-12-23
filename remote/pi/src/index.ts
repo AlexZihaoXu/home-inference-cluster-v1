@@ -5,12 +5,14 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Background, NEWS, type Said } from "./background.ts";
 import { Feed, isWhole } from "./feed.ts";
 import { MARK, textOf, type Entry, type Mark, type Message, type Result } from "./items.ts";
 import * as look from "./look.ts";
 import { Computer } from "./computer.ts";
 import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
 import { provide } from "./provider.ts";
+import { psView } from "./ps.ts";
 import { Questions } from "./questions.ts";
 import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from "./remove.ts";
 import { Share, type Now } from "./share.ts";
@@ -188,6 +190,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (!pick || pick === "no") return;
     show(undefined);
     await end("off");
+    await background.programs.stopAll("stopped");
     await tellServer(plan);
     const what = pick === "plugin" ? "plugin" : "all", problems = carryOut(plan, what, pick === "all");
     const block = look.removed(plan, what, problems, pick === "keep-copies"), ui = c.ui, tui = c.mode === "tui";
@@ -221,6 +224,37 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     return block ? (blockView(block, theme as unknown as Theme, 1, false) as never) : undefined;
   });
 
+  // ---- commands in the background, shared or not ----
+
+  const background = new Background(pi, {
+    after: () => computer.background(), guide: join(folder, "skills", "background-commands", "SKILL.md").replaceAll("\\", "/"), ready: () => !compacting,
+  });
+  pi.registerMessageRenderer(NEWS, (m, options, theme) => {
+    const said = (m.details as Said | undefined)?.said ?? [], more = options.expanded && typeof m.content === "string" ? m.content.split("\n") : [];
+    return blockView([...look.newsBlock(said), ...(more.length > 0 ? [null, ...more.map((l) => (l ? { parts: [{ text: l, role: "dim" as const }] } : null))] : [])], theme as unknown as Theme) as never;
+  });
+  pi.registerCommand("ps", {
+    description: "Commands in the background: see their output, stop them",
+    handler: async (_args: string, c: ExtensionCommandContext) => {
+      ctx = c;
+      const list = () => background.programs.list(), stop = (p: Parameters<typeof background.stopByUser>[0]) => background.stopByUser(p);
+      if (c.mode === "tui") {
+        let tick: ReturnType<typeof setInterval> | undefined;
+        await c.ui.custom<void>((tui, theme, keys, done) => {
+          const redraw = () => tui.requestRender();
+          tick = setInterval(redraw, 1000);
+          background.redraw = redraw;
+          return psView({ theme: theme as unknown as Theme, keys: keys as never, rows: () => tui.terminal.rows, list, read: (p) => background.programs.read(p), stop, redraw, done: () => done() }) as never;
+        }).finally(() => { clearInterval(tick); background.redraw = undefined; });
+        return;
+      }
+      const all = background.programs.running();
+      if (all.length === 0) { c.ui.notify(look.plainText(look.nothingRuns()), "info"); return; }
+      const labels = all.map((p) => look.newsLine("ended", p)), at = labels.indexOf((await c.ui.select("Stop one of the commands in the background?", labels)) ?? "");
+      if (at >= 0 && !(await stop(all[at]!))) c.ui.notify(`${all[at]!.id} couldn't be stopped`, "error");
+    },
+  });
+
   // ---- requests to HIC's models, shared or not ----
 
   const here = readSetup(folder), threads = here && (await provide(pi, here, () => computer.threads()));
@@ -235,6 +269,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     // Print and JSON mode have nobody to share anything.
     if (c.mode !== "tui" && c.mode !== "rpc") return;
     ctx = c;
+    try { background.begin(c, e.reason); } catch { /* pi's own bash stays */ }
     const over = box[HANDOVER];
     box[HANDOVER] = undefined;
     const mine = e.reason === "reload" && over && over.session === c.sessionManager.getSessionId() && Date.now() - over.at < 120_000 ? over : undefined;
@@ -252,6 +287,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   }));
 
   pi.on("session_shutdown", async (e) => {
+    try { await background.close(e.reason); } catch { /* what still runs ends with the process */ }
     try {
       if (e.reason === "reload" && share && ctx) box[HANDOVER] = { session: ctx.sessionManager.getSessionId(), at: Date.now(), ms: feed?.ms ?? new Map(), questions: feed?.questions ?? [] };
       clearInterval(bashWatch);
@@ -261,8 +297,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     ctx = undefined;
   });
 
-  pi.on("input", safe((e) => { if (e.source !== "extension") tidy(); }));
-  pi.on("agent_start", safe((_e, c) => { ctx = c; if (!working) { working = true; at(); feed?.working(true); share?.sayState(); } tidy(); }));
+  pi.on("input", safe((e) => { if (e.source !== "extension") tidy(); if (e.streamingBehavior === "steer") background.wrote(); }));
+  pi.on("tool_call", ((e: { toolCallId: string; parentToolCallId?: string }) => { background.called(e.toolCallId, e.parentToolCallId); }) as never);
+  pi.on("agent_start", safe((_e, c) => { ctx = c; background.working(true); if (!working) { working = true; at(); feed?.working(true); share?.sayState(); } tidy(); }));
   pi.on("agent_settled", safe((e, c) => {
     ctx = c;
     working = false;
@@ -275,6 +312,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     share?.sayState();
     share?.sayFacts();
     if (share) gone();
+    background.working(false, e.aborted === true);
   }));
   pi.on("message_start", safe((e) => {
     const m = known(e.message);
@@ -297,7 +335,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("tool_execution_update", safe((e) => feed?.toolUpdate(e.toolCallId, e.partialResult as Result)));
   pi.on("tool_execution_end", safe((e) => feed?.toolEnd(e.toolCallId, e.result as Result, e.isError, (e as { durationMs?: number }).durationMs)));
   // Both give nothing back: that would change what pi does next.
-  pi.on("turn_end", (() => { try { feed?.sync(); share?.sayFacts(); } catch { /* as above */ } }) as never);
+  pi.on("turn_end", ((e: { message?: Message }) => { try { feed?.sync(); share?.sayFacts(); } catch { /* as above */ } try { background.turn(e.message?.stopReason === "aborted"); } catch { /* it comes later */ } }) as never);
 
   const room = safe(() => { compacting = false; feed?.sync(); share?.sayFacts(); setTimeout(safe(() => { if (!compacting) held.release(); }), 100).unref?.(); });
   pi.on("session_before_compact", () => { compacting = true; });

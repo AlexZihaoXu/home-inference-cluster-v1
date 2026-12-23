@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { member, parse, say, take, type Node } from "./json.ts";
 import { Computer } from "./computer.ts";
+import { clearLogs } from "./programs.ts";
 
 /** Beside package.json, from the setup script: which provider in pi's settings is HIC, and where it is. */
 export interface Setup { provider: string; address: string }
@@ -40,8 +41,8 @@ export type What = "all" | "plugin";
 
 /** What this package consists of; anything else in its folder isn't ours to delete. */
 const OURS = [
-  "package.json", "hic.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", "state.json",
-  ...["computer", "feed", "index", "items", "json", "link", "look", "permission", "protocol", "provider", "questions", "remove", "secrets", "share", "threads", "view", "waiting"].map((n) => `src/${n}.ts`),
+  "package.json", "hic.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", "skills/background-commands/SKILL.md", "state.json",
+  ...["background", "computer", "feed", "index", "items", "json", "link", "look", "permission", "programs", "protocol", "provider", "ps", "questions", "remove", "secrets", "share", "tell", "threads", "view", "waiting"].map((n) => `src/${n}.ts`),
 ];
 
 const real = (p: string): string => { try { return realpathSync(p); } catch { return resolve(p); } };
@@ -145,10 +146,10 @@ function unlink(p: string): void { try { unlinkSync(p); } catch (e) { if (proces
 function removeFolder(folder: string): void {
   if (isLink(folder)) { unlink(folder); return; }
   if (!existsSync(folder)) return;
-  const folders = ["src", "skills", join("skills", "hic")], linked = folders.filter((d) => isLink(join(folder, d)));
+  const folders = ["src", "skills", join("skills", "hic"), join("skills", "background-commands")], linked = folders.filter((d) => isLink(join(folder, d)));
   for (const d of linked) if (isLink(join(folder, d))) unlink(join(folder, d));
   for (const f of OURS) if (!linked.some((d) => f.startsWith(`${d.replaceAll("\\", "/")}/`))) rmSync(join(folder, f), { force: true });
-  for (const d of ["src", join("skills", "hic"), "skills", ""]) { const p = join(folder, d); if (existsSync(p) && readdirSync(p).length === 0) rmdirSync(p); }
+  for (const d of ["src", join("skills", "hic"), join("skills", "background-commands"), "skills", ""]) { const p = join(folder, d); if (existsSync(p) && readdirSync(p).length === 0) rmdirSync(p); }
 }
 
 /** Tells the server that this computer is gone, so that its rows go too. It works without. */
@@ -178,6 +179,7 @@ export function carryOut(plan: Plan, what: What, copies: boolean): string[] {
   if (what === "all" && copies) for (const c of plan.copies) try { rmSync(c); } catch (e) { problems.push(`${short(c)} couldn't be deleted (${why(e)})`); }
   // The package stays if something went wrong, to try again.
   if (problems.length > 0) return problems;
+  clearLogs(-1);
   try {
     const state = stateFile(plan.agentDir), own = dirname(state);
     if (!plan.folder.stays) removeFolder(plan.folder.path);

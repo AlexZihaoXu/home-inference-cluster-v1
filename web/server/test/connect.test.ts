@@ -116,7 +116,7 @@ describe("the scripts", () => {
     const at = resolve(import.meta.dir, "../../../remote/pi"), files = [...s.text.matchAll(/^=====> ([^\n]+)\n([\s\S]*?)(?=^=====> |$(?![\s\S]))/gm)].map((m) => [m[1]!, m[2]!] as const);
     for (const [name, text] of files) expect([name, readFileSync(join(at, name), "utf8") === text]).toEqual([name, true]);
     const names = files.map(([n]) => n);
-    for (const name of ["package.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", ...readdirSync(join(at, "src")).map((f) => `src/${f}`)]) expect(names).toContain(name);
+    for (const name of ["package.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", "skills/background-commands/SKILL.md", ...readdirSync(join(at, "src")).map((f) => `src/${f}`)]) expect(names).toContain(name);
     expect(names.some((n) => n.startsWith("test"))).toBe(false);
     const sha = new Bun.CryptoHasher("sha256").update(s.text).digest("hex"), { version } = JSON.parse(files.find(([n]) => n === "package.json")![1]) as { version: string };
     for (const path of ["/connect.sh", "/connect.ps1"]) { const text = await of("host")(path)!.text(); expect(text).toContain(`'${sha}'`); expect(text).toContain(`'${version}'`); expect(text).not.toContain("@@"); }

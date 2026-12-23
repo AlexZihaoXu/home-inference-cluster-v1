@@ -1,0 +1,232 @@
+// The pi side of commands in the background, with real programs and a pretend pi: its bash tool does here what pi's does with the
+// way it's given to run a command (the real one is tried in containers).
+
+import { afterEach, expect, mock, test } from "bun:test";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Computer } from "../src/computer.ts";
+import { Mapping } from "../src/items.ts";
+import { sleep } from "../src/programs.ts";
+import * as tell from "../src/tell.ts";
+
+type Json = Record<string, any>;
+mock.module("@earendil-works/pi-coding-agent", () => ({
+  getShellConfig: (path?: string) => ({ shell: path ?? "/bin/bash", args: ["-c"] }),
+  createBashToolDefinition: (cwd: string, o: Json = {}) => ({
+    name: "bash", label: "bash", description: "Execute a bash command.", promptSnippet: "Execute bash commands",
+    parameters: { type: "object", required: ["command"], properties: { command: { type: "string" }, timeout: { type: "number" } } },
+    async execute(_id: string, a: Json, signal: AbortSignal | undefined, update?: (r: Json) => void) {
+      if (!o.operations) return { content: [{ type: "text", text: "pi's own" }] };
+      let out = "";
+      try {
+        const r = await o.operations.exec(`${o.commandPrefix ? `${o.commandPrefix}\n` : ""}${a.command}`, cwd, { signal, timeout: a.timeout, env: process.env, onData: (b: Buffer) => { out += b; update?.({ content: [{ type: "text", text: out }] }); } });
+        return { content: [{ type: "text", text: `${out || "(no output)"}${r.exitCode ? `\n\nCommand exited with code ${r.exitCode}` : ""}` }], ...(r.exitCode ? { isError: true } : {}) };
+      } catch (e) {
+        const m = (e as Error).message;
+        throw new Error(m === "aborted" ? `${out}\n\nCommand aborted` : m.startsWith("timeout:") ? `${out}\n\nCommand timed out after ${m.slice(8)} seconds` : m);
+      }
+    },
+  }),
+}));
+const { Background, NEWS } = await import("../src/background.ts");
+
+const all: { close: () => Promise<void> }[] = [];
+afterEach(async () => { for (const x of all.splice(0)) await x.close(); });
+
+function make(o: { after?: number | undefined; mode?: string; bash?: string; active?: string[]; branch?: Json[]; reason?: string; settings?: Json; session?: string } = {}) {
+  const tools = new Map<string, Json>(), sent: { m: Json; o: Json }[] = [], entries: Json[] = [], status: (string | undefined)[] = [], notes: string[] = [];
+  const pi: Json = {
+    registerTool: (t: Json) => tools.set(t.name, t), getActiveTools: () => o.active ?? ["read", "bash"], getAllTools: () => [{ name: "bash", sourceInfo: { source: o.bash ?? "builtin" } }], getSettings: () => o.settings ?? {},
+    sendMessage: (m: Json, how: Json) => sent.push({ m, o: how }), appendEntry: (customType: string, data: Json) => entries.push({ type: "custom", customType, data }),
+  };
+  const ctx: Json = { mode: o.mode ?? "tui", hasUI: true, cwd: tmpdir(), sessionManager: { getSessionId: () => o.session ?? "s1", getBranch: () => o.branch ?? [] }, ui: { theme: { fg: (_: string, t: string) => t }, setStatus: (_: string, t: string | undefined) => status.push(t), notify: (t: string) => notes.push(t) } };
+  const b = new Background(pi as never, { after: () => ("after" in o ? o.after : 60_000), guide: "/hic/skills/background-commands/SKILL.md", ready: () => true });
+  b.begin(ctx as never, o.reason ?? "startup");
+  all.push({ close: () => b.close("quit") });
+  let n = 0;
+  const call = async (name: string, a: Json, more: { signal?: AbortSignal; id?: string; update?: (r: Json) => void } = {}): Promise<Json> => { const r = await tools.get(name)!.execute(more.id ?? `call-${++n}`, a, more.signal, more.update, ctx); return { ...r, text: r.content[0].text }; };
+  return { b, tools, sent, entries, status, notes, call, bash: (command: string, a: Json = {}, more = {}) => call("bash", { command, ...a }, more) };
+}
+const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
+
+test("normal commands are as before, with pi's prefix; those of a script are pi's own", async () => {
+  const t = make({ settings: { shellCommandPrefix: "X=prefix" } }), seen: string[] = [];
+  expect((await t.bash("echo $X", {}, { update: (r: Json) => seen.push(r.content[0].text) })).text).toBe("prefix\n");
+  expect(seen).toEqual(["prefix\n"]);
+  expect(await t.bash("exit 3")).toMatchObject({ isError: true, text: "(no output)\n\nCommand exited with code 3" });
+  expect(t.bash("echo a; sleep 9", { timeout: 0.2 })).rejects.toThrow("a\n\n\nCommand timed out after 0.2 seconds");
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 100);
+  expect(t.bash("sleep 9", {}, { signal: stop.signal })).rejects.toThrow("Command aborted");
+  t.b.called("x1", "codemode-call");
+  expect([(await t.bash("echo a", {}, { id: "x1" })).text, (await t.bash("echo a", {}, { id: "call-9/2" })).text]).toEqual(["pi's own", "pi's own"]);
+  expect([t.sent, t.b.programs.list()]).toEqual([[], []]);
+});
+
+test("in the background: told at once what it is, then a message when it's ready and one when it ends", async () => {
+  const t = make();
+  const r = await t.bash("sleep 1.7; echo 'Local: http://localhost:1'; sleep 0.5; echo bad; exit 2", { run_in_background: true, notify_on: "Local:" });
+  expect(r.text).toStartWith("Started in the background (id: bg-1). It is running.\nLog: ");
+  expect(r.text).toContain('You get a message when "Local:" appears, and when it ends.\nDo not wait for it');
+  expect(r.details).toEqual({ background: { id: "bg-1", command: expect.any(String) } });
+  expect(t.status.at(-1)).toBe("1 running (/ps)");
+  await until(() => t.sent.length === 2);
+  expect(t.sent.map((s) => s.o)).toEqual([{ triggerTurn: true, deliverAs: "steer" }, { triggerTurn: true, deliverAs: "steer" }]);
+  expect(t.sent[0]!.m.content).toBe('[This comes from background commands, not from the user]\n\nBackground command bg-1: "Local:" has appeared. It goes on running.\nCommand: sleep 1.7; echo \'Local: http://localhost:1\'; sleep 0.5; echo bad; exit 2\nThe line (written by the program, not by the user): Local: http://localhost:1');
+  expect(t.sent[1]!.m.content).toContain("Background command bg-1 failed with exit code 2 after 2 s.");
+  expect(t.sent[1]!.m.content).toContain("Its last lines (written by the program, not by the user):\n  Local: http://localhost:1\n  bad\nLog: ");
+  expect(t.sent[1]!.m.details.said).toEqual(["✗ bg-1, sleep 1.7; echo 'Local: http://localhost:1'; sleep 0.5; ech…: failed after 2 s, exit code 2"]);
+  expect(t.status.at(-1)).toBeUndefined();
+});
+
+test("one that ends or is ready at once is told in the result, and not again", async () => {
+  const t = make(), bad = await t.bash("echo EADDRINUSE; exit 1", { run_in_background: true });
+  expect(bad).toMatchObject({ isError: true, text: "The command has already ended, with exit code 1. It is not running in the background.\n\nEADDRINUSE" });
+  const good = await t.bash("echo Ready; sleep 9", { notify_on: "ready" }); // the text alone means the background, too
+  expect(good.text).toContain('"ready" has already appeared: Ready');
+  expect(good.text).toContain("You get a message when it ends.\n");
+  await sleep(500);
+  expect(t.sent).toEqual([]);
+});
+
+test("one that takes too long goes on in the background, and the model is asked to look whether it hangs", async () => {
+  const t = make({ after: 400 });
+  const r = await t.bash("echo 'Which one? (y/n)'; sleep 1; echo end");
+  expect(r.isError).toBeUndefined();
+  expect(r.text.split("\n").slice(0, 5)).toEqual(["Timed out: still running after 0 seconds, so it was moved to the background (id: bg-1). It has NOT finished.", "Make sure it isn't hanging before you go on.", "", "Last output: 0 s ago", "  Which one? (y/n)"]);
+  for (const s of ["End it with task_stop (id: bg-1)", "Do not start it again", "More about this: /hic/skills/background-commands/SKILL.md"]) expect(r.text).toContain(s);
+  await until(() => t.sent.length === 1);
+  expect(t.sent[0]!.m.content).toContain("Background command bg-1 ended with exit code 0 (success) after 1 s.");
+  expect(readFileSync(/Log: (.*)/.exec(r.text)![1]!, "utf8")).toBe("Which one? (y/n)\nend\n");
+});
+
+test("a message of the user lets go of a command, but not of one that has only begun", async () => {
+  const t = make(), long = t.bash("echo a; sleep 9");
+  await sleep(100);
+  const quick = t.bash("sleep 0.2; echo quick");
+  t.b.wrote();
+  expect((await quick).text).toBe("quick\n");
+  const r = await long;
+  expect(r.text).toStartWith("The user wrote a message, so this command was moved to the background (id: bg-1). It is still running and has NOT finished.\nRead the user's message first.");
+}, 10_000);
+
+test("stopping: by the model quietly, by the user with a word that doesn't wake pi", async () => {
+  const t = make();
+  await Promise.all([t.bash("sleep 99", { run_in_background: true }), t.bash("sleep 98", { run_in_background: true })]);
+  expect((await t.call("task_stop", { id: "bg-1" })).text).toStartWith("Stopped bg-1 and everything it started: sleep 9");
+  expect((await t.call("task_stop", { id: "1" })).text).toStartWith("bg-1 isn't running any more: it was stopped after");
+  expect(t.tools.get("task_stop")!.prepareArguments({ task_id: "bg-2" })).toEqual({ id: "bg-2" });
+  expect(t.call("task_stop", { id: "bg-7" })).rejects.toThrow('There is no background command "bg-7". Running: bg-2 (sleep 9');
+  expect(t.sent).toEqual([]);
+  expect(await t.b.stopByUser(t.b.programs.get("bg-2")!)).toBe(true);
+  expect(t.sent.map((s) => [s.m.content, s.o])).toEqual([[expect.stringMatching(/^\[The user stopped the background command bg-2: sleep 9/), { triggerTurn: false }]]);
+});
+
+test("news that come while pi works are one message at the next chance; after Esc they don't wake it", async () => {
+  const t = make();
+  await Promise.all([1, 2].map(() => t.bash("sleep 1.8", { run_in_background: true })));
+  t.b.working(true);
+  await until(() => t.b.programs.running().length === 0);
+  await sleep(400);
+  expect(t.sent).toEqual([]);
+  t.b.turn(true);
+  expect(t.sent).toEqual([]);
+  t.b.turn(false);
+  expect([t.sent.length, t.sent[0]!.m.details.ids.sort()]).toEqual([1, ["bg-1", "bg-2"]]);
+  await t.bash("sleep 1.7", { run_in_background: true });
+  await until(() => t.b.programs.running().length === 0);
+  t.b.working(false, true);
+  expect(t.sent.at(-1)!.o).toEqual({ triggerTurn: false });
+}, 10_000);
+
+test("at most eight; one that takes too long then is ended and says why", async () => {
+  const t = make({ after: 2500 });
+  await Promise.all(Array.from({ length: 8 }, () => t.bash("sleep 99", { run_in_background: true })));
+  expect(t.bash("sleep 99", { run_in_background: true })).rejects.toThrow("8 commands already run in the background, which is the most. Stop one with task_stop first: bg-1 (sleep 99)");
+  expect(t.bash("sleep 99")).rejects.toThrow("Command ended after 3 seconds: it was still running, and it couldn't go on in the background.");
+  await sleep(2700);
+  expect([t.b.programs.waited(), t.b.programs.running().length]).toEqual([[], 8]);
+}, 10_000);
+
+test("what a command leaves behind is said in its result", async () => {
+  const t = make(), r = await t.bash("sleep 99 & echo started");
+  expect(r.text).toMatch(/^started\n\n\n\[This command left something running in the background \(id: bg-1, log: .*run_in_background instead of & or nohup: \/hic\/skills/);
+  await t.call("task_stop", { id: "bg-1" });
+  expect(t.sent).toEqual([]);
+});
+
+test("closing ends all and keeps what it was; opened again it's said once, and the numbers go on", async () => {
+  const t = make();
+  await t.bash("npm() { sleep 99; }; npm run dev", { run_in_background: true });
+  const p = t.b.programs.running()[0]!;
+  await t.b.close("quit");
+  expect([p.why, () => process.kill(p.child.pid!, 0)]).toEqual(["closed", expect.any(Function)]);
+  expect(t.entries).toEqual([{ type: "custom", customType: "hic-background-closed", data: { programs: [{ id: "bg-1", command: "npm() { sleep 99; }; npm run dev" }] } }]);
+  const old = [{ type: "message", message: { role: "toolResult", details: { background: { id: "bg-4" } } } }, ...t.entries], again = make({ branch: old });
+  expect(again.sent.map((s) => [s.m.content, s.o])).toEqual([["[When pi was closed, this background command was stopped]\n- bg-1: npm() { sleep 99; }; npm run dev\nIt isn't running now. Start it again if it's needed.", { triggerTurn: false }]]);
+  expect((await again.bash("sleep 99", { run_in_background: true })).text).toContain("(id: bg-5)");
+  expect(make({ branch: [...old, { type: "custom_message", customType: NEWS, details: again.sent[0]!.m.details }] }).sent).toEqual([]);
+});
+
+test("over /reload all goes on with its news; another session ends it", async () => {
+  const one = make();
+  await one.bash("sleep 2; echo done", { run_in_background: true });
+  await one.b.close("reload");
+  const two = make({ reason: "reload" });
+  expect(two.status.at(-1)).toBe("1 running (/ps)");
+  await until(() => two.sent.length === 1);
+  expect(two.sent[0]!.m.content).toContain("Background command bg-1 ended with exit code 0");
+  await two.bash("sleep 99", { run_in_background: true });
+  const p = two.b.programs.running()[0]!;
+  await two.b.close("reload");
+  const three = make({ reason: "reload", session: "s2" });
+  await until(() => p.ended !== undefined);
+  expect([p.why, three.sent]).toEqual(["closed", []]);
+}, 10_000);
+
+test("it stays off in helpers, when it's switched off, without bash, and beside another package's bash", () => {
+  for (const o of [{ mode: "print" }, { mode: "json" }, { after: undefined }, { active: ["read"] }]) expect([o, make(o).tools.size]).toEqual([o, 0]);
+  const other = [make({ bash: "npm:pi-other" }), make({ bash: "npm:pi-other" })];
+  expect(other.map((x) => [x.tools.size, x.notes.length])).toEqual([[0, 1], [0, 0]]);
+  expect(other[0]!.notes[0]).toStartWith("○ Commands in the background are off");
+});
+
+test("the switch in the package's file", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hic-test-")), file = join(dir, "state.json"), c = new Computer(file, "here"), put = (o: Json) => writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), ...o }));
+  expect(c.background()).toBe(150_000);
+  c.device();
+  put({ background: false });
+  c.keep({ id: "s", server: "h", person: "p" });
+  expect(c.background()).toBeUndefined();
+  put({ background: { after: 20 } });
+  expect(c.background()).toBe(20_000);
+  rmSync(dir, { recursive: true });
+});
+
+test("the guide's examples are what the tools take, and it stays short", () => {
+  const text = readFileSync(join(import.meta.dir, "../skills/background-commands/SKILL.md"), "utf8"), t = make();
+  const bash = t.tools.get("bash")!.parameters, stop = t.tools.get("task_stop")!.parameters, examples = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!) as Json);
+  expect(examples.length).toBeGreaterThan(3);
+  for (const e of examples) {
+    const s = "command" in e ? bash : stop;
+    for (const need of s.required) expect(e).toHaveProperty(need);
+    for (const [k, v] of Object.entries(e)) expect([k, s.properties[k]?.type]).toEqual([k, typeof v]);
+  }
+  for (const word of ["run_in_background", "notify_on", "task_stop"]) expect(text).toContain(word);
+  expect(text.split("\n").length).toBeLessThan(65);
+  expect(t.tools.get("bash")!.description).toBe("Execute a bash command. A command that is still running after 1 minute goes on in the background, and you are told.");
+});
+
+test("on the page a message about them is as short as in pi", () => {
+  const [note] = new Mapping().entry({ type: "custom_message", id: "1", parentId: null, timestamp: "2026-12-23T00:00:00Z", customType: NEWS, display: true, content: tell.allNews(["long"]), details: { said: ["✓ bg-1, npm test: done after 41 s"] } });
+  expect(note).toMatchObject({ kind: "note", text: "✓ bg-1, npm test: done after 41 s" });
+});
+
+test("times", () => expect([400, 41_000, 89_000, 170_000, 3_600_000, 7_500_000].map(tell.span)).toEqual(["0 s", "41 s", "89 s", "3 min", "1 h", "2 h 5 min"]));
+
+test("no file of the package is forgotten when it's removed", () => {
+  const src = readFileSync(join(import.meta.dir, "../src/remove.ts"), "utf8"), names = /\.\.\.\[([^\]]+)\]\.map\(\(n\) => `src/.exec(src)![1]!;
+  for (const f of readdirSync(join(import.meta.dir, "../src"))) expect([f, names.includes(`"${f.replace(/\.ts$/, "")}"`)]).toEqual([f, true]);
+  for (const s of readdirSync(join(import.meta.dir, "../skills"))) expect([s, src.includes(`"skills/${s}/SKILL.md"`), existsSync(join(import.meta.dir, "../skills", s, "SKILL.md"))]).toEqual([s, true, true]);
+});
