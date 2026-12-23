@@ -150,3 +150,41 @@ export function streamed(from: AsyncGenerator<Piece>, usage: boolean, o: { why: 
     },
   });
 }
+
+/** What is on the way (Cloudflare: 125 s) takes a connection for dead on which nothing comes. */
+export interface Quiet { afterMs: number; everyMs: number }
+export const QUIET: Quiet = { afterMs: 60_000, everyMs: 20_000 };
+
+/**
+ * An answer in one piece that takes long: a newline now and again, which JSON may begin with, and then the answer. The status
+ * is out by then, so when it fails the connection breaks off, and no client takes half an answer for a whole one.
+ */
+export function later(work: Promise<Json>, everyMs: number, o: { left: () => void; over: () => void; failed: (err: unknown) => ApiError | null }): ReadableStream<Uint8Array> {
+  const enc = new TextEncoder();
+  let beat: ReturnType<typeof setInterval> | undefined;
+  let gone = false;
+  return new ReadableStream<Uint8Array>({
+    start(c) {
+      const newline = () => c.enqueue(enc.encode("\n"));
+      newline();
+      beat = setInterval(newline, everyMs);
+      const end = (how: () => void) => {
+        clearInterval(beat);
+        if (!gone) how();
+        o.over();
+      };
+      work.then(
+        (v) => end(() => (c.enqueue(enc.encode(JSON.stringify(v))), c.close())),
+        (err) => {
+          const e = o.failed(err);
+          end(() => c.error(new Error(e?.code ?? "closed")));
+        },
+      );
+    },
+    cancel() {
+      gone = true;
+      clearInterval(beat);
+      o.left();
+    },
+  });
+}

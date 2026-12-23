@@ -64,7 +64,7 @@ class Site {
   private readonly server: ReturnType<typeof Bun.serve>;
   readonly base: string;
   readonly dir = join(root, `s${Site.n++}`);
-  constructor(readonly node = fast, raw: object = {}, idleTimeout = 30) {
+  constructor(readonly node = fast, raw: object = {}, idleTimeout = 30, quiet?: { afterMs: number; everyMs: number }) {
     this.relay = Bun.serve({
       hostname: "127.0.0.1", port: 0, idleTimeout: 0,
       fetch: async (q) => {
@@ -74,7 +74,7 @@ class Site {
           .catch(() => Response.json({ error: { code: "engine_error" } }, { status: 502 })); // it broke off before its answer began
       },
     });
-    this.app = createApp(parseConfig({ node: { url: `http://127.0.0.1:${this.relay.port}`, key_file: join(root, "key"), model: MODEL }, data_dir: this.dir, ui_dir: this.dir, web_tools: "off", ...raw }, (p) => readFileSync(p, "utf8")), { flushMs: 20, keepMs: 20, clock: () => this.time.clock });
+    this.app = createApp(parseConfig({ node: { url: `http://127.0.0.1:${this.relay.port}`, key_file: join(root, "key"), model: MODEL }, data_dir: this.dir, ui_dir: this.dir, web_tools: "off", ...raw }, (p) => readFileSync(p, "utf8")), { flushMs: 20, keepMs: 20, clock: () => this.time.clock, quiet });
     this.server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout, maxRequestBodySize: MAX_BODY + 1024 * 1024, fetch: (q, s) => this.app.fetch(q, s) });
     this.base = `http://127.0.0.1:${this.server.port}`;
     open.add(this);
@@ -621,6 +621,80 @@ describe("turns", () => {
     expect([r.status, ((await r.json()) as Json).choices[0].finish_reason]).toEqual([200, "stop"]);
     expect(performance.now() - at).toBeGreaterThan(9000);
   }, 30_000);
+
+  describe("an answer in one piece that takes long", () => {
+    const quiet = { afterMs: 300, everyMs: 100 };
+    /** Over a connection of its own: what comes, when, and how it ends. */
+    async function raw(site: Site, secret: string, text: string, leaveAfterMs?: number) {
+      const got: Array<{ at: number; text: string }> = [];
+      const at = performance.now();
+      const body = JSON.stringify({ model: MODEL, messages: [{ role: "user", content: text }] });
+      await new Promise<void>((end, fail) => {
+        void Bun.connect({ hostname: "127.0.0.1", port: Number(new URL(site.base).port), socket: {
+          open: (s) => {
+            s.write(`POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${secret}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+            if (leaveAfterMs) setTimeout(() => s.terminate(), leaveAfterMs);
+          },
+          data: (s, d) => {
+            got.push({ at: performance.now() - at, text: d.toString() });
+            if (got.map((g) => g.text).join("").endsWith("\r\n0\r\n\r\n")) s.end();
+          },
+          close: () => end(), error: (_s, e) => fail(e), connectError: (_s, e) => fail(e),
+        } });
+      });
+      const all = got.map((g) => g.text).join("");
+      return { got, all, head: all.slice(0, all.indexOf("\r\n\r\n")), whole: all.endsWith("\r\n0\r\n\r\n") };
+    }
+
+    test("begins with newlines, and is JSON all the same", async () => {
+      const site = new Site(slow, {}, 30, quiet);
+      const { secret } = await site.person().key();
+      const r = await raw(site, secret, "/table");
+      expect(r.head).toMatch(/^HTTP\/1.1 200/);
+      expect(r.head).toMatch(/content-type: application\/json/i);
+      expect(r.got[0]!.at).toBeGreaterThan(280);
+      expect(r.got[0]!.at).toBeLessThan(700);
+      const gaps = r.got.slice(1).map((g, i) => g.at - r.got[i]!.at);
+      expect(gaps.length).toBeGreaterThan(3);
+      expect(Math.max(...gaps)).toBeLessThan(400);
+      expect(r.whole).toBe(true);
+      const res = await site.chat(secret);
+      const text = await res.text();
+      expect(text).toStartWith("\n\n");
+      expect(JSON.parse(text).choices[0].message.content).toContain("|");
+      expect((await site.client(secret).chat.completions.create({ model: MODEL, messages: [{ role: "user", content: "/table" }] })).choices[0]!.finish_reason).toBe("stop");
+      expect(site.app.outside.limits.idle).toBe(true);
+    }, 20_000);
+
+    test("fails after that: the connection breaks off, and the client sees an error; before: the proper status", async () => {
+      const site = new Site(slow, {}, 30, quiet);
+      const who = site.person();
+      const key = await who.key();
+      const [r, theirs] = await Promise.all([
+        raw(site, key.secret, "/stall hello"),
+        site.client(key.secret).chat.completions.create({ model: MODEL, messages: [{ role: "user", content: "/stall hello" }] }).then(() => "an answer", (e: Error) => e.constructor.name),
+        until(() => site.app.outside.busy).then(() => Bun.sleep(600)).then(() => who.ask("DELETE", `/api/keys/${key.id}`)),
+      ]);
+      expect(r.head).toMatch(/^HTTP\/1.1 200/);
+      expect(r.whole).toBe(false);
+      expect(r.all.slice(r.head.length)).not.toContain("{");
+      expect(theirs).not.toBe("an answer");
+      await until(() => site.app.outside.limits.idle);
+      const again = await who.key("Other");
+      const early = site.chat(again.secret, { messages: [{ role: "user", content: "/stall hello" }] });
+      await until(() => site.app.outside.busy);
+      await who.ask("DELETE", `/api/keys/${again.id}`);
+      expect((await early).status).toBe(401);
+    }, 20_000);
+
+    test("the caller leaves: the work stops", async () => {
+      const site = new Site(slow, {}, 30, quiet);
+      const { secret } = await site.person().key();
+      await raw(site, secret, "/stall hello", 600);
+      await until(() => site.app.outside.limits.idle && !site.app.outside.busy, 2000);
+      await until(async () => (await site.mock()).writing === 0);
+    }, 20_000);
+  });
 
   test("no node can take it", async () => {
     const s = new Site();

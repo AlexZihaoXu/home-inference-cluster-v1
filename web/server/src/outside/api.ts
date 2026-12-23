@@ -13,7 +13,7 @@ import type { NodeModelInfo } from "../llm.ts";
 import type { Models } from "../models.ts";
 import type { NodePool, Reply } from "../nodes/pool.ts";
 import type { Server } from "bun";
-import { pieces, streamed, whole } from "./answer.ts";
+import { later, pieces, QUIET, type Quiet, streamed, whole } from "./answer.ts";
 import { ApiError, bad, fromNode } from "./errors.ts";
 import { Limits, MAX_BODY } from "./limits.ts";
 import { bodyForNode, parseBody, readAsked } from "./request.ts";
@@ -27,6 +27,7 @@ export interface OutsideDeps {
   models: Models;
   /** ms, never set back. */
   clock: () => number;
+  quiet?: Quiet;
 }
 
 const REFUSED: Record<NoUse, string> = {
@@ -185,6 +186,7 @@ export class Outside {
       if (!/^application\/json\b/i.test(c.req.headers.get("content-type") ?? "")) throw new ApiError(415, "unsupported_media_type", "Send JSON, with Content-Type: application/json.");
       const text = await readText(c.req, MAX_BODY, seat.take);
       if (text === null) throw new ApiError(413, "payload_too_large", `A request can be at most ${MAX_BODY / 1024 / 1024} MiB, images included.`);
+      const asOf = performance.now();
       // From here on it may be silent for as long as it takes: Bun would end the connection after its idle timeout.
       c.server.timeout(c.req, 0);
       const sent = parseBody(text);
@@ -205,16 +207,24 @@ export class Outside {
         // Asked each time: it can be renamed while this runs. A deleted key keeps its last name.
         key: { id: key.id, get name() { return keys.nameOf(key.id) ?? still.name; } },
       });
-      const res = await reply.fetch("", { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: stop.signal });
+      const { fetch } = reply;
       const why = () => reply?.refused ?? null;
-      if (!res.ok || !res.body) throw fromNode(((await res.json().catch(() => null)) as { error?: Record<string, unknown> } | null)?.error ?? {}, why());
-
-      const from = pieces(res.body);
+      const begin = async () => {
+        const res = await fetch("", { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: stop.signal });
+        if (!res.ok || !res.body) throw fromNode(((await res.json().catch(() => null)) as { error?: Record<string, unknown> } | null)?.error ?? {}, why());
+        return pieces(res.body);
+      };
       if (asked.stream) {
-        const out = streamed(from, asked.usage, { why, left, over, failed });
+        const out = streamed(await begin(), asked.usage, { why, left, over, failed });
         return new Response(out, { headers: { ...NO_STORE, "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" } });
       }
-      const answer = Response.json(await whole(from, why), { headers: NO_STORE });
+      const quiet = this.d.quiet ?? QUIET;
+      const work = begin().then((from) => whole(from, why));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const long = new Promise<null>((r) => (timer = setTimeout(() => r(null), asOf + quiet.afterMs - performance.now())));
+      const done = await Promise.race([work, long]).finally(() => clearTimeout(timer));
+      if (!done) return new Response(later(work, quiet.everyMs, { left, over, failed }), { headers: { ...NO_STORE, "Content-Type": "application/json;charset=utf-8", "X-Accel-Buffering": "no" } });
+      const answer = Response.json(done, { headers: NO_STORE });
       over();
       return answer;
     } catch (err) {

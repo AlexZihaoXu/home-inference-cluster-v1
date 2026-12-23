@@ -128,11 +128,14 @@ out of range.
 Programs and chats share the same nodes and take turns: a long answer is written in slices, and after each one it's
 someone else's turn. To the program that is only a pause.
 
+- **Prefer streams** (`"stream": true`), above all for long answers: over the internet, connections on which nothing comes for a
+  minute or two are often cut.
 - **Streams** begin at once. While nothing is written, they send a comment (`: keep-alive`) every 5 seconds, which clients
   pass over, so that nothing on the way takes the connection for dead.
-- **Answers in one piece** come when they're finished, and nothing is sent before that. This server never ends such a
-  connection, but the client may: the official ones give up after 10 minutes and then ask again, twice. **For long answers use
-  a stream**, or raise the client's `timeout`.
+- **Answers in one piece** come when they're finished. After a minute of waiting the server sends status `200` and a newline,
+  and another newline every 20 seconds, so that nothing on the way (Cloudflare: after about two minutes) ends the connection.
+  JSON may begin with newlines, so clients don't notice. This server never ends such a connection, but the client may: the
+  official ones give up after 10 minutes and then ask again, twice. Use a stream, or raise the client's `timeout`.
 - When the program closes the connection, the writing stops.
 
 ## 6. Errors
@@ -161,6 +164,9 @@ someone else's turn. To the program that is only a pause.
 - `429` and `503` come with `Retry-After` in seconds. The official clients wait and try again by themselves.
 - When something goes wrong after a stream has begun, it ends with `data: {"error": {…}}` and without `[DONE]`. The official
   clients turn that into an exception.
+- The same for an answer in one piece that has begun to send newlines ([Waiting](#5-waiting)): its status can't change any more,
+  so the connection breaks off without an answer, which clients report as a connection error. Up to then errors have their
+  proper status.
 - Each answer has an `X-Request-Id`.
 
 ## 7. Limits

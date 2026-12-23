@@ -25,6 +25,7 @@ import { nodeRoutes } from "./nodes/routes.ts";
 import { KeyBox } from "./nodes/secrets.ts";
 import { NodeStore } from "./nodes/store.ts";
 import { Outside } from "./outside/api.ts";
+import type { Quiet } from "./outside/answer.ts";
 import { ApiError } from "./outside/errors.ts";
 import { Photos, type PictureFetch } from "./photos/photos.ts";
 import { type ImageSearch, ParallelImageSearch } from "./photos/search.ts";
@@ -152,6 +153,8 @@ export function createApp(
     now?: () => number; clock?: () => number;
     /** How often nodes are asked, and for how long. */
     nodeTimes?: NodeTimes;
+    /** When a long /v1 answer in one piece begins to show that it's alive. */
+    quiet?: Quiet;
   } = {},
 ): App {
   mkdirSync(config.dataDir, { recursive: true });
@@ -184,7 +187,7 @@ export function createApp(
   });
   const node = opts.node ?? new NodeClient(nodes, config.maxOutputTokens);
   const keys = new Keys(store.db, opts.now);
-  const outside = new Outside({ config, keys, pool: nodes, models, clock });
+  const outside = new Outside({ config, keys, pool: nodes, models, clock, quiet: opts.quiet });
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
   // The web tools send their requests through the nodes that have web access switched on and working, else from here.
