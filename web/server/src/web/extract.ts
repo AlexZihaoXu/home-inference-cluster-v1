@@ -2,6 +2,8 @@
 // HTML goes through linkedom (a DOM without a browser) and Mozilla Readability (the article part),
 // then Turndown (HTML → Markdown). Plain text passes through. Everything else is refused: no PDFs,
 // images or other binaries.
+// None of that is safe to run on this server's one thread with a page made to be slow: web/pages.ts does it in another
+// process, and gives up after a while.
 //
 // The pipeline (linkedom → Readability → Turndown with atx headings and fenced code) follows
 // pi-web-access 0.49.0 (extract.ts), MIT License, Copyright (c) 2025 Nico Bailon; see
@@ -49,12 +51,45 @@ function turndown(): TurndownService {
   return td;
 }
 
-/** Links that are no use to the model (javascript:, data:) become plain text. */
+/** Links that are no use to the model (javascript:, data:) become plain text. Looks from each such address back to its "[":
+ * a regex that starts at each "[" takes the square of their number. */
 function cleanMarkdown(md: string): string {
-  return md
-    .replace(/\[([^\]]*)\]\((?:javascript|data|vbscript):[^)]*\)/gi, "$1")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const out: string[] = [];
+  let done = 0;
+  for (const { index: at } of md.matchAll(/\]\((?:javascript|data|vbscript):/gi)) {
+    if (at < done) continue;
+    const end = md.indexOf(")", at);
+    if (end === -1) break;
+    const from = Math.max(done, md.lastIndexOf("]", at - 1) + 1);
+    const text = at > 0 ? md.slice(from, at) : "";
+    const open = text.indexOf("[");
+    if (open === -1) continue;
+    out.push(md.slice(done, from + open), text.slice(open + 1));
+    done = end + 1;
+  }
+  out.push(md.slice(done));
+  return out.join("").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** Readability takes the cube of the depth: a second at 500 elements in each other, minutes at 2000. No real page is near. */
+const MAX_DEPTH = 300;
+interface Element { firstElementChild: Element | null; nextElementSibling: Element | null; parentElement: Element | null }
+function tooDeep(root: Element | null): boolean {
+  let [at, depth] = [root, 0];
+  while (at) {
+    if (at.firstElementChild) {
+      at = at.firstElementChild;
+      if (++depth > MAX_DEPTH) return true;
+      continue;
+    }
+    while (at && at !== root && !at.nextElementSibling) {
+      at = at.parentElement;
+      depth--;
+    }
+    if (!at || at === root) return false;
+    at = at.nextElementSibling;
+  }
+  return false;
 }
 
 export interface Extracted {
@@ -72,7 +107,7 @@ export function htmlToMarkdown(html: string, maxChars = MAX_MARKDOWN_CHARS): Ext
   let title = docTitle;
   let md = "";
   try {
-    const article = new Readability(document as never, { charThreshold: 200 }).parse();
+    const article = tooDeep(document.documentElement as never) ? null : new Readability(document as never, { charThreshold: 200 }).parse();
     if (article && typeof article.content === "string") {
       title = (article.title ?? "").trim() || docTitle;
       md = cleanMarkdown(turndown().turndown(article.content));

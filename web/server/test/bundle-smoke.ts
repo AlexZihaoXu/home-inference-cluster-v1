@@ -4,7 +4,7 @@
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { Subprocess } from "bun";
 
 const bundle = resolve(process.argv[2] ?? join(import.meta.dir, "../dist/index.js"));
@@ -131,13 +131,12 @@ async function main() {
   if ((await fill.exited) !== 0 || !told.includes("1 added")) throw new Error(`allow-people failed: ${told}${await new Response(fill.stderr).text()}`);
   console.log("bundle smoke: allow-people ok");
 
-  // The page reader's libraries (linkedom, Readability, Turndown) after bundling.
-  const out = join(dir, "extract");
-  const built = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../src/web/extract.ts")], target: "bun", outdir: out, minify: { syntax: true, whitespace: true } });
-  if (!built.success) throw new Error(`building extract.ts failed: ${built.logs.join("; ")}`);
-  const { htmlToMarkdown } = (await import(join(out, "extract.js"))) as typeof import("../src/web/extract.ts");
-  const page = htmlToMarkdown(`<html><head><title>Bundled</title></head><body><article><h1>Bundled</h1>${"<p>Readable paragraph text for the bundle check, long enough for Readability.</p>".repeat(6)}<pre><code>x = 1</code></pre></article></body></html>`);
-  if (!page.markdown.includes("Readable paragraph") || !page.markdown.includes("```")) throw new Error(`extraction after bundling failed: ${page.markdown.slice(0, 200)}`);
+  // The process that reads web pages (the stub tools above went through it too, with plain text), and its libraries
+  // (linkedom, Readability, Turndown) after bundling.
+  const html = `<html><head><title>Bundled</title></head><body><article><h1>Bundled</h1>${"<p>Readable paragraph text for the bundle check, long enough for Readability.</p>".repeat(6)}<pre><code>x = 1</code></pre></article></body></html>`;
+  const reader = Bun.spawn([process.execPath, join(dirname(bundle), "read-page.js")], { stdin: new Blob([`${JSON.stringify({ contentType: "text/html", maxChars: 20_000 })}\n`, html]), stdout: "pipe", stderr: "inherit", env: {} });
+  const { page } = (await new Response(reader.stdout).json()) as { page?: { title: string; markdown: string } };
+  if (page?.title !== "Bundled" || !page.markdown.includes("Readable paragraph") || !page.markdown.includes("```")) throw new Error(`extraction after bundling failed: ${JSON.stringify(page)?.slice(0, 200)}`);
   console.log(`bundle smoke: page reader ok (${page.markdown.length} chars)`);
 }
 

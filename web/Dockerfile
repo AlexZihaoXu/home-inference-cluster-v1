@@ -20,10 +20,11 @@ RUN bun install --frozen-lockfile --ignore-scripts
 COPY server/ ./
 COPY dev/ /src/dev/
 RUN bunx tsc --noEmit -p . \
- && bun build src/index.ts --target=bun --splitting --outdir dist --minify-syntax --minify-whitespace
+ && bun build src/index.ts src/web/read-page.ts --target=bun --splitting --outdir dist --entry-naming "[name].[ext]" --minify-syntax --minify-whitespace
 # --splitting is required: without it Bun's bundler wraps pi-ai's lazily imported API module so that
 # pi-ai's telemetry runs before its module state exists ("instrumentCache.get" on undefined). The
-# bundle smoke test in the test stage guards this.
+# bundle smoke test in the test stage guards this. read-page.js is a second entry: the server starts it as a process of its
+# own for each web page it reads (src/web/pages.ts).
 
 # `docker build --target test .` runs the unit and end-to-end tests (against the mock node),
 # then the bundled server itself against the mock.

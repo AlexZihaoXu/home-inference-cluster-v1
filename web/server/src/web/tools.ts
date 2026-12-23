@@ -3,9 +3,10 @@
 
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { StepView } from "../steps.ts";
-import { checkContentType, extractPage } from "./extract.ts";
+import { checkContentType } from "./extract.ts";
 import type { AllowedLinks } from "./links.ts";
 import { SourceIds } from "./source-ids.ts";
+import { Pages } from "./pages.ts";
 import { proxiedSafeFetch, type NodeWebProxy } from "./node-proxy.ts";
 import { BlockedError, checkUrl, FetchFailed, type SafeFetchOptions } from "./safe-fetch.ts";
 import { SearchError, type SearchProvider } from "./search.ts";
@@ -23,6 +24,7 @@ export const PAGE_TIMEOUT_MS = 15_000;
 /** Fetches through a node's web proxy when one is configured and works, else through safeFetch (this server's
  * own connection), and extracts readable Markdown. */
 export class SafePageReader implements PageReader {
+  private readonly pages = new Pages();
   constructor(private readonly opt: Pick<SafeFetchOptions, "lookup" | "fetch" | "timeoutMs" | "maxBytes"> & { proxy?: NodeWebProxy | null } = {}) {}
   async read(url: string, signal?: AbortSignal) {
     const res = await proxiedSafeFetch(this.opt.proxy ?? null, url, {
@@ -33,19 +35,21 @@ export class SafePageReader implements PageReader {
       lookup: this.opt.lookup,
       fetch: this.opt.fetch,
     });
-    const page = extractPage(res.body, res.contentType);
+    const page = await this.pages.extract(res.body, res.contentType, signal);
     return { finalUrl: res.url, ...page };
   }
 }
 
-/** For the screenshot setup (no internet): canned text, but the URL checks still run. */
+/** For the screenshot setup (no internet): canned text, but the URL checks still run, and it's read like a real page. */
 export class StubPageReader implements PageReader {
+  private readonly pages = new Pages();
   constructor(private readonly delayMs = 0) {}
-  async read(url: string) {
+  async read(url: string, signal?: AbortSignal) {
     const u = checkUrl(url);
     if (this.delayMs) await Bun.sleep(this.delayMs);
     const markdown = `# Stub page\n\nThis is canned text for ${u.host}. In stub mode no request leaves the server.\n\n- First point from the page.\n- Second point from the page.`;
-    return { finalUrl: u.href, title: `Stub page on ${u.host}`, markdown, fullChars: markdown.length, cut: false };
+    const page = await this.pages.extract(new TextEncoder().encode(markdown), "text/plain", signal);
+    return { finalUrl: u.href, ...page, title: `Stub page on ${u.host}` };
   }
 }
 
