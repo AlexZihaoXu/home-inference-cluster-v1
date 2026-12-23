@@ -185,6 +185,18 @@ test("the lines of long code are numbered in one go", () => {
   expect([...h.matchAll(/style="counter-reset:line (\d+)"/g)].map((x) => Number(x[1]))).toEqual([4, 68, 132, 196]);
 });
 
+// Found in real thoughts: where the parts differ from the whole on purpose. The repair for an unfinished end looked at the
+// whole text, so something odd far above changed what the end looks like.
+test("something odd far above doesn't change the end", () => {
+  const long = `${"Some words to begin with, and then some more of them. ".repeat(32)}\n`;
+  const draw = (t: string, live: boolean) => parts(t, live).join("");
+  // "x<max" isn't a tag that is still being written: nothing after it may be hidden.
+  const code = `${long}if x<max:\n  go(x,1)\nif x<min-1.1 go(x,-1)\n${"and on it goes, line by line ".repeat(20)}`;
+  expect(draw(`${code}\n\nmore`, true)).toContain("go(x,-1)");
+  // A star that opens nothing stays a star.
+  expect(draw(`${long}\n]*x`, false)).not.toContain("<em>");
+});
+
 test("how many drawings were compared", () => {
   console.log("compared", compared);
   expect(compared).toBeGreaterThan(5000);
