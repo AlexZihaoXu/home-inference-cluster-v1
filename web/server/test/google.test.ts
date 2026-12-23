@@ -594,6 +594,82 @@ describe("taken off the list", () => {
   });
 });
 
+describe("shared files", () => {
+  const PAGE = "<h1>Hi</h1><script>1</script>";
+  /** Bea's chat with a file; the links to it. */
+  async function shared() {
+    const s = new Site();
+    const ada = await s.as("ada@example.com");
+    await ada.allow("bea@example.com", "cy@example.com");
+    const bea = await s.as("bea@example.com");
+    const { id, messageId } = await bea.chat();
+    const link = async (path: string, access: string) => {
+      const file = s.app.store.addFileRow(id, messageId, { path, op: "write", content: PAGE, size: PAGE.length, lines: 1, versions: true, title: null, ref: null }).id;
+      const r = await bea.post(`/api/chats/${id}/shares`, { file, access });
+      expect(r.status).toBe(201);
+      return r.body.share as { id: string; token: string };
+    };
+    return { s, ada, bea, open: await link("open.html", "anyone"), chosen: await link("chosen.html", "people") };
+  }
+  const get = (b: Browser, l: { token: string }, more = "") => b.raw("GET", `/api/shared/${l.token}${more}`);
+
+  test("a link for anyone opens without an account: also a new server allows such links", async () => {
+    const { s, open } = await shared();
+    const visitor = s.browser();
+    const r = await get(visitor, open);
+    expect([r.status, ((await r.json()) as any).content]).toEqual([200, PAGE]);
+    const d = await get(visitor, open, "/download");
+    expect([d.status, await d.text(), d.headers.get("content-disposition")]).toEqual([200, PAGE, "attachment; filename=\"open.html\"; filename*=UTF-8''open.html"]);
+    // Its page comes too, as strict as the app's, and no cookie with any of it.
+    const page = await visitor.raw("GET", `/s/${open.token}`);
+    expect([page.status, page.headers.get("content-type")]).toEqual([200, "text/html; charset=utf-8"]);
+    expect(page.headers.get("content-security-policy")).not.toMatch(/google|firebase/);
+    expect((await visitor.raw("GET", "/widget-frame")).status).toBe(200);
+    expect(visitor.cookie).toBe("");
+    expect(s.count("users")).toBe(2);
+    // Being refused at the door changes nothing about it.
+    expect((await visitor.google(await s.token(s.claims("eve@example.com")))).status).toBe(403);
+    expect((await get(visitor, open)).status).toBe(200);
+  });
+
+  test("a link for chosen people: only after signing in, and only they", async () => {
+    const { s, bea, chosen } = await shared();
+    expect((await bea.post(`/api/shares/${chosen.id}/people`, { email: "Cy@example.com" })).status).toBe(200);
+    expect((await bea.post(`/api/shares/${chosen.id}/people`, { email: "eve@example.com" })).status).toBe(200);
+    const visitor = s.browser();
+    const r = await get(visitor, chosen);
+    expect([r.status, await r.json()]).toEqual([404, { error: { message: "This isn't available" }, signedIn: false }]);
+    // Chosen, but not on the list: there is no way in.
+    expect((await visitor.google(await s.token(s.claims("eve@example.com")))).body.error.field).toBe("email");
+    expect((await get(visitor, chosen)).status).toBe(404);
+    expect((await get(await s.as("ada@example.com"), chosen)).status).toBe(404);
+    expect((await get(await s.as("cy@example.com"), chosen)).status).toBe(200);
+  });
+
+  test("turned off, or its owner taken off the list: it stops, as for a disabled account; back on it, it goes on", async () => {
+    const { s, ada, bea, open, chosen } = await shared();
+    const visitor = s.browser();
+    const never = await (await get(visitor, { token: "A".repeat(32) })).text();
+    const closed = async () => {
+      for (const l of [open, chosen]) for (const more of ["", "/download"]) {
+        const r = await get(visitor, l, more);
+        expect([r.status, await r.text()]).toEqual([404, never]);
+      }
+    };
+    expect((await ada.off("bea@example.com")).status).toBe(200);
+    await closed();
+    await ada.allow("bea@example.com");
+    expect((await get(visitor, open)).status).toBe(200);
+    expect((await ada.ask("PATCH", `/api/admin/people/${bea.id}`, { disabled: true })).status).toBe(200);
+    await closed();
+    expect((await ada.ask("PATCH", `/api/admin/people/${bea.id}`, { disabled: false })).status).toBe(200);
+    expect((await get(visitor, open)).status).toBe(200);
+    const again = await s.as("bea@example.com");
+    expect((await again.ask("DELETE", `/api/shares/${open.id}`)).status).toBe(200);
+    await closed();
+  });
+});
+
 test("too many tries wait, and only those from there", async () => {
   const s = new Site({ ...GOOGLE, client_address_header: "x-from" });
   const from = (address: string, token: string) => fetch(`${s.base}/api/sign-in/google`, { method: "POST", headers: { "content-type": "application/json", "x-from": address }, body: JSON.stringify({ token }) });
