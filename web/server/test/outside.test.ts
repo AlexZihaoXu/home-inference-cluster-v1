@@ -202,22 +202,22 @@ describe("an even pace for programs", () => {
     await until(() => left);
   });
 
-  test("it's a setting of the account, off at first, and only one's own", async () => {
+  test("it's a setting of the account, on at first, and only one's own", async () => {
     const s = new Site();
     const [ada, bo] = [s.person("Ada"), s.person("Bo")];
     const kept = (p: typeof ada) => new Keys(s.app.store.db).evenFor(p.id);
     const mine = async (p: typeof ada) => (await p.ask("GET", "/api/session")).body.user.evenApi;
-    expect([await mine(ada), kept(ada)]).toEqual([false, false]);
-    expect((await ada.ask("PATCH", "/api/account", { evenApi: true })).body.user).toMatchObject({ name: "Ada", evenApi: true });
-    expect([await mine(ada), await mine(bo), kept(ada), kept(bo)]).toEqual([true, false, true, false]);
+    expect([await mine(ada), kept(ada)]).toEqual([true, true]);
+    expect((await ada.ask("PATCH", "/api/account", { evenApi: false })).body.user).toMatchObject({ name: "Ada", evenApi: false });
+    expect([await mine(ada), await mine(bo), kept(ada), kept(bo)]).toEqual([false, true, false, true]);
     for (const evenApi of ["yes", 1, null]) expect((await ada.ask("PATCH", "/api/account", { evenApi })).status).toBe(400);
-    expect((await ada.ask("PATCH", "/api/account", { name: "Ada L" })).body.user).toMatchObject({ name: "Ada L", evenApi: true });
+    expect((await ada.ask("PATCH", "/api/account", { name: "Ada L" })).body.user).toMatchObject({ name: "Ada L", evenApi: false });
   });
 
   test("two programs on one slot: with it the pauses are gone, and the answer is the same", async () => {
     const s = new Site(slow, { slice_tokens: 60 });
     const [ada, bo] = [s.person("Ada"), s.person("Bo")];
-    await ada.ask("PATCH", "/api/account", { evenApi: true });
+    await bo.ask("PATCH", "/api/account", { evenApi: false });
     const gaps = async (secret: string) => {
       const r = await s.chat(secret, { stream: true, messages: [{ role: "user", content: "/long" }] });
       const dec = new TextDecoder();

@@ -1,4 +1,4 @@
-// A streamed answer at an even pace, for people who asked for it (their account's setting): while it takes turns with others,
+// A streamed answer at an even pace, unless the key's owner has turned it off (their account's setting): while it takes turns with others,
 // its text goes out at the average over one round (web/shared/pace.ts) instead of in bursts. Whatever a program acts on, a
 // tool call or the end, goes out at once, with all the text before it: so nothing gets slower.
 
