@@ -595,8 +595,9 @@ export class Out {
     this.close();
   }
 
-  fail(err: unknown) {
-    this.entry.end((err as Error | undefined)?.name === "AbortError" ? { outcome: "stopped" } : { outcome: "failed", error: "server_error" });
+  /** `stopped`: whoever asked ended it, whatever they gave as the reason. */
+  fail(err: unknown, stopped = (err as Error | undefined)?.name === "AbortError") {
+    this.entry.end(stopped ? { outcome: "stopped" } : { outcome: "failed", error: "server_error" });
     if (!this.done) this.controller.error(err);
     this.close();
   }

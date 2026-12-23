@@ -248,7 +248,7 @@ export class NodePool {
       new Promise<Response>((resolve, reject) => {
         const out = new Out(resolve, c.onWait, this.entry({ ...c, since }, String(talk.fields.model)));
         since = undefined;
-        write(init, talk, out).then((failed) => failed && out.refuse(failed, reject), (err) => (out.fail(err), reject(err))).finally(() => out.wait(false));
+        write(init, talk, out).then((failed) => failed && out.refuse(failed, reject), (err) => (out.fail(err, init.signal?.aborted), reject(err))).finally(() => out.wait(false));
       });
     const reply = {
       refused: null as string | null,

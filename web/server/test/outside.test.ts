@@ -11,6 +11,7 @@ import { createApp, type App } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
 import { KEY_PREFIX, MAX_KEYS } from "../src/keys/store.ts";
 import { chunkFor } from "../src/outside/answer.ts";
+import { Talk } from "../src/nodes/threads.ts";
 import { ApiError } from "../src/outside/errors.ts";
 import { AT_ONCE, Limits, MAX_BODY, PERSON_AT_ONCE } from "../src/outside/limits.ts";
 import { bodyForNode } from "../src/outside/request.ts";
@@ -207,6 +208,17 @@ describe("keys", () => {
     await until(() => s.rows()[1]!.outcome === "stopped");
     expect(s.rows()[1]).toMatchObject({ key_name: "Two" });
   }, 20_000);
+
+  test("a request that is ended before a node has it counts as stopped, whatever the reason", async () => {
+    const s = new Site();
+    const ada = s.person();
+    const reply = s.app.nodes.open({ chat: "key:k", person: ada.id, category: "key", key: { id: "k", name: "One" } });
+    const talk = new Talk({ model: MODEL, stream: true, messages: [{ role: "user", content: "hi" }] }, { person: ada.id });
+    const why = new Error("the key was deleted");
+    expect(await reply.send(talk, { method: "POST", signal: AbortSignal.abort(why) }).catch((e) => e)).toBe(why);
+    reply.end();
+    expect(s.rows()).toMatchObject([{ outcome: "stopped", error: null }]);
+  });
 
   test("a sensible number of them", async () => {
     const s = new Site();
