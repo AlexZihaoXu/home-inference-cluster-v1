@@ -32,7 +32,8 @@ export interface Config {
   google: { firebase: FirebaseConfig; /** As the list has addresses. */ firstAdminEmail: string } | null;
   /** How long after the start the first admin can be created, in seconds. */
   adminSetupWindowS: number;
-  /** People reach the page over HTTPS (a proxy in front): the cookie is then sent over HTTPS only. */
+  /** People reach the page over HTTPS (a proxy in front): the cookie is then sent over HTTPS only, browsers are told to stay
+   * with HTTPS, and whoever the proxy says came over plain http is sent to https or refused (https.ts). */
   https: boolean;
   /** The header a proxy in front puts the visitor's address in. Without it (undefined) the connection's own is used:
    * visitors can send any header themselves. */

@@ -14,6 +14,7 @@ import { fileNote, Files } from "./files/state.ts";
 import { type Delta, delta, sum } from "./files/delta.ts";
 import { FileSpace, makeFileTools } from "./files/tools.ts";
 import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
+import { cameOverHttp, toHttps } from "./https.ts";
 import { keyRoutes } from "./keys/routes.ts";
 import { Keys } from "./keys/store.ts";
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
@@ -122,8 +123,10 @@ export const signInCsp = (authDomain: string) => csp({
   frame: `https://${authDomain}/__/auth/`,
 });
 
-function withSecurityHeaders(res: Response, framed = false): Response {
+function securityHeaders(https: boolean, res: Response, framed: boolean): Response {
   const h = res.headers;
+  // Not for subdomains: other sites share the domain.
+  if (https) h.set("Strict-Transport-Security", "max-age=31536000");
   if (!h.has("Content-Security-Policy")) h.set("Content-Security-Policy", CSP);
   h.set("X-Content-Type-Options", "nosniff");
   h.set("Referrer-Policy", "no-referrer");
@@ -812,6 +815,8 @@ export function createApp(
     return new Response(index, { headers });
   }
 
+  const withSecurityHeaders = (res: Response, framed = false) => securityHeaders(config.https, res, framed);
+
   // ---- request guard: DNS rebinding and cross-site writes ----
 
   const knownHost = (req: Request) => config.allowedHosts.length === 0 || config.allowedHosts.includes(req.headers.get("host") ?? "");
@@ -951,9 +956,11 @@ export function createApp(
     nodes,
     routes,
     async fetch(req, server) {
+      const url = URL.parse(req.url); // null: the Host header makes no address
+      if (!url) return withSecurityHeaders(fail(400, "bad request"));
       // The container health check calls /healthz on 127.0.0.1, which isn't an allowed host.
-      if (new URL(req.url).pathname === "/healthz") return json({ status: "up" });
-      const url = new URL(req.url);
+      if (url.pathname === "/healthz") return json({ status: "up" });
+      if (config.https && cameOverHttp(req)) return withSecurityHeaders(toHttps(req, url, config));
       // Other programs. Their key says who they are and no cookie does, so a page of another site can't misuse anyone's
       // session here, and it doesn't matter where a request comes from (desktop apps send an Origin of their own).
       if (/^\/v1(\/|$)/.test(url.pathname)) {

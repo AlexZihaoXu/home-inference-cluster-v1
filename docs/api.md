@@ -149,6 +149,7 @@ someone else's turn. To the program that is only a pause.
 | 400 | `invalid_json`, `invalid_value`, `missing_required_parameter`, `unsupported_parameter`, … | something in the request; `param` says which field |
 | 400 | `context_length_exceeded` | prompt and answer don't fit into the model's context |
 | 401 | `missing_api_key`, `invalid_api_key` | no key, or one that doesn't work (the message says why) |
+| 403 | `https_required` | the request came over plain `http://`: use `https://`, and replace the key it was sent with |
 | 404 | `model_not_found`, `unknown_url` | |
 | 405 | `method_not_allowed` | |
 | 413 | `payload_too_large` | over 32 MiB |

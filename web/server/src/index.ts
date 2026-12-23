@@ -29,7 +29,9 @@ const server = Bun.serve({
   port: config.listen.port,
   // The larger of what the app and the API for other programs take; each has its own, smaller limit.
   maxRequestBodySize: Math.max(config.maxUploadBytes, MAX_BODY) + 1024 * 1024,
-  idleTimeout: 30,
+  // A tunnel or proxy in front keeps connections for its next requests (cloudflared: 90 s) and must not find one closed. What
+  // may be silent for longer sets its own limit (server.timeout).
+  idleTimeout: 120,
   fetch: (req, srv) => app.fetch(req, srv),
 });
 
