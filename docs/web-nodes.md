@@ -13,8 +13,8 @@ An admin adds, configures, pauses and removes nodes under **Settings > Nodes**. 
 ## The nodes' keys
 
 - They are encrypted in the database (AES-256-GCM) with a key of the web server's own, in the file `server_key_file` (default:
-  `server.key` in the data folder, mode 600). It is made on the first start.
-- **Back that file up, but not next to the database.** Together they give the nodes' keys away; the database alone doesn't.
+  `server.key` in the data folder; prod has a folder of its own for it; mode 600). It is made on the first start.
+- **Back that file up, but not next to the database** ([web-backups.md](web-backups.md)). Together they give the nodes' keys away; the database alone doesn't.
 - Without the file the server makes a new one and starts, but the stored keys can't be read: enter them again on each node's
   page. A file that is there but damaged stops the server instead, so that nothing is lost by accident.
 - Keys never leave the server. The web UI only learns whether each one is set. They are only sent to the address they were

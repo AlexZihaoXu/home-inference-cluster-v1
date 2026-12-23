@@ -1,0 +1,19 @@
+# systemd unit for the web app's daily backup. See docs/web-backups.md. The timer of the same name starts it.
+# Replace WEB_USER with the account that runs the web app, and WEB_DIR with the repo's folder there.
+[Unit]
+Description=inference-v1 web app: backup of the database and images
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=WEB_USER
+# The backup runs in the app's container; its last line, and why it failed, are in the journal. When it fails, so does this
+# unit: `systemctl --failed` lists it until a later one works.
+ExecStart=WEB_DIR/web/scripts/web.sh backup prod
+TimeoutStartSec=3600
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes

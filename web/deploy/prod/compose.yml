@@ -1,5 +1,15 @@
-# Prod (not in use yet): loopback only (127.0.0.1:8480), behind the tunnel later. The config's "https" and
-# "client_address_header" are for that tunnel; without one (plain HTTP) set https to false and leave out the header.
+# Prod: loopback only (127.0.0.1:8480), for a tunnel (cloudflared) on this machine. The config (config.json here, made from
+# config.example.json) is written for that:
+# - allowed_hosts: the name people type, exactly as in the browser's address bar and without https://. With a tunnel that is
+#   only the public name, such as "chat.example.org". Requests under any other name are refused, and links and redirects are
+#   made from it.
+# - https true: the session cookie is sent over https only, browsers are told to stay with https, and visitors whose address
+#   began with http:// are sent on to https:// (pages, shared links) or refused (/api, /v1). The tunnel says which it was, in
+#   X-Forwarded-Proto.
+# - https and client_address_header are for the tunnel. Without one (plain HTTP) set https to false and leave out the header:
+#   visitors could otherwise write any address into it.
+# - sign_in, firebase and first_admin_email: docs/web-sign-in.md.
+# Its keys are its own, in secrets/prod/: never dev's.
 name: inference-v1-web-prod
 
 services:
@@ -18,15 +28,20 @@ services:
       - "127.0.0.1:8480:8480"
     volumes:
       - web-prod-data:/data
+      # The key that encrypts the nodes' keys in the database (server_key_file), made on the first start. Apart from the
+      # data, so that neither the volume nor a backup holds both. web.sh makes these two folders, for this account only.
+      - ../../secrets/prod/server-key:/keys
+      # Where `web.sh backup prod` puts its copies (docs/web-backups.md): outside the repo's folder, which a sync cleans up.
+      - ${WEB_BACKUPS:-../../../../inference-v1-backups}:/backups
       - ./config.json:/config/config.json:ro
-      - ../../secrets/prod-node.key:/run/secrets/node_key:ro
-      # Optional Exa API key for web search: put it in secrets/exa/exa.key (the folder must exist).
-      - ../../secrets/exa:/run/secrets/exa:ro
-      # Optional node web proxies (web_proxy in the config): one key file per node in secrets/web-proxy/.
-      - ../../secrets/web-proxy:/run/secrets/web-proxy:ro
+      - ../../secrets/prod/node.key:/run/secrets/node_key:ro
+      # Optional Exa API key for web search: put it in secrets/prod/exa/exa.key (the folder must exist).
+      - ../../secrets/prod/exa:/run/secrets/exa:ro
+      # Optional node web proxies (web_proxy in the config): one key file per node in secrets/prod/web-proxy/.
+      - ../../secrets/prod/web-proxy:/run/secrets/web-proxy:ro
       # Optional admin key of the config's node (admin_key_file), to configure it from the app: node-admin/node.key.
       # All of these node keys are only read on the first start; after that nodes are managed in the app.
-      - ../../secrets/node-admin:/run/secrets/node-admin:ro
+      - ../../secrets/prod/node-admin:/run/secrets/node-admin:ro
     mem_limit: 1g
     pids_limit: 256
     logging:

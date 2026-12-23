@@ -11,6 +11,7 @@ A small self-hosted inference platform.
 
 Docs: [`docs/node-api.md`](docs/node-api.md) (the node contract), [`spec/node.openapi.yaml`](spec/node.openapi.yaml)
 (OpenAPI 3.1), [`docs/web-nodes.md`](docs/web-nodes.md) (nodes in the web UI: choosing one, keys, configuring),
+[`docs/web-backups.md`](docs/web-backups.md) (the web app's daily backup, and how to put one back),
 [`docs/api.md`](docs/api.md) (using the models from other programs: an OpenAI-compatible API with personal keys).
 
 ## Node quick start

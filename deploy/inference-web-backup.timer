@@ -1,0 +1,12 @@
+# Starts inference-web-backup.service once a day. See docs/web-backups.md.
+[Unit]
+Description=inference-v1 web app: daily backup
+
+[Timer]
+# The server's local time.
+OnCalendar=*-*-* 04:17:00
+# The machine was off then: right after it starts.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

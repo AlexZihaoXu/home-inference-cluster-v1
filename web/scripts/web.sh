@@ -2,12 +2,13 @@
 # Start and stop the web UI on central.
 #
 #   scripts/web.sh start dev [--mock]   dev on 100.100.1.3:8490 (--mock: with the mock node)
-#   scripts/web.sh start prod           prod on 127.0.0.1:8480 (not in use yet)
+#   scripts/web.sh start prod           prod on 127.0.0.1:8480, with the keys in secrets/prod/
 #   scripts/web.sh stop dev|prod
 #   scripts/web.sh status | logs dev|prod | test | mock-key
 #   scripts/web.sh reset-password dev|prod [email]   new password for someone who lost it (no email: the only admin)
 #   scripts/web.sh allow-people dev|prod < file      with Google sign-in: puts people on the list, one "email | note" on each
 #                                                    line; works before the first start and while it runs (docs/web-sign-in.md)
+#   scripts/web.sh backup prod          a copy of the database and images, while prod runs (docs/web-backups.md)
 #
 # Dev and prod never run at the same time: each refuses to start while the other runs.
 # After a start, the listening ports are checked: ours must not be on 0.0.0.0 or [::].
@@ -15,6 +16,8 @@ set -euo pipefail
 
 web="$(cd "$(dirname "$0")/.." && pwd)"
 export WEB_UID="$(id -u)" WEB_GID="$(id -g)"
+# Next to the repo's folder, not in it: sync-to-central.sh removes files there.
+export WEB_BACKUPS="${WEB_BACKUPS:-$(dirname "$(dirname "$web")")/inference-v1-backups}"
 
 project() { echo "inference-v1-web-$1"; }
 compose() { local env="$1"; shift; docker compose -p "$(project "$env")" -f "$web/deploy/$env/compose.yml" "$@"; }
@@ -47,13 +50,22 @@ ensure_mock_key() {
   fi
 }
 
+# The folders that are mounted into the container must exist, and be this account's: Docker would make them for root.
+make_folders() {
+  local dir="$web/secrets" d
+  [ "$1" = dev ] || dir="$dir/prod"
+  # Optional keys: Exa, node web proxies, a node's admin key.
+  for d in exa web-proxy node-admin; do
+    [ -d "$dir/$d" ] || (umask 077; mkdir -p "$dir/$d")
+  done
+  # The app writes into these two.
+  if [ "$1" = prod ]; then (umask 077; mkdir -p "$dir/server-key" "$WEB_BACKUPS"); fi
+}
+
 start() {
   local env="$1" mock="${2:-}"
   [ "$env" = dev ] || [ "$env" = prod ] || die "start dev|prod"
-  # Folders mounted read-only into the container: optional keys (Exa, node web proxies, a node's admin key). They must exist.
-  for d in exa web-proxy node-admin; do
-    [ -d "$web/secrets/$d" ] || { mkdir -p "$web/secrets/$d" && chmod 700 "$web/secrets" "$web/secrets/$d"; }
-  done
+  make_folders "$env"
   if running "$(other "$env")"; then
     die "refusing to start $env: $(other "$env") is running (stop it first: scripts/web.sh stop $(other "$env"))"
   fi
@@ -70,7 +82,7 @@ start() {
     fi
   else
     [ -f "$web/deploy/prod/config.json" ] || die "no deploy/prod/config.json"
-    [ -s "$web/secrets/prod-node.key" ] || die "no secrets/prod-node.key"
+    [ -s "$web/secrets/prod/node.key" ] || die "no secrets/prod/node.key"
   fi
   compose "$env" "${profile[@]}" up -d --build --remove-orphans
   sleep 2
@@ -111,9 +123,16 @@ allow_people() {
   else
     # A container for just this, with the same data and config, and no ports.
     [ "$env" = dev ] || [ -f "$web/deploy/prod/config.json" ] || die "no deploy/prod/config.json"
+    make_folders "$env"
     compose "$env" build -q web
     compose "$env" run --rm -T --no-deps web bun /app/index.js allow-people
   fi
+}
+
+backup() {
+  [ "$1" = prod ] || die "backup prod"
+  running prod || die "backup: FAILED: prod isn't running"
+  compose prod exec -T web bun /app/index.js backup /backups
 }
 
 case "${1:-}" in
@@ -130,5 +149,6 @@ case "${1:-}" in
   mock-key) ensure_mock_key ;;
   reset-password) reset_password "${2:-}" "${3:-}" ;;
   allow-people) allow_people "${2:-}" ;;
-  *) sed -n '2,13p' "$0"; exit 2 ;;
+  backup) backup "${2:-}" ;;
+  *) sed -n '2,14p' "$0"; exit 2 ;;
 esac
