@@ -129,7 +129,7 @@ conversation with entries of type `hic`, which the model doesn't get. Slash comm
 `/hic remove`, or `node <package>/remove.mjs --plan` and `--yes`: takes out the package's entry, the provider, the key, the default model
 if it's HIC's, choices for its models, copies of `auth.json` with a key that the setup script made (unless they're to be kept), the
 permissions and the package's files; `--plugin` only what belongs to sharing. A file with comments is left as it is, with what to do.
-A folder outside of pi's own isn't deleted, nor files in it that aren't ours.
+A folder outside of pi's own isn't deleted, nor files in it that aren't ours; of a link only the link goes, whatever is behind it.
 
 ## How it looks in a terminal
 

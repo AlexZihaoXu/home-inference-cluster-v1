@@ -1,7 +1,7 @@
 // Takes HIC out of pi: what the setup script put into pi's files, and this package. First a plan, which changes nothing and is
 // what people see; then the same plan is carried out. For /hic remove and for remove.mjs, with nothing of pi's in it.
 
-import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { member, parse, say, take, type Node } from "./json.ts";
@@ -137,10 +137,17 @@ function replace(path: string, text: string): void {
   } catch (e) { rmSync(beside, { force: true }); throw e; }
 }
 
+const isLink = (p: string): boolean => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
+/** The link, never what it leads to. (On Windows one to a folder is taken away like a folder.) */
+function unlink(p: string): void { try { unlinkSync(p); } catch (e) { if (process.platform !== "win32") throw e; rmdirSync(p); } }
+
+/** Only what the setup script put there. Where a link leads is somebody else's: it's not looked into. */
 function removeFolder(folder: string): void {
+  if (isLink(folder)) { unlink(folder); return; }
   if (!existsSync(folder)) return;
-  if (lstatSync(folder).isSymbolicLink()) { rmSync(folder); return; }
-  for (const f of OURS) rmSync(join(folder, f), { force: true });
+  const folders = ["src", "skills", join("skills", "hic")], linked = folders.filter((d) => isLink(join(folder, d)));
+  for (const d of linked) if (isLink(join(folder, d))) unlink(join(folder, d));
+  for (const f of OURS) if (!linked.some((d) => f.startsWith(`${d.replaceAll("\\", "/")}/`))) rmSync(join(folder, f), { force: true });
   for (const d of ["src", join("skills", "hic"), "skills", ""]) { const p = join(folder, d); if (existsSync(p) && readdirSync(p).length === 0) rmdirSync(p); }
 }
 
@@ -172,10 +179,11 @@ export function carryOut(plan: Plan, what: What, copies: boolean): string[] {
   // The package stays if something went wrong, to try again.
   if (problems.length > 0) return problems;
   try {
-    const state = stateFile(plan.agentDir);
-    rmSync(state, { force: true });
+    const state = stateFile(plan.agentDir), own = dirname(state);
     if (!plan.folder.stays) removeFolder(plan.folder.path);
-    if (existsSync(dirname(state)) && readdirSync(dirname(state)).length === 0) rmdirSync(dirname(state));
+    // If our folder in pi's is a link, that is what goes, and not what is behind it.
+    if (isLink(own)) unlink(own);
+    else { rmSync(state, { force: true }); if (existsSync(own) && readdirSync(own).length === 0) rmdirSync(own); }
   } catch (e) { problems.push(`${plan.folder.short} couldn't be deleted (${why(e)})`); }
   return problems;
 }
