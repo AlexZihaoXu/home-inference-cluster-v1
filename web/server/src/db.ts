@@ -316,17 +316,17 @@ export class Store {
   }
 
   searchChats(userId: string, q: string, limit = 30): Array<ChatRow & { snippet: string | null }> {
-    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-    return this.db.query<ChatRow & { snippet: string | null }, [string, string, string, number]>(`
+    // (instr, not LIKE: for a word like "aaaa…b" in a text like "aaaa…" that one takes the product of their lengths.)
+    return this.db.query<ChatRow & { snippet: string | null }, [string, string, number]>(`
       SELECT c.*, (
-        SELECT m.content FROM messages m WHERE m.chat_id = c.id AND m.content LIKE ?2 ESCAPE '\\'
+        SELECT m.content FROM messages m WHERE m.chat_id = c.id AND instr(lower(m.content), lower(?2))
         ORDER BY m.created_at DESC LIMIT 1
       ) AS snippet
       FROM chats c
       WHERE c.user_id = ?1 AND c.incognito = 0 AND (
-        c.title LIKE ?3 ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.content LIKE ?3 ESCAPE '\\')
+        instr(lower(c.title), lower(?2)) OR EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND instr(lower(m.content), lower(?2)))
       )
-      ORDER BY c.updated_at DESC LIMIT ?4`).all(userId, like, like, limit);
+      ORDER BY c.updated_at DESC LIMIT ?3`).all(userId, q, limit);
   }
 
   touchChat(id: string, ttlS: number) {

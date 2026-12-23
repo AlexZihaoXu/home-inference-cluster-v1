@@ -1,12 +1,13 @@
 // Passwords: the rules, and argon2id (built into Bun) with a limit on how much of it runs at once.
 
+import { normalized } from "../files/unicode.ts";
 import { Refused } from "./store.ts";
 
 export const PASSWORD_MIN = 10;
 export const PASSWORD_MAX = 200;
 
 /** The same characters typed on another device can be coded differently: one form for all. */
-const normal = (password: string) => password.normalize("NFKC");
+const normal = (password: string) => normalized(password, "NFKC");
 
 /** A new password: only its length matters. */
 export function checkPassword(raw: unknown, field = "password"): string {

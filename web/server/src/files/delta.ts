@@ -2,13 +2,16 @@
 
 export interface Delta { added: number; removed: number }
 
-/** Beyond this many changed lines it's only counted which lines are new and which are gone, not where. */
+/** Work that may go into finding what changed, in lines compared: some milliseconds. Beyond it, it's only counted which lines
+ * are new and which are gone, not where. Several changes can share one. */
+export interface Budget { left: number }
+const WORK = 500_000;
 const MAX_STEPS = 2000;
 
 /** Lines as an editor counts them: a final newline doesn't start another. */
 const linesOf = (s: string) => (s === "" ? [] : (s.endsWith("\n") ? s.slice(0, -1) : s).split("\n"));
 
-export function delta(before: string, after: string): Delta {
+export function delta(before: string, after: string, budget: Budget = { left: WORK }): Delta {
   if (before === after) return { added: 0, removed: 0 };
   let [a, b] = [linesOf(before), linesOf(after)];
   let start = 0;
@@ -21,11 +24,15 @@ export function delta(before: string, after: string): Delta {
   // Myers: the fewest lines to add and remove. `far[k]`: how far one gets in `a` on diagonal k with d of them.
   const max = Math.min(n + m, MAX_STEPS);
   const far = new Int32Array(2 * max + 3);
-  for (let d = 0; d <= max; d++) {
+  for (let d = 0; d <= max && budget.left > 0; d++) {
+    budget.left -= d + 1;
     for (let k = -d; k <= d; k += 2) {
       const at = k + max + 1;
       let x = k === -d || (k !== d && far[at - 1]! < far[at + 1]!) ? far[at + 1]! : far[at - 1]! + 1;
-      while (x < n && x - k < m && x - k >= 0 && a[x] === b[x - k]) x++;
+      while (x < n && x - k < m && x - k >= 0 && a[x] === b[x - k]) {
+        x++;
+        budget.left--;
+      }
       far[at] = x;
       if (x >= n && x - k >= m) return { added: (d + m - n) / 2, removed: (d + n - m) / 2 };
     }
@@ -49,9 +56,10 @@ export const sum = (list: readonly Delta[]): Delta => list.reduce((t, d) => ({ a
  * once it's whole, so that the numbers only go up. */
 export function deltaSoFar(edits: unknown, whole: boolean): Delta {
   const list = (Array.isArray(edits) ? edits : []).map((e) => ({ from: typeof e?.oldText === "string" ? e.oldText : "", to: typeof e?.newText === "string" ? e.newText : null }));
+  const budget = { left: WORK };
   return sum(list.map(({ from, to }, i) => {
     if (to === null) return { added: 0, removed: 0 };
-    const d = delta(from, to);
+    const d = delta(from, to, budget);
     return whole || i < list.length - 1 ? d : { added: d.added, removed: 0 };
   }));
 }

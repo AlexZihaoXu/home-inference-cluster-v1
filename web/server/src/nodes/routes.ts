@@ -2,6 +2,7 @@
 // of a node's admin API that the settings need. Nothing else can be reached at a node from here, and the keys never come
 // back out: only whether each one is set.
 
+import { normalized } from "../files/unicode.ts";
 import { admin, type Call, HttpError, json, type Me, type Route } from "../http.ts";
 import type { Models } from "../models.ts";
 import { checkAddress, placeOf } from "./address.ts";
@@ -90,7 +91,7 @@ export function nodeRoutes(d: NodeDeps): Route[] {
   };
 
   function nameIn(raw: unknown): string {
-    const name = typeof raw === "string" ? raw.normalize("NFC").replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim() : "";
+    const name = typeof raw === "string" ? normalized(raw, "NFC").replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim() : "";
     if ([...name].length > MAX_NAME) throw new HttpError(400, `Use at most ${MAX_NAME} characters.`, "name");
     return name;
   }

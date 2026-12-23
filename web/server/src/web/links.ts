@@ -21,13 +21,22 @@ export function linkKey(raw: string): string | null {
   if (u.protocol !== "http:" && u.protocol !== "https:") return null;
   const host = u.hostname.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
   const port = u.port && u.port !== "80" && u.port !== "443" ? `:${u.port}` : "";
-  let path = u.pathname;
-  if (path.length > 1) path = path.replace(/\/+$/, "");
-  if (path === "/") path = "";
+  const path = trimEnd(u.pathname, "/");
   return `${host}${port}${path}${u.search}`;
 }
 
-const TRAILING = /[.,;:!?'")\]}>*_]+$/;
+/** Without these characters at its end. (Not a regex such as /[)]+$/: over a long run of them that takes the square of its
+ * length, and this server has one thread.) */
+export function trimEnd(s: string, chars: string): string {
+  let end = s.length;
+  while (end > 0 && chars.includes(s[end - 1]!)) end--;
+  return s.slice(0, end);
+}
+
+const TRAILING = ".,;:!?'\")]}>*_";
+/** A longer URL is cut here: open_page takes no more either. */
+const MAX_URL = 2000;
+const written = (raw: string) => trimEnd(raw.slice(0, MAX_URL), TRAILING);
 // http(s) URLs, and bare domains with an optional path ("example.com", "docs.python.org/3/").
 const URL_RE = /\bhttps?:\/\/[^\s<>"'`]+/gi;
 const BARE_RE = /(?<![@\w./-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(\/[^\s<>"'`]*)?/gi;
@@ -36,19 +45,21 @@ const BARE_RE = /(?<![@\w./-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{
 export function urlsInText(text: string): string[] {
   const out: string[] = [];
   const s = text.slice(0, 200_000);
-  for (const m of s.matchAll(URL_RE)) out.push(m[0].replace(TRAILING, ""));
+  for (const m of s.matchAll(URL_RE)) out.push(written(m[0]));
   const withoutFull = s.replace(URL_RE, " ");
-  for (const m of withoutFull.matchAll(BARE_RE)) out.push(`https://${m[0].replace(TRAILING, "")}`);
+  for (const m of withoutFull.matchAll(BARE_RE)) out.push(`https://${written(m[0])}`);
   return out;
 }
 
+/** Parents of one URL that are listed, from the site's root down. */
+const MAX_PARENTS = 50;
+
 /** The keys of a URL's parent pages, down to the site's root. */
 function parentKeys(key: string): string[] {
-  const path = key.split("?")[0]!;
-  const parts = path.split("/");
+  const path = key.split("?", 1)[0]!;
   const out: string[] = [];
   if (path !== key) out.push(path); // the page itself, without its query
-  for (let n = parts.length - 1; n >= 1; n--) out.push(parts.slice(0, n).join("/").replace(/\/+$/, ""));
+  for (let at = path.indexOf("/"); at !== -1 && out.length < MAX_PARENTS; at = path.indexOf("/", at + 1)) out.push(trimEnd(path.slice(0, at), "/"));
   return out;
 }
 

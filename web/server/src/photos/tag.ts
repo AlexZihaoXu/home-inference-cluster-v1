@@ -16,13 +16,13 @@ const TAG = /^ {0,3}<(?:photos?|images?)(?=[\s/>])((?:"[^"\n]*"|'[^'\n]*'|[^"'>\
 const FENCE = /^[ \t]*(?:(?:[-*+]|\d+[.)]|>)[ \t]*)*(`{3,}|~{3,})(.*)$/;
 
 function attr(src: string, name: string): string {
-  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*\\{?\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'{}/>]+))`, "i").exec(src);
+  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:\\{\\s*)?(?:"([^"]*)"|'([^']*)'|([^\\s"'{}/>]+))`, "i").exec(src);
   return (m?.[1] ?? m?.[2] ?? m?.[3] ?? "").replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim();
 }
 
 /** The tag at the start of a line, or null: not one, unfinished, or without a query. */
 export function readPhotoTag(line: string): PhotoTag | null {
-  const m = TAG.exec(line);
+  const m = TAG.exec(line.slice(0, 2000));
   const query = m ? attr(m[1]!, "query").slice(0, 200).trim() : "";
   if (!query) return null;
   const n = Math.round(Number(attr(m![1]!, "count") || DEFAULT_COUNT));
@@ -34,7 +34,7 @@ export function photoTags(text: string): PhotoTag[] {
   const out: PhotoTag[] = [];
   let fence = "";
   for (const line of text.split("\n")) {
-    const f = FENCE.exec(line);
+    const f = FENCE.exec(line.slice(0, 2000)); // (no longer one is a fence or a tag)
     if (f) {
       const mark = f[1]!;
       if (!fence) {

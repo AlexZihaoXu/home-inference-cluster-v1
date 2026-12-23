@@ -2,6 +2,7 @@
 // model that several nodes have is one card. They stay when a node is off or a model goes away: past use still needs its name and prices.
 
 import type { Database } from "bun:sqlite";
+import { normalized } from "./files/unicode.ts";
 import { HttpError } from "./http.ts";
 import { effortInfo, type NodeModelInfo } from "./llm.ts";
 
@@ -103,7 +104,7 @@ export class Models {
 }
 
 function checkName(raw: unknown): string | null {
-  const name = typeof raw === "string" ? raw.normalize("NFC").replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim() : "";
+  const name = typeof raw === "string" ? normalized(raw, "NFC").replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim() : "";
   if ([...name].length > MAX_NAME) throw new HttpError(400, `Use at most ${MAX_NAME} characters.`, "name");
   return name || null;
 }

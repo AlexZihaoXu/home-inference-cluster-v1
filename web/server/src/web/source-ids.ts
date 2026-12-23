@@ -49,12 +49,53 @@ export class SourceIds {
   }
 }
 
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+
+/** The text without its code blocks (a fence, up to a line that starts with the same one, or to the end). */
+function withoutBlocks(text: string): string {
+  const out: string[] = [];
+  let fence = "";
+  const lines = text.split("\n");
+  for (const [i, line] of lines.entries()) {
+    const mark = FENCE.exec(line)?.[1];
+    if (fence) {
+      if (!mark?.startsWith(fence)) continue;
+      out.push(line.slice(line.indexOf(mark) + mark.length));
+      fence = "";
+    } else if (mark && i < lines.length - 1) fence = mark;
+    else out.push(line);
+  }
+  return out.join("\n");
+}
+
+/** The text without inline code: from some backticks to the next ones of the same number. Looks at each run once, where a
+ * regex would search the rest of the text again for each run that has no partner. */
+function withoutInlineCode(text: string): string {
+  const runs = [...text.matchAll(/`+/g)].map((m) => ({ at: m.index, end: m.index + m[0].length, partner: -1 }));
+  const later = new Map<number, number>();
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const r = runs[i]!;
+    r.partner = later.get(r.end - r.at) ?? -1;
+    later.set(r.end - r.at, i);
+  }
+  const out: string[] = [];
+  let from = 0;
+  for (let i = 0; i < runs.length; i++) {
+    const { at, partner } = runs[i]!;
+    if (partner === -1) continue;
+    out.push(text.slice(from, at));
+    from = runs[partner]!.end;
+    i = partner;
+  }
+  out.push(text.slice(from));
+  return out.join(" ");
+}
+
 /** The source numbers cited in an answer ("[S2]", "[S2, S5]"), in order, without code blocks and inline code. */
 export function citedIds(text: string): string[] {
-  const plain = text.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*|(?![\s\S]))/gm, "\n").replace(/(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g, " ");
-  const out: string[] = [];
-  for (const m of plain.matchAll(/\[(S\d{1,6}(?:\s*[,;]\s*S\d{1,6})*)\](?!\()/g)) for (const id of m[1]!.split(/\s*[,;]\s*/)) if (!out.includes(id)) out.push(id);
-  return out;
+  const out = new Set<string>();
+  for (const m of withoutInlineCode(withoutBlocks(text)).matchAll(/\[(S\d{1,6}(?:\s*[,;]\s*S\d{1,6})*)\](?!\()/g)) for (const id of m[1]!.split(/\s*[,;]\s*/)) out.add(id);
+  return [...out];
 }
 
 /** Everything with a number in a reply's results, by number: also for later replies that cite it again. */

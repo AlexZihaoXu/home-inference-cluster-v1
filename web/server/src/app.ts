@@ -379,7 +379,13 @@ export function createApp(
       if (web) {
         const allowed = new AllowedLinks();
         const ids = new SourceIds();
+        let breath = performance.now();
         for (const m of path) {
+          // A long chat takes a while: others get their turn in between.
+          if (performance.now() - breath > 20) {
+            await new Promise((go) => setImmediate(go));
+            breath = performance.now();
+          }
           if (m.role === "user") allowed.addText(m.content);
           else {
             const steps = parseSteps(m.steps);

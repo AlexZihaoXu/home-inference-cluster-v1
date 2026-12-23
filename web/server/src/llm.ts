@@ -408,7 +408,8 @@ export class NodeClient {
 }
 
 export function cleanTitle(raw: string): string | null {
-  const line = raw.split("\n").map((l) => l.trim()).find((l) => l.length > 0) ?? "";
+  // (Cut first: the patterns below take the square of a long run of such characters.)
+  const line = (raw.split("\n").map((l) => l.trim()).find((l) => l.length > 0) ?? "").slice(0, 500);
   const t = line
     .replace(/^(title\s*:\s*)/i, "")
     .replace(/^[#*_`"'“”‘’\s]+|[*_`"'“”‘’\s]+$/g, "")

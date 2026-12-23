@@ -6,6 +6,7 @@
 
 import type { Database } from "bun:sqlite";
 import { newId } from "../db.ts";
+import { normalized } from "../files/unicode.ts";
 import { forgetSharePerson } from "../shares/store.ts";
 import { detachUsage } from "../usage/ledger.ts";
 
@@ -52,10 +53,10 @@ export const newToken = () => Buffer.from(crypto.getRandomValues(new Uint8Array(
 const hashOf = (token: string) => new Bun.CryptoHasher("sha256").update(token).digest("hex");
 
 /** How emails are compared: Unicode look-alikes of the same letters and upper case don't make another account. */
-export const emailKey = (email: string) => email.trim().normalize("NFKC").toLowerCase().normalize("NFKC");
+export const emailKey = (email: string) => normalized(normalized(email.trim(), "NFKC").toLowerCase(), "NFKC");
 
 export function checkEmail(raw: unknown): string {
-  const email = typeof raw === "string" ? raw.trim().normalize("NFC") : "";
+  const email = typeof raw === "string" ? normalized(raw.trim(), "NFC") : "";
   if (!email) throw new Refused("Enter an email address.", "email");
   const key = emailKey(email);
   if (email.length > 254 || key.length > 254 || /[\p{C}\p{Z}"<>(),;:\\[\]]/u.test(key) || !/^[^@]{1,64}@[^@.]+(\.[^@.]+)+$/.test(key)) {
@@ -66,7 +67,7 @@ export function checkEmail(raw: unknown): string {
 
 export function checkName(raw: unknown): string {
   // Without control and direction characters, which could make a name look like another one.
-  const name = typeof raw === "string" ? raw.normalize("NFC").replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim() : "";
+  const name = typeof raw === "string" ? normalized(raw, "NFC").replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim() : "";
   if (!name) throw new Refused("Enter a name.", "name");
   if ([...name].length > 80) throw new Refused("Use at most 80 characters.", "name");
   return name;

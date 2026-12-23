@@ -2,6 +2,8 @@
 // dist/core/tools/edit-diff.js and edit.js of @earendil-works/pi-coding-agent 1.10.0, MIT; see ../../NOTICE):
 // the pure text functions, typed; its reading and writing of files and its diffs were left out.
 
+import { normalized } from "./unicode.ts";
+
 export interface Edit { oldText: string; newText: string }
 interface Replacement { matchIndex: number; matchLength: number; newText: string }
 
@@ -54,8 +56,7 @@ function lineEndingAt(content: string, offset: number): string {
 
 /** Trailing spaces, smart quotes, dashes and special spaces don't count. */
 export function normalizeForFuzzyMatch(text: string): string {
-  return text
-    .normalize("NFKC")
+  return normalized(text, "NFKC")
     .split("\n")
     .map((line) => line.trimEnd())
     .join("\n")
@@ -77,21 +78,30 @@ function lineSpans(content: string): Span[] {
 
 function lineRange(lines: readonly Span[], r: Replacement): { startLine: number; endLine: number } {
   const end = r.matchIndex + r.matchLength;
-  const startLine = lines.findIndex((l) => r.matchIndex >= l.start && r.matchIndex < l.end);
+  // The lines follow each other without gaps: the first that ends after the start.
+  let [startLine, after] = [0, lines.length];
+  while (startLine < after) {
+    const mid = (startLine + after) >> 1;
+    if (lines[mid]!.end > r.matchIndex) after = mid;
+    else startLine = mid + 1;
+  }
+  if (startLine === lines.length) startLine = -1;
   let endLine = startLine;
   while (startLine !== -1 && endLine < lines.length && lines[endLine]!.end < end) endLine++;
   if (startLine === -1 || endLine >= lines.length) throw new Error("Replacement range is outside the base content.");
   return { startLine, endLine: endLine + 1 };
 }
 
+/** `replacements`: in their order, not overlapping. */
 function applyReplacements(content: string, replacements: readonly Replacement[], offset = 0): string {
-  let result = content;
-  for (let i = replacements.length - 1; i >= 0; i--) {
-    const r = replacements[i]!;
+  const parts: string[] = [];
+  let from = 0;
+  for (const r of replacements) {
     const at = r.matchIndex - offset;
-    result = result.substring(0, at) + r.newText + result.substring(at + r.matchLength);
+    parts.push(content.slice(from, at), r.newText);
+    from = at + r.matchLength;
   }
-  return result;
+  return [...parts, content.slice(from)].join("");
 }
 
 /**
@@ -122,15 +132,32 @@ function widenToLines(original: string, base: string, replacements: readonly Rep
   });
 }
 
-function find(content: string, oldText: string): { index: number; length: number; fuzzy: boolean } | null {
-  const exact = content.indexOf(oldText);
+/** The text the edits are looked for in. Its fuzzy form takes a while for a large file: made once, not for each edit. */
+class Haystack {
+  private made: string | null = null;
+  constructor(readonly text: string) {}
+  get fuzzy(): string {
+    return (this.made ??= normalizeForFuzzyMatch(this.text));
+  }
+}
+
+function find(content: Haystack, oldText: string): { index: number; length: number; fuzzy: boolean } | null {
+  const exact = content.text.indexOf(oldText);
   if (exact !== -1) return { index: exact, length: oldText.length, fuzzy: false };
   const fuzzyOld = normalizeForFuzzyMatch(oldText);
-  const index = normalizeForFuzzyMatch(content).indexOf(fuzzyOld);
+  const index = content.fuzzy.indexOf(fuzzyOld);
   return index === -1 ? null : { index, length: fuzzyOld.length, fuzzy: true };
 }
 
-const occurrences = (content: string, oldText: string) => normalizeForFuzzyMatch(content).split(normalizeForFuzzyMatch(oldText)).length - 1;
+/** How often it's there, more than once only when the count is needed for the message. */
+function occurrences(content: Haystack, oldText: string): number {
+  const old = normalizeForFuzzyMatch(oldText);
+  const first = content.fuzzy.indexOf(old);
+  return first === -1 || content.fuzzy.indexOf(old, first + (old.length || 1)) === -1 ? 1 : content.fuzzy.split(old).length - 1;
+}
+
+/** Each one is looked for in the whole file. */
+export const MAX_EDITS = 300;
 
 /**
  * Apply replacements to a file's text. All are matched against the same original; each must be found exactly once
@@ -142,19 +169,22 @@ export function applyEdits(raw: string, edits: readonly Edit[], path: string): s
   const content = normalizeToLF(text);
   const list = edits.map((e) => ({ oldText: normalizeToLF(e.oldText), newText: normalizeToLF(e.newText) }));
   const one = list.length === 1;
+  if (list.length > MAX_EDITS) throw new Error(`Too many edits at once for ${path}: at most ${MAX_EDITS}. Make the rest in another call, or write the whole file.`);
   list.forEach((e, i) => {
     if (e.oldText.length === 0) throw new Error(one ? `oldText must not be empty in ${path}.` : `edits[${i}].oldText must not be empty in ${path}.`);
   });
-  const fuzzy = list.some((e) => find(content, e.oldText)?.fuzzy);
-  const base = fuzzy ? normalizeForFuzzyMatch(content) : content;
+  const whole = new Haystack(content);
+  const fuzzy = list.some((e) => find(whole, e.oldText)?.fuzzy);
+  const base = fuzzy ? whole.fuzzy : content;
+  const hay = fuzzy ? new Haystack(base) : whole;
   const matched = list.map((e, i) => {
-    const m = find(base, e.oldText);
+    const m = find(hay, e.oldText);
     if (!m) {
       throw new Error(one
         ? `Could not find the exact text in ${path}. The old text must match exactly including all whitespace and newlines.`
         : `Could not find edits[${i}] in ${path}. The oldText must match exactly including all whitespace and newlines.`);
     }
-    const n = occurrences(base, e.oldText);
+    const n = occurrences(hay, e.oldText);
     if (n > 1) {
       throw new Error(one
         ? `Found ${n} occurrences of the text in ${path}. The text must be unique. Please provide more context to make it unique.`

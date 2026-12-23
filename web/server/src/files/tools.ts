@@ -10,6 +10,7 @@ import { applyEdits, prepareEditArguments, type Edit } from "./edit-diff.ts";
 import { byteLength, countLines, formatSize, readLines, READ_MAX_BYTES, READ_MAX_LINES } from "./lines.ts";
 import { checkTextName, cleanPath } from "./paths.ts";
 import { Files, versionOf, type FileOp, type FileRow, type FileState } from "./state.ts";
+import { normalized } from "./unicode.ts";
 
 export const LIMITS = {
   /** One file. */
@@ -110,7 +111,7 @@ export function listFolder(paths: readonly string[], folder: string): string[] {
 /** One line, without what could make it look like something else; null for none. */
 export function cleanTitle(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
-  return [...raw.normalize("NFC").toWellFormed().replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim()].slice(0, 80).join("").trim() || null;
+  return [...normalized(raw, "NFC").toWellFormed().replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim()].slice(0, 80).join("").trim() || null;
 }
 
 const str = (description: string) => ({ type: "string", description });
@@ -181,7 +182,7 @@ export function makeFileTools(space: FileSpace): AgentTool[] {
     tool("ls", "List files", "List this chat's files, or those in a folder. Folders end with '/'.",
       { path: str("Folder to list (default: all top-level entries)"), limit: num("Maximum number of entries to return (default: 500)") }, [],
       (a) => {
-        const raw = typeof a.path === "string" ? a.path.trim().replace(/\/+$/, "") : "";
+        const raw = typeof a.path === "string" ? a.path.slice(0, 1000).trim().replace(/\/+$/, "") : "";
         const folder = raw === "" || raw === "." ? "" : cleanPath(raw);
         const paths = space.files.list().map((f) => f.path);
         const entries = listFolder(paths, folder);

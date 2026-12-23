@@ -1,6 +1,8 @@
 // File names in a chat's file space (INF-6). They're keys in a table, never paths on a disk; the rules keep them
 // readable and safe as download names.
 
+import { normalized } from "./unicode.ts";
+
 export const MAX_PATH = 160;
 const MAX_NAME = 100;
 const MAX_DEPTH = 6;
@@ -14,7 +16,7 @@ export function cleanPath(raw: unknown): string {
   if (typeof raw !== "string" || !raw.trim()) throw new PathError("path is required, such as notes.md");
   // Checked before anything is trimmed off: control characters, and invisible ones that make two names look alike.
   if (/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(raw)) throw new PathError("The path has control characters in it. Use a plain name such as notes.md.");
-  const path = raw.normalize("NFC").toWellFormed().trim().replace(/^(?:\.?\/)/, "");
+  const path = normalized(raw, "NFC").toWellFormed().trim().replace(/^(?:\.?\/)/, "");
   const shown = JSON.stringify(path.slice(0, 80));
   if (path.length > MAX_PATH) throw new PathError(`The path is too long (at most ${MAX_PATH} characters).`);
   if (/[\\:]/.test(path) || path.startsWith("~")) throw new PathError(`${shown} isn't allowed: use a plain name such as notes.md, with "/" for folders.`);
