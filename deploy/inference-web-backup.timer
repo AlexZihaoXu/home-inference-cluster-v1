@@ -3,8 +3,8 @@
 Description=inference-v1 web app: daily backup
 
 [Timer]
-# The server's local time.
-OnCalendar=*-*-* 04:17:00
+# At night for the people who use it; without the zone it would be the server's own time.
+OnCalendar=*-*-* 04:17:00 America/Toronto
 # The machine was off then: right after it starts.
 Persistent=true
 

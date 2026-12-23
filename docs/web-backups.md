@@ -1,7 +1,7 @@
 # Backups of the web app
 
 `web/scripts/web.sh backup prod` copies the database and the images people have sent into a folder, while the app runs. A
-systemd timer does it every day at 04:17.
+systemd timer does it every day at 04:17, Toronto time.
 
 ## What is in it
 
