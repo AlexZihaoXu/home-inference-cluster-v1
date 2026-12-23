@@ -90,7 +90,7 @@ test("a file with comments stays, and it says what to do", () => {
   expect(carryOut(plan, "all", true)).toEqual([]);
   expect(get("models.json")).toBe(t);
   expect(get("auth.json")).toBe("{ broken");
-  expect(plainText(removed(plan, "all", [], false))).toContain("models.json has comments or isn't plain JSON. Take this out yourself: its model");
+  expect(plainText(removed(plan, "all", [], false))).toContain(`models.json has comments, so it was left as it is. Take out "${ID}" there`);
 });
 
 test("what somebody else put into the folder stays, and a folder outside of pi's isn't touched", () => {

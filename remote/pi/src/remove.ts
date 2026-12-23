@@ -23,7 +23,7 @@ export interface PlanFile {
   path: string; short: string;
   /** What of ours is in it; `plugin` is what of that belongs to sharing. */
   what: string[]; plugin?: string[];
-  /** Why it has to be done by hand. */
+  /** Why it has to be done by hand: comments, or something else that isn't plain JSON. */
   byHand?: string;
 }
 export interface Plan {
@@ -101,7 +101,7 @@ export function makePlan(agentDir: string, folder: string): Plan {
     if (t === undefined) continue;
     let byHand: string | undefined, r: ReturnType<typeof strip>;
     try { r = strip(name, t, id, "all", agentDir, folder); } catch {
-      byHand = "has comments or isn't plain JSON";
+      byHand = "has comments";
       try { r = strip(name, t, id, "all", agentDir, folder, true); } catch { if (!(id && t.includes(id)) && name !== "settings.json") continue; r = { text: t, found: ["what is about HIC"], plugin: name === "settings.json" ? ["the entry of this package"] : [] }; }
     }
     try {

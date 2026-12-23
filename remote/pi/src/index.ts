@@ -24,7 +24,7 @@ export default function (pi: ExtensionAPI): void {
   const folder = dirname(dirname(fileURLToPath(import.meta.url))), agentDir = getAgentDir();
   const permission = new Permission(stateFile(agentDir));
   let ctx: ExtensionContext | undefined, share: Share | undefined, feed: Feed | undefined, questions: Questions | undefined;
-  let working = false, since = Date.now(), ended: Ended | undefined, asked: number | undefined, compacting = false;
+  let working = false, since = Date.now(), ended: Ended | undefined, asked: number | undefined, compacting = false, halted = false;
   /** Messages from HIC that pi hasn't begun with, and those that wait until it has made room. */
   let coming: string[] = [], held: string[] = [];
   let shown: look.Block | undefined;
@@ -103,7 +103,12 @@ export default function (pi: ExtensionAPI): void {
           return undefined;
         },
         answer: (item, a) => questions?.answer(item, a) ?? false,
-        stop: () => { if (working || asked !== undefined) mark({ what: "stop" }); questions?.dismiss(); ctx?.abort(); },
+        stop: () => {
+          // Said when pi has stopped, so that it's below what was stopped.
+          if (working) halted = true; else if (asked !== undefined) mark({ what: "stop" });
+          questions?.dismiss();
+          ctx?.abort();
+        },
         show, changed: status,
         ended: (b) => { void end("off"); show(b); },
       },
@@ -251,6 +256,8 @@ export default function (pi: ExtensionAPI): void {
     ctx = c;
     working = false;
     coming = [];
+    if (halted) mark({ what: "stop" });
+    halted = false;
     if (e.aborted) ended = "stopped"; else if (ended !== "error") ended = "done";
     at();
     feed?.working(false);

@@ -33,14 +33,14 @@ export function status(s: { up: boolean; tried: boolean; replies: boolean; pages
 
 // ---- above the editor, until the next message ----
 
-const codeRow = (c: Code, wrong: boolean): Row => row(part("accent", shown(c.code), true), ...(wrong ? [part("error", "   ✗"), part("muted", ` wrong code, ${many(c.left, "try", "tries")} left`)] : [part("dim", `   until ${clock(c.until)}`)]));
+const codeRow = (c: Code, wrong: boolean, what = ""): Row => row(part("accent", shown(c.code), true), ...(wrong ? [part("error", "   ✗"), part("muted", ` wrong, ${many(c.left, "try", "tries")} left`)] : [part("dim", `   ${what}until ${clock(c.until)}`)]));
 
 export function sharing(address: string, code?: Code, wrong = false): Block {
   const top: Block = [done("This session is on HIC now"), ...(address ? [dim(address)] : [])];
   return code ? [...top, null, muted("To reply from there, type this code on the page"), codeRow(code, wrong)] : top;
 }
-/** The same after the next message: only what is still needed. */
-export const codeOnly = (code: Code, wrong = false): Block => [row(part("muted", "Code for replies   "), ...codeRow(code, wrong).parts)];
+/** The same after the next message: only what is still needed, and the code stays where it was. */
+export const codeOnly = (code: Code, wrong = false): Block => [codeRow(code, wrong, "for replies ")];
 export const showCode = (code: Code): Block => [muted("To reply from HIC, type this code on the page"), codeRow(code, false)];
 export const codeRight = (): Block => [done("Replies from HIC are on for this computer"), muted("Turn them off with /hic")];
 export const codeUsedUp = (): Block => [failed("The code was typed wrong too often"), muted("Get a new one with /remote")];
@@ -89,7 +89,7 @@ export function remoteDialog(s: { address: string; up: boolean; replies: boolean
 
 export function hicDialog(s: { provider: string; shared: boolean; up: boolean; pages: number; allowed?: { name: string; since: string } }): Dialog<"share" | "stop" | "off" | "remove"> {
   const since = s.allowed ? new Date(s.allowed.since) : undefined;
-  const day = since && !Number.isNaN(since.getTime()) ? ` since ${since.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "";
+  const day = since && !Number.isNaN(since.getTime()) ? ` since ${since.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(since.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) })}` : "";
   return {
     body: [
       title("HIC on this computer"), null,
@@ -108,7 +108,7 @@ export function hicDialog(s: { provider: string; shared: boolean; up: boolean; p
 export type RemoveChoice = "all" | "keep-copies" | "plugin" | "no";
 /** What goes, a row for each file. */
 export function goes(plan: Plan, only: "all" | "plugin" = "all"): Block {
-  const rows: Block = plan.files.filter((f) => only === "all" || f.plugin).map((f) => named(f.short, (only === "all" ? f.what : f.plugin!).join(", "), f.byHand ? "muted" : "text"));
+  const rows: Block = plan.files.filter((f) => only === "all" || f.plugin).map((f) => named(f.short, `${(only === "all" ? f.what : f.plugin!).join(", ")}${f.byHand ? ", by hand as it has comments" : ""}`));
   rows.push(named(plan.folder.short, plan.folder.stays ? "stays, it isn't in pi's folder" : "the package itself, permission for replies"));
   // Copies are named, up to a few: they may be somebody's only way back.
   if (only === "all") plan.copies.slice(-3).forEach((c, i) => rows.push(named(i === 0 ? many(plan.copies.length, "copy with a key", "copies with a key") : "", c.replace(/^.*[\\/]/, ""))));
@@ -131,7 +131,7 @@ export function removeDialog(plan: Plan): Dialog<RemoveChoice> {
 export function removed(plan: Plan, only: "all" | "plugin", problems: readonly string[], keptCopies: boolean): Block {
   const out: Block = [problems.length > 0 ? failed("HIC is only partly removed from pi") : done(only === "all" ? "HIC is removed from pi" : "Sharing is removed from pi, the models stay")];
   for (const p of problems) out.push(text(p));
-  for (const f of plan.files) if (f.byHand && (only === "all" || f.plugin)) out.push(text(`${f.short} ${f.byHand}. Take this out yourself: ${(only === "all" ? f.what : f.plugin!).join(", ")}`));
+  for (const f of plan.files) if (f.byHand && (only === "all" || f.plugin)) out.push(text(`${f.short} ${f.byHand}, so it was left as it is. Take out ${f.short.endsWith("settings.json") ? (only === "all" ? f.what : f.plugin!).join(", ") : `"${plan.setup?.provider}"`} there`));
   if (only === "all") {
     out.push(muted(plan.alsoIn ? `${plan.alsoIn} uses the same key. Without it, delete the key in HIC too` : "Now delete the key in HIC under Settings > API keys"));
     if (keptCopies && plan.copies.length > 0) out.push(muted(`${many(plan.copies.length, "copy", "copies")} of auth.json still ${plan.copies.length === 1 ? "has" : "have"} a key`));
@@ -144,5 +144,6 @@ export const nothingToRemove = (): Block => [done("There is nothing of HIC in th
 /** Without colors, for remove.mjs and pi's other modes. `width` for the names in a table. */
 export function plainText(block: Block): string {
   const wide = Math.max(0, ...block.map((r) => r?.name?.length ?? 0));
-  return block.map((r) => (r ? `${r.mark ? `${r.mark.text} ` : "  "}${r.name === undefined ? "" : `${r.name.padEnd(wide)}  `}${r.parts.map((p) => p.text).join("")}` : "")).join("\n");
+  const none = block.some((r) => r?.mark) ? "  " : "";
+  return block.map((r) => (r ? `${r.mark ? `${r.mark.text} ` : none}${r.name === undefined ? "" : `${r.name.padEnd(wide)}  `}${r.parts.map((p) => p.text).join("")}` : "")).join("\n");
 }

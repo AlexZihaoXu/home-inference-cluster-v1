@@ -51,6 +51,7 @@ export class Share {
   private readonly link: Link;
   private told: boolean;
   private replies = false;
+  private known = "";
   private readonly seen: string[] = [];
   private codeTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly slow: ReturnType<typeof setTimeout>;
@@ -64,11 +65,12 @@ export class Share {
       url: `${o.setup.address.replace(/^http/, "ws")}/v1/remote`,
       ...(o.make ? { make: o.make } : {}),
       hello: () => {
-        const { state, since, ended } = o.host.now();
+        const { state, since, ended } = o.host.now(), facts = this.facts();
+        this.known = JSON.stringify(facts);
         return {
           t: "hello", v: 1, key: o.key, device: { id: device, name: oneLine(hostname(), 100), os: OS[process.platform] ?? process.platform },
           session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()) },
-          state, since, ...(ended ? { ended } : {}), facts: this.facts(), replies: this.replies,
+          state, since, ...(ended ? { ended } : {}), facts, replies: this.replies,
         };
       },
       hear: (m) => this.hear(m),
@@ -102,7 +104,13 @@ export class Share {
 
   say(m: { t: string } & Record<string, unknown>): void { this.link.send(m); }
   sayState(): void { const n = this.o.host.now(); this.say({ t: "state", state: n.state, since: n.since, ...(n.ended ? { ended: n.ended } : {}) }); }
-  sayFacts(): void { this.say({ t: "facts", ...this.facts() }); }
+  /** Only when one is different. */
+  sayFacts(): void {
+    const facts = this.facts(), now = JSON.stringify(facts);
+    if (now === this.known) return;
+    this.known = now;
+    this.say({ t: "facts", ...facts });
+  }
   sayReplies(): void {
     const now = this.allowed;
     this.replies = now;

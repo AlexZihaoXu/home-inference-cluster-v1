@@ -32,8 +32,7 @@ if (args.some((a) => !known.includes(a)) || has("--plan") === has("--yes")) {
   process.chdir(homedir());
   const plan = makePlan(agentDir, folder), what = has("--plugin") ? "plugin" : "all";
   if (has("--plan")) {
-    console.log(`This would go, and all else in these files stays:\n\n${plainText(goes(plan, what))}`);
-    for (const f of plan.files) if (f.byHand && (what === "all" || f.plugin)) console.log(`\n${f.short} ${f.byHand}, so that one has to be changed by hand.`);
+    console.log(`This would go, and all else in these files stays:\n\n${plainText(goes(plan, what)).replace(/^/gm, "  ")}`);
   } else {
     await tellServer(plan);
     const problems = carryOut(plan, what, !has("--keep-copies"));

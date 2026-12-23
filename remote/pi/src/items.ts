@@ -7,7 +7,7 @@ import { oneLine, plain, webAddress, type Item, type ItemOf, type Source, type T
 // Loose on purpose: pi may add to these, and other extensions bring tools of their own.
 export interface Message {
   role: string; timestamp?: number; content?: unknown; toolCallId?: string; toolName?: string; details?: unknown; isError?: boolean;
-  stopReason?: string; errorMessage?: string; command?: string; output?: string; exitCode?: number; cancelled?: boolean; excludeFromContext?: boolean; display?: boolean; customType?: string;
+  stopReason?: string; errorMessage?: string; command?: string; output?: string; exitCode?: number; cancelled?: boolean; excludeFromContext?: boolean; display?: boolean; customType?: string; durationMs?: number;
 }
 export interface Entry {
   type: string; id: string; parentId: string | null; timestamp: string; message?: Message; customType?: string; data?: unknown;
@@ -68,7 +68,7 @@ export function countPatch(patch: string): { add: number; del: number } {
 }
 
 export class Mapping {
-  /** How long things took. pi's file doesn't say, so it's only known of what happened while this ran. */
+  /** How long things took. Of thoughts pi's file doesn't say it, so that's only known if this ran meanwhile. */
   readonly ms: Map<string, number>;
   private readonly calls = new Map<string, Call>();
   /** What pi-web-access kept of its searches: it has a few words of each page. */
@@ -113,6 +113,8 @@ export class Mapping {
       }
       case "assistant": return this.assistant(m, at);
       case "toolResult": {
+        const id = this.idOf(string(m.toolCallId));
+        if (id && typeof m.durationMs === "number") this.ms.set(id, m.durationMs);
         const item = this.tool(string(m.toolCallId), { content: m.content, details: m.details }, m.isError ? "error" : "ok");
         return item ? [item] : [];
       }

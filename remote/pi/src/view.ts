@@ -13,7 +13,7 @@ const MOST = 72;
 /** Marks are in the first column, and the text two further, always. */
 const MARK = 2;
 /** As much room a table's second column needs, or it goes under the first. */
-const VALUE = 26;
+const VALUE = 20;
 
 const paint = (theme: Theme, parts: readonly Part[]) => parts.map((p) => theme.fg(p.role, p.bold ? theme.bold(p.text) : p.text)).join("");
 
