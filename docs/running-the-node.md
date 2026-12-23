@@ -164,6 +164,9 @@ doesn't run (there is no engine to stop); stats still work.
 ## Defaults chosen so far
 
 - Thinking level: **`low`** by default (`defaults.reasoning_effort`).
+- Sampling for NemoChonk: **temperature 1.0, top_p 1.0, min_p 0.005**, no top_k, as its makers recommend for every thinking
+  level (the model card). Set all of them in `defaults`: what is left out is filled in by the engine, which uses top_p 0.95,
+  and their repository says that this makes endless answers more likely. A request's own values win.
 - The **`none`** level is offered: the engine sends an empty thinking block, which works even though the model's
   chat template only knows `low`, `high` and `max`.
 

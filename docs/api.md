@@ -103,7 +103,7 @@ search, files or widgets of ours.
 | `model`, `messages` | roles `system`, `developer`, `user`, `assistant`, `tool`; `content` a text or `text` and `image_url` parts; `tool_calls` and `reasoning_content` in assistant messages |
 | `stream`, `stream_options.include_usage` | usage comes in a last chunk, only when asked for |
 | `max_completion_tokens`, `max_tokens` | **thinking and answer together**. Without either: 65,536 (or the model's context, if that is less) |
-| `temperature`, `top_p`, `seed`, `stop` | as with OpenAI; `stop` up to 4 texts |
+| `temperature`, `top_p`, `seed`, `stop` | as with OpenAI; `stop` up to 4 texts. Best left out: each model has the values its makers recommend |
 | `min_p`, `top_k` | not OpenAI's; in the Python client through `extra_body` |
 | `tools`, `tool_choice` | functions |
 | `reasoning_effort` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` (or `max`); one the model doesn't have becomes the nearest. Also `reasoning.effort`, `reasoning.enabled`, `chat_template_kwargs.reasoning_effort`, `chat_template_kwargs.enable_thinking` and `enable_thinking`, for programs that use those |

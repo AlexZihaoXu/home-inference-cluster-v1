@@ -27,7 +27,7 @@ describe("the settings", () => {
     expect(p.apiKey).toBeUndefined();
     expect(p.models[0]).toMatchObject({
       id: "big/one", name: "The big one", reasoning: true, input: ["text", "image"], contextWindow: 300_000, maxTokens: 65_536,
-      thinkingLevelMap: { off: "none", minimal: null, low: "low", medium: null, high: "high", xhigh: "xhigh", max: null },
+      thinkingLevelMap: { off: "none", minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: "max" },
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, compat: { supportsDeveloperRole: false, maxTokensField: "max_completion_tokens" },
     });
     // A small context keeps most of itself for the conversation.
@@ -41,7 +41,8 @@ describe("the settings", () => {
     const p = o.provider[PROVIDER];
     expect(p.options).toEqual({ baseURL: "http://host:8490/v1", apiKey: "{file:~/.local/share/opencode/inference-v1.key}" });
     expect(p.models["big/one"]).toMatchObject({ name: "The big one", tool_call: true, attachment: true, reasoning: true, limit: { context: 300_000, output: 65_536 }, cost: { input: 0, output: 0 } });
-    expect(Object.keys(p.models["big/one"].variants)).toEqual(["none", "low", "high", "xhigh"]);
+    expect(Object.keys(p.models["big/one"].variants)).toEqual(["none", "low", "high", "max"]);
+    expect(p.models["big/one"].variants.max).toEqual({ reasoningEffort: "max" });
     expect(p.models.small).toMatchObject({ attachment: false, reasoning: false, modalities: { input: ["text"], output: ["text"] } });
     expect(p.models.small.variants).toBeUndefined();
     expect((forOpencode(LIST, OF, "small") as Json).model).toBe(`${PROVIDER}/small`);

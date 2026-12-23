@@ -34,6 +34,10 @@ export const modelLines = (list: readonly Offer[], details: boolean): string =>
   list.map((m) => `${[oneLine(m.id), oneLine(m.name), ...(details ? [m.context, m.answer, m.images ? "pictures" : "text"] : [])].join("\t")}\n`).join("");
 const oneLine = (s: string) => s.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim();
 
+/** The levels under the names agents have for them. What the node calls xhigh is "max" to this model (its template knows low,
+ * high and max), in our own chat and in pi, which has both names; /v1 takes either. */
+const levelName = (l: string) => (l === "xhigh" ? "max" : l);
+
 /** For pi's models.json: its docs/models-configuration.md. */
 export function forPi(list: readonly SetupModel[], of: SetupOf): object {
   return {
@@ -45,7 +49,7 @@ export function forPi(list: readonly SetupModel[], of: SetupOf): object {
           const m = buildModel(info, "", of.maxOutput);
           const { id, reasoning, cost, thinkingLevelMap, compat } = m;
           const { context, answer, images } = limitsOf(info, of.maxOutput);
-          return { id, name, reasoning, ...(reasoning ? { thinkingLevelMap } : {}), input: images ? ["text", "image"] : ["text"], contextWindow: context, maxTokens: answer, cost, compat };
+          return { id, name, reasoning, ...(reasoning ? { thinkingLevelMap: { ...thinkingLevelMap, xhigh: null, max: thinkingLevelMap?.xhigh ? "max" : null } } : {}), input: images ? ["text", "image"] : ["text"], contextWindow: context, maxTokens: answer, cost, compat };
         }),
       },
     },
@@ -72,7 +76,7 @@ export function forOpencode(list: readonly SetupModel[], of: SetupOf, chosen: st
           return [info.id, {
             name, tool_call: info.capabilities?.tools === true, attachment: images, modalities: { input: images ? ["text", "image"] : ["text"], output: ["text"] },
             limit: { context, output: answer }, cost: { input: 0, output: 0 }, reasoning: m.reasoning,
-            ...(m.reasoning ? { interleaved: { field: "reasoning_content" }, variants: Object.fromEntries((info.thinking?.levels ?? []).map((l) => [l, { reasoningEffort: l }])) } : {}),
+            ...(m.reasoning ? { interleaved: { field: "reasoning_content" }, variants: Object.fromEntries((info.thinking?.levels ?? []).map(levelName).map((l) => [l, { reasoningEffort: l }])) } : {}),
           }];
         })),
       },
