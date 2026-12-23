@@ -284,11 +284,11 @@ function SetUpAgent({ models }: { models: OfferedModel[] }) {
   const [on, setOn] = useState<System>(() => (/^Win/.test(navigator.platform) ? "windows" : "unix"));
   return (
     <div className="mt-[var(--set-part-gap)]">
-      <Part title="Set up a coding agent" description="Adds the models here to pi or opencode on your computer. It asks for a key and what to set up, and keeps your other settings.">
+      <Part title="Set up a coding agent" description="Adds the models here to pi or opencode on your computer, and to pi the command /remote, to follow it from the Code page. It asks first, and keeps your other settings.">
         <div data-setting="Set up a coding agent">
           <CodeBox label="Command" kinds={SYSTEMS} kind={on} onKind={setOn} text={setupCommand(on, location.origin)} language={on === "unix" ? "bash" : "powershell"} what="the command" />
           <p className="set-note mt-3">
-            {addsNow(models)} Run it in {on === "unix" ? "a terminal" : "PowerShell"}, and again when something here has changed: that brings an existing setup up to date. You can{" "}
+            {addsNow(models)} Run it in {on === "unix" ? "a terminal" : "PowerShell"}, and again to update it or to take it out. You can{" "}
             <a href={SCRIPTS[on]} target="_blank" rel="noreferrer" className="rounded-sm text-link underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">read the script</a> first.
           </p>
         </div>
