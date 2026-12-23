@@ -19,12 +19,15 @@ export interface Following {
   live: Live;
   /** The connection broke a while ago: the page's own, or pi's. */
   broken: boolean;
+  /** Why the server doesn't let it be followed, in words for people. */
+  trouble: string | null;
 }
 
 /** `on`: the session is live. Off, and for another session, it starts over. */
 export function useLive(id: string, on: boolean): Following {
   const [live, setLive] = useState(EMPTY);
   const [broken, setBroken] = useState(false);
+  const [trouble, setTrouble] = useState<string | null>(null);
   const now = useRef(EMPTY);
 
   useEffect(() => {
@@ -40,6 +43,7 @@ export function useLive(id: string, on: boolean): Following {
       clearTimeout(patience);
       patience = undefined;
       setBroken(false);
+      setTrouble(null);
     };
     const breaks = () => {
       patience ??= setTimeout(() => setBroken(true), PATIENCE_MS);
@@ -73,12 +77,16 @@ export function useLive(id: string, on: boolean): Following {
     const stop = stream(
       `/api/remote/${encodeURIComponent(id)}/stream`,
       EVENTS,
-      (t, data) => {
-        queue.push({ ...(data as object), t } as SessionEvent);
-        if (document.hidden) timer ??= setTimeout(flush, HIDDEN_MS);
-        else frame ||= requestAnimationFrame(flush);
+      {
+        on: (t, data) => {
+          queue.push({ ...(data as object), t } as SessionEvent);
+          if (document.hidden) timer ??= setTimeout(flush, HIDDEN_MS);
+          else frame ||= requestAnimationFrame(flush);
+        },
+        onBreak: breaks,
+        // Offline (409) and gone (404) are for the list to say, which knows when it's back.
+        onRefused: (status, message) => status !== 409 && status !== 404 && setTrouble(message),
       },
-      breaks,
     );
     return () => {
       over = true;
@@ -90,5 +98,5 @@ export function useLive(id: string, on: boolean): Following {
     };
   }, [id, on]);
 
-  return { live, broken };
+  return { live, broken, trouble };
 }

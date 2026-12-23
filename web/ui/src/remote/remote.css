@@ -19,6 +19,12 @@
 }
 .remote-code { padding: 0.15em 0.4em; border-radius: 0.4em; background: color-mix(in srgb, var(--foreground) 7%, transparent); font-family: var(--font-mono); font-size: 13px; }
 
+/* ---- a message and what came after it ---- */
+/* The browser remembers its real height while it's drawn, so nothing moves when it rests. The padding is for focus rings, which
+   would be cut off at its edge. */
+.remote-turn { margin-inline: -8px; padding-inline: 8px; contain-intrinsic-block-size: auto 300px; }
+.remote-turn[data-rests] { content-visibility: auto; }
+
 /* ---- a text of pi ---- */
 /* What follows a text that ends in a code block or a table is as far away as after a paragraph. */
 .remote-text .markdown > .md-group:last-child > :last-child { &:is([data-streamdown], .math-display), > [data-streamdown]:only-child { margin-bottom: 4px; } }

@@ -179,12 +179,12 @@ export interface Sent {
   after: string | null;
 }
 
-/** Takes away what has arrived in the conversation: for each one, the first message with its text that came after it was sent. */
+/** Takes away what has arrived in the conversation: for each one, the first message with its text that came after it was sent. One
+ * that failed can still have arrived: only the answer was lost. */
 export function settle(sent: readonly Sent[], items: readonly Item[]): readonly Sent[] {
   if (!sent.length) return sent;
   const used = new Set<string>();
   const left = sent.filter((m) => {
-    if (m.state === "failed") return true;
     const from = m.after === null ? 0 : placeOf(items, m.after) + 1;
     for (let i = from; i < items.length; i++) {
       const it = items[i]!;

@@ -8,7 +8,7 @@ import { hidePartialFence } from "@/lib/partial-fence";
 import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useSmoothText } from "@/lib/use-smooth-text";
 import { cn } from "@/lib/utils";
-import { memo, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Question } from "./Question";
 import { blocksOf, type Turn } from "./session";
 import { ToolLine } from "./Steps";
@@ -18,16 +18,30 @@ import type { NoteItem, TextItem, ThinkingItem, UserItem } from "./types";
 const NEAR = 6;
 const COPY = "opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=delayed-open]:opacity-100 data-[state=instant-open]:opacity-100 [@media(hover:none)]:opacity-100";
 
+/** Turns before the last few rest once the page was quiet for this long: out of sight they aren't laid out or painted. */
+const REST_MS = 2500;
+const AWAKE = 3;
+function useResting(turns: number, landed: boolean): number {
+  const [resting, setResting] = useState(0);
+  useEffect(() => {
+    if (!landed) return;
+    const t = setTimeout(() => setResting(turns - AWAKE), REST_MS);
+    return () => clearTimeout(t);
+  }, [turns, landed]);
+  return resting;
+}
+
 /** `landed`: the session has been on the page for a moment, so what is new came just now. `busy`: pi works. */
 export function Turns({ turns, landed, busy }: { turns: Turn[]; landed: boolean; busy: boolean }) {
+  const resting = useResting(turns.length, landed);
   return turns.map((t, i) => {
     const before = i > 0 ? (turns[i - 1]!.user?.at ?? null) : null;
     const sep = t.user && needsSeparator(before, t.user.at) ? separatorLabel(t.user.at) : null;
-    return <TurnView key={t.key} turn={t} sep={sep} far={i < turns.length - NEAR} landed={landed} done={!busy || i < turns.length - 1} />;
+    return <TurnView key={t.key} turn={t} sep={sep} far={i < turns.length - NEAR} landed={landed} done={!busy || i < turns.length - 1} rests={i < resting} />;
   });
 }
 
-const TurnView = memo(function TurnView({ turn, sep, far, landed, done }: { turn: Turn; sep: string | null; far: boolean; landed: boolean; done: boolean }) {
+const TurnView = memo(function TurnView({ turn, sep, far, landed, done, rests }: { turn: Turn; sep: string | null; far: boolean; landed: boolean; done: boolean; rests: boolean }) {
   const { user, rest } = turn;
   // Whether a text is still flowing in: what comes after it waits for that, which is a moment at most.
   const [flowing, setFlowing] = useState<ReadonlySet<string>>(() => new Set());
@@ -45,7 +59,7 @@ const TurnView = memo(function TurnView({ turn, sep, far, landed, done }: { turn
   const last = rest[rest.length - 1];
   const answer = done && until < 0 && last?.kind === "text" && !last.open && last.text.trim() ? last.text : null;
   return (
-    <>
+    <div className="remote-turn" data-rests={rests || undefined}>
       {sep && <div className="py-3 text-center text-[13px] text-muted-foreground">{sep}</div>}
       {user && <UserMessage item={user} />}
       {blocks.length > 0 && (
@@ -71,7 +85,7 @@ const TurnView = memo(function TurnView({ turn, sep, far, landed, done }: { turn
           )}
         </Message>
       )}
-    </>
+    </div>
   );
 });
 
@@ -81,7 +95,9 @@ function Appears({ on, children }: { on: boolean; children: (fresh: boolean) => 
   return <div className={cn("min-w-0", fresh && "remote-in")}>{children(fresh)}</div>;
 }
 
-export function Bubble({ text, images = 0, className }: { text: string; images?: number; className?: string }) {
+const Cut = ({ className }: { className?: string }) => <p className={cn("text-[13px] leading-5 text-muted-foreground", className)}>Too long to show all of it here. The rest is in pi.</p>;
+
+export function Bubble({ text, images = 0, cut, className }: { text: string; images?: number; cut?: boolean; className?: string }) {
   return (
     <>
       {images > 0 && <p className="px-1 text-[13px] text-muted-foreground">{images === 1 ? "1 image, only seen in pi" : `${images} images, only seen in pi`}</p>}
@@ -90,6 +106,7 @@ export function Bubble({ text, images = 0, className }: { text: string; images?:
           <div className="break-words whitespace-pre-wrap">{text}</div>
         </MessageContent>
       )}
+      {cut && <Cut className="px-1" />}
     </>
   );
 }
@@ -97,7 +114,7 @@ export function Bubble({ text, images = 0, className }: { text: string; images?:
 const UserMessage = memo(function UserMessage({ item }: { item: UserItem }) {
   return (
     <Message from="user" className="pt-2 pb-0">
-      <Bubble text={item.text} images={item.images} />
+      <Bubble text={item.text} images={item.images} cut={item.cut} />
       <MessageActions className="min-h-7">{item.text && <CopyMessageButton text={item.text} side="bottom" iconClassName="size-3.5" className={COPY} />}</MessageActions>
     </Message>
   );
@@ -135,6 +152,7 @@ const Written = memo(function Written({ item, fresh, flows }: { item: TextItem; 
       <MessageResponse from="end" isAnimating={on} fade={fade}>
         {on ? hidePartialFence(text) : text}
       </MessageResponse>
+      {item.cut && !on && <Cut className="mt-2" />}
     </div>
   );
 });

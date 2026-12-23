@@ -21,7 +21,13 @@ export interface Row {
   replies: boolean | null;
 }
 
-interface Of<K extends string> { kind: K; id: string; at: number }
+interface Of<K extends string> {
+  kind: K;
+  id: string;
+  at: number;
+  /** Something of it was left out: of a command's output the beginning. */
+  cut?: boolean;
+}
 export interface UserItem extends Of<"user"> { text: string; images?: number; from?: "pi" | "hic" }
 export interface TextItem extends Of<"text"> { text: string; open?: boolean }
 export interface ThinkingItem extends Of<"thinking"> { text: string; open?: boolean; ms?: number | null }
@@ -37,9 +43,8 @@ export interface ToolItem extends Of<"tool"> {
   add?: number;
   del?: number;
   lines?: number;
-  /** The end of what it wrote; `cut`: the beginning is missing. */
+  /** The end of what it wrote. */
   out?: string;
-  cut?: boolean;
   results?: Array<{ title?: string; url: string; text?: string; date?: string }>;
   page?: { url: string; title?: string };
 }

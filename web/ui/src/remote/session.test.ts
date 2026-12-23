@@ -100,9 +100,9 @@ describe("messages from here", () => {
     expect(settle(list, [user("a"), user("b", "go on", "hic")]).map((m) => m.key)).toEqual(["2"]);
     expect(settle(list, [user("a"), user("b", "go on", "hic"), user("c", " go on\n", "hic")])).toEqual([]);
   });
-  test("not by what was typed in pi, and not when it didn't arrive", () => {
-    const list = [sent("1", "go on", null, "failed"), sent("2", "go on", null)];
+  test("not by what was typed in pi; also when only pi's answer was lost", () => {
+    const list = [sent("1", "go on", null, "failed"), sent("2", "stop", null)];
     expect(settle(list, [user("b", "go on", "pi")])).toBe(list);
-    expect(settle(list, [user("b", "go on", "hic")]).map((m) => m.key)).toEqual(["1"]);
+    expect(settle(list, [user("b", "go on", "hic")]).map((m) => m.key)).toEqual(["2"]);
   });
 });

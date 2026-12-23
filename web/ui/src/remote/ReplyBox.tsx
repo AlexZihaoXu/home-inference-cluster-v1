@@ -7,6 +7,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { draftOf, saveDraft } from "./drafts";
 
 const MOST_PX = 240;
+/** The server takes this many characters. */
+const MOST = 64_000;
 
 export function ReplyBox({ id, where, working, off, onSend, onStop }: {
   id: string;
@@ -37,7 +39,8 @@ export function ReplyBox({ id, where, working, off, onSend, onStop }: {
     if (!working) setStopping(false);
   }, [working]);
 
-  const can = !off && text.trim() !== "";
+  const over = text.trim().length - MOST;
+  const can = !off && text.trim() !== "" && over <= 0;
   const send = () => {
     if (!can) return;
     onSend(text.trim());
@@ -48,7 +51,7 @@ export function ReplyBox({ id, where, working, off, onSend, onStop }: {
     setStopping(true);
     onStop().catch(() => setStopping(false));
   };
-  return (
+  const box = (
     <div className="remote-in flex items-end gap-1.5 rounded-[28px] border bg-card p-2 shadow-[0_2px_12px_rgba(0,0,0,0.05)]">
       <textarea
         ref={area}
@@ -86,6 +89,12 @@ export function ReplyBox({ id, where, working, off, onSend, onStop }: {
       >
         <ArrowUpIcon className="size-[18px]" strokeWidth={2.25} />
       </button>
+    </div>
+  );
+  return (
+    <div>
+      {box}
+      {over > 0 && <p role="alert" className="px-2 pt-2 text-[13px] leading-5 text-destructive">Too long by {over.toLocaleString("en-US")} {over === 1 ? "character" : "characters"}. A message can have {MOST.toLocaleString("en-US")}.</p>}
     </div>
   );
 }

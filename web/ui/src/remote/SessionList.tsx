@@ -11,7 +11,7 @@ import { remote } from "./calls";
 import { HowToBegin } from "./HowToBegin";
 import { Mark } from "./Mark";
 import { byComputer, type Computer } from "./list";
-import { forget, reload, useRows } from "./rows";
+import { forget, reload, useRows, useTrouble } from "./rows";
 import type { Row } from "./types";
 import { useNow } from "./use-now";
 import { stateOf } from "./words";
@@ -24,7 +24,8 @@ export function SessionList({ path, go, alone }: { path: string; go: (to: string
   const rows = useRows();
   const now = useNow();
   const computers = useMemo(() => byComputer(rows ?? []), [rows]);
-  if (!rows) return null;
+  const trouble = useTrouble();
+  if (!rows) return trouble && <p role="alert" className="px-2.5 pt-2 leading-5 text-pretty text-muted-foreground">{trouble}</p>;
   if (!rows.length) return alone ? <HowToBegin className="px-3 pt-[12vh]" /> : <p className="px-2.5 pt-2 text-muted-foreground">No shared sessions</p>;
 
   /** Off the page first, then on the server. */

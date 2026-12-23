@@ -45,7 +45,7 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
   const [ended, setEnded] = useState(false);
   const listed = !!row?.live;
   const away = useLasting(!listed, AWAY_MS);
-  const { live, broken } = useLive(id, listed || (!away && !ended));
+  const { live, broken, trouble } = useLive(id, listed || (!away && !ended));
   const over = live.gone !== null && live.gone !== "lost" && !listed;
   useEffect(() => setEnded(over), [over]);
   const offline = away || over || row === null;
@@ -80,7 +80,7 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {items === null ? (
-        <Waiting where={where} />
+        <Waiting where={where} trouble={trouble} />
       ) : (
         <Conversation resize={landed ? "smooth" : "instant"} className="remote-in" data-still={offline || broken || live.state === "idle" || undefined}>
           <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-6 pb-10 md:px-6">
@@ -140,7 +140,8 @@ function Thinks({ live, on }: { live: Live; on: boolean }) {
   return <div className="pending-dot my-2 shrink-0" aria-label="Working" />;
 }
 
-function Waiting({ where }: { where: string }) {
+function Waiting({ where, trouble }: { where: string; trouble: string | null }) {
+  if (trouble) return <p role="alert" className="remote-in m-auto max-w-sm p-6 text-center text-[15px] leading-6 text-pretty text-muted-foreground">{trouble}</p>;
   return (
     <div className="flex flex-1 items-center justify-center p-6">
       <p className="remote-late flex items-center gap-3 text-[15px] text-muted-foreground" role="status">
@@ -160,7 +161,7 @@ function SentMessage({ m, working, again, onDrop }: { m: Sent; working: boolean;
       <MessageActions className="min-h-7 max-w-full justify-end px-1 text-[13px] leading-5 text-muted-foreground">
         {m.state === "failed" ? (
           <>
-            <span className="min-w-0 text-destructive" role="alert">It didn't arrive. {m.why}</span>
+            <span className="min-w-0 text-destructive" role="alert">{m.why}</span>
             {again && (
               <Button variant="ghost" size="sm" className="h-7 rounded-full px-2.5 text-[13px] text-foreground" onClick={again}>
                 <RotateCwIcon className="!size-3.5" aria-hidden />
