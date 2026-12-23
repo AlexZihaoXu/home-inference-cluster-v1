@@ -41,7 +41,7 @@ export type What = "all" | "plugin";
 /** What this package consists of; anything else in its folder isn't ours to delete. */
 const OURS = [
   "package.json", "hic.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", "state.json",
-  ...["feed", "index", "items", "json", "link", "look", "permission", "protocol", "questions", "remove", "secrets", "share", "view", "waiting"].map((n) => `src/${n}.ts`),
+  ...["feed", "index", "items", "json", "link", "look", "permission", "protocol", "provider", "questions", "remove", "secrets", "share", "threads", "view", "waiting"].map((n) => `src/${n}.ts`),
 ];
 
 const real = (p: string): string => { try { return realpathSync(p); } catch { return resolve(p); } };
