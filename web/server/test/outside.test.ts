@@ -9,10 +9,11 @@ import type { Subprocess } from "bun";
 import OpenAI from "openai";
 import { createApp, type App } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
-import { KEY_PREFIX, MAX_KEYS } from "../src/keys/store.ts";
-import { chunkFor } from "../src/outside/answer.ts";
+import { KEY_PREFIX, Keys, MAX_KEYS } from "../src/keys/store.ts";
+import { chunkFor, type Piece } from "../src/outside/answer.ts";
 import { Talk } from "../src/nodes/threads.ts";
 import { ApiError } from "../src/outside/errors.ts";
+import { evenly } from "../src/outside/even.ts";
 import { AT_ONCE, Limits, MAX_BODY, PERSON_AT_ONCE } from "../src/outside/limits.ts";
 import { bodyForNode } from "../src/outside/request.ts";
 import { drawPng } from "../src/photos/stub.ts";
@@ -113,6 +114,132 @@ class Site {
 const errorOf = async (r: Response) => [r.status, ((await r.json()) as Json).error.code] as const;
 const events = (text: string) => text.split("\n\n").filter((l) => l.startsWith("data: ")).map((l) => (l === "data: [DONE]" ? "done" : (JSON.parse(l.slice(6)) as Json)));
 const textOf = (list: Array<Json | string>, field = "content") => list.map((e) => (typeof e === "string" ? "" : (e.choices?.[0]?.delta?.[field] ?? ""))).join("");
+
+describe("an even pace for programs", () => {
+  const text = (content: string): Piece => ({ chunk: { choices: [{ delta: { content } }] } });
+  /** Reads it, with when each piece came. */
+  const read = async (from: AsyncGenerator<Piece>) => {
+    const out: { p: Piece; at: number }[] = [];
+    const t0 = performance.now();
+    for await (const p of from) out.push({ p, at: performance.now() - t0 });
+    return out;
+  };
+  const bursts = async function* (n: number, tail: Piece[]): AsyncGenerator<Piece> {
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < 20; k++) {
+        yield text(`${i}.${k} `);
+        await Bun.sleep(10);
+      }
+      if (i < n - 1) for (let k = 0; k < 4; k++) {
+        yield "alive";
+        await Bun.sleep(50);
+      }
+    }
+    yield* tail;
+  };
+  const most = (got: { p: Piece; at: number }[]) => Math.max(...got.filter((g) => g.p !== "alive").map((g, i, all) => (i ? g.at - all[i - 1]!.at : 0)));
+
+  test("the same pieces in the same order, without the pauses; nobody waits: at once", async () => {
+    const tail: Piece[] = [{ chunk: { choices: [{ delta: {}, finish_reason: "stop" }] } }, "done"];
+    const round = { ms: 420, share: 0.5 };
+    const [even, plain] = await Promise.all([read(evenly(bursts(5, tail), () => round)), read(evenly(bursts(5, tail), () => null))]);
+    const said = (got: typeof even) => got.map((g) => g.p).filter((p) => p !== "alive");
+    expect(said(even)).toEqual(said(plain));
+    expect(most(plain)).toBeGreaterThan(180);
+    expect(most(even)).toBeLessThan(150);
+    // The end isn't later.
+    expect(even.at(-1)!.at - plain.at(-1)!.at).toBeLessThan(120);
+  });
+
+  test("a tool call goes out at once with the text before it, and so does an error", async () => {
+    const call: Piece = { chunk: { choices: [{ delta: { tool_calls: [{ index: 0, id: "c", function: { name: "f", arguments: "{" } }] } }] } };
+    let called = 0;
+    const from = async function* (): AsyncGenerator<Piece> {
+      for (let k = 0; k < 60; k++) {
+        yield text("some text ");
+        await Bun.sleep(5);
+      }
+      called = performance.now();
+      yield call;
+      await Bun.sleep(300);
+      yield text("more");
+      throw new Error("broke off");
+    };
+    const got: Piece[] = [];
+    let heard = 0;
+    const run = (async () => {
+      for await (const p of evenly(from(), () => ({ ms: 5000, share: 0.5 }))) {
+        got.push(p);
+        if (p === call) heard = performance.now();
+      }
+    })();
+    expect(await run.catch((e: Error) => e.message)).toBe("broke off");
+    expect(heard - called).toBeLessThan(50);
+    expect([got.indexOf(call), got.length]).toEqual([60, 62]);
+  });
+
+  test("a client that goes away or reads slowly: the source is left, and what waits has an end", async () => {
+    let made = 0;
+    let left = false;
+    const endless = async function* (): AsyncGenerator<Piece> {
+      try {
+        for (;;) {
+          made++;
+          yield text("x");
+          if (made % 100 === 0) await Bun.sleep(0);
+        }
+      } finally {
+        left = true;
+      }
+    };
+    const it = evenly(endless(), () => null);
+    await it.next();
+    await Bun.sleep(100);
+    const was = made;
+    await Bun.sleep(50);
+    expect([made - was, made < 5000]).toEqual([0, true]);
+    await it.return(undefined);
+    await until(() => left);
+  });
+
+  test("it's a setting of the account, off at first, and only one's own", async () => {
+    const s = new Site();
+    const [ada, bo] = [s.person("Ada"), s.person("Bo")];
+    const kept = (p: typeof ada) => new Keys(s.app.store.db).evenFor(p.id);
+    const mine = async (p: typeof ada) => (await p.ask("GET", "/api/session")).body.user.evenApi;
+    expect([await mine(ada), kept(ada)]).toEqual([false, false]);
+    expect((await ada.ask("PATCH", "/api/account", { evenApi: true })).body.user).toMatchObject({ name: "Ada", evenApi: true });
+    expect([await mine(ada), await mine(bo), kept(ada), kept(bo)]).toEqual([true, false, true, false]);
+    for (const evenApi of ["yes", 1, null]) expect((await ada.ask("PATCH", "/api/account", { evenApi })).status).toBe(400);
+    expect((await ada.ask("PATCH", "/api/account", { name: "Ada L" })).body.user).toMatchObject({ name: "Ada L", evenApi: true });
+  });
+
+  test("two programs on one slot: with it the pauses are gone, and the answer is the same", async () => {
+    const s = new Site(slow, { slice_tokens: 60 });
+    const [ada, bo] = [s.person("Ada"), s.person("Bo")];
+    await ada.ask("PATCH", "/api/account", { evenApi: true });
+    const gaps = async (secret: string) => {
+      const r = await s.chat(secret, { stream: true, messages: [{ role: "user", content: "/long" }] });
+      const dec = new TextDecoder();
+      let [all, last, longest, seen] = ["", 0, 0, 0];
+      for await (const b of r.body as unknown as AsyncIterable<Uint8Array>) {
+        const t = dec.decode(b, { stream: true });
+        all += t;
+        if (!t.includes('"content":"') || ++seen < 80) continue;
+        if (last) longest = Math.max(longest, performance.now() - last);
+        last = performance.now();
+        if (seen > 330) break; // enough of it; the rest isn't written
+      }
+      return { longest, text: textOf(events(all.slice(0, all.lastIndexOf("\n\n") + 2))) };
+    };
+    const [a, b] = await Promise.all([ada.key().then((k) => gaps(k.secret)), bo.key().then((k) => gaps(k.secret))]);
+    const same = Math.min(a.text.length, b.text.length);
+    expect(same).toBeGreaterThan(500);
+    expect(a.text.slice(0, same)).toBe(b.text.slice(0, same));
+    expect(b.longest).toBeGreaterThan(400);
+    expect(a.longest).toBeLessThan(b.longest * 0.6);
+  }, 60_000);
+});
 
 describe("setting up a coding agent", () => {
   test("with a key: the models as lines, and each agent's settings with the address it was asked at", async () => {

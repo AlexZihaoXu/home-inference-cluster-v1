@@ -56,6 +56,11 @@ export class Keys {
     return this.db.query<{ name: string }, [string]>("SELECT name FROM api_keys WHERE id = ?").get(id)?.name ?? null;
   }
 
+  /** Whether its owner wants answers to programs at an even pace (outside/even.ts). Asked while they run: it can change. */
+  evenFor(userId: string): boolean {
+    return this.db.query<{ even_api: number }, [string]>("SELECT even_api FROM users WHERE id = ?").get(userId)?.even_api === 1;
+  }
+
   private nameFor(userId: string, raw: unknown, except = ""): string {
     const name = checkName(raw);
     if ([...name].length > MAX_KEY_NAME) throw new Refused(`Use at most ${MAX_KEY_NAME} characters.`, "name");

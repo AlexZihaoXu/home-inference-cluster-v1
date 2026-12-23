@@ -15,6 +15,8 @@ export interface Account {
   role: "admin" | "user";
   /** Signed in with a temporary password: nothing else works until they have chosen their own. */
   mustChangePassword: boolean;
+  /** Answers to their API keys come at an even pace, too. */
+  evenApi: boolean;
 }
 
 /** Whether the first admin can be created. */
@@ -573,6 +575,7 @@ export const api = {
   signOutEverywhere: () => call<{ ok: true }>("POST", "/api/account/sign-out-everywhere", {}),
   firstPassword: (password: string) => call<Entered>("POST", "/api/account/first-password", { password }),
   rename: (name: string) => call<Entered>("PATCH", "/api/account", { name }),
+  setEvenApi: (evenApi: boolean) => call<Entered>("PATCH", "/api/account", { evenApi }),
   changePassword: (current: string, password: string) => call<Entered>("POST", "/api/account/password", { current, password }),
   keys: () => call<{ keys: ApiKey[]; max: number; models: OfferedModel[] }>("GET", "/api/keys"),
   /** `secret`: the key itself, only now. */

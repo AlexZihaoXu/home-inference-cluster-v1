@@ -4,6 +4,7 @@
 // another node, and the caller only notices a wait. It gets the bare model: no system prompt, tools or files of ours.
 // Nothing of what is asked or answered is stored or logged here; the ledger gets numbers.
 
+import type { Round } from "../node-queue.ts";
 import { clientAddress } from "../accounts/routes.ts";
 import { Throttle } from "../accounts/throttle.ts";
 import type { Config } from "../config.ts";
@@ -16,6 +17,7 @@ import { Talk } from "../nodes/threads.ts";
 import type { Server } from "bun";
 import { later, pieces, QUIET, type Quiet, streamed, whole } from "./answer.ts";
 import { ENCODINGS, readBody } from "./body.ts";
+import { evenly } from "./even.ts";
 import { ApiError, bad, fromNode, threadUnknown } from "./errors.ts";
 import { Limits, MAX_BODY } from "./limits.ts";
 import { type Asked, bodyForNode, parseBody, readAsked } from "./request.ts";
@@ -199,6 +201,7 @@ export class Outside {
     const seat = this.limits.enter(key.id, key.user_id);
     const stop = new AbortController();
     let reply: Reply | null = null;
+    let round: Round | null = null;
     let ended = false;
     const over = () => {
       if (ended) return;
@@ -236,6 +239,7 @@ export class Outside {
         chat: `key:${key.id}`, person: key.user_id, category: "key", since,
         // Asked each time: it can be renamed while this runs. A deleted key keeps its last name.
         key: { id: key.id, get name() { return keys.nameOf(key.id) ?? still.name; } },
+        onRound: (r) => (round = r),
       });
       const { send } = reply;
       /** What the program can go on from, if it asked. */
@@ -247,7 +251,7 @@ export class Outside {
         return pieces(res.body);
       };
       if (asked.stream) {
-        const out = streamed(await begin(), asked.usage, { why, left, over, failed });
+        const out = streamed(evenly(await begin(), () => (round && keys.evenFor(key.user_id) ? round : null)), asked.usage, { why, left, over, failed });
         return new Response(out, { headers: { ...named(), "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" } });
       }
       const quiet = this.d.quiet ?? QUIET;

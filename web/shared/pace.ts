@@ -1,6 +1,7 @@
 // An even pace for a reply that takes turns with others at the node: it's written in bursts with pauses in between. What
 // arrives is held back a little and given out at the average over one round (a burst and its pause), so that the text goes on
-// evenly, about half a round behind. No React and no clock here, so it can be tested with bun test.
+// evenly, about half a round behind. The page uses it for chats (ui/src/lib/use-run.ts), the server for programs
+// (server/src/outside/even.ts). It has no clock of its own.
 
 /** One round of all who take turns, in ms, and the part of it in which this reply writes; null: nobody waits. */
 export interface Round { ms: number; share: number }

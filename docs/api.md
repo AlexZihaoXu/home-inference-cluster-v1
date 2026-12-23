@@ -127,7 +127,8 @@ out of range.
 ## 5. Waiting
 
 Programs and chats share the same nodes and take turns: a long answer is written in slices, and after each one it's
-someone else's turn. To the program that is only a pause.
+someone else's turn. To the program that is only a pause. If you read along, switch on Settings, General, "Even pace for API keys": then
+streamed text comes at a steady speed instead, a few seconds behind. Tool calls and the end still come at once.
 
 - **Prefer streams** (`"stream": true`), above all for long answers: over the internet, connections on which nothing comes for a
   minute or two are often cut.

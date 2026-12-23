@@ -1,7 +1,7 @@
 // SQLite storage (bun:sqlite): users, chats, the message tree, attachments, runs and run events.
 
 import { Database } from "bun:sqlite";
-import { migrateAccounts, migrateAllowed, migrateTemporaryPasswords } from "./accounts/migration.ts";
+import { migrateAccounts, migrateAllowed, migrateEvenApi, migrateTemporaryPasswords } from "./accounts/migration.ts";
 import type { FileRow } from "./files/state.ts";
 import { migrateKeys } from "./keys/migration.ts";
 import { migrateNodes } from "./nodes/migration.ts";
@@ -258,6 +258,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateAllowed,
   // 18: pi sessions on people's computers (remote/rows.ts).
   migrateRemote,
+  // 19: answers to API keys at an even pace.
+  migrateEvenApi,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */

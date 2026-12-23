@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Pace, REST_MS, type Round } from "./pace";
+import { Pace, REST_MS, type Round } from "../../../shared/pace";
 
 /** A reply that writes for `burst` ms and pauses for `pause` ms, seen at 60 frames a second. */
 function run(o: { burst: number; pause: number; rounds: number; round: Round | null; perMs?: number; from?: number }) {

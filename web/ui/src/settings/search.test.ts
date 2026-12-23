@@ -14,8 +14,8 @@ test("finds settings by name and by what they're about", () => {
   expect(findSettings("usage", ALL)).toEqual([{ section: "usage", titles: [] }, { section: "all-usage", titles: [] }]);
   expect(findSettings("first token", ALL)).toEqual([{ section: "requests", titles: [] }]);
   expect(findSettings("requests", ALL).map((s) => s.section)).toEqual(["usage", "all-usage", "requests"]);
-  expect(findSettings("api", MINE)).toEqual([{ section: "keys", titles: ["Create key", "Address", "Model name", "Example", "Set up a coding agent"] }]);
-  expect(findSettings("opencode", MINE)).toEqual([{ section: "keys", titles: ["Set up a coding agent"] }]);
+  expect(findSettings("api", MINE)).toEqual([{ section: "general", titles: ["Even pace for API keys"] }, { section: "keys", titles: ["Create key", "Address", "Model name", "Example", "Set up a coding agent"] }]);
+  expect(findSettings("opencode", MINE)).toEqual([{ section: "general", titles: ["Even pace for API keys"] }, { section: "keys", titles: ["Set up a coding agent"] }]);
   expect(findSettings("python", MINE)).toEqual([{ section: "keys", titles: ["Example"] }]);
   expect(findSettings("share", MINE)).toEqual([{ section: "shared", titles: [] }]);
   expect(findSettings("public links", ALL)).toEqual([{ section: "shared", titles: [] }, { section: "server", titles: ["Public links"] }]);

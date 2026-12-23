@@ -3,7 +3,7 @@
 // load the first event is a snapshot of the reply so far.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pace, type Round as TurnRound } from "./pace";
+import { Pace, type Round as TurnRound } from "../../../shared/pace";
 import { prefs } from "./prefs";
 import { checkSession } from "./session";
 import type { AnswerStats, FileDraft, Phase, Progress, Round, RunSnapshot, Step, StepView } from "./api";
@@ -106,7 +106,7 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
       }
     };
 
-    // While it takes turns with others, what comes is given out at an even pace (lib/pace.ts), all in its order.
+    // While it takes turns with others, what comes is given out at an even pace (shared/pace.ts), all in its order.
     const pace = new Pace();
     let round: TurnRound | null = null;
     let raf = 0;

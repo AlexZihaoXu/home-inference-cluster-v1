@@ -64,3 +64,9 @@ export function migrateAllowed(db: Database) {
     );
   `);
 }
+
+/** Migration 19: whether answers to someone's API keys come at an even pace (outside/even.ts). */
+export function migrateEvenApi(db: Database) {
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(users)").all().map((c) => c.name);
+  if (!cols.includes("even_api")) db.exec("ALTER TABLE users ADD COLUMN even_api INTEGER NOT NULL DEFAULT 0");
+}

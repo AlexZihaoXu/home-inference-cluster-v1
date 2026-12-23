@@ -3,8 +3,10 @@
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { resetAppearance, setAppearance, useAppearance } from "@/lib/appearance";
+import { api } from "@/lib/api";
 import { parseHex } from "@/lib/color";
 import { setPrefs, usePrefs } from "@/lib/prefs";
+import { entered } from "@/lib/session";
 import { presetById, PRESETS, SWATCHES, tokens, type Mode, type Preset, type PresetId } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
@@ -55,7 +57,7 @@ function AppearanceSettings() {
 
 function AnswerSettings() {
   const { widgets, even } = usePrefs();
-  const { boot } = useApp();
+  const { boot, user, notify } = useApp();
   const id = useId();
   return (
     <>
@@ -73,6 +75,16 @@ function AnswerSettings() {
     </Row>
     <Row id={`${id}-even`} title="Even pace" description="When several replies take turns, text appears at a steady speed, a few seconds behind, instead of in bursts with pauses">
       <Switch.Root checked={even} onCheckedChange={(on) => setPrefs({ even: on })} aria-labelledby={`${id}-even`} className="wg-switch">
+        <Switch.Thumb className="wg-switch-thumb" />
+      </Switch.Root>
+    </Row>
+    <Row id={`${id}-even-api`} title="Even pace for API keys" description="The same for pi, opencode and other programs that use your API keys. Tool calls and the end of a reply still come at once. Saved in your account." sub>
+      <Switch.Root
+        checked={user.evenApi}
+        onCheckedChange={(on) => void api.setEvenApi(on).then(({ user: u }) => entered(u), (err: Error) => notify(err.message))}
+        aria-labelledby={`${id}-even-api`}
+        className="wg-switch"
+      >
         <Switch.Thumb className="wg-switch-thumb" />
       </Switch.Root>
     </Row>

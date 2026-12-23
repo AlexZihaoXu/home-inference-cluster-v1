@@ -22,6 +22,8 @@ export interface UserRow {
   disabled: number;
   /** Signed in with a temporary password: nothing else works until they have chosen their own. */
   must_change_password: number;
+  /** Answers to their API keys come at an even pace. */
+  even_api: number;
   last_used_at: number | null;
   created_at: number;
 }
@@ -151,6 +153,10 @@ export class Accounts {
       for (const u of this.db.query<{ id: string }, []>("SELECT id FROM users WHERE email_key IS NULL").all()) this.deleteRows(u.id);
       return this.insert(a, "admin");
     });
+  }
+
+  setEvenApi(id: string, on: boolean) {
+    this.db.query("UPDATE users SET even_api = ? WHERE id = ?").run(on ? 1 : 0, id);
   }
 
   rename(id: string, name: string) {

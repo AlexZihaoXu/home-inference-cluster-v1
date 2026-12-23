@@ -6,7 +6,7 @@ import { type ApiError, cutOff, fromNode } from "./errors.ts";
 type Json = Record<string, any>;
 
 /** What comes in: a chunk, a sign of life, or the proper end. */
-type Piece = { chunk: Json } | "alive" | "done";
+export type Piece = { chunk: Json } | "alive" | "done";
 
 export async function* pieces(body: ReadableStream<Uint8Array>): AsyncGenerator<Piece> {
   const dec = new TextDecoder();

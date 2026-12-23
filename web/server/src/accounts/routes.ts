@@ -73,8 +73,8 @@ export function clientAddress(req: Request, connection: string | undefined, head
   return `${Buffer.from(b.slice(0, 8)).toString("hex")}/64`;
 }
 
-const me = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, role: u.role, mustChangePassword: u.must_change_password === 1 });
-const person = (u: UserRow) => ({ ...me(u), disabled: u.disabled === 1, createdAt: u.created_at, lastUsedAt: u.last_used_at });
+const me = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, role: u.role, mustChangePassword: u.must_change_password === 1, evenApi: u.even_api === 1 });
+const person = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, role: u.role, mustChangePassword: u.must_change_password === 1, disabled: u.disabled === 1, createdAt: u.created_at, lastUsedAt: u.last_used_at });
 
 export interface AccountDeps {
   config: Config;
@@ -286,7 +286,9 @@ export function accountRoutes(d: AccountDeps): Route[] {
     }))),
 
     signedIn("PATCH", "/api/account", (c, who) => {
-      accounts.rename(who.user.id, checkName(c.body.name));
+      const { name, evenApi } = c.body;
+      if (typeof evenApi === "boolean") accounts.setEvenApi(who.user.id, evenApi);
+      if (name !== undefined || typeof evenApi !== "boolean") accounts.rename(who.user.id, checkName(name));
       return json({ user: me(accounts.user(who.user.id)!) });
     }),
 

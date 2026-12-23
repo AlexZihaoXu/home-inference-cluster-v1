@@ -9,6 +9,7 @@ WORKDIR /src/ui
 COPY ui/package.json ui/bun.lock ui/bunfig.toml ./
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY ui/ ./
+COPY shared/ /src/shared/
 # Test data for the parser and the drawing: the mock's samples, and what counts as a <photos> tag.
 COPY dev/ /src/dev/
 
@@ -25,6 +26,7 @@ WORKDIR /src/server
 COPY server/package.json server/bun.lock server/bunfig.toml ./
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY server/ ./
+COPY shared/ /src/shared/
 COPY dev/ /src/dev/
 # The package for pi, which the server hands out (server/src/connect/pi-package.ts). It's outside of web/, so it comes as a
 # build context of its own: the compose files name it, `docker build` needs --build-context pi-package=remote/pi.
