@@ -75,6 +75,11 @@ const IMAGE_TYPES: Array<{ mime: string; ext: string; test: (b: Uint8Array) => b
   // PNG and JPEG only: the node and engine refuse WebP and others. The browser converts them first.
 ];
 
+/** Replies being written for one person at the same time, over all their chats. */
+export const REPLIES_AT_ONCE = 5;
+/** Streams that one person has open, over all tabs and devices. A page has one while a reply is written. */
+export const STREAMS_AT_ONCE = 20;
+
 /** The node's finish reason as pi reports it ("stop", "length", …), from the stored usage. */
 function stopReasonOf(usage: string | null): string | null {
   if (!usage) return null;
@@ -464,7 +469,10 @@ export function createApp(
   }
 
   /** What an open stream does when its session has ended, by session. */
-  const streams = new Map<() => void, { session: string; admin?: boolean }>();
+  const streams = new Map<() => void, { session: string; user: string; admin?: boolean }>();
+  function assertRoomForStream(userId: string) {
+    if ([...streams.values()].filter((s) => s.user === userId).length >= STREAMS_AT_ONCE) throw new HttpError(429, `This app is open too often: at most ${STREAMS_AT_ONCE} pages of yours can follow a reply at the same time. Close some.`, undefined, { "Retry-After": "5" });
+  }
   function sessionsEnded() {
     const users = new Map<string, ReturnType<Accounts["sessionUser"]>>();
     for (const [close, { session, admin }] of streams) {
@@ -493,11 +501,15 @@ export function createApp(
     runs.endNow(chatId);
     if (runs.isBusy(chatId)) throw new HttpError(409, "a reply is still being written");
   }
+  function assertRoomForReply(userId: string) {
+    if (runs.activeChats().filter((id) => store.chatOfAnyone(id)?.user_id === userId).length >= REPLIES_AT_ONCE) throw new HttpError(429, `${REPLIES_AT_ONCE} replies are being written for you already. Wait until one is finished, or stop one.`);
+  }
 
   // ---- handlers ----
 
   function send(chat: ChatRow, body: Record<string, unknown>) {
     assertIdle(chat.id);
+    assertRoomForReply(chat.user_id);
     const text = typeof body.text === "string" ? body.text : "";
     const attIds = Array.isArray(body.attachments) ? body.attachments.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
     if (!text.trim() && attIds.length === 0) throw new HttpError(400, "empty message");
@@ -538,6 +550,7 @@ export function createApp(
 
   function retry(chat: ChatRow, body: Record<string, unknown>) {
     assertIdle(chat.id);
+    assertRoomForReply(chat.user_id);
     const target = typeof body.messageId === "string" ? store.getMessage(body.messageId) : null;
     if (!target || target.chat_id !== chat.id || target.role !== "assistant" || !target.parent_id) {
       throw new HttpError(400, "pick a reply to retry");
@@ -748,6 +761,7 @@ export function createApp(
     const last = parseEventId(req.headers.get("last-event-id") ?? url.searchParams.get("last"));
     const run = runs.get(chat.id);
     if (chat.incognito) store.extendIncognito(chat.id, ttl);
+    if (run) assertRoomForStream(me.user.id);
     const enc = new TextEncoder();
     let cleanup = () => {};
     const body = new ReadableStream<Uint8Array>({
@@ -782,7 +796,7 @@ export function createApp(
           write(`${e.seq ? `id: ${r.id}:${e.seq}\n` : ""}event: ${e.type}\ndata: ${JSON.stringify(e.data)}\n\n`);
           if (e.type === "closed") close();
         };
-        streams.set(close, { session: me.session });
+        streams.set(close, { session: me.session, user: me.user.id });
         write("retry: 1500\n\n");
         if (!run) {
           write("event: idle\ndata: {}\n\n");
@@ -881,7 +895,7 @@ export function createApp(
     ...nodeRoutes({
       pool: nodes, store: nodeStore, models,
       follow: (me, close) => {
-        streams.set(close, { session: me.session, admin: true });
+        streams.set(close, { session: me.session, user: me.user.id, admin: true });
         return () => void streams.delete(close);
       },
     }),

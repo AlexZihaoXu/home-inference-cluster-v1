@@ -5,6 +5,8 @@ import { ApiError } from "./errors.ts";
 
 /** Requests at the same time with one key, the waiting ones too. */
 export const AT_ONCE = 10;
+/** The same over all keys of one person. */
+export const PERSON_AT_ONCE = 20;
 const MIB = 1024 * 1024;
 /** One request's body: what a node takes (docs/node-api.md, max_body_mib). */
 export const MAX_BODY = 32 * MIB;
@@ -14,6 +16,7 @@ const ALL_BYTES = 96 * MIB;
 
 export class Limits {
   private readonly requests = new Map<string, number>();
+  private readonly people = new Map<string, number>();
   private readonly bytes = new Map<string, number>();
   private all = 0;
 
@@ -21,7 +24,9 @@ export class Limits {
   enter(key: string, person: string): { take: (n: number) => void; leave: () => void } {
     const now = this.requests.get(key) ?? 0;
     if (now >= AT_ONCE) throw new ApiError(429, "too_many_requests", `At most ${AT_ONCE} requests at the same time with one key. Wait for one to finish.`, null, 5);
+    if ((this.people.get(person) ?? 0) >= PERSON_AT_ONCE) throw new ApiError(429, "too_many_requests", `At most ${PERSON_AT_ONCE} requests at the same time over all your keys. Wait for one to finish.`, null, 5);
     this.requests.set(key, now + 1);
+    add(this.people, person, 1);
     let [held, over] = [0, false];
     return {
       take: (n) => {
@@ -38,13 +43,14 @@ export class Limits {
         this.all -= held;
         add(this.bytes, person, -held);
         add(this.requests, key, -1);
+        add(this.people, person, -1);
       },
     };
   }
 
   /** Nothing is held any more (for tests). */
   get idle(): boolean {
-    return this.requests.size === 0 && this.bytes.size === 0 && this.all === 0;
+    return this.requests.size === 0 && this.people.size === 0 && this.bytes.size === 0 && this.all === 0;
   }
 }
 

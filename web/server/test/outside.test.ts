@@ -12,7 +12,7 @@ import { parseConfig } from "../src/config.ts";
 import { KEY_PREFIX, MAX_KEYS } from "../src/keys/store.ts";
 import { chunkFor } from "../src/outside/answer.ts";
 import { ApiError } from "../src/outside/errors.ts";
-import { AT_ONCE, Limits, MAX_BODY } from "../src/outside/limits.ts";
+import { AT_ONCE, Limits, MAX_BODY, PERSON_AT_ONCE } from "../src/outside/limits.ts";
 import { bodyForNode } from "../src/outside/request.ts";
 import { drawPng } from "../src/photos/stub.ts";
 import { fetchAs } from "./helpers.ts";
@@ -734,6 +734,19 @@ describe("limits", () => {
     await Promise.all(all);
     await until(() => s.app.outside.limits.idle);
   }, 20_000);
+
+  test("requests at the same time over all of one person's keys; others don't notice", () => {
+    const l = new Limits();
+    const seats = [...Array(PERSON_AT_ONCE)].map((_, i) => l.enter(`k${i % 3}`, "ada"));
+    expect(() => l.enter("k3", "ada")).toThrow(/over all your keys/);
+    seats.push(l.enter("k4", "bob"));
+    seats[0]!.leave();
+    seats[0]!.leave();
+    seats.push(l.enter("k3", "ada"));
+    expect(() => l.enter("k3", "ada")).toThrow(/over all your keys/);
+    seats.forEach((s) => s.leave());
+    expect(l.idle).toBe(true);
+  });
 
   test("bytes held for one person and for all; all of it given back", () => {
     const l = new Limits();

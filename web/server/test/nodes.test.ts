@@ -391,7 +391,7 @@ describe("choosing", () => {
     await boss.add(m2);
     const whole = (await boss.reply(await boss.say("tell me /long"))).content;
     await Promise.all([m1.set(), m2.set()]);
-    const chats = await Promise.all(Array.from({ length: 6 }, () => boss.say("tell me /long")));
+    const chats = await Promise.all(Array.from({ length: 5 }, () => boss.say("tell me /long")));
     let waited = false;
     await until(async () => {
       const views = await Promise.all(chats.map(boss.view));

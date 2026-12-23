@@ -478,6 +478,11 @@ export class RunManager {
     return r && r.status === "running" ? r : undefined;
   }
 
+  /** The chats a reply is being written in. */
+  activeChats(): string[] {
+    return [...this.runs.values()].filter((r) => r.status === "running").map((r) => r.chatId);
+  }
+
   isBusy(chatId: string): boolean {
     const r = this.runs.get(chatId);
     return !!r && !r.closed;

@@ -172,7 +172,7 @@ someone else's turn. To the program that is only a pause.
 
 ## 7. Limits
 
-- 10 requests at the same time with one key, waiting ones included.
+- 10 requests at the same time with one key and 20 over all keys of one person, waiting ones included.
 - 32 MiB for one request, images included; 64 MiB for all of one person's running requests, 96 MiB for everyone's.
 - 5,000 messages and 512 tools in one request.
 - No limits on tokens.
