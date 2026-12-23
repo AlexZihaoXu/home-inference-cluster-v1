@@ -8,7 +8,7 @@ PartOf=inference-node.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 -I /usr/local/lib/inference-node/guard.py --unit inference-node.service --gpu 0000:06:00.0 --report-s 300
+ExecStart=/usr/bin/python3 -I /usr/local/lib/inference-node/guard.py --unit inference-node.service --gpu 0000:06:00.0 --report-s 300 --min-ram-gib 1.5
 Restart=on-failure
 RestartSec=5
 # Runs as root: it stops another service, reads the kernel log and must not be the first to go when memory is short.

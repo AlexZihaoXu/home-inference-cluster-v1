@@ -24,7 +24,7 @@ KillMode=mixed
 LimitMEMLOCK=infinity
 LimitNOFILE=65536
 # One cap for node and engine together; no swap for the service.
-MemoryMax=39G
+MemoryMax=42G
 MemorySwapMax=0
 # If the machine runs out of memory, this goes first, as a whole.
 OOMScoreAdjust=1000
