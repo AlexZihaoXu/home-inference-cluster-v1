@@ -14,6 +14,8 @@ interface Opts { signal?: AbortSignal; [k: string]: unknown }
 
 export interface QuestionHost {
   tell: (q: Question) => void;
+  /** Whether HIC shows all of it. If not, it can only be answered in pi. */
+  whole: (q: Question) => boolean;
   /** Whether a question is open changed, and since when. */
   waiting: (since: number | undefined) => void;
   /** It was answered from HIC; `text` isn't given for something typed, which may be a secret. */
@@ -67,6 +69,7 @@ export class Questions {
 
   private ask<T>(about: Pick<Question, "title" | "text" | "options" | "input">, opts: Opts | undefined, run: (o: Opts) => Promise<T>, say: (v: T) => string | undefined, value: Open["value"]): Promise<T> {
     const q: Question = { kind: "question", id: this.id(), at: Date.now(), ...about };
+    if (!this.host.whole(q)) q.there = true;
     const close = new AbortController();
     const outer = opts?.signal, pass = () => close.abort();
     if (outer?.aborted) close.abort(); else outer?.addEventListener("abort", pass, { once: true });
@@ -84,10 +87,12 @@ export class Questions {
     });
   }
 
-  /** An answer from HIC. False when there's no such question, or not any more, or that's no answer to it. */
-  answer(id: string, a: { choice?: number; text?: string }): boolean {
-    const o = this.open.get(id), v = o?.value(a);
-    if (!o || !v) return false;
+  /** An answer from HIC. Gives why not: there's no such question (any more) or that's no answer to it, or it isn't for HIC. */
+  answer(id: string, a: { choice?: number; text?: string }): "answered" | "there" | undefined {
+    const o = this.open.get(id);
+    if (o?.q.there) return "there";
+    const v = o?.value(a);
+    if (!o || !v) return "answered";
     this.open.delete(id);
     this.host.tell({ ...o.q, answer: v.answer, by: "hic" });
     this.host.answered(v.typed ? undefined : v.answer);
@@ -95,7 +100,7 @@ export class Questions {
     o.resolve(v.value);
     o.close?.abort();
     this.waits();
-    return true;
+    return undefined;
   }
   /** As Escape would: none of them is answered. */
   dismiss(): void { for (const o of [...this.open.values()]) o.close?.abort(); }

@@ -5,7 +5,7 @@ import { Feed } from "./feed.ts";
 import { Link, type Heard, type Socket } from "./link.ts";
 import * as look from "./look.ts";
 import { newCode, Permission, tryCode, type Code } from "./permission.ts";
-import { oneLine, webAddress, type Ended, type Facts, type State } from "./protocol.ts";
+import { oneLine, plain, webAddress, type Ended, type Facts, type State } from "./protocol.ts";
 import type { Setup } from "./remove.ts";
 import { hideSecrets } from "./secrets.ts";
 
@@ -15,9 +15,9 @@ export interface Host {
   session: { id: string; name: () => string; folder: string };
   now: () => Now;
   facts: () => Facts;
-  /** The three things that need permission. False, or why not. */
+  /** The three things that need permission. The result is why not. */
   send: (text: string) => string | undefined;
-  answer: (item: string, a: { choice?: number; text?: string }) => boolean;
+  answer: (item: string, a: { choice?: number; text?: string }) => string | undefined;
   stop: () => void;
   show: (b: look.Block | undefined) => void;
   /** The status line may be different. */
@@ -154,7 +154,7 @@ export class Share {
     pair(false, r.left);
     if (!this.code) return;
     if (r.gone) { this.setCode(undefined); this.o.host.show(look.codeUsedUp()); }
-    else { this.wrong = true; this.o.host.show(this.small ? look.codeOnly(this.code, true) : look.sharing(this.address, this.code, true)); }
+    else { this.wrong = true; this.o.host.show(this.small ? look.codeOnly(this.code, true) : look.sharing(this.address, this.person.name, this.code, true)); }
   }
   /** The permission is gone: from /hic, here or in another pi. */
   repliesOff(): void { this.setCode(undefined); this.sayReplies(); }
@@ -173,7 +173,7 @@ export class Share {
         this.person = { id: typeof p.id === "string" || typeof p.id === "number" ? String(p.id).slice(0, 200) : "", name: oneLine(p.name, 60) };
         this.up = true;
         this.sayReplies();
-        if (!this.told) { this.told = true; host.show(look.sharing(this.address, this.allowed || this.person.id === "" ? undefined : this.needCode(), this.wrong)); }
+        if (!this.told) { this.told = true; host.show(look.sharing(this.address, this.person.name, this.allowed || this.person.id === "" ? undefined : this.needCode(), this.wrong)); }
         break;
       }
       case "no": if (typeof m.retry !== "number") host.ended(look.refused(String(m.code))); break;
@@ -192,13 +192,17 @@ export class Share {
     if (!this.allowed) { this.ack(m, "permission"); if (this.replies) this.sayReplies(); return; }
     // The same one again is only confirmed again.
     if (this.seen.includes(m.id)) { this.ack(m, undefined); return; }
+    try { this.o.permission.use(this.o.setup.address, this.person.id); } catch { /* then it ends sooner */ }
     const { host } = this.o;
     let why: string | undefined;
     if (m.t === "stop") host.stop();
-    else if (m.t === "answer") why = host.answer(String(m.item), { ...(typeof m.choice === "number" ? { choice: m.choice } : {}), ...(typeof m.text === "string" ? { text: m.text.slice(0, MESSAGE) } : {}) }) ? undefined : "answered";
-    else if (typeof m.text !== "string" || m.text.trim() === "") why = "empty";
-    else if (m.text.length > MESSAGE) why = "long";
-    else why = host.send(m.text);
+    else if (m.t === "answer") why = host.answer(String(m.item), { ...(typeof m.choice === "number" ? { choice: m.choice } : {}), ...(typeof m.text === "string" ? { text: plain(m.text.slice(0, MESSAGE)) } : {}) });
+    else if (typeof m.text !== "string" || m.text.length > MESSAGE) why = typeof m.text === "string" ? "long" : "empty";
+    else {
+      // It's shown in a terminal and given to a model: only what can be read, no commands for either.
+      const text = plain(m.text);
+      why = text.trim() === "" ? "empty" : host.send(text);
+    }
     if (why === undefined) { this.seen.push(m.id); if (this.seen.length > 200) this.seen.shift(); }
     this.ack(m, why);
   }
