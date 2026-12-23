@@ -1,0 +1,70 @@
+// look.ts in pi's colors: the only file that draws. Everything is laid out again for each width, and colored again when the
+// theme changes.
+
+import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import type { Block, Dialog, Part } from "./look.ts";
+
+export interface Theme { fg(color: string, text: string): string; bold(text: string): string }
+interface Component { render(width: number): string[]; invalidate(): void; handleInput?(data: string): void }
+interface Keys { matches(data: string, id: string): boolean; getKeys(id: string): string[] }
+
+/** The most columns of text: longer lines aren't read well. */
+const MOST = 72;
+/** Marks are in the first column, and the text two further, always. */
+const MARK = 2;
+/** As much room a table's second column needs, or it goes under the first. */
+const VALUE = 20;
+
+const paint = (theme: Theme, parts: readonly Part[]) => parts.map((p) => theme.fg(p.role, p.bold ? theme.bold(p.text) : p.text)).join("");
+
+/** `pad` is the free column on the left that everything in pi has; without `marks` there's no room for them. */
+export function draw(block: Block, width: number, theme: Theme, pad = 1, marks = true): string[] {
+  const edge = pad + (marks ? MARK : 0), room = Math.max(8, Math.min(MOST, width - edge - pad)), out: string[] = [];
+  const put = (left: string, text: string, by: number) => {
+    wrapTextWithAnsi(text, Math.max(8, room - by)).forEach((l, i) => out.push((i === 0 ? left : " ".repeat(edge + by)) + l));
+  };
+  // A table, if the second column has room and doesn't break a name in the middle.
+  const named = block.filter((r) => r?.name !== undefined), names = Math.max(0, ...named.map((r) => visibleWidth(r!.name!)));
+  const word = Math.max(VALUE, ...named.flatMap((r) => r!.parts.flatMap((p) => p.text.split(" ").map(visibleWidth))));
+  const table = names + 2 + word <= room;
+  for (const r of block) {
+    if (!r) { out.push(""); continue; }
+    const left = " ".repeat(pad) + (marks ? (r.mark ? `${paint(theme, [r.mark])} ` : "  ") : "");
+    if (r.name === undefined) put(left, paint(theme, r.parts), 0);
+    else if (table) put(`${left}${theme.fg("muted", r.name)}${" ".repeat(names + 2 - visibleWidth(r.name))}`, paint(theme, r.parts), names + 2);
+    else { if (r.name) put(left, theme.fg("muted", r.name), 0); put(`${left}  `, paint(theme, r.parts), 2); }
+  }
+  return out;
+}
+
+/** A block that stays as it is until something else is shown. */
+export function blockView(block: Block, theme: Theme, pad = 1, marks = true): Component {
+  let lines: string[] | undefined, at = 0;
+  return {
+    render(width) { if (!lines || at !== width) { at = width; lines = draw(block, width, theme, pad, marks); } return lines; },
+    invalidate() { lines = undefined; },
+  };
+}
+
+/** A dialog as pi's own ones: a line above and below, the choices with an arrow, and at the end the keys. */
+export function dialogView<T extends string>(d: Dialog<T>, theme: Theme, keys: Keys, redraw: () => void, done: (v: T | undefined) => void): Component {
+  let at = 0;
+  const key = (id: string) => keys.getKeys(id).join("/");
+  const move = (by: number) => { at = Math.max(0, Math.min(d.choices.length - 1, at + by)); redraw(); };
+  return {
+    render(width) {
+      const line = theme.fg("border", "─".repeat(Math.max(1, width)));
+      const choices: Block = d.choices.map((c, i) => (i === at ? { mark: { text: "→", role: "accent" }, parts: [{ text: c.label, role: "accent" }] } : { parts: [{ text: c.label, role: "text" }] }));
+      const hint = (k: string, what: string): Part[] => [{ text: k, role: "dim" }, { text: ` ${what}`, role: "muted" }];
+      const hints: Block = [{ parts: [...hint("↑↓", "navigate"), { text: "  ", role: "dim" }, ...hint(key("tui.select.confirm"), "select"), { text: "  ", role: "dim" }, ...hint(key("tui.select.cancel"), "cancel")] }];
+      return [line, "", ...draw(d.body, width, theme), "", ...draw(choices, width, theme), "", ...draw(hints, width, theme), "", line];
+    },
+    invalidate() { /* nothing is kept */ },
+    handleInput(data) {
+      if (keys.matches(data, "tui.select.up") || data === "k") move(-1);
+      else if (keys.matches(data, "tui.select.down") || data === "j") move(1);
+      else if (keys.matches(data, "tui.select.confirm") || data === "\n") done(d.choices[at]?.value);
+      else if (keys.matches(data, "tui.select.cancel")) done(undefined);
+    },
+  };
+}

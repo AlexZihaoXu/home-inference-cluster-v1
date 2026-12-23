@@ -1,0 +1,309 @@
+// The extension: pi's events and commands on one side, a shared session (share.ts) on the other. pi waits for what these handlers
+// do, so none of them waits for anything, and no error gets out.
+
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Feed } from "./feed.ts";
+import { MARK, textOf, type Entry, type Mark, type Message, type Result } from "./items.ts";
+import * as look from "./look.ts";
+import { Permission, type Code } from "./permission.ts";
+import type { Ended, ItemOf } from "./protocol.ts";
+import { Questions } from "./questions.ts";
+import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from "./remove.ts";
+import { Share, type Now } from "./share.ts";
+import { blockView, dialogView, draw, type Theme } from "./view.ts";
+
+/** What /reload would lose: the module is loaded again, the process stays. */
+interface Handover { session: string; at: number; code: Code | undefined; ms: Map<string, number>; questions: ItemOf<"question">[] }
+const HANDOVER = Symbol.for("hic.remote.handover");
+const box = globalThis as unknown as Record<symbol, Handover | undefined>;
+
+export default function (pi: ExtensionAPI): void {
+  const folder = dirname(dirname(fileURLToPath(import.meta.url))), agentDir = getAgentDir();
+  const permission = new Permission(stateFile(agentDir));
+  let ctx: ExtensionContext | undefined, share: Share | undefined, feed: Feed | undefined, questions: Questions | undefined;
+  let working = false, since = Date.now(), ended: Ended | undefined, asked: number | undefined, compacting = false, halted = false;
+  /** Messages from HIC that pi hasn't begun with, and those that wait until it has made room. */
+  let coming: string[] = [], held: string[] = [];
+  let shown: look.Block | undefined;
+  /** The key: it's hidden wherever it turns up. */
+  let hidden: string[] = [];
+  let bashWatch: ReturnType<typeof setInterval> | undefined;
+
+  /** Nothing of ours may ever be pi's problem. */
+  const safe = <A extends unknown[]>(f: (...a: A) => void) => (...a: A): void => { try { f(...a); } catch { /* sharing isn't worth a broken session */ } };
+
+  // ---- what is seen in pi ----
+
+  const status = safe(() => {
+    if (!ctx) return;
+    const theme = ctx.ui.theme as unknown as Theme;
+    ctx.ui.setStatus("hic", share ? look.status({ up: share.up, tried: share.tried, replies: share.up && share.allowed, pages: share.pages }).map((p) => theme.fg(p.role, p.text)).join("") : undefined);
+  });
+  const show = safe((b: look.Block | undefined) => {
+    if (!ctx || (!b && !shown)) return;
+    shown = b;
+    if (ctx.mode === "tui") ctx.ui.setWidget("hic", b ? (_tui, theme) => blockView(b, theme as unknown as Theme) : undefined);
+    else if (b) ctx.ui.notify(look.plainText(b), "info");
+  });
+  /** Somebody goes on working: only a code that is still needed stays. */
+  const tidy = () => {
+    if (!shown || ctx?.mode !== "tui") return;
+    if (share) { share.small = true; share.wrong = false; }
+    show(share?.code ? look.codeOnly(share.code) : undefined);
+  };
+  const mark = safe((m: Omit<Mark, "from">) => pi.appendEntry(MARK, { from: "hic", ...m } satisfies Mark));
+
+  async function choose<T extends string>(c: ExtensionContext, d: look.Dialog<T>): Promise<T | undefined> {
+    if (questions) questions.own = true;
+    // One thing at a time: what was shown comes back if nothing is chosen.
+    const before = shown;
+    show(undefined);
+    const pick = await ask(c, d).finally(() => { if (questions) questions.own = false; });
+    if (pick === undefined && before && !shown && c.mode === "tui") show(before);
+    return pick;
+  }
+  async function ask<T extends string>(c: ExtensionContext, d: look.Dialog<T>): Promise<T | undefined> {
+    if (c.mode === "tui") return await c.ui.custom<T | undefined>((tui, theme, keys, done) => dialogView(d, theme as unknown as Theme, keys as never, () => tui.requestRender(), done) as never);
+    const label = await c.ui.select(look.plainText(d.body), d.choices.map((x) => x.label));
+    return d.choices.find((x) => x.label === label)?.value;
+  }
+
+  // ---- sharing ----
+
+  const now = (): Now => (asked !== undefined ? { state: "question", since: asked } : working ? { state: "working", since } : { state: "idle", since, ended: ended ?? "done" });
+  const deliver = (text: string) => { coming.push(text.trim()); if (coming.length > 50) coming.shift(); pi.sendUserMessage(text, { deliverAs: "steer" }); };
+
+  function begin(c: ExtensionContext, setup: Setup, key: string, over?: Handover): void {
+    const f = feed;
+    if (!f) return;
+    hidden = [key];
+    questions?.close();
+    questions = new Questions({
+      tell: safe((q) => f.question(q)),
+      waiting: safe((at) => { if (at === asked) return; asked = at; share?.sayState(); }),
+      answered: (answer) => mark({ what: "answer", ...(answer === undefined ? {} : { answer }) }),
+    });
+    questions.wrap(c.ui as never);
+    share = new Share({
+      setup, key, permission, feed: f, quiet: over !== undefined, code: over?.code,
+      host: {
+        session: { id: c.sessionManager.getSessionId(), name: () => pi.getSessionName() ?? "", folder: c.cwd },
+        now,
+        facts: () => {
+          const u = ctx?.getContextUsage(), m = ctx?.model;
+          return { model: m?.name || m?.id || "", level: ctx?.thinkingLevel ?? "", context: u && u.contextWindow > 0 ? { used: u.tokens ?? 0, size: u.contextWindow } : null, name: pi.getSessionName() ?? "" };
+        },
+        send: (text) => {
+          if (!ctx?.model) return "model";
+          // pi takes nothing while it makes room; it gets it right after.
+          if (compacting) { if (held.length >= 20) return "busy"; held.push(text); } else deliver(text);
+          return undefined;
+        },
+        answer: (item, a) => questions?.answer(item, a) ?? false,
+        stop: () => {
+          // Said when pi has stopped, so that it's below what was stopped.
+          if (working) halted = true; else if (asked !== undefined) mark({ what: "stop" });
+          questions?.dismiss();
+          ctx?.abort();
+        },
+        show, changed: status,
+        ended: (b) => { void end("off"); show(b); },
+      },
+    });
+    status();
+    if (over?.code) show(share.code ? look.codeOnly(share.code) : undefined);
+  }
+
+  function end(why?: "off" | "closed"): Promise<void> {
+    const s = share;
+    share = undefined;
+    asked = undefined;
+    questions?.close();
+    questions = undefined;
+    clearInterval(bashWatch);
+    status();
+    return s ? s.close(why) : Promise.resolve();
+  }
+
+  /** The provider's address and key, or what is missing. */
+  async function access(c: ExtensionContext): Promise<{ setup: Setup; key: string } | look.Block> {
+    const setup = readSetup(folder);
+    if (!setup || !c.modelRegistry.getProvider(setup.provider)) return look.notSetUp();
+    const auth = await c.modelRegistry.getProviderAuth(setup.provider).catch(() => undefined);
+    const key = auth?.auth.apiKey;
+    if (!key) return look.noKey(setup.provider);
+    // The key only ever goes to the server that it's for.
+    let origin = "";
+    try { origin = new URL(c.modelRegistry.getProvider(setup.provider)?.baseUrl ?? auth.auth.baseUrl ?? "").origin; } catch { /* none */ }
+    return origin === setup.address ? { setup, key } : look.otherServer(setup.provider);
+  }
+
+  async function start(c: ExtensionContext, over?: Handover): Promise<void> {
+    const a = await access(c);
+    if (share) return;
+    if (Array.isArray(a)) { show(a); return; }
+    try { begin(c, a.setup, a.key, over); } catch { void end(); show(look.cantWrite(permission.file)); }
+  }
+  const stop = () => { void end("off"); show(look.stopped()); };
+
+  /** The package was removed from outside while this runs. */
+  const gone = (): boolean => {
+    if (existsSync(join(folder, "package.json"))) return false;
+    if (share) void end("off");
+    show(look.removedElsewhere());
+    return true;
+  };
+
+  // ---- commands ----
+
+  pi.registerCommand("remote", {
+    description: "Share this session with HIC, or stop",
+    getArgumentCompletions: (prefix: string) => (share && "stop".startsWith(prefix) ? [{ value: "stop", label: "stop", description: "Stop sharing" }] : null),
+    handler: async (args: string, c: ExtensionCommandContext) => {
+      ctx = c;
+      if (gone()) return;
+      if (/^(?:stop|off)$/i.test(args.trim())) { if (share) stop(); return; }
+      if (!share) { show(undefined); await start(c); return; }
+      const pick = await choose(c, look.remoteDialog({ address: share.up ? share.address : "", up: share.up, replies: share.allowed, pages: share.pages }));
+      if (!share) return;
+      if (pick === "stop") stop();
+      if (pick === "code") show(look.showCode(share.needCode()));
+    },
+  });
+
+  async function remove(c: ExtensionCommandContext): Promise<void> {
+    const plan = makePlan(agentDir, folder);
+    const pick = await choose(c, look.removeDialog(plan));
+    if (!pick || pick === "no") return;
+    show(undefined);
+    await end("off");
+    await tellServer(plan);
+    const what = pick === "plugin" ? "plugin" : "all", problems = carryOut(plan, what, pick === "all");
+    const block = look.removed(plan, what, problems, pick === "keep-copies"), ui = c.ui, tui = c.mode === "tui";
+    const idle = c.isIdle();
+    if (!idle) block.push({ parts: [{ text: "Finish with /reload when pi is done", role: "muted" }] });
+    const tell = () => { const theme = ui.theme as unknown as Theme; ui.notify(tui ? draw(block, process.stdout.columns || 80, theme, 1).map((l) => l.slice(1)).join("\n") : look.plainText(block), "info"); };
+    // pi forgets the models and these commands. What is said after it stays.
+    if (idle) await c.reload();
+    tell();
+  }
+
+  pi.registerCommand("hic", {
+    description: "HIC on this computer: sharing, replies, remove",
+    getArgumentCompletions: (prefix: string) => ("remove".startsWith(prefix) ? [{ value: "remove", label: "remove", description: "Remove HIC from pi" }] : null),
+    handler: async (args: string, c: ExtensionCommandContext) => {
+      ctx = c;
+      if (gone()) return;
+      if (args.trim().toLowerCase() === "remove") { await remove(c); return; }
+      const setup = readSetup(folder);
+      if (!setup) { show(look.notSetUp()); return; }
+      const allowed = (share?.person.id ? permission.given(setup.address, share.person.id) : undefined) ?? permission.any(setup.address);
+      const pick = await choose(c, look.hicDialog({ provider: setup.provider, shared: share !== undefined, up: share?.up ?? false, pages: share?.pages ?? 0, ...(allowed ? { allowed } : {}) }));
+      if (pick === "share" && !share) { show(undefined); await start(c); }
+      if (pick === "stop" && share) stop();
+      if (pick === "off") {
+        try { permission.take(setup.address); share?.repliesOff(); show(look.repliesOff()); } catch { show(look.cantWrite(permission.file)); }
+      }
+      if (pick === "remove") await remove(c);
+    },
+  });
+
+  pi.registerEntryRenderer(MARK, (entry, _options, theme) => {
+    const m = entry.data as Mark | undefined;
+    const block = m?.what === "message" ? look.fromHic() : m?.what === "answer" ? look.answeredThere(m.answer) : m?.what === "stop" ? look.stoppedByHic() : undefined;
+    return block ? (blockView(block, theme as unknown as Theme, 1, false) as never) : undefined;
+  });
+
+  // ---- pi's events ----
+
+  const at = () => { since = Date.now(); };
+  const known = (e: unknown) => e as Message;
+
+  pi.on("session_start", safe((e, c) => {
+    // Print and JSON mode have nobody to share anything.
+    if (c.mode !== "tui" && c.mode !== "rpc") return;
+    ctx = c;
+    const over = box[HANDOVER];
+    box[HANDOVER] = undefined;
+    const mine = e.reason === "reload" && over && over.session === c.sessionManager.getSessionId() && Date.now() - over.at < 120_000 ? over : undefined;
+    feed = new Feed({ say: (m) => share?.say(m), branch: () => ctx!.sessionManager.getBranch() as unknown as Entry[], secrets: () => hidden, ...(mine ? { ms: mine.ms, questions: mine.questions } : {}) });
+    for (const entry of [...c.sessionManager.getBranch()].reverse()) {
+      const m = (entry as unknown as Entry).message;
+      if (m?.role !== "assistant") continue;
+      since = m.timestamp ?? since;
+      ended = m.stopReason === "aborted" ? "stopped" : m.stopReason === "error" ? "error" : "done";
+      break;
+    }
+    if (mine) void start(c, mine).catch(() => {});
+  }));
+
+  pi.on("session_shutdown", async (e) => {
+    try {
+      if (e.reason === "reload" && share && ctx) box[HANDOVER] = { session: ctx.sessionManager.getSessionId(), at: Date.now(), code: share.code, ms: feed?.ms ?? new Map(), questions: feed?.questions ?? [] };
+      clearInterval(bashWatch);
+      await end(e.reason === "reload" ? undefined : "closed");
+    } catch { /* pi goes on */ }
+    feed = undefined;
+    ctx = undefined;
+  });
+
+  pi.on("input", safe((e) => { if (e.source !== "extension") tidy(); }));
+  pi.on("agent_start", safe((_e, c) => { ctx = c; if (!working) { working = true; at(); feed?.working(true); share?.sayState(); } tidy(); }));
+  pi.on("agent_settled", safe((e, c) => {
+    ctx = c;
+    working = false;
+    coming = [];
+    if (halted) mark({ what: "stop" });
+    halted = false;
+    if (e.aborted) ended = "stopped"; else if (ended !== "error") ended = "done";
+    at();
+    feed?.working(false);
+    share?.sayState();
+    share?.sayFacts();
+    if (share) gone();
+  }));
+  pi.on("message_start", safe((e) => {
+    const m = known(e.message);
+    let hic = false;
+    if (m.role === "user" && coming.length > 0) {
+      const i = coming.indexOf(textOf(m.content).trim());
+      if (i >= 0) { coming.splice(i, 1); hic = true; mark({ what: "message" }); }
+    }
+    feed?.begin(m, hic);
+  }));
+  pi.on("message_update", safe((e) => feed?.update(known(e.message), e.assistantMessageEvent as never)));
+  pi.on("message_end", (e) => {
+    try {
+      const m = known(e.message);
+      if (m.role === "assistant") ended = m.stopReason === "error" ? "error" : "done";
+      feed?.end(m);
+    } catch { /* as above; and nothing is given back, which would change the message */ }
+  });
+  pi.on("tool_execution_start", safe((e) => { if (!("parentToolCallId" in e) || !e.parentToolCallId) feed?.toolBegin(e.toolCallId); }));
+  pi.on("tool_execution_update", safe((e) => feed?.toolUpdate(e.toolCallId, e.partialResult as Result)));
+  pi.on("tool_execution_end", safe((e) => feed?.toolEnd(e.toolCallId, e.result as Result, e.isError, (e as { durationMs?: number }).durationMs)));
+  // Both give nothing back: that would change what pi does next.
+  pi.on("turn_end", (() => { try { feed?.sync(); share?.sayFacts(); } catch { /* as above */ } }) as never);
+
+  const room = safe(() => { compacting = false; feed?.sync(); share?.sayFacts(); for (const text of held.splice(0)) setTimeout(safe(() => deliver(text)), 100); });
+  pi.on("session_before_compact", () => { compacting = true; });
+  pi.on("session_compact", room);
+  pi.on("session_compact_failed", room);
+  pi.on("session_tree", safe(() => feed?.again()));
+  pi.on("model_select", safe((_e, c) => { ctx = c; feed?.sync(); share?.sayFacts(); }));
+  pi.on("thinking_level_select", safe((_e, c) => { ctx = c; share?.sayFacts(); }));
+  pi.on("session_info_changed", safe((_e, c) => { ctx = c; share?.sayFacts(); }));
+  pi.on("ui_prompt_start", safe((e) => questions?.began(e.kind, e.title)));
+  pi.on("ui_prompt_end", safe(() => questions?.ended()));
+  // pi doesn't say when a command of the user's own ("!ls") is over, so it's looked for.
+  pi.on("user_bash", () => {
+    clearInterval(bashWatch);
+    if (!share) return;
+    let n = 0;
+    bashWatch = setInterval(safe(() => { if (++n > 600 || !share) clearInterval(bashWatch); else if (!working) feed?.sync(); }), 1000);
+    bashWatch.unref?.();
+  });
+}

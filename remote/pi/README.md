@@ -1,0 +1,24 @@
+# hic: a pi session on HIC's page
+
+A package for [pi](https://pi.dev). `/remote` shares the open session with HIC, where its owner sees it live and can reply. `/hic` has the
+rest, also taking all of HIC out of pi again. The rules, the protocol and how it looks: `docs/remote-sessions.md`.
+
+The setup script puts these files into `<pi's agent folder>/hic/`, adds a `hic.json` with `{"provider": "HOST", "address": "https://HOST"}` and
+enters the folder in pi's `settings.json`. An update replaces the files, but not `state.json`: that's the permission for replies. `test/` stays here.
+
+| File | |
+|---|---|
+| `src/index.ts` | pi's events and commands |
+| `src/share.ts` | one shared session: what the server says is done here |
+| `src/link.ts` | the connection: comes back, keeps to the limits, never blocks |
+| `src/feed.ts`, `items.ts` | what pages are told, from pi's session file and its events with one mapping |
+| `src/secrets.ts` | hides passwords and keys, also in a text that is still written |
+| `src/questions.ts` | dialogs of extensions, answered in pi or in HIC |
+| `src/permission.ts` | the code and who may reply |
+| `src/look.ts`, `view.ts` | every text in the terminal, and its drawing in pi's colors |
+| `src/remove.ts`, `json.ts`, `remove.mjs` | taking it out, from pi and from a command line |
+| `skills/hic/` | so that pi can do it when asked |
+
+No dependencies, no build: pi loads the TypeScript, and `remove.mjs` needs Node 22.19 or newer, or Bun. Only syntax that can be stripped.
+
+Tests: `bun test` here. `bun test/standin.ts PORT` (with `KEY`) is a small server for trying it with a real pi.
