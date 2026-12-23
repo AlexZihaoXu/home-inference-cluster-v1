@@ -51,3 +51,16 @@ export function migrateTemporaryPasswords(db: Database) {
   if (!cols.includes("must_change_password")) db.exec("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0");
   db.exec("DROP TABLE IF EXISTS invites");
 }
+
+/** Migration 17: who may sign in with Google (allowed.ts). Not used where people have passwords. */
+export function migrateAllowed(db: Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS allowed_people (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE, -- as listedEmail() writes it
+      note TEXT NOT NULL DEFAULT '', -- who it is, for the admins
+      added_by TEXT, -- a user's id, also after that account is gone; NULL: from the server's command
+      created_at INTEGER NOT NULL
+    );
+  `);
+}

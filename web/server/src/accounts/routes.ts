@@ -2,8 +2,10 @@
 // Emails, passwords and tokens never go into the log.
 
 import type { Config } from "../config.ts";
-import { admin, anyone, type Call, HttpError, json, type Me, type Route, signedIn, withTemporaryPassword } from "../http.ts";
+import { admin, anyone, type Call, fail, HttpError, json, type Me, type Route, signedIn, withTemporaryPassword } from "../http.ts";
 import { parseIPv4, parseIPv6 } from "../web/ip.ts";
+import { type AllowedPeople, NotListed, readPeople } from "./allowed.ts";
+import { checkToken, claimedEmail, type GoogleKeys, KeysUnreachable, TokenRefused } from "./google.ts";
 import { Busy, checkPassword, Passwords, temporaryPassword } from "./passwords.ts";
 import { type Accounts, checkEmail, checkName, emailKey, Refused, SESSION_IDLE_MS, type UserRow } from "./store.ts";
 import { Throttle } from "./throttle.ts";
@@ -78,7 +80,10 @@ export interface AccountDeps {
   config: Config;
   accounts: Accounts;
   cookie: SessionCookie;
-  setup: Setup;
+  /** Null where people sign in with Google: there the config names the first admin. */
+  setup: Setup | null;
+  /** Null where people sign in with a password. */
+  google: { allowed: AllowedPeople; keys: GoogleKeys; /** The time of day. */ now: () => number } | null;
   /** ms, never set back. */
   clock: () => number;
   /** Sessions have ended: close their streams. */
@@ -92,7 +97,7 @@ export interface AccountDeps {
 }
 
 export function accountRoutes(d: AccountDeps): Route[] {
-  const { accounts, cookie, setup, config } = d;
+  const { accounts, cookie, setup, google, config } = d;
   const passwords = new Passwords();
   const throttle = new Throttle(d.clock);
 
@@ -105,16 +110,20 @@ export function accountRoutes(d: AccountDeps): Route[] {
     return json({ user: me(user) }, status, { "Set-Cookie": cookie.header(token) });
   }
 
+  const addressOf = (c: Call) => clientAddress(c.req, c.server.requestIP(c.req)?.address, config.clientAddressHeader);
+
+  /** Counts a try, or says how long to wait first. */
+  function begin(account: string, address: string, tooMany: string) {
+    const t = throttle.begin(account, address);
+    if ("passed" in t) return t;
+    const s = Math.ceil(t.waitMs / 1000);
+    const wait = s < 90 ? `${s} second${s === 1 ? "" : "s"}` : `${Math.ceil(s / 60)} minutes`;
+    throw new HttpError(429, `${tooMany} Try again in ${wait}.`, undefined, { "Retry-After": String(s) });
+  }
+
   /** Is this the account's password? Counts as a try for its email from this address. */
   async function tryPassword(c: Call, email: string, password: string, hash: string | null): Promise<boolean> {
-    const address = clientAddress(c.req, c.server.requestIP(c.req)?.address, config.clientAddressHeader);
-    const t = throttle.begin(emailKey(email).slice(0, 254), address);
-    if (t.waitMs > 0) {
-      const s = Math.ceil(t.waitMs / 1000);
-      const wait = s < 90 ? `${s} second${s === 1 ? "" : "s"}` : `${Math.ceil(s / 60)} minutes`;
-      throw new HttpError(429, `Too many wrong tries. Try again in ${wait}.`, undefined, { "Retry-After": String(s) });
-    }
-    if (!("passed" in t)) return false;
+    const t = begin(emailKey(email).slice(0, 254), addressOf(c), "Too many wrong tries.");
     try {
       const ok = await passwords.matches(password, hash);
       if (ok) t.passed();
@@ -155,13 +164,77 @@ export function accountRoutes(d: AccountDeps): Route[] {
     if (accounts.user(who.user.id)?.role !== "admin") throw new HttpError(403, "Only for admins.");
   }
 
+  /** Where people sign in with Google these don't exist, whatever the page shows. */
+  const withPasswords = (r: Route): Route => (google ? { ...r, run: () => fail(403, "People sign in with Google here.") } : r);
+
+  /** The first admin is safe from the others: nobody could undo it from inside. */
+  function notFirst(u: UserRow) {
+    if (google?.allowed.isFirst(u)) throw new Refused("This is the first admin, who is named in the server's config.");
+  }
+
+  /** Signing in with Google, and the list of who may. */
+  function googleRoutes({ allowed, keys, now }: NonNullable<AccountDeps["google"]>): Route[] {
+    const list = () => {
+      const people = new Map(accounts.people().map((u) => [u.email_key, u]));
+      const listed = allowed.all().map((a) => ({ id: a.id as string | null, email: a.email, note: a.note, addedAt: a.created_at as number | null, addedBy: a.by, fromServer: a.added_by === null }));
+      const first = config.google!.firstAdminEmail;
+      if (!listed.some((a) => a.email === first)) listed.unshift({ id: null, email: first, note: "", addedAt: null, addedBy: null, fromServer: true });
+      const all = listed.map((a) => {
+        const u = people.get(a.email);
+        people.delete(a.email);
+        return { ...a, first: a.email === first, person: u ? person(u) : null };
+      });
+      /** `former`: with an account, but not on the list (any more). */
+      return json({ people: all, former: [...people.values()].map(person) });
+    };
+
+    return [
+      anyone("POST", "/api/sign-in/google", async (c) => {
+        // By address alone: there is nothing to guess here, so a stranger's tries must not slow down whose email they name.
+        const address = addressOf(c);
+        const t = begin(JSON.stringify(["google", address, claimedEmail(c.body.token)]), address, "Too many tries.");
+        try {
+          const user = allowed.enter(await checkToken(c.body.token, config.google!.firebase.projectId, keys, now));
+          t.passed();
+          return enter(c, user);
+        } catch (err) {
+          if (err instanceof KeysUnreachable) {
+            t.undo();
+            throw new HttpError(503, "Google can't be reached to check who you are. Try again in a moment.");
+          }
+          // `field`: it's about the address, which the page says.
+          if (err instanceof NotListed) throw new HttpError(403, "You're not on the list.", "email");
+          if (err instanceof Refused) throw new HttpError(403, err.message);
+          if (!(err instanceof TokenRefused)) throw err;
+          console.warn(`google sign-in: a token was refused (${err.message})`);
+          throw new HttpError(403, "That didn't work. Try again.");
+        }
+      }),
+
+      admin("GET", "/api/admin/allowed", list),
+      admin("POST", "/api/admin/allowed", (c, who) => {
+        const { added } = allowed.add(readPeople(text(c.body.people)), who.user.id);
+        if (added === 0) throw new Refused("Already on the list.", "people");
+        return list();
+      }),
+      admin("DELETE", "/api/admin/allowed/:id", (c, who) => {
+        if (allowed.get(c.params.id!)?.email === who.user.email_key) throw new HttpError(409, "Another admin has to do this for your own account.");
+        const user = allowed.remove(c.params.id!);
+        if (user) d.stopReplies(user.id);
+        d.sessionsEnded();
+        return list();
+      }),
+    ];
+  }
+
   return [
     anyone("GET", "/api/session", (c) => {
       const s = accounts.session(cookie.read(c.req));
-      return json({ product: config.productName, user: s && me(s.user), setup: setup.state() });
+      return json({ product: config.productName, user: s && me(s.user), setup: setup?.state() ?? { state: "done" }, ...(config.google && { google: config.google.firebase }) });
     }),
 
-    anyone("POST", "/api/setup", async (c) => {
+    withPasswords(anyone("POST", "/api/setup", async (c) => {
+      if (!setup) throw new HttpError(404, "not found");
       const now = setup.state().state;
       if (now === "done") throw new Refused("The admin account exists already. Sign in instead.");
       if (now === "closed") throw new Refused("Setup is closed. Restart the service to open it again.");
@@ -172,9 +245,9 @@ export function accountRoutes(d: AccountDeps): Route[] {
       console.log("setup: DONE: the admin account was created; data from before accounts was deleted");
       d.removeLeftFiles();
       return enter(c, user, 201);
-    }),
+    })),
 
-    anyone("POST", "/api/sign-in", async (c) => {
+    withPasswords(anyone("POST", "/api/sign-in", async (c) => {
       const [email, password] = [text(c.body.email), text(c.body.password)];
       if (!email.trim()) throw new Refused("Enter your email address.", "email");
       if (!password) throw new Refused("Enter your password.", "password");
@@ -186,7 +259,9 @@ export function accountRoutes(d: AccountDeps): Route[] {
       if (!now || accounts.passwordHash(now.id) !== hash) throw new HttpError(403, "Wrong email or password.", "password");
       if (now.disabled) throw new HttpError(403, "This account is disabled. Ask the admin.");
       return enter(c, now);
-    }),
+    })),
+
+    ...(google ? googleRoutes(google) : []),
 
     anyone("POST", "/api/sign-out", (c) => {
       const s = accounts.session(cookie.read(c.req));
@@ -198,7 +273,7 @@ export function accountRoutes(d: AccountDeps): Route[] {
     // ---- one's own account ----
 
     // The first sign-in with a temporary password: only this works until it's done. They have just typed the old one.
-    withTemporaryPassword(signedIn("POST", "/api/account/first-password", async (c, who) => {
+    withPasswords(withTemporaryPassword(signedIn("POST", "/api/account/first-password", async (c, who) => {
       if (!who.user.must_change_password) throw new Refused("You have your own password already. Change it in the settings.");
       const next = checkPassword(c.body.password);
       const hash = accounts.passwordHash(who.user.id);
@@ -208,14 +283,14 @@ export function accountRoutes(d: AccountDeps): Route[] {
       if (accounts.passwordHash(who.user.id) !== hash) throw new HttpError(409, "The password was changed elsewhere just now.");
       accounts.setPassword(who.user.id, nextHash);
       return enter(c, accounts.user(who.user.id)!);
-    })),
+    }))),
 
     signedIn("PATCH", "/api/account", (c, who) => {
       accounts.rename(who.user.id, checkName(c.body.name));
       return json({ user: me(accounts.user(who.user.id)!) });
     }),
 
-    signedIn("POST", "/api/account/password", async (c, who) => {
+    withPasswords(signedIn("POST", "/api/account/password", async (c, who) => {
       const current = text(c.body.current);
       if (!current) throw new Refused("Enter your current password.", "current");
       const next = checkPassword(c.body.password);
@@ -226,7 +301,7 @@ export function accountRoutes(d: AccountDeps): Route[] {
       if (accounts.passwordHash(who.user.id) !== hash) throw new HttpError(409, "The password was changed elsewhere just now.");
       accounts.setPassword(who.user.id, nextHash); // ends all sessions, this one gets a new token
       return enter(c, accounts.user(who.user.id)!);
-    }),
+    })),
 
     signedIn("POST", "/api/account/sign-out-everywhere", (_c, who) => {
       accounts.endSessions(who.user.id);
@@ -239,15 +314,15 @@ export function accountRoutes(d: AccountDeps): Route[] {
     admin("GET", "/api/admin/people", () => json({ people: accounts.people().map(person) })),
 
     // The password goes out once, in the answer. (Rules for it aren't needed: it's made here.)
-    admin("POST", "/api/admin/people", async (c, who) => {
+    withPasswords(admin("POST", "/api/admin/people", async (c, who) => {
       const [name, email, password] = [checkName(c.body.name), checkEmail(c.body.email), temporaryPassword()];
       if (accounts.byEmail(email)) throw new Refused("There is already an account with this email.", "email");
       const passwordHash = await passwords.hash(password);
       stillAdmin(who);
       return json({ person: person(accounts.create({ name, email, passwordHash })), password }, 201);
-    }),
+    })),
 
-    admin("POST", "/api/admin/people/:id/password", async (c, who) => {
+    withPasswords(admin("POST", "/api/admin/people/:id/password", async (c, who) => {
       const [u, password] = [other(c, who), temporaryPassword()];
       const hash = await passwords.hash(password);
       stillAdmin(who);
@@ -255,11 +330,13 @@ export function accountRoutes(d: AccountDeps): Route[] {
       accounts.setPassword(u.id, hash, true);
       d.sessionsEnded();
       return json({ person: person(accounts.user(u.id)!), password });
-    }),
+    })),
 
     admin("PATCH", "/api/admin/people/:id", (c, who) => {
       const u = other(c, who);
+      notFirst(u);
       const { disabled, role } = c.body;
+      if (disabled === false && google && !google.allowed.has(u.email_key)) throw new Refused("Put this address on the list instead.");
       if (typeof disabled === "boolean") {
         accounts.setDisabled(u.id, disabled);
         if (disabled) d.stopReplies(u.id);
@@ -270,7 +347,9 @@ export function accountRoutes(d: AccountDeps): Route[] {
     }),
 
     admin("DELETE", "/api/admin/people/:id", (c, who) => {
-      d.removeAccount(other(c, who).id);
+      const u = other(c, who);
+      notFirst(u);
+      d.removeAccount(u.id);
       return json({ ok: true });
     }),
   ].map(guarded);

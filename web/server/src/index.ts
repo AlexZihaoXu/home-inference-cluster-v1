@@ -1,14 +1,23 @@
-// Entry point: load the config, open the database, serve the API and the UI. `reset-password` does only that.
+// Entry point: load the config, open the database, serve the API and the UI. `reset-password` and `allow-people` do only that.
 
+import { allowPeople } from "./accounts/allow-people.ts";
 import { resetPassword } from "./accounts/reset-password.ts";
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { MAX_BODY } from "./outside/limits.ts";
 
 const [command, ...args] = process.argv.slice(2);
-if (command === "reset-password") process.exit(await resetPassword(loadConfig().dataDir, args));
+if (command === "reset-password") {
+  const { dataDir, google } = loadConfig();
+  if (google) {
+    console.error("reset-password: people sign in with Google here, there are no passwords");
+    process.exit(1);
+  }
+  process.exit(await resetPassword(dataDir, args));
+}
+if (command === "allow-people") process.exit(await allowPeople(loadConfig(), args));
 if (command !== undefined) {
-  console.error(`unknown command "${command}"; there is only: reset-password [email]`);
+  console.error(`unknown command "${command}"; there are: reset-password [email], allow-people`);
   process.exit(2);
 }
 

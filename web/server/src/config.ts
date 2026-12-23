@@ -3,6 +3,7 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { listedEmail } from "./accounts/allowed.ts";
 import { checkAddress } from "./nodes/address.ts";
 
 /** The nodes to begin with (nodes/first.ts). */
@@ -11,6 +12,9 @@ export interface FirstNodes {
   /** Nodes whose web proxy the web tools use. */
   webProxy: Array<{ url: string; key: string }>;
 }
+
+/** What the page needs to open Google's window. Not secret: every visitor gets it. */
+export interface FirebaseConfig { apiKey: string; authDomain: string; projectId: string; appId: string }
 
 export interface Config {
   listen: { host: string; port: number };
@@ -23,6 +27,9 @@ export interface Config {
   serverKeyFile: string;
   dataDir: string;
   productName: string;
+  /** People sign in with Google, through this Firebase project, and only those on the list (accounts/allowed.ts). Null: with
+   * an email and a password. */
+  google: { firebase: FirebaseConfig; /** As the list has addresses. */ firstAdminEmail: string } | null;
   /** How long after the start the first admin can be created, in seconds. */
   adminSetupWindowS: number;
   /** People reach the page over HTTPS (a proxy in front): the cookie is then sent over HTTPS only. */
@@ -56,6 +63,10 @@ type RawConfig = {
   product_name?: string;
   /** Until accounts there was one user with this name. Ignored; still allowed so that older files load. */
   user_name?: string;
+  /** "password" (the default) or "google", which needs the next two. */
+  sign_in?: string;
+  firebase?: { api_key?: string; auth_domain?: string; project_id?: string; app_id?: string };
+  first_admin_email?: string;
   admin_setup_window_s?: number;
   https?: boolean;
   client_address_header?: string;
@@ -73,8 +84,39 @@ type RawConfig = {
 };
 
 const KNOWN = new Set([
-  "listen", "allowed_hosts", "node", "data_dir", "server_key_file", "product_name", "user_name", "admin_setup_window_s", "https", "client_address_header", "incognito_ttl_s", "max_output_tokens", "slice_tokens", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file", "web_proxy",
+  "listen", "allowed_hosts", "node", "data_dir", "server_key_file", "product_name", "user_name", "sign_in", "firebase", "first_admin_email", "admin_setup_window_s", "https", "client_address_header", "incognito_ttl_s", "max_output_tokens", "slice_tokens", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file", "web_proxy",
 ]);
+
+// (The domain also goes into a header, so it must be nothing but a name.)
+const FIREBASE = {
+  api_key: /^[A-Za-z0-9_-]{20,100}$/,
+  auth_domain: /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/,
+  project_id: /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/,
+  app_id: /^\d+:\d+:web:[0-9a-f]+$/,
+};
+
+function readGoogle(raw: RawConfig): Config["google"] {
+  const way = raw.sign_in ?? "password";
+  if (way !== "password" && way !== "google") throw new Error('config: sign_in must be "password" or "google"');
+  if (way === "password") {
+    // Half a change would open the setup for the first visitor to a server that is meant to be Google's.
+    for (const k of ["firebase", "first_admin_email"] as const) if (raw[k] !== undefined) throw new Error(`config: ${k} is only for "sign_in": "google"`);
+    return null;
+  }
+  if (!raw.firebase || typeof raw.firebase !== "object") throw new Error('config: "sign_in": "google" needs firebase (api_key, auth_domain, project_id, app_id)');
+  for (const k of Object.keys(raw.firebase)) if (!Object.hasOwn(FIREBASE, k)) throw new Error(`config: unknown field "firebase.${k}"`);
+  const field = (k: keyof typeof FIREBASE): string => {
+    const v = raw.firebase![k];
+    if (typeof v !== "string" || !FIREBASE[k].test(v)) throw new Error(`config: firebase.${k} is missing or isn't what the Firebase console shows for a web app`);
+    return v;
+  };
+  const firebase = { apiKey: field("api_key"), authDomain: field("auth_domain"), projectId: field("project_id"), appId: field("app_id") };
+  try {
+    return { firebase, firstAdminEmail: listedEmail(raw.first_admin_email) };
+  } catch (err) {
+    throw new Error(`config: "sign_in": "google" needs first_admin_email, the address of the first admin's Google account: ${(err as Error).message}`);
+  }
+}
 
 export function parseConfig(
   raw: RawConfig,
@@ -97,6 +139,7 @@ export function parseConfig(
   if (!Number.isInteger(adminSetupWindowS) || adminSetupWindowS < 0 || adminSetupWindowS > 3600) throw new Error("config: admin_setup_window_s must be a whole number from 0 to 3600");
   if (raw.https !== undefined && typeof raw.https !== "boolean") throw new Error("config: https must be true or false");
   if (raw.client_address_header !== undefined && !/^[A-Za-z0-9-]{1,64}$/.test(raw.client_address_header)) throw new Error("config: client_address_header must be a header name");
+  const google = readGoogle(raw);
   const webTools = raw.web_tools ?? "real";
   if (webTools !== "real" && webTools !== "stub" && webTools !== "off") throw new Error('config: web_tools must be "real", "stub" or "off"');
   let exaKey: string | undefined;
@@ -147,6 +190,7 @@ export function parseConfig(
     serverKeyFile: raw.server_key_file ?? join(dataDir, "server.key"),
     dataDir,
     productName: raw.product_name ?? "Placeholder",
+    google,
     adminSetupWindowS,
     https: raw.https ?? false,
     clientAddressHeader: raw.client_address_header,

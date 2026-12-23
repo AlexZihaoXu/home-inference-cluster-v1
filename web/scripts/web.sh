@@ -6,6 +6,8 @@
 #   scripts/web.sh stop dev|prod
 #   scripts/web.sh status | logs dev|prod | test | mock-key
 #   scripts/web.sh reset-password dev|prod [email]   new password for someone who lost it (no email: the only admin)
+#   scripts/web.sh allow-people dev|prod < file      with Google sign-in: puts people on the list, one "email | note" on each
+#                                                    line; works before the first start and while it runs (docs/web-sign-in.md)
 #
 # Dev and prod never run at the same time: each refuses to start while the other runs.
 # After a start, the listening ports are checked: ours must not be on 0.0.0.0 or [::].
@@ -100,6 +102,20 @@ reset_password() {
   printf '%s' "$pw" | compose "$env" exec -T web bun /app/index.js reset-password ${email:+"$email"}
 }
 
+allow_people() {
+  local env="$1"
+  [ "$env" = dev ] || [ "$env" = prod ] || die "allow-people dev|prod < file"
+  [ ! -t 0 ] || die "give the list on standard input: web.sh allow-people $env < file"
+  if running "$env"; then
+    compose "$env" exec -T web bun /app/index.js allow-people
+  else
+    # A container for just this, with the same data and config, and no ports.
+    [ "$env" = dev ] || [ -f "$web/deploy/prod/config.json" ] || die "no deploy/prod/config.json"
+    compose "$env" build -q web
+    compose "$env" run --rm -T --no-deps web bun /app/index.js allow-people
+  fi
+}
+
 case "${1:-}" in
   start) start "${2:-}" "${3:-}" ;;
   stop) stop "${2:-}" ;;
@@ -113,5 +129,6 @@ case "${1:-}" in
   test) docker build --target test -t inference-v1-web:test "$web" ;;
   mock-key) ensure_mock_key ;;
   reset-password) reset_password "${2:-}" "${3:-}" ;;
-  *) sed -n '2,11p' "$0"; exit 2 ;;
+  allow-people) allow_people "${2:-}" ;;
+  *) sed -n '2,13p' "$0"; exit 2 ;;
 esac

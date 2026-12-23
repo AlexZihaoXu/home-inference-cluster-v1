@@ -27,7 +27,8 @@ export interface UserRow {
 export interface NewAccount {
   name: string;
   email: string;
-  passwordHash: string;
+  /** Without one they sign in another way. */
+  passwordHash?: string;
 }
 
 const DAY = 86_400_000;
@@ -103,18 +104,39 @@ export class Accounts {
     return this.db.query<{ secret: string }, [string]>("SELECT secret FROM sign_in_methods WHERE user_id = ? AND kind = 'password'").get(userId)?.secret ?? null;
   }
 
-  private insert(a: NewAccount, role: AccountRole): UserRow {
+  /** Only inside a transaction, which is about more than this. */
+  insert(a: NewAccount, role: AccountRole): UserRow {
     const key = emailKey(a.email);
     if (this.byEmail(a.email)) throw new Refused("There is already an account with this email.", "email");
     const [id, now] = [newId(), this.now()];
     this.db.query("INSERT INTO users (id, name, email, email_key, role, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, a.name, a.email, key, role, now);
-    this.setHash(id, a.passwordHash);
+    if (a.passwordHash !== undefined) this.setHash(id, a.passwordHash);
     return this.user(id)!;
   }
 
   private setHash(userId: string, hash: string) {
     this.db.query(`INSERT INTO sign_in_methods (user_id, kind, secret, created_at) VALUES (?1, 'password', ?2, ?3)
       ON CONFLICT (user_id, kind) DO UPDATE SET secret = ?2`).run(userId, hash, this.now());
+  }
+
+  // ---- outside providers: `kind` is the provider's name, `subject` the person's id there ----
+
+  byMethod(kind: string, subject: string): UserRow | null {
+    return this.db.query<UserRow, [string, string]>("SELECT u.* FROM sign_in_methods m JOIN users u ON u.id = m.user_id WHERE m.kind = ? AND m.subject = ?").get(kind, subject);
+  }
+
+  hasMethod(userId: string, kind: string): boolean {
+    return this.db.query("SELECT 1 FROM sign_in_methods WHERE user_id = ? AND kind = ?").get(userId, kind) !== null;
+  }
+
+  addMethod(userId: string, kind: string, subject: string) {
+    this.db.query("INSERT INTO sign_in_methods (user_id, kind, subject, created_at) VALUES (?, ?, ?, ?)").run(userId, kind, subject, this.now());
+  }
+
+  /** Only another way of signing in is left. */
+  dropPassword(userId: string) {
+    this.db.query("DELETE FROM sign_in_methods WHERE user_id = ? AND kind = 'password'").run(userId);
+    this.db.query("UPDATE users SET must_change_password = 0 WHERE id = ?").run(userId);
   }
 
   /**
@@ -158,10 +180,11 @@ export class Accounts {
     if (!other) throw new Refused("This is the only admin. Make someone else an admin first.");
   }
 
-  setDisabled(id: string, disabled: boolean) {
+  /** `anyone`: also the last admin, where the config names one (allowed.ts). */
+  setDisabled(id: string, disabled: boolean, anyone = false) {
     this.once(() => {
       if (disabled) {
-        this.keepAnAdmin(id);
+        if (!anyone) this.keepAnAdmin(id);
         this.endSessions(id);
       }
       this.db.query("UPDATE users SET disabled = ? WHERE id = ?").run(disabled ? 1 : 0, id);
@@ -184,6 +207,8 @@ export class Accounts {
   }
 
   private deleteRows(id: string) {
+    // Else they could come right back, with a new account.
+    this.db.query("DELETE FROM allowed_people WHERE email = (SELECT email_key FROM users WHERE id = ?)").run(id);
     this.db.query("INSERT OR IGNORE INTO files_to_remove (file) SELECT file FROM attachments WHERE user_id = ?").run(id);
     detachUsage(this.db, id);
     forgetSharePerson(this.db, id);

@@ -123,6 +123,14 @@ async function main() {
   await post("/api/sign-in", { email: "admin@example.com", password: "second password" });
   console.log("bundle smoke: reset-password ok");
 
+  // The command that fills the list for signing in with Google, before that server's first start.
+  const google = { sign_in: "google", first_admin_email: "admin@example.com", firebase: { api_key: "made-up-key-0123456789", auth_domain: "made-up.firebaseapp.com", project_id: "made-up-project", app_id: "1:2:web:3" } };
+  writeFileSync(join(dir, "google.json"), JSON.stringify({ ...google, data_dir: join(dir, "google", "data") }));
+  const fill = Bun.spawn(["bun", bundle, "allow-people"], { env: { ...process.env, WEB_CONFIG: join(dir, "google.json") }, stdin: new Blob(["bea@example.com | Bea\r\n"]), stdout: "pipe", stderr: "pipe" });
+  const told = await new Response(fill.stdout).text();
+  if ((await fill.exited) !== 0 || !told.includes("1 added")) throw new Error(`allow-people failed: ${told}${await new Response(fill.stderr).text()}`);
+  console.log("bundle smoke: allow-people ok");
+
   // The page reader's libraries (linkedom, Readability, Turndown) after bundling.
   const out = join(dir, "extract");
   const built = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../src/web/extract.ts")], target: "bun", outdir: out, minify: { syntax: true, whitespace: true } });

@@ -3,6 +3,8 @@
 import { copyFileSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import type { Server } from "bun";
+import { AllowedPeople } from "./accounts/allowed.ts";
+import { type FetchKeys, GoogleKeys } from "./accounts/google.ts";
 import { accountRoutes, SessionCookie, Setup } from "./accounts/routes.ts";
 import { Accounts } from "./accounts/store.ts";
 import type { Config } from "./config.ts";
@@ -88,19 +90,36 @@ export function sniffImage(bytes: Uint8Array): { mime: string; ext: string } | n
   return t ? { mime: t.mime, ext: t.ext } : null;
 }
 
-const CSP = [
+/** `google`: what the page with Google's button needs on top (signInCsp). */
+const csp = (google?: { script: string; connect: string; frame: string }) => [
   "default-src 'self'",
-  "script-src 'self'",
+  `script-src 'self'${google ? ` ${google.script}` : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self'",
-  "connect-src 'self'",
-  "frame-src 'self'", // only /widget-frame, which app widgets run in (widget-frame.ts); they can't leave it
+  `connect-src 'self'${google ? ` ${google.connect}` : ""}`,
+  `frame-src 'self'${google ? ` ${google.frame}` : ""}`, // only /widget-frame, which app widgets run in (widget-frame.ts); they can't leave it
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
+const CSP = csp();
+
+/** The page with Google's button, where the server has one. */
+export const SIGN_IN_PATH = "/sign-in";
+/**
+ * That page is a document of its own (ui/src/google/), and only it may load anything from Google: the loader of their
+ * script, a hidden frame of the Firebase project that Google's window reports to, and the address that turns the report
+ * into a token. After signing in the browser goes on to the app, a new document without any of it. (The window itself is
+ * another page and needs nothing here, except that we send no Cross-Origin-Opener-Policy "same-origin", which would cut
+ * it off from this page.)
+ */
+export const signInCsp = (authDomain: string) => csp({
+  script: "https://apis.google.com/js/api.js https://apis.google.com/_/scs/",
+  connect: "https://identitytoolkit.googleapis.com/v1/",
+  frame: `https://${authDomain}/__/auth/`,
+});
 
 function withSecurityHeaders(res: Response, framed = false): Response {
   const h = res.headers;
@@ -127,6 +146,8 @@ export function createApp(
   opts: {
     node?: NodeClient; flushMs?: number; keepMs?: number; webTools?: { search: SearchProvider; pages: PageReader };
     images?: { search: ImageSearch; fetch: PictureFetch };
+    /** Gets the keys that Google signs ID tokens with. */
+    googleKeys?: FetchKeys;
     /** The time of day, and ms that are never set back; tests bring their own. */
     now?: () => number; clock?: () => number;
     /** How often nodes are asked, and for how long. */
@@ -141,7 +162,12 @@ export function createApp(
   if (interrupted > 0) console.log(`marked ${interrupted} unfinished repl${interrupted === 1 ? "y" : "ies"} as interrupted`);
   const accounts = new Accounts(store.db, opts.now);
   const clock = opts.clock ?? (() => performance.now());
-  const setup = new Setup(accounts, config.adminSetupWindowS, clock);
+  const setup = config.google ? null : new Setup(accounts, config.adminSetupWindowS, clock);
+  const google = config.google && { allowed: new AllowedPeople(store.db, accounts, config.google.firstAdminEmail, opts.now), keys: new GoogleKeys(clock, opts.googleKeys), now: opts.now ?? Date.now };
+  if (google) {
+    const out = google.allowed.shutOutOthers();
+    console.log(`accounts: people sign in with Google, if they are on the list${out ? `; ${out} account${out === 1 ? " that isn't" : "s that aren't"} on it can't be used now` : ""}`);
+  }
   const cookie = new SessionCookie(config.https);
   const ledger = new Ledger(store.db, opts.now);
   ledger.settle();
@@ -772,7 +798,9 @@ export function createApp(
     }
     const index = Bun.file(join(uiRoot, "index.html"));
     if (!(await index.exists())) return new Response("UI not built", { status: 503 });
-    return new Response(index, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" } });
+    const headers: Record<string, string> = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" };
+    if (config.google && pathname === SIGN_IN_PATH) headers["Content-Security-Policy"] = signInCsp(config.google.firebase.authDomain);
+    return new Response(index, { headers });
   }
 
   // ---- request guard: DNS rebinding and cross-site writes ----
@@ -804,7 +832,7 @@ export function createApp(
 
   const routes: readonly Route[] = [
     ...accountRoutes({
-      config, accounts, cookie, setup, clock, sessionsEnded, removeAccount, removeLeftFiles,
+      config, accounts, cookie, setup, google, clock, sessionsEnded, removeAccount, removeLeftFiles,
       stopReplies: (userId) => accounts.chatIds(userId).forEach((id) => runs.stop(id)),
     }),
 
@@ -958,7 +986,7 @@ export function createApp(
       removeLeftFiles();
     },
     async shutdown() {
-      setup.stop();
+      setup?.stop();
       photos.shutdown();
       clearInterval(streamCheck);
       runs.shutdown();
