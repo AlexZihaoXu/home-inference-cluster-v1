@@ -18,8 +18,11 @@ name of a model.
 6. [Errors](#6-errors)
 7. [Limits](#7-limits)
 8. [What isn't here](#8-what-isnt-here)
+9. [Coding agents: pi and opencode](#9-coding-agents-pi-and-opencode)
 
 ## 1. Examples
+
+For pi and opencode there is a script that sets them up: see [Coding agents](#9-coding-agents-pi-and-opencode).
 
 **curl**
 
@@ -173,3 +176,45 @@ someone else's turn. To the program that is only a pause.
 - **Web pages of other sites can't use the API from the browser:** there are no CORS headers, so browsers block that. A key
   in a web page would be readable by its visitors anyway. Programs, scripts, servers and desktop apps aren't affected.
 - Prompts and answers aren't stored or logged. Kept are the numbers: when, which key, which model, how many tokens, how long.
+
+## 9. Coding agents: pi and opencode
+
+A script adds the models here to [pi](https://pi.dev) or [opencode](https://opencode.ai) (versions 1 and 2). It asks for a
+key, which of the two to set up, and whether to make a model the default one.
+
+| Computer | Command |
+|---|---|
+| macOS, Linux | `curl -fsSL http://100.100.1.3:8490/connect.sh \| bash` |
+| Windows, in PowerShell | `irm http://100.100.1.3:8490/connect.ps1 \| iex` |
+
+**Settings > API keys** has the command with the right address, and a link to read the script first. It needs nothing but
+bash and curl, or PowerShell 5.1 or newer.
+
+**What it writes.** Only these files, and in them only what is ours. A file that was there before gets a copy beside it,
+named like `models.json.backup-20261223-101500`. A file with comments, or one that can't be written to, is left alone, and
+the script shows what to add.
+
+| | File | What |
+|---|---|---|
+| pi | `~/.pi/agent/auth.json` | the key, as `inference-v1` |
+| | `~/.pi/agent/models.json` | the models, as `inference-v1` under `providers` |
+| | `~/.pi/agent/settings.json` | `defaultProvider` and `defaultModel`, only when asked for |
+| opencode | `~/.local/share/opencode/inference-v1.key` | the key, readable only by you |
+| | `~/.config/opencode/opencode.json` (or `.jsonc`) | the models, as `inference-v1` under `provider`; `model`, only when asked for |
+
+On Windows `~` is your user folder. `PI_CODING_AGENT_DIR` and `XDG_CONFIG_HOME` are followed.
+
+**Run it again** after a model here has changed, or to put in another key. It replaces its own entries.
+
+**To undo it,** take `inference-v1` out of these files, and the default model if you had it set, and delete the `.key` file.
+Take it out of `opencode.json` first. Or put the copies back, if nothing else has changed since. The key goes on working
+until you delete it in **Settings > API keys**.
+
+**What the script gets from the server**, with the key, for those who would rather do it themselves:
+
+| Address | Answer |
+|---|---|
+| `GET /v1/setup/models` | a line for each model: its id, a tab, its name |
+| `GET /v1/setup/pi` | what to put in `models.json` |
+| `GET /v1/setup/pi/default?default=MODEL` | what to put in `settings.json` |
+| `GET /v1/setup/opencode` | what to put in `opencode.json`; with `?default=MODEL` also the default |
