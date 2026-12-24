@@ -14,6 +14,7 @@ import { useSmoothText } from "@/lib/use-smooth-text";
 import { cn } from "@/lib/utils";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { picturesOf } from "./pictures";
+import { Pictures, PicturesContext, placesOf } from "./SeenPictures";
 import { AnsweringContext, Question } from "./Question";
 import { type Attached, blocksOf, type Turn } from "./session";
 import { ToolLine } from "./Steps";
@@ -74,6 +75,7 @@ const TurnView = memo(function TurnView({ turn, sep, far, landed, done, rests }:
               "steps" in b ? (
                 <div key={b.key} className="flex min-w-0 flex-col gap-0.5">
                   {b.steps.map((s) => (s.kind === "thinking" ? <Thinking key={s.id} item={s} landed={landed} flows={flows} /> : <Appears key={s.id} on={landed}>{(fresh) => <ToolLine item={s} fresh={fresh} />}</Appears>))}
+                  <Pictures places={placesOf(b.steps.flatMap((s) => (s.kind === "tool" ? [s] : [])))} className="mt-2 mb-1" />
                 </div>
               ) : b.item.kind === "text" ? (
                 <Text key={b.key} item={b.item} far={(far || i < blocks.length - NEAR * 2) && !landed} landed={landed} flows={flows} />
@@ -102,8 +104,9 @@ function Appears({ on, children }: { on: boolean; children: (fresh: boolean) => 
 
 const Cut = ({ className }: { className?: string }) => <p className={cn("text-[13px] leading-5 text-muted-foreground", className)}>Too long to show all of it here. The rest is in pi.</p>;
 
-/** `images`: how many pi has; those that were sent from here are shown. `files`: the names of others, with what stands below. */
-export function Bubble({ text, images = 0, pictures = [], files = [], cut, className }: {
+/** `images`: how many pi has. Those that were sent from here are shown as they are; others (`item`) are asked for. `files`: the names of others, with what stands below. */
+export function Bubble({ item, text, images = 0, pictures = [], files = [], cut, className }: {
+  item?: string;
   text: string;
   images?: number;
   pictures?: readonly Attached[];
@@ -112,6 +115,7 @@ export function Bubble({ text, images = 0, pictures = [], files = [], cut, class
   className?: string;
 }) {
   const [at, setAt] = useState<number | null>(null);
+  const asks = useContext(PicturesContext) !== null && item !== undefined;
   return (
     <>
       {pictures.length > 0 ? (
@@ -126,7 +130,7 @@ export function Bubble({ text, images = 0, pictures = [], files = [], cut, class
           <ImagePreview images={pictures.map((p) => ({ src: p.picture!, alt: p.name }))} at={at} onAt={setAt} />
         </div>
       ) : (
-        images > 0 && <p className="px-1 text-[13px] text-muted-foreground">{images === 1 ? "1 image, only seen in pi" : `${images} images, only seen in pi`}</p>
+        images > 0 && (asks ? <Pictures places={placesOf([{ id: item, images }])} className="remote-pictures-end" /> : <p className="px-1 text-[13px] text-muted-foreground">{images === 1 ? "1 image, only seen in pi" : `${images} images, only seen in pi`}</p>)
       )}
       {files.length > 0 && (
         <div className={cn("flex flex-wrap justify-end gap-2", className)}>
@@ -150,7 +154,7 @@ const UserMessage = memo(function UserMessage({ item }: { item: UserItem }) {
   const files = item.files?.filter((name) => !pictures.some((p) => p.name === name)).map((name) => ({ name, line: `Saved on ${where}` }));
   return (
     <Message from="user" className="pt-2 pb-0">
-      <Bubble text={item.text} images={item.images} pictures={pictures} files={files} cut={item.cut} />
+      <Bubble item={item.id} text={item.text} images={item.images} pictures={pictures} files={files} cut={item.cut} />
       <MessageActions className="min-h-7">{item.text && <CopyMessageButton text={item.text} side="bottom" iconClassName="size-3.5" className={COPY} />}</MessageActions>
     </Message>
   );

@@ -18,7 +18,26 @@
 // files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
 // error), "bye" (leaves), "start" (one more in the background), anything else a normal answer. Stop works while it writes.
 
+import { deflateSync } from "node:zlib";
+
 type Json = Record<string, any>;
+/** A made-up picture: soft stripes of a color, 0 to 360. */
+export function picture(w: number, h: number, hue: number): Uint8Array<ArrayBuffer> {
+  const rgb = (l: number) => [0, 8, 4].map((n) => { const k = (n + hue / 30) % 12; return Math.round(255 * (l - 0.45 * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); });
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set(rgb(0.45 + 0.3 * (y / h) + ((x + y) % 80 < 40 ? 0.08 : 0)), y * (w * 3 + 1) + 1 + x * 3);
+  const chunk = (type: string, data: Buffer) => {
+    const all = Buffer.concat([Buffer.alloc(4), Buffer.from(type), data, Buffer.alloc(4)]);
+    all.writeUInt32BE(data.length, 0);
+    all.writeUInt32BE(Bun.hash.crc32(all.subarray(4, -4)), all.length - 4);
+    return all;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  return new Uint8Array(Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]));
+}
 export interface FakeOptions {
   url: string; key: string; device?: { id: string; name: string; os: string }; session: { id: string; name: string; folder: string; after?: string };
   allowed?: boolean; can?: string[]; log?: (line: string) => void;
@@ -497,6 +516,15 @@ export function answers(p: FakePi) {
   });
 }
 
+const FOLDER: Record<string, string> = {
+  "README.md": "# The site\n\nBuilt with **Vite**. To begin:\n\n```sh\nbun install\nbun run dev\n```\n\n| Folder | What |\n|---|---|\n| `src` | the pages |\n| `public` | pictures |\n",
+  "src/main.ts": Array.from({ length: 90 }, (_, i) => `export const part${i} = (n: number) => n + ${i}; // part ${i}`).join("\n") + "\n",
+  "src/pages/index.html": "<!doctype html>\n<title>The site</title>\n<h1>Hello</h1>\n",
+  "src/pages/deep/er/still.css": "h1 { color: teal; }\n",
+  "src/log.txt": Array.from({ length: 9000 }, (_, i) => `${i} a line of a long log that has no end`).join("\n"),
+  "public/mark.svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><circle cx='20' cy='20' r='16' fill='teal'/></svg>",
+  "package.json": '{\n  "name": "site",\n  "private": true\n}\n', ".env": "KEY=made-up", "empty.txt": "",
+};
 const history = (p: FakePi, text: string) => p.item({ kind: "user", text, images: 0, from: "pi" });
 
 const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi) => Promise<void> }> = {
@@ -510,12 +538,20 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
   } },
   question: { name: "Move the notes into a database", folder: "~/projects/notes", play: async (p) => { history(p, "Put my notes into a database"); await p.turn(() => questions(p)); } },
   idle: { name: "Tidy up the build", folder: "~/projects/site", play: async (p) => {
-    p.item({ kind: "user", text: "What's wrong in this picture?", images: 2, from: "pi" });
+    for (const [path, what] of Object.entries(FOLDER)) p.file(path, what);
+    p.file("public/logo.png", picture(640, 400, 20));
+    const asked = p.item({ kind: "user", text: "What's wrong in this picture?", images: 2, from: "pi" });
+    for (const n of [0, 1]) p.pictures.set(`${asked.id} ${n}`, picture(500, 300 + n * 300, 200 + n * 60));
     p.item({ kind: "thinking", text: "Two pictures: the first is the page, the second the log.", open: false, ms: 4200 });
     p.item({ kind: "text", text: `## What I see\n\n- The page is **empty**\n- The log has one error\n\n${ANSWER}`, open: false });
     p.item({ kind: "note", text: "The conversation was made shorter to fit", sort: "compacted" });
     p.item({ kind: "note", text: "nemochonk-nano-95b, thinking high", sort: "model" });
     p.item({ kind: "tool", tool: "run", name: "bash", what: "npm run build", state: "error", ms: 5100, out: "Error: Cannot find module './missing'" });
+    for (const [n, w, h] of [[1, 900, 560], [3, 420, 900]] as const) {
+      const files = Array.from({ length: n }, (_, i) => p.item({ kind: "tool", tool: "read", name: "read", what: `/tmp/shot-${i + 1}.png`, state: "ok", images: 1 }));
+      files.forEach((f, i) => p.pictures.set(`${f.id} 0`, picture(w, h - i * 200, 100 * i + n * 40)));
+      p.item({ kind: "text", text: n === 1 ? "The page is there, but its header is too high." : "On a phone all three look right.", open: false });
+    }
     p.item({ kind: "question", title: "Delete the old build folder?", text: "", options: ["Yes", "No"], input: false, answer: "Yes", by: "pi" });
     p.item({ kind: "text", text: "The old folder is gone. Shall I write the new config?", open: false });
     p.is("idle", "done");

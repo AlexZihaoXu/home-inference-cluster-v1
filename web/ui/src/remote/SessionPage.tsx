@@ -13,7 +13,9 @@ import { ChevronLeftIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
 import { commandOf, OFF, withOff } from "./commands";
-import { closePanel, tellPanel, usePanelOpen } from "./panel";
+import { FilesPanel } from "./Files";
+import { closePanel, endPanel, tellPanel, usePanel, type View } from "./panel";
+import { PicturesContext } from "./SeenPictures";
 import { ProgramsPanel } from "./Programs";
 import { type Answering, AnsweringContext } from "./Question";
 import { ReplyBox } from "./ReplyBox";
@@ -67,11 +69,14 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
   }, [renews, next, navigate]);
 
   const { items } = live;
-  // The button for them is in the top bar (SessionHead).
+  // The buttons for the panel are in the top bar (SessionHead).
   const { programs } = live;
-  const panel = usePanelOpen(id) && !offline && !!programs?.length;
-  useEffect(() => tellPanel(id, offline ? null : programs), [id, offline, programs]);
-  useEffect(() => () => tellPanel(id, null), [id]);
+  const panel = usePanel(id).open;
+  /** What it shows, also while it slides closed. */
+  const view = useRef<View>("files");
+  if (panel) view.current = panel;
+  useEffect(() => (offline ? void endPanel(id) : tellPanel(id, programs)), [id, offline, programs]);
+  useEffect(() => () => void endPanel(id), [id]);
   const { sent, send, drop } = useSent(id, items);
   const turns = useTurns(items);
   const sources = useSources(items);
@@ -130,7 +135,9 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
             {items.length === 0 && !sent.length && <p className="pt-[18vh] text-center text-[15px] text-muted-foreground">Nothing was said in this session yet.</p>}
             <SourcesContext.Provider value={sources}>
               <AnsweringContext.Provider value={answering}>
-                <Turns turns={turns} landed={landed} busy={live.state === "working"} />
+                <PicturesContext.Provider value={live.browse ? id : null}>
+                  <Turns turns={turns} landed={landed} busy={live.state === "working"} />
+                </PicturesContext.Provider>
               </AnsweringContext.Provider>
             </SourcesContext.Provider>
             {sent.map((m) => (
@@ -166,8 +173,10 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
         )}
       </div>
       {known.current && <StopSharing row={known.current} open={asksOff} onOpenChange={setAsksOff} />}
-      <PanelHost open={panel} label="Background commands" onClose={closePanel}>
-        {(compact) => <ProgramsPanel id={id} list={programs ?? []} off={broken || offline} compact={compact} onClose={closePanel} />}
+      <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : "Background commands"} onClose={closePanel}>
+        {(compact) => view.current === "files"
+          ? <FilesPanel id={id} folder={known.current?.folder ?? ""} off={broken || offline} compact={compact} onClose={closePanel} />
+          : <ProgramsPanel id={id} list={programs ?? []} off={broken || offline} compact={compact} onClose={closePanel} />}
       </PanelHost>
     </div>
   );

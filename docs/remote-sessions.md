@@ -117,8 +117,8 @@ that is already in pi's own queue, because it was working, can't be called back.
 On the computer the package saves them in a new folder that only the user can read (`hic-files-…` in the system's folder for temporary files), all of them or none, under names that are safe on every
 system. The message ends with where they are: `[Files sent from HIC, saved on this computer: …]`, which the page doesn't show. PNG and JPEG are in the message itself too, if the model
 can see images; the page makes those two out of other formats. The folders go after 3 days, and with `/hic remove`.
-Files can go along with a skill, but not with a command or a prompt template (`plain`): a template may leave out what stands after it. pi only tells pages how many images there are, so
-they're seen on the page that sent them, until it's loaded again.
+Files can go along with a skill, but not with a command or a prompt template (`plain`): a template may leave out what stands after it. pi only tells pages how many images there are;
+the page then asks for each one when it comes into sight ([pictures](#browse)).
 
 <a id="slash-commands"></a>
 **Slash commands** come as `send`, like any message: the package looks whether it's one, as pi does with what is typed there. If so, the `ack` has `ran: true`,

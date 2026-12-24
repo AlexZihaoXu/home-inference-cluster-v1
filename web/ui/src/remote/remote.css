@@ -97,3 +97,19 @@
 @supports not selector(::-webkit-scrollbar) {
   .remote-text :is([data-streamdown="code-block-body"], [data-streamdown="table-wrapper"] > div, .math-display) { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 }
+
+/* ---- pictures ---- */
+.remote-pictures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 30rem; }
+.remote-pictures[data-one] { display: flex; max-width: 100%; width: fit-content; }
+.remote-pictures button { display: block; min-width: 0; overflow: hidden; border-radius: 16px; outline: none; }
+.remote-pictures:not([data-one]) button { aspect-ratio: 1; }
+.remote-pictures button:focus-visible, .remote-pictures button[data-state="open"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+.remote-pictures img { border: 1px solid var(--border); border-radius: 16px; }
+.remote-pictures[data-one] img { max-width: 100%; max-height: min(26rem, 60dvh); }
+.remote-pictures-end { margin-left: auto; max-width: min(18rem, 70vw); }
+.remote-pictures-end img { max-height: 14rem; }
+.remote-picture-wait { display: grid; place-items: center; border-radius: 16px; background: var(--muted); color: var(--muted-foreground); }
+.remote-pictures:not([data-one]) .remote-picture-wait { aspect-ratio: 1; }
+.remote-pictures[data-one] .remote-picture-wait { width: min(22rem, 70vw); height: 13rem; }
+/* What is clear in a picture is seen as such, in both modes. */
+.remote-picture { border: 1px solid var(--border); }
