@@ -15,6 +15,8 @@ export interface Source {
   /** What its first bytes say (files/kind.ts): "PDF", "Word document", "Zip archive", "Binary file". Three kinds are text inside
    * and only come here to be read better: "Text document" (rtf), "Notebook" (ipynb), "Mail" (eml); with null they stay plain text. */
   label: string;
+  /** Whose it is, so that one person's many files don't keep the others waiting. Not told to anything outside the app. */
+  person?: string;
 }
 
 export interface DocumentPart {

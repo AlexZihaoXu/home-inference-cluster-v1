@@ -143,6 +143,30 @@ describe("when it isn't there, or slow", () => {
     expect(await why(new Converter("http://127.0.0.1:1").read(file(), never))).toBe("Documents can't be read right now. It's kept, and it's read as soon as that works again.");
   });
 
+  test("one person's many files don't keep the others waiting", async () => {
+    let open = () => {};
+    const gate = new Promise<void>((go) => (open = go));
+    const order: string[] = [];
+    answer = async (req) => {
+      const body = await req.text();
+      order.push(body);
+      await gate;
+      return packed({ ...pdf, names: ["1"] }, ["a"]);
+    };
+    const c = new Converter(url, { atOnce: 2, waiting: 20, each: 5 });
+    const of = (person: string, what: string): Source => ({ bytes: new Blob([what]), name: "x", label: "PDF", person });
+    const many = Array.from({ length: 9 }, (_, i) => why(c.read(of("a", `a${i}`), never)));
+    // Two run, five wait, and the rest hears so at once.
+    expect(await Promise.all(many.slice(7))).toEqual(Array(2).fill("Too many files are being read right now. Try again in a moment."));
+    const other = c.read(of("b", "b"), never);
+    await Bun.sleep(50);
+    expect(order.sort()).toEqual(["a0", "a1"]);
+    open();
+    await Promise.all([...many, other]);
+    expect(order).toHaveLength(8);
+    expect(order.indexOf("b")).toBeLessThan(4); // before most of those that came first
+  });
+
   test("no answer in time", async () => {
     answer = () => new Promise(() => {});
     expect(await why(new Converter(url, { timeoutMs: 100 }).read(file(), never))).toContain("took too long");

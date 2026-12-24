@@ -56,6 +56,9 @@ describe("what a file is", () => {
     }
     expect(["a.md", "b.CSV", "c.ipynb", "d.py", "e", "Dockerfile", "f.srt", "g.ics", "h.eml", "i.pdf"].map(textLabel)).toEqual(["Markdown", "Table", "Notebook", "Code", "Text", "Code", "Subtitles", "Calendar", "Mail", "Text"]);
   });
+  test("a name that ends like something every object has", () => {
+    for (const e of ["__proto__", "constructor", "toString"]) expect([textLabel(`a.${e}`), binaryLabel(Buffer.from("PK\x03\x04"), `a.${e}`)]).toEqual(["Text", "Zip archive"]);
+  });
   test("tables: the separator and the cells", () => {
     expect(separatorOf("a.csv", "a;b;c\n1,5;2;3")).toBe(";");
     expect(separatorOf("a.tsv", "a,b")).toBe("\t");
@@ -555,6 +558,17 @@ describe("documents, once something reads them", () => {
     const long = checkDocument({ ...pdf(1), parts: Array.from({ length: 9 }, () => ({ name: "", text: "x".repeat(100) })) }, "PDF", { ...UPLOAD_LIMITS, text: 350, parts: 6 });
     expect(long.info.parts).toHaveLength(3);
     expect(long.info.notes![0]).toContain("only the first part could be read");
+  });
+
+  test("thousands of parts with one name, and rows of nothing but commas, take no time", () => {
+    const from = performance.now();
+    const { info } = checkDocument({ ...pdf(1), unit: "slide", parts: Array.from({ length: 5000 }, () => ({ name: "Title", text: "" })) }, "Slides");
+    expect(info.parts!.slice(0, 3).map((p) => p.name)).toEqual(["Title", "Title (2)", "Title (3)"]);
+    expect(new Set(info.parts!.map((p) => p.name)).size).toBe(5000);
+    const mixed = checkDocument({ ...pdf(1), parts: ["A", "a (2)", "A", "a"].map((name) => ({ name, text: "" })) }, "PDF").info.parts!.map((p) => p.name);
+    expect(new Set(mixed.map((n) => n.toLowerCase())).size).toBe(4);
+    expect(tableRows(",".repeat(100_000), ",", 1)[0]).toHaveLength(100_001);
+    expect(performance.now() - from).toBeLessThan(500);
   });
 
   test("in the app: kept with the file, made once, gone with the chat; words when it can't be read", async () => {

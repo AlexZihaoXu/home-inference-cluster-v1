@@ -152,7 +152,12 @@ func (s *server) run(ctx context.Context, op string, args []string, body io.Read
 	if err != nil {
 		return nil, "failed"
 	}
-	defer os.RemoveAll(dir)
+	defer func() {
+		os.Chmod(dir, 0o700) // the job owns it and may have locked it
+		if err := os.RemoveAll(dir); err != nil {
+			log.Print("convert: a job's folder could not be removed")
+		}
+	}()
 	if body != nil {
 		in, err := os.OpenFile(filepath.Join(dir, "in"), os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
