@@ -15,6 +15,8 @@ import type { Count, Use } from "./usage/ledger.ts";
 
 /** Who is asking: one reply with all its model turns, or one piece of short work. */
 export interface Caller {
+  /** What the node is to know its conversation by, so that it can be told to forget it (forget/forgotten.ts). */
+  keep?: string;
   /** Requests of the same chat share its turn: they don't get more by being many. */
   chat: string;
   /** People take turns too: someone with many chats doesn't get more than someone with one. Without it, each chat counts
@@ -266,6 +268,8 @@ const SILENT_MS = 1500;
 const DEAD_MS = 60_000;
 /** How often what a running reply has used is saved, in case the server is killed. */
 const COUNT_MS = 1000;
+/** The request's conversation was forgotten (forget/forgotten.ts), before it or while it ran. */
+export const DELETED = "conversation_deleted";
 /** A body from this size on is worth packing: the tools of an agent alone are 20 to 60 KB, and a fifth of that packed. */
 const PACK_FROM = 1024;
 /** The speed is an average over about this many tokens, the newest. */
@@ -420,7 +424,10 @@ export class NodeQueue {
       if (!load) return { error: NOT_KNOWN, status: 409 };
       const { from, name } = load;
       const thread = known && talk.nodeScope ? { thread: { scope: talk.nodeScope, ...(from ? { base: from.toString("hex") } : {}) } } : {};
-      const res = await send({ ...body, ...thread }, load.json).finally(load.done);
+      // To every node: one that can't forget ignores it, and one that has just started may not say yet that it can. (What is
+      // resumed is known by its first request.)
+      const keep = c.keep ? { keep: { id: c.keep } } : {};
+      const res = await send({ ...body, ...thread, ...keep }, load.json).finally(load.done);
       talk.kept = res.headers.get("x-thread") === name.toString("hex");
       if (known && talk.kept) load.keep(known);
       if (res.status !== 409 || !known || !from) return res;
@@ -521,6 +528,13 @@ export class NodeQueue {
           wait(true);
           await sleep(this.opt.retryMs ?? KEEP_ALIVE_MS, signal);
           continue;
+        }
+        if (r.error?.code === DELETED) {
+          // Someone deleted the chat meanwhile: nothing is wrong with the node or the request.
+          end = { outcome: "stopped" };
+          if (!begun && r.clean) return { error: r.error, status: r.status ?? 410 };
+          out.error(r.error);
+          return null;
         }
         if (r.error) {
           if (resumeId) throw new Error(CUT_OFF);
@@ -625,7 +639,7 @@ export class Out {
 
   /** Nobody wrote anything: ends it with the reason, as fetch and the node would. */
   refuse(f: Failed, reject: (err: unknown) => void) {
-    this.entry.end({ outcome: "failed", error: String(f.error.code ?? "") });
+    this.entry.end(f.error.code === DELETED ? { outcome: "stopped" } : { outcome: "failed", error: String(f.error.code ?? "") });
     if (f.cause === undefined) return this.error(f.error, f.status);
     this.fail(f.cause);
     reject(f.cause);

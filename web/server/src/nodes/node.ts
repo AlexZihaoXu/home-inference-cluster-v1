@@ -179,6 +179,19 @@ export class ComputeNode {
     return this.info.capabilities?.threads === true;
   }
 
+  /** It would forget a conversation now, when it's told to. A node says so only once its engine has been ready, and can't do it
+   * while that is off. */
+  get canForget(): boolean {
+    return !this.unknown && !this.problem && !!this.row.keys.inference && this.engine === "ready" && this.info.capabilities?.forget === true;
+  }
+
+  /** Everything of one conversation goes, there too. Throws a NodeError when that isn't done: only 204 says that it is. */
+  async forget(keep: string): Promise<void> {
+    const res = await this.link.open(`/v1/conversations/${keep}`, { method: "DELETE", key: this.row.keys.inference, timeoutMs: 30_000 });
+    await res.body?.cancel();
+    if (res.status !== 204) throw new NodeError("stranger", "It doesn't say that it's done.", { status: res.status });
+  }
+
   // ---- how busy it is ----
 
   /** Running and waiting requests, ours and others'. */

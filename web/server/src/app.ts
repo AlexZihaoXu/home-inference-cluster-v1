@@ -186,7 +186,7 @@ export function createApp(
   if (interrupted > 0) console.log(`marked ${interrupted} unfinished repl${interrupted === 1 ? "y" : "ies"} as interrupted`);
   const uploads = new Uploads(store, filesDir, opts.documents ?? noDocuments);
   const ending = new AbortController();
-  const forgotten = new Forgotten(store.db, opts.backups ?? null, opts.clock);
+  const forgotten = new Forgotten(store.db, opts.backups ?? null, () => nodes.all(), opts.clock);
   const accounts = new Accounts(store.db, opts.now);
   const clock = opts.clock ?? (() => performance.now());
   const setup = config.google ? null : new Setup(accounts, config.adminSetupWindowS, clock);
@@ -279,7 +279,7 @@ export function createApp(
       const parent = msg?.parent_id ? store.getMessage(msg.parent_id) : null;
       if (!msg || !parent) return;
       try {
-        const title = await node.title(parent.content || `(${store.attachmentsOfMessage(parent.id).map((a) => a.name?.split("/").pop() ?? "an image").join(", ") || "nothing"})`, msg.content, { chat: run.chatId, person: chat.user_id }, signal);
+        const title = await node.title(parent.content || `(${store.attachmentsOfMessage(parent.id).map((a) => a.name?.split("/").pop() ?? "an image").join(", ") || "nothing"})`, msg.content, { chat: run.chatId, person: chat.user_id, keep: chat.keep_id }, signal);
         if (title && store.chatOfAnyone(run.chatId)) {
           store.setTitle(run.chatId, title);
           run.emit("title", { title });
@@ -479,7 +479,7 @@ export function createApp(
         }
         tools.push(...makeWebTools({ search: web.search, pages: web.pages, allowed, ids }));
       }
-      return node.generate({ history, effort, sessionId: chat.id, person: chat.user_id, since, signal, sink, pictures: picturesFor(sink), tools, widgets });
+      return node.generate({ history, effort, sessionId: chat.id, keep: chat.keep_id, person: chat.user_id, since, signal, sink, pictures: picturesFor(sink), tools, widgets });
     };
     const run = runs.start(chat.id, a.id, effort, generate);
     store.insertRun({ id: run.id, chat_id: chat.id, message_id: a.id, effort });
