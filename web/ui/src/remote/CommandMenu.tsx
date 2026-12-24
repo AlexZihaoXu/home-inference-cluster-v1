@@ -9,7 +9,10 @@ export const optionId = (menu: string, i: number) => `${menu}-${i}`;
 
 export function CommandMenu({ id, choices, active, onActive, onPick }: { id: string; choices: Choice[]; active: number; onActive: (i: number) => void; onPick: (c: Choice) => void }) {
   const on = useRef<HTMLDivElement>(null);
-  useEffect(() => on.current?.scrollIntoView({ block: "nearest" }), [active, choices]);
+  // In braces: newer browsers give back a promise here, and React would take that for the effect's clean-up and fail.
+  useEffect(() => {
+    on.current?.scrollIntoView({ block: "nearest" });
+  }, [active, choices]);
   return (
     // What is pressed in it doesn't take the focus from the box.
     <div onPointerDown={(e) => e.preventDefault()} className="remote-in absolute inset-x-0 bottom-full z-20 mb-2 overflow-hidden rounded-2xl border bg-popover text-popover-foreground shadow-lg">
