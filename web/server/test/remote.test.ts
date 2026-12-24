@@ -311,6 +311,22 @@ describe("replies", () => {
     expect(page.of("commands").at(-1)).toEqual({ list: [{ name: "ok", kind: "prompt", about: "a b", options: [{ value: "v" }] }] });
   });
 
+  test("/new: the row says which one it was begun from, but only one of the same person and computer", async () => {
+    const s = new Site();
+    const [ada, bob] = [s.person("Ada"), s.person("Bob")];
+    const p = await ada.pi("one", { allowed: true });
+    const page = await ada.page(rowOf(p));
+    expect((await post(ada, rowOf(p), "send", { text: "/new" })).body).toEqual({ ok: true, ran: true });
+    await until(() => page.of("gone").at(-1)?.why === "closed");
+    await until(() => p.next?.live);
+    pis.add(p.next!);
+    const row = async (me: Person, id: string) => (await me.rows()).find((r) => r.id === id)!;
+    expect(await row(ada, rowOf(p.next!))).toMatchObject({ live: true, after: rowOf(p) });
+    const other = await bob.pi("two", { allowed: true, session: { id: "two", name: "", folder: "", after: "one" } });
+    const wrong = await ada.pi("three", { allowed: true, session: { id: "three", name: "", folder: "", after: "nope" } });
+    expect([(await row(bob, rowOf(other))).after, (await row(ada, rowOf(wrong))).after]).toEqual([undefined, undefined]);
+  });
+
   const dev = { command: "npm run\tdev\u202e", state: "running" as const, started: Date.now() - 5000, out: "ready\n" };
   test("commands in the background: how many is in the row, which are told to an open page, what one writes only to who looks", async () => {
     const s = new Site();

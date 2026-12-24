@@ -24,7 +24,7 @@ export function CodePage({ path }: { path: string }) {
   if (row?.live) opened.current = id;
 
   if (!rows) return null;
-  if (id && opened.current === id) return <SessionPage key={id} id={id} row={row} />;
+  if (id && opened.current === id) return <SessionPage key={id} id={id} row={row} next={rows.find((r) => r.live && r.after === id)?.id ?? null} />;
   if (id) return <NotHere row={row} />;
   if (!rows.length) return <div className="min-h-0 flex-1 overflow-y-auto"><div className="flex min-h-full items-center justify-center px-6 pt-4 pb-[12vh]"><HowToBegin /></div></div>;
   return (

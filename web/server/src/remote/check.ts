@@ -136,7 +136,7 @@ export function facts(v: unknown, before: Facts = { model: null, level: null, co
 /** The name of a row; "" is no name yet. */
 export const sessionName = (v: unknown) => line(v, 120);
 
-export interface Hello { key: string; device: Device; session: Session; state: State; facts: Facts; allowed: boolean; /** What this package can do besides what all of them can. */ can: string[] }
+export interface Hello { key: string; device: Device; session: Session; state: State; facts: Facts; allowed: boolean; /** The session that it was begun from here, by pi's id. */ after?: string; /** What this package can do besides what all of them can. */ can: string[] }
 
 /** The first message, or why it's none. */
 export function hello(v: Json): Hello | "version" | null {
@@ -149,7 +149,7 @@ export function hello(v: Json): Hello | "version" | null {
     key: v.key,
     device: { id: device, name: line(v.device.name, 80) || "Computer", os: line(v.device.os, 40) ?? "" },
     session: { id: session, name: sessionName(v.session.name) ?? "", folder: line(v.session.folder, 500) ?? "" },
-    state: state(v) ?? { state: "idle", since: Date.now() }, facts: facts(v.facts), allowed: v.replies === true,
+    state: state(v) ?? { state: "idle", since: Date.now() }, facts: facts(v.facts), allowed: v.replies === true, after: id(v.session.after),
     can: Array.isArray(v.can) ? v.can.filter((x) => typeof x === "string").slice(0, 20) : [],
   };
 }

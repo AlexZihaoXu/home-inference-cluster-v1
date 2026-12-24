@@ -19,7 +19,7 @@
 
 type Json = Record<string, any>;
 export interface FakeOptions {
-  url: string; key: string; device?: { id: string; name: string; os: string }; session: { id: string; name: string; folder: string };
+  url: string; key: string; device?: { id: string; name: string; os: string }; session: { id: string; name: string; folder: string; after?: string };
   allowed?: boolean; can?: string[]; log?: (line: string) => void;
   /** How fast it writes: 1 is like a model, 0 without any waiting. */
   pace?: number;
@@ -169,7 +169,9 @@ export class FakePi {
           this.offer();
         }
         if (name === "compact") void this.compact();
-        return ran();
+        ran();
+        if (name === "new") void this.renew();
+        return;
       }
       ack(true);
       this.item({ kind: "user", text: m.text, images: 0, from: "hic" });
@@ -233,6 +235,7 @@ export class FakePi {
       { name: "thinking", kind: "pi", about: "How much the model thinks", takes: "level", needs: true, now: this.facts.level, options: ["off", "minimal", "low", "medium", "high"].map((value) => ({ value })) },
       { name: "model", kind: "pi", about: "Choose another model", takes: "model", needs: true, now: models.find((m) => m[1] === this.facts.model)?.[0], options: models.map(([value, label]) => ({ value, label })) },
       { name: "name", kind: "pi", about: "Give this session a name", takes: "name", needs: true },
+      { name: "new", kind: "pi", about: "Start a new session, shared here too" },
       { name: "deploy", kind: "extension", about: "Put the current branch on the test server" },
       { name: "review", kind: "prompt", about: "Look through the last changes for mistakes" },
       { name: "skill:pdf", kind: "skill", about: "Read, fill in and make PDF files, also scanned ones, with tables and forms that go over several pages" },
@@ -240,6 +243,17 @@ export class FakePi {
   }
   private offer() {
     if (this.viewers.size && (this.o.can ?? ["commands"]).includes("commands")) this.say({ t: "commands", list: this.commands() });
+  }
+  /** The one that /new made. */
+  next?: FakePi;
+  private async renew() {
+    this.leave("closed");
+    await Bun.sleep(1500 * (this.o.pace ?? 1));
+    const { id, folder } = this.o.session;
+    this.next = new FakePi({ ...this.o, session: { id: `${id}-${Date.now()}`, name: "", folder, after: id } });
+    answers(this.next);
+    this.next.state = { state: "idle", since: Date.now() };
+    await this.next.connect();
   }
   private async compact() {
     this.stopped?.abort();
@@ -484,7 +498,7 @@ if (import.meta.main) {
     return p;
   });
   process.on("SIGINT", () => {
-    for (const p of all) p.leave("closed");
+    for (let p of all) { while (p.next) p = p.next; p.leave("closed"); }
     setTimeout(() => process.exit(0), 300);
   });
 }

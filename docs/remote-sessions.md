@@ -40,14 +40,14 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0.
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0).
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
 
 | `t` | Fields | When |
 |---|---|---|
-| `hello` | `v: 1`, `key`, `device {id, name, os}`, `session {id, name, folder}`, `state`, `facts`, `replies`, `can` | first; again after a reconnect |
+| `hello` | `v: 1`, `key`, `device {id, name, os}`, `session {id, name, folder, after}`, `state`, `facts`, `replies`, `can` | first; again after a reconnect |
 | `state` | `state: "working" \| "question" \| "idle"`, `since` | `question`: a dialog waits. `idle`: your turn or finished, `ended: "done" \| "stopped" \| "error"`. `running`: how many commands run in the background, since 1.4.0. `room: true`: pi summarizes the conversation |
 | `facts` | `model`, `level`, `context {used, size}`, `name` | when one changes |
 | `snap` | `to` (viewer), `n`, `items[]`, `more`, `last` | the answer to `open`, in parts of at most 200 KB |
@@ -105,10 +105,12 @@ that is already in pi's own queue, because it was working, can't be called back.
 
 <a id="slash-commands"></a>
 **Slash commands** come as `send`, like any message: the package looks whether it's one, as pi does with what is typed there. If so, the `ack` has `ran: true`,
-and no `user` item comes of it. `/compact [what to keep]`, `/thinking LEVEL`, `/model PROVIDER/MODEL` and `/name NAME` are done by the package, as pi keeps its own
+and no `user` item comes of it. `/compact [what to keep]`, `/thinking LEVEL`, `/model PROVIDER/MODEL`, `/name NAME` and `/new` are done by the package, as pi keeps its own
 commands from extensions; commands of other extensions are given to pi. Prompt templates and skills are messages that pi writes out: their `user` item has `typed`,
-which is what was sent. pi's other commands (`/settings`, `/tree`, `/new` ...) and the package's own are refused with `inpi`: they need pi's screen, or would end the sharing. Anything else
+which is what was sent. pi's other commands (`/settings`, `/tree`, `/fork` ...) and the package's own are refused with `inpi`: they need pi's screen, or would end the sharing. Anything else
 that begins with `/` is a message, as in pi. `/compact` stops what pi is doing, as there; its `ack` comes once pi has begun, or after 10 s, and meanwhile the state is `working` with `room: true`.
+`/new` ends this session, with what pi does and its commands in the background, as it does in pi. The new one is shared for the same person and says in `hello` which one it was begun
+from (`session.after`, pi's id); its row has `after`, that one's row, and the page that sent `/new` goes there.
 What a command of an extension shows only in pi's window isn't seen in HIC; its questions are.
 
 `commands` has what the page suggests: `name`, `kind: "pi" | "extension" | "prompt" | "skill"`, `about`, `takes` (what can come after it), `needs: true` if something has to, `options [{value, label}]` and
@@ -188,7 +190,7 @@ which is never sent. On another one the file gives a new id. Files: `remote/pi/R
 
 After `/reload` a shared session goes on, and also when it's opened again (`pi -r`, `pi -c`, `/resume`): `state.json` has the ids of the last 200,
 with the server and the person. Stopped in pi or on the page it's forgotten, and with the key of someone else it isn't shared. A new session
-(`/new`, `/fork`) never is by itself. What was done from HIC is marked in the
+(`/new`, `/fork`) never is by itself, but for a `/new` that was typed in HIC. What was done from HIC is marked in the
 conversation with entries of type `hic`, which the model doesn't get. Slash commands from HIC work as if they were typed in pi ([which](#slash-commands)).
 
 **Requests to HIC's models** go out with only what's new in the conversation, packed, whether a session is shared or not

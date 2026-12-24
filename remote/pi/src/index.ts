@@ -25,6 +25,10 @@ import { blockView, dialogView, draw, type Theme } from "./view.ts";
 interface Handover { session: string; at: number; ms: Map<string, number>; questions: ItemOf<"question">[] }
 const HANDOVER = Symbol.for("hic.remote.handover");
 const box = globalThis as unknown as Record<symbol, Handover | undefined>;
+/** A new session was asked for in HIC, from this one: it's shared for the same person. */
+interface Renewal { session: string; at: number; server: string; person: string }
+const RENEWAL = Symbol.for("hic.remote.renewal");
+const next = globalThis as unknown as Record<symbol, Renewal | undefined>;
 
 export default async function (pi: ExtensionAPI): Promise<void> {
   const folder = dirname(dirname(fileURLToPath(import.meta.url))), agentDir = getAgentDir();
@@ -35,6 +39,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   const coming = new Coming();
   /** Whoever waits for pi to begin with making room. */
   let making: ((why?: string) => void) | undefined;
+  /** Whoever waits for pi to begin with a new session, and the one that this was begun from. */
+  let renewing: ((why?: string) => void) | undefined;
+  let after: string | undefined;
   let shown: look.Block | undefined;
   /** The key: it's hidden wherever it turns up. */
   let hidden: string[] = [];
@@ -77,7 +84,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   // ---- sharing ----
 
-  const now = (): Now => (compacting ? { state: "working", since: madeSince, room: true } : asked !== undefined ? { state: "question", since: asked } : working ? { state: "working", since } : { state: "idle", since, ended: ended ?? "done" });
+  const now = (): Now => (compacting ? { state: "working", since: madeSince, room: true } : asked !== undefined ? { state: "question", since: asked } : working ? { state: "working", since } : { state: "idle", since, ...(ended ? { ended } : {}) });
   const commands = new Commands({
     others: () => pi.getCommands(), model: () => ctx?.model, level: () => ctx?.thinkingLevel ?? pi.getThinkingLevel(),
     // Those that were chosen for this session, as in pi's own list.
@@ -85,6 +92,14 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     setModel: (m) => pi.setModel(m), setLevel: (l) => pi.setThinkingLevel(l as Parameters<typeof pi.setThinkingLevel>[0]),
     rename: (name) => { pi.setSessionName(name); share?.sayFacts(); status(); },
     run: (text) => pi.sendUserMessage(text, { deliverAs: "steer", expandPromptTemplates: true }),
+    // Only a command may do that, so it's one of ours.
+    renew: () => new Promise((done) => {
+      if (renewing) { done("failed"); return; }
+      const begun = (why?: string) => { clearTimeout(late); if (renewing === begun) renewing = undefined; done(why); };
+      const late = setTimeout(() => begun(), 10_000);
+      renewing = begun;
+      pi.sendUserMessage("/hic new", { expandPromptTemplates: true });
+    }),
     compact: (instructions) => new Promise((done) => {
       if (!ctx?.model) { done("model"); return; }
       if (compacting) { done("making"); return; }
@@ -99,7 +114,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     }),
   });
   const run = (text: string) => {
-    try { return commands.run(text)?.then((r) => { if (!r.why) mark({ what: "command", command: text.trim().slice(0, 500) }); return r; }); } catch { return Promise.resolve({ why: "failed" }); }
+    try { return commands.run(text)?.then((r) => { if (!r.why && text.trim() !== "/new") mark({ what: "command", command: text.trim().slice(0, 500) }); return r; }); } catch { return Promise.resolve({ why: "failed" }); }
   };
   const deliver = (text: string) => {
     const w = commands.written(text);
@@ -121,7 +136,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     });
     questions.wrap(c.ui as never);
     share = new Share({
-      setup, key, computer, feed: f, watch, quiet: over !== undefined, again,
+      setup, key, computer, feed: f, watch, quiet: over !== undefined, again, ...(after ? { after } : {}),
       host: {
         session: { id: c.sessionManager.getSessionId(), name: () => pi.getSessionName() ?? "", folder: c.cwd },
         now,
@@ -240,6 +255,12 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     handler: async (args: string, c: ExtensionCommandContext) => {
       ctx = c;
       if (gone()) return;
+      if (args.trim() === "new" && renewing && share) {
+        next[RENEWAL] = { session: c.sessionManager.getSessionId(), at: Date.now(), server: share.server, person: share.person.id };
+        const began = await c.newSession().then((r) => !r.cancelled, () => false);
+        if (!began) { next[RENEWAL] = undefined; renewing?.("failed"); }
+        return;
+      }
       if (args.trim().toLowerCase() === "remove") { await remove(c); return; }
       const setup = readSetup(folder);
       if (!setup) { show(look.notSetUp()); return; }
@@ -308,6 +329,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     box[HANDOVER] = undefined;
     const mine = e.reason === "reload" && over && over.session === c.sessionManager.getSessionId() && Date.now() - over.at < 120_000 ? over : undefined;
     feed = new Feed({ say: (m) => share?.say(m), branch: () => ctx!.sessionManager.getBranch() as unknown as Entry[], secrets: () => hidden, ...(mine ? { ms: mine.ms, questions: mine.questions } : {}) });
+    // One in which nothing was said yet has nothing that ended.
+    ended = undefined;
+    since = Date.now();
     for (const entry of [...c.sessionManager.getBranch()].reverse()) {
       const m = (entry as unknown as Entry).message;
       if (m?.role !== "assistant") continue;
@@ -315,12 +339,21 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       ended = m.stopReason === "aborted" ? "stopped" : m.stopReason === "error" ? "error" : "done";
       break;
     }
+    const from = next[RENEWAL];
+    next[RENEWAL] = undefined;
+    if (e.reason === "new" && from && here?.address === from.server && Date.now() - from.at < 120_000) {
+      after = from.session;
+      try { computer.keep({ id: c.sessionManager.getSessionId(), server: from.server, person: from.person }); } catch { /* it isn't shared then */ }
+      mark({ what: "command", command: "/new" });
+    }
     // One that was shared when it was closed goes on being shared, however it's opened again (pi -r, pi -c, /resume).
     if (mine) void start(c, mine).catch(() => {});
     else if (here && computer.shared(c.sessionManager.getSessionId(), here.address)) void start(c, undefined, true).catch(() => {});
   }));
 
   pi.on("session_shutdown", async (e) => {
+    // The page hears that it's done before the connection ends.
+    if (renewing) { renewing(); await new Promise((r) => setTimeout(r, 0)); }
     try { await background.close(e.reason); } catch { /* what still runs ends with the process */ }
     try {
       if (e.reason === "reload" && share && ctx) box[HANDOVER] = { session: ctx.sessionManager.getSessionId(), at: Date.now(), ms: feed?.ms ?? new Map(), questions: feed?.questions ?? [] };

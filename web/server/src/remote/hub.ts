@@ -102,6 +102,8 @@ class Room {
   facts!: check.Facts;
   allowed = false;
   can: string[] = [];
+  /** The row of the session that this one was begun from, with /new on the page. */
+  after: string | null = null;
   /** Open questions that can only be answered on the computer (check.ts). */
   readonly there = new Set<string>();
   constructor(readonly user: string, readonly id: string, readonly device: string) {}
@@ -236,7 +238,7 @@ export class Hub {
     }
     c.keyId = key.id;
     c.room = room;
-    Object.assign(room, { conn: c, state: h.state, facts: h.facts, allowed: h.allowed, can: h.can, name: row.name });
+    Object.assign(room, { conn: c, state: h.state, facts: h.facts, allowed: h.allowed, can: h.can, after: (h.after !== undefined && this.d.rows.find(user, device.id, h.after)?.id) || null, name: row.name });
     c.say({ t: "welcome", row: row.id, address: `${c.page}/${row.id}`, person: this.d.person(user) });
     c.say({ t: "watching", n: room.viewers.size });
     for (const v of room.viewers) if (v.phase !== "behind") this.begin(room, v);
@@ -511,7 +513,7 @@ export class Hub {
     return {
       id: row.id, name: live?.name ?? row.name, folder: row.folder, device: { id: row.device_id, name: row.device_name, os: row.device_os, new: this.d.rows.isNew(row) }, live: !!live, seenAt: row.seen_at,
       state: live?.state.state ?? null, since: live?.state.since ?? null, ended: live?.state.ended ?? null, running: live?.state.running ?? null,
-      model: live?.facts.model ?? null, level: live?.facts.level ?? null, context: live?.facts.context ?? null, replies: live?.allowed ?? null,
+      model: live?.facts.model ?? null, level: live?.facts.level ?? null, context: live?.facts.context ?? null, replies: live?.allowed ?? null, after: live?.after ?? undefined,
     };
   }
 

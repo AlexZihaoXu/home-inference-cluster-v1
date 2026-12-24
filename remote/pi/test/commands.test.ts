@@ -9,14 +9,14 @@ function make(more: Partial<Pi> = {}) {
     others: () => [{ name: "deploy", description: "Puts it\nthere, key sk-inf-0123456789abcdef", source: "extension" }, { name: "hic", source: "extension" }, { name: "model", source: "extension" }, { name: "review", source: "prompt" }, { name: "deploy", source: "prompt" }, { name: "skill:pdf", description: "x".repeat(900), source: "skill" }],
     model: () => SMALL, models: () => [SMALL, BIG, TWIN], level: () => "low",
     setModel: async (m) => { did.push(`model ${m.provider}/${m.id}`); return m !== BIG; }, setLevel: (l) => { did.push(`level ${l}`); }, rename: (n) => { did.push(`name ${n}`); },
-    compact: async (i) => { did.push(`compact ${i}`); return undefined; }, run: (t) => { did.push(`run ${t}`); }, ...more,
+    renew: async () => { did.push("new"); return undefined; }, compact: async (i) => { did.push(`compact ${i}`); return undefined; }, run: (t) => { did.push(`run ${t}`); }, ...more,
   };
   return { c: new Commands(pi), did };
 }
 
 test("what is offered: pi's own that work from afar, then others; none of ours, nothing twice, nothing secret or long", () => {
   const list = make().c.list(["sk-inf-0123456789abcdef"]);
-  expect(list.map((x) => [x.name, x.kind])).toEqual([["compact", "pi"], ["thinking", "pi"], ["model", "pi"], ["name", "pi"], ["deploy", "extension"], ["review", "prompt"], ["skill:pdf", "skill"]]);
+  expect(list.map((x) => [x.name, x.kind])).toEqual([["compact", "pi"], ["thinking", "pi"], ["model", "pi"], ["name", "pi"], ["new", "pi"], ["deploy", "extension"], ["review", "prompt"], ["skill:pdf", "skill"]]);
   expect(list[1]).toMatchObject({ now: "low", options: ["off", "minimal", "low", "medium", "high"].map((value) => ({ value })) });
   expect(list[2]).toMatchObject({ now: "a/small", options: [{ value: "a/small", label: "Small" }, { value: "b/org/big", label: "org/big" }, { value: "c/small", label: "small" }] });
   expect(JSON.stringify(list)).not.toContain("0123456789abcdef");
@@ -35,11 +35,11 @@ test("each does what it does in pi, or says why not", async () => {
   const why = async (t: string) => { const r = c.run(t); return r ? ((await r).why ?? "ok") : "message"; };
   for (const [text, out] of [
     ["/compact", "ok"], ["/compact  keep the\nnames ", "ok"], ["/thinking HIGH", "ok"], ["/thinking", "level"], ["/thinking max", "level"], ["/name  New\nname", "ok"], ["/name", "noname"],
-    ["/model a/small", "ok"], ["/model small", "nomodel"], ["/model org/big", "nokey"], ["/model x", "nomodel"], ["/model", "nomodel"], ["/deploy  now ", "ok"], ["/deploy", "ok"],
+    ["/model a/small", "ok"], ["/model small", "nomodel"], ["/model org/big", "nokey"], ["/model x", "nomodel"], ["/model", "nomodel"], ["/deploy  now ", "ok"], ["/deploy", "ok"], ["/new", "ok"],
   ] as const) expect([text, await why(text)]).toEqual([text, out]);
-  expect(did).toEqual(["compact undefined", "compact keep the\nnames", "level high", "name New name", "model a/small", "model b/org/big", "run /deploy now", "run /deploy"]);
+  expect(did).toEqual(["compact undefined", "compact keep the\nnames", "level high", "name New name", "model a/small", "model b/org/big", "run /deploy now", "run /deploy", "new"]);
   // Only in pi: what opens something there, and what would end the sharing.
-  for (const t of ["/settings", "/new", "/quit", "/login x", "/mcp", "/remote-control-off", "/hic remove", "/ps"]) expect([t, await why(t)]).toEqual([t, "inpi"]);
+  for (const t of ["/settings", "/fork", "/quit", "/login x", "/mcp", "/remote-control-off", "/hic remove", "/ps"]) expect([t, await why(t)]).toEqual([t, "inpi"]);
   // Messages, as in pi.
   for (const t of ["/home/me/x is broken", "/new files don't show up", "/review a", "/skill:pdf x", "/ x", "/", "hi /compact", " /compact", "/constructor"]) expect([t, await why(t)]).toEqual([t, "message"]);
   expect(await (make({ setModel: async () => { throw new Error("x"); } }).c.run("/model a/small"))).toEqual({ why: "failed" });

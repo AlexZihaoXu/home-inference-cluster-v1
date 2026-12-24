@@ -22,6 +22,8 @@ export interface Row {
   replies: boolean | null;
   /** Commands in the background; null: pi's package doesn't tell. */
   running?: number | null;
+  /** The session that this one was begun from, with /new here. */
+  after?: string;
 }
 
 /** A command in the background. `ms`: how long it runs, or ran. */

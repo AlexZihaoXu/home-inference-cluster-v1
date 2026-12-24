@@ -57,5 +57,7 @@ export function choicesFor(text: string, commands: readonly Command[] | null): C
 export function commandOf(text: string, commands: readonly Command[] | null): Command | null {
   const m = parse(text.trim());
   const c = m && commands?.find((c) => c.name === m[1]);
+  // "/new files aren't seen" is a message, as in pi.
+  if (c?.kind === "pi" && !c.takes && m?.[3]) return null;
   return c && (c.kind === "pi" || c.kind === "extension") ? c : null;
 }

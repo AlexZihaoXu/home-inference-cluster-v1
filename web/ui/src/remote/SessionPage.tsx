@@ -26,6 +26,8 @@ import { sourcesOf } from "./web-items";
 
 /** A short break of the connection isn't the end: only one of this length counts as offline. */
 const AWAY_MS = 2000;
+/** pi may have to stop first what runs in the old session. */
+const RENEW_MS = 30_000;
 
 /** Whether `on` has been so for a while. */
 function useLasting(on: boolean, ms: number): boolean {
@@ -38,8 +40,8 @@ function useLasting(on: boolean, ms: number): boolean {
   return on && lasting;
 }
 
-/** `row`: null once it was taken off the list. Mounted anew for each session. */
-export function SessionPage({ id, row }: { id: string; row: Row | null }) {
+/** `row`: null once it was taken off the list. `next`: one that was begun from this one with /new. Mounted anew for each session. */
+export function SessionPage({ id, row, next }: { id: string; row: Row | null; next: string | null }) {
   const { navigate, notify } = useApp();
   const known = useRef(row);
   if (row) known.current = row;
@@ -52,6 +54,15 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
   const over = live.gone !== null && live.gone !== "lost" && !listed;
   useEffect(() => setEnded(over), [over]);
   const offline = away || over || row === null;
+
+  // After /new the page goes along to the new session, once pi shares it.
+  const [renews, setRenews] = useState(false);
+  useEffect(() => {
+    if (!renews) return;
+    if (next) return navigate(`/code/${next}`, true);
+    const t = setTimeout(() => setRenews(false), RENEW_MS);
+    return () => clearTimeout(t);
+  }, [renews, next, navigate]);
 
   const { items } = live;
   // The button for them is in the top bar (SessionHead).
@@ -76,9 +87,12 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
   const submit = useStable(async (text: string) => {
     const c = commandOf(text, live.commands);
     if (!c) return send(text);
+    const renews = c.kind === "pi" && c.name === "new";
+    if (renews) setRenews(true);
     await remote.send(id, text).then(
       () => c.kind === "extension" && notify(`/${c.name} runs in pi.`),
       (err: Error) => {
+        setRenews(false);
         notify(err.message);
         throw err;
       },
@@ -121,7 +135,12 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
         </Conversation>
       )}
       <div className="mx-auto w-full max-w-[810px] px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
-        {offline ? (
+        {offline && renews ? (
+          <p role="status" className="remote-in flex h-14 items-center gap-3 px-2 text-[15px] text-muted-foreground">
+            <span className="pending-dot shrink-0" aria-hidden />
+            Starting a new session…
+          </p>
+        ) : offline ? (
           <Offline where={where} why={live.gone} onLeave={() => navigate("/code")} />
         ) : (
           items !== null && (

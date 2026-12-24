@@ -38,6 +38,8 @@ export interface ShareOptions {
   quiet?: boolean;
   /** It was shared when it was open the last time: only goes on for the same person. */
   again?: boolean;
+  /** The session that this one was begun from in HIC. */
+  after?: string;
   make?: (url: string) => Socket;
 }
 
@@ -81,7 +83,7 @@ export class Share {
         this.stated = JSON.stringify(state);
         return {
           t: "hello", v: 1, key: o.key, device: { id: device, name: oneLine(hostname(), 100), os: OS[process.platform] ?? process.platform },
-          session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()) },
+          session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()), ...(o.after ? { after: o.after } : {}) },
           ...state, facts, replies: true, can: ["name", "programs", "commands"],
         };
       },
@@ -100,6 +102,7 @@ export class Share {
   private folder(): string { const f = this.o.host.session.folder, h = homedir(); return f === h || (f.startsWith(h) && /^[\\/]/.test(f.slice(h.length))) ? `~${f.slice(h.length)}` : f; }
   private facts(): Facts { const f = this.o.host.facts(); return { ...f, model: oneLine(f.model), level: oneLine(f.level, 40), name: this.hide(f.name) }; }
 
+  get server(): string { return this.o.setup.address; }
   /** What the session is called in pi's status line: its name, or its folder's. */
   get title(): string { return oneLine(this.o.host.session.name(), 40) || oneLine(this.o.host.session.folder.replace(/[\\/]+$/, "").replace(/^.*[\\/]/, ""), 40) || "this session"; }
 

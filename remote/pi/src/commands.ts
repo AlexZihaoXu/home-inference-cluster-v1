@@ -17,6 +17,8 @@ export interface Pi<M extends Model = Model> {
   setLevel: (level: string) => void;
   rename: (name: string) => void;
   compact: (instructions: string | undefined) => Promise<string | undefined>;
+  /** A new session, shared like this one. */
+  renew: () => Promise<string | undefined>;
   /** Gives pi a command of an extension. */
   run: (text: string) => void;
 }
@@ -34,13 +36,13 @@ export function levelsOf(m: Model | undefined): string[] {
 /** pi's own that open something on its screen, or are for whoever sits there. With `true` something can come after them. */
 const THERE: Record<string, boolean> = {
   settings: false, tree: false, "scoped-models": false, export: true, import: true, share: false, bug: true, copy: false, session: false, changelog: false, hotkeys: false,
-  fork: false, clone: false, trust: false, login: true, logout: true, new: false, resume: false, reload: false, quit: false,
+  fork: false, clone: false, trust: false, login: true, logout: true, resume: false, reload: false, quit: false,
   // Of extensions that come with pi.
   mcp: true, llama: true,
 };
 /** Ours, which need pi's screen, or would end the sharing. */
 const OURS = new Set(["remote-control", "remote-control-off", "hic", "ps"]);
-const DONE = ["compact", "thinking", "model", "name"];
+const DONE = ["compact", "thinking", "model", "name", "new"];
 
 const MOST = 200, BYTES = 150_000;
 const parse = (text: string): { name: string; rest: string } | undefined => { const m = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim()); return m ? { name: m[1]!, rest: (m[2] ?? "").trim() } : undefined; };
@@ -61,6 +63,7 @@ export class Commands<M extends Model = Model> {
       { name: "thinking", kind: "pi", about: "How much the model thinks", takes: "level", needs: true, now: this.pi.level(), options: levelsOf(now).map((value) => ({ value })) },
       { name: "model", kind: "pi", about: "Choose another model", takes: "model", needs: true, ...(now ? { now: `${now.provider}/${now.id}` } : {}), options: models.map((m) => ({ value: `${m.provider}/${m.id}`, label: say(m.name || m.id, 100) })) },
       { name: "name", kind: "pi", about: "Give this session a name", takes: "name", needs: true },
+      { name: "new", kind: "pi", about: "Start a new session, shared here too" },
     ];
     const seen = new Set<string>();
     for (const c of this.pi.others()) {
@@ -78,6 +81,8 @@ export class Commands<M extends Model = Model> {
     const c = text.startsWith("/") ? parse(text) : undefined;
     if (!c) return undefined;
     if (OURS.has(c.name) || (Object.hasOwn(THERE, c.name) && (!c.rest || THERE[c.name]))) return Promise.resolve({ why: "inpi" });
+    // Nothing can come after this one, in pi either.
+    if (c.name === "new" && c.rest) return undefined;
     if (DONE.includes(c.name)) return this.own(c.name, c.rest).then((why) => (why ? { why } : {}), () => ({ why: "failed" }));
     if (this.other(c.name)?.source !== "extension") return undefined;
     this.pi.run(`/${c.name}${c.rest ? ` ${c.rest}` : ""}`);
@@ -94,6 +99,7 @@ export class Commands<M extends Model = Model> {
   private async own(name: string, rest: string): Promise<string | undefined> {
     switch (name) {
       case "compact": return this.pi.compact(rest || undefined);
+      case "new": return this.pi.renew();
       case "name": { const to = oneLine(rest, 100); if (!to) return "noname"; this.pi.rename(to); return undefined; }
       case "thinking": {
         const level = rest.toLowerCase();
