@@ -38,6 +38,8 @@
 .remote-out-scroll { max-height: min(24rem, 60dvh); overflow-y: auto; overscroll-behavior: contain; padding: 10px 14px; outline: none; }
 .remote-out-scroll:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ring) 50%, transparent); border-radius: 11px; }
 .remote-out[data-live] .remote-out-scroll { max-height: calc(11 * 1.6 * var(--font-code) + 20px); }
+.remote-out[data-fill] { height: 100%; border: 0; border-radius: 0; background: none; }
+.remote-out[data-fill] .remote-out-scroll { height: 100%; max-height: none; padding: 12px 18px max(12px, env(safe-area-inset-bottom)); border-radius: 0; }
 .remote-out pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 .remote-out-command { padding-bottom: 6px; color: var(--muted-foreground); }
 .remote-out-cut { padding-bottom: 6px; font-family: var(--font-sans); color: var(--muted-foreground); }
@@ -68,9 +70,15 @@
 @keyframes remote-cursor { 0%, 45% { opacity: 1; } 60%, 85% { opacity: 0.15; } }
 .remote-turns { display: block; animation: remote-turns 260ms cubic-bezier(0.33, 1, 0.68, 1); }
 @keyframes remote-turns { from { opacity: 0; scale: 0.7; } }
+/* A row that comes or goes takes its room along slowly. */
+.remote-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 220ms cubic-bezier(0.33, 1, 0.68, 1), opacity 160ms ease-out; }
+.remote-fold > * { min-height: 0; overflow: hidden; }
+.remote-fold[data-folds] { grid-template-rows: 0fr; opacity: 0; }
+.remote-fold[data-fresh] { animation: remote-unfold 220ms cubic-bezier(0.33, 1, 0.68, 1); }
+@keyframes remote-unfold { from { grid-template-rows: 0fr; opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .remote-mark, .remote-in, .remote-cursor, .remote-turns { animation: none !important; }
+  .remote-mark, .remote-in, .remote-cursor, .remote-turns, .remote-fold { animation: none !important; transition: none !important; }
   .remote-meter > i { transition: none; }
 }
 .changes-added-line { color: var(--wg-good); }

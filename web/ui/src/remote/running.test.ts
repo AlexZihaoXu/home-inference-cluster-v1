@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { inOrder, place, written } from "./running.ts";
+import { ended, place, written } from "./running.ts";
 import { EMPTY, follow } from "./session.ts";
 import type { Placed, Program } from "./types.ts";
 import { programWords } from "./words.ts";
@@ -13,10 +13,9 @@ test("when one began is counted here, and doesn't move with each message", () =>
   expect(place([p("a", "running", { ms: 1000 })], one, 110_000)[0]!.began).toBe(109_000); // another one with this name
 });
 
-test("running ones first, then the newest; none moves while it's looked at", () => {
-  const all = [p("a", "done"), p("b"), p("c", "failed"), p("d")];
-  expect(inOrder(all, []).map((x) => x.id)).toEqual(["d", "b", "c", "a"]);
-  expect(inOrder([p("b", "stopped"), p("c", "failed"), p("d"), p("e")], ["d", "b", "c", "a"]).map((x) => x.id)).toEqual(["e", "d", "b", "c"]);
+test("how those went that have ended", () => {
+  expect(ended([p("a", "done"), p("b", "failed"), p("c", "done"), p("d", "time"), p("e", "stopped")])).toEqual([{ words: "2 finished" }, { words: "2 failed", bad: true }, { words: "1 stopped" }]);
+  expect(ended([p("a", "done")])).toEqual([{ words: "1 finished" }]);
 });
 
 test("output grows, begins again, and keeps its end from the start of a line", () => {

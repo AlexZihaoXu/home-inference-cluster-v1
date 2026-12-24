@@ -1,16 +1,17 @@
-// What pi has running in the background: a card above the reply box, opened from the line there. One command at a time shows what
-// it writes, and only then is that sent.
+// What pi has running in the background, in the panel beside the session: a list, and one command with what it writes. Only while
+// that is open is its output sent.
 
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { FOLD, RowChevron } from "@/components/WebSteps";
+import { Tool } from "@/files/FileView";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
-import { CheckIcon, CircleStopIcon, ClockAlertIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, CircleStopIcon, ClockAlertIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { remote } from "./calls";
 import { Output } from "./Output";
-import { inOrder, runs } from "./running";
+import { ended, runs } from "./running";
 import type { Placed } from "./types";
 import { useNow } from "./use-now";
 import { useOutput } from "./use-output";
@@ -26,84 +27,144 @@ export function RunsIcon({ on, className }: { on?: boolean; className?: string }
   );
 }
 
-function StateIcon({ p }: { p: Placed }) {
+function StateIcon({ p, still }: { p: Placed; still: boolean }) {
   const cls = "size-4";
-  const icon = runs(p) ? <RunsIcon on={p.state === "running"} className={cls} />
+  const icon = runs(p) ? <RunsIcon on={p.state === "running" && !still} className={cls} />
     : p.state === "done" ? <CheckIcon className={cls} aria-hidden />
     : p.state === "stopped" ? <CircleStopIcon className={cls} aria-hidden />
-    : p.state === "time" ? <ClockAlertIcon className={cls} aria-hidden />
+    : p.state === "time" ? <ClockAlertIcon className={cn(cls, "text-destructive")} aria-hidden />
     : <TriangleAlertIcon className={cn(cls, "text-destructive")} aria-hidden />;
   return <span key={runs(p) ? "runs" : p.state} className="remote-turns shrink-0">{icon}</span>;
 }
 
-export function Programs({ id, list, open, off }: { id: string; list: readonly Placed[]; open: boolean; /** Nothing can be asked of pi just now. */ off: boolean }) {
-  return (
-    <Collapsible open={open && list.length > 0}>
-      <CollapsibleContent className={FOLD}>
-        <Card id={id} list={list} off={off} />
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
+const firstLine = (p: Placed) => p.command.trimStart().split("\n")[0]!;
 
-function Card({ id, list, off }: { id: string; list: readonly Placed[]; off: boolean }) {
+interface PanelProps { id: string; list: readonly Placed[]; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
+export function ProgramsPanel({ id, list, off, compact, onClose }: PanelProps) {
   const [shown, setShown] = useState<string | null>(null);
-  // Where they stand when it's opened: one that ends stays there.
-  const order = useRef<string[]>([]);
-  const all = inOrder(list, order.current);
-  useEffect(() => void (order.current = all.map((p) => p.id)));
+  /** Whether those that have ended are unfolded; null: nobody chose yet. Kept here, for the way back from one of them. */
+  const [over, setOver] = useState<boolean | null>(null);
   const now = useNow(list.some(runs) ? 1000 : 20_000);
+  // One that isn't in the list any more has nothing to show.
+  const one = list.find((p) => p.id === shown);
+  const back = compact || one;
   return (
-    <div className="pb-3">
-      <section aria-label="Commands in the background" className="overflow-hidden rounded-2xl border bg-card">
-        {/* Room for the scrollbar all the time, so nothing moves sideways when it comes. */}
-        <ul className="thin-scroll max-h-[min(27rem,48dvh)] overflow-y-auto overscroll-contain py-1 [scrollbar-gutter:stable]">
-          {all.map((p) => (
-            <Item key={p.id} id={id} p={p} now={now} off={off} open={shown === p.id} onOpen={(o) => setShown(o ? p.id : null)} />
-          ))}
-        </ul>
-      </section>
+    <div className="file-view" data-compact={compact || undefined}>
+      <header className="file-head">
+        {back && <Tool label="Back" big={compact} onClick={one ? () => setShown(null) : onClose}><ArrowLeftIcon className={compact ? "size-5" : "size-[18px]"} /></Tool>}
+        <div className={cn("file-name", one && "remote-in")} key={one?.id ?? ""}>
+          <h2 className={cn("file-name-title", one && "font-mono !text-[13px] !font-normal")} title={one?.command}>{one ? firstLine(one) : "Background commands"}</h2>
+        </div>
+        {!compact && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
+      </header>
+      {one ? <One key={one.id} id={id} p={one} now={now} off={off} /> : <List id={id} list={list} now={now} off={off} unfolded={over} onUnfold={setOver} onOpen={setShown} />}
     </div>
   );
 }
 
-function Item({ id, p, now, off, open, onOpen }: { id: string; p: Placed; now: number; off: boolean; open: boolean; onOpen: (open: boolean) => void }) {
-  const { notify } = useApp();
-  const { text, cut, trouble } = useOutput(id, p.id, open && !off);
-  const first = p.command.trimStart().split("\n")[0]!;
-  // It opens once there is something to show, so its height doesn't jump.
-  const ready = text !== null || trouble !== null;
+// ---- the list ----
+
+/** One that ends stays where it is for a moment, to see how it went, and then goes to the others that have ended. */
+const STAYS_MS = 2000, FOLDS_MS = 220;
+function useLeaving(list: readonly Placed[]) {
+  const ran = useRef(new Set(list.filter(runs).map((p) => p.id)));
+  const [left, setLeft] = useState<Record<string, "stays" | "folds">>({});
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const later = (ms: number, f: () => void) => void timers.current.add(setTimeout(f, ms));
+    for (const p of list) {
+      if (runs(p)) ran.current.add(p.id);
+      else if (ran.current.delete(p.id)) {
+        setLeft((l) => ({ ...l, [p.id]: "stays" }));
+        later(STAYS_MS, () => setLeft((l) => ({ ...l, [p.id]: "folds" })));
+        later(STAYS_MS + FOLDS_MS, () => setLeft(({ [p.id]: _, ...l }) => l));
+      }
+    }
+  }, [list]);
+  useEffect(() => {
+    const all = timers.current;
+    return () => all.forEach(clearTimeout);
+  }, []);
+  return { above: (p: Placed) => runs(p) || ran.current.has(p.id) || p.id in left, folds: (p: Placed) => left[p.id] === "folds" };
+}
+
+function List({ id, list, now, off, unfolded, onUnfold, onOpen }: { id: string; list: readonly Placed[]; now: number; off: boolean; unfolded: boolean | null; onUnfold: (open: boolean) => void; onOpen: (program: string) => void }) {
+  const { above, folds } = useLeaving(list);
+  const newest = [...list].reverse();
+  const [top, over] = [newest.filter(above), newest.filter((p) => !above(p))];
+  /** Those that were there when it was opened just stand there. */
+  const first = useRef(new Set(list.map((p) => p.id)));
+  const seen = useRef(new Set(over.map((p) => p.id)));
+  const row = (p: Placed) => <Row key={p.id} id={id} p={p} now={now} off={off} onOpen={() => onOpen(p.id)} />;
   return (
-    <li className="remote-in">
-      <Collapsible open={open && ready} onOpenChange={() => onOpen(!open)}>
-        <div className="flex items-center gap-2">
-          <CollapsibleTrigger aria-expanded={open} title={p.command} className="group/row flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 pl-3.5 text-left text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset">
-            <StateIcon p={p} />
-            <span className="min-w-0 flex-1">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className={cn("min-w-0 truncate font-mono text-[13px] leading-5", runs(p) && "text-foreground")}>{first}</span>
-                <RowChevron open={open} />
-              </span>
-              <span className="block truncate text-[13px] leading-[18px] tabular-nums">{programWords(p, now)}</span>
+    <div className="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] [scrollbar-gutter:stable]">
+      <ul>
+        {top.map((p) => <Fold key={p.id} folds={folds(p)} fresh={!first.current.has(p.id)}>{row(p)}</Fold>)}
+      </ul>
+      {over.length > 0 && (
+        <Collapsible open={unfolded ?? !top.length} onOpenChange={onUnfold} className="remote-in">
+          <CollapsibleTrigger className="group/row flex h-9 w-full items-center gap-1.5 rounded-lg px-2.5 text-left text-[13px] text-muted-foreground tabular-nums transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset">
+            <span>
+              {ended(over).map(({ words, bad }, i) => (
+                <span key={words}>{i > 0 && ", "}<span className={bad ? "text-destructive" : undefined}>{words}</span></span>
+              ))}
             </span>
+            <RowChevron />
           </CollapsibleTrigger>
-          {runs(p) && <Stop off={off || p.state === "stopping"} onStop={() => remote.end(id, p.id).catch((err: Error) => notify(err.message))} />}
-        </div>
-        <CollapsibleContent className={FOLD}>
-          <div className="pt-0.5 pr-0.5 pb-2 pl-2.5">
-            {trouble ? <p role="alert" className="px-1 pb-0.5 text-[13px] leading-5 text-muted-foreground">{trouble}</p>
-              : <Output text={text ?? ""} cut={cut} live command={first.length < p.command.trim().length || first.length > 60 ? p.command : undefined} empty={runs(p) ? "It has written nothing yet." : "Nothing was written."} />}
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-    </li>
+          <CollapsibleContent className={FOLD}>
+            <ul>{over.map((p) => <Fold key={p.id} fresh={!seen.current.has(p.id)}>{row(p)}</Fold>)}</ul>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </div>
+  );
+}
+
+const Fold = ({ folds, fresh, children }: { folds?: boolean; fresh: boolean; children: ReactNode }) => <li className="remote-fold" data-folds={folds || undefined} data-fresh={fresh || undefined}><div>{children}</div></li>;
+
+function Row({ id, p, now, off, onOpen }: { id: string; p: Placed; now: number; off: boolean; onOpen: () => void }) {
+  return (
+    <div className="flex items-center gap-1 rounded-lg pr-1 transition-colors has-[>button:first-child:hover]:bg-muted/60">
+      <button type="button" onClick={onOpen} title={p.command} className="group/row flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 pl-2.5 text-left text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset">
+        <StateIcon p={p} still={off} />
+        <span className="min-w-0 flex-1">
+          <span className={cn("block truncate font-mono text-[13px] leading-5", runs(p) && "text-foreground")}>{firstLine(p)}</span>
+          <span className="block truncate text-[13px] leading-[18px] tabular-nums">{programWords(p, now)}</span>
+        </span>
+        {!runs(p) && <ChevronRightIcon className="mr-2 size-3.5 shrink-0" aria-hidden />}
+      </button>
+      {runs(p) && <Stop id={id} p={p} off={off} />}
+    </div>
+  );
+}
+
+// ---- one of them ----
+
+function One({ id, p, now, off }: { id: string; p: Placed; now: number; off: boolean }) {
+  const { text, cut, trouble } = useOutput(id, p.id, !off);
+  // What the title can't show is above the output.
+  const long = firstLine(p).length < p.command.trim().length || firstLine(p).length > 40;
+  return (
+    <div className="remote-in flex min-h-0 flex-1 flex-col">
+      <div className="flex h-11 shrink-0 items-center gap-2.5 border-b pr-2 pl-[18px] text-[13px] text-muted-foreground tabular-nums">
+        <StateIcon p={p} still={off} />
+        <span role="status" className="min-w-0 flex-1 truncate">{programWords(p, now)}</span>
+        {runs(p) && <Stop id={id} p={p} off={off} />}
+      </div>
+      <div className="min-h-0 flex-1">
+        {trouble ? <p role="alert" className="px-[18px] py-3 text-[13px] leading-5 text-muted-foreground">{trouble}</p>
+          : text !== null ? <Output text={text} cut={cut} live fill command={long ? p.command : undefined} empty={runs(p) ? "It has written nothing yet." : "Nothing was written."} />
+          : <p className="remote-late flex px-[18px] py-4" role="status" aria-label="Loading"><span className="pending-dot" aria-hidden /></p>}
+      </div>
+    </div>
   );
 }
 
 /** So long the second press counts. */
 const SURE_MS = 4000;
 /** Pressed twice, as in pi's /ps: it's beside what one touches to open the row. */
-function Stop({ off, onStop }: { off: boolean; onStop: () => void }) {
+function Stop({ id, p, off }: { id: string; p: Placed; off: boolean }) {
+  const { notify } = useApp();
   const [sure, setSure] = useState(false);
   useEffect(() => {
     if (!sure) return;
@@ -111,11 +172,11 @@ function Stop({ off, onStop }: { off: boolean; onStop: () => void }) {
     return () => clearTimeout(t);
   }, [sure]);
   const press = () => {
-    if (sure) onStop();
+    if (sure) remote.end(id, p.id).catch((err: Error) => notify(err.message));
     setSure(!sure);
   };
   return (
-    <Button variant="ghost" size="sm" disabled={off} onClick={press} onBlur={() => setSure(false)} className={cn("h-8 shrink-0 rounded-full px-3 text-[13px]", sure ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-foreground")}>
+    <Button variant="ghost" size="sm" disabled={off || p.state === "stopping"} onClick={press} onBlur={() => setSure(false)} className={cn("h-8 shrink-0 rounded-full px-3 text-[13px]", sure ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-foreground")}>
       {/* As wide as the longer word all the time. */}
       <span className="grid">
         <span className={cn("col-start-1 row-start-1", sure && "invisible")}>Stop</span>

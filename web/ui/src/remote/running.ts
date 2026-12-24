@@ -15,11 +15,11 @@ export function place(list: readonly Program[], before: readonly Placed[] | null
   });
 }
 
-/** Those that run first, then the newest; but one that has a place in `known` keeps it, and new ones come on top. */
-export function inOrder(list: readonly Placed[], known: readonly string[]): Placed[] {
-  const newest = [...list].reverse();
-  if (!known.length) return newest.sort((a, b) => Number(runs(b)) - Number(runs(a)));
-  return [...newest.filter((p) => !known.includes(p.id)), ...known.flatMap((id) => list.find((p) => p.id === id) ?? [])];
+/** How those went that have ended, in words: "5 finished", "2 failed", "1 stopped". */
+export function ended(list: readonly Program[]): Array<{ words: string; bad?: boolean }> {
+  const count = (...states: Program["state"][]) => list.filter((p) => states.includes(p.state)).length;
+  const [done, failed, stopped] = [count("done"), count("failed", "time"), count("stopped")];
+  return [...(done ? [{ words: `${done} finished` }] : []), ...(failed ? [{ words: `${failed} failed`, bad: true }] : []), ...(stopped ? [{ words: `${stopped} stopped` }] : [])];
 }
 
 /** More than this of an output isn't kept. */
