@@ -144,7 +144,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - **A session's stream** begins with `state`, `facts`, `replies`; 409 while it's offline. The data are the fields of pi's messages, without
   `t` and `to`. `snap` with `n: 0` starts over. `gone {why}`: `lost` (the stream stays, and goes on with a new `snap` when pi is back) or
   `off`, `closed`, `removed` (the stream ends).
-- **The output of a command** is a stream of its own, so it ends with whoever looks: closing the page or the row is enough. It also ends when pi's connection breaks
+- **The output of a command** is a stream of its own, so it ends with whoever looks: closing the page or the panel is enough. It also ends when pi's connection breaks
   off; the page asks again. Nothing of it or of the list is kept here: the server only knows how many run, while the session is live.
 - **The POSTs** answer once pi has: `send {text}`, `answer {item, choice}` or
   `{item, text}`, `stop {}`, `end {program}` (once that command has ended), `name {name}`, `off {}` give `{ok: true}`, or an error whose message is for people (409 refused or offline, 403 replies aren't
