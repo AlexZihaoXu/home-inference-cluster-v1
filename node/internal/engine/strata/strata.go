@@ -49,6 +49,7 @@ type Adapter struct {
 	binFP  string
 
 	sized   atomic.Bool // the engine was started with slots of different sizes
+	forgets atomic.Bool // it can forget a conversation
 	verOnce sync.Once
 	version string
 }
@@ -217,6 +218,7 @@ type health struct {
 	SlotList   []engine.SlotUse `json:"slot_list"` // this and the next two: not from older builds
 	TokenBytes int64            `json:"kv_token_bytes"`
 	StateBytes int64            `json:"state_bytes"`
+	Forget     bool             `json:"forget"`
 }
 
 func (a *Adapter) health(ctx context.Context) (*health, error) {
@@ -233,6 +235,7 @@ func (a *Adapter) health(ctx context.Context) (*health, error) {
 	if resp.StatusCode != 200 || h.Status != "ok" {
 		return nil, fmt.Errorf("health: HTTP %d, status %q", resp.StatusCode, h.Status)
 	}
+	a.forgets.Store(h.Forget)
 	return &h, nil
 }
 
@@ -294,6 +297,12 @@ type engineReq struct {
 	Effort         string          `json:"reasoning_effort,omitempty"`
 	PauseAfter     int             `json:"pause_after,omitempty"`
 	SayWaiting     bool            `json:"say_waiting,omitempty"` // only for slots of different sizes
+	Keep           *keep           `json:"keep,omitempty"`
+}
+
+// keep names the conversation, so that the engine can forget it.
+type keep struct {
+	ID string `json:"id"`
 }
 
 // resumeReq goes on with a paused reply: the engine kept the rest of the first request.
@@ -349,6 +358,8 @@ func (e *engineError) asError(status int) error {
 	switch {
 	case e != nil && e.Code == errNoSuchReply.Code:
 		return errNoSuchReply
+	case e != nil && e.Code == errDeleted.Code:
+		return errDeleted
 	case strings.Contains(msg, "exceeds configured max_ctx"):
 		return &engine.Error{Status: 400, Code: "context_length_exceeded", Message: "the prompt is longer than the model's context window"}
 	case status == 400 || (status == 0 && e.Type == "invalid_request_error"):
@@ -384,12 +395,16 @@ func bodyOf(fields []byte, messages []json.RawMessage) (body func() io.Reader, s
 
 // Chat sends one request to the engine (always streaming) and turns its chunks into Deltas.
 func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(engine.Delta) error) (*engine.Final, error) {
-	var in any = engineReq{
+	first := engineReq{
 		Model: r.Model, Stream: true, MaxTokens: r.MaxTokens,
 		Temperature: r.Temperature, TopP: r.TopP, MinP: r.MinP, TopK: r.TopK, Seed: r.Seed, Stop: r.Stop,
 		Tools: r.Tools, ToolChoice: r.ToolChoice, ResponseFormat: r.ResponseFormat, Effort: r.Effort,
 		PauseAfter: r.PauseAfter, SayWaiting: a.sized.Load(),
 	}
+	if r.Keep != "" && a.forgets.Load() {
+		first.Keep = &keep{r.Keep}
+	}
+	var in any = first
 	if r.ResumeID != "" {
 		in = resumeReq{ResumeID: r.ResumeID, Stream: true, PauseAfter: r.PauseAfter, SayWaiting: a.sized.Load()}
 	}
@@ -494,6 +509,33 @@ func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(eng
 
 var errNoSuchReply = &engine.Error{Status: 404, Code: "resume_not_found",
 	Message: "no paused reply with this resume_id: it is unknown, was already resumed, has expired, or the engine restarted"}
+
+var errDeleted = &engine.Error{Status: 410, Code: "conversation_deleted", Message: "this conversation was deleted"}
+
+// CanForget: as the engine's /health said last.
+func (a *Adapter) CanForget() bool { return a.forgets.Load() }
+
+// Forget has the engine remove what only this conversation had. It answers when that's done.
+func (a *Adapter) Forget(ctx context.Context, keep string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, a.base()+"/v1/conversations/"+url.PathEscape(keep), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return errors.New("no answer from the engine")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 200 {
+		return nil
+	}
+	var e chunk
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&e)
+	if e.Error != nil && e.Error.Message != "" {
+		return fmt.Errorf("the engine: %s", e.Error.Message)
+	}
+	return fmt.Errorf("the engine returned HTTP %d", resp.StatusCode)
+}
 
 // Release frees a paused reply. The engine answers 404 when it has none with this id.
 func (a *Adapter) Release(ctx context.Context, resumeID string) error {

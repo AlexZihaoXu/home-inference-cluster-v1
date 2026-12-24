@@ -70,8 +70,12 @@ type message struct {
 type tip struct {
 	at    *message
 	used  time.Time
-	users int // requests that are still running
+	users int                 // requests that are still running
+	whose map[string]struct{} // the conversations that ended here, "": one without a name
 }
+
+// ownerSize is about what one of them takes.
+const ownerSize = 160
 
 type scope struct {
 	messages map[Name]*message
@@ -111,8 +115,9 @@ func (s *Store) now() time.Time {
 }
 
 // Open puts a request's conversation together: the messages after base (nil: from the start), and remembers it if there
-// is room. maxBytes limits the whole. A base that isn't there is ErrUnknown, and nothing is changed.
-func (s *Store) Open(in string, base *Name, added []Message, maxBytes int64) (*Conversation, error) {
+// is room. maxBytes limits the whole. A base that isn't there is ErrUnknown, and nothing is changed. keep
+// is the caller's name for the conversation (see Forget), or "".
+func (s *Store) Open(in string, base *Name, added []Message, maxBytes int64, keep string) (*Conversation, error) {
 	// Hashing takes the longest: outside the lock.
 	names := make([]Name, len(added))
 	last := Start
@@ -179,7 +184,7 @@ func (s *Store) Open(in string, base *Name, added []Message, maxBytes int64) (*C
 		}
 		at, added, names = m, added[1:], names[1:]
 	}
-	need := int64(overhead) // for the tip
+	need := int64(overhead + ownerSize) // for the tip
 	for _, m := range added {
 		need += int64(len(m.Raw)) + overhead
 	}
@@ -204,9 +209,13 @@ func (s *Store) Open(in string, base *Name, added []Message, maxBytes int64) (*C
 		at = next
 	}
 	if at.tip == nil {
-		at.tip = sc.tips.PushFront(&tip{at: at})
+		at.tip = sc.tips.PushFront(&tip{at: at, whose: map[string]struct{}{}})
 		at.refs++
 		s.grow(sc, overhead)
+	}
+	if whose := at.tip.Value.(*tip).whose; !has(whose, keep) {
+		whose[keep] = struct{}{}
+		s.grow(sc, ownerSize)
 	}
 	name := at.name
 	c.Name, c.Done = &name, s.hold(in, sc, at.tip)
@@ -254,12 +263,40 @@ func (s *Store) grow(sc *scope, n int64) {
 
 // drop forgets a conversation: its messages that no other one has.
 func (s *Store) drop(in string, sc *scope, e *list.Element) {
-	m := e.Value.(*tip).at
+	t := e.Value.(*tip)
+	m := t.at
 	sc.tips.Remove(e)
 	m.tip = nil
 	m.refs--
-	s.grow(sc, -overhead)
+	s.grow(sc, -overhead-int64(len(t.whose))*ownerSize)
 	s.tidy(in, sc, m)
+}
+
+func has(set map[string]struct{}, k string) bool { _, ok := set[k]; return ok }
+
+// Forget drops what only the conversation with this name has. What others go on from too, such as a system message that all
+// of a person's conversations begin with, stays until the last of them is forgotten, or its time is over.
+func (s *Store) Forget(keep string) {
+	if keep == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for in, sc := range s.scopes {
+		for e := sc.tips.Front(); e != nil; {
+			next, t := e.Next(), e.Value.(*tip)
+			if has(t.whose, keep) {
+				if len(t.whose) == 1 {
+					s.drop(in, sc, e)
+				} else {
+					delete(t.whose, keep)
+					s.grow(sc, -ownerSize)
+				}
+				s.freed = max(s.freed, giveBackAt) // the next Sweep gives the memory back
+			}
+			e = next
+		}
+	}
 }
 
 // tidy removes m, and what is before it, if nothing needs it any more; and the scope when it's empty.

@@ -88,7 +88,7 @@ const big = 1 << 30
 // open fails the test when it doesn't work, or isn't remembered.
 func open(t *testing.T, s *Store, in string, base *Name, texts ...string) *Conversation {
 	t.Helper()
-	c, err := s.Open(in, base, msgs(texts...), big)
+	c, err := s.Open(in, base, msgs(texts...), big, "")
 	if err != nil || c.Name == nil {
 		t.Fatalf("%v %v: %v", in, texts, err)
 	}
@@ -122,7 +122,7 @@ func TestGoingOnEditingBranching(t *testing.T) {
 		t.Fatalf("%+v, before %+v", after, before)
 	}
 	for _, base := range []Name{Start, {}, Next(*one.Name, []byte("x"))} {
-		if _, err := s.Open("a", &base, msgs("q"), big); !errors.Is(err, ErrUnknown) {
+		if _, err := s.Open("a", &base, msgs("q"), big, ""); !errors.Is(err, ErrUnknown) {
 			t.Fatal(err)
 		}
 	}
@@ -134,7 +134,7 @@ func TestGoingOnEditingBranching(t *testing.T) {
 func TestScopesDontSeeEachOther(t *testing.T) {
 	s, _ := store(big)
 	a := open(t, s, "a", nil, "secret")
-	if _, err := s.Open("b", a.Name, msgs("q"), big); !errors.Is(err, ErrUnknown) {
+	if _, err := s.Open("b", a.Name, msgs("q"), big, ""); !errors.Is(err, ErrUnknown) {
 		t.Fatal(err)
 	}
 	open(t, s, "b", nil, "secret")
@@ -151,10 +151,10 @@ func TestTime(t *testing.T) {
 	c.now = c.now.Add(6 * time.Minute)
 	three := open(t, s, "a", one.Name, "other") // it's part of the second one
 	c.now = c.now.Add(6 * time.Minute)
-	if _, err := s.Open("a", two.Name, nil, big); !errors.Is(err, ErrUnknown) {
+	if _, err := s.Open("a", two.Name, nil, big, ""); !errors.Is(err, ErrUnknown) {
 		t.Fatal(err)
 	}
-	running, err := s.Open("a", three.Name, msgs("long"), big)
+	running, err := s.Open("a", three.Name, msgs("long"), big, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestRoom(t *testing.T) {
 	}
 	// Larger than the memory: answered, not remembered, and nobody else loses anything for it.
 	before := s.Stats()
-	huge, err := s.Open("large", nil, msgs(strings.Repeat("x", 11*mib)), big)
+	huge, err := s.Open("large", nil, msgs(strings.Repeat("x", 11*mib)), big, "")
 	if err != nil || huge.Name != nil || len(huge.Messages) != 1 {
 		t.Fatal(err, huge.Name)
 	}
@@ -221,7 +221,7 @@ func TestRoom(t *testing.T) {
 	if len(last.Messages) != 9 || s.Stats().Bytes > s.Max {
 		t.Fatalf("%d %+v", len(last.Messages), s.Stats())
 	}
-	if _, err := s.Open("large", last.Name, msgs(pic("z")), 9*mib); !errors.Is(err, ErrTooLarge) {
+	if _, err := s.Open("large", last.Name, msgs(pic("z")), 9*mib, ""); !errors.Is(err, ErrTooLarge) {
 		t.Fatal(err)
 	}
 }
@@ -230,7 +230,7 @@ func TestTinyMessagesCountWithWhatTheyTake(t *testing.T) {
 	s, _ := store(1 << 20)
 	c := open(t, s, "a", nil, "0")
 	for i := range 5000 {
-		n, err := s.Open("a", c.Name, msgs(fmt.Sprint(i)), big)
+		n, err := s.Open("a", c.Name, msgs(fmt.Sprint(i)), big, "")
 		if err != nil {
 			t.Fatal(i, err)
 		}
@@ -255,17 +255,17 @@ func TestShortOfMemoryAndOff(t *testing.T) {
 	s.Short = func() bool { return short }
 	c := open(t, s, "a", nil, "q")
 	short = true
-	if n, err := s.Open("a", c.Name, msgs("a", "q2"), big); err != nil || n.Name != nil || text(n) != "q a q2" {
+	if n, err := s.Open("a", c.Name, msgs("a", "q2"), big, ""); err != nil || n.Name != nil || text(n) != "q a q2" {
 		t.Fatal(err)
 	}
-	if _, err := s.Open("a", c.Name, nil, big); !errors.Is(err, ErrUnknown) || s.Stats().Bytes != 0 {
+	if _, err := s.Open("a", c.Name, nil, big, ""); !errors.Is(err, ErrUnknown) || s.Stats().Bytes != 0 {
 		t.Fatal(err)
 	}
 	off, _ := store(0)
-	if n, err := off.Open("a", nil, msgs("q"), big); err != nil || n.Name != nil || text(n) != "q" {
+	if n, err := off.Open("a", nil, msgs("q"), big, ""); err != nil || n.Name != nil || text(n) != "q" {
 		t.Fatal(err)
 	}
-	if _, err := off.Open("a", c.Name, nil, big); !errors.Is(err, ErrUnknown) {
+	if _, err := off.Open("a", c.Name, nil, big, ""); !errors.Is(err, ErrUnknown) {
 		t.Fatal(err)
 	}
 }
@@ -288,10 +288,10 @@ func TestAtOnce(t *testing.T) {
 				if i%50 == 0 {
 					base, want = nil, ""
 				}
-				c, err := s.Open(in, base, msgs(m), big)
+				c, err := s.Open(in, base, msgs(m), big, "")
 				want = strings.TrimSpace(want + " " + m)
 				if errors.Is(err, ErrUnknown) {
-					c, err = s.Open(in, nil, msgs(strings.Split(want, " ")...), big)
+					c, err = s.Open(in, nil, msgs(strings.Split(want, " ")...), big, "")
 				}
 				if err != nil || text(c) != want {
 					t.Error(err, "another conversation")
@@ -313,5 +313,72 @@ func TestAtOnce(t *testing.T) {
 	s.Sweep()
 	if st := s.Stats(); st.Bytes != 0 || st.Messages != 0 {
 		t.Fatalf("%+v", st)
+	}
+}
+
+func TestForget(t *testing.T) {
+	s := &Store{Max: big, TTL: time.Minute}
+	keepIn := func(keep string, base *Name, texts ...string) *Conversation {
+		t.Helper()
+		c, err := s.Open("person", base, msgs(texts...), big, keep)
+		if err != nil || c.Name == nil {
+			t.Fatal(err)
+		}
+		c.Done()
+		return c
+	}
+	there := func(n *Name) bool {
+		c, err := s.Open("person", n, nil, big, "look")
+		if err == nil {
+			c.Done()
+		}
+		s.Forget("look")
+		return err == nil
+	}
+	sys := Next(Start, []byte("sys"))
+	a := keepIn("a", nil, "sys", "q1")
+	a2 := keepIn("a", a.Name, "a1", "q2")
+	b := keepIn("b", &sys, "other") // goes on from the message they share: it is b's as well
+	c := keepIn("c", a.Name, "a1", "branch")
+	s.Forget("nobody")
+	s.Forget("a")
+	if there(a2.Name) || !there(a.Name) || !there(b.Name) || !there(c.Name) || !there(&sys) {
+		t.Fatal("a's own must be gone, and what b and c go on from there")
+	}
+	s.Forget("c")
+	if there(c.Name) || there(a.Name) || !there(&sys) {
+		t.Fatal("the last one that had it is forgotten")
+	}
+	s.Forget("b")
+	if st := s.Stats(); st.Bytes != 0 || st.Conversations != 0 || st.Messages != 0 {
+		t.Fatal(st)
+	}
+	// The very same conversation under two names, and once without one.
+	keepIn("a", nil, "x", "y")
+	n := keepIn("b", nil, "x", "y")
+	s.Forget("a")
+	if !there(n.Name) {
+		t.Fatal("it is b's too")
+	}
+	keepIn("", nil, "x", "y")
+	s.Forget("b")
+	if !there(n.Name) {
+		t.Fatal("somebody without a name has it")
+	}
+	s.Forget("")
+	if !there(n.Name) {
+		t.Fatal("nobody can't be forgotten")
+	}
+	// While a request of it still runs: gone at once, and its end does no harm.
+	r, _ := s.Open("person", nil, msgs("run"), big, "r")
+	s.Forget("r")
+	if there(r.Name) {
+		t.Fatal("still there")
+	}
+	r.Done()
+	s.Now = func() time.Time { return time.Now().Add(time.Hour) }
+	s.Sweep()
+	if st := s.Stats(); st.Bytes != 0 {
+		t.Fatal(st)
 	}
 }

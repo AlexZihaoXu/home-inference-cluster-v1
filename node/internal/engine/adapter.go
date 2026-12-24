@@ -41,6 +41,14 @@ type SlotReporter interface {
 	SlotReport(ctx context.Context) (*SlotReport, error)
 }
 
+// Forgetter is an adapter whose engine can forget a conversation.
+type Forgetter interface {
+	// CanForget: the engine that runs, or ran last, can.
+	CanForget() bool
+	// Forget returns nil when nothing that only this conversation had is left: on disk, in memory or on the card.
+	Forget(ctx context.Context, keep string) error
+}
+
 // SlotReport is what a running engine says of its slots: sizes and token counts, never whose conversations they are.
 type SlotReport struct {
 	Slots  []SlotUse
@@ -91,6 +99,7 @@ type ChatRequest struct {
 	Stop           []string
 	Effort         string // engine value; "" when the model does not think
 	PauseAfter     int    // pause the reply after this many tokens; 0 = never
+	Keep           string // the conversation's name for Forget; "": it has none
 	ResumeID       string // go on with this paused reply; everything above is then the first request's
 }
 

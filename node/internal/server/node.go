@@ -66,10 +66,16 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		"object": "node.info", "name": s.Cfg.Node.Name, "version": s.Version, "api_version": APIVersion,
 		"go_version": goVersion(), "started_at": s.started, "uptime_s": int64(time.Since(s.started).Seconds()),
 		"adapter": st.Adapter, "engine": map[string]any{"name": st.Engine.Name, "version": st.Engine.Version, "state": st.State},
-		"capabilities": map[string]bool{"chat": !s.Cfg.ProxyOnly(), "web_fetch": s.webEnabled(), "threads": s.Threads.Max > 0 && !s.Cfg.ProxyOnly()},
+		"capabilities": map[string]bool{"chat": !s.Cfg.ProxyOnly(), "web_fetch": s.webEnabled(), "threads": s.Threads.Max > 0 && !s.Cfg.ProxyOnly(), "forget": s.canForget()},
 		"threads":      map[string]any{"ttl_s": int(s.Threads.TTL.Seconds()), "max_bytes": s.Threads.Max}, "request_encodings": []string{"gzip"},
 		"web": s.webJSON(false),
 	})
+}
+
+// canForget: as the running engine says, or the last one that ran. Not known before the first is ready.
+func (s *Server) canForget() bool {
+	f, ok := s.Engine.Adapter.(engine.Forgetter)
+	return ok && !s.Cfg.ProxyOnly() && f.CanForget()
 }
 
 func (s *Server) load(w http.ResponseWriter, r *http.Request) {

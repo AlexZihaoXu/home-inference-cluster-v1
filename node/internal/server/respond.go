@@ -23,7 +23,7 @@ type APIError struct {
 
 func errType(status int) string {
 	switch status {
-	case 400, 404, 405, 409, 412, 413, 415:
+	case 400, 404, 405, 409, 410, 412, 413, 415:
 		return "invalid_request_error"
 	case 401:
 		return "authentication_error"

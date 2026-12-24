@@ -84,6 +84,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "410":
+          description: "conversation_deleted: the conversation of keep.id was deleted, before this request or while it ran."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "413": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Retry" }
@@ -105,6 +110,31 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+
+  /v1/conversations/{id}:
+    delete:
+      tags: [inference]
+      summary: Forget a conversation.
+      description: |
+        Removes what only the conversation of this keep.id left on this node, on disk and in memory, and ends its requests.
+        Only finds what came with the same key. Anything but 204: it isn't done; ask again later.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/KeepID" }
+      responses:
+        "204": { description: Nothing of it is left. Also for an unknown id, and when it is asked again. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "501":
+          description: "forget_unsupported: the engine is too old for it."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/Retry" }
 
   /v1/models:
     get:
@@ -434,7 +464,8 @@ components:
                 source_not_allowed, not_found, model_not_found, method_not_allowed, conflict, operation_in_progress,
                 precondition_failed, payload_too_large, unsupported_media_type, queue_full, queue_timeout,
                 engine_unavailable, engine_error, timeout, internal_error, no_engine, web_disabled, blocked, web_busy,
-                fetch_failed, web_unavailable, resume_not_found, thread_unknown, invalid_encoding]
+                fetch_failed, web_unavailable, resume_not_found, thread_unknown, invalid_encoding,
+                conversation_deleted, not_forgotten, forget_unsupported]
             type:
               type: string
               description: OpenAI-style class, for OpenAI clients.
@@ -462,6 +493,10 @@ components:
       pattern: "^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$"
       examples: [nemochonk-nano-95b-a7b_mxfp4, qwen-3-8-flash-next_iq4_xxs]
 
+    KeepID:
+      type: string
+      description: Random, made for this and used for nothing else.
+      pattern: "^[A-Za-z0-9_-]{1,128}$"
     ThreadName:
       type: string
       description: |
@@ -573,6 +608,14 @@ components:
               oneOf:
                 - $ref: "#/components/schemas/ThreadName"
                 - const: ""
+        keep:
+          type: object
+          required: [id]
+          description: |
+            The conversation's name, for DELETE /v1/conversations/{id}. Not needed with resume_id: a paused reply belongs to
+            the conversation of its first request.
+          properties:
+            id: { $ref: "#/components/schemas/KeepID" }
         pause_after:
           type: integer
           minimum: 1
@@ -790,6 +833,7 @@ components:
             chat: { type: boolean, description: false on a proxy-only node }
             web_fetch: { type: boolean, description: the web proxy is on }
             threads: { type: boolean, description: requests can bring only what's new (missing on older nodes) }
+            forget: { type: boolean, description: "a conversation can be forgotten (missing on older nodes; false until the engine has been ready once)" }
         threads:
           type: object
           properties:

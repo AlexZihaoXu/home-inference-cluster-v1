@@ -76,13 +76,15 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
   | 405 | `method_not_allowed` | |
   | 409 | `conflict`, `operation_in_progress`, `no_engine` | engine already running/stopped, another start/stop/restart is running, or no engine (proxy-only) |
   | 409 | `thread_unknown` | the conversation named in `thread.base` isn't remembered: send all of it ([Sending only what's new](#sending-only-whats-new)) |
+  | 410 | `conversation_deleted` | the request's conversation (`keep`) was deleted, before it or while it ran |
   | 412 | `precondition_failed` | `If-Match` does not match the settings version |
   | 413 | `payload_too_large` | body over `limits.max_body_mib`, unpacked and with the remembered messages it goes on from |
   | 415 | `unsupported_media_type` | body is not `application/json`, or packed in another way than gzip |
   | 400 | `invalid_encoding` | the body isn't the gzip that `Content-Encoding` says |
   | 429 | `queue_full`, `web_busy` | all slots busy and the queue is full; too many web fetches at once; `Retry-After` |
+  | 501 | `forget_unsupported` | the engine is too old to forget a conversation |
   | 502 | `engine_error`, `fetch_failed` | the engine failed; the web fetch failed (DNS, connect, TLS, redirects) |
-  | 503 | `engine_unavailable`, `queue_timeout`, `web_unavailable` | engine starting, draining, stopped or tripped; the web fetcher is not running; `Retry-After` |
+  | 503 | `engine_unavailable`, `queue_timeout`, `web_unavailable`, `not_forgotten` | engine starting, draining, stopped or tripped; the web fetcher is not running; a conversation isn't forgotten yet; `Retry-After` |
   | 504 | `timeout` | request ran longer than `limits.request_timeout_s`, or the web fetch's deadline |
 
 - **Request IDs**: every response has `X-Request-Id`. Send your own (`[A-Za-z0-9._:-]{1,64}`) to correlate logs
@@ -103,6 +105,7 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
 | `GET /healthz` | none | `{"status":"up"}` (200) when the engine is ready, else `{"status":"down"}` (503) |
 | `POST /v1/chat/completions` | inference | chat, JSON or SSE |
 | `DELETE /v1/chat/completions/{resume_id}` | inference | frees a paused reply that won't be resumed; 204, or 404 `resume_not_found` |
+| `DELETE /v1/conversations/{id}` | inference | forgets a conversation, on disk and in memory; 204 when nothing of it is left ([Forgetting a conversation](#forgetting-a-conversation)) |
 | `GET /v1/models` | inference | node models with context, slots, capabilities, thinking levels, defaults, fingerprint |
 | `GET /v1/models/{id}` | inference | one model |
 | `GET /v1/node/info` | inference | node version, adapter, engine name and version, uptime |
@@ -136,6 +139,7 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
 | `response_format` | passed to the engine; strata accepts only `{"type":"text"}` |
 | `reasoning_effort` and friends | see [Thinking effort](#5-thinking-effort) |
 | `thread` | remember the conversation, or go on with a remembered one: see [Sending only what's new](#sending-only-whats-new) |
+| `keep` | `{"id": "…"}`: the conversation's name, to have it forgotten later: see [Forgetting a conversation](#forgetting-a-conversation) |
 | `pause_after`, `resume_id` | write a long reply in parts: see [Pausing and resuming](#pausing-and-resuming) |
 | `n` | must be 1 |
 | `logprobs` | not supported (400 if true) |
@@ -334,6 +338,40 @@ examples; the tests of the node, the web server and the example client read it.
   running out while a long reply is written in parts. There it is never an error.
 - Requests without `thread` are answered as ever, and nothing of them is remembered.
 
+### Forgetting a conversation
+
+What a conversation leaves behind here makes its next turn quick: the engine's saved points on disk, its rows on the graphics
+card, paused replies, and what is remembered for `thread`. All of it is pushed out sooner or later. When it has to go now,
+because someone deleted the chat, it needs a name. Nodes with `capabilities.forget: true` in `/v1/node/info` can do that.
+
+```json
+{"model": "…", "keep": {"id": "0f8c2a…"}, "messages": […]}
+```
+
+1. Each request of the conversation carries the same `keep.id`: 1 to 128 of `A-Z a-z 0-9 _ -`, random, made for this and used
+   for nothing else. Titles and the like count too, since they are made from the same words. A copy or branch gets an id of its own.
+2. `DELETE /v1/conversations/{id}`, with the same key: nobody else's requests are found with it.
+3. **204**: nothing that only this conversation had is left on this node, also after a power cut. The same when nobody knows
+   the id, and when it's asked again.
+
+- **What others need stays.** Saved points and remembered messages know all the conversations that go on from them. A beginning
+  that several share, such as a system prompt, goes with the last of them.
+- **Requests without `keep`** (other API users) are nobody's: what they saved stays until it's pushed out, and so does a
+  beginning that they share with a conversation that is forgotten.
+- **Anything but 204 means that it isn't done.** Ask again later, as often as it takes. `503 engine_unavailable`: the engine isn't
+  running, and its files can't be cleaned without it (what the node itself remembers is gone already). `503 not_forgotten`: a
+  request is still ending, or a file could not be removed. `501 forget_unsupported`: this engine never can. The node keeps no
+  list of what is still to do: the caller has to. An answer takes well under a second as a rule, and never more than 30 s.
+- **Its requests end.** Those that run or wait get `410 conversation_deleted` (in a stream as an `error` event), and so does one
+  that comes later: an id that was deleted is never used again. A `resume_id` of it is `resume_not_found`.
+- **With `resume_id`** no `keep` is needed: a paused reply belongs to the conversation of its first request.
+- `capabilities.forget` is `false` until the engine has been ready once since the node started. Read it again then.
+- Ids are in no log. The engine gets and saves only hashes of them.
+- With this, the engine only keeps saved points of its own build and settings: those of others are removed when it starts, since
+  nothing could be forgotten in them.
+- What was deleted is overwritten in memory and on the card. On an SSD, a file that is removed is gone for good when the
+  drive has been trimmed (`fstrim.timer`, weekly on most systems).
+
 **Cancelling**: when the client disconnects, the node cancels the engine request. Strata notices at its next
 write, so a request cancelled during a long prompt still finishes reading the prompt (its slot stays busy
 until then); writing stops at once.
@@ -427,8 +465,8 @@ out while thinking has `truncated_in_thinking: true` (see above).
 ## 7. Node info, load and stats
 
 **`GET /v1/node/info`**: `name`, `version`, `api_version`, `go_version`, `started_at`, `uptime_s`, `adapter`,
-`engine: {name, version, state}`, `capabilities: {chat, web_fetch, threads}`, `threads: {ttl_s, max_bytes}`,
-`request_encodings` (`["gzip"]`) and `web: {enabled, methods}`. Older nodes have neither `threads` nor `request_encodings`. The web UI finds
+`engine: {name, version, state}`, `capabilities: {chat, web_fetch, threads, forget}`, `threads: {ttl_s, max_bytes}`,
+`request_encodings` (`["gzip"]`) and `web: {enabled, methods}`. Older nodes have neither `threads`, `forget` nor `request_encodings`. The web UI finds
 proxy nodes by `capabilities.web_fetch`. A proxy-only node has `adapter: "none"`, engine state `none` and
 `capabilities.chat: false`.
 
