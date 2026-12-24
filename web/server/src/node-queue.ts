@@ -268,6 +268,8 @@ const SILENT_MS = 1500;
 const DEAD_MS = 60_000;
 /** How often what a running reply has used is saved, in case the server is killed. */
 const COUNT_MS = 1000;
+/** The request's conversation was forgotten (forget/forgotten.ts), before it or while it ran. */
+export const DELETED = "conversation_deleted";
 /** A body from this size on is worth packing: the tools of an agent alone are 20 to 60 KB, and a fifth of that packed. */
 const PACK_FROM = 1024;
 /** The speed is an average over about this many tokens, the newest. */
@@ -291,7 +293,7 @@ export class NodeQueue {
   /** `can`: what this node can do, besides what all of them can. */
   constructor(
     slice: number | (() => number),
-    private readonly opt: { can?: () => { threads: boolean; gzip: boolean; forget: boolean }; fetch?: Fetch; retryMs?: number; silentMs?: number; deadMs?: number; count?: Open; people?: () => number } = {},
+    private readonly opt: { can?: () => { threads: boolean; gzip: boolean }; fetch?: Fetch; retryMs?: number; silentMs?: number; deadMs?: number; count?: Open; people?: () => number } = {},
   ) {
     this.turns = new Turns(Infinity, opt.people);
     this.slice = typeof slice === "number" ? () => slice : slice;
@@ -355,7 +357,7 @@ export class NodeQueue {
   async write(c: Caller, turn: Turn, url: string, init: RequestInit, talk: Talk, out: Out): Promise<Failed | null> {
     const post: Fetch = this.opt.fetch ?? fetch;
     const body = talk.fields;
-    const can = this.opt.can?.() ?? { threads: false, gzip: false, forget: false };
+    const can = this.opt.can?.() ?? { threads: false, gzip: false };
     const known = can.threads ? this.known : null;
     const signal = AbortSignal.any([out.closed, ...(init.signal ? [init.signal] : []), ...(c.gone ? [c.gone] : [])]);
     const stopped = () => out.closed.aborted || init.signal?.aborted === true;
@@ -422,8 +424,9 @@ export class NodeQueue {
       if (!load) return { error: NOT_KNOWN, status: 409 };
       const { from, name } = load;
       const thread = known && talk.nodeScope ? { thread: { scope: talk.nodeScope, ...(from ? { base: from.toString("hex") } : {}) } } : {};
-      // (What is resumed is known by its first request.)
-      const keep = can.forget && c.keep ? { keep: { id: c.keep } } : {};
+      // To every node: one that can't forget ignores it, and one that has just started may not say yet that it can. (What is
+      // resumed is known by its first request.)
+      const keep = c.keep ? { keep: { id: c.keep } } : {};
       const res = await send({ ...body, ...thread, ...keep }, load.json).finally(load.done);
       talk.kept = res.headers.get("x-thread") === name.toString("hex");
       if (known && talk.kept) load.keep(known);
@@ -525,6 +528,13 @@ export class NodeQueue {
           wait(true);
           await sleep(this.opt.retryMs ?? KEEP_ALIVE_MS, signal);
           continue;
+        }
+        if (r.error?.code === DELETED) {
+          // Someone deleted the chat meanwhile: nothing is wrong with the node or the request.
+          end = { outcome: "stopped" };
+          if (!begun && r.clean) return { error: r.error, status: r.status ?? 410 };
+          out.error(r.error);
+          return null;
         }
         if (r.error) {
           if (resumeId) throw new Error(CUT_OFF);
@@ -629,7 +639,7 @@ export class Out {
 
   /** Nobody wrote anything: ends it with the reason, as fetch and the node would. */
   refuse(f: Failed, reject: (err: unknown) => void) {
-    this.entry.end({ outcome: "failed", error: String(f.error.code ?? "") });
+    this.entry.end(f.error.code === DELETED ? { outcome: "stopped" } : { outcome: "failed", error: String(f.error.code ?? "") });
     if (f.cause === undefined) return this.error(f.error, f.status);
     this.fail(f.cause);
     reject(f.cause);

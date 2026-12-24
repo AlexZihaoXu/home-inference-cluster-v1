@@ -68,7 +68,9 @@ const MAX_LINES = 2000;
 export class MockEngine {
   state: State;
   since = new Date().toISOString();
-  readonly started = new Date().toISOString();
+  started = new Date().toISOString();
+  /** Its engine has been ready since the node started. */
+  wasReady = false;
   lastError = "";
   lastExit: Json | null = null;
   operation = "";
@@ -91,6 +93,7 @@ export class MockEngine {
     Object.assign(this.active, { slots: o.slots, ctx: o.ctx }, sized && process.env.MOCK_SLOT_CTX ? { slot_ctx: process.env.MOCK_SLOT_CTX } : {});
     this.lastGood = this.active;
     this.state = o.proxyOnly ? "none" : ((o.first as State | undefined) ?? "ready");
+    this.wasReady = this.state === "ready";
     this.log("node", JSON.stringify({ level: "INFO", msg: "node started" }));
     if (this.state === "tripped") this.lastError = "stopped by the watchdog: GPU hotspot 109 °C is over 108 °C (2 readings)";
     if (this.state === "starting") void this.load(this.active);
@@ -98,6 +101,7 @@ export class MockEngine {
   }
 
   private to(s: State) {
+    this.wasReady ||= s === "ready";
     [this.state, this.since] = [s, new Date().toISOString()];
   }
 
@@ -161,6 +165,14 @@ export class MockEngine {
     await Bun.sleep(Math.min(300, this.o.loadMs / 4));
     this.lastExit = { time: new Date().toISOString(), code: -1, signal: "terminated", reason };
     this.to("stopped");
+  }
+  /** The whole node starts again. */
+  restart() {
+    this.run.abort();
+    this.o.stopped();
+    this.started = new Date().toISOString();
+    this.wasReady = false;
+    void this.load(this.active);
   }
   trip() {
     this.lastError = "stopped by the watchdog: GPU hotspot 109 °C is over 108 °C (2 readings)";

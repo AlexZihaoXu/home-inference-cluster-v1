@@ -42,9 +42,9 @@ copies, files included: right away, but at most every 20 minutes, so within half
 - **Copies elsewhere aren't cleaned**, on another machine for example. Copy the folder anew now and then, and delete the old one.
 - What the database remembers of a deletion is in its table `forgotten`: two random ids and the time, nothing of the chat. The
   row goes when the copies are clean and every node has been told (`docs/node-api.md`).
-- **The nodes** are told to forget the chat too, within a minute, by the first of the two ids. One that is off is told when it's
-  back, and waited for as long as it's in the settings. One that can't forget (without `forget` in its capabilities) isn't
-  waited for, and one that is taken out of the settings isn't told any more: clear its saved conversations by hand.
+- **The nodes** are told to forget the chat too, within a minute, by the first of the two ids. One that is off, starting, or of
+  a version that can't do it yet is told when it can, and waited for as long as it's in the settings (the newest 20,000
+  deletions of each). One that is taken out of the settings isn't told any more: clear its saved conversations by hand.
 - An account that is removed takes its chats along. Its name and address stay in the copies until those are too old.
 
 ## The timer
@@ -93,7 +93,7 @@ scripts/web.sh start prod
   is why they're moved along.
 - Chats that were deleted after that copy was made don't come back: the copies are cleaned of them, and those of the last minutes
   are in `deleted-chats.json`, which the app applies when it starts. (That holds for the copies in this folder. An older one from
-  somewhere else brings back what was deleted since.)
+  somewhere else brings back what was deleted since. The nodes refuse those chats until they start again: restart them.)
 - `mkdir` fails if there is a `before-restore` already: look at it and remove it first.
 - On a new machine: put `server.key` back into `web/secrets/prod/server-key/` too (mode 600), before the first start.
 - Accounts and the list of people are as they were then: someone taken off since is back. Go through **Settings > People**.

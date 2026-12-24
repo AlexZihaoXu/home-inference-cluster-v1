@@ -27,7 +27,7 @@ const SPARE_S = 5;
 /** What was heard from a node less than this ago counts as now. */
 const FRESH_MS = 2000;
 /** Errors that are the request's own fault: another node would say the same. */
-const OWN_FAULT = /^(invalid_|images_|remote_image|unsupported_|image_role|payload_too_large)/;
+const OWN_FAULT = /^(invalid_|images_|remote_image|unsupported_|image_role|payload_too_large|conversation_deleted$)/;
 const TOO_LONG = "context_length_exceeded";
 
 export interface PoolDeps {

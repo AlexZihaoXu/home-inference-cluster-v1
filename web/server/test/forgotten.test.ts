@@ -14,6 +14,7 @@ import { type ChatRow, migrate, newId, Store } from "../src/db.ts";
 import { cleanCopies, runCleaning } from "../src/forget/copies.ts";
 import { type Backups, Forgotten } from "../src/forget/forgotten.ts";
 import type { NodeClient } from "../src/llm.ts";
+import { NodeLink } from "../src/nodes/link.ts";
 import { addUser, fetchAs } from "./helpers.ts";
 
 const dirs: string[] = [];
@@ -401,13 +402,13 @@ describe("the nodes", () => {
   const KEY = "test-key-0123456789abcdef";
   type Json = Record<string, any>;
   const mocks: Array<ReturnType<typeof Bun.spawn>> = [];
-  let [able, old] = ["", ""];
+  let [able, old, quick] = ["", "", ""];
   beforeAll(async () => {
-    [able, old] = (await Promise.all([{}, { MOCK_FORGET: "0" }].map(async (env) => {
+    [able, old, quick] = (await Promise.all([{}, { MOCK_FORGET: "0" }, { MOCK_LOAD_S: "1" }].map(async (env) => {
       const p = Bun.spawn(["bun", resolve(import.meta.dir, "../../dev/mock-node.ts"), "--port", "0"], { env: { ...process.env, MOCK_NODE_KEY: KEY, MOCK_TOKENS_PER_S: "5000", MOCK_THINK_SCALE: "0.2", ...env }, stdout: "pipe", stderr: "inherit" });
       mocks.push(p);
       return /listening on (http:\/\/\S+)/.exec(new TextDecoder().decode((await p.stdout.getReader().read()).value))![1]!;
-    }))) as [string, string];
+    }))) as [string, string, string];
   });
   afterAll(() => mocks.forEach((m) => m.kill()));
 
@@ -502,6 +503,7 @@ describe("the nodes", () => {
     expect(at).toBeGreaterThan(0);
     expect(s.sent.slice(at + 1).filter((r) => r.method === "POST")).toEqual([]);
     expect((await s.mock()).kept).not.toContain(keep);
+    expect(s.app.store.db.query("SELECT outcome FROM usage ORDER BY id DESC LIMIT 1").get()).toEqual({ outcome: "stopped" });
     await s.stop();
   }, 30_000);
 
@@ -516,29 +518,141 @@ describe("the nodes", () => {
     await s.stop();
   }, 30_000);
 
-  test("one that can't forget is neither sent ids nor waited for", async () => {
+  test("an older node: it's sent the ids all the same, and isn't told, but nothing is lost until it can", async () => {
     const s = site(old);
     const c = await s.chat();
-    expect(s.sent.filter((r) => r.body && "keep" in r.body)).toEqual([]);
+    expect(s.sent.filter((r) => r.body?.messages).map((r) => r.body!.keep)).toEqual(Array(2).fill({ id: c.keep_id }));
     await s.ask("DELETE", `/api/chats/${c.id}`);
     s.later();
-    await until(() => !s.app.store.db.query("SELECT 1 FROM forgotten").get());
-    expect(s.sent.filter((r) => r.path.startsWith("/v1/conversations"))).toEqual([]);
+    await Bun.sleep(200);
+    expect(s.notes()).toEqual([c.keep_id]);
+    expect([s.sent.filter((r) => r.path.startsWith("/v1/conversations")), said()]).toEqual([[], []]);
+    await s.stop();
+  }, 30_000);
+
+  test("only so many wait for one that never can: the newest", () => {
+    const d = data();
+    d.store.db.exec("INSERT INTO nodes (id, name, address, place, key_inference, created_at) VALUES ('n1', '', 'http://a', 'a', 'k', 1), ('n2', '', 'http://b', 'b', 'k', 1)");
+    const chats = Array.from({ length: 6 }, () => d.store.createChat(d.user.id, false, 0));
+    for (const c of chats) d.store.deleteChat(c.id);
+    const never = { id: "n1", name: "n1", canForget: false, forget: () => Promise.reject(new Error("no")) };
+    new Forgotten(d.store.db, null, () => [never], undefined, 4).sweep();
+    const of = (n: string) => d.store.db.query<{ keep_id: string }, [string]>("SELECT keep_id FROM forgotten_nodes WHERE node_id = ? ORDER BY rowid").all(n).map((r) => r.keep_id);
+    expect(of("n1")).toEqual(chats.slice(2).map((c) => c.keep_id));
+    expect(of("n2")).toHaveLength(6); // one that isn't there now is waited for
+    d.store.close();
+  });
+
+  test("the node starts again: what was deleted before, meanwhile and right after is forgotten, and no request goes without its id", async () => {
+    const s = site(quick);
+    const [a, b, c] = [await s.chat(), await s.chat(), await s.chat()];
+    s.app.store.deleteChat(a.id);
+    await s.mock({ restart: true });
+    s.later(); // it still seems to be ready: 503
+    s.app.store.deleteChat(b.id);
+    await until(() => s.app.nodes.all()[0]!.engine === "starting");
+    s.later();
+    await Bun.sleep(150);
+    expect(s.notes().sort()).toEqual([a.keep_id, b.keep_id].sort());
+    expect((await s.mock()).forgotten).toEqual([]);
+    // The first request after it, when the server may not know yet that the node can forget.
+    await until(() => s.app.nodes.all()[0]!.engine === "ready");
+    const d = await s.chat("After it");
+    expect(s.sent.filter((r) => r.body?.messages && !r.body.keep)).toEqual([]);
+    expect((await s.mock()).kept).toContain(d.keep_id);
+    s.app.store.deleteChat(c.id);
+    await until(() => (s.later(), s.notes().length === 0));
+    expect((await s.mock()).forgotten.sort()).toEqual([a.keep_id, b.keep_id, c.keep_id].sort());
+    expect(said()).toEqual([]); // that is how it goes, not a trouble
+    await s.stop();
+  }, 30_000);
+
+  test("any answer but 204 is no; one conversation that can't go yet doesn't hold up the others", async () => {
+    const s = site(able);
+    const [a, b] = [await s.chat(), await s.chat()];
+    await s.mock({ refuseForget: ["not_forgotten", a.keep_id] });
+    s.app.store.deleteChat(a.id);
+    s.app.store.deleteChat(b.id);
+    s.later();
+    await until(() => s.notes().length === 1);
+    expect(s.notes()).toEqual([a.keep_id]);
+    await until(() => said().length === 1);
+    expect(said()[0]).toContain("hasn't forgotten all of them yet: mock: not_forgotten");
+    await s.mock({ refuseForget: ["forget_unsupported"] });
+    s.later();
+    await Bun.sleep(150);
+    expect(s.notes()).toEqual([a.keep_id]);
+    await s.mock({ refuseForget: null });
+    await until(() => (s.later(), s.notes().length === 0));
+    // A 200 isn't a 204.
+    const node = s.app.nodes.all()[0]!;
+    const link = node.link;
+    node.link = new NodeLink(link.address, async () => Response.json({ ok: true }));
+    await expect(node.forget("0".repeat(32))).rejects.toThrow("doesn't say that it's done");
+    node.link = link;
+    await s.stop();
+  }, 30_000);
+
+  test("a request of a conversation that the node has forgotten ends quietly: no other node, no trouble, no failure", async () => {
+    const s = site(able);
+    const dir = temp();
+    writeFileSync(join(dir, "k"), KEY);
+    const pool = s.app.nodes;
+    await until(() => pool.all()[0]?.usable);
+    const second = pool.add({ name: "second", address: old, keys: { inference: KEY }, web: false } as never);
+    await until(() => second.usable);
+    const outcomes = () => s.app.store.db.query<{ outcome: string; error: string | null }, []>("SELECT outcome, error FROM usage ORDER BY id DESC LIMIT 1").get();
+    const tell = (keep: string) => fetch(`${able}/v1/conversations/${keep}`, { method: "DELETE", headers: { authorization: `Bearer ${KEY}` } });
+    const ask = (keep: string, text: string) => pool.open({ chat: `c-${keep}`, keep, person: s.app.store.db.query<{ id: string }, []>("SELECT id FROM users").get()!.id, category: "chat" })
+      .fetch("http://any/v1/chat/completions", { method: "POST", headers: {}, body: JSON.stringify({ model: "mock-nemochonk_mxfp4", messages: [{ role: "user", content: text }], stream: true }) });
+    second.queue.write = () => {
+      throw new Error("the other node was asked");
+    };
+    const first = pool.all()[0]!;
+    const doubted = spyOn(first, "doubt");
+    // The first one gets it, and from then on the second could have it as well.
+    second.row.paused = true;
+    const write = first.queue.write.bind(first.queue);
+    first.queue.write = (...a) => {
+      second.row.paused = false;
+      return write(...a);
+    };
+    // While it's written.
+    const running = "a".repeat(32);
+    const res = await ask(running, "/slow");
+    const reader = res.body!.getReader();
+    let text = "";
+    while (!text.includes('"content":"') || !/"(reasoning_)?content":"[^"]/.test(text)) text += new TextDecoder().decode((await reader.read()).value);
+    expect(second.usable).toBe(true);
+    expect((await tell(running)).status).toBe(204);
+    for (let r = await reader.read(); !r.done; r = await reader.read()) text += new TextDecoder().decode(r.value);
+    expect(text).toContain('"code":"conversation_deleted"');
+    await until(() => outcomes()?.outcome !== "running");
+    expect(outcomes()).toEqual({ outcome: "stopped", error: null });
+    // And a late one.
+    second.row.paused = true;
+    const refused = await ask(running, "hello");
+    expect([refused.status, ((await refused.json()) as Json).error.code]).toEqual([410, "conversation_deleted"]);
+    await until(() => outcomes()?.outcome !== "running");
+    expect(outcomes()).toEqual({ outcome: "stopped", error: null });
+    expect(doubted).not.toHaveBeenCalled();
+    expect([...out.mock.calls, ...err.mock.calls].map((c) => c.join(" ")).filter((l) => l.includes("didn't take"))).toEqual([]);
+    expect(first.failures).toBe(0);
     await s.stop();
   }, 30_000);
 
   test("one that is off, or refuses, is told later; one that is taken out isn't waited for", async () => {
     const s = site(able);
     const [a, b] = [await s.chat(), await s.chat()];
-    await s.mock({ refuseForget: true });
+    await s.mock({ refuseForget: ["engine_error"] });
     s.app.store.deleteChat(a.id);
     for (let i = 0; i < 3; i++) {
       s.later();
       await Bun.sleep(60);
     }
     expect(s.notes()).toEqual([a.keep_id]);
-    expect(said()).toEqual([expect.stringContaining("doesn't forget them yet: mock: can't forget")]);
-    await s.mock({ refuseForget: false });
+    expect(said()).toEqual([expect.stringContaining("hasn't forgotten all of them yet: mock: engine_error")]);
+    await s.mock({ refuseForget: null });
     s.up = false;
     const node = s.app.store.db.query<{ id: string }, []>("SELECT id FROM nodes").get()!.id;
     s.app.store.deleteChat(b.id);

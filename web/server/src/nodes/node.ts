@@ -113,7 +113,7 @@ export class ComputeNode {
   ) {
     this.row = row;
     this.link = new NodeLink(row.address, opt.fetch);
-    this.queue = new NodeQueue(opt.slice, { fetch: opt.fetch, people: opt.people, can: () => ({ threads: this.canRemember, gzip: Array.isArray(this.info.request_encodings) && this.info.request_encodings.includes("gzip"), forget: this.canForget === true }) });
+    this.queue = new NodeQueue(opt.slice, { fetch: opt.fetch, people: opt.people, can: () => ({ threads: this.canRemember, gzip: Array.isArray(this.info.request_encodings) && this.info.request_encodings.includes("gzip") }) });
     this.update(row);
   }
 
@@ -179,20 +179,17 @@ export class ComputeNode {
     return this.info.capabilities?.threads === true;
   }
 
-  /** It can forget a conversation when it's told to; null: that isn't known. */
-  get canForget(): boolean | null {
-    return this.info.object === "node.info" ? this.info.capabilities?.forget === true : null;
+  /** It would forget a conversation now, when it's told to. A node says so only once its engine has been ready, and can't do it
+   * while that is off. */
+  get canForget(): boolean {
+    return !this.unknown && !this.problem && !!this.row.keys.inference && this.engine === "ready" && this.info.capabilities?.forget === true;
   }
 
-  /** It answers now, and lets us ask for replies: what is said of it is no older than its last check. */
-  get answers(): boolean {
-    return !this.unknown && !this.problem && !!this.row.keys.inference;
-  }
-
-  /** Everything of one conversation goes, there too. Throws a NodeError. */
+  /** Everything of one conversation goes, there too. Throws a NodeError when that isn't done: only 204 says that it is. */
   async forget(keep: string): Promise<void> {
     const res = await this.link.open(`/v1/conversations/${keep}`, { method: "DELETE", key: this.row.keys.inference, timeoutMs: 30_000 });
     await res.body?.cancel();
+    if (res.status !== 204) throw new NodeError("stranger", "It doesn't say that it's done.", { status: res.status });
   }
 
   // ---- how busy it is ----

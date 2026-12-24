@@ -1,9 +1,9 @@
 // What is left to do after a chat was deleted (INF-21). The database notes each deletion by itself (migration.ts), as two random
 // ids and a time, nothing else. A row goes once the copies in the backups folder are clean and every node has been told.
 //
-// The nodes: each is told what to forget once it answers, whenever that is. One that can't do that (an older version) isn't
-// waited for: it doesn't know which conversations are whose. A node that is off, or never comes back, is waited for as long as
-// it's in the settings; taking it out there ends that.
+// The nodes: each is told what to forget once it can, whenever that is: it may be off, still starting, or of a version that
+// can't do it yet, and it keeps no list of its own. So a row stays until the node said that it's done, or is taken out of the
+// settings. Only for a node that never can there is a limit in number (MOST).
 //
 // The copies: soon after a deletion, and at most every CLEAN_MS, the copies are written anew without those chats, by a process of
 // its own (copies.ts). Until then the list also lies beside the copies, in `deleted-chats.json`: whoever puts an older copy back
@@ -24,6 +24,8 @@ const AGAIN_MS = 6 * 3600_000;
 const CALM_MS = 3000;
 /** One node is told so many at a time. */
 const AT_ONCE = 200;
+/** So many wait for one node at most, the newest: some 100 bytes each. */
+const MOST = 20_000;
 
 interface Entry { keep: string; chat: string; at: number }
 const KEEP = /^[0-9a-f]{32}$/;
@@ -38,8 +40,8 @@ export interface Backups {
 export interface ToTell {
   id: string;
   name: string;
-  answers: boolean;
-  canForget: boolean | null;
+  /** Now. */
+  canForget: boolean;
   forget(keep: string): Promise<void>;
 }
 
@@ -47,6 +49,8 @@ export class Forgotten {
   private readonly telling = new Map<string, Promise<void>>();
   /** Nodes that refused, so that it's said once. */
   private readonly refused = new Set<string>();
+  /** What a node couldn't forget the last time: after the others, so that it doesn't hold them up. */
+  private readonly hard = new Set<string>();
   private readonly ending = new AbortController();
   private cleaning: Promise<void> | null = null;
   private cleanedAt = -Infinity;
@@ -55,7 +59,7 @@ export class Forgotten {
   private written: string | null = null;
   private missing = false;
 
-  constructor(private readonly db: Database, private readonly backups: Backups | null, private readonly nodes: () => readonly ToTell[] = () => [], private readonly clock: () => number = () => performance.now()) {}
+  constructor(private readonly db: Database, private readonly backups: Backups | null, private readonly nodes: () => readonly ToTell[] = () => [], private readonly clock: () => number = () => performance.now(), private readonly most = MOST) {}
 
   /** At the start: what the list beside the copies says was deleted, and is here again because an older copy was put back. */
   apply(deleteChat: (id: string) => void) {
@@ -110,32 +114,42 @@ export class Forgotten {
 
   private tellNodes() {
     for (const n of this.nodes()) {
-      if (!n.answers || n.canForget === null || this.telling.has(n.id) || this.ending.signal.aborted) continue;
+      if (this.telling.has(n.id) || this.ending.signal.aborted) continue;
       if (!n.canForget) {
-        this.db.query("DELETE FROM forgotten_nodes WHERE node_id = ?").run(n.id);
+        this.db.query("DELETE FROM forgotten_nodes WHERE node_id = ?1 AND rowid <= (SELECT rowid FROM forgotten_nodes WHERE node_id = ?1 ORDER BY rowid DESC LIMIT 1 OFFSET ?2)").run(n.id, this.most);
         continue;
       }
-      const ids = this.db.query<{ keep: string }, [string, number, number]>(
-        "SELECT n.keep_id AS keep FROM forgotten_nodes n JOIN forgotten f ON f.keep_id = n.keep_id WHERE n.node_id = ? AND f.at <= ? ORDER BY f.at LIMIT ?",
-      ).all(n.id, Date.now() - CALM_MS, AT_ONCE).map((r) => r.keep);
-      if (ids.length) this.telling.set(n.id, this.tell(n, ids).finally(() => this.telling.delete(n.id)));
+      const ids = this.db.query<{ keep: string }, [string, number]>(
+        "SELECT n.keep_id AS keep FROM forgotten_nodes n JOIN forgotten f ON f.keep_id = n.keep_id WHERE n.node_id = ? AND f.at <= ? ORDER BY n.rowid",
+      ).all(n.id, Date.now() - CALM_MS).map((r) => r.keep);
+      const late = (keep: string) => Number(this.hard.has(`${n.id} ${keep}`));
+      if (ids.length) this.telling.set(n.id, this.tell(n, ids.sort((a, b) => late(a) - late(b)).slice(0, AT_ONCE)).finally(() => this.telling.delete(n.id)));
     }
   }
 
   private async tell(n: ToTell, ids: string[]) {
-    try {
-      for (const keep of ids) {
+    let trouble: unknown = null;
+    for (const keep of ids) {
+      const hard = `${n.id} ${keep}`;
+      try {
         await n.forget(keep);
         if (this.ending.signal.aborted) return; // the database may be closed; it's told again, which does no harm
+        this.hard.delete(hard);
         this.db.query("DELETE FROM forgotten_nodes WHERE keep_id = ? AND node_id = ?").run(keep, n.id);
+      } catch (err) {
+        if (this.ending.signal.aborted) return;
+        trouble = err;
+        // One conversation that can't go yet (a file, a request that is still ending) says nothing about the next.
+        if ((err as { o?: { code?: string } }).o?.code !== "not_forgotten") break;
+        this.hard.add(hard);
       }
-      this.refused.delete(n.id);
-      this.tidy();
-    } catch (err) {
-      // The next time. That it's down is said elsewhere.
-      if (this.ending.signal.aborted || (err as { problem?: string }).problem === "unreachable" || this.refused.has(n.id)) return;
+    }
+    this.tidy();
+    if (!trouble) this.refused.delete(n.id);
+    // That it's down, or its engine, is said elsewhere. The next time.
+    else if ((trouble as { problem?: string }).problem !== "unreachable" && (trouble as { o?: { code?: string } }).o?.code !== "engine_unavailable" && !this.refused.has(n.id)) {
       this.refused.add(n.id);
-      console.error(`deleted chats: node ${n.name} doesn't forget them yet:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
+      console.error(`deleted chats: node ${n.name} hasn't forgotten all of them yet:`, trouble instanceof Error ? trouble.message.slice(0, 200) : "unknown");
     }
   }
 
