@@ -24,6 +24,8 @@ const WHY: Record<string, string> = {
   long: "The message is too long.",
   model: "No model is chosen in pi. Choose one there first.",
   busy: "Too many messages are waiting in pi already. Try again in a moment.",
+  unknown: "This command isn't there any more.",
+  stays: "It couldn't be stopped. Look at it on the computer.",
 };
 const BROKE_OFF = "The connection to the computer broke off. This may not have arrived.";
 
@@ -59,6 +61,13 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
     }
     c.server.timeout(c.req, 0); // it may be quiet for as long as it takes
     return out.response();
+  }
+
+  /** A command in the background, by the name that pi gave it. */
+  function program(v: unknown): string {
+    const name = idOf(v, 40);
+    if (name === undefined) throw new HttpError(400, "unknown command");
+    return name;
   }
 
   /** What was sent, and the session it's for, both looked at once the body is here: until then anything can have changed. */
@@ -97,6 +106,17 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
       const row = own(c, me);
       return stream(c, me, (closed) => hub.open(row, me.session, closed));
     }),
+    signedIn("GET", "/api/remote/:id/output", (c, me) => {
+      const row = own(c, me);
+      const name = program(c.url.searchParams.get("program"));
+      if (hub.isLive(row) && !hub.can(row, "programs")) throw new HttpError(409, WHY.unknown!);
+      return stream(c, me, (closed) => {
+        const out = hub.look(row, name, closed);
+        if (out !== "many") return out;
+        closed();
+        throw new HttpError(429, "The output of too many commands is open. Close some of it first.", undefined, { "Retry-After": "5" });
+      });
+    }),
 
     post("send", async (c, me) => {
       const { row, body } = await sent(c, me);
@@ -113,6 +133,12 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
       return answer(await hub.command(row, { t: "answer", item, choice }));
     }),
     post("stop", async (c, me) => answer(await hub.command((await sent(c, me)).row, { t: "stop" }))),
+    post("end", async (c, me) => {
+      const { row, body } = await sent(c, me);
+      const name = program(body.program);
+      if (!hub.can(row, "programs")) throw new HttpError(409, WHY.unknown!);
+      return answer(await hub.command(row, { t: "end", program: name })); // once it has ended
+    }),
     post("name", async (c, me) => {
       const { row, body } = await sent(c, me);
       const name = sessionName(body.name);

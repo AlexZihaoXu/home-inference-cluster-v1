@@ -5,11 +5,14 @@ import { Message, MessageActions } from "@/components/ai-elements/message";
 import { SourcesContext } from "@/components/SourceChip";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { PanelHost } from "@/files/panel-host";
 import { useStable } from "@/lib/use-stable";
 import { useApp } from "@/state";
 import { ChevronLeftIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
+import { closePanel, tellPanel, usePanelOpen } from "./panel";
+import { ProgramsPanel } from "./Programs";
 import { type Answering, AnsweringContext } from "./Question";
 import { ReplyBox } from "./ReplyBox";
 import { type Live, type Sent, type Turn, turnsOf } from "./session";
@@ -50,6 +53,11 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
   const offline = away || over || row === null;
 
   const { items } = live;
+  // The button for them is in the top bar (SessionHead).
+  const { programs } = live;
+  const panel = usePanelOpen(id) && !offline && !!programs?.length;
+  useEffect(() => tellPanel(id, offline ? null : programs), [id, offline, programs]);
+  useEffect(() => () => tellPanel(id, null), [id]);
   const { sent, send, drop } = useSent(id, items);
   const turns = useTurns(items);
   const sources = useSources(items);
@@ -117,6 +125,9 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
           )
         )}
       </div>
+      <PanelHost open={panel} label="Background commands" covered={false} onClose={closePanel}>
+        {(compact) => <ProgramsPanel id={id} list={programs ?? []} off={broken || offline} compact={compact} onClose={closePanel} />}
+      </PanelHost>
     </div>
   );
 }

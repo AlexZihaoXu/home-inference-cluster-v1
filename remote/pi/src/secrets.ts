@@ -216,6 +216,14 @@ export class Hider {
     return out;
   }
 
+  /** What was held back, though the line may go on: nothing came for a while. A key block stays hidden. */
+  settle(): string {
+    if (this.block || this.line === "" || this.line.includes("-----BEGIN")) return "";
+    const out = hide(this.line, find(this.line, this.exact, false).spans, this.given, this.line.length);
+    this.given = this.line.length;
+    return out;
+  }
+
   end(): string {
     const out = this.line === "" ? "" : this.over(this.line, "");
     this.line = "";

@@ -20,7 +20,14 @@ export interface Row {
   level: string | null;
   context: Context | null;
   replies: boolean | null;
+  /** Commands in the background; null: pi's package doesn't tell. */
+  running?: number | null;
 }
+
+/** A command in the background. `ms`: how long it runs, or ran. */
+export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean }
+/** `began`: by the clock here. */
+export interface Placed extends Program { began: number }
 
 interface Of<K extends string> {
   kind: K;
@@ -70,7 +77,8 @@ export type SessionEvent =
   | { t: "snap"; n: number; items: Item[]; more?: boolean; last?: boolean }
   | { t: "item"; item: Item }
   | { t: "add"; id: string; text: string }
-  | { t: "state"; state: SessionState; since?: number | null; ended?: Ended | null }
+  | { t: "state"; state: SessionState; since?: number | null; ended?: Ended | null; running?: number }
+  | { t: "programs"; list: Program[] }
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string }
   | { t: "replies"; allowed: boolean }
   | { t: "gone"; why?: Gone };

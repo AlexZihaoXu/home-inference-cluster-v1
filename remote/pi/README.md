@@ -17,6 +17,7 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/background.ts`, `programs.ts` | commands in the background: pi's bash with more options, `task_stop`, waking pi; and running, logging and stopping them |
 | `src/tell.ts` | what the model reads about them |
 | `src/ps.ts` | `/ps` |
+| `src/watch.ts` | the same for HIC's page: the list, what one writes while somebody looks, ending one |
 | `src/secrets.ts` | hides passwords and keys, also in a text that is still written |
 | `src/questions.ts` | dialogs of extensions, answered in pi or in HIC |
 | `src/computer.ts` | what is kept on the computer: its id, which sessions are shared, and a switch for `threads.ts` |

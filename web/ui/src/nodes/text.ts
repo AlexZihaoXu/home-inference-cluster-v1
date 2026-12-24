@@ -61,6 +61,7 @@ const SAID: Record<string, Said> = {
   chunk: { group: "speed", title: "Reading step", text: "How much of a long text is read at a time. 0 lets the engine decide.", unit: "tokens" },
   pcie_cold_prefill: { group: "speed", title: "Read long texts on the graphics card", text: "Sends it the parts of the model it lacks while a text is read.", choices: { auto: "Automatic", on: "On", off: "Off" } },
   adapt: { group: "speed", title: "Adapt to use", text: "Moves the parts of the model that are used most to the graphics card." },
+  pass_convs: { group: "speed", title: "Replies in one pass", text: "How many of the replies being written share each step. More is faster when several people write at once." },
   promote: { group: "advanced", title: "Uses until a part moves", text: "How often a part of the model is used before it goes to the graphics card. 0 turns it off." },
   expert_profile: { group: "advanced", title: "Load the most used parts first", text: "Starts with the parts of the model that were used most before.", choices: { auto: "Automatic", off: "Off" } },
   ckpt_chunk: { group: "advanced", title: "Distance between save points", text: "In long texts, a conversation on disk can be picked up at each of these.", unit: "tokens" },

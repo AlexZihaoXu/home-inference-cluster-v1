@@ -101,7 +101,7 @@ function StepDetails({ step }: { step: Step }) {
             </ExternalLink>
             <span className="block truncate text-[12px]">
               {hostOf(r.url)}
-              {r.published ? ` · ${r.published}` : ""}
+              {r.published ? `, ${r.published}` : ""}
             </span>
           </li>
         ))}

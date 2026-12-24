@@ -48,6 +48,8 @@ export interface BackgroundOptions {
   silent?: number;
   /** Whether pi can take a message now. */
   ready: () => boolean;
+  /** One began, ends or is over. */
+  changed?: () => void;
 }
 
 export class Background {
@@ -333,6 +335,7 @@ export class Background {
   // ---- what the user sees and does ----
 
   private status(): void {
+    try { this.o.changed?.(); } catch { /* only those who watch from HIC */ }
     try {
       const n = this.programs.running().length, theme = this.ctx?.ui.theme as unknown as { fg(c: string, t: string): string } | undefined;
       this.ctx?.ui.setStatus("hic-background", n > 0 && theme ? look.running(n).map((p) => theme.fg(p.role, p.text)).join("") : undefined);

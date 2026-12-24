@@ -15,6 +15,9 @@ const BEGINNING = 1500;
 /** Files after these only with name, kind and size. */
 const WITH_BEGINNING = 6;
 
+/** After why a file can't be read. */
+export const TELL = "Tell the user so. Its raw bytes don't help.";
+
 /** "Table, 1.2MB, 500,001 lines, 12 columns" */
 export function about(f: Pick<FileState, "path" | "size" | "lines" | "upload">): string {
   const u = f.upload?.info;
@@ -36,7 +39,7 @@ export function filesIntro(ups: readonly Upload[]): string {
   let [left, shown] = [WHOLE_TOGETHER, 0];
   const parts = ups.map((u) => {
     const line = `- ${u.path} (${about({ path: u.path, size: u.size, lines: u.info.index?.lines ?? 0, upload: u })})`;
-    if (u.info.problem) return `${line}. ${u.info.problem}`;
+    if (u.info.problem) return `${line}. ${u.info.problem} ${TELL}`;
     if (u.info.way === "picture") return line;
     const head = u.info.head;
     if (head === undefined || shown >= WITH_BEGINNING) return line;

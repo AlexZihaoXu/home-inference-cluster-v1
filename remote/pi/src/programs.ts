@@ -187,6 +187,8 @@ export interface Handed { v: 1; programs: { p: Program; own: Own }[]; count: num
 
 export class Programs {
   on: Events = {};
+  /** What one in the background writes, for those who look at it (watch.ts). */
+  heard: ((p: Program, b: Buffer) => void) | undefined;
   private readonly all = new Map<Program, Own>();
   private count = 0;
   private dir: string | undefined;
@@ -314,7 +316,7 @@ export class Programs {
   private write(p: Program, own: Own, b: Buffer, which: 0 | 1): void {
     p.wrote = Date.now();
     own.tail = b.length >= TAIL ? Buffer.from(b.subarray(-TAIL)) : Buffer.concat([own.tail, b]).subarray(-TAIL);
-    if (p.how) this.save(p, own, b);
+    if (p.how) { this.save(p, own, b); this.heard?.(p, b); }
     else {
       own.kept.push(b); own.size += b.length;
       while (own.size > KEPT && own.kept.length > 1) { own.size -= own.kept.shift()!.length; own.cut = true; }
@@ -352,13 +354,14 @@ export class Programs {
     const own = this.all.get(p);
     return own ? lines(own.tail.toString("utf8").replace(/^\ufffd+/, ""), most, width) : [];
   }
-  /** The end of its log, for somebody who looks at it. */
-  read(p: Program, bytes = 256 * 1024): string {
+  /** The end of its log, for somebody who looks at it, and how much there is in all. */
+  tail(p: Program, bytes: number): { end: Buffer; all: number } {
     try {
       const f = openSync(p.log, "r");
-      try { const { size } = statSync(p.log), b = Buffer.alloc(Math.min(size, bytes)); return b.subarray(0, readSync(f, b, 0, b.length, size - b.length)).toString("utf8"); } finally { closeSync(f); }
-    } catch { return ""; }
+      try { const { size } = statSync(p.log), b = Buffer.alloc(Math.min(size, bytes)); return { end: b.subarray(0, readSync(f, b, 0, b.length, size - b.length)), all: size }; } finally { closeSync(f); }
+    } catch { return { end: Buffer.alloc(0), all: 0 }; }
   }
+  read(p: Program, bytes = 256 * 1024): string { return this.tail(p, bytes).end.toString("utf8"); }
 
   // ---- to the background, and to its end ----
 

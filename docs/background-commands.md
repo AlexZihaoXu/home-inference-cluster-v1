@@ -5,6 +5,9 @@ server, a watcher or a long build running and go on working. It's told when one 
 
 - **`/ps`** shows what runs and what has ended in this session. Enter shows the output, `x` twice stops one. While something runs, the
   status line has `2 running`.
+- **On HIC's Code page,** in a shared session (since 1.4.0): the button at the top right, with how many run beside it, opens a panel with the list. A click on a command
+  shows live what it writes, and Stop, pressed twice, ends it. The button is there once something ran. In the list of sessions a small terminal marks those in which something runs. HIC keeps none of it, and gets the output only while somebody
+  has it open.
 - **A command that takes longer than 2.5 minutes** goes to the background by itself, and pi is asked to look whether it hangs. Nothing is
   ended by that. If it then writes nothing for 10 minutes, pi is asked once more. A `timeout` that pi gave the command still ends it.
 - **Writing a message** while a command runs lets go of it too, so pi reads your message at once.

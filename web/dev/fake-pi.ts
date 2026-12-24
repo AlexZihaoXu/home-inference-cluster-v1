@@ -12,9 +12,10 @@
 //   long      a history of more than 3 MB (`more`), and long output of commands
 //   drops     its connection breaks off every 20 s and is back after 5
 //   gone      leaves after 3 s: a gray row
+//   programs  commands in the background: a server that writes now and then, one that writes without end, one that asks, some that ended
 // --no-replies: like the package before 1.1.0, which took none without a code.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "search", "ask" (a question), "fail" (an
-// error), "bye" (leaves), anything else a normal answer. Stop works while it writes.
+// error), "bye" (leaves), "start" (one more in the background), anything else a normal answer. Stop works while it writes.
 
 type Json = Record<string, any>;
 export interface FakeOptions {
@@ -25,6 +26,8 @@ export interface FakeOptions {
   /** After a break: seconds before it's tried again. Undefined: never. */
   again?: number;
 }
+
+export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; started: number; ended?: number; code?: number; left?: boolean; out: string; cut?: boolean; /** Can't be stopped. */ stays?: boolean }
 
 const SNAP_BYTES = 200 * 1024;
 const SNAPSHOT_BYTES = 3 * 1024 * 1024;
@@ -48,6 +51,9 @@ export class FakePi {
   private leaving = false;
   private quiet?: ReturnType<typeof setInterval>;
   private stopped: AbortController | null = null;
+  /** The commands in the background, and who looks at their output. */
+  readonly programs: Program[] = [];
+  readonly looks = new Map<string, string>();
   private questions = new Map<string, (a: string) => void>();
 
   constructor(readonly o: FakeOptions) {
@@ -60,7 +66,7 @@ export class FakePi {
       const ws = (this.ws = new WebSocket(`${this.o.url.replace(/^http/, "ws").replace(/\/$/, "")}/v1/remote`));
       ws.onopen = () => {
         const { device = { id: "fake-pi-device", name: "Fake PC", os: "linux" }, session, key } = this.o;
-        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, facts: this.facts, replies: this.allowed, can: this.o.can ?? ["name"] });
+        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, ...this.count(), facts: this.facts, replies: this.allowed, can: this.o.can ?? ["name", "programs"] });
         this.quiet = setInterval(() => this.say({ t: "ping" }), 25_000);
       };
       ws.onmessage = (e) => {
@@ -73,6 +79,7 @@ export class FakePi {
         clearInterval(this.quiet);
         if (this.ws === ws) this.ws = null;
         this.viewers.clear();
+        this.looks.clear();
         done();
         const wait = this.refused ? this.refused.retry : this.o.again;
         if (!this.leaving && wait !== undefined && this.o.again !== undefined) setTimeout(() => !this.leaving && void this.connect(), wait * 1000);
@@ -110,7 +117,16 @@ export class FakePi {
         return this.o.log?.(`${this.o.session.name}: refused (${m.code}): ${m.text}`);
       case "open":
         this.viewers.add(m.viewer);
-        return this.snapshot(m.viewer);
+        this.snapshot(m.viewer);
+        return this.list();
+      case "look": {
+        const p = this.programs.find((p) => p.id === m.program);
+        if (!p) return this.say({ t: "out", to: m.id, gone: true });
+        this.looks.set(m.id, p.id);
+        return this.say({ t: "out", to: m.id, text: p.out, fresh: true, cut: p.cut });
+      }
+      case "unlook":
+        return void this.looks.delete(m.id);
       case "close":
         return void this.viewers.delete(m.viewer);
       case "watching":
@@ -120,11 +136,19 @@ export class FakePi {
         ack(true);
         return this.leave("off");
     }
-    if (m.t !== "send" && m.t !== "answer" && m.t !== "stop" && m.t !== "name") return;
+    if (m.t !== "send" && m.t !== "answer" && m.t !== "stop" && m.t !== "name" && m.t !== "end") return;
     if (!this.allowed) return ack(false, "permission");
     if (m.t === "name") {
       this.know({ name: m.text });
       return ack(true);
+    }
+    if (m.t === "end") {
+      const p = this.programs.find((p) => p.id === m.program);
+      if (!p) return ack(false, "unknown");
+      if (p.state !== "running") return ack(true);
+      if (p.stays) return ack(false, "stays");
+      this.program(p, { state: "stopping" });
+      return void setTimeout(() => (this.program(p, { state: "stopped" }), ack(true)), 700 * (this.o.pace ?? 1));
     }
     if (m.t === "stop") {
       ack(true);
@@ -183,7 +207,25 @@ export class FakePi {
   }
   is(state: "working" | "question" | "idle", ended?: "done" | "stopped" | "error") {
     this.state = { state, since: Date.now(), ended };
-    this.say({ t: "state", ...this.state });
+    this.say({ t: "state", ...this.state, ...this.count() });
+  }
+  // ---- commands in the background ----
+  private count = () => ((this.o.can ?? ["programs"]).includes("programs") ? { running: this.programs.filter((p) => p.state === "running" || p.state === "stopping").length } : {});
+  private list() {
+    if (this.viewers.size && "running" in this.count()) this.say({ t: "programs", list: this.programs.map(({ out: _, started, ended, cut: __, stays: ___, ...p }) => ({ ...p, ms: (ended ?? Date.now()) - started })) });
+  }
+  /** A new one, or something else about one. */
+  program(p: Program | Omit<Program, "id">, change: Partial<Program> = {}): Program {
+    const now = Object.assign("id" in p ? p : { id: `bg-${this.programs.length + 1}`, ...p }, change);
+    if (!this.programs.includes(now)) this.programs.push(now);
+    if (now.state !== "running" && now.state !== "stopping") now.ended ??= Date.now();
+    this.say({ t: "state", ...this.state, ...this.count() });
+    this.list();
+    return now;
+  }
+  writes(p: Program, text: string) {
+    p.out = (p.out + text).slice(-64 * 1024);
+    for (const [to, id] of this.looks) if (id === p.id) this.say({ t: "out", to, text });
   }
   know(f: Json) {
     this.facts = { ...this.facts, ...f };
@@ -309,7 +351,11 @@ export function answers(p: FakePi) {
     else if (/\blong\b/.test(t)) await long(p);
     else if (/\bsearch\b/.test(t)) await search(p);
     else if (/\bask\b/.test(t)) await questions(p);
-    else if (/\bfail\b/.test(t)) {
+    else if (/\bstart\b/.test(t)) {
+      const one = p.program({ command: "bun test --watch src/auth", state: "running", started: Date.now(), out: "bun test v1.4.5\n" });
+      setTimeout(() => { p.writes(one, "\n 11 pass\n 1 fail\n"); p.program(one, { state: "failed", code: 1 }); }, 12_000);
+      await p.write("text", "The tests run in the background now.\n");
+    } else if (/\bfail\b/.test(t)) {
       p.item({ kind: "note", text: "The provider didn't answer: 503 model_unavailable", sort: "error" });
       throw new Error("failed");
     } else if (/\bbye\b/.test(t)) p.leave("closed");
@@ -355,6 +401,22 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
     for (;;) {
       await Bun.sleep(20_000);
       p.drop();
+    }
+  } },
+  programs: { name: "Speed up the shop", folder: "~/projects/shop", play: async (p) => {
+    const ago = (s: number) => Date.now() - s * 1000;
+    history(p, "Start the server and the tests, and then look at the slow page");
+    p.program({ command: "npm run build", state: "done", started: ago(1900), ended: ago(1816), out: "vite v7.3.1 building for production...\n✓ 412 modules transformed.\n✓ built in 1m 24s\n" });
+    p.program({ command: "npx playwright test --project=chromium tests/checkout.spec.ts tests/basket.spec.ts tests/sign-in.spec.ts", state: "failed", code: 1, started: ago(1500), ended: ago(1481), out: "Running 14 tests using 4 workers\n\n  1) checkout.spec.ts:31:5 › pays with a card\n\n    Error: expected 200, got 500\n\n  1 failed\n  13 passed (18.7s)\n" });
+    const dev = p.program({ command: "npm run dev", state: "running", started: ago(1470), out: "> shop@2.1.0 dev\n> vite\n\n  VITE v7.3.1  ready in 412 ms\n\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host to expose\n" });
+    p.program({ command: "psql -f migrate.sql", state: "running", started: ago(200), left: true, stays: true, out: "Password for user shop: " });
+    const noisy = p.program({ command: "tail -f logs/access.log | grep -v health", state: "running", started: ago(65), out: "", cut: true });
+    p.item({ kind: "text", text: "The server runs at `localhost:5173`. While the log is watched, I look at the slow page.\n", open: false });
+    p.is("idle", "done");
+    for (let n = 1; ; n++) {
+      await Bun.sleep(250);
+      if (noisy.state === "running") p.writes(noisy, Array.from({ length: 12 }, (_, i) => `10.0.0.${(n + i) % 250} GET /products/${n * 12 + i} 200 ${20 + ((n * 7 + i) % 90)} ms\n`).join(""));
+      if (dev.state === "running" && n % 12 === 0) p.writes(dev, `${new Date().toLocaleTimeString("en-US")} [vite] hmr update /src/pages/Product.tsx\n`);
     }
   } },
   gone: { name: "Yesterday's session", folder: "~/projects/old", play: async (p) => { await Bun.sleep(3000); p.leave("closed"); } },
