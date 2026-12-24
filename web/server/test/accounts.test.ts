@@ -655,6 +655,7 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   // A thing with an id: for others it doesn't exist.
   "GET /api/attachments/:id": { rule: "own-thing" },
   "GET /api/attachments/:id/part": { rule: "own-thing" },
+  "GET /api/attachments/:id/looks/:n": { rule: "own-thing" },
   "DELETE /api/attachments/:id": { rule: "own-thing" },
   "GET /api/photos/:id/:n": { rule: "own-thing" },
   "GET /api/chats/:chat": { rule: "own-thing" },

@@ -2,9 +2,9 @@
 // standard output. It reads only the files it's told.
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { Finder, type Query } from "../files/find.ts";
+import { Finder, type Places, type Query } from "../files/find.ts";
 
-export interface Job { query: Query; files: Array<{ path: string; content?: string; file?: string; binary?: boolean }> }
+export interface Job { query: Query; files: Array<{ path: string; content?: string; file?: string; binary?: boolean; places?: Places }> }
 
 try {
   // When memory runs out, this is what has to go, not the app.
@@ -24,7 +24,7 @@ try {
     }
     const bytes = readFileSync(f.file!);
     if (f.binary || job.query.mode === "hex") finder.binary(f.path, bytes);
-    else finder.text(f.path, bytes.toString("utf-8"));
+    else finder.text(f.path, bytes.toString("utf-8"), f.places);
   }
   out = { found: finder.found };
 } catch {

@@ -161,6 +161,7 @@ function memory() {
     stored: () => rows.reduce((n, r) => n + r.size, 0),
     original: () => { throw new Error("no uploads here"); },
     text: () => { throw new Error("no uploads here"); },
+    looks: () => { throw new Error("no uploads here"); },
     search: async (files, q) => {
       const f = new Finder(q);
       for (const x of files) f.text(x.path, x.content!);

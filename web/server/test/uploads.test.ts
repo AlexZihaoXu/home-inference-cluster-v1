@@ -17,12 +17,15 @@ import { cleanPath, fits, freePath, uploadName } from "../src/files/paths.ts";
 import { byteRange } from "../src/files/reading.ts";
 import { Scanner } from "../src/files/scan.ts";
 import { looksSecret } from "../src/files/secret.ts";
-import type { Upload } from "../src/files/state.ts";
-import type { makeFileTools } from "../src/files/tools.ts";
+import { bytesOf } from "../src/files/bytes.ts";
+import { Files, type Upload } from "../src/files/state.ts";
+import { FileSpace, makeFileTools } from "../src/files/tools.ts";
 import { type HistoryItem, type NodeClient, toPiMessages } from "../src/llm.ts";
 import type { GenerateSink } from "../src/runs.ts";
 import type { FileView, Picture } from "../src/steps.ts";
+import { type Documents, type DocumentText, Unreadable } from "../src/uploads/documents.ts";
 import { Searches } from "../src/uploads/find.ts";
+import { checkDocument, UPLOAD_LIMITS } from "../src/uploads/uploads.ts";
 import { addUser, fetchAs } from "./helpers.ts";
 
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -107,10 +110,10 @@ describe("searching", () => {
     expect(() => hexBytes("xyz")).toThrow("4d 5a 90");
   });
   test("a pattern made to hang is stopped, and the next search works", async () => {
-    const s = new Searches(1000);
-    const files = [{ path: "a", content: `${"a".repeat(3000)}!` }];
-    await expect(s.run({ files, query: { query: "(.*a){12}b", mode: "pattern", skip: 0, most: 5 } })).rejects.toThrow("took more than 1 s");
-    expect(await s.run({ files, query: { query: "a!", mode: "text", skip: 0, most: 5 } })).toMatchObject({ total: 1 });
+    const s = new Searches(400);
+    const files = [{ path: "a", content: `${"a".repeat(3000)}!\n`.repeat(300) }];
+    await expect(s.run({ files, query: { query: "(.*a){12}b", mode: "pattern", skip: 0, most: 5 } })).rejects.toThrow("took more than 0.4 s");
+    expect(await new Searches().run({ files: [files[0]!], query: { query: "a!", mode: "text", skip: 0, most: 5 } })).toMatchObject({ total: 300 });
   }, 10_000);
   test("which files", () => {
     expect([["a/b.csv", "*.csv"], ["a/b.csv", "a/*"], ["B.CSV", "b*"], ["a/b.csv", "*b*v"]].every(([p, w]) => fits(p!, w!))).toBe(true);
@@ -471,4 +474,127 @@ test("the room each person has", () => {
   expect(s.deleteWaiting("a", u.id).sort()).toEqual(["a.bin", "b.bin"]);
   expect(s.attachmentUse(u.id)).toEqual({ bytes: 0, waiting: 0 });
   s.close();
+});
+
+describe("documents, once something reads them", () => {
+  const pdf = (n: number): DocumentText => ({ unit: "page", parts: Array.from({ length: n }, (_, i) => ({ name: String(i + 1), text: i === 1 ? "" : `Page ${i + 1} says word${i + 1}.\nSecond line.` })), looks: { kind: "page", count: n }, how: "Read with a test in 0.1 s", notes: [] });
+  const sheets: DocumentText = {
+    label: "Excel workbook", unit: "sheet", looks: null, how: "x", notes: ["Macros are left out."],
+    parts: [{ name: "Sales", text: ["Item\tPrice\tTotal", ...Array.from({ length: 4000 }, (_, i) => `item ${i + 1}\t${i}\t${i * 2} {=B${i + 2}*2}`)].join("\n") }, { name: "My Notes", text: "a\n\nb\tc" }, { name: "Empty", text: "" }],
+  };
+  const space = (d: DocumentText) => {
+    const { info, text } = checkDocument(d, "PDF");
+    const u: Upload = { id: "u", message_id: "m", path: "uploads/d", mime: "", size: 1000, created_at: 0, info };
+    const seen: Array<[number[], unknown]> = [];
+    const s = new FileSpace(new Files([], ["m"], [u]), {
+      add: () => { throw new Error("no"); }, content: () => null, stored: () => 0, original: () => bytesOf("raw"), text: () => bytesOf(text),
+      search: async (files, q) => { const f = new Finder(q); for (const x of files) f.text(x.path, text, { unit: x.upload!.info.unit!, parts: x.upload!.info.parts! }); return f.found; },
+      looks: async (_u, numbers, area) => (seen.push([numbers, area]), numbers.map((n) => ({ id: `p${n}`, mime: "image/jpeg", size: 1000 }))),
+    });
+    const call = async (name: string, args: object) => {
+      const r = await makeFileTools(s).find((t) => t.name === name)!.execute("c", { path: "uploads/d", ...args } as never);
+      return { text: (r.content[0] as { text: string }).text, error: (r as { isError?: boolean }).isError === true, view: (r.details as { view: FileView }).view };
+    };
+    return { call, seen, info };
+  };
+  test("a PDF by pages, whole ones, with what comes next", async () => {
+    const { call, seen } = space(pdf(600));
+    expect((await call("ls", { path: "" })).text).toBe("uploads/d (PDF, 1000B, 600 pages)");
+    const two = await call("read", { pages: "1-2" });
+    expect(two.text).toBe('--- Page 1 ---\nPage 1 says word1.\nSecond line.\n\n--- Page 2 ---\n(no text; it may be a picture: view shows it)\n\n[Pages 1-2 of 600. Use pages="3-4" to continue.]');
+    expect(two.view.note).toBe("Pages 1 to 2 of 600");
+    expect((await call("read", { pages: "600" })).text).toBe("--- Page 600 ---\nPage 600 says word600.\nSecond line.\n\n[Page 600 of 600.]");
+    expect((await call("read", { pages: "601" })).text).toBe("There is no page 601: it has 600 pages.");
+    expect((await call("read", {})).text).toEndWith("--- Page 600 ---\nPage 600 says word600.\nSecond line.");
+    expect((await call("search", { query: "WORD321" })).text).toBe("uploads/d:1 on page 321: Page 321 says word321.\n\n[1 hit, in 1 file.]");
+    const v = await call("view", { pages: "3-9" });
+    expect(v).toMatchObject({ text: 'uploads/d, pages 3 to 6 of 600: [Use pages="7-10" for the next.]', view: { note: "Pages 3 to 6 of 600 as pictures", pictures: ["p3", "p4", "p5", "p6"] } });
+    await call("view", { pages: 2, area: "0,50,100,50" });
+    expect(seen).toEqual([[[3, 4, 5, 6], null], [[2], { x: 0, y: 0.5, width: 1, height: 0.5 }]]);
+    expect((await call("view", { area: "1,2" })).error).toBe(true);
+    expect((await call("edit", { edits: [{ oldText: "a", newText: "b" }] })).text).toContain("isn't a text file");
+  });
+  test("many pages are cut between pages, a very long one by its lines", async () => {
+    const d = pdf(3);
+    d.parts = Array.from({ length: 5 }, (_, i) => ({ name: String(i + 1), text: `${i + 1}`.repeat(20_000) }));
+    d.parts.push({ name: "6", text: "line\n".repeat(5000) });
+    const { call } = space(d);
+    expect((await call("read", {})).text).toEndWith('[Pages 1-2 of 6. Use pages="3-4" to continue.]');
+    expect((await call("read", { pages: "6" })).text).toEndWith('[Page 6 of 6 is longer than one answer: this is up to line 2000 of its 5000. Use pages="6" and offset=2001 to continue.]');
+    expect((await call("read", { pages: "6", offset: 4001 })).text).toEndWith("line\n\n[Page 6 of 6.]");
+  });
+  test("a workbook by sheet and cells", async () => {
+    const { call, info } = space(sheets);
+    expect(info).toMatchObject({ label: "Excel workbook", notes: ["Macros are left out."], parts: [{ name: "Sales", line: 1, columns: 3 }, { name: "My Notes", line: 4002, columns: 2 }, { name: "Empty", columns: 0 }] });
+    expect((await call("ls", { path: "" })).text).toBe("uploads/d (Excel workbook, 1000B, 3 sheets: Sales (4,001 rows, 3 columns), My Notes (3 rows, 2 columns), Empty (0 rows, 0 columns))");
+    expect((await call("read", { range: "Sales!B2:C3" })).text).toBe('\tB\tC\n2\t0\t0 {=B2*2}\n3\t1\t2 {=B3*2}\n\n[Sales!B2:C3 of 4001 rows and 3 columns. Use range="Sales!B4:C5" to continue.]');
+    expect((await call("read", { range: "'My Notes'!A1:B9" })).text).toBe("\tA\tB\n1\ta\n2\n3\tb\tc");
+    expect((await call("read", { range: "my notes" })).text).toStartWith("\tA\tB\n1\ta");
+    const all = await call("read", {});
+    expect(all.text).toStartWith("Sheets: Sales (4,001 rows");
+    // Cut where an answer is full.
+    const [, last] = /\[Sales!A1:C(\d+) of 4001 rows and 3 columns\. Use range="Sales!A(\d+):C4001" to continue\.\]$/.exec(all.text)!.map(Number) as [number, number];
+    expect(all.text).toContain(`Use range="Sales!A${last + 1}:C4001"`);
+    expect(all.text.length).toBeLessThan(52_000);
+    expect(all.view.note).toBe(`Sales, rows 1 to ${last.toLocaleString("en-US")} of 4,001`);
+    expect((await call("read", { range: "Nope!A1" })).text).toContain("Sheets: Sales, My Notes, Empty.");
+    expect((await call("read", { range: "Sales!A5000" })).text).toContain("has only 4001 rows");
+    expect((await call("read", { pages: "2" })).text).toContain("has sheets, not pages");
+    expect((await call("read", { range: "Empty" })).text).toStartWith("(empty)");
+    expect((await call("search", { query: "item 3999" })).text).toBe("uploads/d:Sales!A4000: item 3999\n\n[1 hit, in 1 file.]");
+    expect((await call("search", { query: "=B9*" })).text).toContain("uploads/d:Sales!C9: ");
+    expect((await call("view", {})).text).toBe("uploads/d has nothing to look at (Excel workbook, 1000B, 3 sheets: Sales (4,001 rows, 3 columns), My Notes (3 rows, 2 columns), Empty (0 rows, 0 columns)). Use read. Macros are left out.");
+  });
+  test("what a reader says is checked like a stranger's words", () => {
+    const { info, text } = checkDocument({ unit: "page", parts: [{ name: "a\u202e\n<b>", text: "x\u0000\r\ny\ud800\n\n\n" }, { name: "a  <b>", text: "2" }, null as never], looks: { kind: "page", count: -3 }, how: "h\u0007".repeat(500), notes: ["n".repeat(999), 5 as never], label: "" }, "PDF");
+    expect(text).toBe("x\ny\ufffd\n2\n");
+    expect(info.parts!.map((p) => p.name)).toEqual(["a <b>", "a <b> (2)", "3"]);
+    expect(info.looks).toBeUndefined();
+    expect([info.how!.length, info.notes![0]!.length, info.label]).toEqual([120, 200, "PDF"]);
+    expect(() => checkDocument({ unit: "evil" as never, parts: [{ name: "", text: "" }], looks: null, how: "", notes: [] }, "x")).toThrow("Nothing could be read");
+    const long = checkDocument({ ...pdf(1), parts: Array.from({ length: 9 }, () => ({ name: "", text: "x".repeat(100) })) }, "PDF", { ...UPLOAD_LIMITS, text: 350, parts: 6 });
+    expect(long.info.parts).toHaveLength(3);
+    expect(long.info.notes![0]).toContain("only the first part could be read");
+  });
+
+  test("in the app: kept with the file, made once, gone with the chat; words when it can't be read", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "web-docs-"));
+    let looked = 0;
+    const documents: Documents = {
+      read: async (s) => {
+        if (s.name === "locked.pdf") throw new Unreadable("This PDF is locked with a password.");
+        if (s.name === "broken.pdf") throw new Error("secret details");
+        if (s.label === "Notebook") return { unit: "document", parts: [{ name: "", text: "cell one" }], looks: null, how: "n", notes: [] };
+        return s.label === "PDF" ? pdf(12) : null;
+      },
+      pictures: async (_s, numbers) => numbers.map((number) => (looked++, { number, mime: "image/png" as const, bytes: PNG })),
+    };
+    const config = parseConfig({ node: { url: "http://127.0.0.1:1", key_file: "k" }, data_dir: dir, web_tools: "off" }, () => "test-key-0123456789abcdef");
+    const app = createApp(config, { documents, node: { status: () => ({ images: true }), pickEffort: () => "low" } as unknown as NodeClient });
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r, s) => app.fetch(r, s) });
+    const base = `http://127.0.0.1:${server.port}`;
+    const [me, other] = [fetchAs(app), fetchAs(app)];
+    const upload = async (name: string, data: string) => (await (await me(`${base}/api/uploads?name=${name}`, { method: "POST", body: data })).json()) as any;
+    const a = await upload("a.pdf", "%PDF-1.7 …");
+    expect(a.upload).toMatchObject({ way: "document", label: "PDF", unit: "page", count: 12, looks: { kind: "page", count: 12 }, how: "Read with a test in 0.1 s", about: expect.stringContaining("12 pages") });
+    const part = async (q: string) => (await (await me(`${base}/api/attachments/${a.id}/part?${q}`)).json()) as any;
+    expect(await part("")).toMatchObject({ note: "All 12 pages", next: null });
+    expect((await part("part=12")).text).toContain("word12");
+    const look = async (n: number, as = me) => as(`${base}/api/attachments/${a.id}/looks/${n}`);
+    const { url } = (await (await look(3)).json()) as { url: string };
+    expect((await me(base + url)).headers.get("content-type")).toBe("image/png");
+    expect(((await (await look(3)).json()) as { url: string }).url).toBe(url);
+    expect(looked).toBe(1);
+    expect([(await look(3, other)).status, (await look(13)).status, (await other(base + url)).status]).toEqual([404, 404, 404]);
+    expect((await upload("locked.pdf", "%PDF-1.7")).upload).toMatchObject({ way: "binary", label: "PDF", problem: "This PDF is locked with a password." });
+    expect((await upload("broken.pdf", "%PDF-1.7")).upload.problem).toBe("It couldn't be read, only kept.");
+    expect((await upload("n.ipynb", "{}")).upload).toMatchObject({ way: "document", label: "Notebook" });
+    expect((await upload("m.eml", "Subject: x")).upload).toMatchObject({ way: "text", label: "Mail" });
+    expect(readdirSync(join(dir, "attachments"))).toHaveLength(8);
+    expect((await me(`${base}/api/attachments/${a.id}`, { method: "DELETE" })).status).toBe(200);
+    expect(readdirSync(join(dir, "attachments"))).toHaveLength(5);
+    server.stop(true);
+    await app.shutdown();
+    rmSync(dir, { recursive: true, force: true });
+  });
 });

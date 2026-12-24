@@ -39,7 +39,7 @@ export function fileSize(bytes: number): string {
 
 /** What an uploaded file is, in short: "Table, 151 kB, 3,000 lines". */
 export const aboutUpload = (f: Pick<FileInfo, "size" | "lines" | "upload">, lines = true): string =>
-  [f.upload!.label, fileSize(f.size), lines && f.lines ? linesLabel(f.lines) : ""].filter(Boolean).join(", ");
+  [f.upload!.label, fileSize(f.size), !lines ? "" : f.upload!.unit && f.upload!.unit !== "document" ? `${f.upload!.count!.toLocaleString("en-US")} ${f.upload!.unit}${f.upload!.count === 1 ? "" : "s"}` : f.lines ? linesLabel(f.lines) : ""].filter(Boolean).join(", ");
 
 /** A file step that changed something. */
 function changeOf(s: Step) {

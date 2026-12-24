@@ -13,13 +13,14 @@ import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from 
 import { about, filesIntro } from "./files/intro.ts";
 import { extOf } from "./files/kind.ts";
 import { freePath, UPLOADS, uploadName } from "./files/paths.ts";
+import { partText, readCells, readParts } from "./files/parts.ts";
 import { readHex, readText } from "./files/reading.ts";
 import { fileNote, Files, type Upload } from "./files/state.ts";
 import { type Delta, delta, sum } from "./files/delta.ts";
 import { FileSpace, LIMITS, makeFileTools } from "./files/tools.ts";
 import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
 import { cameOverHttp, toHttps } from "./https.ts";
-import { checkImages, ImageRoom, leftOutNote, newestThatFit, REQUEST_IMAGES } from "./images.ts";
+import { checkImages, ImageRoom, leftOutNote, newestThatFit, REQUEST_IMAGES, sniffImage } from "./images.ts";
 import { keyRoutes } from "./keys/routes.ts";
 import { Keys } from "./keys/store.ts";
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
@@ -45,6 +46,7 @@ import { Settings } from "./settings.ts";
 import { isShared, shareRoutes, unlisted, withoutToken } from "./shares/routes.ts";
 import { Shares } from "./shares/store.ts";
 import { deriveStats, parseStats } from "./stats.ts";
+import { type Documents, noDocuments } from "./uploads/documents.ts";
 import { pictureInfo, UPLOAD_LIMITS, uploadOf, Uploads } from "./uploads/uploads.ts";
 import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type UiSource } from "./steps.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
@@ -81,13 +83,6 @@ export interface App {
   routes: readonly Route[];
 }
 
-const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.slice(from, to));
-const IMAGE_TYPES: Array<{ mime: string; ext: string; test: (b: Uint8Array) => boolean }> = [
-  { mime: "image/png", ext: "png", test: (b) => b[0] === 0x89 && ascii(b, 1, 4) === "PNG" },
-  { mime: "image/jpeg", ext: "jpg", test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
-  // PNG and JPEG only: the node and engine refuse WebP and others. The browser converts them first.
-];
-
 /** Replies being written for one person at the same time, over all their chats. */
 export const REPLIES_AT_ONCE = 5;
 /** Streams that one person has open, over all tabs and devices. A page has one while a reply is written. */
@@ -102,13 +97,6 @@ function stopReasonOf(usage: string | null): string | null {
   } catch {
     return null;
   }
-}
-
-/** The image type from the file's first bytes (the browser's claim isn't trusted). */
-export function sniffImage(bytes: Uint8Array): { mime: string; ext: string } | null {
-  if (bytes.length < 12) return null;
-  const t = IMAGE_TYPES.find((t) => t.test(bytes));
-  return t ? { mime: t.mime, ext: t.ext } : null;
 }
 
 /** `google`: what the page with Google's button needs on top (signInCsp). */
@@ -177,6 +165,8 @@ export function createApp(
     nodeTimes?: NodeTimes;
     /** When a long /v1 answer in one piece begins to show that it's alive. */
     quiet?: Quiet;
+    /** Reads files that aren't text (uploads/documents.ts). */
+    documents?: Documents;
     /** How long remote sessions wait for things. */
     remoteTimes?: Partial<Times>;
   } = {},
@@ -187,7 +177,7 @@ export function createApp(
   const store = new Store(join(config.dataDir, "web.sqlite"));
   const interrupted = store.markInterrupted();
   if (interrupted > 0) console.log(`marked ${interrupted} unfinished repl${interrupted === 1 ? "y" : "ies"} as interrupted`);
-  const uploads = new Uploads(store, filesDir);
+  const uploads = new Uploads(store, filesDir, opts.documents ?? noDocuments);
   const accounts = new Accounts(store.db, opts.now);
   const clock = opts.clock ?? (() => performance.now());
   const setup = config.google ? null : new Setup(accounts, config.adminSetupWindowS, clock);
@@ -300,7 +290,8 @@ export function createApp(
   /** An uploaded file, for the page. */
   const uploadView = (u: Upload) => ({
     id: u.id, way: u.info.way, label: u.info.label, about: about({ path: u.path, size: u.size, lines: u.info.index?.lines ?? 0, upload: u }), mime: u.mime,
-    ...(u.info.columns ? { columns: u.info.columns } : {}), ...(u.info.how ? { how: u.info.how } : {}),
+    ...(u.info.columns ? { columns: u.info.columns } : {}), ...(u.info.how ? { how: u.info.how } : {}), ...(u.info.problem ? { problem: u.info.problem } : {}), ...(u.info.notes?.length ? { notes: u.info.notes } : {}),
+    ...(u.info.way === "document" ? { unit: u.info.unit, count: u.info.parts!.length, ...(u.info.unit === "sheet" ? { sheets: u.info.parts!.slice(0, 200).map((p) => p.name) } : {}), ...(u.info.looks ? { looks: u.info.looks } : {}) } : {}),
   });
 
   function chatSummary(c: ChatRow) {
@@ -780,7 +771,18 @@ export function createApp(
     const from = uploads.forUser(me.user.id);
     const n = (k: string) => (q.has(k) ? Number(q.get(k)) : undefined);
     try {
-      if (u.info.way === "text" && u.info.index) {
+      if (u.info.way === "document" && u.info.unit !== "document") {
+        const d = { unit: u.info.unit!, parts: u.info.parts! };
+        const part = Math.min(d.parts.length, Math.max(1, Math.floor(n("part") || 1)));
+        if (d.unit === "sheet") {
+          const fromRow = Math.max(1, Math.floor(n("offset") || 1));
+          const p = await readCells(from.text(u), u.info.index!, d, { sheet: part - 1, fromRow, toRow: Math.max(fromRow, partText(from.text(u), u.info.index!, d, part - 1).index.lines), fromColumn: 0, toColumn: Infinity });
+          return json({ text: p.text, note: p.note, next: p.next && { part, ...p.next } });
+        }
+        const p = await readParts(from.text(u), u.info.index!, d, part, d.parts.length, n("offset"));
+        return json({ text: p.text, note: p.note, next: p.nextPart });
+      }
+      if (u.info.index) {
         const p = await readText(from.text(u), u.info.index, { offset: n("offset"), position: n("position") });
         return json({ text: p.text, note: p.note, next: p.next });
       }
@@ -788,6 +790,23 @@ export function createApp(
       return json({ text: p.text, note: p.note, next: null });
     } catch (err) {
       throw new HttpError(400, errorText(err));
+    }
+  }
+
+  /** A page of an uploaded document as a picture, for the panel: the same one that the model gets. */
+  async function uploadLook(id: string, number: string, me: Me): Promise<Response> {
+    const a = store.getAttachment(id, me.user.id);
+    const u = a && !a.parent_id && a.info ? uploadOf(a) : null;
+    const n = Number(number);
+    if (u?.info.way === "picture") return json({ url: attachmentUrl(u) });
+    if (!u?.info.looks || !(n >= 1 && n <= u.info.looks.count)) throw new HttpError(404, "not found");
+    try {
+      const [p] = await uploads.looks(u, [n], null, me.user.id);
+      me.check();
+      return json({ url: attachmentUrl(p!) });
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw new HttpError(409, errorText(err));
     }
   }
 
@@ -1057,6 +1076,7 @@ export function createApp(
     signedIn("POST", "/api/uploads", (c, me) => uploadFile(c.req, c.url.searchParams.get("name") ?? "", me), true),
     signedIn("GET", "/api/attachments/:id", (c, me) => attachment(c.req, c.params.id!, me, c.url.searchParams.has("save"))),
     signedIn("GET", "/api/attachments/:id/part", (c, me) => uploadPart(c.params.id!, c.url.searchParams, me)),
+    signedIn("GET", "/api/attachments/:id/looks/:n", (c, me) => uploadLook(c.params.id!, c.params.n!, me)),
     // One that isn't sent yet.
     signedIn("DELETE", "/api/attachments/:id", (c, me) => {
       const files = store.deleteWaiting(c.params.id!, me.user.id);

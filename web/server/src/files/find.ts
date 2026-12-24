@@ -1,6 +1,8 @@
 // Finding words in files, line by line. It runs in a process of its own (../uploads/find-process.ts), since a pattern can be
 // slow without end, and nothing can stop one from outside but ending its process.
 
+import { columnName } from "./parts.ts";
+
 export const MODES = ["text", "pattern", "hex"] as const;
 export type Mode = (typeof MODES)[number];
 export interface Query { query: string; mode: Mode; skip: number; most: number }
@@ -10,8 +12,12 @@ export interface Hit {
   line?: number;
   /** In a very long line: the byte of the line where it is. In a binary file: the byte of the file. */
   position?: number;
+  /** In a document: "page 12", "Sales!C14". */
+  place?: string;
   text: string;
 }
+/** Where the parts of a document begin, to name the place of a hit. */
+export interface Places { unit: string; parts: Array<{ name: string; line: number }> }
 export interface Found {
   hits: Hit[];
   /** All of them, also those that aren't in `hits`. */
@@ -61,25 +67,43 @@ export class Finder {
     if (this.found.total > before) this.found.files++;
   }
 
-  text(path: string, text: string) {
+  text(path: string, text: string, places?: Places) {
     const re = patternOf(this.q);
     this.file(() => {
       let line = 0;
+      let part = 0;
       for (let from = 0; from <= text.length; ) {
         let to = text.indexOf("\n", from);
         if (to === -1) to = text.length;
         line++;
-        if (to > from || from === 0) this.line(path, line, text.slice(from, to).replace(/\r$/, ""), re);
+        while (places && places.parts[part + 1] && places.parts[part + 1]!.line <= line) part++;
+        if (to > from || from === 0) {
+          const s = text.slice(from, to).replace(/\r$/, "");
+          if (!places) this.line(path, line, s, re);
+          else if (places.unit === "sheet") this.cells(path, places.parts[part]!, line, s, re);
+          else this.line(path, line - places.parts[part]!.line + 1, s, re, places.unit === "document" ? undefined : `${places.unit} ${part + 1}${places.unit === "page" || places.parts[part]!.name === String(part + 1) ? "" : ` (${places.parts[part]!.name})`}`);
+        }
         from = to + 1;
       }
     });
   }
 
-  private line(path: string, line: number, s: string, re: RegExp) {
+  /** A row of a sheet: each cell that has it. */
+  private cells(path: string, sheet: { name: string; line: number }, line: number, s: string, re: RegExp) {
+    re.lastIndex = 0;
+    if (!re.test(s)) return;
+    s.split("\t").forEach((cell, i) => {
+      re.lastIndex = 0;
+      const m = re.exec(cell);
+      if (m) this.add({ path, place: `${sheet.name}!${columnName(i)}${line - sheet.line + 1}`, text: around(cell, m.index, m[0].length) });
+    });
+  }
+
+  private line(path: string, line: number, s: string, re: RegExp, place?: string) {
     re.lastIndex = 0;
     let m = re.exec(s);
     if (!m) return;
-    if (s.length <= LONG) return this.add({ path, line, text: around(s, m.index, m[0].length) });
+    if (s.length <= LONG) return this.add({ path, line, ...(place ? { place } : {}), text: around(s, m.index, m[0].length) });
     let [counted, bytes, shown] = [0, 0, -1];
     for (; m; m = re.exec(s)) {
       if (m[0] === "") re.lastIndex++;
@@ -87,7 +111,7 @@ export class Finder {
       shown = m.index + m[0].length + AFTER;
       bytes += Buffer.byteLength(s.slice(counted, m.index), "utf-8");
       counted = m.index;
-      this.add({ path, line, position: bytes, text: around(s, m.index, m[0].length) });
+      this.add({ path, line, position: bytes, ...(place ? { place } : {}), text: around(s, m.index, m[0].length) });
     }
   }
 

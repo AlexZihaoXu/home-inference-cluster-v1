@@ -204,4 +204,22 @@
 .upload-table :is(th, td) { max-width: 320px; padding: 6px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--border); text-align: left; }
 .upload-table th { position: sticky; top: 0; background: var(--card); font-weight: 500; }
 .upload-table :is(th, td):first-child { padding-left: 18px; }
-@media (prefers-reduced-motion: reduce) { .file-chip-bar { transition: none; } }
+.upload-cells :is(th, td):first-child { position: sticky; left: 0; background: var(--card); color: var(--muted-foreground); font-weight: 400; text-align: right; }
+.upload-cells th { color: var(--muted-foreground); font-weight: 400; text-align: center; }
+.upload-cells th:first-child { z-index: 1; }
+/* The sheets of a workbook, under the bar. */
+.upload-sheets { display: flex; flex-shrink: 0; gap: 4px; padding: 6px 12px; overflow-x: auto; border-bottom: 1px solid var(--border); }
+.upload-sheets button { flex-shrink: 0; height: 28px; padding: 0 10px; border-radius: 8px; color: var(--muted-foreground); font-size: 13px; white-space: nowrap; outline: none; transition: background-color 150ms, color 150ms; }
+.upload-sheets button:hover { color: var(--foreground); }
+.upload-sheets button[aria-pressed="true"] { background: var(--accent); color: var(--foreground); }
+.upload-sheets button:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+.file-view[data-compact] .upload-sheets button { height: 40px; padding: 0 14px; }
+/* Pages as pictures: always on white, like paper. */
+.upload-looks { background: var(--muted); }
+.upload-looks > div { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px; }
+.upload-look { display: flex; align-items: center; justify-content: center; width: 100%; max-width: 900px; min-height: 80px; aspect-ratio: 1 / 1.414; border-radius: 4px; overflow: hidden; background: #fff; color: #777; font-size: 14px; text-align: center; box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); }
+.upload-look[data-wide] { aspect-ratio: 16 / 9; }
+.upload-look[data-there] { aspect-ratio: auto; }
+.upload-look > img { width: 100%; opacity: 0; transition: opacity 200ms ease-out; }
+.upload-look[data-there] > img { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .file-chip-bar, .upload-look > img { transition: none; } }

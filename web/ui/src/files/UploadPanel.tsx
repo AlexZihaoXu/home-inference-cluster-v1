@@ -3,7 +3,8 @@
 
 import { MessageResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
-import { api, type FileInfo, type UploadPart } from "@/lib/api";
+import { api, type FileInfo, type UploadPart, type UploadView } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, DownloadIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CodeText, CopyTool, Drawing, Tool, ViewSwitch } from "./FileView";
@@ -14,48 +15,54 @@ import "./files.css";
 const MAX_ROWS = 500;
 const low = (s = "") => s.charAt(0).toLowerCase() + s.slice(1);
 
+/** How it's shown besides its plain text. */
+type Nice = "table" | "document" | "drawing" | "looks" | "sheet" | null;
+
 export function UploadPanel({ file, compact, onClose }: { file: FileInfo; compact: boolean; onClose: () => void }) {
   const u = file.upload!;
   const [parts, setParts] = useState<UploadPart[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const busy = useRef(false);
+  const [sheet, setSheet] = useState(1);
+  const [code, setCode] = useState(false);
+  const asked = useRef(0);
   const picture = u.way === "picture";
-  const load = useCallback(async (next: UploadPart["next"]) => {
-    if (busy.current) return;
-    busy.current = true;
+  const start = u.unit === "sheet" ? sheet : 0;
+  const load = useCallback(async (next: UploadPart["next"], more: boolean) => {
+    const n = ++asked.current;
     setLoading(true);
     setError(null);
     try {
       const p = await api.uploadPart(u.id, next);
-      setParts((list) => (next ? [...list, p] : [p]));
+      if (n === asked.current) setParts((list) => (more ? [...list, p] : [p]));
     } catch (err) {
-      setError((err as Error).message);
+      if (n === asked.current) setError((err as Error).message);
     } finally {
-      busy.current = false;
-      setLoading(false);
+      if (n === asked.current) setLoading(false);
     }
   }, [u.id]);
+  const again = useCallback(() => void load(start ? { part: start } : null, false), [load, start]);
   useEffect(() => {
-    if (!picture) void load(null);
-  }, [load, picture]);
+    if (!picture) again();
+  }, [again, picture]);
 
   const name = nameOf(file.path);
   const last = parts[parts.length - 1];
-  // Parts of one long line go on where the one before ended; others begin a new line.
-  const text = parts.map((p, i) => (i > 0 && !parts[i - 1]!.next?.position ? "\n" : "") + p.text).join("");
   const whole = !!last && last.next === null;
   const kind = kindOf(file.path);
-  const nice = u.way === "text" && (kind === "table" || (whole && (kind === "document" || kind === "drawing")));
-  const [code, setCode] = useState(false);
+  const nice: Nice = u.way === "document" ? (u.unit === "sheet" ? "sheet" : u.looks && u.looks.kind !== "picture" ? "looks" : u.unit === "document" || u.unit === "chapter" ? "document" : null)
+    : u.way !== "text" ? null : kind === "table" ? "table" : whole && kind === "document" ? "document" : whole && kind === "drawing" ? "drawing" : null;
+  // Parts of one long line go on where the one before ended, rows of a sheet under the same letters; others begin a new line.
+  const text = parts.map((p, i) => (i > 0 && !parts[i - 1]!.next?.position ? "\n" : "") + (i > 0 && u.unit === "sheet" ? p.text.slice(p.text.indexOf("\n") + 1) : p.text)).join("");
   const save = () => {
     const a = document.createElement("a");
     a.href = `/api/attachments/${u.id}?save`;
     a.download = name;
     a.click();
   };
-  const viewSwitch = nice && <ViewSwitch code={code} disabled={false} compact={compact} onCode={setCode} />;
-  const shown = parts.length > 1 ? last!.note.replace(/^Lines? [\d,]+ to/, "Lines 1 to") : last?.note;
+  const viewSwitch = nice && nice !== "sheet" && <ViewSwitch code={code} disabled={false} compact={compact} onCode={setCode} />;
+  const shown = parts.length > 1 ? last!.note.replace(/([Ll]ine|[Pp]age|[Rr]ow|[Ss]lide|[Cc]hapter)s? [\d,]+(?: to)? /, (_, w: string) => `${w}s 1 to `).replace(/ to of /, " to ") : last?.note;
+  const showing = code ? null : nice;
 
   return (
     <div className="file-view" data-compact={compact || undefined}>
@@ -70,28 +77,31 @@ export function UploadPanel({ file, compact, onClose }: { file: FileInfo; compac
         <Tool label="Download the original" big={compact} onClick={save}><DownloadIcon className={compact ? "size-5" : "size-4"} /></Tool>
         {!compact && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
       </header>
+      {u.sheets && u.sheets.length > 1 && <Sheets names={u.sheets} at={sheet} onPick={(n) => { setParts([]); setSheet(n); }} />}
       <div className="file-body">
         {picture ? <div className="file-scroll upload-view"><div className="upload-picture"><img src={`/api/attachments/${u.id}`} alt={name} /></div></div>
+          : showing === "looks" ? <Looks u={u} name={name} />
           : error && !parts.length ? (
             <div className="file-note">
               <p>Couldn&apos;t load this file: {error}</p>
-              <Button variant="outline" className="h-9 rounded-full px-4" onClick={() => void load(null)}>Try again</Button>
+              <Button variant="outline" className="h-9 rounded-full px-4" onClick={again}>Try again</Button>
             </div>
           ) : !last ? <div className="file-wait"><span className="pending-dot" aria-label="Loading" /></div>
-          : nice && !code && kind === "drawing" ? <Drawing text={text} name={name} />
+          : showing === "drawing" ? <Drawing text={text} name={name} />
           : (
             <div className="thin-scroll file-scroll">
               <div className="upload-view">
-                {nice && !code && kind === "document" ? <div className="file-doc text-content"><MessageResponse>{text}</MessageResponse></div>
-                  : nice && !code ? <Table text={text} separator={/\.tsv$/i.test(name) ? "\t" : undefined} whole={whole} />
-                  : <div className="upload-code"><CodeText path={u.way === "binary" ? "bytes.txt" : file.path} text={text} /></div>}
+                {showing === "document" ? <div className="file-doc text-content"><MessageResponse>{text}</MessageResponse></div>
+                  : showing === "sheet" ? <Cells text={text} />
+                  : showing === "table" ? <Table text={text} separator={/\.tsv$/i.test(name) ? "\t" : undefined} whole={whole} />
+                  : <div className="upload-code"><CodeText path={u.way === "text" ? file.path : "text.txt"} text={text} /></div>}
                 <div className="upload-more">
-                  {last.next && <Button variant="outline" className="h-9 rounded-full px-4 text-foreground" disabled={loading} onClick={() => void load(last.next)}>Show more</Button>}
+                  {last.next && <Button variant="outline" className="h-9 rounded-full px-4 text-foreground" disabled={loading} onClick={() => void load(last.next, true)}>Show more</Button>}
                   {error && <p>{error}</p>}
                   <p>
-                    {u.way === "binary" ? `This isn't text. The model sees its kind and size, and bytes or readable words in it when it looks. Shown: ${low(shown)}.`
-                      : whole && parts.length === 1 ? "This is what the model sees." : `The model can read and search all of it. Shown: ${low(shown)}.`}
-                    {u.how && ` ${u.how}.`}
+                    {u.way === "binary" ? `${u.problem ?? "This isn't text."} The model sees its kind and size, and bytes or readable words in it when it looks. Shown: ${low(shown)}.`
+                      : whole && parts.length === 1 && !(u.sheets && u.sheets.length > 1) ? "This is what the model sees." : `The model can read and search all of it. Shown: ${low(shown)}.`}
+                    <Hints u={u} />
                   </p>
                 </div>
               </div>
@@ -99,6 +109,68 @@ export function UploadPanel({ file, compact, onClose }: { file: FileInfo; compac
           )}
       </div>
     </div>
+  );
+}
+
+/** What read it and what was left out, for those who want to know. */
+const Hints = ({ u }: { u: UploadView }) => <>{[u.how && `${u.how}.`, ...(u.notes ?? [])].filter(Boolean).map((s) => ` ${s}`).join("")}</>;
+
+function Sheets({ names, at, onPick }: { names: string[]; at: number; onPick: (n: number) => void }) {
+  return (
+    <div className="upload-sheets thin-scroll" role="group" aria-label="Sheets">
+      {names.map((s, i) => <button key={s} type="button" aria-pressed={at === i + 1} onClick={() => at !== i + 1 && onPick(i + 1)}>{s}</button>)}
+    </div>
+  );
+}
+
+/** Pages as they look: the pictures that the model gets, too. Each is made when it comes into sight. */
+function Looks({ u, name }: { u: UploadView; name: string }) {
+  const { kind, count } = u.looks!;
+  return (
+    <div className="thin-scroll file-scroll upload-looks">
+      <div>
+        {Array.from({ length: count }, (_, i) => <LookAt key={i} id={u.id} n={i + 1} label={`${kind === "slide" ? "Slide" : "Page"} ${i + 1} of ${name}`} wide={kind === "slide"} />)}
+        <p className="upload-more">The model gets these pictures when it looks at the {kind}s, and their text when it reads.<Hints u={u} /></p>
+      </div>
+    </div>
+  );
+}
+
+function LookAt({ id, n, label, wide }: { id: string; n: number; label: string; wide: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [src, setSrc] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [there, setThere] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || src || error) return;
+    let timer = 0;
+    // Not for pages that only fly by.
+    const seen = new IntersectionObserver(([e]) => {
+      window.clearTimeout(timer);
+      if (e?.isIntersecting) timer = window.setTimeout(() => api.uploadLook(id, n).then((r) => setSrc(r.url), (err: Error) => setError(err.message)), 150);
+    }, { rootMargin: "300px" });
+    seen.observe(el);
+    return () => {
+      window.clearTimeout(timer);
+      seen.disconnect();
+    };
+  }, [id, n, src, error]);
+  return (
+    <div ref={ref} className="upload-look" data-wide={wide || undefined} data-there={there || undefined}>
+      {src ? <img src={src} alt={label} onLoad={() => setThere(true)} /> : <span>{error ?? n}</span>}
+    </div>
+  );
+}
+
+function Cells({ text }: { text: string }) {
+  const [head, ...rows] = text.split("\n").slice(0, MAX_ROWS + 1).map((l) => l.split("\t"));
+  if (!head || head.length < 2) return <p className="upload-more !pt-8">This sheet is empty.</p>;
+  return (
+    <table className="upload-table upload-cells">
+      <thead><tr>{head.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
+      <tbody>{rows.map((r) => <tr key={r[0]}>{head.map((_, k) => <td key={k} title={r[k]} className={cn(k > 0 && /^-?[\d.,]+%?( \{=.*)?$/.test(r[k] ?? "") && "!text-right")}>{r[k] ?? ""}</td>)}</tr>)}</tbody>
+    </table>
   );
 }
 

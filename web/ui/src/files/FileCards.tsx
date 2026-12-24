@@ -86,7 +86,7 @@ function DeleteCard({ card, live, busy, api }: { card: FileCardInfo; live: boole
   };
   const line = asking
     ? `${kind}${file && !file.upload ? ` · ${linesLabel(file.lines)}` : ""}`
-    : status === "deleted" ? (file?.deleted ? `${kind} · deleted` : `${kind} · deleted, then brought back`) : status === "kept" ? `${kind} · kept` : `${kind} · changed since, so it stays`;
+    : status === "deleted" ? (folder || file?.deleted ? `${kind} · deleted` : `${kind} · deleted, then brought back`) : status === "kept" ? `${kind} · kept` : `${kind} · changed since, so it stays`;
   return (
     <div className={cn("file-card file-card-ask", appears && "file-in")} data-open={open || undefined} role="group" aria-label={asking ? `Delete ${name}?` : name}>
       <button type="button" className="file-card-button" disabled={folder} aria-pressed={open} aria-label={open ? `Close ${name}` : `Open ${name}`} onClick={() => api.toggle(target)} />

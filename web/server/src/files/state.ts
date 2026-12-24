@@ -5,6 +5,7 @@
 
 import type { LineIndex } from "./bytes.ts";
 import type { Way } from "./kind.ts";
+import type { PartPlace, Unit } from "./parts.ts";
 
 /** By the model: write, edit, copy, ask (to delete). By the user: delete, keep (both answer an ask), restore, folder. By
  * both: move. A copy of something that isn't text to work on is a write with `blob_id`. */
@@ -45,7 +46,18 @@ export interface UploadInfo {
   /** The text is a file of its own: the original isn't UTF-8. */
   apart?: boolean;
   textSize?: number;
+  /** A document whose original is a text too (a notebook): that is what a copy of it holds. */
+  plain?: boolean;
   columns?: number;
+  /** A document's pages, sheets, …: where each is in its text. */
+  unit?: Unit;
+  parts?: PartPlace[];
+  /** What of it can be looked at. */
+  looks?: { kind: "page" | "slide" | "picture"; count: number };
+  /** What isn't in the text, or what helps, in plain sentences. */
+  notes?: string[];
+  /** Why it couldn't be read, in plain words. */
+  problem?: string;
   /** How its text begins. */
   head?: string;
   /** What read it, for people who want to know. */

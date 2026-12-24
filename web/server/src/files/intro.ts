@@ -4,6 +4,7 @@
 import type { FileState, Upload } from "./state.ts";
 import { textLabel } from "./kind.ts";
 import { byteLength, formatSize, int } from "./lines.ts";
+import { sheetList, unitName } from "./parts.ts";
 
 /** One file goes in whole up to this: some 4,000 tokens, what a call of `read` would cost too, without the extra turn. */
 export const WHOLE = 16 * 1024;
@@ -18,8 +19,9 @@ const WITH_BEGINNING = 6;
 export function about(f: Pick<FileState, "path" | "size" | "lines" | "upload">): string {
   const u = f.upload?.info;
   const binary = u?.way === "binary";
+  const parted = u?.way === "document" && u.unit && u.unit !== "document" ? { unit: u.unit, parts: u.parts! } : null;
   return [
-    u?.label ?? textLabel(f.path), formatSize(f.size), !binary && f.lines ? `${int(f.lines)} ${f.lines === 1 ? "line" : "lines"}` : "",
+    u?.label ?? textLabel(f.path), formatSize(f.size), parted ? `${int(parted.parts.length)} ${unitName(parted.unit, parted.parts.length)}${parted.unit === "sheet" ? `: ${sheetList(u!.index!, parted)}` : ""}` : !binary && f.lines ? `${int(f.lines)} ${f.lines === 1 ? "line" : "lines"}` : "",
     u?.columns ? `${u.columns} columns` : "", binary && u.label !== "Binary file" ? "binary" : "",
   ].filter(Boolean).join(", ");
 }
@@ -34,6 +36,7 @@ export function filesIntro(ups: readonly Upload[]): string {
   let [left, shown] = [WHOLE_TOGETHER, 0];
   const parts = ups.map((u) => {
     const line = `- ${u.path} (${about({ path: u.path, size: u.size, lines: u.info.index?.lines ?? 0, upload: u })})`;
+    if (u.info.problem) return `${line}. ${u.info.problem}`;
     if (u.info.way === "picture") return line;
     const head = u.info.head;
     if (head === undefined || shown >= WITH_BEGINNING) return line;

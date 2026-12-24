@@ -319,7 +319,7 @@ export interface Attachment {
 export interface UploadView {
   /** Its attachment's. */
   id: string;
-  way: "text" | "picture" | "binary";
+  way: "text" | "document" | "picture" | "binary";
   /** "PDF", "Markdown", "Windows program". */
   label: string;
   /** The same with size, lines and columns: what the model is told. */
@@ -328,13 +328,23 @@ export interface UploadView {
   columns?: number;
   /** What read it. */
   how?: string;
+  /** Why it couldn't be read. */
+  problem?: string;
+  /** What was left out, or what helps. */
+  notes?: string[];
+  /** A document: what its parts are, and how many. */
+  unit?: "page" | "sheet" | "slide" | "chapter" | "file" | "document";
+  count?: number;
+  sheets?: string[];
+  /** Pages, slides or pictures inside that can be looked at. */
+  looks?: { kind: "page" | "slide" | "picture"; count: number };
 }
 /** A part of what the model sees in one. */
 export interface UploadPart {
   text: string;
   /** Which part: "Lines 1 to 2,000 of 48,210". */
   note: string;
-  next: { offset: number; position?: number } | null;
+  next: { part?: number; offset?: number; position?: number } | null;
 }
 export interface Uploaded { id: string; url: string; name: string; size: number; upload: UploadView; /** It looks as if there are passwords or keys in it. */ secret: boolean }
 
@@ -720,5 +730,7 @@ export const api = {
   /** Takes back one that isn't sent yet. */
   dropUpload: (id: string) => call<{ ok: true }>("DELETE", `/api/attachments/${id}`),
   uploadPart: (id: string, next: UploadPart["next"]) =>
-    call<UploadPart>("GET", `/api/attachments/${id}/part${next ? `?offset=${next.offset}${next.position !== undefined ? `&position=${next.position}` : ""}` : ""}`),
+    call<UploadPart>("GET", `/api/attachments/${id}/part?${new URLSearchParams(Object.entries(next ?? {}).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))}`),
+  /** The address of a page's picture; it's made when it's asked for the first time. */
+  uploadLook: (id: string, n: number) => call<{ url: string }>("GET", `/api/attachments/${id}/looks/${n}`),
 };

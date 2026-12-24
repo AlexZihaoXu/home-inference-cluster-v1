@@ -2,13 +2,18 @@
 // never opens one; whoever implements this does it somewhere closed off. All that comes back is checked in uploads.ts as if a
 // stranger had sent it: counts, sizes, names, text, and pictures by their bytes.
 
+import type { Unit } from "../files/parts.ts";
+import type { Area } from "../files/tools.ts";
+export type { Area };
+
 /** The file as it came. */
 export interface Source {
   /** Up to 30 MB. On the disk: stream it, don't hold it. */
   bytes: Blob;
   /** Its name on the person's computer, cleaned. Only a hint. */
   name: string;
-  /** What its first bytes say (files/kind.ts): "PDF", "Word document", "Zip archive", "Binary file". */
+  /** What its first bytes say (files/kind.ts): "PDF", "Word document", "Zip archive", "Binary file". Three kinds are text inside
+   * and only come here to be read better: "Text document" (rtf), "Notebook" (ipynb), "Mail" (eml); with null they stay plain text. */
   label: string;
 }
 
@@ -27,7 +32,7 @@ export interface DocumentText {
   /** Better than the source's, if the bytes tell: "Word document". */
   label?: string;
   /** What the parts are. A document without pages of its own (Word, rtf) is one part. */
-  unit: "page" | "sheet" | "slide" | "chapter" | "file" | "document";
+  unit: Unit;
   parts: DocumentPart[];
   /** What `pictures` can show, counted from 1: pages as they look, slides, or only the pictures inside. Null: nothing. */
   looks: { kind: "page" | "slide" | "picture"; count: number } | null;
@@ -36,9 +41,6 @@ export interface DocumentText {
   /** What isn't in the text, or what helps, in one plain sentence each: "Macros are left out.", "Save it as PDF to see it exactly as it looks." */
   notes: string[];
 }
-
-/** A part of a page, each from 0 to 1, from the top left corner. */
-export interface Area { x: number; y: number; width: number; height: number }
 
 export interface Look { number: number; mime: "image/png" | "image/jpeg"; bytes: Uint8Array }
 
@@ -50,14 +52,15 @@ export interface Documents {
    * file stays a binary one. Throws Unreadable: the file is kept, and the words are shown with it. */
   read(source: Source, signal: AbortSignal): Promise<DocumentText | null>;
   /** The numbers of `looks`, at most 4 at a time, in their order. Without `area` a page is at most 1240 px on its longer side,
-   * with it that part is at most 1540 px. Each is kept afterwards, so it's asked for once. Throws Unreadable. */
+   * with it that part is at most 1540 px. Also asked for an uploaded PNG or JPEG (label "PNG picture", "JPEG picture"; number 1,
+   * always with an area). Each is kept afterwards, so it's asked for once. Throws Unreadable. */
   pictures(source: Source, numbers: number[], area: Area | null, signal: AbortSignal): Promise<Look[]>;
 }
 
 /** Until there is something that reads them. */
 export const noDocuments: Documents = {
   read: async (source) => {
-    if (/pdf|document|workbook|spreadsheet|slides|book|zip/i.test(source.label)) throw new Unreadable(`Files of this kind (${source.label}) can't be read yet, only kept.`);
+    if (/pdf|document|workbook|spreadsheet|slides|e-book|zip/i.test(source.label)) throw new Unreadable(`Files of this kind (${source.label}) can't be read yet, only kept.`);
     return null;
   },
   pictures: async () => {

@@ -12,6 +12,7 @@ import { type Found, hexBytes, type Hit, MODES, type Mode, patternOf, type Query
 import { about } from "./intro.ts";
 import { byteLength, countLines, formatSize, int, READ_MAX_BYTES, READ_MAX_LINES } from "./lines.ts";
 import { checkTextName, cleanPath, fits, inUploads, UPLOADS } from "./paths.ts";
+import { cellRange, pageRange, type Parted, partText, readCells, readParts, sheetList, sheetNames } from "./parts.ts";
 import { HEX_BYTES, readHex, readStrings, readText, said } from "./reading.ts";
 import { Files, versionOf, type FileOp, type FileRow, type FileState, type Upload } from "./state.ts";
 import { normalized } from "./unicode.ts";
@@ -44,7 +45,15 @@ export interface FileLog {
   /** Its text, in UTF-8. */
   text(u: Upload): Bytes;
   search(files: Searched[], q: Query, signal?: AbortSignal): Promise<Found>;
+  /** Pictures of pages, or of a part of one; of a picture, a part of it. */
+  looks(u: Upload, numbers: number[], area: Area | null, signal?: AbortSignal): Promise<Picture[]>;
 }
+/** A part of a page, each from 0 to 1, from the top left corner. */
+export interface Area { x: number; y: number; width: number; height: number }
+
+/** What a copy can be edited of. */
+const isText = (u: Upload) => u.info.way === "text" || u.info.plain === true;
+const textSizeOf = (u: Upload) => (u.info.plain ? u.size : (u.info.textSize ?? u.size));
 
 /** The files at one point of the chat, and changing them there. */
 export class FileSpace {
@@ -60,12 +69,12 @@ export class FileSpace {
   }
 
   /** The one way to what is in a file: its bytes, and where the lines of its text are (null: it has no text). */
-  open(f: FileState): { original: Bytes; text: { bytes: Bytes; index: LineIndex } | null } {
+  open(f: FileState): { original: Bytes; text: { bytes: Bytes; index: LineIndex; parted: Parted | null } | null } {
     const u = f.upload;
-    if (u) return { original: this.log.original(u), text: u.info.way === "text" && u.info.index ? { bytes: this.log.text(u), index: u.info.index } : null };
+    if (u) return { original: this.log.original(u), text: u.info.index ? { bytes: this.log.text(u), index: u.info.index, parted: u.info.unit && u.info.unit !== "document" ? { unit: u.info.unit, parts: u.info.parts! } : null } : null };
     const text = this.text(f);
     const bytes = bytesOf(text);
-    return { original: bytes, text: { bytes, index: lineIndexOf(text) } };
+    return { original: bytes, text: { bytes, index: lineIndexOf(text), parted: null } };
   }
 
   /** The text of a file of the model. */
@@ -75,12 +84,16 @@ export class FileSpace {
     return c;
   }
 
+  looks(u: Upload, numbers: number[], area: Area | null, signal?: AbortSignal): Promise<Picture[]> {
+    return this.log.looks(u, numbers, area, signal);
+  }
+
   /** For `edit`: why not, in words that help. */
   editable(path: string): FileState {
     const f = this.need(path);
     if (!f.upload) return f;
-    const size = f.upload.info.textSize ?? f.size;
-    if (f.upload.info.way !== "text") throw new Error(`${path} isn't a text file, so it can't be edited.`);
+    const size = textSizeOf(f.upload);
+    if (!isText(f.upload)) throw new Error(`${path} isn't a text file, so it can't be edited.${f.upload.info.way === "document" ? " Write what you need into a new file." : ""}`);
     if (size > this.limits.edited) throw new Error(`${path} is ${formatSize(size)}. Files over ${formatSize(this.limits.edited)} can be read and searched, but not edited. Write a new file with the part you need.`);
     const name = path.slice(path.lastIndexOf("/") + 1);
     throw new Error(`${path} is the user's own file and stays as it is. Copy it first (copy with path "${path}" and to "${name}"), then edit ${name}.`);
@@ -150,8 +163,8 @@ export class FileSpace {
   /** The same for what was uploaded, when it's a text that can be worked on: from then on it's the model's file. */
   async copyText(path: string, to: unknown): Promise<FileState> {
     const u = this.files.get(path)?.upload;
-    if (!u || u.info.way !== "text" || (u.info.textSize ?? u.size) > this.limits.edited) return this.copy(path, to);
-    const b = this.log.text(u);
+    if (!u || !isText(u) || textSizeOf(u) > this.limits.edited) return this.copy(path, to);
+    const b = u.info.plain ? this.log.original(u) : this.log.text(u);
     const content = new TextDecoder().decode(await b.read(0, b.size));
     const target = this.target(path, to);
     checkTextName(target);
@@ -248,7 +261,18 @@ const str = (description: string) => ({ type: "string", description });
 const num = (description: string) => ({ type: "number", description });
 
 const words = (n: number, one: string, many: string) => `${int(n)} ${n === 1 ? one : many}`;
-const hitLine = (h: Hit) => `${h.path}:${h.line !== undefined ? `${h.line}${h.position !== undefined ? ` position ${h.position}` : ""}` : `byte ${h.position}`}: ${h.text}`;
+const hitLine = (h: Hit) => `${h.path}:${h.place && h.line === undefined ? h.place : h.line !== undefined ? `${h.line}${h.position !== undefined ? ` position ${h.position}` : ""}${h.place ? ` on ${h.place}` : ""}` : `byte ${h.position}`}: ${h.text}`;
+/** Pages in one call of `view`: about 1,400 tokens each. */
+const LOOKS = 4;
+
+/** "0,50,100,50": x, y, width and height in percent. */
+export function areaOf(raw: unknown): Area | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const n = String(raw).split(",").map((s) => Number(s.trim().replace(/%$/, "")) / 100);
+  const [x, y, width, height] = n as [number, number, number, number];
+  if (n.length !== 4 || !n.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) || width < 0.02 || height < 0.02) throw new Error('area must be x,y,width,height in percent, such as "0,50,100,50" for the lower half.');
+  return { x: Math.min(x, 0.98), y: Math.min(y, 0.98), width: Math.min(width, 1 - Math.min(x, 0.98)), height: Math.min(height, 1 - Math.min(y, 0.98)) };
+}
 
 type Done = { text: string; view: Partial<FileView>; pictures?: Picture[] };
 
@@ -283,10 +307,12 @@ export function makeFileTools(space: FileSpace, o: { pictures: boolean; room?: n
   const kindOf = (f: FileState): Partial<FileView> => (f.upload ? { label: f.upload.info.label } : {});
 
   return [
-    tool("read", "Read a file", `Read a file's text, up to ${READ_MAX_LINES} lines or ${READ_MAX_BYTES / 1024}KB at a time; the answer says how to get the next part. A binary file is shown as hex and text.`,
+    tool("read", "Read a file", `Read a file's text, also a document's, up to ${READ_MAX_LINES} lines or ${READ_MAX_BYTES / 1024}KB at a time; the answer says how to get the next part. A binary file is shown as hex and text.`,
       {
         path: str("Path to the file to read"), offset: num("Line number to start reading from (1-indexed)"), limit: num("Maximum number of lines to read"),
         position: num("For a very long line: the byte in it to start from"),
+        pages: str('For a document: pages, slides or chapters, such as "12-15"'),
+        range: str('For a spreadsheet: the sheet and cells, such as "Sales!A1:F200"'),
         bytes: str(`For a binary file: which bytes to show as hex, such as "0-${HEX_BYTES - 1}"`),
         strings: { type: "boolean", description: "For a binary file: show only the readable text in it" },
       }, ["path"],
@@ -298,13 +324,29 @@ export function makeFileTools(space: FileSpace, o: { pictures: boolean; room?: n
           const p = await (a.strings === true ? readStrings(original, a.bytes) : readHex(original, a.bytes));
           return { text: said(p), view: { ...base, note: p.note } };
         }
+        if (text?.parted) {
+          const d = text.parted;
+          if (d.unit === "sheet") {
+            if (a.pages !== undefined && a.pages !== "" && !a.range) throw new Error(`${f.path} has sheets, not pages: use range, such as "${d.parts[0]!.name}!A1:F200". Sheets: ${sheetNames(d)}.`);
+            const r = cellRange(a.range, d, (i) => partText(text.bytes, text.index, d, i).index.lines);
+            // Without a range, `offset` and `limit` mean rows, as people would expect.
+            const row = Number(a.offset);
+            if (!a.range && row >= 1) r.fromRow = Math.min(Math.floor(row), r.toRow);
+            if (!a.range && Number(a.limit) >= 1) r.toRow = Math.min(r.toRow, r.fromRow + Math.floor(Number(a.limit)) - 1);
+            const p = await readCells(text.bytes, text.index, d, r);
+            return { text: `${a.range || d.parts.length === 1 ? "" : `Sheets: ${sheetList(text.index, d)}\n\n`}${said(p)}`, view: { ...base, note: p.note } };
+          }
+          const { from, to } = a.pages === undefined || a.pages === "" ? { from: 1, to: d.parts.length } : pageRange(a.pages, d.parts.length, Infinity, d.unit);
+          const p = await readParts(text.bytes, text.index, d, from, to, a.offset);
+          return { text: said(p), view: { ...base, note: p.note } };
+        }
         if (text) {
           const p = await readText(text.bytes, text.index, a);
           return { text: said(p), view: { ...base, lines: f.lines, note: p.note } };
         }
         if (f.upload!.info.way === "picture") throw new Error(`${f.path} is a picture (${about(f)}). ${o.pictures ? "Use view to look at it." : "You can't look at pictures."}`);
         const p = await readHex(original);
-        return { text: `${f.path}: ${about(f)}. This is how it begins.\n\n${said(p)}`, view: { ...base, note: p.note } };
+        return { text: `${f.path}: ${about(f)}.${f.upload!.info.problem ? ` ${f.upload!.info.problem}` : ""} This is how it begins.\n\n${said(p)}`, view: { ...base, note: p.note } };
       }),
     tool("ls", "List files", "List this chat's files, or those in a folder, with their kind, size and length.",
       { path: str("Folder to list (default: everything)") }, [],
@@ -317,14 +359,29 @@ export function makeFileTools(space: FileSpace, o: { pictures: boolean; room?: n
         return { text: entries.join("\n") || "(empty directory)", view: { path: folder, note: words(folder ? space.files.under(folder).length : space.files.list().length, "file", "files") } };
       }),
     ...(o.pictures ? [
-      tool("view", "Look at a file", "Look at a picture among the files.", { path: str("Path to the picture") }, ["path"],
-        (a) => {
+      tool("view", "Look at a file", `Look at pages of a document as pictures (up to ${LOOKS} at a time), or at a picture. For scans, layout, charts and photos; to get text, use read.`,
+        {
+          path: str("Path to the document or picture"), pages: str('Which pages or slides, such as "3" or "2-4" (default: the first)'),
+          area: str('Only a part, larger, for small print: x,y,width,height in percent from the top left, such as "0,50,100,50" for the lower half'),
+        }, ["path"],
+        async (a, signal) => {
           const f = space.need(cleanPath(a.path));
           const u = f.upload;
-          if (u?.info.way !== "picture") throw new Error(`${f.path} isn't a picture (${about(f)}). Use read.`);
-          if (u.size > room) throw new Error("There is no more room for pictures in this reply. Go on with what you have seen.");
-          room -= u.size;
-          return { text: `${f.path}:`, view: { path: f.path, ...kindOf(f), note: `As a picture, ${formatSize(u.size)}`, pictures: [u.id] }, pictures: [{ id: u.id, mime: u.mime, size: u.size }] };
+          const area = areaOf(a.area);
+          const show = (pictures: Picture[], what: string, note: string, notice = ""): Done => {
+            const size = pictures.reduce((n, p) => n + p.size, 0);
+            if (size > room) throw new Error("There is no more room for pictures in this reply. Go on with what you have seen.");
+            room -= size;
+            return { text: `${f.path}${what}:${notice}`, view: { path: f.path, ...kindOf(f), note, pictures: pictures.map((p) => p.id) }, pictures };
+          };
+          if (u?.info.way === "picture") return show(area ? await space.looks(u, [1], area, signal) : [{ id: u.id, mime: u.mime, size: u.size }], area ? ", a part of it" : "", area ? "A part of it, larger" : "As a picture");
+          const looks = u?.info.looks;
+          if (!u || !looks?.count) throw new Error(`${f.path} has nothing to look at (${about(f)}). Use read.${u?.info.notes?.length ? ` ${u.info.notes.join(" ")}` : ""}`);
+          const { from, to } = a.pages === undefined || a.pages === "" ? { from: 1, to: 1 } : pageRange(a.pages, looks.count, LOOKS, looks.kind === "picture" ? "file" : looks.kind);
+          const pictures = await space.looks(u, Array.from({ length: to - from + 1 }, (_, i) => from + i), area, signal);
+          const name = from === to ? `${looks.kind} ${from}` : `${looks.kind}s ${from} to ${to}`;
+          const next = to < looks.count && !area ? ` Use pages="${to + 1}${to > from ? `-${Math.min(looks.count, to + to - from + 1)}` : ""}" for the next.` : "";
+          return show(pictures, `, ${name} of ${looks.count}`, `${name.charAt(0).toUpperCase()}${name.slice(1)} of ${int(looks.count)} as ${from === to ? "a picture" : "pictures"}${area ? ", a part of it, larger" : ""}`, next && ` [${next.trim()}]`);
         }),
     ] : []),
     tool("search", "Search in files", "Find words in the files. Answers with the lines or places and the text around them. Ignores upper and lower case.",
@@ -389,7 +446,7 @@ export function makeFileTools(space: FileSpace, o: { pictures: boolean; room?: n
         const from = cleanPath(a.path);
         space.need(from);
         const f = await space.copyText(from, a.to);
-        const fixed = f.upload ? (f.upload.info.way === "text" ? ` It is too large to edit (over ${formatSize(LIMITS.edited)}).` : "") : "";
+        const fixed = f.upload ? (isText(f.upload) ? ` It is too large to edit (over ${formatSize(LIMITS.edited)}).` : "") : "";
         return { text: `Copied ${from} to ${f.path}.${fixed}`, view: { ...after(f), path: from, to: f.path, ...kindOf(f) } };
       }),
     tool("delete", "Ask to delete a file", "Ask the user to delete a file or a folder. It stays until they approve.", { path: str("Path to the file or folder to delete") }, ["path"],

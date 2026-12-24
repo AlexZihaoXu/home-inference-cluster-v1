@@ -1,7 +1,8 @@
 // What kind of file something is: by its first bytes, never by its name alone. A name only says what a text is for.
 
-/** How a file can be read: as text, as a picture, or only as bytes. (Documents get theirs in the converter.) */
-export type Way = "text" | "picture" | "binary";
+/** How a file can be read: as text, as a document that something else has read (../uploads/documents.ts), as a picture, or
+ * only as bytes. */
+export type Way = "text" | "document" | "picture" | "binary";
 
 const at = (b: Uint8Array, place: number, magic: string | number[]) =>
   (typeof magic === "string" ? [...magic].map((c) => c.charCodeAt(0)) : magic).every((c, i) => b[place + i] === c);
