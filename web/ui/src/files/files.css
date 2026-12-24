@@ -6,6 +6,8 @@
   border: 1px solid var(--border); border-radius: 16px; background: var(--card); transition: border-color 150ms, background-color 150ms;
 }
 .file-card:has(> .file-card-button:enabled:hover) { background: color-mix(in srgb, var(--foreground) 3%, var(--card)); }
+/* Its menu is open: this is the one that's meant. */
+.file-card[data-state="open"], .file-chip[data-state="open"] { background: var(--accent); }
 .file-card[data-open] { border-color: var(--ring); }
 /* The whole card is the button; what else can be pressed lies above it. */
 .file-card-button { position: absolute; inset: -1px; border-radius: inherit; outline: none; }
@@ -234,3 +236,28 @@
 .upload-look > img { width: 100%; opacity: 0; transition: opacity 200ms ease-out; }
 .upload-look[data-there] > img { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .file-chip-bar, .upload-look > img { transition: none; } }
+
+/* ---- the files panel ---- */
+.tree { padding: 6px 6px calc(24px + env(safe-area-inset-bottom)); }
+.tree-part-of { border-radius: 10px; }
+.tree-part-of + .tree-part-of { margin-top: 14px; }
+.tree-part-of > h3 { padding: 8px 8px 6px; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--muted-foreground); }
+.tree-part-of[data-over] { box-shadow: inset 0 0 0 1.5px var(--ring); }
+.tree-row { position: relative; display: flex; align-items: center; border-radius: 10px; transition: background-color 150ms, opacity 150ms; }
+.tree-row:hover, .tree-row[data-state="open"], .tree-row:has([data-state="open"]) { background: var(--accent); }
+.tree-row[data-over] { background: color-mix(in srgb, var(--ring) 13%, transparent); }
+.tree-row[data-dragged] { opacity: 0.45; }
+.tree-button { display: flex; flex: 1 1 0; align-items: center; gap: 12px; min-width: 0; padding: 6px 8px; border-radius: 10px; text-align: left; outline: none; }
+.tree-button:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+.tree-name, .tree-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-name { font-size: 14px; line-height: 20px; }
+.tree-line { font-size: 13px; line-height: 18px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.tree-more { flex-shrink: 0; margin-right: 4px; opacity: 0; }
+.tree-row:hover .tree-more, .tree-more:focus-visible, .tree-more[data-state="open"] { opacity: 1; }
+@media (hover: none) { .tree-more { opacity: 1; } }
+.file-view[data-compact] .tree-button { min-height: 60px; padding: 8px 10px; }
+.file-view[data-compact] .tree-name { font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .tree-row { transition: none; } }
+
+/* A long press opens the menu, and nothing of the phone's own: no selected text, no preview of a picture. */
+@media (hover: none) { :is(.file-card, .file-chip, .tree-row, .has-menu) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } .has-menu img { pointer-events: none; } }

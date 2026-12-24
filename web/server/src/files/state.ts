@@ -6,6 +6,7 @@
 import type { LineIndex } from "./bytes.ts";
 import type { Way } from "./kind.ts";
 import type { PartPlace, Unit } from "./parts.ts";
+import { UPLOADS } from "./paths.ts";
 
 /** By the model: write, edit, copy, ask (to delete). By the user: delete, keep (both answer an ask), restore, folder. By
  * both: move. A copy of something that isn't text to work on is a write with `blob_id`. */
@@ -197,7 +198,10 @@ export class Files {
 
   apply(r: FileRow) {
     if (byUser(r)) this.userRows.set(r.message_id, [...(this.userRows.get(r.message_id) ?? []), r]);
-    if (r.op === "move") return this.move(r.path, r.to_path ?? r.path);
+    if (r.op === "move") {
+      this.move(r.path, r.to_path ?? r.path);
+      return this.stays(r);
+    }
     if (r.op === "folder") return void this.made.add(r.path);
     const f = this.all.get(r.path);
     if (hasText(r.op)) {
@@ -231,7 +235,14 @@ export class Files {
     else {
       this.settle(f, "deleted");
       f.deleted = true;
+      this.stays(r);
     }
+  }
+
+  /** A folder that a person takes the last file out of is still there, as on a computer. */
+  private stays(r: FileRow) {
+    const folder = r.path.slice(0, Math.max(0, r.path.lastIndexOf("/")));
+    if (r.by_user && folder && folder !== UPLOADS && !this.isFolder(folder) && !this.get(folder)) this.made.add(folder);
   }
 
   /** ask, keep and delete, for a folder with all that's in it. */

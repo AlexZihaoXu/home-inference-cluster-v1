@@ -446,12 +446,17 @@ describe("in the app", () => {
     expect((await api(`/api/chats/${id}/files`, { messageId: v.messages.at(-1).id, action: "move", path: "b.txt", to: "../x" })).status).toBe(409);
     // Something was moved out since: the question has to be asked anew.
     expect(v.messages[1].files[2].ask.status).toBe("gone");
+    // Its last file goes elsewhere: the folder stays until it's deleted itself.
+    await act({ action: "move", path: "web/css/a.css", to: "web/a.css" });
+    expect(v.folders).toEqual(["empty", "web", "web/css"]);
+    await act({ action: "remove", path: "web/css" });
+    await act({ action: "move", path: "web/a.css", to: "web/css/" });
     await act({ action: "remove", path: "web" });
     await act({ action: "remove", path: "start.html" });
     expect((await api(`/api/chats/${id}/shares`)).body.shares).toEqual([]);
     expect(v.folders).toEqual(["empty"]);
     await say(id, "and now?", [], [["ls", {}]]);
-    expect(asked.at(-1)!.at(-1)!.text).toBe("and now?\n\n<file-changes>\nThe user did this with the files since your reply:\n- web/index.html: is start.html now\n- empty/: a new folder\n- web: deleted by the user\n- start.html: deleted by the user\n</file-changes>");
+    expect(asked.at(-1)!.at(-1)!.text).toBe("and now?\n\n<file-changes>\nThe user did this with the files since your reply:\n- web/index.html: is start.html now\n- empty/: a new folder\n- web/css/a.css: is web/a.css now\n- web/css: deleted by the user\n- web/a.css: is web/css/a.css now\n- web: deleted by the user\n- start.html: deleted by the user\n</file-changes>");
     expect(results[0]!.text).toBe("b.txt (Text, 1B, 1 line)\nempty/ (empty folder)");
   });
 

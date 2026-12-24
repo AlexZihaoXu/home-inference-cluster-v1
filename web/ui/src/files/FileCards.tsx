@@ -9,10 +9,12 @@ import { DownloadIcon } from "lucide-react";
 import { useState } from "react";
 import { Changes, type Counts } from "./Changes";
 import { FileTile } from "./FileIcon";
+import { FileMenu } from "./FileMenu";
 import { cardLine, cardRows, linesLabel, nameOf, sameTarget, targetOf, type Target, under } from "./model";
 
 export interface FilesApi {
   files: readonly FileInfo[];
+  folders: readonly string[];
   /** What the panel shows; null while it's closed. */
   shown: Target | null;
   /** Opens it, or closes it when it's what is shown. */
@@ -20,6 +22,10 @@ export interface FilesApi {
   download: (id: string) => void;
   answer: (path: string, ask: string, action: "delete" | "keep") => Promise<boolean>;
   restore: (path: string, version: string) => Promise<boolean>;
+  /** The person's own changes, of a file or a folder. False: it didn't work, and they were told. */
+  move: (path: string, to: string) => Promise<boolean>;
+  remove: (path: string) => Promise<boolean>;
+  makeFolder: (path: string) => Promise<boolean>;
 }
 
 export function FileCards({ cards, drafts, live, busy, api }: { cards: readonly FileCardInfo[]; drafts: readonly FileDraft[]; /** The reply is being written, or just was: new cards fade in. */ live: boolean; busy: boolean; api: FilesApi }) {
@@ -48,6 +54,7 @@ function FileCard({ path, card, draft, growing, live, api }: { path: string; car
   const title = draft?.title ?? file?.title;
   const name = title || (path ? nameOf(path) : "New file");
   return (
+    <FileMenu about={file ? { kind: "file", file, version: target.id, writing: !!draft } : null} open={open} onOpen={() => api.toggle(target)}>
     <div className={cn("file-card", appears && "file-in")} data-open={open || undefined}>
       <button type="button" className="file-card-button" disabled={!path} aria-pressed={open} aria-label={open ? `Close ${name}` : `Open ${name}`} onClick={() => api.toggle(target)} />
       <Glare on={growing} />
@@ -64,6 +71,7 @@ function FileCard({ path, card, draft, growing, live, api }: { path: string; car
         </Button>
       )}
     </div>
+    </FileMenu>
   );
 }
 
@@ -88,6 +96,7 @@ function DeleteCard({ card, live, busy, api }: { card: FileCardInfo; live: boole
     ? `${kind}${file && !file.upload ? `, ${linesLabel(file.lines)}` : ""}`
     : status === "deleted" ? (folder || file?.deleted ? `${kind}, deleted` : `${kind}, deleted, then brought back`) : status === "kept" ? `${kind}, kept` : `${kind}, changed since, so it stays`;
   return (
+    <FileMenu about={file ? { kind: "file", file, version: target.id } : folder && api.folders.includes(card.path) ? { kind: "folder", path: card.path, name, files: api.files.filter((f) => !f.deleted && f.path.startsWith(`${card.path}/`)).length } : null} open={open} onOpen={() => api.toggle(target)}>
     <div className={cn("file-card file-card-ask", appears && "file-in")} data-open={open || undefined} role="group" aria-label={asking ? `Delete ${name}?` : name}>
       <button type="button" className="file-card-button" disabled={folder} aria-pressed={open} aria-label={open ? `Close ${name}` : `Open ${name}`} onClick={() => api.toggle(target)} />
       <FileTile path={card.path} upload={file?.upload} folder={folder} trash={asking || status === "deleted"} />
@@ -105,5 +114,6 @@ function DeleteCard({ card, live, busy, api }: { card: FileCardInfo; live: boole
         </div>
       </div>
     </div>
+    </FileMenu>
   );
 }

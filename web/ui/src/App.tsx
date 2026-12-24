@@ -24,7 +24,7 @@ import { ChooseOwnPassword, CreateAdmin, SetupClosed, SignIn, Unreachable } from
 import { IncognitoIcon } from "./components/IncognitoIcon";
 import { CODE_PATH, type Mode, modeOf } from "./components/ModeSwitch";
 import { setTabTitle } from "./lib/tab-title";
-import { PanelPlace } from "./files/panel-host";
+import { PanelPlace, TopPlace } from "./files/panel-host";
 import { CodePage, SessionHead, sessionOf } from "./remote/CodePage";
 import { useRows } from "./remote/rows";
 import type { Row } from "./remote/types";
@@ -73,6 +73,7 @@ function Shell() {
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== "0");
   const [drawer, setDrawer] = useState(false);
   const [chat, setChat] = useState<ChatSummary | null>(null);
+  const [top, setTop] = useState<HTMLElement | null>(null);
   const chatId = /^\/c\/([A-Za-z0-9]{1,32})$/.exec(path)?.[1] ?? null;
   const mode = modeOf(path);
   // The tab says where one is. An incognito chat's name stays out of it: the browser's history keeps titles.
@@ -157,11 +158,12 @@ function Shell() {
           onSidebar={() => (mobile ? setDrawer(true) : slideTo(true))}
           mobile={mobile}
           session={session}
+          onEnd={setTop}
         />
         {bootError && (
           <div className="mx-auto mt-2 rounded-lg bg-destructive/8 px-3 py-2 text-destructive">Can't reach the server: {bootError}</div>
         )}
-        {mode === "code" ? <CodePage path={path} /> : chatId ? <ChatPage chatId={chatId} onChat={onChat} /> : <HomePage />}
+        {mode === "code" ? <CodePage path={path} /> : chatId ? <TopPlace value={top}><ChatPage chatId={chatId} onChat={onChat} /></TopPlace> : <HomePage />}
       </main>
       )}
       </PanelPlace>
@@ -180,8 +182,10 @@ function Shell() {
 }
 
 function TopBar({
-  chat, inChat, mode, showSidebarButton, onSidebar, mobile, session,
+  chat, inChat, mode, showSidebarButton, onSidebar, mobile, session, onEnd,
 }: {
+  /** The place at its right end (files/panel-host.tsx). */
+  onEnd: (el: HTMLElement | null) => void;
   chat: ChatSummary | null;
   inChat: boolean;
   mode: Mode;
@@ -272,6 +276,7 @@ function TopBar({
           <TooltipContent side="bottom">{incognito ? "Incognito is on" : "Incognito chat"}</TooltipContent>
         </Tooltip>
       )}
+      <div ref={onEnd} className="contents" />
     </header>
   );
 }

@@ -5,8 +5,8 @@ import { PanelRightIcon } from "lucide-react";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
-/** `there`: there is something to open; it takes its room slowly when it comes. `mark`: a number beside it, while something goes on. */
-export function PanelButton({ label, there = true, open, mark = 0, onClick }: { label: string; there?: boolean; open: boolean; mark?: number; onClick: () => void }) {
+/** `there`: there is something to open; it takes its room slowly when it comes. `mark`: a number beside it, and `of` what. */
+export function PanelButton({ label, there = true, open, mark = 0, of = "running", onClick }: { label: string; there?: boolean; open: boolean; mark?: number; of?: string; onClick: () => void }) {
   return (
     <div inert={!there} className={cn(SLIDES, there ? "grid-cols-[1fr] opacity-100" : "grid-cols-[0fr] opacity-0")}>
       <div className="min-w-0 overflow-clip [overflow-clip-margin:4px]">
@@ -15,7 +15,7 @@ export function PanelButton({ label, there = true, open, mark = 0, onClick }: { 
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={mark > 0 ? `${label}, ${mark} running` : label}
+              aria-label={mark > 0 ? `${label}, ${mark} ${of}` : label}
               aria-expanded={open}
               onClick={onClick}
               className={cn("h-9 w-auto min-w-9 gap-0 px-2 text-foreground/80 hover:bg-sidebar-hover", open && "bg-sidebar-active")}

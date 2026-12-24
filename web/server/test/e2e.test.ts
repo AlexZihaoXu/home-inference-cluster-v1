@@ -380,7 +380,8 @@ describe("web server against the mock node", () => {
   test("web tools: search, open a page, answer; steps, sources and stats; follow-up, retry and branch keep them", async () => {
     const { chat } = await api("/api/chats", { method: "POST", json: {} });
     const sent = await api(`/api/chats/${chat.id}/messages`, { method: "POST", json: { text: "What's new with RISC-V? /read" } });
-    const evs = await readEvents(`/api/chats/${chat.id}/stream`);
+    // From the first event on: without that, what happened before this connects comes as a snapshot.
+    const evs = await readEvents(`/api/chats/${chat.id}/stream?last=${sent.runId}:0`);
     const starts = evs.filter((e) => e.event === "tool_start");
     const ends = evs.filter((e) => e.event === "tool_end");
     expect(starts.map((e) => e.data.name)).toEqual(["web_search", "open_page"]);

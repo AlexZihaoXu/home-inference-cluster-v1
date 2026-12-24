@@ -8,7 +8,7 @@ import { Conversation, ConversationContent, ConversationScrollButton } from "@/c
 import { Message, MessageActions, MessageContent } from "@/components/ai-elements/message";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { Button } from "@/components/ui/button";
-import { api, type FileCardInfo, type FileDraft, type ChatMessage, type ChatSummary, type ChatView, type Source, type Step } from "@/lib/api";
+import { api, type Attachment, type FileAction, type FileCardInfo, type FileDraft, type ChatMessage, type ChatSummary, type ChatView, type Source, type Step } from "@/lib/api";
 import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useRun, type LiveRun } from "@/lib/use-run";
 import { useSmoothText } from "@/lib/use-smooth-text";
@@ -21,6 +21,7 @@ import { Face } from "./Face";
 import { AnswerActions } from "./AnswerActions";
 import { Composer } from "./Composer";
 import { ImagePreview } from "./ImagePreview";
+import { PanelButton } from "./PanelButton";
 import { type PhotoSource, PhotosContext } from "./Photos";
 import { buildTimeline, foldSummary, groupRows, type SummaryPart, type TimelineItem } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
@@ -36,12 +37,17 @@ import { RunPictures } from "./PythonStep";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine, SummaryLine } from "./WebSteps";
 import { Later } from "./Later";
 import { FileCards, type FilesApi } from "@/files/FileCards";
+import { FileActions } from "@/files/FileActions";
 import { FileChip } from "@/files/FileChip";
-import { FilesPill } from "@/files/FilesPill";
+import { FileMenu } from "@/files/FileMenu";
+import type { About } from "@/files/menu";
+import { FilesPanel } from "@/files/FilesPanel";
+import { FilesPill, hasFiles } from "@/files/FilesPill";
 import { UploadPanel } from "@/files/UploadPanel";
 import { FileView, type FileViewProps } from "@/files/FileView";
 import { cardsOf, nameOf, sameTarget, type Target, withSteps } from "@/files/model";
-import { PanelHost } from "@/files/panel-host";
+import { InTopBar, PanelHost } from "@/files/panel-host";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { loadText, saveFile } from "@/files/text";
 import type { PhotoSet } from "@/lib/photos";
 import { normalizeMath } from "@/lib/math";
@@ -67,9 +73,10 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   /** The run being followed: 0 for none, else its number. */
   const [follow, setFollow] = useState(0);
   const followed = useRef(0);
-  /** The file in the panel, and the phone's list of files. */
+  /** The file in the panel, and whether the list of all files is open (behind it). */
   const [target, setTarget] = useState<Target | null>(null);
   const [fileList, setFileList] = useState(false);
+  const mobile = useIsMobile();
   const loadSeq = useRef(0);
   /** The name this chat just got. A load that began before it was saved doesn't know it, and must not take it away. */
   const named = useRef<string | null>(null);
@@ -227,13 +234,16 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   const draft = target ? (drafts.find((d) => d.path === target.path) ?? null) : null;
   const shown = !view || !target || (!file && !draft) ? null
     : target.id !== null && !file?.history.some((h) => h.id === target.id) ? { path: target.path, id: null } : target;
-  const fileAction = useStable(async (action: "delete" | "keep" | "restore", path: string, id: string) => {
+  const fileAction = useStable(async (action: FileAction, path: string, more: { id?: string; to?: string } = {}) => {
     const last = view?.messages[view.messages.length - 1];
     if (!last) return false;
     try {
-      const v = await api.fileAction(chatId, { action, path, id, messageId: last.id });
+      const v = await api.fileAction(chatId, { action, path, ...more, messageId: last.id });
       setView(v);
-      if (action === "delete") setTarget((t) => (t?.path === path ? null : t));
+      if (action === "delete" || action === "remove") setTarget((t) => (t && (t.path === path || t.path.startsWith(`${path}/`)) ? null : t));
+      // The file in the panel goes along.
+      const to = more.to;
+      if (action === "move" && to) setTarget((t) => (t && (t.path === path || t.path.startsWith(`${path}/`)) ? { ...t, path: to + t.path.slice(path.length) } : t));
       return true;
     } catch (err) {
       notify((err as Error).message);
@@ -241,22 +251,32 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
       return false;
     }
   });
-  const toggle = useStable((t: Target) => {
+  const toggle = useStable((t: Target) => setTarget(sameTarget(t, shown) ? null : t));
+  const closePanel = () => {
+    setTarget(null);
     setFileList(false);
-    setTarget(sameTarget(t, shown) ? null : t);
-  });
+  };
+  const folders = view?.folders ?? NO_FOLDERS;
   const filesApi = useMemo<FilesApi>(() => ({
-    files, shown, toggle,
+    files, folders, shown, toggle,
     download: (id) => {
       const file = files.find((f) => f.id === id || f.history.some((h) => h.id === id));
       const path = file?.path;
       if (file?.upload) return void window.location.assign(`/api/attachments/${file.upload.id}?save`);
       loadText(chatId, id).then((text) => saveFile(nameOf(path ?? "file.txt"), text), (err: Error) => notify(err.message));
     },
-    answer: (path, ask, action) => fileAction(action, path, ask),
-    restore: (path, version) => fileAction("restore", path, version),
-  }), [files, shown, toggle, fileAction, chatId, notify]);
+    answer: (path, ask, action) => fileAction(action, path, { id: ask }),
+    restore: (path, version) => fileAction("restore", path, { id: version }),
+    move: (path, to) => fileAction("move", path, { to }),
+    remove: (path) => fileAction("remove", path),
+    makeFolder: (path) => fileAction("folder", path),
+  }), [files, folders, shown, toggle, fileAction, chatId, notify]);
+  const there = files.filter((f) => !f.deleted);
+  const some = !!view && hasFiles(there, folders);
+  const panelOpen = !!shown || (fileList && some);
   // While the panel closes it goes on showing what it showed.
+  const listed = useRef(false);
+  if (panelOpen) listed.current = !shown;
   const inPanel = useRef<Pick<FileViewProps, "target" | "file" | "draft"> | null>(null);
   if (shown) inPanel.current = { target: shown, file, draft };
 
@@ -273,6 +293,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   }
 
   return (
+    <FileActions chatId={chatId} incognito={view?.chat.incognito ?? false} api={filesApi} folders={folders} busy={busy}>
     <div className="flex min-h-0 flex-1 flex-col">
       <Conversation resize={landed === chatId ? "smooth" : "instant"}>
         <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-6 pb-10 md:px-6">
@@ -314,36 +335,41 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
       <div className="below-chat mx-auto w-full max-w-[810px] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
         <div className="below-chat-row">
           <p className="px-2 text-center text-[12px] text-muted-foreground">{product} can make mistakes. Check important info.</p>
-          {view && <FilesPill key={chatId} files={files.filter((f) => !f.deleted)} shown={shown} toggle={filesApi.toggle} list={fileList} onList={setFileList} />}
+          {mobile && some && <FilesPill count={there.length} open={panelOpen} onClick={() => (there.length === 1 ? filesApi.toggle({ path: there[0]!.path, id: null }) : setFileList(true))} />}
         </div>
         <Composer onSend={onSend} onStop={onStop} running={busy} autoFocus />
       </div>
-      <PanelHost
-        open={!!shown}
-        label={inPanel.current ? nameOf(inPanel.current.target.path) : "File"}
-        covered={fileList}
-        onClose={() => {
-          setTarget(null);
-          setFileList(false);
+      {!mobile && <InTopBar><PanelButton label="Files" there={some} open={panelOpen} mark={there.length} of={there.length === 1 ? "file" : "files"} onClick={() => (panelOpen ? closePanel() : setFileList(true))} /></InTopBar>}
+      <PanelHost open={panelOpen} label={shown ? nameOf(shown.path) : "Files"} onClose={closePanel}>
+        {(compact) => {
+          const it = inPanel.current;
+          if (listed.current || !it) return <FilesPanel chatId={chatId} api={filesApi} folders={folders} compact={compact} busy={busy} onClose={closePanel} />;
+          const onList = () => {
+            setTarget(null);
+            setFileList(true);
+          };
+          // On a phone, a file opened from the list goes back to it.
+          const onClose = compact && fileList ? () => setTarget(null) : closePanel;
+          return it.file?.upload && !it.draft ? (
+            <UploadPanel key={`${chatId}/${it.file.upload.id}`} file={it.file} compact={compact} onClose={onClose} onList={onList} />
+          ) : (
+            <FileView
+              key={`${chatId}/${it.target.path}`}
+              chatId={chatId}
+              incognito={view?.chat.incognito ?? false}
+              {...it}
+              compact={compact}
+              busy={busy}
+              onTarget={setTarget}
+              onRestore={filesApi.restore}
+              onClose={onClose}
+              onList={onList}
+            />
+          );
         }}
-      >
-        {(compact) => inPanel.current && (inPanel.current.file?.upload && !inPanel.current.draft ? (
-          <UploadPanel key={`${chatId}/${inPanel.current.file.id}`} file={inPanel.current.file} compact={compact} onClose={() => setTarget(null)} />
-        ) : (
-          <FileView
-            key={`${chatId}/${inPanel.current.target.path}`}
-            chatId={chatId}
-            incognito={view?.chat.incognito ?? false}
-            {...inPanel.current}
-            compact={compact}
-            busy={busy}
-            onTarget={setTarget}
-            onRestore={filesApi.restore}
-            onClose={() => setTarget(null)}
-          />
-        ))}
       </PanelHost>
     </div>
+    </FileActions>
   );
 }
 
@@ -351,6 +377,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
 const NEAR = 6;
 const NO_DRAFTS: FileDraft[] = [];
 const NO_CARDS: FileCardInfo[] = [];
+const NO_FOLDERS: string[] = [];
 const OFFLINE = "The model is offline";
 
 function Versions({ m, onSwitch, disabled }: { m: ChatMessage; onSwitch: (id: string) => void; disabled?: boolean }) {
@@ -401,6 +428,12 @@ const UserMessage = memo(function UserMessage({
   const ref = useRef<HTMLTextAreaElement>(null);
   const pictures = m.attachments.filter((a) => a.mime.startsWith("image/"));
   const others = m.attachments.filter((a) => !a.mime.startsWith("image/"));
+  /** Where it is by now among the files: it can have been moved, or deleted. */
+  const fileOf = (a: Attachment) => files.files.find((f) => f.upload?.id === a.id && f.id === a.id && !f.deleted);
+  const aboutSent = (a: Attachment): About => {
+    const file = fileOf(a);
+    return file ? { kind: "file", file } : { kind: "sent", id: a.id, picture: a.mime.startsWith("image/") };
+  };
 
   useEffect(() => {
     if (editing && ref.current) {
@@ -415,15 +448,16 @@ const UserMessage = memo(function UserMessage({
       {pictures.length > 0 && (
         <div className="flex flex-wrap justify-end gap-2">
           {pictures.map((a, i) => (
-            <button
-              key={a.id}
-              type="button"
-              aria-label="Show the image large"
-              onClick={() => setPreview(i)}
-              className="rounded-2xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-              <img src={a.url} alt="Attached image" className="max-h-56 max-w-[min(18rem,70vw)] rounded-2xl border object-cover" />
-            </button>
+            <FileMenu key={a.id} about={aboutSent(a)} open={false} onOpen={() => setPreview(i)}>
+              <button
+                type="button"
+                aria-label="Show the image large"
+                onClick={() => setPreview(i)}
+                className="has-menu rounded-2xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:ring-[3px] data-[state=open]:ring-ring/50"
+              >
+                <img src={a.url} alt="Attached image" className="max-h-56 max-w-[min(18rem,70vw)] rounded-2xl border object-cover" />
+              </button>
+            </FileMenu>
           ))}
           <ImagePreview images={pictures.map((a) => ({ src: a.url, alt: "Attached image" }))} at={preview} onAt={setPreview} />
         </div>
@@ -431,10 +465,11 @@ const UserMessage = memo(function UserMessage({
       {others.length > 0 && (
         <div className="flex flex-wrap justify-end gap-2">
           {others.map((a) => {
-            // Where it is by now: it can have been moved, or deleted.
-            const now = files.files.find((f) => f.id === a.id && !f.deleted);
+            const now = fileOf(a);
             const target = now && { path: now.path, id: null };
-            return <FileChip key={a.id} path={now?.path ?? a.path ?? "file"} size={a.size ?? 0} upload={a.upload} open={!!target && sameTarget(files.shown, target)} onOpen={target && (() => files.toggle(target))} />;
+            const open = !!target && sameTarget(files.shown, target);
+            const toggle = target && (() => files.toggle(target));
+            return <FileMenu key={a.id} about={aboutSent(a)} open={toggle ? open : null} onOpen={toggle}><FileChip path={now?.path ?? a.path ?? "file"} size={a.size ?? 0} upload={a.upload} open={open} onOpen={toggle} /></FileMenu>;
           })}
         </div>
       )}

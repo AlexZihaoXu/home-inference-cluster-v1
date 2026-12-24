@@ -125,7 +125,7 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
           )
         )}
       </div>
-      <PanelHost open={panel} label="Background commands" covered={false} onClose={closePanel}>
+      <PanelHost open={panel} label="Background commands" onClose={closePanel}>
         {(compact) => <ProgramsPanel id={id} list={programs ?? []} off={broken || offline} compact={compact} onClose={closePanel} />}
       </PanelHost>
     </div>
