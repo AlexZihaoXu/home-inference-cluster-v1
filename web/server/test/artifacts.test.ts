@@ -417,6 +417,8 @@ describe("deleting", () => {
     const { id } = (await v1("POST", "/v1/artifacts", { name: "a.md", content: "MARKER one" })).body;
     await v1("POST", `/v1/artifacts/${id}`, { content: "MARKER two", base_version: 1 });
     await v1("POST", "/v1/artifacts", { name: "b.md", content: "KEEPSAKE" });
+    const { share } = (await ada.ask("POST", `/api/artifacts/${id}/share`, { access: "people" })).body;
+    await ada.ask("POST", `/api/shares/${share.id}/people`, { email: "chosen@example.com" });
     expect(await backup(s.dir, [folder], new Date(Date.UTC(2026, 0, 1, 9, 17)))).toBe(0);
     const copy = join(folder, readdirSync(folder).find((f) => f.endsWith(".gz"))!);
     const before = readFileSync(copy);
@@ -430,6 +432,7 @@ describe("deleting", () => {
     await until(() => !holds(folder, "MARKER"));
     await until(() => !(s.app.store.db.query("SELECT 1 FROM forgotten").get()));
     expect(holds(folder, "KEEPSAKE")).toBe(true);
+    for (const word of [share.token, "chosen@example.com"]) expect([holds(folder, word), holds(s.dir, word)]).toEqual([false, false]);
 
     const [dir, second] = [temp(), temp()];
     writeFileSync(join(dir, "web.sqlite"), gunzipSync(before));

@@ -40,7 +40,7 @@ const YOURS: Section[] = [
   { id: "account", title: "Account", Icon: UserRoundIcon, description: "You, on all your devices.", Body: AccountSettings },
   { id: "usage", title: "Usage", Icon: ChartColumnIcon, Body: OwnUsage },
   { id: "keys", title: "API keys", Icon: KeyRoundIcon, Body: KeySettings },
-  { id: "shared", title: "Shared links", Icon: Share2Icon, description: "Artifacts that others can open. A link that is turned off never works again.", Body: SharedSettings },
+  { id: "shared", title: "Shared links", Icon: Share2Icon, description: "Files and artifacts that others can open. A link that is turned off never works again.", Body: SharedSettings },
 ];
 /** Only admins have these; the server refuses everyone else too. */
 const ADMIN: Section[] = [

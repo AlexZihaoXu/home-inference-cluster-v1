@@ -11,7 +11,7 @@ import type { NewChange } from "./files/tools.ts";
 import { migrateKeys } from "./keys/migration.ts";
 import { migrateNodes } from "./nodes/migration.ts";
 import { migrateRemote } from "./remote/migration.ts";
-import { migrateShares } from "./shares/migration.ts";
+import { migrateArtifactShares, migrateShares } from "./shares/migration.ts";
 import { migrateDisk, migrateRequests, migrateUsage } from "./usage/ledger.ts";
 
 /** Named parameters for bun:sqlite (strict mode: "$id" binds to key "id"). */
@@ -286,6 +286,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateChatFinds,
   // 23: artifacts (artifacts/store.ts).
   migrateArtifacts,
+  // 24: artifacts can be shared by a link, too.
+  migrateArtifactShares,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */

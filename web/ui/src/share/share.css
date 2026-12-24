@@ -19,6 +19,7 @@
 .share-link > input { flex: 1; min-width: 0; background: transparent; font-family: var(--font-mono); font-size: 13px; line-height: 20px; text-overflow: ellipsis; outline: none; }
 .share-note { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 8px 8px 14px; border-radius: 14px; background: color-mix(in srgb, var(--ring) 9%, transparent); font-size: 14px; line-height: 20px; }
 .share-note > button { border-color: color-mix(in srgb, var(--foreground) 22%, transparent); }
+.share-stay { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 6px 0 15px; } /* in line with the link below: its border and padding */
 .share-person { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .share-person + .share-person { border-top: 1px solid var(--border); }
 

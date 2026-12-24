@@ -13,7 +13,7 @@ A chat's files are something else: they belong to the chat, are drafts, and go w
 
 ## Who can do what
 
-| | Make | Update | Read | Rename, restore, delete |
+| | Make | Update | Read | Rename, restore, share, delete |
 |---|---|---|---|---|
 | The person, on the page | "Save to artifacts" on a chat's file | the same again | yes | yes |
 | The model in a chat | `publish_artifact` | the same tool | `list_artifacts`, `open_artifact` | no |
@@ -41,9 +41,20 @@ Each version keeps its whole text, its file name, a note on what changed, the li
 - HIC remembers which file belongs to which artifact (the table `artifact_files` for a chat's files, entries in the session for pi's), so publishing the same file again is its next version.
 - The same text again makes no version. Renaming makes none either. Restoring an old version makes a new one, so nothing is lost by it.
 
+## Sharing
+
+Share, on an open artifact and in the menu of the list, makes a link: for anyone who has it, or for chosen people, who sign in. It's the same window and the same kind of link as for a chat's file.
+
+- **The link shows the newest version**, also when pi or a chat changes the artifact later. The window says so. A visitor who has the page open sees the change at the next visit or reload. If a version is of another kind, such as HTML after Markdown, the page follows.
+- **"Stay on version 3"** keeps a link on the version that is the newest at that moment, with its title and file name of then. When there is a newer one, or another title, the window offers Update.
+- **A visitor gets the title, the file name and the text**, nothing else: not where it came from, no notes, no other versions, no ids. HTML runs in the same closed frame.
+- One link for each artifact, 200 for each person, files included. Settings, Shared links, lists them all.
+- A link ends when it's turned off, or with the artifact or the account. Deleting the chat where the artifact began doesn't end it.
+- Only the person shares, on the page. The models have no tool for it, and there is nothing for it under `/v1`.
+
 ## Limits
 
-2 MB for one version, 500 artifacts, 256 MB for everything of one person, old versions included. An artifact keeps its newest 200 versions. Only text: no pictures, PDFs or Office files.
+2 MB for one version, 500 artifacts, 256 MB for everything of one person, old versions included. An artifact keeps its newest 200 versions, and the one that a shared link stays on. Only text: no pictures, PDFs or Office files.
 
 ## Safety
 
@@ -53,11 +64,7 @@ Each version keeps its whole text, its file name, a note on what changed, the li
 
 ## Deleting
 
-- **An artifact** goes with all versions, at once, and out of the backups ([web-backups.md](web-backups.md#deleted-chats)). Copies elsewhere stay: files that pi saved, and what was brought into a chat's files.
+- **An artifact** goes with all versions and its shared link, at once, and out of the backups ([web-backups.md](web-backups.md#deleted-chats)). Copies elsewhere stay: files that pi saved, and what was brought into a chat's files.
 - **A chat:** its artifacts stay, and their versions say "a deleted chat"; its id and title are gone. The delete window offers to delete those that began in it too, which is off at first.
 - **A key or a session:** the artifacts stay. The version then says "a deleted API key"; for a session the names stay, without the link.
 - **An account** takes everything along.
-
-## Not there yet
-
-Sharing an artifact by a link. A chat's file can be shared; the table for that wants a chat and a file, so artifacts need a change there first.

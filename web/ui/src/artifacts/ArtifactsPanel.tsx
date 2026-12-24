@@ -16,6 +16,7 @@ import { PanelHost } from "@/files/panel-host";
 import { loadOnce, saveFile } from "@/files/text";
 import { copyTextLater } from "@/lib/clipboard";
 import { lastUsedLabel, separatorLabel } from "@/lib/time";
+import { useArtifactSharing } from "@/share/use-share";
 import { useApp } from "@/state";
 import { ArrowLeftIcon, LibraryIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -35,7 +36,7 @@ export function ArtifactsButton() {
 /** "/artifacts/ID" is where an artifact can be opened from elsewhere, such as pi: the start page with it beside. */
 const ADDRESS = /^\/artifacts(?:\/(\w{1,64}))?\/?$/;
 
-export type Doing = { what: "rename" | "delete"; artifact: Artifact } | null;
+export type Doing = { what: "rename" | "delete" | "share"; artifact: Artifact } | null;
 
 export function ArtifactsPanel() {
   const { path, navigate } = useApp();
@@ -63,12 +64,12 @@ export function ArtifactsPanel() {
           ? <ArtifactView key={shown.id} id={shown.id} n={shown.n} artifact={artifact} known={list !== null} compact={compact} start={setDoing} onGo={(to) => go(to, compact)} onList={openList} onClose={compact && panel.listed ? openList : closeArtifacts} />
           : <List list={list} compact={compact} start={setDoing} />}
       </PanelHost>
-      <Windows doing={doing} onClose={() => setDoing(null)} />
+      <Windows doing={doing} list={list} onClose={() => setDoing(null)} />
     </>
   );
 }
 
-const ENTRIES = (["open", "download", "copy-text", "rename"] as const).map((entry: Entry) => ({ entry, label: LABELS[entry] }));
+const ENTRIES = (["open", "download", "copy-text", "share", "rename"] as const).map((entry: Entry) => ({ entry, label: LABELS[entry] }));
 const MENU = [ENTRIES, [{ entry: "delete" as const, label: LABELS.delete }]];
 const textOf = (a: Artifact) => loadOnce(`${a.id}@${a.version}`, () => artifacts.text(a.id, a.version));
 
@@ -85,7 +86,7 @@ function List({ list, compact, start }: { list: Artifact[] | null; compact: bool
       case "open": return openArtifact({ id: a.id, n: null }, true);
       case "download": return void textOf(a).then((text) => saveFile(a.name, text), (err: Error) => notify(err.message));
       case "copy-text": return copy(copyTextLater(textOf(a)));
-      case "rename": case "delete":
+      case "rename": case "delete": case "share":
         leads();
         return start({ what: entry, artifact: a });
     }
@@ -138,7 +139,15 @@ const Empty = () => (
   </div>
 );
 
-function Windows({ doing, onClose }: { doing: Doing; onClose: () => void }) {
+/** The window of the Share button, without the artifact being open. */
+function ShareHere({ id, artifact, onClose }: { id: string; artifact: Artifact | null; onClose: () => void }) {
+  const share = useArtifactSharing(id, artifact, onClose);
+  const open = useRef(share.open);
+  useEffect(() => open.current(), []);
+  return <>{share.window}</>;
+}
+
+function Windows({ doing, list, onClose }: { doing: Doing; list: Artifact[] | null; onClose: () => void }) {
   const { notify } = useApp();
   const removing = doing?.what === "delete" ? doing.artifact : null;
   // Its words stay while it closes.
@@ -161,6 +170,7 @@ function Windows({ doing, onClose }: { doing: Doing; onClose: () => void }) {
           onName={(title) => (title === doing.artifact.title ? Promise.resolve(true) : artifacts.rename(doing.artifact.id, title).then((r) => (changed(r.artifact), true), failed))}
         />
       )}
+      {doing?.what === "share" && <ShareHere key={doing.artifact.id} id={doing.artifact.id} artifact={list ? (list.find((a) => a.id === doing.artifact.id) ?? null) : doing.artifact} onClose={onClose} />}
       <AlertDialog open={!!removing} onOpenChange={(o) => !o && onClose()}>
         <AlertDialogContent className="rounded-2xl sm:max-w-md">
           <AlertDialogHeader>

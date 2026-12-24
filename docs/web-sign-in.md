@@ -64,7 +64,7 @@ If the API key is restricted to certain websites (*Google Cloud console > Creden
 
 - An account belongs to a Google account, not only to an address. If an address gets a new owner, they stay out until an admin
   has deleted the old account.
-- **Shared links** are for people without an account. A link for anyone opens right away, without signing in and without
+- **Shared links**, to files and artifacts, are for people without an account. A link for anyone opens right away, without signing in and without
   anything from Google. One for chosen people needs signing in, so those people have to be on the list too. When a link's owner
   is taken off the list, it stops working, and works again once they are back.
 - The Firebase project can serve other apps too: being known there gives nobody access here. It works the other way round as

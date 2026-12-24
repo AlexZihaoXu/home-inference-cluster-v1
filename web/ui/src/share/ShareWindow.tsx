@@ -1,4 +1,5 @@
-// The window for sharing a file (INF-6): who may open it, the link, and turning it off. Every choice applies at once.
+// The window for sharing a file (INF-6) or an artifact (INF-24): who may open it, the link, and turning it off. Every choice
+// applies at once.
 
 import { useCopy } from "@/components/CopyCode";
 import { FIELD } from "@/components/fields";
@@ -12,21 +13,17 @@ import { api, type Person } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { CheckIcon, CopyIcon, GlobeIcon, LockIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
-import { Popover as PopoverPrimitive } from "radix-ui";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { type Access, linkOf, type Share, shares } from "./data";
+import { Popover as PopoverPrimitive, Switch } from "radix-ui";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { type Access, type ArtifactShare, behind, linkOf, type Share, shares, type Subject } from "./data";
 import "./share.css";
 
 export interface ShareWindowProps {
   open: boolean;
   onClose: () => void;
-  chatId: string;
-  /** What the file is called for people. */
+  /** What it's called for people. */
   name: string;
-  /** The version that would be shared: the one on screen. Null: there's none to share. */
-  file: string | null;
-  /** It's an older version. */
-  old?: boolean;
+  of: Subject;
   share: Share | null;
   /** Links for anyone are allowed here. */
   publicLinks: boolean;
@@ -54,7 +51,7 @@ export function ShareWindow(p: ShareWindowProps) {
       >
         <DialogHeader>
           <DialogTitle className="pr-6 text-left leading-snug [overflow-wrap:anywhere]">Share “{p.name}”</DialogTitle>
-          <DialogDescription className="text-left">Others see the file as it is when you share it. Later changes only show when you update the link.</DialogDescription>
+          <DialogDescription className="text-left">{words(p)}</DialogDescription>
         </DialogHeader>
         <Choices {...p} />
       </DialogContent>
@@ -62,7 +59,11 @@ export function ShareWindow(p: ShareWindowProps) {
   );
 }
 
-function Choices({ chatId, file, old, share, publicLinks, onShare, onStale }: ShareWindowProps) {
+const words = ({ of, share }: ShareWindowProps) => (of.kind === "file" ? "Others see the file as it is when you share it. Later changes only show when you update the link."
+  : share?.artifact && share.version !== null ? `Others see version ${share.version}, also when there are newer ones.`
+  : "Others always see the newest version, also when pi or a chat changes it.");
+
+function Choices({ of, share, publicLinks, onShare, onStale }: ShareWindowProps) {
   const [error, setError] = useState<string | null>(null);
   /** The choice that is on its way: shown at once. */
   const [going, setGoing] = useState<Access | "off" | null>(null);
@@ -71,6 +72,7 @@ function Choices({ chatId, file, old, share, publicLinks, onShare, onStale }: Sh
   const last = useRef(share);
   if (share) last.current = share;
   const it = share ?? last.current;
+  const there = of.kind === "artifact" || of.file !== null;
   const at = going ?? share?.access ?? "off";
 
   const act = async (what: () => Promise<Share | null>) => {
@@ -83,21 +85,24 @@ function Choices({ chatId, file, old, share, publicLinks, onShare, onStale }: Sh
     }
   };
   const choose = async (to: Access | "off") => {
-    if (going || to === at || (!share && !file)) return;
+    if (going || to === at || (!share && !there)) return;
     setGoing(to);
     await act(async () => {
       if (to === "off") return share && (await shares.end(share.id)), null;
-      return (share ? await shares.change(share.id, { access: to }) : await shares.start(chatId, file!, to)).share;
+      return (share ? await shares.change(share.id, { access: to }) : of.kind === "file" ? await shares.start(of.chatId, of.file!, to) : await shares.startArtifact(of.id, to)).share;
     });
     setGoing(null);
   };
   const update = async () => {
     setUpdating(true);
-    await act(async () => (await shares.change(share!.id, { file: file! })).share);
+    await act(async () => (await shares.change(share!.id, of.kind === "file" ? { file: of.file! } : { version: of.version })).share);
     setUpdating(false);
   };
   const paused = share?.access === "anyone" && !publicLinks;
-  const changed = !!share && file !== null && share.file !== file;
+  // What it says stays while it folds away.
+  const note = behind(share, of);
+  const said = useRef(note);
+  if (note) said.current = note;
   return (
     <div className="min-w-0">
       <div role="group" aria-label="Who can open it" className="share-choices">
@@ -106,14 +111,41 @@ function Choices({ chatId, file, old, share, publicLinks, onShare, onStale }: Sh
         <Choice on={at === "anyone"} Icon={GlobeIcon} title="Anyone with the link" text={publicLinks ? "No sign-in needed" : paused ? "Turned off by the admin, so it only opens for you" : "Turned off by the admin"} disabled={!publicLinks && at !== "anyone"} onClick={() => void choose("anyone")} />
       </div>
       <Fold open={share?.access === "people"}>{it && <People share={it} onShare={onShare} onStale={onStale} />}</Fold>
-      <Fold open={changed}>
+      {of.kind === "artifact" && <Fold open={!!share}>{it?.artifact && <Stay share={it} newest={of.version} onChange={(version) => act(async () => (await shares.change(it.id, { version })).share)} />}</Fold>}
+      <Fold open={!!note}>
         <div className="share-note">
-          <span className="min-w-0 flex-1">{old ? "The link shows another version, not the one you have open." : "The file has changed since then."}</span>
+          <span className="min-w-0 flex-1">{said.current}</span>
           <Button variant="outline" className="h-8 rounded-full bg-transparent px-3.5" disabled={updating} onClick={() => void update()}>Update</Button>
         </div>
       </Fold>
       <Fold open={!!share}>{it && <LinkBox url={linkOf(it)} />}</Fold>
       {error && <p role="alert" className="pt-3 text-[13px] leading-[18px] text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+/** Whether the link goes along with the artifact, or stays on the version that is the newest now. */
+function Stay({ share, newest, onChange }: { share: ArtifactShare; newest: number; onChange: (version: number | null) => Promise<void> }) {
+  const id = useId();
+  /** The choice that is on its way: shown at once. */
+  const [going, setGoing] = useState<boolean | null>(null);
+  const on = going ?? share.version !== null;
+  return (
+    <div className="share-stay">
+      <div className="min-w-0">
+        <div id={id} className="text-[14px] leading-5 font-medium">Stay on version {share.version ?? newest}</div>
+        <div className="text-[13px] leading-[18px] text-muted-foreground">Later changes don&apos;t show</div>
+      </div>
+      <Switch.Root
+        className="wg-switch" checked={on} aria-labelledby={id}
+        onCheckedChange={(to) => {
+          if (going !== null) return;
+          setGoing(to);
+          void onChange(to ? newest : null).finally(() => setGoing(null));
+        }}
+      >
+        <Switch.Thumb className="wg-switch-thumb" />
+      </Switch.Root>
     </div>
   );
 }

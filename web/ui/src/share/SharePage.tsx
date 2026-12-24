@@ -1,4 +1,4 @@
-// The page at a shared link, /s/<token>: one file, for people with or without an account. It stands outside the app: it
+// The page at a shared link, /s/<token>: one file or artifact, for people with or without an account. It stands outside the app: it
 // asks the server for nothing but the file. The file is someone else's, so it's shown the way files always are: a page in
 // the sandboxed frame, a document through the same Markdown as answers, a drawing as an image, anything else as text.
 

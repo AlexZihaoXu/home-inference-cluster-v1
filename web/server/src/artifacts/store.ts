@@ -263,7 +263,8 @@ export class Artifacts {
       .run(row.id, n, row.name, content, size, countLines(content), d?.added ?? null, d?.removed ?? null, note(c.note), s.kind, chat, s.kind === "chat" ? s.message : null, restored,
         "key" in s ? s.key : null, pi?.device ?? null, pi?.computer ?? null, pi?.session ?? null, pi?.name ?? null, pi?.folder ?? null, now);
     this.db.query("UPDATE artifacts SET version = ?, updated_at = ? WHERE id = ?").run(n, now, row.id);
-    this.db.query("DELETE FROM artifact_versions WHERE artifact_id = ? AND n <= ?").run(row.id, n - this.limits.versions);
+    // (But for the one that a link stays on.)
+    this.db.query("DELETE FROM artifact_versions WHERE artifact_id = ?1 AND n <= ?2 AND n NOT IN (SELECT version FROM shares WHERE artifact_id = ?1 AND version IS NOT NULL)").run(row.id, n - this.limits.versions);
     if (c.file) this.link(c.file, row.id, n);
   }
 

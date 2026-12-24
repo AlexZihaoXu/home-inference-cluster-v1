@@ -1,32 +1,48 @@
-// Shared files (server: web/server/src/shares/): what the owner sees and changes, and the link.
+// Shared files and artifacts (server: web/server/src/shares/): what the owner sees and changes, and the link.
 
 import { call } from "@/lib/api";
 
 /** Who may open it, besides the owner. */
 export type Access = "people" | "anyone";
-export interface Share {
+interface AnyShare {
   id: string;
   token: string;
-  chatId: string;
-  path: string;
   title: string | null;
-  /** The version it shows (FileInfo.id). */
-  file: string;
   access: Access;
   /** Whom the owner chose. Kept also while anyone may open it. */
   people: Array<{ id: string; email: string }>;
   createdAt: number;
 }
+export interface FileShare extends AnyShare {
+  artifact?: undefined;
+  chatId: string;
+  path: string;
+  /** The version it shows (FileInfo.id). */
+  file: string;
+}
+export interface ArtifactShare extends AnyShare {
+  /** As it is now. */
+  artifact: { id: string; title: string; name: string; version: number };
+  /** The link stays on this one, with the title it had (`title`). Null: it shows the newest. */
+  version: number | null;
+}
+export type Share = FileShare | ArtifactShare;
 /** `now`: the version the chat has now; null when the file isn't in the part of the chat that is shown. */
-export type ChatShare = Share & { now: string | null };
+export type ChatShare = FileShare & { now: string | null };
 /** `chat`: the chat's title. */
-export type ListedShare = Share & { chat: string | null };
+export type ListedShare = (FileShare & { chat: string | null }) | ArtifactShare;
+/** What the window is about: `file` is the version that would be shared, null if there's none; `old`: an older one. */
+export type Subject =
+  | { kind: "file"; chatId: string; file: string | null; old?: boolean }
+  | { kind: "artifact"; id: string; title: string; /** The newest. */ version: number };
 
 export const shares = {
   all: () => call<{ shares: ListedShare[]; publicLinks: boolean }>("GET", "/api/shares"),
   ofChat: (chatId: string) => call<{ shares: ChatShare[]; publicLinks: boolean }>("GET", `/api/chats/${chatId}/shares`),
   start: (chatId: string, file: string, access: Access) => call<{ share: Share }>("POST", `/api/chats/${chatId}/shares`, { file, access }),
-  change: (id: string, c: { access?: Access; file?: string }) => call<{ share: Share }>("PATCH", `/api/shares/${id}`, c),
+  ofArtifact: (id: string) => call<{ share: ArtifactShare | null; publicLinks: boolean }>("GET", `/api/artifacts/${id}/share`),
+  startArtifact: (id: string, access: Access) => call<{ share: Share }>("POST", `/api/artifacts/${id}/share`, { access }),
+  change: (id: string, c: { access?: Access; file?: string; version?: number | null }) => call<{ share: Share }>("PATCH", `/api/shares/${id}`, c),
   /** The link is gone for good. */
   end: (id: string) => call<{ ok: true }>("DELETE", `/api/shares/${id}`),
   addPerson: (id: string, email: string) => call<{ share: Share }>("POST", `/api/shares/${id}/people`, { email }),
@@ -42,6 +58,14 @@ export const tokenIn = (path: string) => /^\/s\/([A-Za-z0-9]{1,32})\/?$/.exec(pa
 export function reach(s: Pick<Share, "access" | "people">, open: boolean): string {
   if (s.access === "anyone") return open ? "Anyone with the link" : "Only you for now";
   return s.people.length === 0 ? "Only you so far" : s.people.length === 1 ? "1 person" : `${s.people.length} people`;
+}
+
+/** What there is to say when the link doesn't show what is there now; null: it does. */
+export function behind(s: Share | null, of: Subject): string | null {
+  if (!s) return null;
+  if (of.kind === "file") return of.file === null || s.artifact || s.file === of.file ? null : of.old ? "The link shows another version, not the one you have open." : "The file has changed since then.";
+  if (!s.artifact || s.version === null) return null;
+  return s.version !== of.version ? `There is a newer version, ${of.version}.` : s.title !== of.title ? "It has another title by now." : null;
 }
 
 export interface SharedFile { name: string; title: string | null; content: string }

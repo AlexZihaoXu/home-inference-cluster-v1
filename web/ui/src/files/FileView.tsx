@@ -131,7 +131,7 @@ export const Drawing = ({ text, name }: { text: string; name: string }) => (
   <div className="file-drawing"><img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`} alt={name} /></div>
 );
 
-const ShareMark = ({ on, className = "size-4" }: { on: boolean; className?: string }) => <span className="share-mark" data-on={on || undefined}><Share2Icon className={className} aria-hidden /></span>;
+export const ShareMark = ({ on, className = "size-4" }: { on: boolean; className?: string }) => <span className="share-mark" data-on={on || undefined}><Share2Icon className={className} aria-hidden /></span>;
 
 /** What the bar says stays while it folds away. */
 function OldBar({ file, at, deleted, busy, onLatest, onRestore }: { file: FileInfo | null; at: number; deleted: boolean; busy: boolean; onLatest: () => void; onRestore: () => Promise<void> }) {

@@ -1,17 +1,18 @@
-// The sharing part of the API (INF-6). The owner's routes look only at what is theirs. The two for visitors answer every
+// The sharing part of the API (INF-6, INF-24). The owner's routes look only at what is theirs. The two for visitors answer every
 // link that doesn't open for them in the same way, whether it exists or not. What they send is JSON or a download, never
 // a page: the text was written by a model for someone else, and must not run on this address.
 
 import { clientAddress, type SessionCookie } from "../accounts/routes.ts";
 import { type Accounts, checkEmail, emailKey, Refused } from "../accounts/store.ts";
 import type { Config } from "../config.ts";
+import type { Artifacts } from "../artifacts/store.ts";
 import type { ChatRow, Store } from "../db.ts";
 import { Files } from "../files/state.ts";
 import { anyone, type Call, HttpError, json, type Me, ownChat, type Route, signedIn } from "../http.ts";
 import type { Settings } from "../settings.ts";
 import { Tree } from "../tree.ts";
 import { RateLimit } from "./limit.ts";
-import { type Access, LIMITS, type ShareRow, type Shares } from "./store.ts";
+import { type Access, type ArtifactShare, type FileShare, LIMITS, type ShareRow, type Shares } from "./store.ts";
 
 const PAGE = "/s/";
 const API = "/api/shared/";
@@ -46,6 +47,7 @@ export interface ShareDeps {
   config: Config;
   store: Store;
   shares: Shares;
+  artifacts: Artifacts;
   accounts: Accounts;
   cookie: SessionCookie;
   settings: Settings;
@@ -53,12 +55,17 @@ export interface ShareDeps {
   clock: () => number;
 }
 
-export function shareRoutes({ config, store, shares, accounts, cookie, settings, clock }: ShareDeps): Route[] {
+export function shareRoutes({ config, store, shares, artifacts, accounts, cookie, settings, clock }: ShareDeps): Route[] {
   const publicLinks = () => settings.get("publicLinks") === 1;
 
-  const view = (s: ShareRow) => ({
-    id: s.id, token: s.token, chatId: s.chat_id, path: s.path, title: s.title, file: s.file_id, access: s.access, people: shares.people(s.id), createdAt: s.created_at,
-  });
+  const both = (s: ShareRow) => ({ id: s.id, token: s.token, access: s.access, people: shares.people(s.id), createdAt: s.created_at });
+  const fileView = (s: FileShare) => ({ ...both(s), chatId: s.chat_id, path: s.path, title: s.title, file: s.file_id });
+  /** `version`: the one that the link stays on, with the title it has there. */
+  const artifactView = (s: ArtifactShare) => {
+    const a = artifacts.get(s.user_id, s.artifact_id)!;
+    return { ...both(s), artifact: { id: a.id, title: a.title, name: a.name, version: a.version }, version: s.version, title: s.title ?? a.title };
+  };
+  const view = (s: ShareRow) => (s.artifact_id === null ? fileView(s) : artifactView(s));
   const answer = (s: ShareRow, status = 200) => json({ share: view(shares.get(s.id, s.user_id)!) }, status);
 
   /** One's own share from the path, else 404. */
@@ -66,6 +73,13 @@ export function shareRoutes({ config, store, shares, accounts, cookie, settings,
     const s = shares.get(c.params.id!, me.user.id);
     if (!s) throw new HttpError(404, "This isn't shared any more.");
     return s;
+  }
+
+  /** The id of one's own artifact from the path, else 404. */
+  function ownArtifact(c: Call, me: Me): string {
+    const a = artifacts.row(me.user.id, c.params.id!);
+    if (!a) throw new HttpError(404, "This artifact isn't here any more.");
+    return a.id;
   }
 
   function accessOf(raw: unknown): Access {
@@ -111,13 +125,13 @@ export function shareRoutes({ config, store, shares, accounts, cookie, settings,
     anyone("GET", `${API}:token/download`, (c) => visit(c, (f) => download(f.name, f.content))),
 
     // ---- the owner ----
-    signedIn("GET", "/api/shares", (_c, me) => json({ shares: shares.of(me.user.id).map((s) => ({ ...view(s), chat: store.getChat(s.chat_id, me.user.id)?.title ?? null })), publicLinks: publicLinks() })),
+    signedIn("GET", "/api/shares", (_c, me) => json({ shares: shares.of(me.user.id).map((s) => (s.artifact_id === null ? { ...fileView(s), chat: store.getChat(s.chat_id, me.user.id)?.title ?? null } : artifactView(s))), publicLinks: publicLinks() })),
 
     /** With the state each file has now, to see whether it has changed since. */
     ownChat("GET", "/api/chats/:chat/shares", (_c, chat) => {
       const list = shares.ofChat(chat.id);
       const now = list.length ? filesNow(chat) : null;
-      return json({ shares: list.map((s) => ({ ...view(s), now: now?.get(s.path)?.id ?? null })), publicLinks: publicLinks() });
+      return json({ shares: list.map((s) => ({ ...fileView(s), now: now?.get(s.path)?.id ?? null })), publicLinks: publicLinks() });
     }),
 
     ownChat("POST", "/api/chats/:chat/shares", ({ body }, chat, me) => {
@@ -130,11 +144,32 @@ export function shareRoutes({ config, store, shares, accounts, cookie, settings,
       return answer(s, 201);
     }),
 
+    signedIn("GET", "/api/artifacts/:id/share", (c, me) => {
+      const s = shares.ofArtifact(ownArtifact(c, me));
+      return json({ share: s && artifactView(s), publicLinks: publicLinks() });
+    }),
+
+    signedIn("POST", "/api/artifacts/:id/share", (c, me) => {
+      const id = ownArtifact(c, me);
+      const access = accessOf(c.body.access);
+      if (shares.of(me.user.id).length >= LIMITS.shares) throw new HttpError(409, `You have ${LIMITS.shares} shared links already. Turn one off first.`);
+      const s = shares.addArtifact(me.user.id, id, access);
+      if (!s) throw new HttpError(409, "This artifact is shared already.");
+      return answer(s, 201);
+    }),
+
     signedIn("PATCH", "/api/shares/:id", (c, me) => {
       const s = own(c, me);
-      const { access, file } = c.body;
-      if (access === undefined && file === undefined) throw new HttpError(400, "nothing to change");
+      const { access, file, version } = c.body;
       const to = access === undefined ? null : accessOf(access);
+      if (s.artifact_id !== null) {
+        if (file !== undefined || (to === null && version === undefined)) throw new HttpError(400, "nothing to change");
+        if (version !== undefined && version !== null && !(Number.isInteger(version) && (version as number) > 0)) throw new HttpError(400, "unknown version");
+        if (version !== undefined && !shares.stayOn(s, version as number | null)) throw new HttpError(404, "That version isn't here any more.");
+        if (to) shares.setAccess(s.id, to);
+        return answer(s);
+      }
+      if (version !== undefined || (to === null && file === undefined)) throw new HttpError(400, "nothing to change");
       const f = file === undefined ? null : fileOf(store.getChat(s.chat_id, me.user.id)!, file);
       if (f && f.path !== s.path) throw new HttpError(400, "another file");
       if (to) shares.setAccess(s.id, to);

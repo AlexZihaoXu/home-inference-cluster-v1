@@ -6,11 +6,12 @@ import { Button } from "@/components/ui/button";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Changes } from "@/files/Changes";
-import { CodeText, CopyTool, Drawing, More, Page, ToList, Tool, ViewSwitch } from "@/files/FileView";
+import { CodeText, CopyTool, Drawing, More, Page, ShareMark, ToList, Tool, ViewSwitch } from "@/files/FileView";
 import { hasPreview, kindOf } from "@/files/model";
 import { saveFile, useText } from "@/files/text";
 import { separatorLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { useArtifactSharing } from "@/share/use-share";
 import { useApp } from "@/state";
 import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, DownloadIcon, EllipsisIcon, PencilIcon, RotateCwIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -62,6 +63,7 @@ export function ArtifactView({ id, n, artifact, known, compact, start, onGo, onL
   const shown = useRef("");
   if (loaded && loaded.id === `${id}@${at}`) shown.current = name;
   const text = loaded && shown.current === name ? loaded.text : null;
+  const share = useArtifactSharing(id, a);
   const canReload = kindOf(name) === "page" && !code;
   const reload = canReload ? () => setReloads((x) => x + 1) : null;
   const back = compact ? <Tool label="Back" big onClick={onClose}><ArrowLeftIcon className="size-5" /></Tool> : <ToList label="All artifacts" onList={onList} />;
@@ -78,7 +80,7 @@ export function ArtifactView({ id, n, artifact, known, compact, start, onGo, onL
           {a && at !== null && <VersionMenu versions={versions?.length ? versions : [a.latest]} at={at} current={a.version} compact={compact} onPick={(v) => pickVersion(v === a.version ? null : v)} />}
         </div>
         {compact ? (
-          a && <>{viewSwitch}<More text={text} name={name} reload={reload} items={change} /></>
+          a && <>{viewSwitch}<More text={text} name={name} reload={reload} share={share} items={change} /></>
         ) : (
           <>
             {reload && <Tool label="Start again" onClick={reload}><RotateCwIcon className="size-4" /></Tool>}
@@ -86,6 +88,7 @@ export function ArtifactView({ id, n, artifact, known, compact, start, onGo, onL
               <>
                 <CopyTool text={text} />
                 <Tool label="Download" disabled={text === null} onClick={() => text !== null && void saveFile(name, text)}><DownloadIcon className="size-4" /></Tool>
+                <Tool label={share.on ? "Shared" : "Share"} disabled={share.disabled} onClick={share.open}><ShareMark on={share.on} /></Tool>
                 <Else items={change} />
               </>
             )}
@@ -98,6 +101,7 @@ export function ArtifactView({ id, n, artifact, known, compact, start, onGo, onL
         changed(r.artifact);
         pickVersion(null);
       }, (err: Error) => notify(err.message))} />
+      {share.window}
       <div className="file-body">
         {!a ? (known ? <p className="file-note text-muted-foreground">This artifact isn&apos;t here any more.</p> : <Wait />)
           : error ? (

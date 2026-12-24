@@ -1116,7 +1116,7 @@ export function createApp(
         return () => void streams.delete(close);
       },
     }),
-    ...shareRoutes({ config, store, shares, accounts, cookie, settings, clock }),
+    ...shareRoutes({ config, store, shares, artifacts, accounts, cookie, settings, clock }),
     ...remoteRoutes({
       hub: remote, carry, rows: remoteRows, clock,
       follow,

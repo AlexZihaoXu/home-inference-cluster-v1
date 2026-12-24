@@ -27,4 +27,4 @@ An artifact is a text the user keeps: a page, a small app, a document, a plan, a
 - Only text can be published, up to 2 MB: no pictures, PDFs or Office files. The user's own files in `uploads/`: `copy` one first.
 
 ## What isn't possible
-You can't delete, rename or share an artifact, or go back to an old version: the user does that in the list. Incognito chats have no artifacts. When the user deletes a chat, its artifacts stay, unless they choose to delete them too.
+You can't delete, rename or share an artifact, or go back to an old version: the user does that in the list. A link they share shows the newest version, so your update is seen by others at once, unless they set the link to stay on one version. Incognito chats have no artifacts. When the user deletes a chat, its artifacts stay, unless they choose to delete them too.

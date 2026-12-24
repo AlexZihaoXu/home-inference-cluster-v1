@@ -695,6 +695,8 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "GET /api/shares": { rule: "own-data" },
   "GET /api/chats/:chat/shares": { rule: "own-thing" },
   "POST /api/chats/:chat/shares": { rule: "own-thing", body: { file: "FILE", access: "anyone" } },
+  "GET /api/artifacts/:id/share": { rule: "own-thing" },
+  "POST /api/artifacts/:id/share": { rule: "own-thing", body: { access: "anyone" } },
   "PATCH /api/shares/:id": { rule: "own-thing", body: { access: "anyone" } },
   "POST /api/shares/:id/people": { rule: "own-thing", body: { email: "bo@example.com" } },
   "DELETE /api/shares/:id/people/:person": { rule: "own-thing" },

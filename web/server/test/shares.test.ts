@@ -10,6 +10,7 @@ import { type App, createApp } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
 import { migrate, MIGRATIONS } from "../src/db.ts";
 import type { NodeClient } from "../src/llm.ts";
+import { Artifacts } from "../src/artifacts/store.ts";
 import { RateLimit } from "../src/shares/limit.ts";
 import { isShared, withoutToken } from "../src/shares/routes.ts";
 import { addUser } from "./helpers.ts";
@@ -417,9 +418,210 @@ test("migration 15 works on a database without 13 and 14 as well", () => {
   migrate(old, 12);
   MIGRATIONS[14]!(old);
   const full = new Database(":memory:", { strict: true });
-  migrate(full);
+  migrate(full, 23); // 24 makes the table anew
   const sql = (db: Database) => db.query("SELECT name, sql FROM sqlite_master WHERE name LIKE 'share%' ORDER BY name").all();
   expect(sql(old)).toEqual(sql(full));
   expect(sql(old).length).toBeGreaterThan(4);
   MIGRATIONS[14]!(old); // again: nothing happens
+});
+
+describe("artifacts", () => {
+  /** Someone's artifact with `n` versions: "1", "2" and so on. */
+  const artifact = async (s: ReturnType<typeof site>, who: Client, n = 1, name = "plan.md") => {
+    const secret = (await who.ask("POST", "/api/keys", { name: `Private laptop ${s.count("api_keys")}` })).body.secret as string;
+    const v1 = async (path: string, body: object) => (await fetch(`${s.base}/v1/artifacts${path}`, { method: "POST", headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" }, body: JSON.stringify(body) })).json() as Promise<any>;
+    const session = { id: "secret-session", name: "Secret session", folder: "~/secret", device: { id: "d1", name: "Secret computer" } };
+    const { id } = await v1("", { name, content: "1", title: "My plan", note: "secret note", session });
+    let version = 1;
+    const update = async (content = String(version + 1), more: object = {}) => {
+      const r = await v1(`/${id}`, { content, base_version: version, note: "secret note", session, ...more });
+      version = r.version;
+      return version;
+    };
+    while (version < n) await update();
+    return { id: id as string, update };
+  };
+  const shareIt = async (who: Client, id: string, access: "people" | "anyone" = "anyone") => {
+    const r = await who.ask("POST", `/api/artifacts/${id}/share`, { access });
+    expect(r.status).toBe(201);
+    return r.body.share as { id: string; token: string };
+  };
+
+  test("the link shows the newest version, whoever makes it, and nothing but title, name and text", async () => {
+    const s = site();
+    const [ada, bo] = [s.person("Ada"), s.person("Bo")];
+    const a = await artifact(s, ada, 2);
+    expect((await ada.get(`/api/artifacts/${a.id}/share`)).body).toEqual({ share: null, publicLinks: true });
+    const link = await shareIt(ada, a.id);
+    expect(link).toEqual({ id: expect.any(String), token: expect.stringMatching(/^[A-Za-z0-9]{32}$/), access: "anyone", people: [], createdAt: expect.any(Number), artifact: { id: a.id, title: "My plan", name: "plan.md", version: 2 }, version: null, title: "My plan" } as never);
+    const r = await s.visitor.get(at(link));
+    expect(r.body).toEqual({ name: "plan.md", title: "My plan", content: "2" });
+    // Another kind of text by now: the name says so.
+    await a.update("<h1>3", { name: "plan.html", title: "My page" });
+    expect((await s.visitor.get(at(link))).body).toEqual({ name: "plan.html", title: "My page", content: "<h1>3" });
+    const file = await bo.get(`${at(link)}/download`);
+    expect([file.text, file.headers.get("content-disposition")]).toEqual(["<h1>3", `attachment; filename="plan.html"; filename*=UTF-8''plan.html`]);
+    expect(file.headers.get("content-security-policy")).toContain("sandbox");
+    await ada.ask("POST", `/api/artifacts/${a.id}/restore`, { version: 1 });
+    expect((await s.visitor.get(at(link))).body).toEqual({ name: "plan.md", title: "My page", content: "1" });
+    expect((await ada.ask("PATCH", `/api/artifacts/${a.id}`, { title: "plan.md" })).status).toBe(200);
+    expect((await s.visitor.get(at(link))).body.title).toBeNull(); // not the same twice
+  });
+
+  test("it can stay on one version, with the title of then, and go on again", async () => {
+    const s = site();
+    const ada = s.person("Ada");
+    const a = await artifact(s, ada, 3);
+    const link = await shareIt(ada, a.id);
+    const set = (body: object) => ada.ask("PATCH", `/api/shares/${link.id}`, body);
+    expect((await set({ version: 3 })).body.share).toMatchObject({ token: link.token, version: 3, title: "My plan" });
+    await a.update("4", { title: "Not for everyone" });
+    expect((await s.visitor.get(at(link))).body).toEqual({ name: "plan.md", title: "My plan", content: "3" });
+    expect((await ada.get(`/api/artifacts/${a.id}/share`)).body.share).toMatchObject({ version: 3, title: "My plan", artifact: { version: 4, title: "Not for everyone" } });
+    for (const version of [9, 0, 1.5, "3", true]) expect((await set({ version })).status).toBeGreaterThanOrEqual(400);
+    for (const body of [{}, { file: "x" }, { file: "x", version: null }]) expect((await set(body)).status).toBe(400);
+    expect((await s.visitor.get(at(link))).body.content).toBe("3");
+    expect((await set({ version: 4 })).body.share).toMatchObject({ version: 4, title: "Not for everyone" });
+    expect((await set({ version: null, access: "people" })).body.share).toMatchObject({ version: null, access: "people" });
+    await closed(s.visitor, link);
+    await a.update("5");
+    await opens(ada, link, "5");
+  });
+
+  test("the version that a link stays on isn't cleaned up with the old ones", async () => {
+    const s = site();
+    const ada = s.person("Ada");
+    const a = await artifact(s, ada, 2);
+    const link = await shareIt(ada, a.id);
+    await ada.ask("PATCH", `/api/shares/${link.id}`, { version: 2 });
+    const { db } = s.app.store;
+    // As if 300 more had come.
+    db.query("UPDATE artifact_versions SET n = 300 WHERE artifact_id = ? AND n = 1").run(a.id);
+    db.query("UPDATE artifacts SET version = 300 WHERE id = ?").run(a.id);
+    const store = new Artifacts(db);
+    const key = { kind: "key", key: null as unknown as string } as const;
+    const kept = () => store.versions(ada.user!.id, a.id).map((v) => v.n);
+    store.update(ada.user!.id, a.id, 300, { content: "301", source: key });
+    expect(kept()).toEqual([301, 300, 2]);
+    await opens(s.visitor, link, "2");
+    await ada.ask("PATCH", `/api/shares/${link.id}`, { version: null });
+    store.update(ada.user!.id, a.id, 301, { content: "302", source: key });
+    expect(kept()).toEqual([302, 301, 300]);
+    expect((await ada.ask("PATCH", `/api/shares/${link.id}`, { version: 2 })).status).toBe(404);
+  });
+
+  test("only the owner, and only on the page", async () => {
+    const s = site();
+    const [ada, bo, admin] = [s.person("Ada"), s.person("Bo"), s.person("Root", "admin")];
+    const a = await artifact(s, ada);
+    for (const who of [bo, admin, s.visitor]) {
+      const status = who === s.visitor ? 401 : 404;
+      expect((await who.get(`/api/artifacts/${a.id}/share`)).status).toBe(status);
+      expect((await who.ask("POST", `/api/artifacts/${a.id}/share`, { access: "anyone" })).status).toBe(status);
+    }
+    expect(s.count("shares")).toBe(0);
+    for (const access of ["off", null, 1]) expect((await ada.ask("POST", `/api/artifacts/${a.id}/share`, { access })).status).toBe(400);
+    const link = await shareIt(ada, a.id, "people");
+    expect((await ada.ask("POST", `/api/artifacts/${a.id}/share`, { access: "anyone" })).body.error.message).toBe("This artifact is shared already.");
+    for (const body of [{ access: "anyone" }, { version: 1 }]) expect((await bo.ask("PATCH", `/api/shares/${link.id}`, body)).status).toBe(404);
+    for (const who of [bo, admin, s.visitor]) await closed(who, link);
+    await ada.ask("POST", `/api/shares/${link.id}/people`, { email: bo.user!.email });
+    await opens(bo, link, "1");
+    for (const who of [admin, s.visitor]) await closed(who, link);
+    // Programs with a key hear nothing of it.
+    const secret = (await ada.ask("POST", "/api/keys", { name: "k" })).body.secret as string;
+    const v1 = (method: string, path: string) => fetch(`${s.base}/v1/artifacts${path}`, { method, headers: { authorization: `Bearer ${secret}` } });
+    expect((await (await v1("GET", `/${a.id}`)).text())).not.toContain(link.token);
+    for (const [m, p] of [["GET", `/${a.id}/share`], ["POST", `/${a.id}/share`]] as const) expect((await v1(m, p)).status).toBe(404);
+  });
+
+  test("in the list of links beside files; a file's link has no versions to choose", async () => {
+    const s = site();
+    const ada = s.person("Ada");
+    const [a, c] = [await artifact(s, ada), s.chat(ada)];
+    const [file, link] = [await s.share(ada, c, "anyone"), await shareIt(ada, a.id)];
+    const { shares } = (await ada.get("/api/shares")).body;
+    expect(shares).toHaveLength(2);
+    expect(shares.find((x: { id: string }) => x.id === link.id)).toMatchObject({ artifact: { id: a.id, name: "plan.md" }, version: null });
+    expect(shares.find((x: { id: string }) => x.id === file.id)).toEqual({ id: file.id, token: file.token, chatId: c.id, path: "docs/page.html", title: null, file: c.file, access: "anyone", people: [], createdAt: expect.any(Number), chat: null });
+    expect((await ada.ask("PATCH", `/api/shares/${file.id}`, { version: 1 })).status).toBe(400);
+    expect((await ada.ask("DELETE", `/api/shares/${link.id}`)).status).toBe(200);
+    await closed(s.visitor, link);
+    expect((await shareIt(ada, a.id)).token).not.toBe(link.token);
+  });
+
+  test("public links off, a disabled account, a removed account", async () => {
+    const s = site();
+    const [ada, bo] = [s.person("Ada"), s.person("Bo")];
+    const [a, his] = [await artifact(s, ada), await artifact(s, bo)];
+    const [link, other] = [await shareIt(ada, a.id), await shareIt(bo, his.id)];
+    const root = s.person("Root", "admin");
+    expect((await root.ask("PATCH", "/api/admin/settings", { publicLinks: 0 })).status).toBe(200);
+    await closed(s.visitor, link);
+    await opens(ada, link, "1");
+    expect((await ada.ask("POST", `/api/artifacts/${(await artifact(s, ada)).id}/share`, { access: "anyone" })).status).toBe(403);
+    expect((await root.ask("PATCH", "/api/admin/settings", { publicLinks: 1 })).status).toBe(200);
+    await opens(s.visitor, link, "1");
+    s.app.store.db.query("UPDATE users SET disabled = 1 WHERE id = ?").run(ada.user!.id);
+    await closed(s.visitor, link);
+    s.app.store.db.query("DELETE FROM users WHERE id = ?").run(ada.user!.id);
+    expect(s.app.store.db.query("SELECT token FROM shares").all()).toEqual([{ token: other.token }]);
+  });
+
+  test("ends with the artifact, not with the chat it began in", async () => {
+    const s = site();
+    const ada = s.person("Ada");
+    const c = s.chat(ada, { path: "a.md", content: "text" });
+    const save = async (from: { id: string; file: string }) => (await ada.ask("POST", `/api/chats/${from.id}/artifacts`, { file: from.file })).body.artifact.id as string;
+    const id = await save(c);
+    const [link, file] = [await shareIt(ada, id, "people"), await s.share(ada, c, "anyone")];
+    await ada.ask("POST", `/api/shares/${link.id}/people`, { email: "bo@example.com" });
+    await ada.ask("DELETE", `/api/chats/${c.id}`);
+    await closed(s.visitor, file);
+    await opens(ada, link, "text");
+    expect((await ada.ask("DELETE", `/api/artifacts/${id}`)).status).toBe(200);
+    await closed(ada, link);
+    expect([s.count("shares"), s.count("share_people")]).toEqual([0, 0]);
+    expect((await ada.get("/api/shares")).body.shares).toEqual([]);
+    // With the chat, if that is wanted.
+    const d = s.chat(ada, { path: "b.md", content: "more" });
+    const second = await shareIt(ada, await save(d));
+    await ada.ask("DELETE", `/api/chats/${d.id}?artifacts=1`);
+    await closed(s.visitor, second);
+  });
+});
+
+test("migration 24: links from before stay as they are, with their people", () => {
+  const db = new Database(":memory:", { strict: true });
+  db.exec("PRAGMA foreign_keys = ON");
+  migrate(db, 23);
+  db.exec(`
+    INSERT INTO users (id, name, created_at) VALUES ('u', 'U', 1);
+    INSERT INTO chats (id, user_id, created_at, updated_at) VALUES ('c', 'u', 1, 1);
+    INSERT INTO messages (id, chat_id, role, created_at, updated_at) VALUES ('m', 'c', 'assistant', 1, 1);
+    INSERT INTO files (id, chat_id, message_id, seq, path, op, content, size, lines, versions, created_at) VALUES ('f', 'c', 'm', 1, 'a.md', 'write', 'A', 1, 1, 1, 5), ('g', 'c', 'm', 2, 'b.md', 'write', 'B', 1, 1, 1, 5);
+    INSERT INTO shares (id, token, user_id, chat_id, path, title, file_id, access, created_at) VALUES ('s2', 't2', 'u', 'c', 'b.md', 'B', 'g', 'anyone', 7), ('s1', 't1', 'u', 'c', 'a.md', NULL, 'f', 'people', 7);
+    INSERT INTO share_people (id, share_id, email, email_key, created_at) VALUES ('p1', 's1', 'Bo@example.com', 'bo@example.com', 8), ('p2', 's1', 'cy@example.com', 'cy@example.com', 9);
+  `);
+  const all = () => [db.query("SELECT rowid, id, token, user_id, chat_id, path, title, file_id, access, created_at FROM shares ORDER BY rowid").all(), db.query("SELECT * FROM share_people ORDER BY id").all()];
+  const before = all();
+  expect(migrate(db)).toBe(MIGRATIONS.length);
+  expect(all()).toEqual(before);
+  expect(db.query("SELECT DISTINCT artifact_id, version FROM shares").all()).toEqual([{ artifact_id: null, version: null }]);
+  expect([db.query("PRAGMA foreign_key_check").all(), db.query("PRAGMA foreign_keys").get()]).toEqual([[], { foreign_keys: 1 }]);
+  MIGRATIONS[23]!(db); // again: nothing happens
+  expect(all()).toEqual(before);
+
+  // One thing for each share, and each thing once.
+  db.exec("INSERT INTO artifacts (id, user_id, title, name, version, created_at, updated_at) VALUES ('art', 'u', 'A', 'a.md', 1, 1, 1)");
+  const add = (columns: string, values: string) => () => db.exec(`INSERT INTO shares (id, token, user_id, access, created_at, ${columns}) VALUES (hex(randomblob(4)), hex(randomblob(4)), 'u', 'anyone', 1, ${values})`);
+  for (const [c, v] of [["artifact_id", "NULL"], ["chat_id", "'c'"], ["chat_id, path", "'c', 'x'"], ["artifact_id, chat_id, path, file_id", "'art', 'c', 'x', 'f'"], ["artifact_id, path", "'art', 'x'"], ["artifact_id, version", "'art', 1"], ["artifact_id, title", "'art', 'A'"], ["chat_id, path, file_id, version", "'c', 'x', 'f', 1"]] as const) expect(add(c, v)).toThrow("CHECK");
+  add("artifact_id", "'art'")();
+  expect(add("artifact_id", "'art'")).toThrow("UNIQUE");
+  expect(add("chat_id, path, file_id", "'c', 'a.md', 'g'")).toThrow("UNIQUE");
+  // The people still hang on their share, the shares on what they show.
+  db.exec("DELETE FROM shares WHERE id = 's1'");
+  expect(db.query("SELECT * FROM share_people").all()).toEqual([]);
+  db.exec("DELETE FROM artifacts; DELETE FROM chats");
+  expect(db.query("SELECT * FROM shares").all()).toEqual([]);
 });
