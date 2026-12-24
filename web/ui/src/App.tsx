@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { SettingsLayer } from "@/settings/SettingsPage";
 import { goSignIn } from "@/google/trip";
 import { AppProvider, useApp } from "@/state";
-import { ChevronDownIcon, ChevronLeftIcon, PanelLeftIcon, SquarePenIcon } from "lucide-react";
+import { ChevronDownIcon, PanelLeftIcon, SquarePenIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AppDialogs, ChatMenuItems } from "./components/ChatMenu";
 import { ChatPage } from "./components/ChatPage";
@@ -92,11 +92,11 @@ function Shell() {
   useEffect(() => {
     if (!chatId) setChat(null);
   }, [chatId]);
-  // On a phone Code's list is a page, not a drawer.
-  const listPage = mobile && mode === "code" && !sessionOf(path);
+  // On a phone, Code without a session has nothing but the list to go on with, so the drawer opens by itself.
+  const choosing = mobile && path === CODE_PATH && !!sessions?.length;
   useEffect(() => {
-    if (mode === "code") setDrawer(false);
-  }, [mode]);
+    if (choosing) setDrawer(true);
+  }, [choosing]);
   const onChat = useCallback((c: ChatSummary | null) => setChat(c), []);
 
   // Opening and closing slides (index.css .slide-*); only then, so dragging the edge follows the pointer.
@@ -137,18 +137,13 @@ function Shell() {
               (e.currentTarget as HTMLElement).focus();
             }}
           >
-            <SheetTitle className="sr-only">Chats</SheetTitle>
-            <SheetDescription className="sr-only">Your chats and the new chat button.</SheetDescription>
+            <SheetTitle className="sr-only">{mode === "code" ? "Sessions" : "Chats"}</SheetTitle>
+            <SheetDescription className="sr-only">{mode === "code" ? "Your shared sessions of pi." : "Your chats and the new chat button."}</SheetDescription>
             <Sidebar onCollapse={() => setDrawer(false)} onNavigate={() => setDrawer(false)} />
           </SheetContent>
         </Sheet>
       )}
       <PanelPlace>
-      {listPage ? (
-        <main className="min-w-0 flex-1 pb-[env(safe-area-inset-bottom)] [background:var(--sidebar)]">
-          <Sidebar />
-        </main>
-      ) : (
       <main className="flex min-w-0 flex-1 flex-col">
         <TopBar
           chat={(chatId && shown) || null}
@@ -165,7 +160,6 @@ function Shell() {
         )}
         {mode === "code" ? <CodePage path={path} /> : chatId ? <TopPlace value={top}><ChatPage chatId={chatId} onChat={onChat} /></TopPlace> : <HomePage />}
       </main>
-      )}
       </PanelPlace>
       <InlineCodeCopy />
     </div>
@@ -198,16 +192,6 @@ function TopBar({
   const { navigate, incognito, setIncognito, boot } = useApp();
   const minutes = Math.round((boot?.incognitoTtlS ?? 600) / 60);
   const code = mode === "code";
-  if (code && mobile) {
-    return (
-      <header className="flex h-14 shrink-0 items-center px-2">
-        <IconButton label="All sessions" onClick={() => navigate(CODE_PATH)}>
-          <ChevronLeftIcon className="size-5" />
-        </IconButton>
-        {session && <SessionHead key={session.id} row={session} />}
-      </header>
-    );
-  }
   return (
     <header className="flex h-14 shrink-0 items-center gap-1 px-2 md:pr-3">
       {/* On a desktop these two slide in as the sidebar slides out; hidden, they take no room (nor the row's gap). */}

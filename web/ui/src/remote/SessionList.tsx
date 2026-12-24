@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils";
 import { LaptopIcon, MonitorIcon, XIcon } from "lucide-react";
 import { useMemo, useRef } from "react";
 import { remote } from "./calls";
-import { HowToBegin } from "./HowToBegin";
 import { Mark } from "./Mark";
 import { RunsIcon } from "./Programs";
 import { byComputer, type Computer } from "./list";
@@ -20,15 +19,14 @@ import { stateOf } from "./words";
 
 export const pageOf = (id: string) => `/code/${id}`;
 
-/** `alone`: the list is the whole page, so it says how to begin itself. */
-export function SessionList({ path, go, alone }: { path: string; go: (to: string) => void; alone: boolean }) {
+export function SessionList({ path, go }: { path: string; go: (to: string) => void }) {
   const { navigate, notify } = useApp();
   const rows = useRows();
   const now = useNow();
   const computers = useMemo(() => byComputer(rows ?? []), [rows]);
   const trouble = useTrouble();
   if (!rows) return trouble && <p role="alert" className="px-2.5 pt-2 leading-5 text-pretty text-muted-foreground">{trouble}</p>;
-  if (!rows.length) return alone ? <HowToBegin className="px-3 pt-[12vh]" /> : <p className="px-2.5 pt-2 text-muted-foreground">No shared sessions</p>;
+  if (!rows.length) return <p className="px-2.5 pt-2 text-muted-foreground">No shared sessions</p>;
 
   /** Off the page first, then on the server. */
   const remove = (ids: string[], ask: () => Promise<unknown>) => {

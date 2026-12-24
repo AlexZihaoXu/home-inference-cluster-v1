@@ -1,5 +1,4 @@
-// The Code page beside the sidebar: a session, or what there is to say when none is open. On a phone the list is a page of
-// its own (App.tsx) and this is only the session.
+// The Code page beside the sidebar: a session, or what there is to say when none is open.
 
 import { Face } from "@/components/Face";
 import { Button } from "@/components/ui/button";

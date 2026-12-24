@@ -1,13 +1,12 @@
 // What to do so that a session shows up here.
 
 import { Face } from "@/components/Face";
-import { cn } from "@/lib/utils";
 import { useLink } from "@/settings/parts";
 
-export function HowToBegin({ className }: { className?: string }) {
+export function HowToBegin() {
   const keys = useLink("/settings/keys");
   return (
-    <div className={cn("flex flex-col items-center text-center", className)}>
+    <div className="flex flex-col items-center text-center">
       <Face mood="awake" className="mb-5 size-[72px]" />
       <h1 className="font-serif text-[1.75rem] leading-tight text-balance">Follow pi from here</h1>
       <p className="mt-2 max-w-[29rem] text-[15px] leading-6 text-pretty text-muted-foreground">

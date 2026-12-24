@@ -1,6 +1,5 @@
 // The sidebar: collapse, the mode (Chat or Code) and its switch, New chat, Search, Pinned, Recents and the account; in Code
-// the shared sessions. On a desktop it is resizable (drag the right edge); on a phone it opens as a drawer, and in Code it's
-// a page of its own.
+// the shared sessions. On a desktop it is resizable (drag the right edge); on a phone it opens as a drawer.
 
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -22,7 +21,7 @@ export const SIDEBAR_MIN = 200;
 export const SIDEBAR_MAX = 480;
 export const SIDEBAR_DEFAULT = 260;
 
-export function Sidebar({ onCollapse, onNavigate }: { /** None: it can't be closed. */ onCollapse?: () => void; onNavigate?: () => void }) {
+export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; onNavigate?: () => void }) {
   const { chats, path, navigate, setDialog } = useApp();
   const mode = modeOf(path);
   const pinned = chats.filter((c) => c.pinned);
@@ -36,12 +35,10 @@ export function Sidebar({ onCollapse, onNavigate }: { /** None: it can't be clos
     <div className="flex h-full min-h-0 flex-col bg-sidebar">
       {/* px-2 puts the collapse icon above the rows' icons, and in the same place as the top bar's when closed. */}
       <div className="flex h-14 shrink-0 items-center px-2">
-        {onCollapse && (
-          <IconButton label="Close sidebar" onClick={onCollapse}>
-            <PanelLeftIcon />
-          </IconButton>
-        )}
-        <div className={cn("flex min-w-0 flex-1 pr-1", !onCollapse && "pl-2.5")}>
+        <IconButton label="Close sidebar" onClick={onCollapse}>
+          <PanelLeftIcon />
+        </IconButton>
+        <div className="flex min-w-0 flex-1 pr-1">
           <ModeName mode={mode} />
         </div>
         <ModeSwitch />
@@ -80,7 +77,7 @@ export function Sidebar({ onCollapse, onNavigate }: { /** None: it can't be clos
             <Section title="Recents" chats={recents} path={path} go={go} empty="No chats yet" />
           </>
         ) : (
-          <SessionList path={path} go={go} alone={!onCollapse} />
+          <SessionList path={path} go={go} />
         )}
       </nav>
 
