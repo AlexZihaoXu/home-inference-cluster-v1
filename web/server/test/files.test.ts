@@ -13,6 +13,7 @@ import { applyEdits, prepareEditArguments } from "../src/files/edit-diff.ts";
 import { bytesOf, lineIndexOf } from "../src/files/bytes.ts";
 import { countLines } from "../src/files/lines.ts";
 import { Finder } from "../src/files/find.ts";
+import { filesIntro } from "../src/files/intro.ts";
 import { cleanPath } from "../src/files/paths.ts";
 import { readText, said } from "../src/files/reading.ts";
 import { fileNote, Files, type FileRow } from "../src/files/state.ts";
@@ -173,6 +174,7 @@ function memory() {
   const text = (path: string[], name: string) => log("").content(at(...path).get(name)!.id);
   return { rows, at, space, text };
 }
+const none: FileLog = { add: () => { throw new Error("no"); }, content: () => null, stored: () => 0, original: () => bytesOf(""), text: () => bytesOf(""), looks: async () => [], search: async () => ({ hits: [], total: 0, files: 0 }) };
 const call = async (s: FileSpace, name: string, args: Record<string, unknown>) => {
   const r = await makeFileTools(s).find((t) => t.name === name)!.execute("c", args as never);
   return { text: (r.content[0] as { text: string }).text, error: (r as { isError?: boolean }).isError === true, view: (r.details as { view: FileView }).view };
@@ -567,4 +569,18 @@ describe("in the app", () => {
     expect(count()).toBe(0);
     expect((await fetch(`${base}/api/chats/${id}/files?id=${v.files[0].id}`)).status).toBe(404);
   });
+});
+
+test("what the real model got wrong: alternatives as plain words, and digging in the bytes of a PDF", async () => {
+  const m = memory();
+  const s = m.space(["a1"]);
+  await call(s, "write", { path: "a.log", content: "ok\nFATAL: pool exhausted\n" });
+  expect((await call(s, "search", { query: "error|fatal" })).text).toBe('Nothing found. This looked for exactly "error|fatal". For alternatives such as error|fatal, use mode "pattern".');
+  expect((await call(s, "search", { query: "error|fatal", mode: "pattern" })).text).toContain("a.log:2: FATAL");
+  expect((await call(s, "search", { query: "nothing" })).text).toBe("Nothing found.");
+  const pdf = { id: "u", message_id: "m", path: "uploads/c.pdf", mime: "", size: 8000, created_at: 0, info: { way: "binary" as const, label: "PDF", problem: "This PDF is locked with a password." } };
+  const t = new FileSpace(new Files([], ["m"], [pdf]), { ...none, original: () => bytesOf("%PDF") });
+  for (const tool of ["read", "view"]) expect(await call(t, tool, { path: "uploads/c.pdf" })).toMatchObject({ error: true, text: "This PDF is locked with a password. Tell the user so. Its raw bytes don't help." });
+  expect((await call(t, "read", { path: "uploads/c.pdf", bytes: "0-3" })).text).toContain("25 50 44 46");
+  expect(filesIntro([pdf])).toContain("- uploads/c.pdf (PDF, 7.8KB, binary). This PDF is locked with a password. Tell the user so.");
 });
