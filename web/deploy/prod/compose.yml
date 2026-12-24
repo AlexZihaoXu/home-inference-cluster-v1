@@ -43,7 +43,25 @@ services:
       # Optional admin key of the config's node (admin_key_file), to configure it from the app: node-admin/node.key.
       # All of these node keys are only read on the first start; after that nodes are managed in the app.
       - ../../secrets/prod/node-admin:/run/secrets/node-admin:ro
+    networks: [default, python]
     mem_limit: 1g
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # Python for the chat (docs/python.md), used when the config has python_url. The chat works without it.
+  python:
+    build: { context: ../../python }
+    image: inference-v1-python:prod
+    networks: [python]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    cpus: 2
+    mem_limit: 2560m
+    memswap_limit: 2560m
     pids_limit: 256
     logging:
       driver: json-file
@@ -51,3 +69,9 @@ services:
 
 volumes:
   web-prod-data:
+
+networks:
+  # Only for the web server to reach python: no way out of it, and no address of this machine on it.
+  python:
+    internal: true
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
