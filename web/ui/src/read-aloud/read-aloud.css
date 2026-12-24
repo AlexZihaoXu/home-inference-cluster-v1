@@ -1,0 +1,9 @@
+/* The square in a ring (ReadAloud.tsx). Getting ready: an arc turns. Reading: the whole ring, as strong as the voice is loud. */
+.read-track { stroke-opacity: 0.22; }
+.read-ring { transform-origin: 12px 12px; stroke-dasharray: 28 100; transition: stroke-dasharray 250ms ease-out; }
+.read-icon[data-phase="getting"] .read-ring { animation: read-turn 1s linear infinite; }
+.read-icon[data-phase="reading"] .read-ring { stroke-dasharray: 100 100; stroke-opacity: calc(0.15 + 0.85 * var(--loud, 1)); }
+@keyframes read-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .read-icon[data-phase] .read-ring { animation: none; transition: none; stroke-opacity: 1; }
+}

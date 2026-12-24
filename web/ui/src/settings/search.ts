@@ -21,6 +21,7 @@ export const ENTRIES: Entry[] = [
   { section: "general", title: "Model", words: "ai llm" },
   { section: "general", title: "Even pace", words: "smooth steady speed bursts pauses waiting turn streaming text" },
   { section: "general", title: "Even pace for API keys", words: "smooth steady speed bursts pauses programs pi opencode streaming" },
+  { section: "general", title: "Voice", words: "read aloud speech sound listen speak tts audio answers" },
   { section: "general", title: "Widgets", words: "graphs charts calculators quizzes diagrams apps interactive answers" },
   { section: "account", words: "profile me" },
   { section: "account", title: "Name", words: "rename profile" },

@@ -8,14 +8,16 @@ export interface Prefs {
   widgets: boolean;
   /** While replies take turns, their text comes at an even pace instead of in bursts. */
   even: boolean;
+  /** Reads answers aloud; null: the server's first. */
+  voice: string | null;
 }
-export const DEFAULT_PREFS: Prefs = { widgets: true, even: true };
+export const DEFAULT_PREFS: Prefs = { widgets: true, even: true, voice: null };
 
 export function parsePrefs(raw: string | null): Prefs {
   try {
     const v = JSON.parse(raw ?? "null") as Partial<Prefs> | null;
-    const flag = (k: keyof Prefs) => (typeof v?.[k] === "boolean" ? v[k] : DEFAULT_PREFS[k]);
-    return { widgets: flag("widgets"), even: flag("even") };
+    const flag = (k: "widgets" | "even") => (typeof v?.[k] === "boolean" ? v[k] : DEFAULT_PREFS[k]);
+    return { widgets: flag("widgets"), even: flag("even"), voice: typeof v?.voice === "string" ? v.voice : null };
   } catch {
     return DEFAULT_PREFS;
   }

@@ -1,4 +1,4 @@
-// The row under a finished answer: versions, Copy, Retry, Branch in new chat, and the answer's stats
+// The row under a finished answer: versions, Copy, Retry, Branch in new chat, Read aloud, and the answer's stats
 // (a one-line summary; tap or click it for the details, with the answer's date and time).
 
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import type { ChatMessage } from "@/lib/api";
 import { detailRows, summaryParts } from "@/lib/stats";
 import { dateTimeLabel } from "@/lib/time";
 import { useApp } from "@/state";
+import { ReadAnswer } from "@/read-aloud/ReadAloud";
 import { Flow } from "./InOut";
 import { CopyMessageButton } from "./CopyCode";
 import { GitBranchIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
@@ -69,6 +70,7 @@ export function AnswerActions({
       <IconButton label="Branch in new chat" onClick={() => onBranch(m)}>
         <GitBranchIcon className="size-4" />
       </IconButton>
+      <ReadAnswer id={m.id} answer={answer} />
       <Popover>
         <PopoverTrigger asChild>
           {hasSummary ? (

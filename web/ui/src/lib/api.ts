@@ -66,6 +66,9 @@ export interface Listed {
 /** `former`: accounts that aren't on the list (any more). */
 export interface AllowedList { people: Listed[]; former: Person[] }
 
+/** `about`: such as "American, female". */
+export interface Voice { id: string; name: string; about: string }
+
 export interface Bootstrap {
   node: {
     model: string | null;
@@ -81,6 +84,8 @@ export interface Bootstrap {
     none: boolean;
   };
   incognitoTtlS: number;
+  /** Those that can read an answer aloud, the default first; none: that isn't there. */
+  voices: Voice[];
 }
 
 /** What tokens would have cost elsewhere, at today's prices. */
@@ -714,6 +719,18 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
     throw new ApiError(res.status, error?.message ?? `HTTP ${res.status}`, error?.field, error?.fields);
   }
   return data as T;
+}
+
+/** A text read aloud: samples from -1 to 1, 24,000 a second. None: there is nothing to say in it. */
+export async function sound(body: { text: string; voice: string }, signal: AbortSignal): Promise<Float32Array<ArrayBuffer>> {
+  const res = await fetch("/api/read-aloud", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal });
+  if (!res.ok) {
+    if (res.status === 401) signedOut();
+    const error = ((await res.json().catch(() => null)) as { error?: { message?: string } } | null)?.error;
+    throw new ApiError(res.status, error?.message ?? "Reading aloud isn't available right now. Try again in a moment.");
+  }
+  const whole = new Int16Array(await res.arrayBuffer());
+  return Float32Array.from(whole, (v) => v / 32768);
 }
 
 type Entered = { user: Account };

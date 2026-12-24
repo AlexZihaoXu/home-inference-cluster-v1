@@ -3,12 +3,13 @@
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { resetAppearance, setAppearance, useAppearance } from "@/lib/appearance";
-import { api } from "@/lib/api";
+import { api, type Voice } from "@/lib/api";
 import { parseHex } from "@/lib/color";
 import { setPrefs, usePrefs } from "@/lib/prefs";
 import { entered } from "@/lib/session";
 import { presetById, PRESETS, SWATCHES, tokens, type Mode, type Preset, type PresetId } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { HearVoice, voiceOf } from "@/read-aloud/ReadAloud";
 import { useApp } from "@/state";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { DropdownMenu as MenuPrimitive, RadioGroup, Switch } from "radix-ui";
@@ -73,6 +74,7 @@ function AnswerSettings() {
         <Switch.Thumb className="wg-switch-thumb" />
       </Switch.Root>
     </Row>
+    {boot && boot.voices.length > 0 && <VoicePicker voices={boot.voices} labelledBy={`${id}-voice`} />}
     <Row id={`${id}-even`} title="Even pace" description="When several replies take turns, text appears at a steady speed, a few seconds behind, instead of in bursts with pauses">
       <Switch.Root checked={even} onCheckedChange={(on) => setPrefs({ even: on })} aria-labelledby={`${id}-even`} className="wg-switch">
         <Switch.Thumb className="wg-switch-thumb" />
@@ -89,6 +91,29 @@ function AnswerSettings() {
       </Switch.Root>
     </Row>
     </>
+  );
+}
+
+/** Who reads answers aloud (read-aloud/ReadAloud.tsx). */
+function VoicePicker({ voices, labelledBy }: { voices: Voice[]; labelledBy: string }) {
+  const now = voiceOf(voices, usePrefs().voice)!;
+  return (
+    <Row id={labelledBy} title="Voice" description={`Reads answers aloud, in English. ${now.name}: ${now.about}`} below>
+      <div className="flex shrink-0 items-center gap-1.5 max-sm:justify-between">
+        <RadioGroup.Root value={now.id} onValueChange={(v) => setPrefs({ voice: v })} orientation="horizontal" aria-labelledby={labelledBy} className="flex flex-wrap items-center gap-1.5">
+          {voices.map((v) => (
+            <RadioGroup.Item
+              key={v.id}
+              value={v.id}
+              className={cn("h-[30px] shrink-0 rounded-full border px-3 text-[13px] ring-ring/50 outline-none hover:bg-accent focus-visible:ring-[3px]", v === now && SELECTED)}
+            >
+              {v.name}
+            </RadioGroup.Item>
+          ))}
+        </RadioGroup.Root>
+        <HearVoice />
+      </div>
+    </Row>
   );
 }
 
