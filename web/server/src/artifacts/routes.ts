@@ -90,13 +90,13 @@ export function artifactRoutes({ artifacts, feed, clock, follow, file }: Artifac
 // ---- programs with a key ----
 
 const outsideVersion = (v: VersionView) => ({
-  version: v.n, created_at: Math.floor(v.at / 1000), note: v.note, size: v.size, lines: v.lines,
+  version: v.n, name: v.name, created_at: Math.floor(v.at / 1000), note: v.note, size: v.size, lines: v.lines,
   source: v.source.kind === "session" ? { kind: "session", computer: v.source.session!.computer, name: v.source.session!.name, folder: v.source.session!.folder }
     : v.source.kind === "key" ? { kind: "key", name: v.source.key ?? null }
     : { kind: v.source.kind, ...(v.source.restored ? { restored: v.source.restored } : {}) },
 });
 const outsideArtifact = (a: ArtifactView) => {
-  const { version, created_at, ...latest } = outsideVersion(a.latest);
+  const { version, name: _name, created_at, ...latest } = outsideVersion(a.latest);
   return { object: "artifact", id: a.id, title: a.title, name: a.name, version, created_at: Math.floor(a.createdAt / 1000), updated_at: created_at, ...latest };
 };
 

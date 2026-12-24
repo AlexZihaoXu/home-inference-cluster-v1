@@ -7,7 +7,10 @@
 .artifact-from a:hover { text-decoration: underline; }
 .artifact-from a:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
 
-.artifact-search { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; padding: 0 8px; }
+.artifact-search { position: relative; display: block; margin: 4px 8px 8px; }
+.artifact-search > svg { position: absolute; top: 50%; left: 12px; translate: 0 -50%; color: var(--muted-foreground); pointer-events: none; }
+.file-view[data-compact] .artifact-search { margin: 6px 10px 10px; }
+.file-view[data-compact] .artifact-search > input { height: 44px; }
 
 /* In the window that deletes a chat. */
 .artifact-too { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 20px; cursor: pointer; }

@@ -41,23 +41,27 @@ export function ArtifactView({ id, n, artifact, known, compact, start, onGo, onL
   const last = useRef(artifact);
   if (artifact) last.current = artifact;
   const a = artifact ?? (known ? null : last.current);
-  const name = a?.name ?? "";
-  const preview = hasPreview(name);
   const [asked, setAsked] = useState(false);
-  const code = asked || !preview;
   const [reloads, setReloads] = useState(0);
   const versions = useVersions(id, a);
   const current = a?.version ?? null;
   const at = n ?? current;
   const old = at !== null && current !== null && at !== current;
+  const version = versions?.find((v) => v.n === at) ?? (a && at === a.version ? a.latest : null);
+  // A page may have been a document in an older version.
+  const name = version?.name ?? a?.name ?? "";
+  const preview = hasPreview(name);
+  const code = asked || !preview;
   useEffect(() => {
     // The current one goes along when there is a newer one.
     if (n !== null && n === current) pickVersion(null);
     if (n === null && current !== null) nowSeen(id, current);
   }, [id, n, current]);
-  const { loaded, error, retry } = useText(a && at !== null ? `${id}@${at}` : null, () => artifacts.text(id, at!));
-  const text = loaded?.text ?? null;
-  const version = versions?.find((v) => v.n === at) ?? (a && at === a.version ? a.latest : null);
+  const { loaded, error, retry } = useText(a && at !== null && (version || versions) ? `${id}@${at}` : null, () => artifacts.text(id, at!));
+  // (The text before stays until the next is there, but not as something else than it is.)
+  const shown = useRef("");
+  if (loaded && loaded.id === `${id}@${at}`) shown.current = name;
+  const text = loaded && shown.current === name ? loaded.text : null;
   const canReload = kindOf(name) === "page" && !code;
   const reload = canReload ? () => setReloads((x) => x + 1) : null;
   const back = compact ? <Tool label="Back" big onClick={onClose}><ArrowLeftIcon className="size-5" /></Tool> : <ToList label="All artifacts" onList={onList} />;
@@ -71,7 +75,7 @@ export function ArtifactView({ id, n, artifact, known, compact, start, onGo, onL
         {!compact && viewSwitch}
         <div className="file-name">
           <span className="file-name-title" title={name}>{a?.title ?? "Artifact"}</span>
-          {a && at !== null && <VersionMenu versions={versions ?? [a.latest]} at={at} current={a.version} compact={compact} onPick={(v) => pickVersion(v === a.version ? null : v)} />}
+          {a && at !== null && <VersionMenu versions={versions?.length ? versions : [a.latest]} at={at} current={a.version} compact={compact} onPick={(v) => pickVersion(v === a.version ? null : v)} />}
         </div>
         {compact ? (
           a && <>{viewSwitch}<More text={text} name={name} reload={reload} items={change} /></>
@@ -121,7 +125,7 @@ function useVersions(id: string, a: Artifact | null): ArtifactVersion[] | null {
     if (!there) return;
     let gone = false;
     // (Without them the current one can still be seen.)
-    artifacts.get(id).then((r) => !gone && setVersions(r.versions), () => {});
+    artifacts.get(id).then((r) => !gone && setVersions(r.versions), () => !gone && setVersions((v) => v ?? []));
     return () => {
       gone = true;
     };
@@ -175,7 +179,7 @@ function VersionMenu({ versions, at, current, compact, onPick }: { versions: rea
           <ChevronDownIcon className="size-3.5" aria-hidden />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-[320px] max-w-[calc(100vw-16px)] overflow-hidden rounded-2xl p-0" onCloseAutoFocus={(e) => e.preventDefault()}>
+      <DropdownMenuContent align="start" collisionPadding={8} className="w-[320px] max-w-[calc(100vw-16px)] overflow-hidden rounded-2xl p-0" onCloseAutoFocus={(e) => e.preventDefault()}>
         <ScrollFade from="from-popover" className="max-h-[min(50dvh,420px)] p-1.5">
           <div>
             {versions.map((v) => (

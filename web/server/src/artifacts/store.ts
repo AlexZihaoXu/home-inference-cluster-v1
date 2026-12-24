@@ -55,11 +55,12 @@ export interface SourceView {
   key?: string | null;
 }
 
-export interface VersionView { n: number; at: number; note: string | null; size: number; lines: number; added?: number; removed?: number; source: SourceView }
+/** `name`: the file's name then, whose ending says what this version is. */
+export interface VersionView { n: number; name: string; at: number; note: string | null; size: number; lines: number; added?: number; removed?: number; source: SourceView }
 export interface ArtifactView { id: string; title: string; name: string; version: number; createdAt: number; updatedAt: number; latest: VersionView }
 
 interface VersionRow {
-  n: number; size: number; lines: number; added: number | null; removed: number | null; note: string | null; source: SourceView["kind"];
+  n: number; name: string; size: number; lines: number; added: number | null; removed: number | null; note: string | null; source: SourceView["kind"];
   chat_id: string | null; chat_title: string | null; message_id: string | null; restored: number | null; key_name: string | null;
   device_name: string | null; session_name: string | null; folder: string | null; remote_id: string | null; created_at: number;
 }
@@ -80,7 +81,7 @@ export class NewerVersion extends ArtifactError {
 export interface Change { content: string; title?: unknown; name?: unknown; note?: unknown; source: Source; /** The state of a chat's file with this text. */ file?: string }
 
 const VERSION = `
-  SELECT v.n, v.size, v.lines, v.added, v.removed, v.note, v.source, v.chat_id, c.title AS chat_title, v.message_id, v.restored, k.name AS key_name,
+  SELECT v.n, v.name, v.size, v.lines, v.added, v.removed, v.note, v.source, v.chat_id, c.title AS chat_title, v.message_id, v.restored, k.name AS key_name,
     v.device_name, v.session_name, v.folder, r.id AS remote_id, v.created_at, v.artifact_id
   FROM artifact_versions v JOIN artifacts a ON a.id = v.artifact_id LEFT JOIN chats c ON c.id = v.chat_id LEFT JOIN api_keys k ON k.id = v.key_id
     LEFT JOIN remote_sessions r ON r.user_id = a.user_id AND r.device_id = v.device_id AND r.session_id = v.session_id`;
@@ -95,7 +96,7 @@ function sourceOf(r: VersionRow): SourceView {
   }
 }
 const versionOf = (r: VersionRow): VersionView => ({
-  n: r.n, at: r.created_at, note: r.note, size: r.size, lines: r.lines, ...(r.added !== null && r.removed !== null ? { added: r.added, removed: r.removed } : {}), source: sourceOf(r),
+  n: r.n, name: r.name, at: r.created_at, note: r.note, size: r.size, lines: r.lines, ...(r.added !== null && r.removed !== null ? { added: r.added, removed: r.removed } : {}), source: sourceOf(r),
 });
 
 const note = (raw: unknown): string | null => {
@@ -159,9 +160,9 @@ export class Artifacts {
   }
 
   /** `n`: the newest when it's left out. */
-  text(userId: string, id: string, n?: number): { n: number; content: string } {
+  text(userId: string, id: string, n?: number): { n: number; name: string; content: string } {
     const row = this.need(userId, id);
-    const v = this.db.query<{ n: number; content: string }, [string, number]>("SELECT n, content FROM artifact_versions WHERE artifact_id = ? AND n = ?").get(id, n ?? row.version);
+    const v = this.db.query<{ n: number; name: string; content: string }, [string, number]>("SELECT n, name, content FROM artifact_versions WHERE artifact_id = ? AND n = ?").get(id, n ?? row.version);
     if (!v) throw new ArtifactError(`Version ${n} of "${row.title}" isn't here. The newest is ${row.version}.`, 404);
     return v;
   }
@@ -198,8 +199,11 @@ export class Artifacts {
       const name = given && (c.source.kind === "key" || c.source.kind === "session" || endingOf(given) !== endingOf(row.name)) ? given : row.name;
       if (title !== row.title || name !== row.name) this.db.query("UPDATE artifacts SET title = ?, name = ?, updated_at = ? WHERE id = ?").run(title, name, this.now(), id);
       same = latest.content === c.content.toWellFormed();
-      if (!same) this.add(row, c, latest.content);
-      else if (c.file) this.link(c.file, id, row.version);
+      if (!same) this.add({ ...row, name }, c, latest.content);
+      else {
+        this.db.query("UPDATE artifact_versions SET name = ? WHERE artifact_id = ? AND n = ?").run(name, id, row.version);
+        if (c.file) this.link(c.file, id, row.version);
+      }
       return id;
     });
     return { artifact, same };
@@ -210,7 +214,9 @@ export class Artifacts {
       const row = this.need(userId, id);
       const title = to.title === undefined ? row.title : cleanTitle(to.title);
       if (!title) throw new ArtifactError("It needs a name.", 400);
-      this.db.query("UPDATE artifacts SET title = ?, name = ? WHERE id = ?").run(title, to.name === undefined ? row.name : artifactName(to.name), id);
+      const name = to.name === undefined ? row.name : artifactName(to.name);
+      this.db.query("UPDATE artifacts SET title = ?, name = ? WHERE id = ?").run(title, name, id);
+      this.db.query("UPDATE artifact_versions SET name = ? WHERE artifact_id = ? AND n = ?").run(name, id, row.version);
       return id;
     });
   }
@@ -220,7 +226,9 @@ export class Artifacts {
     return this.change(userId, () => {
       const row = this.need(userId, id);
       if (n === row.version) throw new ArtifactError("That is the current version.");
-      this.add(row, { content: this.text(userId, id, n).content, source: { kind: "hand", chat: null } }, this.text(userId, id).content, n);
+      const { name, content } = this.text(userId, id, n);
+      this.db.query("UPDATE artifacts SET name = ? WHERE id = ?").run(name, id);
+      this.add({ ...row, name }, { content, source: { kind: "hand", chat: null } }, this.text(userId, id).content, n);
       return id;
     });
   }
@@ -250,9 +258,9 @@ export class Artifacts {
     const d = before === null ? null : delta(before, content);
     const pi = s.kind === "session" ? s.session : null;
     const chat = "chat" in s ? s.chat : null;
-    this.db.query(`INSERT INTO artifact_versions (artifact_id, n, content, size, lines, added, removed, note, source, chat_id, message_id, restored, key_id, device_id, device_name, session_id, session_name, folder, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(row.id, n, content, size, countLines(content), d?.added ?? null, d?.removed ?? null, note(c.note), s.kind, chat, s.kind === "chat" ? s.message : null, restored,
+    this.db.query(`INSERT INTO artifact_versions (artifact_id, n, name, content, size, lines, added, removed, note, source, chat_id, message_id, restored, key_id, device_id, device_name, session_id, session_name, folder, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(row.id, n, row.name, content, size, countLines(content), d?.added ?? null, d?.removed ?? null, note(c.note), s.kind, chat, s.kind === "chat" ? s.message : null, restored,
         "key" in s ? s.key : null, pi?.device ?? null, pi?.computer ?? null, pi?.session ?? null, pi?.name ?? null, pi?.folder ?? null, now);
     this.db.query("UPDATE artifacts SET version = ?, updated_at = ? WHERE id = ?").run(n, now, row.id);
     this.db.query("DELETE FROM artifact_versions WHERE artifact_id = ? AND n <= ?").run(row.id, n - this.limits.versions);

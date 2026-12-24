@@ -10,7 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 export function PanelButton({ label, there = true, open, mark = 0, of = "running", icon, onClick }: { label: string; there?: boolean; open: boolean; mark?: number; of?: string; icon?: ReactNode; onClick: () => void }) {
   return (
     <div inert={!there} className={cn(SLIDES, there ? "grid-cols-[1fr] opacity-100" : "grid-cols-[0fr] opacity-0")}>
-      <div className="min-w-0 overflow-clip [overflow-clip-margin:4px]">
+      <div className="flex min-w-0 overflow-clip [overflow-clip-margin:4px]">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

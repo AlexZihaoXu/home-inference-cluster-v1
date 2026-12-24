@@ -101,6 +101,11 @@ describe("the store", () => {
     const { id } = a.create(me, { content: "1", name: "a.md", source: key });
     expect(a.rename(me, id, { title: "Better" })).toMatchObject({ title: "Better", name: "a.md", version: 1 });
     expect(a.rename(me, id, { name: "b.html" })).toMatchObject({ title: "Better", name: "b.html" });
+    // Each version keeps the name it had, and gets it back with a restore.
+    a.update(me, id, 1, { content: "2", name: "c.md", source: key });
+    expect(a.versions(me, id).map((v) => v.name)).toEqual(["c.md", "b.html"]);
+    expect(a.restore(me, id, 1)).toMatchObject({ name: "b.html", version: 3, latest: { name: "b.html" } });
+    expect(a.update(me, id, 3, { content: "1", name: "d.txt", source: key })).toMatchObject({ same: true, artifact: { name: "d.txt", latest: { n: 3, name: "d.txt" } } });
     expect(() => a.rename(me, id, { title: " " })).toThrow("needs a name");
     expect(() => a.rename(me, id, { name: "b.zip" })).toThrow("Only text");
   });
@@ -311,7 +316,7 @@ describe("on the page", () => {
     expect((await ada.ask("PATCH", `/api/artifacts/${id}`, { title: "New name" })).body.artifact.title).toBe("New name");
     expect((await ada.ask("POST", `/api/artifacts/${id}/restore`, { version: 1 })).body.artifact.version).toBe(3);
     for (const v of [3, 0, "x", 9]) expect((await ada.ask("POST", `/api/artifacts/${id}/restore`, { version: v })).status).toBeGreaterThanOrEqual(400);
-    expect([await ada.get(`/api/artifacts/${id}/text`), await ada.get(`/api/artifacts/${id}/text?v=2`)]).toEqual([{ n: 3, content: "1" }, { n: 2, content: "2" }]);
+    expect([await ada.get(`/api/artifacts/${id}/text`), await ada.get(`/api/artifacts/${id}/text?v=2`)]).toEqual([{ n: 3, name: "a.md", content: "1" }, { n: 2, name: "a.md", content: "2" }]);
     expect((await ada.ask("DELETE", `/api/artifacts/${id}`)).status).toBe(200);
     for (const e of [one, two]) {
       await until(() => e.at(-1)![0] === "gone");

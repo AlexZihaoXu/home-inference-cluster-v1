@@ -20,6 +20,7 @@ export function migrateArtifacts(db: Database) {
     CREATE TABLE IF NOT EXISTS artifact_versions (
       artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
       n INTEGER NOT NULL,
+      name TEXT NOT NULL, -- the file's then
       content TEXT NOT NULL,
       size INTEGER NOT NULL,
       lines INTEGER NOT NULL,

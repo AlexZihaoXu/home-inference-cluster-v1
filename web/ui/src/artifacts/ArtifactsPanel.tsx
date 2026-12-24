@@ -101,8 +101,8 @@ function List({ list, compact, start }: { list: Artifact[] | null; compact: bool
         <div className="thin-scroll file-scroll tree">
           {list && (list.length > MANY || query) && (
             <label className="artifact-search">
-              <SearchIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              <Input value={query} maxLength={200} placeholder="Search" aria-label="Search artifacts" onChange={(e) => setQuery(e.target.value)} />
+              <SearchIcon className="size-4" aria-hidden />
+              <Input className="h-9 pl-9" value={query} maxLength={200} placeholder="Search" aria-label="Search artifacts" onChange={(e) => setQuery(e.target.value)} />
             </label>
           )}
           {rows && (
@@ -134,7 +134,7 @@ function List({ list, compact, start }: { list: Artifact[] | null; compact: bool
 const Empty = () => (
   <div className="file-note">
     <LibraryIcon className="size-7 text-muted-foreground" strokeWidth={1.5} aria-hidden />
-    <p className="max-w-[300px] text-pretty text-muted-foreground">Pages, documents and other texts to keep, from any chat or pi session. Ask for one as an artifact, or choose Save to artifacts on a file.</p>
+    <p className="max-w-[300px] text-balance text-muted-foreground">Pages, documents and other texts to keep, from any chat or pi session. Ask for one as an artifact, or choose Save to artifacts on a file.</p>
   </div>
 );
 

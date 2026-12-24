@@ -3,8 +3,10 @@
 export interface ArtifactVersion {
   n: number;
   at: number;
+  /** The file's name then: its ending says what this version is. */
+  name: string;
   /** What changed, in the words of whoever made it. */
-  note: string;
+  note: string | null;
   size: number;
   lines: number;
   added?: number;

@@ -6,7 +6,7 @@ import { change, found, publishedIn, sourceAfter, sourceParts, sourceText } from
 import type { Artifact, ArtifactSource } from "./types";
 
 const source: ArtifactSource = { kind: "chat", chat: { id: "c1", title: "Trip to Oslo" } };
-const one = (id: string, updatedAt: number, more: Partial<Artifact> = {}): Artifact => ({ id, title: id, name: `${id}.md`, version: 1, createdAt: 0, updatedAt, latest: { n: 1, at: updatedAt, note: "", size: 1, lines: 1, source }, ...more });
+const one = (id: string, updatedAt: number, more: Partial<Artifact> = {}): Artifact => ({ id, title: id, name: `${id}.md`, version: 1, createdAt: 0, updatedAt, latest: { n: 1, at: updatedAt, name: `${id}.md`, note: null, size: 1, lines: 1, source }, ...more });
 const ids = (l: Artifact[] | null) => l?.map((a) => a.id) ?? null;
 
 test("the live list: what changed last comes first, and what is gone goes", () => {
