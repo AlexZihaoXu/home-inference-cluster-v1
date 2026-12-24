@@ -21,6 +21,7 @@ import { type Answering, AnsweringContext } from "./Question";
 import { ReplyBox } from "./ReplyBox";
 import { type Attached, type Live, type Sent, type Turn, turnsOf } from "./session";
 import { StopSharing } from "./SessionMenu";
+import { Strip } from "./Strip";
 import { StateLine } from "./StateLine";
 import { Bubble, Turns } from "./Turns";
 import type { Item, Row } from "./types";
@@ -166,7 +167,10 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                   To reply from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /remote-control in pi.
                 </p>
               ) : live.replies ? (
-                <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={commands} files={live.files} onSend={submit} onStop={stop} />
+                <div>
+                  <Strip id={id} list={programs ?? []} off={broken} />
+                  <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={commands} files={live.files} onSend={submit} onStop={stop} />
+                </div>
               ) : null}
             </div>
           )

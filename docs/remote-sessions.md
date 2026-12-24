@@ -139,7 +139,11 @@ sending `item` and `add` to everyone meanwhile: the server holds them back for t
 snapshot: whoever needs another gets a new id, and parts for an id that was closed go nowhere. pi can also begin again by itself for the same
 viewer, with `n: 0`, when the session went to another branch.
 
-**Commands in the background** ([what they are](background-commands.md)). `state` is `running`, `stopping`, `done`, `failed` (with `code`, if it could be
+**Commands in the background** ([what they are](background-commands.md)). While some run, a strip on top of the reply box names them; it unfolds to what
+one writes, or to a list when there are several. One that ends says how it went and leaves the strip after 2 seconds, or once the strip is folded again. The
+sessions list then says "1 running in the background" and no longer "Finished". All of them are in the panel at the side.
+
+`state` is `running`, `stopping`, `done`, `failed` (with `code`, if it could be
 started), `stopped` or `time` (its time was up); `ms` how long it runs or ran, and not since when, as two clocks differ; `left`: another command left it behind.
 `command` has secrets hidden and at most 2,000 characters. The id is the package's own (`bg-3`), and `end` takes only one that is in its list, exactly as it's
 written there: a process number means nothing to it. It does what `x` in `/ps` does, so pi's model is told that the user stopped it.

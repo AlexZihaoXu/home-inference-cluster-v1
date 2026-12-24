@@ -27,8 +27,8 @@ export function RunsIcon({ on, className }: { on?: boolean; className?: string }
   );
 }
 
-function StateIcon({ p, still }: { p: Placed; still: boolean }) {
-  const cls = "size-4";
+export function StateIcon({ p, still, className }: { p: Placed; still: boolean; className?: string }) {
+  const cls = cn("size-4", className);
   const icon = runs(p) ? <RunsIcon on={p.state === "running" && !still} className={cls} />
     : p.state === "done" ? <CheckIcon className={cls} aria-hidden />
     : p.state === "stopped" ? <CircleStopIcon className={cls} aria-hidden />
@@ -37,7 +37,7 @@ function StateIcon({ p, still }: { p: Placed; still: boolean }) {
   return <span key={runs(p) ? "runs" : p.state} className="remote-turns shrink-0">{icon}</span>;
 }
 
-const firstLine = (p: Placed) => p.command.trimStart().split("\n")[0]!;
+export const firstLine = (p: Placed) => p.command.trimStart().split("\n")[0]!;
 
 interface PanelProps { id: string; list: readonly Placed[]; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
 export function ProgramsPanel({ id, list, off, compact, onClose }: PanelProps) {
@@ -66,7 +66,7 @@ export function ProgramsPanel({ id, list, off, compact, onClose }: PanelProps) {
 
 /** One that ends stays where it is for a moment, to see how it went, and then goes to the others that have ended. */
 const STAYS_MS = 2000, FOLDS_MS = 220;
-function useLeaving(list: readonly Placed[]) {
+export function useLeaving(list: readonly Placed[]) {
   const ran = useRef(new Set(list.filter(runs).map((p) => p.id)));
   const [left, setLeft] = useState<Record<string, "stays" | "folds">>({});
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -163,7 +163,7 @@ function One({ id, p, now, off }: { id: string; p: Placed; now: number; off: boo
 /** So long the second press counts. */
 const SURE_MS = 4000;
 /** Pressed twice, as in pi's /ps: it's beside what one touches to open the row. */
-function Stop({ id, p, off }: { id: string; p: Placed; off: boolean }) {
+export function Stop({ id, p, off, small }: { id: string; p: Placed; off: boolean; small?: boolean }) {
   const { notify } = useApp();
   const [sure, setSure] = useState(false);
   useEffect(() => {
@@ -176,7 +176,7 @@ function Stop({ id, p, off }: { id: string; p: Placed; off: boolean }) {
     setSure(!sure);
   };
   return (
-    <Button variant="ghost" size="sm" disabled={off || p.state === "stopping"} onClick={press} onBlur={() => setSure(false)} className={cn("h-8 shrink-0 rounded-full px-3 text-[13px]", sure ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-foreground")}>
+    <Button variant="ghost" size="sm" disabled={off || p.state === "stopping"} onClick={press} onBlur={() => setSure(false)} className={cn("shrink-0 rounded-full text-[13px]", small ? "h-7 px-2" : "h-8 px-3", sure ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-foreground")}>
       {/* As wide as the longer word all the time. */}
       <span className="grid">
         <span className={cn("col-start-1 row-start-1", sure && "invisible")}>Stop</span>

@@ -600,6 +600,18 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
       if (dev.state === "running" && n % 12 === 0) p.writes(dev, `${new Date().toLocaleTimeString("en-US")} [vite] hmr update /src/pages/Product.tsx\n`);
     }
   } },
+  gradle: { name: "Fix the crash on start", folder: "~/projects/notes-app", play: async (p) => {
+    history(p, "The app crashes when it starts. Can you fix it and build it again?");
+    p.item({ kind: "tool", tool: "edit", name: "edit", what: "app/src/main/java/notes/MainActivity.kt", state: "ok", ms: 40, add: 6, del: 2, out: "" });
+    const tasks = ["preBuild", "compileDebugKotlin", "mergeDebugResources", "processDebugManifest", "compileDebugJavaWithJavac", "dexBuilderDebug", "mergeDebugNativeLibs", "packageDebug"];
+    const build = p.program({ command: "./gradlew assembleDebug", state: "running", started: Date.now() - 134_000, out: "Starting a Gradle Daemon\n\n> Configure project :app\n" });
+    p.item({ kind: "text", text: "The database was opened before the app had its settings, so the first start failed. I moved it after them, and the build is running now. I'll check it once it's done.\n", open: false });
+    p.is("idle", "done");
+    for (let n = 0; build.state === "running"; n++) {
+      await Bun.sleep(n < tasks.length ? 60 : 3000);
+      if (build.state === "running") p.writes(build, `> Task :${n < tasks.length ? "app" : "data"}:${tasks[n % tasks.length]}\n`);
+    }
+  } },
   gone: { name: "Yesterday's session", folder: "~/projects/old", play: async (p) => { await Bun.sleep(3000); p.leave("closed"); } },
 };
 

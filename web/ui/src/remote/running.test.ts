@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ended, place, written } from "./running.ts";
+import { ended, place, written, several } from "./running.ts";
 import { EMPTY, follow } from "./session.ts";
 import type { Placed, Program } from "./types.ts";
 import { programWords } from "./words.ts";
@@ -39,4 +39,10 @@ test("words", () => {
   expect(w({ began: 188_000, watched: true })).toBe("Running for 12 s, pi watches it");
   expect([w({ state: "stopping" }), w({ state: "done", ms: 400 }), w({ state: "failed", ms: 19_000, code: 1 }), w({ state: "failed" }), w({ state: "time", ms: 60_000 }), w({ state: "stopped", ms: 3_600_000 })])
     .toEqual(["Stopping…", "Finished after 1 s", "Failed after 19 s, exit code 1", "Couldn't be started", "Ended after 1 min, its time was up", "Stopped after 1 h"]);
+});
+
+test("several are counted while one runs, and then it says how they went", () => {
+  const list = (...states: string[]) => states.map((state, i) => ({ id: `bg-${i}`, command: "x", state, ms: 1 })) as unknown as Program[];
+  expect(several(list("running", "done", "stopping"))).toBe("2 running");
+  expect(several(list("done", "done", "failed"))).toBe("2 finished, 1 failed");
 });

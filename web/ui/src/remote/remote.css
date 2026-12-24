@@ -77,6 +77,11 @@
 .remote-fold[data-fresh] { animation: remote-unfold 220ms cubic-bezier(0.33, 1, 0.68, 1); }
 @keyframes remote-unfold { from { grid-template-rows: 0fr; opacity: 0; } }
 
+/* What a command writes, in the strip on the reply box: always as high, so nothing moves as it writes. */
+.remote-strip-out { height: min(calc(8 * 1.6 * var(--font-code) + 20px), 30dvh); border-top: 1px solid var(--border); background: var(--code); }
+.remote-strip-out .remote-out-scroll { padding: 10px 14px; }
+li:not(:last-child) .remote-strip-out { border-bottom: 1px solid var(--border); }
+
 @media (prefers-reduced-motion: reduce) {
   .remote-mark, .remote-in, .remote-cursor, .remote-turns, .remote-fold { animation: none !important; transition: none !important; }
   .remote-meter > i { transition: none; }

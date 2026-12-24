@@ -22,6 +22,12 @@ export function ended(list: readonly Program[]): Array<{ words: string; bad?: bo
   return [...(done ? [{ words: `${done} finished` }] : []), ...(failed ? [{ words: `${failed} failed`, bad: true }] : []), ...(stopped ? [{ words: `${stopped} stopped` }] : [])];
 }
 
+/** The line that stands for several: "3 running", and how they went once none does. */
+export function several(list: readonly Program[]): string {
+  const n = list.filter(runs).length;
+  return n ? `${n} running` : ended(list).map((e) => e.words).join(", ");
+}
+
 /** More than this of an output isn't kept. */
 const MOST = 100_000;
 const KEPT = 60_000;

@@ -81,6 +81,8 @@ function Heading({ c, onRemove }: { c: Computer; onRemove: () => void }) {
 
 function LiveRow({ row, now, active, onOpen }: { row: Row; now: number; active: boolean; onOpen: () => void }) {
   const { tone, words } = stateOf(row, now);
+  /** What still runs says more than that pi has finished. */
+  const runs = !!row.running && tone === "done";
   const { node, measure } = useSlidingTitle(row.name);
   return (
     <SessionMenu row={row}>
@@ -94,15 +96,15 @@ function LiveRow({ row, now, active, onOpen }: { row: Row; now: number; active: 
       >
         <span className="min-w-0 flex-1">
           <span className="flex leading-5">{node}</span>
-          <span className={cn("block truncate text-[13px] leading-[18px]", active ? "text-foreground/75" : "text-muted-foreground")}>{words}</span>
+          <span className={cn("block truncate text-[13px] leading-[18px]", active ? "text-foreground/75" : "text-muted-foreground")}>{runs ? `${row.running} running in the background` : words}</span>
         </span>
         {!!row.running && (
           <span className="remote-in shrink-0 text-muted-foreground" title={`${row.running} running in the background`}>
-            <RunsIcon className="size-3.5" />
-            <span className="sr-only">{row.running} running in the background</span>
+            <RunsIcon on={runs} className={cn("size-3.5", runs && "text-ring")} />
+            {!runs && <span className="sr-only">{row.running} running in the background</span>}
           </span>
         )}
-        <Mark tone={tone} />
+        {!runs && <Mark tone={tone} />}
       </button>
     </SessionMenu>
   );
