@@ -2,6 +2,7 @@
 // see it at full size when it's larger than the window (then scroll around); click beside it, press Escape or
 // use the X to close. Several images: arrows and arrow keys.
 
+import { FileMenu } from "@/files/FileMenu";
 import { cn } from "@/lib/utils";
 import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, XIcon } from "lucide-react";
 import { Dialog } from "radix-ui";
@@ -79,6 +80,7 @@ export function ImagePreview({ images, at, onAt }: { images: PreviewItem[]; at: 
             onClick={(e) => e.target === e.currentTarget && onAt(null)}
           >
             {item && (
+              <FileMenu about={{ kind: "picture", src: item.src, save: item.save }} open onOpen={() => onAt(null)}>
               <img
                 ref={img}
                 src={item.src}
@@ -93,6 +95,7 @@ export function ImagePreview({ images, at, onAt }: { images: PreviewItem[]; at: 
                 // m-auto centres it at full size too, and still lets every edge be reached by scrolling.
                 className={cn("m-auto", full ? "max-w-none shrink-0 cursor-zoom-out" : "max-h-full max-w-full rounded-lg object-contain", !full && larger && "cursor-zoom-in")}
               />
+              </FileMenu>
             )}
           </div>
           {item?.save && (

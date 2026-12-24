@@ -1,5 +1,5 @@
 // What the menu of a file has in it, wherever the file shows: a chip or picture in a message, a card under a reply, a row of
-// the files panel. The same order and words everywhere; what doesn't apply isn't there. No React here, so it can be tested.
+// the files panel, a picture shown large. The same order and words everywhere; what doesn't apply isn't there. No React here, so it can be tested.
 
 import type { FileInfo } from "@/lib/api";
 
@@ -10,6 +10,8 @@ export type About =
   | { kind: "folder"; path: string; name: string; files: number }
   /** It came with a message, but isn't among the files (any more): deleted, or a picture from before there were files. */
   | { kind: "sent"; id: string; picture: boolean }
+  /** A picture that isn't among the files: one that Python drew, a photo in an answer, or any picture shown large. `save`: where the original is. */
+  | { kind: "picture"; src: string; save?: string }
   /** In the message box, not sent yet. */
   | { kind: "waiting"; failed: boolean };
 
@@ -38,6 +40,8 @@ export function menuOf(about: About, o: { open: boolean | null; busy: boolean; i
         return [[...(about.failed ? [line("retry")] : []), line("remove")]];
       case "sent":
         return [[...show, line("download"), ...(about.picture && o.images ? [line("copy-image")] : [])]];
+      case "picture":
+        return [[...show, ...(about.save ? [line("download")] : []), ...(o.images ? [line("copy-image")] : [])]];
       case "folder":
         return [[line("folder", o.busy), ...change], [line("delete", o.busy)]];
       case "file": {

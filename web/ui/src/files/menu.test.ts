@@ -23,6 +23,13 @@ test("uploads: never shared; the text only when it comes whole; a picture as a p
   expect(show({ kind: "file", file: file({ upload: upload("picture") }) }, { images: false })[0]).toBe("Open, Download");
 });
 
+test("pictures that aren't files: Python's, photos from the web, the large view", () => {
+  expect(show({ kind: "picture", src: "/a", save: "/a?save" })).toEqual(["Open, Download, Copy image"]);
+  expect(show({ kind: "picture", src: "/a", save: "/a?save" }, { open: true, busy: true })).toEqual(["Close, Download, Copy image"]);
+  expect(show({ kind: "picture", src: "/a" })).toEqual(["Open, Copy image"]);
+  expect(show({ kind: "picture", src: "/a" }, { images: false })).toEqual(["Open"]);
+});
+
 test("folders, what is no longer a file, and what isn't sent yet", () => {
   expect(show({ kind: "folder", path: "x", name: "x", files: 1 })).toEqual(["New folder in it, Rename, Move to…", "Delete"]);
   expect(show({ kind: "sent", id: "u", picture: false }, { open: null })).toEqual(["Download"]);
