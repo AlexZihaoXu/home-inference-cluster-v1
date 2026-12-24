@@ -657,6 +657,7 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "GET /api/chats/search": { rule: "own-data" },
   "POST /api/chats": { rule: "own-data", body: {} },
   "GET /api/site-icon": { rule: "own-data" },
+  "POST /api/read-aloud": { rule: "own-data", body: { text: "Hello.", voice: "af_heart" } },
   "POST /api/attachments": { rule: "own-data" },
   "POST /api/uploads": { rule: "own-data" },
   // A thing with an id: for others it doesn't exist.

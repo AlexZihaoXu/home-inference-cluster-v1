@@ -53,6 +53,8 @@ import { REMOTE_PATH, remoteKeyRoutes, remoteRoutes } from "./remote/routes.ts";
 import { RemoteRows } from "./remote/rows.ts";
 import type { Python } from "./python/client.ts";
 import { makePythonTool } from "./python/tool.ts";
+import { readAloudRoutes } from "./read-aloud/routes.ts";
+import type { Voice } from "./read-aloud/voice.ts";
 import { Settings } from "./settings.ts";
 import { isShared, shareRoutes, unlisted, withoutToken } from "./shares/routes.ts";
 import { Shares } from "./shares/store.ts";
@@ -184,6 +186,8 @@ export function createApp(
     documents?: Documents;
     /** Runs Python for the model (python/client.ts). */
     python?: Python;
+    /** Reads answers aloud (read-aloud/voice.ts). */
+    voice?: Voice;
     /** Where the backups are, which deleted chats have to leave too (forget/forgotten.ts). */
     backups?: Backups;
     /** How long remote sessions wait for things. */
@@ -1128,7 +1132,7 @@ export function createApp(
       // Only right after the start is there anything to wait for, and not for long: a node can be dead.
       if (nodes.all().some((n) => n.unknown)) await Promise.race([nodes.look(60_000), Bun.sleep(1500)]);
       const status = node.status();
-      return json({ node: { ...status, modelName: status.model && models.nameOf(status.model) }, incognitoTtlS: ttl });
+      return json({ node: { ...status, modelName: status.model && models.nameOf(status.model) }, incognitoTtlS: ttl, voices: (await opts.voice?.voices()) ?? [] });
     }),
     signedIn("GET", "/api/chats", (_c, me) => json({ chats: store.listChats(me.user.id).map(chatSummary) })),
     signedIn("GET", "/api/chats/search", (c, me) => {
@@ -1181,6 +1185,7 @@ export function createApp(
     ownChat("POST", "/api/chats/:chat/files", (c, chat) => fileAction(chat, c.body)),
     ownChat("POST", "/api/chats/:chat/stop", (_c, chat) => json({ stopped: runs.stop(chat.id) })),
     ...approvalRoutes(approvals),
+    ...readAloudRoutes(opts.voice),
     ownChat("GET", "/api/chats/:chat/stream", (c, chat, me) => stream(c.req, c.server, chat, me)),
   ];
 

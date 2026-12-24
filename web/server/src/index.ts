@@ -10,6 +10,7 @@ import { Converter } from "./convert/client.ts";
 import { cleanBackups, runCleaning } from "./forget/copies.ts";
 import { MAX_BODY } from "./outside/limits.ts";
 import { Python } from "./python/client.ts";
+import { Voice } from "./read-aloud/voice.ts";
 import { UPLOAD_LIMITS } from "./uploads/uploads.ts";
 
 const [command, ...args] = process.argv.slice(2);
@@ -34,11 +35,14 @@ const config = loadConfig();
 const convertUrl = process.env.CONVERT_URL;
 // The same for the container that runs Python. Without it, the model has no tool for that.
 const pythonUrl = process.env.PYTHON_URL;
+// And for the one that reads answers aloud. Without it, the page doesn't offer that.
+const voiceUrl = process.env.VOICE_URL;
 // Where `web.sh backup prod` puts its copies, also set there: deleted chats are taken out of them.
 const backups = process.env.BACKUPS_DIR;
 const app = createApp(config, {
   ...(convertUrl ? { documents: new Converter(convertUrl) } : {}),
   ...(pythonUrl ? { python: new Python(pythonUrl) } : {}),
+  ...(voiceUrl ? { voice: new Voice(voiceUrl) } : {}),
   ...(backups ? { backups: { folder: backups, clean: runCleaning } } : {}),
 });
 
