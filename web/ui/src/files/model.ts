@@ -139,5 +139,5 @@ export function cardLine(card: FileCardInfo, file: FileInfo | undefined): string
   const parts = [file?.upload?.label ?? under(card.path, file?.title), card.action];
   if (file?.versions && card.v > 1) parts.push(`version ${card.v}`);
   if (file?.deleted) parts.push("deleted since");
-  return parts.join(" · ");
+  return parts.join(", ");
 }
