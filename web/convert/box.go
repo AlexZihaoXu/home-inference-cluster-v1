@@ -21,6 +21,10 @@ const (
 	boxSeconds = 40
 	boxMiB     = 900
 	boxFileMiB = 48
+	// Processes and threads of this account, all jobs and the server together: the container allows 128 (compose), so there is
+	// always room left for the server, whatever a job starts.
+	boxProcesses = 96
+	rlimitNproc  = 6 // not in package syscall
 )
 
 func ptr[T any](p *T) uintptr { return uintptr(unsafe.Pointer(p)) }
@@ -36,7 +40,7 @@ func box(args []string) error {
 	if err := os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0); err != nil {
 		return err
 	}
-	for what, most := range map[int]uint64{syscall.RLIMIT_CORE: 0, syscall.RLIMIT_CPU: boxSeconds, syscall.RLIMIT_DATA: boxMiB << 20, syscall.RLIMIT_FSIZE: boxFileMiB << 20, syscall.RLIMIT_NOFILE: 128} {
+	for what, most := range map[int]uint64{syscall.RLIMIT_CORE: 0, syscall.RLIMIT_CPU: boxSeconds, syscall.RLIMIT_DATA: boxMiB << 20, syscall.RLIMIT_FSIZE: boxFileMiB << 20, syscall.RLIMIT_NOFILE: 128, rlimitNproc: boxProcesses} {
 		if err := syscall.Setrlimit(what, &syscall.Rlimit{Cur: most, Max: most}); err != nil {
 			return fmt.Errorf("limit %d: %w", what, err)
 		}
