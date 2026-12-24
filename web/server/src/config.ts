@@ -53,6 +53,8 @@ export interface Config {
   /** Exa API key for web search (from exa_key_file). With it, Exa is tried first; without it, search uses
    * the keyless services (search.ts). */
   exaKey?: string;
+  /** Where Python for the chat runs (python/client.ts, docs/python.md). Undefined: there is none. */
+  pythonUrl?: string;
 }
 
 type RawConfig = {
@@ -82,10 +84,12 @@ type RawConfig = {
   /** Node web proxies (docs/node-api.md §12), each with its own key file (a key with the node's "web" permission).
    * A missing key file skips that node with a warning. For the first start, like `node`. */
   web_proxy?: { nodes?: Array<{ url?: string; key_file?: string }> };
+  python_url?: string;
 };
 
 const KNOWN = new Set([
   "listen", "allowed_hosts", "node", "data_dir", "server_key_file", "product_name", "user_name", "sign_in", "firebase", "first_admin_email", "admin_setup_window_s", "https", "client_address_header", "incognito_ttl_s", "max_output_tokens", "slice_tokens", "max_upload_mib", "ui_dir", "web_tools", "exa_key_file", "web_proxy",
+  "python_url",
 ]);
 
 // (The domain also goes into a header, so it must be nothing but a name.)
@@ -148,6 +152,7 @@ export function parseConfig(
     exaKey = readOptionalKey(raw.exa_key_file)?.trim() || undefined;
     if (exaKey !== undefined && !/^[A-Za-z0-9_-]{16,200}$/.test(exaKey)) throw new Error("config: the Exa key file does not hold a valid key");
   }
+  if (raw.python_url !== undefined && !/^http:\/\/[a-z0-9.-]+:\d{1,5}$/.test(raw.python_url)) throw new Error("config: python_url must be like http://python:8493");
   if (raw.web_proxy !== undefined) {
     for (const k of Object.keys(raw.web_proxy ?? {})) if (k !== "nodes") throw new Error(`config: unknown field "web_proxy.${k}"`);
     for (const [i, n] of (raw.web_proxy?.nodes ?? []).entries()) {
@@ -202,6 +207,7 @@ export function parseConfig(
     uiDir: raw.ui_dir ?? "./public",
     webTools,
     exaKey,
+    pythonUrl: raw.python_url,
   };
 }
 
