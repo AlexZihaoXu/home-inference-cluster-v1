@@ -140,7 +140,7 @@ describe("pictures", () => {
 
 describe("when it isn't there, or slow", () => {
   test("down", async () => {
-    expect(await why(new Converter("http://127.0.0.1:1").read(file(), never))).toBe("Documents can't be read right now. It's kept; upload it again later to have it read.");
+    expect(await why(new Converter("http://127.0.0.1:1").read(file(), never))).toBe("Documents can't be read right now. It's kept, and it's read as soon as that works again.");
   });
 
   test("no answer in time", async () => {

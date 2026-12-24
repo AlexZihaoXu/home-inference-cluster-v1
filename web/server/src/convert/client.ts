@@ -4,7 +4,7 @@
 // (uploads/uploads.ts).
 
 import { sniffImage } from "../images.ts";
-import { type Area, type Documents, type DocumentText, type Look, type Source, Unreadable } from "../uploads/documents.ts";
+import { type Area, type Documents, type DocumentText, type Look, type Source, NotNow, Unreadable } from "../uploads/documents.ts";
 
 const MIB = 1024 * 1024;
 export interface ConvertLimits {
@@ -33,7 +33,7 @@ const LABELS: Record<string, string> = {
 };
 const UNITS = ["page", "sheet", "slide", "chapter", "file", "document"] as const;
 
-const DOWN = "Documents can't be read right now. It's kept; upload it again later to have it read.";
+const DOWN = "Documents can't be read right now. It's kept, and it's read as soon as that works again.";
 /** Why a file can't be read. */
 const TROUBLE: Record<string, string> = {
   password: "It's locked with a password. Upload it without one to have it read.",
@@ -171,10 +171,10 @@ export class Converter implements Documents {
 
 /** For the person and the model. What isn't on the list is our trouble: it goes to the log, without anything of the file. */
 function unreadable(err: unknown): Unreadable {
-  if (err instanceof Refused && Object.hasOwn(TROUBLE, err.why)) return new Unreadable(TROUBLE[err.why]);
+  if (err instanceof Refused && Object.hasOwn(TROUBLE, err.why)) return new (err.why === "busy" ? NotNow : Unreadable)(TROUBLE[err.why]);
   const late = err instanceof Error && err.name === "TimeoutError";
   console.warn(`convert: ${late ? "no answer in time" : err instanceof Refused ? "it failed" : err instanceof Error ? err.message.slice(0, 200) : "unknown"}`);
-  return new Unreadable(late ? TROUBLE.late : DOWN);
+  return late ? new Unreadable(TROUBLE.late) : new NotNow(DOWN);
 }
 
 async function whole(res: Response, most: number): Promise<Buffer> {
