@@ -99,8 +99,9 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export const worked = (s: Step) => s.status === "done" && !s.skipped && !s.view?.error;
 
 /** The kind of row a step makes: searches, page reads ("Read" and "Couldn't read" alike), others. */
-export const stepKind = (s: Step): "search" | "page" | "file" | "python" | "other" =>
-  s.name === "web_search" ? "search" : s.name === "open_page" ? "page" : FILE_TOOLS.has(s.name) ? "file" : s.name === "run_python" ? "python" : "other";
+export const stepKind = (s: Step): "search" | "page" | "file" | "python" | "chats" | "other" =>
+  s.name === "web_search" ? "search" : s.name === "open_page" ? "page" : FILE_TOOLS.has(s.name) ? "file" : s.name === "run_python" ? "python" : CHAT_TOOLS.has(s.name) ? "chats" : "other";
+const CHAT_TOOLS = new Set(["search_chats", "open_chat"]);
 const FILE_TOOLS = new Set(["read", "ls", "view", "search", "write", "edit", "move", "copy", "delete"]);
 
 export type Row =
@@ -136,7 +137,7 @@ export const seconds = (ms: number) => {
 
 /** One part of the folded line, with the icon it gets. */
 export interface SummaryPart {
-  kind: "thought" | "search" | "page" | "file" | "python" | "step";
+  kind: "thought" | "search" | "page" | "file" | "python" | "chats" | "step";
   text: string;
 }
 /** The folded line: "Thought for 6 s", "3 searches", "1 page", with only the parts that apply. */
@@ -156,7 +157,11 @@ export function foldSummary(p: { thought: boolean; thinkingMs: number | null; st
   add("file", files, "file", "files");
   const runs = ok.filter((s) => s.name === "run_python").length;
   add("python", runs, "Python run", "Python runs");
-  add("step", ok.length - searches - pages - onFiles.length - runs, "step", "steps");
+  // Different ones: a chat that was found and then read is one.
+  const looks = ok.filter((s) => s.view?.kind === "chats");
+  const chats = new Set(looks.flatMap((s) => (s.view?.kind === "chats" ? (s.view.chats ?? []) : [])).map((c) => c.id)).size;
+  if (looks.length) parts.push({ kind: "chats", text: chats ? plural(chats, "chat", "chats") : "Searched chats" });
+  add("step", ok.length - searches - pages - onFiles.length - runs - looks.length, "step", "steps");
   // Nothing worked and no thinking: still a line to open, to see what was tried.
   if (!parts.length) add("step", p.steps.length, "step", "steps");
   return parts;

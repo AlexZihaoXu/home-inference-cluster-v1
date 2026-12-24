@@ -8,7 +8,7 @@ import { Conversation, ConversationContent, ConversationScrollButton } from "@/c
 import { Message, MessageActions, MessageContent } from "@/components/ai-elements/message";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { Button } from "@/components/ui/button";
-import { api, type Attachment, type FileAction, type FileCardInfo, type FileDraft, type ChatMessage, type ChatSummary, type ChatView, type Source, type Step } from "@/lib/api";
+import { api, type Attachment, type FileAction, type FileCardInfo, type FileDraft, type ChatMessage, type SearchAnswer, type ChatSummary, type ChatView, type Source, type Step } from "@/lib/api";
 import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useRun, type LiveRun } from "@/lib/use-run";
 import { useSmoothText } from "@/lib/use-smooth-text";
@@ -33,6 +33,7 @@ import { LiveStats } from "./LiveStats";
 import { BeforeWriting } from "./BeforeWriting";
 import { type SourceIds, SourceIdsContext, type SourceMap, SourcesContext, sourceKey } from "./SourceChip";
 import { markersToLinks } from "@/lib/citations";
+import { type ChatSearch, ChatSearchContext, SearchCard } from "./ChatSearch";
 import { RunPictures } from "./PythonStep";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine, SummaryLine } from "./WebSteps";
 import { Later } from "./Later";
@@ -67,7 +68,7 @@ async function mathFor(v: ChatView) {
 }
 
 export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatSummary | null) => void }) {
-  const { product, effort, navigate, refreshChats, patchChat, notify, chatVersion } = useApp();
+  const { product, effort, navigate, refreshChats, patchChat, askBeforeSearch, notify, chatVersion } = useApp();
   const [view, setView] = useState<ChatView | null>(null);
   const [missing, setMissing] = useState(false);
   /** The run being followed: 0 for none, else its number. */
@@ -218,6 +219,25 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     api.stop(chatId).catch((err: Error) => notify(err.message));
   });
 
+  const searchAllowed = view?.chat.searchAllowed === true;
+  const answerSearch = useStable(async (question: string, a: SearchAnswer) => {
+    try {
+      await api.answerSearch(chatId, question, a);
+      if (a !== "chat") return;
+      patchChat(chatId, { searchAllowed: true });
+      setView((v) => (v ? { ...v, chat: { ...v.chat, searchAllowed: true } } : v));
+      onChat(view ? { ...view.chat, searchAllowed: true } : null);
+    } catch (err) {
+      notify((err as Error).message);
+      void load(); // it was answered elsewhere, or it's over
+      throw err;
+    }
+  });
+  const search = useMemo<ChatSearch>(
+    () => ({ allowed: searchAllowed, answer: answerSearch, askAgain: () => void askBeforeSearch({ id: chatId }), openChat: (id) => navigate(`/c/${id}`) }),
+    [searchAllowed, answerSearch, askBeforeSearch, chatId, navigate],
+  );
+
   // A widget's follow-up button: the same as typing its question.
   const ask = useStable((text: string) => void onSend(text, []));
 
@@ -293,6 +313,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   }
 
   return (
+    <ChatSearchContext.Provider value={search}>
     <FileActions chatId={chatId} incognito={view?.chat.incognito ?? false} api={filesApi} folders={folders} busy={busy}>
     <div className="flex min-h-0 flex-1 flex-col">
       <Conversation resize={landed === chatId ? "smooth" : "instant"}>
@@ -370,12 +391,14 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
       </PanelHost>
     </div>
     </FileActions>
+    </ChatSearchContext.Provider>
   );
 }
 
 /** The last messages of a chat are drawn at once when it's opened; those before them a bit later. */
 const NEAR = 6;
 const NO_DRAFTS: FileDraft[] = [];
+const NO_STEPS: Step[] = [];
 const NO_CARDS: FileCardInfo[] = [];
 const NO_FOLDERS: string[] = [];
 const OFFLINE = "The model is offline";
@@ -677,6 +700,7 @@ const AssistantMessage = memo(function AssistantMessage({
             ))}
           </ReplySteps>
         )}
+        <SearchCard steps={live?.steps ?? NO_STEPS} />
         <RunPictures steps={allSteps} live={wasLive.current} className={answer.text.trim() || streaming ? "mb-3" : "mb-1"} />
         {dot && (
           <div className="relative my-2">

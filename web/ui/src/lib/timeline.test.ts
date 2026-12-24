@@ -86,6 +86,15 @@ describe("foldSummary: only what worked", () => {
   });
 });
 
+describe("foldSummary: one's other chats", () => {
+  const found = (name: string, ids: string[]): Step => ({ ...step(name, 0, 0, name), view: { kind: "chats", way: "search", ended: "found", count: ids.length, chats: ids.map((id) => ({ id, title: id, at: 1 })) } });
+  test("each chat once, also when nothing was found, and not when it wasn't allowed", () => {
+    expect(line({ thought: false, thinkingMs: null, steps: [found("search_chats", ["a", "b"]), found("open_chat", ["a"])] })).toBe("2 chats");
+    expect(line({ thought: false, thinkingMs: null, steps: [found("search_chats", []), step("p", 0, 0, "open_page")] })).toBe("1 page · Searched chats");
+    expect(line({ thought: false, thinkingMs: null, steps: [{ ...step("search_chats", 0, 0, "search_chats"), status: "error", view: { kind: "chats", way: "search", ended: "denied" } }] })).toBe("1 step");
+  });
+});
+
 describe("groupRows", () => {
   const th = (k: number): TimelineItem => ({ kind: "thinking", key: `th${k}`, round: k, text: "t", offset: 0, end: 1, ms: 1 });
   const tx = (k: number): TimelineItem => ({ kind: "text", key: `tx${k}`, round: k, text: "x", offset: 0 });

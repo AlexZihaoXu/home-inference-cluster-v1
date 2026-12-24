@@ -13,14 +13,14 @@ import { api, type ChatSummary, type SearchResult } from "@/lib/api";
 import { lastUsedLabel, separatorLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
-import { LinkIcon, PencilIcon, PinIcon, PinOffIcon, SearchIcon, Trash2Icon } from "lucide-react";
+import { LinkIcon, MessageCircleQuestionMarkIcon, PencilIcon, PinIcon, PinOffIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 /** How an entry of a menu looks. */
 export const MENU_ITEM = "cursor-pointer gap-3 rounded-lg px-2.5 py-2 text-[14px] [&_svg:not([class*='size-'])]:size-[17px]";
 
 export function ChatMenuItems({ chat }: { chat: ChatSummary }) {
-  const { togglePin, setDialog } = useApp();
+  const { togglePin, askBeforeSearch, setDialog } = useApp();
   const item = MENU_ITEM;
   return (
     <>
@@ -38,6 +38,13 @@ export function ChatMenuItems({ chat }: { chat: ChatSummary }) {
         <LinkIcon />
         Copy link
       </DropdownMenuItem>
+      {/* Only where it was allowed for good: takes that back. */}
+      {chat.searchAllowed && (
+        <DropdownMenuItem className={item} onSelect={() => void askBeforeSearch(chat)}>
+          <MessageCircleQuestionMarkIcon />
+          Ask before searching chats
+        </DropdownMenuItem>
+      )}
       <DropdownMenuSeparator />
       <DropdownMenuItem
         className={cn(item, "text-destructive focus:text-destructive [&_svg]:!text-destructive")}

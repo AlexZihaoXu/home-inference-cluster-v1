@@ -7,7 +7,7 @@ import { Pace, type Round as TurnRound } from "../../../shared/pace";
 import { behind, catchUp } from "./behind";
 import { prefs } from "./prefs";
 import { checkSession } from "./session";
-import type { AnswerStats, FileDraft, Phase, Progress, Round, RunSnapshot, Step, StepView } from "./api";
+import type { AnswerStats, FileDraft, Phase, Progress, Round, RunSnapshot, SearchQuestion, Step, StepView } from "./api";
 
 export interface LiveRun {
   runId: string;
@@ -286,7 +286,7 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
           const has = cur.steps.some((s) => s.id === d.id);
           if (!has && stage !== "writing") return;
           const steps = has
-            ? cur.steps.map((s) => (s.id === d.id && s.status === "running" ? { ...s, stage } : s))
+            ? cur.steps.map((s) => (s.id === d.id && s.status === "running" ? { ...s, stage, ...(d.ask ? { ask: d.ask as SearchQuestion } : {}) } : s))
             : [...cur.steps, { id: String(d.id), name: String(d.name), args: {}, at: Number(d.at) || 0, status: "running" as const, stage, view: null, turn: Number(d.turn) || 0 }];
           commit({ ...cur, phase: "tool", steps });
         });

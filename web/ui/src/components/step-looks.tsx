@@ -1,11 +1,11 @@
 // How each tool's step looks: its words, its icon, and how the icon moves while the tool works (index.css, .step-*). A new
 // tool is one entry here. What a step shows when it's opened is in WebSteps.tsx (StepDetails).
 
-import type { FileStepView, PythonStepView, Step } from "@/lib/api";
+import type { ChatsStepView, FileStepView, PythonStepView, Step } from "@/lib/api";
 import { hostOf } from "@/lib/steps";
 import { cn } from "@/lib/utils";
 import {
-  CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
+  CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, MessageCircleQuestionMarkIcon, MessagesSquareIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -42,7 +42,7 @@ const given = (s: Step) => {
 /** "KeyError: 'b'", the line of a traceback that says it. */
 const reason = (v: PythonStepView) => v.error?.split("\n").reverse().find((l) => /^\w/.test(l)) ?? "";
 function pythonSays(s: Step): { verb: string; what: string } | null {
-  if (s.status === "running") return s.stage && s.stage !== "running" ? { verb: { writing: "Writing Python", waiting: "Waiting to run Python", starting: "Starting Python" }[s.stage], what: given(s) } : null;
+  if (s.status === "running") return s.stage && s.stage !== "running" && s.stage !== "asking" ? { verb: { writing: "Writing Python", waiting: "Waiting to run Python", starting: "Starting Python" }[s.stage], what: given(s) } : null;
   const v = s.view?.kind === "python" ? s.view : null;
   if (s.status !== "error") return null;
   switch (v?.ended) {
@@ -54,6 +54,15 @@ function pythonSays(s: Step): { verb: string; what: string } | null {
     default: return null;
   }
 }
+
+const looked = (s: Step): ChatsStepView | null => (s.view?.kind === "chats" ? s.view : null);
+/** Nothing was looked at, because the person didn't allow it: no error. */
+const refused = (s: Step) => ["denied", "unanswered", "stopped"].includes(looked(s)?.ended ?? "");
+const chatWords = (asking: string, didnt: string, what: (s: Step) => string) => (s: Step) =>
+  s.status === "running" && s.stage === "asking" ? { verb: asking, what: what(s) } : s.status === "error" && !s.skipped && (!s.view || refused(s)) ? { verb: didnt, what: what(s) } : null;
+const words = (s: Step) => looked(s)?.query ?? String(s.args.query ?? "");
+const chatTitle = (s: Step) => looked(s)?.chats?.[0]?.title ?? s.ask?.title ?? (looked(s)?.ended === "found" ? "that you deleted since" : "");
+const asks = (Icon: LucideIcon, motion: string) => (p: { className: string }, s: Step) => (s.stage === "asking" ? <MessageCircleQuestionMarkIcon className={cn(p.className, "step-asks")} /> : <Icon className={cn(p.className, motion)} />);
 
 const LOOKS: Record<string, Look> = {
   web_search: { words: ["Searching:", "Searched:", "Search failed:"], Icon: SearchIcon, motion: "searching", what: (s) => (s.view?.kind === "search" ? s.view.query : String(s.args.query ?? "")) },
@@ -67,6 +76,8 @@ const LOOKS: Record<string, Look> = {
   move: { words: ["Moving", "Moved", "Couldn't move"], Icon: FolderInputIcon, motion: "step-moves", what: moved },
   copy: { words: ["Copying", "Copied", "Couldn't copy"], Icon: CopyIcon, motion: "step-copies", what: moved },
   delete: { words: ["Asking to delete", "Asked to delete", "Couldn't ask to delete"], Icon: Trash2Icon, motion: "step-asks", what: path },
+  search_chats: { words: ["Searching your chats for", "Searched your chats for", "Couldn't search your chats for"], Icon: MessagesSquareIcon, motion: asks(SearchIcon, "searching"), what: words, says: chatWords("Asking to search your chats for", "Didn't search your chats for", words) },
+  open_chat: { words: ["Reading the chat", "Read the chat", "Couldn't read a chat"], Icon: MessagesSquareIcon, motion: (p, s) => (s.stage === "asking" ? asks(SearchIcon, "")(p, s) : <ScanTextIcon on {...p} />), what: chatTitle, says: chatWords("Asking to read the chat", "Didn't read the chat", chatTitle) },
   run_python: {
     words: ["Running Python", "Ran Python", "Couldn't run Python"], Icon: CodeXmlIcon, what: (s) => (s.status === "error" ? "" : given(s)), says: pythonSays,
     motion: (p, s) => (s.stage === "writing" ? <WritingIcon on {...p} /> : s.stage === "waiting" ? <HourglassIcon {...p} /> : <CodeIcon on {...p} />),
@@ -90,7 +101,7 @@ export function wordsOf(step: Step): { verb: string; what: string } {
 export function StepIcon({ step, live }: { step: Step; live: boolean }) {
   const look = lookOf(step.name);
   const running = step.status === "running";
-  const Still = step.skipped ? CircleSlashIcon : step.status === "error" ? TriangleAlertIcon : look.Icon;
+  const Still = step.skipped || refused(step) ? CircleSlashIcon : step.status === "error" ? TriangleAlertIcon : look.Icon;
   const size = "size-3.5";
   return (
     <span className="step-icon" data-running={running || undefined} aria-hidden>
