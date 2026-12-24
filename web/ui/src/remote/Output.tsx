@@ -47,16 +47,16 @@ function useEnd(what: string) {
   return { area, onScroll };
 }
 
-/** `command`: said above it, if the line that opens this can't show all of it. */
-export function Output({ text, cut, live, command, diff }: { text: string; cut?: boolean; live?: boolean; command?: string; diff?: boolean }) {
+/** `command`: said above it, if the line that opens this can't show all of it. `empty`: what is said when there is no text. */
+export function Output({ text, cut, live, command, diff, empty, fill }: { text: string; cut?: boolean; live?: boolean; command?: string; diff?: boolean; empty?: string; /** As high as its place. */ fill?: boolean }) {
   const shown = plain(text);
   const { area, onScroll } = useEnd(shown);
   return (
-    <div className="remote-out" data-live={live || undefined}>
+    <div className="remote-out" data-live={live || undefined} data-fill={fill || undefined}>
       <div ref={area} onScroll={onScroll} tabIndex={0} role="group" aria-label="Output" className="remote-out-scroll thin-scroll">
         {command && <pre className="remote-out-command">{command}</pre>}
         {cut && <p className="remote-out-cut">Only the end is shown.</p>}
-        {diff ? <Diff text={shown} /> : shown ? <pre>{shown}</pre> : !command && <p className="remote-out-cut !pb-0">Nothing was written.</p>}
+        {diff ? <Diff text={shown} /> : shown ? <pre>{shown}</pre> : (empty || !command) && <p className="remote-out-cut !pb-0">{empty ?? "Nothing was written."}</p>}
       </div>
     </div>
   );

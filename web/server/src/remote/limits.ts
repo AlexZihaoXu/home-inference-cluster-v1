@@ -14,6 +14,8 @@ export const MAX_LIVE = 10;
 /** Connections that haven't said who they are, from one address and from all. Over the first a new one is refused, over the second
  * the oldest goes: whoever is really a pi says so at once. */
 export const MAX_NEW = { address: 20, all: 200 };
+/** Pages that look at what a command of one session writes. The package takes 8. */
+export const MAX_LOOKS = 8;
 /** Commands on their way to one session. */
 export const MAX_COMMANDS = 20;
 /** Characters of a message for pi, or of a written answer. */

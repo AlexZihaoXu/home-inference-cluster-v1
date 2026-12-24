@@ -8,6 +8,7 @@ import type { Computer } from "./computer.ts";
 import { oneLine, plain, webAddress, type Ended, type Facts, type State } from "./protocol.ts";
 import type { Setup } from "./remove.ts";
 import { hideSecrets } from "./secrets.ts";
+import type { Watch } from "./watch.ts";
 
 export interface Now { state: State; since: number; ended?: Ended }
 /** What sharing needs from pi. */
@@ -28,6 +29,8 @@ export interface Host {
 }
 export interface ShareOptions {
   setup: Setup; key: string; computer: Computer; feed: Feed; host: Host;
+  /** The commands in the background. */
+  watch: Watch;
   /** After /reload: nobody has to be told that it goes on. */
   quiet?: boolean;
   /** It was shared when it was open the last time: only goes on for the same person. */
@@ -53,6 +56,8 @@ export class Share {
   private readonly link: Link;
   private told: boolean;
   private known = "";
+  /** The state that was told last. */
+  private stated = "";
   private readonly seen: string[] = [];
   private away: ReturnType<typeof setTimeout> | undefined;
   private readonly first: ReturnType<typeof setTimeout>;
@@ -66,17 +71,18 @@ export class Share {
       url: `${o.setup.address.replace(/^http/, "ws")}/v1/remote`,
       ...(o.make ? { make: o.make } : {}),
       hello: () => {
-        const { state, since, ended } = o.host.now(), facts = this.facts();
+        const state = this.state(), facts = this.facts();
         this.known = JSON.stringify(facts);
+        this.stated = JSON.stringify(state);
         return {
           t: "hello", v: 1, key: o.key, device: { id: device, name: oneLine(hostname(), 100), os: OS[process.platform] ?? process.platform },
           session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()) },
-          state, since, ...(ended ? { ended } : {}), facts, replies: true, can: ["name"],
+          ...state, facts, replies: true, can: ["name", "programs"],
         };
       },
       hear: (m) => this.hear(m),
       up: (on) => this.connected(on),
-      lost: () => o.feed.again(),
+      lost: () => { o.feed.again(); o.watch.again(); },
       beat: (ms) => { this.slow = ms === null; if (ms !== null) this.ms = ms; o.host.changed(); },
     });
     this.first = setTimeout(() => { if (!this.up && !this.told) o.host.show(look.notReached()); }, 4000);
@@ -101,8 +107,12 @@ export class Share {
   private connected(on: boolean): void {
     this.up = on;
     this.slow = false;
-    if (on) { clearTimeout(this.away); this.gone = false; }
-    else { this.ms = undefined; this.pages = 0; this.o.feed.close(); this.leave(); }
+    if (on) {
+      clearTimeout(this.away);
+      this.gone = false;
+      // It may have changed since the first message, before the server took anything.
+      if (JSON.stringify(this.state()) !== this.stated) this.sayState();
+    } else { this.ms = undefined; this.pages = 0; this.o.feed.close(); this.o.watch.close(); this.leave(); }
     this.o.host.changed();
   }
 
@@ -112,7 +122,10 @@ export class Share {
   forget(): void { try { this.o.computer.forget(this.o.host.session.id); } catch { /* the file can't be written */ } }
 
   say(m: { t: string } & Record<string, unknown>): void { this.link.send(m); }
-  sayState(): void { const n = this.o.host.now(); this.say({ t: "state", state: n.state, since: n.since, ...(n.ended ? { ended: n.ended } : {}) }); }
+  private state() { const n = this.o.host.now(); return { state: n.state, since: n.since, ...(n.ended ? { ended: n.ended } : {}), running: this.o.watch.running }; }
+  sayState(): void { const s = this.state(); this.stated = JSON.stringify(s); this.say({ t: "state", ...s }); }
+  /** A command in the background began, ends or is over. */
+  sayPrograms(): void { if (JSON.stringify(this.state()) !== this.stated) this.sayState(); this.o.watch.changed(); }
   /** Only when one is different. */
   sayFacts(): void {
     const facts = this.facts(), now = JSON.stringify(facts);
@@ -123,7 +136,7 @@ export class Share {
   // ---- the server ----
 
   private hear(m: Heard): void {
-    const { host, feed } = this.o;
+    const { host, feed, watch } = this.o;
     switch (m.t) {
       case "welcome": {
         clearTimeout(this.first);
@@ -140,11 +153,13 @@ export class Share {
         break;
       }
       case "no": if (m.code === "off") this.forget(); if (typeof m.retry !== "number") host.ended(look.refused(String(m.code))); break;
-      case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) feed.view(m.viewer); break;
+      case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) { feed.view(m.viewer); watch.tell(); } break;
+      case "look": if (typeof m.id === "string" && m.id.length <= 200) watch.look(m.id, m.program); break;
+      case "unlook": if (typeof m.id === "string") watch.unlook(m.id); break;
       case "close": if (typeof m.viewer === "string") feed.unview(m.viewer); break;
       case "watching": this.pages = typeof m.n === "number" && m.n > 0 ? Math.min(999, Math.floor(m.n)) : 0; host.changed(); break;
       case "off": this.forget(); this.ack(m, undefined); host.ended(look.stoppedThere()); break;
-      case "send": case "answer": case "stop": case "name": this.command(m);
+      case "send": case "answer": case "stop": case "name": case "end": this.command(m);
     }
   }
   private ack(m: Heard, why: string | undefined): void { this.say({ t: "ack", id: m.id, ok: why === undefined, ...(why ? { why } : {}) }); }
@@ -154,6 +169,12 @@ export class Share {
     // The same one again is only confirmed again.
     if (this.seen.includes(m.id)) { this.ack(m, undefined); return; }
     const { host } = this.o;
+    if (m.t === "end") {
+      // It's answered when it has ended, which can take some seconds.
+      this.done(m.id);
+      void this.o.watch.end(m.program).catch(() => "stays").then((why) => this.ack(m, why));
+      return;
+    }
     let why: string | undefined;
     if (m.t === "stop") host.stop();
     else if (m.t === "name") { const name = oneLine(m.text, 100); if (name) host.rename(name); else why = "empty"; }
@@ -164,9 +185,10 @@ export class Share {
       const text = plain(m.text);
       why = text.trim() === "" ? "empty" : host.send(text);
     }
-    if (why === undefined) { this.seen.push(m.id); if (this.seen.length > 200) this.seen.shift(); }
+    if (why === undefined) this.done(m.id);
     this.ack(m, why);
   }
+  private done(id: string): void { this.seen.push(id); if (this.seen.length > 200) this.seen.shift(); }
 
   /** `why`: "off" when it isn't shared any more, "closed" when the session isn't open any more, nothing when it goes on. */
   close(why?: "off" | "closed"): Promise<void> {
@@ -174,6 +196,7 @@ export class Share {
     clearTimeout(this.away);
     this.up = false;
     this.o.feed.close();
+    this.o.watch.close();
     return this.link.stop(why ? { t: "bye", why } : undefined);
   }
 }

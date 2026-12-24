@@ -87,14 +87,25 @@ function result(v: unknown): Array<{ url: string; title: string; text?: string; 
   return url === undefined ? [] : [{ url, title: line((v as Json).title, 300) ?? "", text: text((v as Json).text, 2000), date: line((v as Json).date, 40) }];
 }
 
-export interface State { state: "working" | "question" | "idle"; since: number; ended?: "done" | "stopped" | "error" }
+const PROGRAM = ["running", "stopping", "done", "failed", "stopped", "time"] as const;
+/** The commands in the background, at most as many as the page can show. */
+export const programs = (v: unknown): Json[] =>
+  (Array.isArray(v) ? v.slice(0, 50) : []).flatMap((p) => {
+    const [name, state] = isObject(p) ? [id(p.id, 40), oneOf(p.state, PROGRAM)] : [];
+    return name === undefined || !state ? [] : [{ id: name, command: shown((p as Json).command, 4000).text, state, ms: number((p as Json).ms) ?? 0, code: number((p as Json).code), left: (p as Json).left === true || undefined }];
+  });
+/** A piece of what one writes. */
+export const output = (v: unknown) => text(v) ?? "";
+
+/** `running`: commands in the background; undefined: this package doesn't tell. */
+export interface State { state: "working" | "question" | "idle"; since: number; ended?: "done" | "stopped" | "error"; running?: number }
 export interface Facts { model: string | null; level: string | null; context: { used: number; size: number } | null }
 
 /** Null: that's no state. */
 export function state(v: unknown): State | null {
   const s = isObject(v) ? oneOf(v.state, ["working", "question", "idle"]) : undefined;
   if (!isObject(v) || !s) return null;
-  return { state: s, since: number(v.since) ?? Date.now(), ended: s === "idle" ? oneOf(v.ended, ["done", "stopped", "error"]) : undefined };
+  return { state: s, since: number(v.since) ?? Date.now(), ended: s === "idle" ? oneOf(v.ended, ["done", "stopped", "error"]) : undefined, running: v.running === undefined ? undefined : Math.min(number(v.running) ?? 0, 99) };
 }
 
 /** With what was known before: a message has only what changed. */
