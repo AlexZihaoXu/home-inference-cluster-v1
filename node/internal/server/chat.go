@@ -26,6 +26,7 @@ type chatBody struct {
 	Model         string          `json:"model"`
 	Messages      json.RawMessage `json:"messages"`
 	Thread        *threadBody     `json:"thread"`
+	Keep          *keepBody       `json:"keep"`
 	Stream        bool            `json:"stream"`
 	StreamOptions *struct {
 		IncludeUsage bool `json:"include_usage"`
@@ -204,7 +205,7 @@ func (b *chatBody) thread(key string) (scope string, base *threads.Name, _ *APIE
 }
 
 // conversation puts the messages together, with those that are remembered.
-func (s *Server) conversation(b *chatBody, m *models.Model, scope string, base *threads.Name) (*threads.Conversation, *APIError) {
+func (s *Server) conversation(b *chatBody, m *models.Model, scope string, base *threads.Name, keep string) (*threads.Conversation, *APIError) {
 	added, e := readMessages(b.Messages, m, base != nil)
 	if e != nil {
 		return nil, e
@@ -217,7 +218,7 @@ func (s *Server) conversation(b *chatBody, m *models.Model, scope string, base *
 		}
 		return c, nil
 	}
-	c, err := s.Threads.Open(scope, base, added, int64(s.Cfg.Limits.MaxBodyMiB)<<20)
+	c, err := s.Threads.Open(scope, base, added, int64(s.Cfg.Limits.MaxBodyMiB)<<20, keep)
 	switch {
 	case errors.Is(err, threads.ErrTooLarge):
 		return nil, s.tooLarge()
@@ -267,7 +268,7 @@ type prepared struct {
 	done     func()        // to be called when the request is over
 }
 
-func (s *Server) prepare(b *chatBody, key string) (*prepared, *APIError) {
+func (s *Server) prepare(b *chatBody, key, keep string) (*prepared, *APIError) {
 	m := s.model(b.Model)
 	if m == nil {
 		e := apiErr(404, "model_not_found", fmt.Sprintf("model %q is not served by this node", b.Model))
@@ -322,7 +323,7 @@ func (s *Server) prepare(b *chatBody, key string) (*prepared, *APIError) {
 		return nil, bad("max_completion_tokens", fmt.Sprintf("must be 1..%d (counts thinking and answer)", st.MaxContext))
 	}
 	r := engine.ChatRequest{Model: m.ID, MaxTokens: maxTok, Seed: b.Seed,
-		Tools: b.Tools, ToolChoice: b.ToolChoice, ResponseFormat: b.ResponseFormat, PauseAfter: pause}
+		Tools: b.Tools, ToolChoice: b.ToolChoice, ResponseFormat: b.ResponseFormat, PauseAfter: pause, Keep: keep}
 	pick := func(v, d *float64) *float64 {
 		if v != nil {
 			return v
@@ -359,7 +360,7 @@ func (s *Server) prepare(b *chatBody, key string) (*prepared, *APIError) {
 		p.warnings = append(p.warnings, warning{Code: "reasoning_effort_adjusted", Message: p.effort.Note})
 	}
 	// Last: only what is fine in every other way is remembered.
-	c, e := s.conversation(b, m, scope, base)
+	c, e := s.conversation(b, m, scope, base, keep)
 	if e != nil {
 		return nil, e
 	}
@@ -527,7 +528,22 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, e)
 		return
 	}
-	p, e := s.prepare(&b, actorOf(r).key.Name)
+	key, keep := actorOf(r).key.Name, ""
+	if b.Keep != nil {
+		if !keepPattern.MatchString(b.Keep.ID) {
+			writeError(w, r, bad("keep.id", "1 to 128 of A-Z a-z 0-9 _ -"))
+			return
+		}
+		keep = keepOf(key, b.Keep.ID)
+	}
+	// Before anything of it is remembered.
+	kept, leave, ok := s.keeps.enter(r.Context(), keep)
+	if !ok {
+		writeError(w, r, deletedErr())
+		return
+	}
+	defer leave()
+	p, e := s.prepare(&b, key, keep)
 	if e != nil {
 		writeError(w, r, e)
 		return
@@ -536,8 +552,14 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	if p.thread != nil {
 		w.Header().Set("X-Thread", p.thread.String()) // on whatever is answered: it's remembered now
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(s.Cfg.Limits.RequestTimeoutS)*time.Second)
+	ctx, cancel := context.WithTimeout(kept, time.Duration(s.Cfg.Limits.RequestTimeoutS)*time.Second)
 	defer cancel()
+	why := func(err error, e *APIError) *APIError {
+		if err != nil && errors.Is(context.Cause(ctx), errDeleted) {
+			return deletedErr()
+		}
+		return e
+	}
 
 	id, created := newCompletionID(), time.Now().Unix()
 	fp := s.fingerprint(p.model)
@@ -590,7 +612,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	place, err := s.Engine.Acquire(ctx, onQueue)
 	if err != nil {
-		ae := acquireErr(err)
+		ae := why(err, acquireErr(err))
 		if sse != nil {
 			ae.RequestID = requestID(r)
 			sse.event("", map[string]any{"error": ae})
@@ -678,7 +700,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 				return // client went away; the engine request was cancelled with it
 			}
 			s.Engine.Recent().Fail()
-			ae := engineErr(err)
+			ae := why(err, engineErr(err))
 			ae.RequestID = requestID(r)
 			sse.event("", map[string]any{"error": ae})
 			return
@@ -730,7 +752,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Engine.Recent().Fail()
-		writeError(w, r, engineErr(err))
+		writeError(w, r, why(err, engineErr(err)))
 		return
 	}
 	s.Engine.Recent().Add(final.Timings)

@@ -16,6 +16,10 @@
 //	anything else: think "hmm " pieces (unless reasoning_effort is none or absent), then answer
 //	           "effort=<reasoning_effort>", plus " images=N" when user messages held N image parts
 //
+// It forgets conversations (keep, DELETE /v1/conversations/{id}; recorded in events.log as "forget <id>"): their requests end
+// or are refused with 410, and their paused replies are gone. FAKE_NO_FORGET=1: like an older build, which can't. FAKE_FORGET_FAIL=n:
+// the first n deletions fail.
+//
 // "count:N" can be paused and resumed like the engine's replies (pause_after, resume_id, DELETE); a resume_id works once.
 //
 // Like the engine, it refuses (400) image parts without --mmproj, and image parts outside user messages. The image
@@ -87,8 +91,9 @@ func Main() {
 	mmproj := get("--mmproj") != ""
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		can := os.Getenv("FAKE_NO_FORGET") == ""
 		if get("--slot-ctx") == "" { // like a build that does not know it
-			w.Write([]byte(`{"status":"ok","slots":2}`))
+			fmt.Fprintf(w, `{"status":"ok","slots":2,"forget":%t}`, can)
 			return
 		}
 		var list []string
@@ -97,7 +102,7 @@ func Main() {
 			busy := i == len(sizes)-1 && len(large) > 0
 			list = append(list, fmt.Sprintf(`{"ctx":%s,"tokens":%d,"busy":%t}`, n, 100*i, busy))
 		}
-		fmt.Fprintf(w, `{"status":"ok","slots":%d,"slot_list":[%s],"kv_token_bytes":6400,"state_bytes":1000}`, len(sizes), strings.Join(list, ","))
+		fmt.Fprintf(w, `{"status":"ok","slots":%d,"slot_list":[%s],"kv_token_bytes":6400,"state_bytes":1000,"forget":%t}`, len(sizes), strings.Join(list, ","), can)
 	})
 	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) { chat(w, r, model, mmproj) })
 	mux.HandleFunc("DELETE /v1/chat/completions/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -108,6 +113,28 @@ func Main() {
 		}
 		w.Write([]byte(`{"deleted":true}`))
 	})
+	if os.Getenv("FAKE_NO_FORGET") == "" {
+		var fails atomic.Int64
+		n, _ := strconv.Atoi(os.Getenv("FAKE_FORGET_FAIL"))
+		fails.Store(int64(n))
+		mux.HandleFunc("DELETE /v1/conversations/{id}", func(w http.ResponseWriter, r *http.Request) {
+			id := r.PathValue("id")
+			record("events.log", "forget "+id)
+			forgotten.Store(id, true)
+			if fails.Add(-1) >= 0 {
+				w.WriteHeader(500)
+				w.Write([]byte(`{"error":{"message":"2 files could not be removed or written","type":"server_error","code":"not_forgotten"}}`))
+				return
+			}
+			paused.Range(func(k, v any) bool {
+				if v.(counting).keep == id {
+					paused.Delete(k)
+				}
+				return true
+			})
+			w.Write([]byte(`{"deleted":true}`))
+		})
+	}
 	fmt.Fprintln(os.Stderr, "[nc-http] fake engine listening")
 	err := http.ListenAndServe("127.0.0.1:"+get("--port"), mux)
 	fmt.Fprintln(os.Stderr, "fake:", err)
@@ -146,11 +173,15 @@ func imageURLs(msgs []struct {
 }
 
 // A paused "count:N": where it stands and its own token limit.
-type counting struct{ at, n, max int }
+type counting struct {
+	at, n, max int
+	keep       string
+}
 
 var (
-	paused   sync.Map // resume_id -> counting
-	pausedID atomic.Int64
+	paused    sync.Map // resume_id -> counting
+	forgotten sync.Map // keep id -> true
+	pausedID  atomic.Int64
 )
 
 // Who has the large slot, and how many wait for it.
@@ -205,6 +236,9 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 		Pause     int    `json:"pause_after"`
 		Resume    string `json:"resume_id"`
 		Say       bool   `json:"say_waiting"`
+		Keep      struct {
+			ID string `json:"id"`
+		} `json:"keep"`
 	}
 	raw := map[string]any{}
 	dec := json.NewDecoder(r.Body)
@@ -221,8 +255,15 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 	images, imgErr := imageURLs(req.Messages, mmproj)
 	if os.Getenv("FAKE_RECORD") != "" {
 		rec, _ := json.Marshal(map[string]any{"keys": keys, "reasoning_effort": req.Effort, "stream": req.Stream,
-			"max_completion_tokens": req.MaxTokens, "temperature": raw["temperature"], "images": images, "messages": raw["messages"]})
+			"max_completion_tokens": req.MaxTokens, "temperature": raw["temperature"], "images": images, "messages": raw["messages"], "keep": raw["keep"]})
 		record("requests.jsonl", string(rec))
+	}
+	const deleted = `{"error":{"message":"This conversation was deleted","type":"invalid_request_error","code":"conversation_deleted"}}`
+	isGone := func() bool { _, ok := forgotten.Load(req.Keep.ID); return ok }
+	if isGone() {
+		w.WriteHeader(410)
+		w.Write([]byte(deleted))
+		return
 	}
 	if imgErr != "" {
 		w.WriteHeader(400)
@@ -262,7 +303,7 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 	var count counting
 	if n, ok := strings.CutPrefix(last, "count:"); ok {
 		count.n, _ = strconv.Atoi(n)
-		count.max = max
+		count.max, count.keep = max, req.Keep.ID
 	}
 	if req.Resume != "" {
 		c, ok := paused.LoadAndDelete(req.Resume)
@@ -271,6 +312,7 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 			return
 		}
 		count = c.(counting)
+		req.Keep.ID = count.keep
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(200)
@@ -331,6 +373,10 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 		}
 	case last == "long":
 		for i := 0; i < 400; i++ {
+			if isGone() {
+				fmt.Fprint(w, "data: "+deleted+"\n\n")
+				return
+			}
 			if !piece("content", "x") {
 				if finish != "length" {
 					return
