@@ -1,6 +1,6 @@
 ---
 name: hic
-description: Remove HIC (models, key, session sharing) from pi, or explain /remote-control. Only when the user asks about HIC in pi.
+description: What the user sees and can do when they follow this session from HIC's web page or their phone (/remote-control), such as showing them a picture or a file there. Also how to remove HIC (models, key, sharing) from pi.
 ---
 
 # HIC in pi
@@ -13,6 +13,17 @@ HIC is a server with models. In pi there is its provider, and this package, whic
 - HIC passes the session through and doesn't store what is said in it. Common forms of passwords and keys are hidden before.
 - While it's shared, whoever is signed in to HIC as the user can reply from the web page, and so use pi on this computer.
 - The status line has `RC ON`, the session's name and how long the way to HIC takes: green is good, yellow slow or connecting, red not connected.
+
+## What works from HIC
+
+The user may be on a phone, away from this computer. You aren't told whether they are; ask if it matters.
+
+- **They see** your answers, each step with its output, your questions, and the commands in the background with what they write. They can reply, answer, stop you, and end a background command.
+- **Show a picture:** `read` it. Pictures that you look at appear in the conversation there. A screenshot is often the best way to show them how a page looks.
+- **Files:** they can look through this session's folder there, with a preview of texts and pictures. So give the path from the folder, such as `docs/plan.md`. Files for passwords, such as `.env`, aren't shown, nor is anything outside of the folder.
+- **An address on this computer,** such as `http://localhost:3000`, doesn't open on their phone. Send a screenshot, or publish a finished page with the tool `artifact`, if you have it.
+- **What they send:** a message that ends with "[Files sent from HIC, saved on this computer: …]" lists files in a temporary folder. Read them there, and copy what should stay into the project.
+- **Slash commands** work there too: `/model`, `/thinking`, `/compact`, `/new`, skills and prompt templates. Those that need pi's screen, such as `/settings` and `/tree`, don't.
 
 ## Remove it
 

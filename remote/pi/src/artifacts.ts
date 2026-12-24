@@ -161,7 +161,7 @@ export class ArtifactTool {
     const link = this.linkOf(c, relative(await realpath(c.cwd), at.path).split(sep).join("/")), known = link && (!a.artifact || link.artifact === a.artifact.trim()) ? link : undefined;
     const hide = (s: string) => oneLine(hideSecrets(s.slice(0, 1000), [to.key]), 300);
     const body: Json = {
-      content, name: basename(at.path), ...(a.title ? { title: a.title } : {}), ...(a.note ? { note: a.note } : {}),
+      content, name: basename(at.path), ...(a.title ? { title: hide(a.title) } : {}), ...(a.note ? { note: hide(a.note) } : {}),
       session: { id: c.sessionManager.getSessionId(), name: hide(this.pi.getSessionName() ?? ""), folder: hide(shortFolder(c.cwd)), device: { id: this.o.computer.device(), name: oneLine(hostname(), 100) } },
     };
     let id = known?.artifact ?? (a.artifact ? idOf(a.artifact) : ""), base = a.version ?? known?.version;
