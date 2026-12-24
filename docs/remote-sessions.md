@@ -225,6 +225,9 @@ conversation with entries of type `hic`, which the model doesn't get. Slash comm
 `fetch` below it; models, key and everything else stay as `models.json` and `auth.json` have them. It remembers names of conversations (hashes),
 not what is in them. Whatever it doesn't expect goes out the way pi wrote it. To look for a fault: `"threads": false` in `state.json`.
 
+**The tool `artifact`** lets pi publish a file of the session's folder to the person's artifacts in HIC, list them and get one, whether the
+session is shared or not. It's there once pi has HIC's key. What it can't do and what it hides: [artifacts.md](artifacts.md#safety).
+
 `/hic remove`, or `node <package>/remove.mjs --plan` and `--yes`: takes out the package's entry, the provider, the key, the default model
 if it's HIC's, choices for its models, copies of `auth.json` with a key that the setup script made (unless they're to be kept), the
 computer's id and the package's files; `--plugin` only what belongs to sharing. A file with comments is left as it is, with what to do.

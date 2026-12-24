@@ -74,7 +74,10 @@ function whatOf(tool: ToolKind, name: string, a: Record<string, unknown>): strin
     case "search": { const q = strings(a.queries); return (q.length ? q : [string(a.query)]).join("\n"); }
     case "page": { const u = strings(a.urls); return u.length ? u.join("\n") : string(a.url) || string(a.query) || (name === "get_search_content" ? string(a.findText) || strings(a.findText).join(", ") : ""); }
     // Ours: what it runs, or the text it looks for and where.
-    case "other": if (name === "monitor" && (a.command || a.pattern)) return string(a.command) || `${string(a.pattern)} (${string(a.task)})`; return Object.entries(a).slice(0, 12).map(([k, v]) => `${k}: ${typeof v === "string" ? v.slice(0, 400) : (JSON.stringify(v) ?? "").slice(0, 400)}`).join("\n");
+    case "other": if (name === "monitor" && (a.command || a.pattern)) return string(a.command) || `${string(a.pattern)} (${string(a.task)})`;
+      // What it does comes first: the page has words for each.
+      if (name === "artifact" && string(a.action)) return `${string(a.action)} ${a.action === "list" ? string(a.query) : string(a.path) || string(a.artifact)}`.trim();
+      return Object.entries(a).slice(0, 12).map(([k, v]) => `${k}: ${typeof v === "string" ? v.slice(0, 400) : (JSON.stringify(v) ?? "").slice(0, 400)}`).join("\n");
   }
 }
 

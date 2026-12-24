@@ -9,12 +9,12 @@ import { Changes } from "@/files/Changes";
 import "@/files/files.css";
 import { seconds } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
-import { EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, LoaderCircleIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
+import { EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, LibraryIcon, LoaderCircleIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Output } from "./Output";
 import type { Tool, ToolItem } from "./types";
 import { webStep } from "./web-items";
-import { pathParts } from "./words";
+import { artifactWords, pathParts } from "./words";
 
 /** While it runs, done, and when it didn't work. */
 const VERBS: Record<Exclude<Tool, "search" | "page">, [string, string, string]> = {
@@ -29,6 +29,8 @@ const VERBS: Record<Exclude<Tool, "search" | "page">, [string, string, string]> 
 /** Our own tool that tells pi what a command in the background writes. */
 const MONITOR: [string, string, string] = ["Beginning to watch", "Watching", "Couldn't watch"];
 const isMonitor = (item: ToolItem) => item.tool === "other" && item.name === "monitor";
+/** And the one for the artifacts in HIC. */
+const isArtifact = (item: ToolItem) => item.tool === "other" && item.name === "artifact";
 const PATHS: ReadonlySet<Tool> = new Set(["read", "edit", "write", "list"]);
 
 /** A command that runs this long shows what it writes; one that is done goes on showing it this long. */
@@ -53,6 +55,7 @@ function Icon({ item, fresh }: { item: ToolItem; fresh: boolean }) {
   const on = item.state === "running";
   if (item.writing && item.tool !== "other") return <WritingIcon on className={cls} />;
   if (isMonitor(item)) return <EyeIcon className={cls} aria-hidden />;
+  if (isArtifact(item)) return <LibraryIcon className={cn(cls, on && "searching")} aria-hidden />;
   switch (item.tool) {
     case "run": return on ? <LoaderCircleIcon className={cn(cls, "animate-spin")} aria-hidden /> : <TerminalIcon className={cls} aria-hidden />;
     case "read": return on ? <ScanTextIcon on className={cls} /> : <FileTextIcon className={cls} aria-hidden />;
@@ -64,9 +67,10 @@ function Icon({ item, fresh }: { item: ToolItem; fresh: boolean }) {
 }
 
 function What({ item }: { item: ToolItem }): ReactNode {
-  const what = item.what ?? "";
+  const artifact = isArtifact(item) ? artifactWords(item.what ?? "") : null;
+  const what = artifact?.about ?? item.what ?? "";
   if (item.tool === "run" || isMonitor(item)) return <span className="min-w-0 truncate font-mono text-[13px]">{what.trimStart().split("\n")[0]}</span>;
-  if (PATHS.has(item.tool)) {
+  if (artifact ? artifact.path : PATHS.has(item.tool)) {
     // What is cut off is the folder, not the file's name.
     const { dir, name } = pathParts(what);
     return (
@@ -76,7 +80,7 @@ function What({ item }: { item: ToolItem }): ReactNode {
       </span>
     );
   }
-  return <span className="min-w-0 truncate">{item.tool === "other" ? [item.name, what].filter(Boolean).join(" ") : what}</span>;
+  return <span className="min-w-0 truncate">{item.tool === "other" && !artifact ? [item.name, what].filter(Boolean).join(" ") : what}</span>;
 }
 
 /** What the model wrote stays for as long as its box takes to close: then the step is as it always was. */
@@ -96,9 +100,10 @@ function useWritten(item: ToolItem): { out: string; cut?: boolean; draft: boolea
 function Line({ item, fresh }: { item: ToolItem; fresh: boolean }) {
   const running = item.state === "running";
   const tool = item.tool as keyof typeof VERBS;
+  const artifact = isArtifact(item) ? artifactWords(item.what ?? "") : null;
   // A command that is still being written doesn't run yet.
-  const verb = item.writing && tool === "run" ? (item.what ? "Writing" : "Writing a command") : (isMonitor(item) ? MONITOR : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
-  const what = item.what || (tool === "other" ? item.name : "");
+  const verb = item.writing && tool === "run" ? (item.what ? "Writing" : "Writing a command") : (artifact ? artifact.words : isMonitor(item) ? MONITOR : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
+  const what = artifact ? artifact.about : item.what || (tool === "other" ? item.name : "");
   const { out, cut, draft } = useWritten(item);
   const long = !!item.what && (item.what.length > LONG || item.what.includes("\n"));
   const opens = !!out.trim() || long || item.lines !== undefined;

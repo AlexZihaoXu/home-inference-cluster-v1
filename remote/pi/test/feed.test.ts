@@ -196,11 +196,13 @@ test("small parts", () => {
   expect(countPatch("--- a\n+++ b\n@@\n--- x\n+++ y\n z")).toEqual({ add: 1, del: 1 });
   expect(sourcesIn("1. A\n   https://a.b\n\n2. \n   http://c.d\n3. E\nhttps://e.f")).toEqual([{ title: "A", url: "https://a.b" }, { title: "http://c.d", url: "http://c.d" }]);
   const map = new Mapping();
-  map.message({ role: "assistant", timestamp: 1, content: [call("p", "fetch_content", { url: "https://a.b" }), call("g", "get_search_content", { responseId: "x", urlIndex: 0 }), call("o", "toString", { a: 1, b: "c" })] });
+  map.message({ role: "assistant", timestamp: 1, content: [call("p", "fetch_content", { url: "https://a.b" }), call("g", "get_search_content", { responseId: "x", urlIndex: 0 }), call("o", "toString", { a: 1, b: "c" }),
+    call("a1", "artifact", { action: "publish", path: "plan.md", title: "Plan" }), call("a2", "artifact", { action: "list" }), call("a3", "artifact", { action: "get", artifact: "art1" })] });
   expect(map.tool("p", { content: "x", details: { urls: ["https://a.b"], title: "A" } }, "ok")).toMatchObject({ tool: "page", what: "https://a.b", page: { url: "https://a.b", title: "A" } });
   expect(map.tool("g", { content: "x", details: { url: "https://a.b", title: "A" } }, "ok")).toMatchObject({ tool: "page", page: { url: "https://a.b", title: "A" } });
   expect(map.tool("p", { content: "Error: no", details: { error: "no", urls: ["https://a.b"] } }, "ok")).toMatchObject({ state: "error", out: "Error: no" });
   expect(map.tool("o", { content: "x" }, "ok")).toMatchObject({ tool: "other", what: "a: 1\nb: c", out: "x" });
+  expect(["a1", "a2", "a3"].map((id) => map.tool(id, {}, "ok")!.what)).toEqual(["publish plan.md", "list", "get art1"]);
   expect(map.tool("nested", {}, "ok")).toBeUndefined();
 });
 

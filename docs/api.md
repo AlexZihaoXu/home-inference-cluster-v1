@@ -19,6 +19,7 @@ name of a model.
 8. [What isn't here](#8-what-isnt-here)
 9. [Coding agents: pi and opencode](#9-coding-agents-pi-and-opencode)
 10. [Sending only what's new](#10-sending-only-whats-new)
+11. [Artifacts](#11-artifacts)
 
 ## 1. Examples
 
@@ -75,7 +76,8 @@ console.log(answer.choices[0].message.content);
   once; what a deleted key has used stays.
 - **It stops working at once** (running answers too) when it's deleted, when an admin switches it off, and when the account
   is disabled or removed, or has a temporary password that hasn't been replaced yet. Changing one's password doesn't touch the keys.
-- A key only opens `/v1`: nobody can read chats, change settings or make more keys with it. Signing in on the web page, in
+- A key only opens `/v1`: nobody can read chats, change settings or make more keys with it. It does open its owner's
+  [artifacts](#11-artifacts): they can be read, added and updated with it, but not deleted. Signing in on the web page, in
   turn, doesn't open `/v1`.
 
 ## 3. Models
@@ -153,11 +155,12 @@ for API keys".
 | 400 | `context_length_exceeded` | prompt and answer don't fit into the model's context |
 | 401 | `missing_api_key`, `invalid_api_key` | no key, or one that doesn't work (the message says why) |
 | 403 | `https_required` | the request came over plain `http://`: use `https://`, and replace the key it was sent with |
-| 404 | `model_not_found`, `unknown_url` | |
+| 404 | `model_not_found`, `unknown_url`, `not_found` | `not_found`: no such artifact, or no such version of it |
 | 400 | `invalid_encoding` | the body isn't what `Content-Encoding` says |
 | 405 | `method_not_allowed` | |
 | 409 | `thread_unknown` | only with `thread.base`: send all messages ([Sending only what's new](#10-sending-only-whats-new)) |
-| 413 | `payload_too_large` | over 32 MiB |
+| 409 | `newer_version` | only for [artifacts](#11-artifacts): it was changed meanwhile |
+| 413 | `payload_too_large`, `too_large` | over 32 MiB; an artifact over its limits |
 | 415 | `unsupported_media_type`, `unsupported_encoding` | not `Content-Type: application/json`; packed in a way that isn't known here |
 | 421 | `unknown_host` | the server was reached under a name it doesn't know (`allowed_hosts` in its config) |
 | 429 | `too_many_requests`, `too_much_at_once` | see [Limits](#7-limits) |
@@ -199,7 +202,7 @@ which model to begin with. For pi it asks two things more:
 
 - **Follow pi from HIC?** Yes installs the package `hic`, which adds `/remote-control` to pi: it shows a session on the Code page. Nothing
   is shared before you type it. [remote-sessions.md](remote-sessions.md) says how it works. The package also lets pi run commands
-  [in the background](background-commands.md).
+  [in the background](background-commands.md), and publish files to your [artifacts](artifacts.md) when you ask for it.
 - **Let pi search the web?** Yes installs [pi-web-access](https://github.com/nicobailon/pi-web-access) 0.49.0. It isn't ours and runs with
   your rights. Searches go to Exa, and a web page can contain text that tries to steer pi. The script gives it settings that keep
   it to searching and reading. It's only offered where pi installs with npm, and when it isn't there yet.
@@ -359,3 +362,43 @@ picture in base64 a quarter. The 32 MiB are counted unpacked.
 
 Every answer under `/v1` says so in a header, `Accept-Encoding: gzip, zstd`. Send the first request unpacked, and pack when that
 header has been seen: a server that can't unpack answers with an error.
+
+## 11. Artifacts
+
+The texts that the key's owner keeps in the web app: [artifacts.md](artifacts.md). Programs can list, read, add and update them.
+Deleting, and going back to an older version, is done on the page. This part isn't OpenAI's.
+
+| Address | What |
+|---|---|
+| `GET /v1/artifacts` | all, the last changed first; `?q=WORDS` only those with these words in the title, the name or the text |
+| `GET /v1/artifacts/ID` | one, with its text (`content`) and all `versions`; `?version=N` gives the text of an older one, and `content_version` says which it is |
+| `POST /v1/artifacts` | a new one; the answer is `201` |
+| `POST /v1/artifacts/ID` | its next version |
+
+```sh
+curl https://YOUR-SERVER/v1/artifacts -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" \
+  -d '{"name": "report.md", "title": "Weekly report", "content": "# Week 51\n…"}'
+# {"object": "artifact", "id": "art…", "version": 1, …}
+
+curl https://YOUR-SERVER/v1/artifacts/art… -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" \
+  -d '{"base_version": 1, "content": "# Week 52\n…", "note": "The new week"}'
+```
+
+| Field sent | |
+|---|---|
+| `content` | the whole text, always needed |
+| `name` | a file name with an ending, which says what it is: `plan.md`, `page.html`. Needed for a new one |
+| `title` | its name for people. Without it: the file name |
+| `note` | what changed, in a few words |
+| `base_version` | needed for an update: the version that yours was made from |
+| `session` | for the pi package: `{"id", "name", "folder", "device": {"id", "name"}}`, the session it comes from |
+
+**Answers** have `id`, `title`, `name`, `version`, `created_at`, `updated_at` (seconds), `note`, `size` (bytes), `lines` and `source`:
+`{"kind": "key", "name": …}`, `{"kind": "session", "computer", "name", "folder"}`, `{"kind": "chat"}` or `{"kind": "hand"}`. Which
+chat it was isn't said.
+
+- **Somebody changed it meanwhile:** `409` `newer_version`, with the newest state in `artifact` beside `error`. Get its text, make the change there, and
+  send that with the new `base_version`.
+- The same text again makes no version: the answer has `"unchanged": true`.
+- 2 MB for a text, 500 artifacts, 256 MB for a person's artifacts with their old versions. An artifact keeps its newest 200 versions.
+- 60 requests at once, then 2 a second.

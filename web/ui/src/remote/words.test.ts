@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { byComputer, change } from "./list.ts";
 import type { Row } from "./types.ts";
 import { sourcesOf, webStep } from "./web-items.ts";
-import { ago, offline, pathParts, plain, size, stateOf } from "./words.ts";
+import { ago, artifactWords, offline, pathParts, plain, size, stateOf } from "./words.ts";
 
 const now = new Date(2026, 11, 23, 15, 0).getTime();
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -69,4 +69,14 @@ test("searches and pages as the chat's steps and sources", () => {
   expect(webStep({ ...page, state: "running" }).view).toBeNull();
   const found = sourcesOf([{ ...search, results: [...search.results] }, page, { ...base, id: "p2", tool: "page", state: "ok", page: { url: "https://c.test/y#z", title: "C" } }]);
   expect([...found.keys()]).toEqual(["https://a.test/x", "https://c.test/y"]);
+});
+
+test("what pi did with the artifacts in HIC", () => {
+  const done = (what: string) => { const { words, about, path } = artifactWords(what); return [words[1], about, path]; };
+  expect(done("publish docs/plan.md")).toEqual(["Published", "docs/plan.md", true]);
+  expect(done("list")).toEqual(["Looked through artifacts", "", false]);
+  expect(done("list trip plans")).toEqual(["Looked through artifacts", "trip plans", false]);
+  expect(done("get https://hic.test/artifacts/artAbCdEf0123456789")).toEqual(["Opened", "an artifact", false]);
+  expect(done("get notes/old plan.md")).toEqual(["Opened", "notes/old plan.md", true]);
+  expect(done("")).toEqual(["Used artifacts", "", false]);
 });

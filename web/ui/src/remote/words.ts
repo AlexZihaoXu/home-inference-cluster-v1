@@ -75,6 +75,17 @@ export function size(n: number): string {
   return n < 1000 ? String(Math.round(n)) : n < 999_500 ? one(n / 1000, "k") : one(n / 1_000_000, "M");
 }
 
+/** The package's artifact tool: "publish docs/plan.md", "list plans", "get art…" or "get plan.md". The words for running, done and failed, and what it was about. */
+export function artifactWords(what: string): { words: [string, string, string]; about: string; path: boolean } {
+  const [, action = "", about = ""] = /^(\S*)\s*([^]*)$/.exec(what) ?? [];
+  switch (action) {
+    case "publish": return { words: ["Publishing", "Published", "Couldn't publish"], about: about || "an artifact", path: !!about };
+    case "list": return { words: ["Looking through artifacts", "Looked through artifacts", "Couldn't look through artifacts"], about, path: false };
+    case "get": { const id = !about || /(^|\/)art[\w-]{16}$/.test(about); return { words: ["Opening", "Opened", "Couldn't open"], about: id ? "an artifact" : about, path: !id }; }
+    default: return { words: ["Using artifacts", "Used artifacts", "Couldn't use artifacts"], about: "", path: false };
+  }
+}
+
 /** A path in the part that may be cut and the name that may not. */
 export function pathParts(path: string): { dir: string; name: string } {
   const clean = path.replace(/[/\\]+$/, "") || path;

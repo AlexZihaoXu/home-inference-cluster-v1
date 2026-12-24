@@ -13,7 +13,7 @@ starts prod).
 | `db-2026-12-23T091700Z.sqlite.gz` | the database at that time (UTC), checked and compressed |
 | `db-2026-12-23T091700Z.images` | the names of the images and files that belong to it |
 | `attachments/` | the images and files, each one once for all copies |
-| `deleted-chats.json` | only while there is something to do: chats that may still be in a copy, as random ids with a time |
+| `deleted-chats.json` | only while there is something to do: chats and artifacts that may still be in a copy, as random ids with a time |
 | `.lock` | held while the backup, or the cleaning of deleted chats, works in the folder |
 
 - **Not in it:** incognito chats, images and files that weren't sent yet, and the pictures in answers (the app fetches them again).
@@ -39,6 +39,8 @@ copies, files included: right away, but at most every 20 minutes, so within half
   stop at any point (a full disk, a power cut) leaves every copy whole; the app tries again 20 minutes later.
 - A copy that can't be read stays as it is, and the log says so: `deleted chats: 1 of the backups couldn't be cleaned …`. The
   deleted chats stay on the list until that copy is too old to be kept. The others are cleaned.
+- **Deleted [artifacts](artifacts.md)** leave the copies in the same way, with all their versions. The nodes aren't told, as they don't know
+  artifacts. A copy of an artifact's text in a chat's files goes with that chat.
 - **Copies elsewhere aren't cleaned**, on another machine for example. Copy the folder anew now and then, and delete the old one.
 - What the database remembers of a deletion is in its table `forgotten`: two random ids and the time, nothing of the chat. The
   row goes when the copies are clean and every node has been told (`docs/node-api.md`).
