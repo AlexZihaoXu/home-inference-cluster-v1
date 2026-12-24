@@ -3,6 +3,7 @@
 #
 #   scripts/web.sh start dev [--mock]   dev on 100.100.1.3:8490 (--mock: with the mock node)
 #   scripts/web.sh start prod           prod on 127.0.0.1:8480, with the keys in secrets/prod/
+#                                       both with the converter, which reads documents (docs/web-documents.md)
 #   scripts/web.sh stop dev|prod
 #   scripts/web.sh status | logs dev|prod | test | mock-key
 #   scripts/web.sh reset-password dev|prod [email]   new password for someone who lost it (no email: the only admin)
@@ -150,5 +151,5 @@ case "${1:-}" in
   reset-password) reset_password "${2:-}" "${3:-}" ;;
   allow-people) allow_people "${2:-}" ;;
   backup) backup "${2:-}" ;;
-  *) sed -n '2,14p' "$0"; exit 2 ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
 esac
