@@ -67,9 +67,13 @@ export function tableRows(text: string, separator: string, most: number): string
       else if (text[i + 1] === '"') cell += text[++i];
       else quoted = false;
     } else if (c === '"' && cell === "") quoted = true;
-    else if (c === separator) [row, cell] = [[...row, cell], ""];
+    else if (c === separator) {
+      row.push(cell);
+      cell = "";
+    }
     else if (c === "\n") {
-      rows.push([...row, cell.replace(/\r$/, "")]);
+      row.push(cell.replace(/\r$/, ""));
+      rows.push(row);
       [row, cell] = [[], ""];
     } else cell += c;
   }

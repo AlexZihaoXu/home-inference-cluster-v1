@@ -13,10 +13,12 @@ export interface ConvertLimits {
   /** Jobs at the same time, as many as the converter does; and how many can wait. */
   atOnce: number;
   waiting: number;
+  /** Of these for one person. */
+  each: number;
   answer: number;
   picture: number;
 }
-const LIMITS: ConvertLimits = { timeoutMs: 55_000, atOnce: 2, waiting: 40, answer: 32 * MIB, picture: 5 * MIB };
+const LIMITS: ConvertLimits = { timeoutMs: 55_000, atOnce: 2, waiting: 60, each: 12, answer: 32 * MIB, picture: 5 * MIB };
 /** The line of facts before the content. */
 const HEAD = 2 * MIB;
 const PARTS = 5000;
@@ -83,7 +85,9 @@ class Refused extends Error {
 
 export class Converter implements Documents {
   private running = 0;
-  private readonly queue: Array<() => void> = [];
+  private readonly queue: Array<{ person: string; go: () => void }> = [];
+  /** Whose jobs are running. */
+  private readonly busy: string[] = [];
   private readonly limits: ConvertLimits;
   /** `url`: the converter's, such as http://convert:8492. */
   constructor(private readonly url: string, limits: Partial<ConvertLimits> = {}) {
@@ -94,7 +98,7 @@ export class Converter implements Documents {
     const text = TEXT.test(source.label);
     if (!text && !DOCUMENT.test(source.label)) return null;
     try {
-      const { facts, pieces, ms } = await this.ask("/read", source.bytes, signal);
+      const { facts, pieces, ms } = await this.ask("/read", source, signal);
       return document(facts, pieces, ms);
     } catch (err) {
       if (signal.aborted) throw err;
@@ -108,7 +112,7 @@ export class Converter implements Documents {
     const q = new URLSearchParams(numbers.map((n): [string, string] => ["n", String(n)]));
     if (area) q.set("area", [area.x, area.y, area.width, area.height].map((v) => v.toFixed(5)).join(","));
     try {
-      const { pieces } = await this.ask(`/view?${q}`, source.bytes, signal);
+      const { pieces } = await this.ask(`/view?${q}`, source, signal);
       if (pieces.length !== numbers.length) throw new Error("another number of pictures than asked for");
       return pieces.map((bytes, i) => {
         const kind = bytes.length <= this.limits.picture ? sniffImage(bytes) : null;
@@ -121,8 +125,8 @@ export class Converter implements Documents {
     }
   }
 
-  private async ask(path: string, file: Blob, signal: AbortSignal): Promise<{ facts: Record<string, unknown>; pieces: Uint8Array[]; ms: number }> {
-    await this.turn(signal);
+  private async ask(path: string, { bytes: file, person = "" }: Source, signal: AbortSignal): Promise<{ facts: Record<string, unknown>; pieces: Uint8Array[]; ms: number }> {
+    await this.turn(person, signal);
     try {
       const from = performance.now();
       const until = AbortSignal.any([signal, AbortSignal.timeout(this.limits.timeoutMs)]);
@@ -141,23 +145,31 @@ export class Converter implements Documents {
       if (at !== all.length) throw new Error("an answer whose sizes don't add up");
       return { facts: head.facts, pieces, ms };
     } finally {
-      const next = this.queue.shift();
-      if (next) next(); // it takes over the place
+      this.busy.splice(this.busy.indexOf(person), 1);
+      // Someone who has nothing running goes first, else whoever has waited longest. They take over the place.
+      const at = this.queue.findIndex((w) => !this.busy.includes(w.person));
+      const [next] = this.queue.splice(Math.max(at, 0), 1);
+      if (next) next.go();
       else this.running--;
     }
   }
 
-  private async turn(signal: AbortSignal): Promise<void> {
+  private async turn(person: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     if (this.running < this.limits.atOnce) {
       this.running++;
+      this.busy.push(person);
       return;
     }
-    if (this.queue.length >= this.limits.waiting) throw new Refused("busy");
+    if (this.queue.length >= this.limits.waiting || this.queue.filter((w) => w.person === person).length >= this.limits.each) throw new Refused("busy");
     await new Promise<void>((go, stop) => {
-      const mine = () => {
-        signal.removeEventListener("abort", left);
-        go();
+      const mine = {
+        person,
+        go: () => {
+          signal.removeEventListener("abort", left);
+          this.busy.push(person);
+          go();
+        },
       };
       const left = () => {
         this.queue.splice(this.queue.indexOf(mine), 1);

@@ -557,6 +557,17 @@ describe("documents, once something reads them", () => {
     expect(long.info.notes![0]).toContain("only the first part could be read");
   });
 
+  test("thousands of parts with one name, and rows of nothing but commas, take no time", () => {
+    const from = performance.now();
+    const { info } = checkDocument({ ...pdf(1), unit: "slide", parts: Array.from({ length: 5000 }, () => ({ name: "Title", text: "" })) }, "Slides");
+    expect(info.parts!.slice(0, 3).map((p) => p.name)).toEqual(["Title", "Title (2)", "Title (3)"]);
+    expect(new Set(info.parts!.map((p) => p.name)).size).toBe(5000);
+    const mixed = checkDocument({ ...pdf(1), parts: ["A", "a (2)", "A", "a"].map((name) => ({ name, text: "" })) }, "PDF").info.parts!.map((p) => p.name);
+    expect(new Set(mixed.map((n) => n.toLowerCase())).size).toBe(4);
+    expect(tableRows(",".repeat(100_000), ",", 1)[0]).toHaveLength(100_001);
+    expect(performance.now() - from).toBeLessThan(500);
+  });
+
   test("in the app: kept with the file, made once, gone with the chat; words when it can't be read", async () => {
     const dir = mkdtempSync(join(tmpdir(), "web-docs-"));
     let looked = 0;
