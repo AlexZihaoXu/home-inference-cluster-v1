@@ -26,7 +26,8 @@ export type StepView =
   | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string; id?: string }
   | FileView
   | PythonView
-  | ArtifactStep;
+  | ArtifactStep
+  | ChatsView;
 
 /** What a reply did with the person's artifacts (artifacts/tools.ts). */
 export interface ArtifactStep {
@@ -51,6 +52,34 @@ export interface ArtifactStep {
   query?: string;
   count?: number;
   error?: string;
+}
+
+/** A look into the person's other chats (chat-search/). Without what was found: that stays with the chats it's from, and `set`
+ * names it. For the page `chats` is filled in each time (Finder.shown), and never stored. */
+export interface ChatsView {
+  kind: "chats";
+  way: "search" | "open";
+  /** Only "found" looked at anything. */
+  ended: "found" | "denied" | "unanswered" | "stopped" | "failed";
+  query?: string;
+  error?: string;
+  /** Allowed for this call only, or for all in this chat. */
+  by?: "once" | "chat";
+  set?: string;
+  /** How many chats it was. Fewer in `chats`: the others were deleted since. */
+  count?: number;
+  /** open: which messages, of how many. */
+  from?: number;
+  to?: number;
+  total?: number;
+  chats?: FoundChat[];
+}
+export interface FoundChat {
+  id: string;
+  title: string;
+  /** The newest message that was looked at. */
+  at: number;
+  pieces?: Array<{ role: "user" | "assistant"; text: string }>;
 }
 
 /** A run of Python (python/tool.ts). The code is in the call's arguments. */
@@ -163,8 +192,9 @@ export interface StoredSteps {
   turns: StoredTurn[];
 }
 
-/** The model still writes the call; it has to wait for its turn; what runs it has to start; it runs. */
-export type ToolStage = "writing" | "waiting" | "starting" | "running";
+/** The model still writes the call; it has to wait for its turn; what runs it has to start; it runs.
+ * "asking": it waits for the person's word, and the event has the question. */
+export type ToolStage = "writing" | "asking" | "waiting" | "starting" | "running";
 
 /** A step as the API sends it. */
 export interface UiStep {

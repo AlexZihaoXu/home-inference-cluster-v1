@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PythonStepView, Step } from "@/lib/api";
+import type { ChatsStepView, PythonStepView, Step } from "@/lib/api";
 import { wordsOf } from "./step-looks";
 
 const step = (more: Partial<Step>, view?: Partial<PythonStepView>): Step => ({ id: "a", name: "run_python", args: { code: "x" }, at: 0, status: "done", view: view ? { kind: "python", ended: "done", how: "Python", ...view } : null, ...more });
@@ -21,5 +21,26 @@ describe("a run of Python in words", () => {
     expect((["broken", "not run"] as const).map((e) => failed(e, "busy"))).toEqual(["Couldn't run Python", "Couldn't run Python"]);
     expect(says(step({ status: "error" }))).toBe("Not finished: Python");
     expect(says(step({ status: "error", skipped: true }))).toBe("Skipped Python");
+  });
+});
+
+describe("a look into one's other chats in words", () => {
+  const look = (name: string, more: Partial<Step>, view?: Partial<ChatsStepView>): string =>
+    says({ id: "a", name, args: { query: "tin roof" }, at: 0, status: "done", view: view ? { kind: "chats", way: name === "open_chat" ? "open" : "search", ended: "found", ...view } : null, ...more });
+  test("a search: asked, running, done, not allowed, cut off, failed", () => {
+    expect(look("search_chats", { status: "running", stage: "asking", ask: { id: "q", way: "search", query: "tin roof" } })).toBe("Asking to search your chats for tin roof");
+    expect(look("search_chats", { status: "running", stage: "running" })).toBe("Searching your chats for tin roof");
+    expect(look("search_chats", {}, { query: "tin roof", chats: [] })).toBe("Searched your chats for tin roof");
+    for (const ended of ["denied", "unanswered", "stopped"] as const) expect(look("search_chats", { status: "error" }, { ended })).toBe("Didn't search your chats for tin roof");
+    expect(look("search_chats", { status: "error" })).toBe("Didn't search your chats for tin roof");
+    expect(look("search_chats", { status: "error" }, { ended: "failed" })).toBe("Couldn't search your chats for tin roof");
+  });
+  test("reading one: by its title, also when it's gone", () => {
+    const ask = { id: "q", way: "open", title: "Garden" } as const;
+    expect(look("open_chat", { status: "running", stage: "asking", ask })).toBe("Asking to read the chat Garden");
+    expect(look("open_chat", { status: "running", stage: "running", ask })).toBe("Reading the chat Garden");
+    expect(look("open_chat", {}, { chats: [{ id: "c", title: "Garden", at: 1 }], count: 1 })).toBe("Read the chat Garden");
+    expect(look("open_chat", {}, { chats: [], count: 1 })).toBe("Read the chat you've since deleted");
+    expect(look("open_chat", { status: "error" }, { ended: "failed" })).toBe("Couldn't read a chat");
   });
 });

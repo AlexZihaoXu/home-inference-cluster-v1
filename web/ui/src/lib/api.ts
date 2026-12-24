@@ -303,6 +303,8 @@ export interface ChatSummary {
   updatedAt: number;
   expiresAt: number | null;
   running: boolean;
+  /** The model may search one's other chats from this one without asking. */
+  searchAllowed?: boolean;
 }
 
 export interface Attachment {
@@ -381,7 +383,8 @@ export type StepView =
   | { kind: "page"; url: string; finalUrl: string | null; title: string; /** Not known of a page that pi read. */ chars?: number; cut: boolean; error?: string; id?: string }
   | FileStepView
   | PythonStepView
-  | ArtifactStepView;
+  | ArtifactStepView
+  | ChatsStepView;
 
 /** What a reply did with the person's artifacts (server: steps.ts). */
 export interface ArtifactStepView {
@@ -404,6 +407,33 @@ export interface ArtifactStepView {
   count?: number;
   error?: string;
 }
+
+/** A look into one's other chats. `chats`: those that are still there, of `count`. */
+export interface ChatsStepView {
+  kind: "chats";
+  way: "search" | "open";
+  /** Only "found" looked at anything. */
+  ended: "found" | "denied" | "unanswered" | "stopped" | "failed";
+  query?: string;
+  /** Allowed for this call only, or for all in this chat. */
+  by?: "once" | "chat";
+  count?: number;
+  /** open: which messages, of how many. */
+  from?: number;
+  to?: number;
+  total?: number;
+  chats?: Array<{ id: string; title: string; at: number; pieces?: Array<{ role: "user" | "assistant"; text: string }> }>;
+  error?: string;
+}
+/** What the model wants to do, while it waits for the person's word. */
+export interface SearchQuestion {
+  id: string;
+  way: "search" | "open";
+  query?: string;
+  title?: string;
+  from?: number;
+}
+export type SearchAnswer = "once" | "chat" | "deny";
 
 /** A run of Python. The code is in the step's arguments. */
 export interface PythonStepView {
@@ -510,7 +540,9 @@ export interface Step {
   at: number;
   status: "running" | "done" | "error";
   /** Of one that isn't done, when there is more to say than that. */
-  stage?: "writing" | "waiting" | "starting" | "running";
+  stage?: "writing" | "asking" | "waiting" | "starting" | "running";
+  /** "asking": what is asked. */
+  ask?: SearchQuestion;
   view: StepView | null;
   /** The model turn that made the call. */
   turn?: number;
@@ -767,6 +799,10 @@ export const api = {
   /** `id`: the question for delete and keep, the version for restore. `messageId`: the last reply shown. */
   fileAction: (id: string, body: { action: FileAction; path: string; id?: string; to?: string; messageId: string }) =>
     call<ChatView>("POST", `/api/chats/${id}/files`, body),
+  /** The person's word on searching their other chats. */
+  answerSearch: (id: string, question: string, answer: SearchAnswer) => call<{ ok: true }>("POST", `/api/chats/${id}/approval`, { id: question, answer }),
+  /** From now on it asks again in this chat. */
+  askBeforeSearch: (id: string) => call<{ ok: true }>("DELETE", `/api/chats/${id}/approval`),
   stop: (id: string) => call<{ stopped: boolean }>("POST", `/api/chats/${id}/stop`, {}),
   upload: (file: File) => {
     const fd = new FormData();

@@ -675,6 +675,8 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "GET /api/chats/:chat/photos": { rule: "own-thing" },
   "POST /api/chats/:chat/files": { rule: "own-thing", body: { action: "keep", path: "a.md", id: "x", messageId: "MESSAGE" } },
   "POST /api/chats/:chat/stop": { rule: "own-thing", body: {} },
+  "POST /api/chats/:chat/approval": { rule: "own-thing", body: { id: "x", answer: "chat" } },
+  "DELETE /api/chats/:chat/approval": { rule: "own-thing" },
   "GET /api/chats/:chat/stream": { rule: "own-thing" },
   "DELETE /api/chats/:chat": { rule: "own-thing" },
   // Artifacts (artifacts.test.ts).
@@ -821,7 +823,7 @@ describe("every route", () => {
     expect(dump()).toBe(before);
     // The owner gets all of them.
     for (const [key, r] of Object.entries(ROUTES)) {
-      if (r.rule !== "own-thing" || /files|remote|DELETE/.test(key)) continue;
+      if (r.rule !== "own-thing" || /files|remote|approval|DELETE/.test(key)) continue; // (no question waits there: 409)
       const q = real(key, r.body);
       const got = await a.raw(q.method, q.path, q.body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(q.body) } : {});
       expect([key, got.ok]).toEqual([key, true]);

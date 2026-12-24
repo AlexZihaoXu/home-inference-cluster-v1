@@ -102,6 +102,8 @@ interface AppState {
   dialog: Dialog;
   setDialog: (d: Dialog) => void;
   togglePin: (chat: ChatSummary) => Promise<void>;
+  /** The model asks again before it searches one's other chats from this one. */
+  askBeforeSearch: (chat: Pick<ChatSummary, "id">) => Promise<void>;
   rename: (chat: ChatSummary, title: string) => Promise<void>;
   /** `artifacts`: with those that began in it. */
   remove: (chat: ChatSummary, artifacts?: boolean) => Promise<void>;
@@ -210,6 +212,19 @@ export function AppProvider({ product, user, children }: { product: string; user
     [patchChat, notify],
   );
 
+  const askBeforeSearch = useCallback(
+    async (chat: Pick<ChatSummary, "id">) => {
+      try {
+        await api.askBeforeSearch(chat.id);
+        patchChat(chat.id, { searchAllowed: false });
+        setChatVersion((v) => v + 1);
+      } catch (err) {
+        notify((err as Error).message);
+      }
+    },
+    [patchChat, notify],
+  );
+
   const remove = useCallback(
     async (chat: ChatSummary, artifacts = false) => {
       try {
@@ -226,9 +241,9 @@ export function AppProvider({ product, user, children }: { product: string; user
   const value = useMemo<AppState>(
     () => ({
       product, user, boot, bootError, refreshBoot, chats, refreshChats, patchChat, effort, setEffort, incognito, setIncognito, path, settings, navigate, closeSettings, goUp,
-      dialog, setDialog, togglePin, rename, remove, notice, notify, chatVersion,
+      dialog, setDialog, togglePin, askBeforeSearch, rename, remove, notice, notify, chatVersion,
     }),
-    [product, user, boot, bootError, refreshBoot, chats, refreshChats, patchChat, effort, setEffort, incognito, path, settings, navigate, closeSettings, goUp, dialog, togglePin, rename, remove, notice, notify, chatVersion],
+    [product, user, boot, bootError, refreshBoot, chats, refreshChats, patchChat, effort, setEffort, incognito, path, settings, navigate, closeSettings, goUp, dialog, togglePin, askBeforeSearch, rename, remove, notice, notify, chatVersion],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

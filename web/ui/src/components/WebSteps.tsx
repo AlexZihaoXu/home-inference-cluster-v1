@@ -7,12 +7,13 @@ import { Changes } from "@/files/Changes";
 import { fileSize } from "@/files/model";
 import { hostOf } from "@/lib/steps";
 import { stepKind, type SummaryPart } from "@/lib/timeline";
+import { ChatsDetails } from "./ChatSearch";
 import { BrainIcon } from "./icons/BrainIcon";
 import { PythonDetails } from "./PythonStep";
 import { SiteIcon } from "./SourceChip";
 import { StepIcon, wordsOf } from "./step-looks";
 import { cn } from "@/lib/utils";
-import { ChevronRightIcon, CodeXmlIcon, FilePenIcon, GlobeIcon, LibraryIcon, ListIcon, SearchIcon } from "lucide-react";
+import { ChevronRightIcon, CodeXmlIcon, FilePenIcon, GlobeIcon, LibraryIcon, ListIcon, MessagesSquareIcon, SearchIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 const int = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -87,11 +88,12 @@ export function pageProblem(error: string): string {
 function StepDetails({ step }: { step: Step }) {
   const v = step.view;
   if (step.skipped) return <p>Not run: this reply had used all its steps.</p>;
+  if (stepKind(step) === "chats") return <ChatsDetails v={v?.kind === "chats" ? v : null} />;
   if (step.name === "tool_help" && step.status !== "running") return <p>The app's own notes for the AI on how its tools work.</p>;
   if (!v) return <p>{step.status === "running" ? "Working…" : stepKind(step) === "file" ? "Stopped before it was finished, so nothing was changed." : "No details."}</p>;
   if (v.kind === "file") return <FileDetails v={v} />;
   if (v.kind === "artifact") return <ArtifactDetails v={v} />;
-  if (v.kind === "python") return null; // (PythonDetails)
+  if (v.kind === "python" || v.kind === "chats") return null; // (PythonDetails, ChatsDetails)
   if (v.error) {
     if (v.kind === "search") return <p className="break-words">{`The search didn't work: ${v.error}.`}</p>;
     return (
@@ -165,7 +167,7 @@ export function StepLine({ step, live }: { step: Step; live?: boolean }) {
 }
 
 const PART_ICONS: Record<SummaryPart["kind"], (p: { className: string }) => ReactNode> = {
-  thought: (p) => <BrainIcon {...p} />, search: (p) => <SearchIcon {...p} />, page: (p) => <GlobeIcon {...p} />, file: (p) => <FilePenIcon {...p} />, python: (p) => <CodeXmlIcon {...p} />, artifact: (p) => <LibraryIcon {...p} />, step: (p) => <ListIcon {...p} />,
+  thought: (p) => <BrainIcon {...p} />, search: (p) => <SearchIcon {...p} />, page: (p) => <GlobeIcon {...p} />, file: (p) => <FilePenIcon {...p} />, python: (p) => <CodeXmlIcon {...p} />, artifact: (p) => <LibraryIcon {...p} />, chats: (p) => <MessagesSquareIcon {...p} />, step: (p) => <ListIcon {...p} />,
 };
 /** What a finished reply did, in one line. */
 export function SummaryLine({ parts }: { parts: SummaryPart[] }) {

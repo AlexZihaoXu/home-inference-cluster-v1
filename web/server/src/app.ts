@@ -7,6 +7,10 @@ import { AllowedPeople } from "./accounts/allowed.ts";
 import { type FetchKeys, GoogleKeys } from "./accounts/google.ts";
 import { accountRoutes, clientAddress, SessionCookie, Setup } from "./accounts/routes.ts";
 import { Accounts } from "./accounts/store.ts";
+import { Approvals } from "./chat-search/approvals.ts";
+import { Finder } from "./chat-search/finder.ts";
+import { approvalRoutes } from "./chat-search/routes.ts";
+import { makeChatTools } from "./chat-search/tools.ts";
 import type { Config } from "./config.ts";
 import { addressOf, connectScript } from "./connect/scripts.ts";
 import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from "./db.ts";
@@ -42,7 +46,7 @@ import { ApiError } from "./outside/errors.ts";
 import { Photos, type PictureFetch } from "./photos/photos.ts";
 import { type ImageSearch, ParallelImageSearch } from "./photos/search.ts";
 import { StubImageSearch, stubPicture } from "./photos/stub.ts";
-import { errorText, parseEventId, RunManager, type Generate, type GenerateSink, type Run, type WireEvent } from "./runs.ts";
+import { errorText, parseEventId, RunManager, type Generate, type GenerateSink, type Run, type Snapshot, type WireEvent } from "./runs.ts";
 import { Carry } from "./remote/carry.ts";
 import { Hub, type Times } from "./remote/hub.ts";
 import { REMOTE_PATH, remoteKeyRoutes, remoteRoutes } from "./remote/routes.ts";
@@ -56,7 +60,7 @@ import { deriveStats, parseStats } from "./stats.ts";
 import { type Backups, Forgotten } from "./forget/forgotten.ts";
 import { type Documents, noDocuments } from "./uploads/documents.ts";
 import { pictureInfo, UPLOAD_LIMITS, uploadOf, Uploads } from "./uploads/uploads.ts";
-import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type UiSource } from "./steps.ts";
+import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type StepView, type UiSource } from "./steps.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
 import { Ledger } from "./usage/ledger.ts";
 import { Reports } from "./usage/report.ts";
@@ -184,6 +188,8 @@ export function createApp(
     backups?: Backups;
     /** How long remote sessions wait for things. */
     remoteTimes?: Partial<Times>;
+    /** How long a question to the person waits for its answer (chat-search/approvals.ts). */
+    askMs?: number;
   } = {},
 ): App {
   mkdirSync(config.dataDir, { recursive: true });
@@ -209,6 +215,8 @@ export function createApp(
   const models = new Models(store.db);
   const settings = new Settings(store.db, config);
   const shares = new Shares(store.db, opts.now);
+  const finder = new Finder(store.db);
+  const approvals = new Approvals(store.db, opts.askMs);
   const { box, made } = KeyBox.open(config.serverKeyFile);
   if (made) console.log(`nodes: made the key that encrypts the nodes' keys (${config.serverKeyFile}); back it up apart from the database`);
   const nodeStore = new NodeStore(store.db, box, opts.now);
@@ -318,9 +326,16 @@ export function createApp(
   function chatSummary(c: ChatRow) {
     return {
       id: c.id, title: c.title, incognito: c.incognito === 1, pinned: c.pinned_at !== null,
-      createdAt: c.created_at, updatedAt: c.updated_at, expiresAt: c.expires_at, running: !!runs.active(c.id),
+      createdAt: c.created_at, updatedAt: c.updated_at, expiresAt: c.expires_at, running: !!runs.active(c.id), searchAllowed: c.search_allowed_at !== null,
     };
   }
+
+  /** Steps as the page gets them: with what was found in other chats, which is never stored with them. */
+  const withFinds = <S extends { view: StepView | null }>(chatId: string, s: S): S => (s.view?.kind === "chats" ? { ...s, view: finder.shown(chatId, s.view) } : s);
+  const snapshotOf = (run: Run): Snapshot => {
+    const s = run.snapshot();
+    return { ...s, steps: s.steps.map((x) => withFinds(run.chatId, x)) };
+  };
 
   /** Lines added and removed between two states of a file. Neither ever changes, so it's worked out once. */
   const deltas = new Map<string, Delta>();
@@ -366,7 +381,7 @@ export function createApp(
           stopReason: stopReasonOf(m.usage),
           stats: m.role === "assistant" ? deriveStats(parseStats(m.stats)) : null,
           // (A call saved before its result is still running. Edits from before their lines were counted get them here.)
-          steps: uiSteps(steps, m.status === "streaming").map((s) => (s.view?.kind === "file" && (s.view.op === "write" || s.view.op === "edit") && s.view.id && s.view.added === undefined ? { ...s, view: { ...s.view, ...deltaOf(c.id, files.was.get(s.view.id), s.view.id) } } : s)),
+          steps: uiSteps(steps, m.status === "streaming").map((s) => (s.view?.kind === "file" && (s.view.op === "write" || s.view.op === "edit") && s.view.id && s.view.added === undefined ? { ...s, view: { ...s.view, ...deltaOf(c.id, files.was.get(s.view.id), s.view.id) } } : withFinds(c.id, s))),
           rounds: uiRounds(steps),
           sources: m.role === "assistant" ? sourcesOf(steps, m.content, before) : [],
           widgetValues: parseWidgetValues(m.widget_values),
@@ -382,7 +397,7 @@ export function createApp(
         history: f.versions ? f.history.map((h, i) => ({ id: h.id, at: h.at, ...deltaOf(c.id, f.history[i - 1]?.id, h.id), ...(h.restored ? { restored: h.restored } : {}) })) : [],
       })),
       folders: files.folders(),
-      run: run && !run.closed ? run.snapshot() : null,
+      run: run && !run.closed ? snapshotOf(run) : null,
     };
   }
 
@@ -402,6 +417,7 @@ export function createApp(
       if (m.role === "assistant") {
         item.steps = parseSteps(m.steps);
         for (const r of item.steps?.turns.flatMap((t) => t.results) ?? []) {
+          if (r.view?.kind === "chats" && r.view.set) r.content = finder.textOf(m.chat_id, r.view);
           if (!r.pictures?.some((p) => !sent.has(p.id))) continue;
           r.pictures = r.pictures.filter((p) => sent.has(p.id));
           r.content += `\n[Pictures left out: there are too many in this chat by now.${r.name === "view" ? " Use view to see them again." : ""}]`;
@@ -473,6 +489,7 @@ export function createApp(
       const tools = makeFileTools(space, seen);
       if (!chat.incognito) tools.push(...makeArtifactTools({ artifacts, space, person: chat.user_id, chat: chat.id, message: a.id }));
       if (opts.python) tools.push(makePythonTool({ python: opts.python, space, person: chat.user_id, ...seen, keep: (png) => uploads.keepPicture(png, chat.user_id, a.id) }));
+      if (!chat.incognito) tools.push(...makeChatTools({ finder, approvals, person: chat.user_id, chat: chat.id, message: a.id }));
       if (web) {
         const allowed = new AllowedLinks();
         const ids = new SourceIds();
@@ -723,6 +740,7 @@ export function createApp(
         }
         store.copyFileRows(chat.id, copy.id, messages, ids);
         photos.copy(chat.id, copy.id, messages);
+        finder.copy(chat.id, copy.id, messages);
         if (parent) showLeaf(copy.id, parent);
         if (chat.title) store.setTitle(copy.id, chat.title);
         store.setChatNode(copy.id, chat.node_id); // it knows this conversation too
@@ -978,7 +996,7 @@ export function createApp(
           }
         };
         const sendEvent = (r: Run, e: WireEvent) => {
-          write(`${e.seq ? `id: ${r.id}:${e.seq}\n` : ""}event: ${e.type}\ndata: ${JSON.stringify(e.data)}\n\n`);
+          write(`${e.seq ? `id: ${r.id}:${e.seq}\n` : ""}event: ${e.type}\ndata: ${JSON.stringify(e.type === "tool_end" ? withFinds(r.chatId, e.data as { view: StepView | null }) : e.data)}\n\n`);
           if (e.type === "closed") close();
         };
         streams.set(close, { session: me.session, user: me.user.id });
@@ -995,7 +1013,7 @@ export function createApp(
           for (const e of att.replay) sendEvent(run, e);
           for (const e of [...run.draftEvents(), ...run.stageEvents()]) sendEvent(run, e);
         } else {
-          write(`id: ${run.id}:${run.seq}\nevent: snapshot\ndata: ${JSON.stringify(run.snapshot())}\n\n`);
+          write(`id: ${run.id}:${run.seq}\nevent: snapshot\ndata: ${JSON.stringify(snapshotOf(run))}\n\n`);
           for (const e of run.stageEvents()) sendEvent(run, e);
           if (run.closed) write(`id: ${run.id}:${run.seq}\nevent: closed\ndata: {}\n\n`);
         }
@@ -1162,6 +1180,7 @@ export function createApp(
     ownChat("GET", "/api/chats/:chat/photos", (c, chat, me) => photosFor(chat, c.url.searchParams, me)),
     ownChat("POST", "/api/chats/:chat/files", (c, chat) => fileAction(chat, c.body)),
     ownChat("POST", "/api/chats/:chat/stop", (_c, chat) => json({ stopped: runs.stop(chat.id) })),
+    ...approvalRoutes(approvals),
     ownChat("GET", "/api/chats/:chat/stream", (c, chat, me) => stream(c.req, c.server, chat, me)),
   ];
 
@@ -1269,6 +1288,7 @@ export function createApp(
     },
     async shutdown() {
       ending.abort();
+      approvals.shutdown();
       setup?.stop();
       photos.shutdown();
       clearInterval(streamCheck);

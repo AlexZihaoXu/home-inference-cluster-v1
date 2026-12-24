@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 
-/** Migration 22: artifacts (INF-22). They belong to a person and not to a chat, so a deleted chat only takes itself out of them:
+/** Migration 23: artifacts (INF-22). They belong to a person and not to a chat, so a deleted chat only takes itself out of them:
  * the ids below go by themselves, and a chat's title is never copied here. What a deleted artifact leaves to do in the backups is
  * noted by a trigger, as for chats (forget/migration.ts); no node ever knew of it. */
 export function migrateArtifacts(db: Database) {

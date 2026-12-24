@@ -6,6 +6,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import app from "./app.md" with { type: "text" };
 import artifacts from "./artifacts.md" with { type: "text" };
+import chats from "./chat-search.md" with { type: "text" };
 import files from "./files.md" with { type: "text" };
 import python from "./python.md" with { type: "text" };
 import web from "./web.md" with { type: "text" };
@@ -27,6 +28,7 @@ export const TOPICS = {
   artifacts: { tools: ["publish_artifact", "list_artifacts", "open_artifact"], line: "publish_artifact, list_artifacts, open_artifact: texts that the user keeps for good, in one list for all their chats and pi sessions", text: artifacts },
   python: { tools: ["run_python"], line: "run_python: calculate, check numbers, work through data, plot", text: python },
   web: { tools: ["web_search", "open_page"], line: "web_search, open_page: look up what is recent or may have changed. <photos>, a tag in your answer: show pictures", text: web },
+  chats: { tools: ["search_chats", "open_chat"], line: "search_chats, open_chat: look something up in the user's other chats, when they allow it", text: chats },
   app: { tools: [TOOL_HELP], line: "HIC, the app this chat is in: what the user can do here, when they ask about it", text: app },
 } as const satisfies Record<string, Topic>;
 export type TopicName = keyof typeof TOPICS;

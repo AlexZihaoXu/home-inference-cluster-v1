@@ -53,6 +53,8 @@ export interface Reply {
   send(talk: Talk, init: RequestInit): Promise<Response>;
   /** Why no node could write it; null when a node did, or said itself what was wrong. */
   readonly refused: string | null;
+  /** It waits for its person, perhaps for minutes: others get its place among those who are answered. Its next request takes one anew. */
+  rest(): void;
   end(): void;
 }
 
@@ -255,6 +257,10 @@ export class NodePool {
       send: ask,
       fetch: ((_input: string | URL | Request, init: RequestInit) =>
         ask(new Talk(JSON.parse(init.body as string) as { model: string }, c.short ? {} : { person: c.person, pictures: c.pictures }), init)) as typeof fetch,
+      rest: () => {
+        turn.left = 0;
+        letGo(turn);
+      },
       end: () => {
         over = true;
         leave();
