@@ -64,7 +64,7 @@ export function seal(item: Item, secrets: readonly string[]): Item {
   }
 }
 /** The end of a private key whose beginning was cut off. */
-const headless = (s: string): string => {
+export const headless = (s: string): string => {
   const end = s.search(/-----END [A-Z0-9 ]{0,40}PRIVATE KEY/);
   return end < 0 || s.slice(0, end).includes("-----BEGIN") ? s : `[hidden]\n${s.slice(end)}`;
 };

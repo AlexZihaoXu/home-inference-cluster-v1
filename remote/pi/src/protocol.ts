@@ -16,6 +16,9 @@ export type Item = { id: string; at: number; cut?: boolean } & (
 );
 export type ItemOf<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 
+/** A command in the background. `ms`: how long it runs, or ran. `time`: its time was up. `left`: another command left it behind. */
+export interface Listed { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean }
+
 export type State = "working" | "question" | "idle";
 export type Ended = "done" | "stopped" | "error";
 export interface Facts { model: string; level: string; context: { used: number; size: number } | null; name: string }
@@ -51,11 +54,11 @@ const UNSEEN = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b\u
 export const isPlain = (s: string): boolean => plain(s) === s && !UNSEEN.test(s);
 
 const CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const ESCAPES = /\u001b(?:\[[0-9;?<=>]{0,64}[ -/]{0,4}[@-~]|\][^\u0007\u001b]{0,2048}(?:\u0007|\u001b\\)?|[@-Z\\-_])/g;
 /** What a program wrote for a terminal, as text. */
-export const plain = (s: string) => s
-  .replace(/\u001b(?:\[[0-9;?<=>]{0,64}[ -/]{0,4}[@-~]|\][^\u0007\u001b]{0,2048}(?:\u0007|\u001b\\)?|[@-Z\\-_])/g, "")
-  .replace(/\r\n?/g, "\n")
-  .replace(CONTROLS, "");
+export const plain = (s: string) => s.replace(ESCAPES, "").replace(/\r\n?/g, "\n").replace(CONTROLS, "");
+/** The same, with "\r" left in it. */
+export const bare = (s: string) => s.replace(ESCAPES, "").replace(CONTROLS, "");
 /** One line from somewhere else, for the terminal or a row: no colors, no line breaks, not long. */
 export const oneLine = (s: unknown, most = 200): string => {
   const t = plain(typeof s === "string" ? s.slice(0, most * 8) : "").replace(/\s+/g, " ").trim();
