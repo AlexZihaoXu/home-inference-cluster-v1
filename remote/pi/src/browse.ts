@@ -40,7 +40,7 @@ interface Look {
   /** From the beginning again. */
   anew: boolean;
 }
-interface Place { path: string; dir: boolean; size: number; stamp: string }
+export interface Place { path: string; dir: boolean; size: number; stamp: string }
 
 export interface BrowseOptions {
   /** The session's folder. */
@@ -53,6 +53,39 @@ export interface BrowseOptions {
 const order = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 const pause = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms).unref?.(); });
 const why = (e: unknown): Why => { const c = (e as { code?: string } | null)?.code; return c === "EACCES" || c === "EPERM" ? "denied" : c === "ENOENT" || c === "ENOTDIR" || c === "ELOOP" ? "missing" : "failed"; };
+
+/** Where a path leads, if that is in the session's folder. */
+export async function placeIn(folder: string, path: unknown): Promise<Place | Why> {
+  if (typeof path !== "string" || path.length > PATH || path.includes("\0")) return "missing";
+  try {
+    const root = await realpath(folder), inside = (p: string) => p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
+    const asked = resolve(root, path);
+    if (!inside(asked)) return "outside";
+    // A link can lead out.
+    const real = await realpath(asked);
+    if (!inside(real)) return "outside";
+    const s = await stat(real);
+    // Not a pipe or a device: opening one can wait for ever.
+    if (!s.isDirectory() && !s.isFile()) return "other";
+    return { path: real, dir: s.isDirectory(), size: s.size, stamp: `${s.ino}-${Math.round(s.mtimeMs * 1000)}-${s.size}` };
+  } catch (e) { return why(e); }
+}
+export async function readStart(path: string, most: number): Promise<Buffer> {
+  const f = await open(path, "r");
+  try {
+    const b = Buffer.alloc(Math.min(most, (await f.stat()).size));
+    let n = 0;
+    while (n < b.length) { const { bytesRead } = await f.read(b, n, b.length - n, n); if (bytesRead === 0) break; n += bytesRead; }
+    return b.subarray(0, n);
+  } finally { await f.close(); }
+}
+/** pi goes on in between. */
+export async function hideIn(text: string, secrets: readonly string[]): Promise<string> {
+  const h = new Hider(secrets);
+  let out = "";
+  for (let i = 0; i < text.length; i += 16_384) { out += h.push(text.slice(i, i + 16_384)); await new Promise((done) => setImmediate(done)); }
+  return out + h.end();
+}
 
 export class Browse {
   private readonly o: BrowseOptions;
@@ -82,7 +115,7 @@ export class Browse {
     if (l.anew) Object.assign(l, { anew: false, stamp: "", want: undefined, sent: "", begun: false });
     // First all of what was read, then what became of it since.
     if (l.want !== undefined && l.want !== l.sent) { this.piece(to, l); return; }
-    const at = await this.place(l.path);
+    const at = await placeIn(this.o.root(), l.path);
     if (!here()) return;
     if (typeof at === "string") { this.none(to, l, at); return; }
     if (at.stamp === l.stamp) return;
@@ -92,7 +125,7 @@ export class Browse {
       return;
     }
     if (keepsSecrets(at.path)) { this.none(to, l, "secret", at); return; }
-    const bytes = await this.read(at.path, TEXT + 1);
+    const bytes = await readStart(at.path, TEXT + 1);
     if (!here()) return;
     if (isPicture(bytes)) {
       if (at.size > PICTURE) { this.none(to, l, "large", at); return; }
@@ -102,7 +135,7 @@ export class Browse {
     }
     if (bytes.subarray(0, 8000).includes(0)) { this.none(to, l, "other", at); return; }
     const cut = bytes.length > TEXT;
-    const text = await this.hidden(this.decode(cut ? bytes.subarray(0, TEXT) : bytes, cut));
+    const text = await hideIn(this.decode(cut ? bytes.subarray(0, TEXT) : bytes, cut), this.o.secrets());
     if (!here()) return;
     Object.assign(l, { stamp: at.stamp, want: text, size: at.size, cut });
     if (!l.begun || l.want !== l.sent) this.piece(to, l);
@@ -132,23 +165,6 @@ export class Browse {
     l.begun = true;
   }
 
-  /** Where a path of the page leads, if that is in the session's folder. */
-  private async place(path: unknown): Promise<Place | Why> {
-    if (typeof path !== "string" || path.length > PATH || path.includes("\0")) return "missing";
-    try {
-      const root = await realpath(this.o.root()), inside = (p: string) => p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
-      const asked = resolve(root, path);
-      if (!inside(asked)) return "outside";
-      // A link can lead out.
-      const real = await realpath(asked);
-      if (!inside(real)) return "outside";
-      const s = await stat(real);
-      // Not a pipe or a device: opening one can wait for ever.
-      if (!s.isDirectory() && !s.isFile()) return "other";
-      return { path: real, dir: s.isDirectory(), size: s.size, stamp: `${s.ino}-${Math.round(s.mtimeMs * 1000)}-${s.size}` };
-    } catch (e) { return why(e); }
-  }
-
   private async list(path: string): Promise<{ list: Entry[]; more?: true }> {
     const all = (await readdir(path, { withFileTypes: true })).map((d) => ({ d, dir: d.isDirectory() }));
     // Of a link only the disk knows.
@@ -161,15 +177,6 @@ export class Browse {
     return { list, ...(all.length > ENTRIES ? { more: true } : {}) };
   }
 
-  private async read(path: string, most: number): Promise<Buffer> {
-    const f = await open(path, "r");
-    try {
-      const b = Buffer.alloc(Math.min(most, (await f.stat()).size));
-      let n = 0;
-      while (n < b.length) { const { bytesRead } = await f.read(b, n, b.length - n, n); if (bytesRead === 0) break; n += bytesRead; }
-      return b.subarray(0, n);
-    } finally { await f.close(); }
-  }
   private decode(b: Buffer, cut: boolean): string {
     const text = b.toString("utf8").replace(/^\ufeff/, "").replace(/\r\n/g, "\n");
     if (!cut) return text;
@@ -177,21 +184,13 @@ export class Browse {
     const line = text.lastIndexOf("\n");
     return line > 0 ? text.slice(0, line + 1) : text.replace(/\ufffd+$/, "");
   }
-  /** pi goes on in between. */
-  private async hidden(text: string): Promise<string> {
-    const h = new Hider(this.o.secrets());
-    let out = "";
-    for (let i = 0; i < text.length; i += 16_384) { out += h.push(text.slice(i, i + 16_384)); await new Promise((done) => setImmediate(done)); }
-    return out + h.end();
-  }
-
   /** The bytes of a picture, or why not. */
   async picture(path: unknown): Promise<Buffer | Why> {
-    const at = await this.place(path);
+    const at = await placeIn(this.o.root(), path);
     if (typeof at === "string") return at;
     if (at.dir) return "other";
     if (keepsSecrets(at.path)) return "secret";
     if (at.size > PICTURE) return "large";
-    try { const b = await this.read(at.path, PICTURE); return isPicture(b) ? b : "other"; } catch (e) { return why(e); }
+    try { const b = await readStart(at.path, PICTURE); return isPicture(b) ? b : "other"; } catch (e) { return why(e); }
   }
 }

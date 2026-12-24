@@ -12,6 +12,9 @@ import type { Setup } from "./remove.ts";
 import { hideSecrets } from "./secrets.ts";
 import type { Watch } from "./watch.ts";
 
+/** A folder as people write it. */
+export const shortFolder = (f: string): string => { const h = homedir(); return f === h || (f.startsWith(h) && /^[\\/]/.test(f.slice(h.length))) ? `~${f.slice(h.length)}` : f; };
+
 export interface Now { state: State; since: number; ended?: Ended; /** pi summarizes the conversation. */ room?: boolean }
 /** What sharing needs from pi. */
 export interface Host {
@@ -103,7 +106,7 @@ export class Share {
   }
 
   private hide(s: string): string { return oneLine(hideSecrets(s.slice(0, 1000), [this.o.key]), 300); }
-  private folder(): string { const f = this.o.host.session.folder, h = homedir(); return f === h || (f.startsWith(h) && /^[\\/]/.test(f.slice(h.length))) ? `~${f.slice(h.length)}` : f; }
+  private folder(): string { return shortFolder(this.o.host.session.folder); }
   private facts(): Facts { const f = this.o.host.facts(); return { ...f, model: oneLine(f.model), level: oneLine(f.level, 40), name: this.hide(f.name) }; }
 
   get server(): string { return this.o.setup.address; }

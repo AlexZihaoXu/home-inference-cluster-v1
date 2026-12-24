@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { ArtifactTool } from "./artifacts.ts";
 import { Background, NEWS, type Said } from "./background.ts";
 import { Feed, isWhole } from "./feed.ts";
 import { isImage, note, type Saved } from "./files.ts";
@@ -321,6 +322,12 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       if (at >= 0 && !(await stop(all[at]!))) c.ui.notify(`${all[at]!.id} couldn't be stopped`, "error");
     },
   });
+
+  // ---- the user's artifacts in HIC, shared or not ----
+
+  const artifacts = new ArtifactTool(pi, { computer, access: async (c) => { const a = await access(c); return Array.isArray(a) ? undefined : a; } });
+  // Before anything is asked of the model, also with `pi -p`.
+  pi.on("session_start", async (_e, c) => { try { await artifacts.begin(c); } catch { /* pi goes on without it */ } });
 
   // ---- requests to HIC's models, shared or not ----
 

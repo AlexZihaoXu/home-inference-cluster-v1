@@ -1,7 +1,7 @@
 {
   "name": "hic",
-  "version": "1.9.0",
-  "description": "Share a pi session with HIC's web page, and commands in the background",
+  "version": "1.10.0",
+  "description": "Share a pi session with HIC's web page, publish artifacts there, and commands in the background",
   "private": true,
   "type": "module",
   "keywords": ["pi-package"],
