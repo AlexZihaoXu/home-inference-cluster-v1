@@ -20,6 +20,9 @@ services:
       target: runtime
       args: { APP_UID: "${WEB_UID:-1000}", APP_GID: "${WEB_GID:-1000}" }
     image: inference-v1-web:prod
+    environment:
+      CONVERT_URL: http://convert:8492
+    networks: [default, documents]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -48,6 +51,31 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+  # Reads PDF, Word, Excel and other documents for the web container (docs/web-documents.md). It holds no data and no keys, has no
+  # way out, and only the web container reaches it. Without it the app goes on, and documents are kept but not read.
+  convert:
+    build: { context: ../../convert }
+    image: inference-v1-convert:prod
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    tmpfs: ["/tmp:size=256m,mode=1777,noexec"]
+    networks: [documents]
+    mem_limit: 1500m
+    memswap_limit: 1500m
+    pids_limit: 128
+    cpus: 2
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  # Between the web container and the converter only.
+  documents:
+    internal: true
 
 volumes:
   web-prod-data:

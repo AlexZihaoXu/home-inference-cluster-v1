@@ -3,7 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp, type App } from "../src/app.ts";
@@ -23,7 +23,7 @@ import { FileSpace, makeFileTools } from "../src/files/tools.ts";
 import { type HistoryItem, type NodeClient, toPiMessages } from "../src/llm.ts";
 import type { GenerateSink } from "../src/runs.ts";
 import type { FileView, Picture } from "../src/steps.ts";
-import { type Documents, type DocumentText, Unreadable } from "../src/uploads/documents.ts";
+import { type Documents, type DocumentText, NotNow, Unreadable } from "../src/uploads/documents.ts";
 import { Searches } from "../src/uploads/find.ts";
 import { checkDocument, UPLOAD_LIMITS } from "../src/uploads/uploads.ts";
 import { addUser, fetchAs } from "./helpers.ts";
@@ -55,6 +55,9 @@ describe("what a file is", () => {
       expect(binaryLabel(Buffer.from(first, "latin1"), name)).toBe(label);
     }
     expect(["a.md", "b.CSV", "c.ipynb", "d.py", "e", "Dockerfile", "f.srt", "g.ics", "h.eml", "i.pdf"].map(textLabel)).toEqual(["Markdown", "Table", "Notebook", "Code", "Text", "Code", "Subtitles", "Calendar", "Mail", "Text"]);
+  });
+  test("a name that ends like something every object has", () => {
+    for (const e of ["__proto__", "constructor", "toString"]) expect([textLabel(`a.${e}`), binaryLabel(Buffer.from("PK\x03\x04"), `a.${e}`)]).toEqual(["Text", "Zip archive"]);
   });
   test("tables: the separator and the cells", () => {
     expect(separatorOf("a.csv", "a;b;c\n1,5;2;3")).toBe(";");
@@ -562,6 +565,17 @@ describe("documents, once something reads them", () => {
     expect(long.info.notes![0]).toContain("only the first part could be read");
   });
 
+  test("thousands of parts with one name, and rows of nothing but commas, take no time", () => {
+    const from = performance.now();
+    const { info } = checkDocument({ ...pdf(1), unit: "slide", parts: Array.from({ length: 5000 }, () => ({ name: "Title", text: "" })) }, "Slides");
+    expect(info.parts!.slice(0, 3).map((p) => p.name)).toEqual(["Title", "Title (2)", "Title (3)"]);
+    expect(new Set(info.parts!.map((p) => p.name)).size).toBe(5000);
+    const mixed = checkDocument({ ...pdf(1), parts: ["A", "a (2)", "A", "a"].map((name) => ({ name, text: "" })) }, "PDF").info.parts!.map((p) => p.name);
+    expect(new Set(mixed.map((n) => n.toLowerCase())).size).toBe(4);
+    expect(tableRows(",".repeat(100_000), ",", 1)[0]).toHaveLength(100_001);
+    expect(performance.now() - from).toBeLessThan(500);
+  });
+
   test("in the app: kept with the file, made once, gone with the chat; words when it can't be read", async () => {
     const dir = mkdtempSync(join(tmpdir(), "web-docs-"));
     let looked = 0;
@@ -600,6 +614,83 @@ describe("documents, once something reads them", () => {
     expect(readdirSync(join(dir, "attachments"))).toHaveLength(5);
     server.stop(true);
     await app.shutdown();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("what came while nothing could read it is read later, in its place; what is gone stays gone", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "web-later-"));
+    let mode: "down" | "up" = "down";
+    let during = () => {};
+    const documents: Documents = {
+      read: async (s) => {
+        if (s.name === "locked.pdf") throw new Unreadable("This PDF is locked with a password.");
+        if (mode === "down") throw new NotNow("Documents can't be read right now.");
+        if (s.name === "gone.pdf") during();
+        return pdf(3);
+      },
+      pictures: async () => [],
+    };
+    const config = parseConfig({ node: { url: "http://127.0.0.1:1", key_file: "k" }, data_dir: dir, web_tools: "off" }, () => "test-key-0123456789abcdef");
+    const app = createApp(config, { documents, node: { status: () => ({ images: true }), pickEffort: () => "low" } as unknown as NodeClient });
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r, s) => app.fetch(r, s) });
+    const base = `http://127.0.0.1:${server.port}`;
+    const me = fetchAs(app);
+    const upload = async (name: string) => (await (await me(`${base}/api/uploads?name=${name}`, { method: "POST", body: "%PDF-1.7 …" })).json()) as any;
+    const [a, , gone] = [await upload("a.pdf"), await upload("locked.pdf"), await upload("gone.pdf")];
+    expect(a.upload).toMatchObject({ way: "binary", problem: "Documents can't be read right now." });
+    const db = new Database(join(dir, "web.sqlite"));
+    const info = (id: string) => JSON.parse(db.query<{ info: string }, [string]>("SELECT info FROM attachments WHERE id = ?").get(id)?.info ?? "null");
+    // As the version before kept it.
+    db.query("UPDATE attachments SET info = ? WHERE id = ?").run(JSON.stringify({ way: "binary", label: "PDF", problem: "Files of this kind (PDF) can't be read yet, only kept." }), a.id);
+    app.sweep();
+    await Bun.sleep(100);
+    expect(info(a.id).way).toBe("binary");
+    mode = "up";
+    during = () => void db.query("DELETE FROM attachments WHERE id = ?").run(gone.id);
+    app.sweep();
+    for (let i = 0; i < 100 && info(a.id).way === "binary"; i++) await Bun.sleep(20);
+    await Bun.sleep(100);
+    expect(info(a.id)).toMatchObject({ way: "document", unit: "page" });
+    expect(info(a.id).problem).toBeUndefined();
+    expect((await (await me(`${base}/api/attachments/${a.id}/part?part=3`)).json() as any).text).toContain("word3");
+    expect(info(gone.id)).toBeNull();
+    expect(db.query<{ n: number }, []>("SELECT count(*) AS n FROM attachments").get()!.n).toBe(3); // a, its text, locked
+    db.close();
+    server.stop(true);
+    await app.shutdown();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a deleted chat leaves nothing on the disk: words, names, files, steps", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "web-gone-"));
+    const config = parseConfig({ node: { url: "http://127.0.0.1:1", key_file: "k" }, data_dir: dir, web_tools: "off" }, () => "test-key-0123456789abcdef");
+    const documents: Documents = { read: async () => ({ ...pdf(2), parts: [{ name: "1", text: "MARKER-text" }] }), pictures: async () => [{ number: 1, mime: "image/png", bytes: PNG }] };
+    const app = createApp(config, { documents, node: { status: () => ({ images: true }), pickEffort: () => "low" } as unknown as NodeClient });
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r, s) => app.fetch(r, s) });
+    const base = `http://127.0.0.1:${server.port}`;
+    const me = fetchAs(app);
+    const { chat } = (await (await me(`${base}/api/chats`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json()) as any;
+    const up = (await (await me(`${base}/api/uploads?name=MARKER-name.pdf`, { method: "POST", body: "%PDF-1.7 MARKER-original" })).json()) as any;
+    const db = new Database(join(dir, "web.sqlite"));
+    const store = new Store(join(dir, "web.sqlite"));
+    const user = db.query<{ user_id: string }, []>("SELECT user_id FROM attachments LIMIT 1").get()!.user_id;
+    const row = { chat_id: chat.id, thinking: "MARKER-thinking", thinking_ms: 1, status: "done" as const, error: null, effort: null, usage: null };
+    const q = store.insertMessage({ ...row, parent_id: null, role: "user", content: `MARKER-question ${"x".repeat(9000)}` });
+    const m = store.insertMessage({ ...row, parent_id: q.id, role: "assistant", content: "MARKER-answer", steps: JSON.stringify({ turns: [], note: "MARKER-steps" }) });
+    store.attachToMessage([up.id], user, chat.id, q.id, ["uploads/MARKER-name.pdf"]);
+    await me(`${base}/api/attachments/${up.id}/looks/1`);
+    store.addFileRow(chat.id, m.id, { path: "MARKER-file.md", op: "write", content: `MARKER-content ${"y".repeat(9000)}`, size: 9, lines: 1 });
+    store.setTitle(chat.id, "MARKER-title");
+    const found = () => (readdirSync(dir, { recursive: true, withFileTypes: true }) as any[]).filter((e) => e.isFile() && readFileSync(join(e.parentPath, e.name)).includes("MARKER")).map((e) => e.name);
+    expect(found().length).toBeGreaterThan(1);
+    store.close();
+    db.close();
+    expect((await me(`${base}/api/chats/${chat.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" } })).status).toBe(200);
+    expect(readdirSync(join(dir, "attachments"))).toEqual([]);
+    expect(found()).toEqual([]);
+    server.stop(true);
+    await app.shutdown();
+    expect(found()).toEqual([]);
     rmSync(dir, { recursive: true, force: true });
   });
 });

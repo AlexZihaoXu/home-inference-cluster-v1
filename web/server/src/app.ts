@@ -178,6 +178,7 @@ export function createApp(
   const interrupted = store.markInterrupted();
   if (interrupted > 0) console.log(`marked ${interrupted} unfinished repl${interrupted === 1 ? "y" : "ies"} as interrupted`);
   const uploads = new Uploads(store, filesDir, opts.documents ?? noDocuments);
+  const ending = new AbortController();
   const accounts = new Accounts(store.db, opts.now);
   const clock = opts.clock ?? (() => performance.now());
   const setup = config.google ? null : new Setup(accounts, config.adminSetupWindowS, clock);
@@ -1212,8 +1213,10 @@ export function createApp(
       removeFiles(store.deleteOrphanAttachments(now - 3600_000));
       accounts.sweep();
       removeLeftFiles();
+      if (opts.documents) void uploads.readAgain(ending.signal);
     },
     async shutdown() {
+      ending.abort();
       setup?.stop();
       photos.shutdown();
       clearInterval(streamCheck);

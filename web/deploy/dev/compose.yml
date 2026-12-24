@@ -20,6 +20,9 @@ services:
       target: runtime
       args: { APP_UID: "${WEB_UID:-1000}", APP_GID: "${WEB_GID:-1000}" }
     image: inference-v1-web:dev
+    environment:
+      CONVERT_URL: http://convert:8492
+    networks: [default, documents]
     ports:
       - "100.100.1.3:8490:8480"
     volumes:
@@ -35,6 +38,20 @@ services:
       - ../../secrets/node-admin:/run/secrets/node-admin:ro
     mem_limit: 1g
     pids_limit: 256
+
+  # Reads PDF, Word, Excel and other documents for the web container (docs/web-documents.md). It holds no data and no keys, has no
+  # way out, and only the web container reaches it. Without it the app goes on, and documents are kept but not read.
+  convert:
+    <<: *hardening
+    build: { context: ../../convert }
+    image: inference-v1-convert:dev
+    init: true
+    tmpfs: ["/tmp:size=256m,mode=1777,noexec"]
+    networks: [documents]
+    mem_limit: 1500m
+    memswap_limit: 1500m
+    pids_limit: 128
+    cpus: 2
 
   mock-node:
     <<: *hardening
@@ -53,6 +70,11 @@ services:
     # No published ports: only the web container reaches it, on the compose network.
     mem_limit: 256m
     pids_limit: 64
+
+networks:
+  # Between the web container and the converter only.
+  documents:
+    internal: true
 
 volumes:
   web-dev-data:

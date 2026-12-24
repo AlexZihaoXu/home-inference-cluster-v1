@@ -6,6 +6,7 @@ import { resetPassword } from "./accounts/reset-password.ts";
 import { createApp } from "./app.ts";
 import { backup } from "./backup.ts";
 import { loadConfig } from "./config.ts";
+import { Converter } from "./convert/client.ts";
 import { MAX_BODY } from "./outside/limits.ts";
 import { UPLOAD_LIMITS } from "./uploads/uploads.ts";
 
@@ -26,7 +27,9 @@ if (command !== undefined) {
 }
 
 const config = loadConfig();
-const app = createApp(config);
+// Set by the compose files, which start the converter beside this. Without it, documents are kept but not read.
+const convertUrl = process.env.CONVERT_URL;
+const app = createApp(config, convertUrl ? { documents: new Converter(convertUrl) } : {});
 
 const server = Bun.serve({
   hostname: config.listen.host,

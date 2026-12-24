@@ -16,7 +16,7 @@ import type { FileLog } from "../files/tools.ts";
 import { HttpError, type Me } from "../http.ts";
 import { sniffImage } from "../images.ts";
 import type { Picture } from "../steps.ts";
-import { type Area, type Documents, type DocumentText, Unreadable } from "./documents.ts";
+import { type Area, type Documents, type DocumentText, NotNow, Unreadable } from "./documents.ts";
 import { Searches } from "./find.ts";
 
 const MIB = 1024 * 1024;
@@ -52,6 +52,8 @@ export function checkDocument(d: DocumentText, label: string, limits = UPLOAD_LI
   if (!UNITS.includes(d.unit) || !Array.isArray(d.parts) || !d.parts.length) throw new Unreadable("Nothing could be read in it.");
   const cut = d.parts.length > limits.parts;
   const names = new Set<string>();
+  /** How far the numbers of a name have come: thousands of parts can have the same one. */
+  const numbers = new Map<string, number>();
   const places: PartPlace[] = [];
   const texts: string[] = [];
   let [at, line, over] = [0, 1, cut];
@@ -66,7 +68,13 @@ export function checkDocument(d: DocumentText, label: string, limits = UPLOAD_LI
       break;
     }
     let name = words(p?.name, 100) || String(i + 1);
-    for (let n = 2; names.has(name.toLowerCase()); n++) name = `${name.replace(/ \(\d+\)$/, "")} (${n})`;
+    if (names.has(name.toLowerCase())) {
+      const stem = name.replace(/ \(\d+\)$/, "");
+      let n = numbers.get(stem.toLowerCase()) ?? 2;
+      do name = `${stem} (${n++})`;
+      while (names.has(name.toLowerCase()));
+      numbers.set(stem.toLowerCase(), n);
+    }
     names.add(name.toLowerCase());
     let [lines, columns] = [1, 1];
     for (let k = text.indexOf("\n"); k !== -1; k = text.indexOf("\n", k + 1)) lines++;
@@ -144,12 +152,13 @@ export class Uploads {
     const missing = numbers.filter((n) => !have.get(n));
     if (missing.length) {
       const until = AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]);
-      const made = await this.documents.pictures({ bytes: Bun.file(join(this.dir, a.file)), name: u.path.split("/").pop()!, label: u.info.label }, missing, area, until).catch((err: unknown) => {
+      const made = await this.documents.pictures({ bytes: Bun.file(join(this.dir, a.file)), name: u.path.split("/").pop()!, label: u.info.label, person: userId }, missing, area, until).catch((err: unknown) => {
         if (signal?.aborted) throw new Error("Operation aborted");
         if (err instanceof Unreadable) throw err;
         console.error("uploads: making a picture failed:", err instanceof Error ? err.message.slice(0, 200) : "unknown");
         throw new Error("The pictures couldn't be made. Use read for the text.");
       });
+      if (this.store.attachmentUse(userId).bytes + made.reduce((n, p) => n + p.bytes.length, 0) > this.limits.person) throw new Error("There is no room for more pictures: the user's files take up all the space they have. Use read for the text.");
       for (const n of missing) {
         const p = made.find((m) => m.number === n);
         const kind = p && p.bytes.length <= this.limits.look ? sniffImage(p.bytes) : null;
@@ -214,7 +223,7 @@ export class Uploads {
       const label = seen.encoding && !starts("%PDF-") ? (starts("{\\rtf") ? "Text document" : textLabel(name)) : binaryLabel(seen.first, name);
       // Some are written as text, but not to be read like that.
       const plain = seen.encoding !== null && !starts("%PDF-");
-      const read = !plain || ["Text document", "Notebook", "Mail"].includes(label) ? await this.document(file, name, label, req.signal) : null;
+      const read = !plain || ["Text document", "Notebook", "Mail"].includes(label) ? await this.document(file, name, label, me.user.id, req.signal) : null;
       if (read?.text !== undefined) {
         const text = `${newId()}.bin`;
         made.push(text);
@@ -251,20 +260,57 @@ export class Uploads {
   }
 
   /** What a file that isn't text says. What comes back is checked like anything from outside. */
-  private async document(file: string, name: string, label: string, signal: AbortSignal): Promise<{ info: UploadInfo; text?: string }> {
+  private async document(file: string, name: string, label: string, person: string, signal: AbortSignal): Promise<{ info: UploadInfo; text?: string }> {
     let read: DocumentText | null;
     try {
-      read = await this.documents.read({ bytes: Bun.file(join(this.dir, file)), name, label }, AbortSignal.any([signal, AbortSignal.timeout(60_000)]));
+      read = await this.documents.read({ bytes: Bun.file(join(this.dir, file)), name, label, person }, AbortSignal.any([signal, AbortSignal.timeout(60_000)]));
     } catch (err) {
       if (signal.aborted) throw err;
       if (!(err instanceof Unreadable)) console.error("uploads: reading a document failed:", err instanceof Error ? err.message.slice(0, 200) : "unknown");
-      return { info: { way: "binary", label, problem: err instanceof Unreadable ? words(err.message, 300) : "It couldn't be read, only kept." } };
+      return { info: { way: "binary", label, problem: err instanceof Unreadable ? words(err.message, 300) : "It couldn't be read, only kept.", ...(err instanceof NotNow ? { again: true } : {}) } };
     }
     if (!read) return { info: { way: "binary", label } };
     try {
       return checkDocument(read, label, this.limits);
     } catch (err) {
       return { info: { way: "binary", label, problem: err instanceof Unreadable ? err.message : "It couldn't be read, only kept." } };
+    }
+  }
+
+  private busyAgain = false;
+  /** Reads what couldn't be read when it came, because nothing that reads documents was there or it was down. */
+  async readAgain(signal: AbortSignal): Promise<void> {
+    if (this.busyAgain) return;
+    this.busyAgain = true;
+    try {
+      let failed = 0;
+      for (const { id, user_id } of this.store.unreadAttachments()) {
+        const a = this.store.getAttachment(id, user_id);
+        const old = a && uploadOf(a).info;
+        // (Those from before `again` was kept have only the words.)
+        if (!a || old?.way !== "binary" || !(old.again || old.problem?.endsWith("can't be read yet, only kept."))) continue;
+        const read = await this.document(a.file, a.name!.split("/").pop()!, old.label, user_id, signal);
+        if (read.info.again) {
+          if (++failed >= 3) break; // it's down: later
+          continue;
+        }
+        failed = 0;
+        const file = read.text === undefined ? null : `${newId()}.bin`;
+        if (file) await Bun.write(join(this.dir, file), read.text!);
+        // It may have been sent, or deleted, in the meantime.
+        const kept = this.store.db.transaction(() => {
+          const now = this.store.getAttachment(id, user_id);
+          if (!now) return false;
+          this.store.setAttachmentInfo(id, JSON.stringify(read.info));
+          if (file) this.store.insertAttachment({ ...now, id: newId(), mime: "application/octet-stream", size: read.info.textSize!, file, created_at: Date.now(), position: 0, name: null, info: null, parent_id: id, part: "text" });
+          return true;
+        })();
+        if (!kept && file) this.remove([file]);
+      }
+    } catch (err) {
+      if (!signal.aborted) console.error("uploads: reading again failed:", err instanceof Error ? err.message.slice(0, 200) : "unknown");
+    } finally {
+      this.busyAgain = false;
     }
   }
 

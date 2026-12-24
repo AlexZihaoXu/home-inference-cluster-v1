@@ -296,7 +296,7 @@ export class Store {
 
   constructor(path: string) {
     this.db = new Database(path, { create: true, strict: true });
-    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;");
+    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;");
     migrate(this.db);
   }
 
@@ -379,9 +379,15 @@ export class Store {
   }
 
   /** Deletes a chat and returns the attachment files to remove from disk. */
+  /** What was deleted is written over (secure_delete), and not kept in the write-ahead log either. */
+  forget() {
+    this.db.query("PRAGMA wal_checkpoint(TRUNCATE)").all();
+  }
+
   deleteChat(id: string): string[] {
     const files = this.db.query<{ file: string }, [string]>("SELECT file FROM attachments WHERE chat_id = ?").all(id).map((r) => r.file);
     this.db.query("DELETE FROM chats WHERE id = ?").run(id);
+    this.forget();
     return files;
   }
 
@@ -512,6 +518,18 @@ export class Store {
       for (const r of rows) q.run(r.id);
     })();
     return rows.map((r) => r.file);
+  }
+
+  /** Those that may be read now: the newest first. */
+  unreadAttachments(): Array<{ id: string; user_id: string }> {
+    return this.db.query<{ id: string; user_id: string }, []>(
+      `SELECT id, user_id FROM attachments WHERE parent_id IS NULL AND name IS NOT NULL
+        AND (info LIKE '%"again":true%' OR info LIKE '%can''t be read yet, only kept.%') ORDER BY created_at DESC LIMIT 200`,
+    ).all();
+  }
+
+  setAttachmentInfo(id: string, info: string) {
+    this.db.query("UPDATE attachments SET info = ? WHERE id = ?").run(info, id);
   }
 
   /** One that isn't sent yet, with what was made from it. Returns the files to remove. */

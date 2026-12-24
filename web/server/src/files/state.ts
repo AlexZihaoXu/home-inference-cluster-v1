@@ -59,6 +59,8 @@ export interface UploadInfo {
   notes?: string[];
   /** Why it couldn't be read, in plain words. */
   problem?: string;
+  /** That was only for the moment: it's tried again. */
+  again?: boolean;
   /** How its text begins. */
   head?: string;
   /** What read it, for people who want to know. */
