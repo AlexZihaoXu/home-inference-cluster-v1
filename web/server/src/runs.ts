@@ -11,6 +11,7 @@ import { type Delta, deltaSoFar } from "./files/delta.ts";
 import { deriveStats, type NodeFinal, type StoredStats } from "./stats.ts";
 import { countLines } from "./files/lines.ts";
 import { shortArgs } from "./files/tools.ts";
+import type { Question } from "./chat-search/approvals.ts";
 import { isSkipped, uiRounds, uiSteps, type StepResult, type StoredSteps, type StoredTurn, type ToolStage, type UiRound, type UiStep } from "./steps.ts";
 
 export type RunStatus = "running" | "done" | "stopped" | "error";
@@ -83,7 +84,7 @@ export interface GenerateSink {
   fileDraft(d: FileDraft): void;
   toolStart(id: string): void;
   /** What a tool's call is doing, before it starts (writing) and while it runs. */
-  toolStage?(id: string, stage: ToolStage, name: string): void;
+  toolStage?(id: string, stage: ToolStage, name: string, ask?: Question): void;
   toolEnd(result: StepResult): void;
 }
 
@@ -288,7 +289,7 @@ export class Run {
   }
 
   /** The one tool that is written or runs, when there is more to say than that. */
-  private stage: { id: string; stage: ToolStage; name: string; at: number; turn: number } | null = null;
+  private stage: { id: string; stage: ToolStage; name: string; at: number; turn: number; ask?: Question } | null = null;
 
   /** The files being written as events that start from nothing, for a browser that reconnects. */
   draftEvents(): WireEvent[] {
@@ -310,13 +311,13 @@ export class Run {
     for (const id of [...this.drafts.keys()]) if (!calls.some((c) => c.id === id)) this.drafts.delete(id);
   }
 
-  onToolStage(id: string, stage: ToolStage, name: string) {
+  onToolStage(id: string, stage: ToolStage, name: string, ask?: Question) {
     if (this.status !== "running") return;
     if (stage === "writing") {
       this.endThinking();
       this.phase = "tool";
     }
-    this.stage = { id, stage, name, at: this.text.length, turn: this.turns.length - 1 };
+    this.stage = { id, stage, name, at: this.text.length, turn: this.turns.length - 1, ...(ask ? { ask } : {}) };
     for (const e of this.stageEvents()) this.tell(e);
   }
 
@@ -545,11 +546,11 @@ export class RunManager {
       prompt: (size, added) => run.onPrompt(size, added),
       fileDraft: (d) => run.onFileDraft(d),
       toolStart: (id) => run.onToolStart(id),
-      toolStage: (id, stage, name) => run.onToolStage(id, stage, name),
+      toolStage: (id, stage, name, ask) => run.onToolStage(id, stage, name, ask),
       toolEnd: (r) => {
         run.onToolEnd(r);
-        // A change to a file or a picture is stored at once; so is the step that made it, in case the server stops now.
-        if (r.view?.kind === "file" || r.view?.kind === "python") this.flush(run);
+        // A change to a file, a picture or what was found in other chats is stored at once; so is the step that made it, in case the server stops now.
+        if (r.view?.kind === "file" || r.view?.kind === "python" || r.view?.kind === "chats") this.flush(run);
       },
     };
     void (async () => {

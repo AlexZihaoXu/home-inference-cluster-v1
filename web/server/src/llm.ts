@@ -17,6 +17,9 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import type { Question } from "./chat-search/approvals.ts";
+import { CHATS_PROMPT } from "./chat-search/prompt.ts";
+import { SEARCH_TOOL } from "./chat-search/tools.ts";
 import { FILES_PROMPT } from "./files/prompt.ts";
 import { cleanTitle as fileTitle } from "./files/tools.ts";
 import type { NodePool, Reply } from "./nodes/pool.ts";
@@ -180,10 +183,10 @@ const STYLE_PROMPT =
 const FIRST_PROMPT = `# Answer first, then work
 When a reply takes tools or long thinking, first write the user one short sentence on what you're going to do, such as "I'll get the current scores for both.": after a moment's thought, before the first tool call. Then think and work as long as it takes. Do it once, not before each step. When you can simply answer, just answer.`;
 
-/** `web`, `widgets`, `files`: which of them this request can use. */
-export function systemPrompt(now = new Date(), web = false, widgets = false, files = false): string {
+/** `web`, `widgets`, `files`, `chats`: which of them this request can use. */
+export function systemPrompt(now = new Date(), web = false, widgets = false, files = false, chats = false): string {
   const base = `You are a helpful assistant. ${STYLE_PROMPT} Current date: ${now.toISOString().slice(0, 10)}.`;
-  return [base, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(web || files ? [FIRST_PROMPT] : [])].join("\n\n");
+  return [base, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(chats ? [CHATS_PROMPT] : []), ...(web || files || chats ? [FIRST_PROMPT] : [])].join("\n\n");
 }
 
 /** Whether a chunk of the node's stream brings something written: the node sends one for each token. */
@@ -298,7 +301,7 @@ export class NodeClient {
     const has = (name: string) => tools.some((t) => t.name === name);
     const agent = new Agent({
       initialState: {
-        systemPrompt: systemPrompt(new Date(), has("web_search"), opts.widgets === true, has("write")),
+        systemPrompt: systemPrompt(new Date(), has("web_search"), opts.widgets === true, has("write"), has(SEARCH_TOOL)),
         model,
         thinkingLevel: toPiLevel(opts.effort),
         tools,
@@ -357,13 +360,14 @@ export class NodeClient {
       } else if (ev.type === "tool_execution_start") {
         opts.sink.toolStart(ev.toolCallId);
       } else if (ev.type === "tool_execution_update") {
-        const stage = (ev.partialResult as { details?: { stage?: ToolStage } } | undefined)?.details?.stage;
-        if (stage) opts.sink.toolStage?.(ev.toolCallId, stage, ev.toolName);
+        const { stage, ask } = (ev.partialResult as { details?: { stage?: ToolStage; ask?: Question } } | undefined)?.details ?? {};
+        if (stage === "asking") reply.rest();
+        if (stage) opts.sink.toolStage?.(ev.toolCallId, stage, ev.toolName, ask);
       } else if (ev.type === "tool_execution_end") {
-        const r = ev.result as { content?: Array<{ type: string; text?: string }>; details?: { view?: StepView; pictures?: Picture[] } } | undefined;
+        const r = ev.result as { content?: Array<{ type: string; text?: string }>; details?: { view?: StepView; pictures?: Picture[]; stored?: string } } | undefined;
         const content = (r?.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
         opts.sink.toolEnd({
-          id: ev.toolCallId, name: ev.toolName, isError: ev.isError, content,
+          id: ev.toolCallId, name: ev.toolName, isError: ev.isError, content: r?.details?.stored ?? content,
           view: r?.details?.view ?? null, ...(r?.details?.pictures ? { pictures: r.details.pictures } : {}), ms: typeof ev.durationMs === "number" ? Math.round(ev.durationMs) : null,
         });
       }

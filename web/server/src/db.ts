@@ -2,6 +2,7 @@
 
 import { Database } from "bun:sqlite";
 import { migrateAccounts, migrateAllowed, migrateEvenApi, migrateTemporaryPasswords } from "./accounts/migration.ts";
+import { migrateChatFinds } from "./chat-search/migration.ts";
 import { migrateForgotten } from "./forget/migration.ts";
 import { migrateUploads } from "./uploads/migration.ts";
 import type { FileRow } from "./files/state.ts";
@@ -32,6 +33,8 @@ export interface ChatRow {
   node_id: string | null;
   /** What nodes know it by (forget/): random, and used for nothing else. */
   keep_id: string;
+  /** Since when the model may search its owner's other chats from here without asking (chat-search/); null: it asks. */
+  search_allowed_at: number | null;
 }
 export interface MessageRow {
   id: string;
@@ -278,6 +281,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateUploads,
   // 21: what is left to do about deleted chats.
   migrateForgotten,
+  // 22: what was found in someone's other chats, and where they allowed it.
+  migrateChatFinds,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */
@@ -317,10 +322,10 @@ export class Store {
     const row: ChatRow = {
       id: newId(), user_id: userId, title: null, incognito: incognito ? 1 : 0,
       expires_at: incognito ? now + ttlS * 1000 : null, current_leaf_id: null, pinned_at: null,
-      created_at: now, updated_at: now, node_id: null, keep_id: newKeepId(),
+      created_at: now, updated_at: now, node_id: null, keep_id: newKeepId(), search_allowed_at: null,
     };
-    this.db.query(`INSERT INTO chats (id, user_id, title, incognito, expires_at, current_leaf_id, pinned_at, created_at, updated_at, node_id, keep_id)
-      VALUES ($id, $user_id, $title, $incognito, $expires_at, $current_leaf_id, $pinned_at, $created_at, $updated_at, $node_id, $keep_id)`).run(named(row));
+    this.db.query(`INSERT INTO chats (id, user_id, title, incognito, expires_at, current_leaf_id, pinned_at, created_at, updated_at, node_id, keep_id, search_allowed_at)
+      VALUES ($id, $user_id, $title, $incognito, $expires_at, $current_leaf_id, $pinned_at, $created_at, $updated_at, $node_id, $keep_id, $search_allowed_at)`).run(named(row));
     return row;
   }
 
