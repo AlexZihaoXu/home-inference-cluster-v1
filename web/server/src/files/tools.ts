@@ -9,7 +9,7 @@ import { type Bytes, bytesOf, type LineIndex, lineIndexOf } from "./bytes.ts";
 import { delta } from "./delta.ts";
 import { applyEdits, prepareEditArguments, type Edit } from "./edit-diff.ts";
 import { type Found, hexBytes, type Hit, MODES, type Mode, patternOf, type Query } from "./find.ts";
-import { about } from "./intro.ts";
+import { about, TELL } from "./intro.ts";
 import { byteLength, countLines, formatSize, int, READ_MAX_BYTES, READ_MAX_LINES } from "./lines.ts";
 import { checkTextName, cleanPath, fits, inUploads, UPLOADS } from "./paths.ts";
 import { cellRange, pageRange, type Parted, partText, readCells, readParts, sheetList, sheetNames } from "./parts.ts";
@@ -345,8 +345,10 @@ export function makeFileTools(space: FileSpace, o: { pictures: boolean; room?: n
           return { text: said(p), view: { ...base, lines: f.lines, note: p.note } };
         }
         if (f.upload!.info.way === "picture") throw new Error(`${f.path} is a picture (${about(f)}). ${o.pictures ? "Use view to look at it." : "You can't look at pictures."}`);
+        // Its bytes would only cost: the person has to hear why.
+        if (f.upload!.info.problem) throw new Error(`${f.upload!.info.problem} ${TELL}`);
         const p = await readHex(original);
-        return { text: `${f.path}: ${about(f)}.${f.upload!.info.problem ? ` ${f.upload!.info.problem}` : ""} This is how it begins.\n\n${said(p)}`, view: { ...base, note: p.note } };
+        return { text: `${f.path}: ${about(f)}. This is how it begins.\n\n${said(p)}`, view: { ...base, note: p.note } };
       }),
     tool("ls", "List files", "List this chat's files, or those in a folder, with their kind, size and length.",
       { path: str("Folder to list (default: everything)") }, [],
@@ -376,6 +378,7 @@ export function makeFileTools(space: FileSpace, o: { pictures: boolean; room?: n
           };
           if (u?.info.way === "picture") return show(area ? await space.looks(u, [1], area, signal) : [{ id: u.id, mime: u.mime, size: u.size }], area ? ", a part of it" : "", area ? "A part of it, larger" : "As a picture");
           const looks = u?.info.looks;
+          if (u?.info.problem) throw new Error(`${u.info.problem} ${TELL}`);
           if (!u || !looks?.count) throw new Error(`${f.path} has nothing to look at (${about(f)}). Use read.${u?.info.notes?.length ? ` ${u.info.notes.join(" ")}` : ""}`);
           const { from, to } = a.pages === undefined || a.pages === "" ? { from: 1, to: 1 } : pageRange(a.pages, looks.count, LOOKS, looks.kind === "picture" ? "file" : looks.kind);
           const pictures = await space.looks(u, Array.from({ length: to - from + 1 }, (_, i) => from + i), area, signal);
@@ -387,7 +390,7 @@ export function makeFileTools(space: FileSpace, o: { pictures: boolean; room?: n
     tool("search", "Search in files", "Find words in the files. Answers with the lines or places and the text around them. Ignores upper and lower case.",
       {
         query: str("What to look for"), path: str('Where: a folder, a file or a pattern such as "*.csv" (default: all files)'),
-        mode: { type: "string", enum: MODES, description: "text: the words as they are (default). pattern: a regular expression. hex: bytes in binary files, such as \"4d 5a\"" },
+        mode: { type: "string", enum: MODES, description: "text: exactly these words (default). pattern: a regular expression, such as \"error|fatal\". hex: bytes in binary files, such as \"4d 5a\"" },
         skip: num("Hits to leave out, to get the next ones"),
       }, ["query"],
       async (a, signal) => {
@@ -397,7 +400,7 @@ export function makeFileTools(space: FileSpace, o: { pictures: boolean; room?: n
         const skip = typeof a.skip === "number" && a.skip > 0 ? Math.floor(a.skip) : 0;
         const found = await space.search(a.path, { query, mode, skip, most: HITS }, signal);
         const view = { query, note: found.total ? `${words(found.total, "hit", "hits")} in ${words(found.files, "file", "files")}` : "Nothing found" };
-        if (!found.total) return { text: "Nothing found.", view };
+        if (!found.total) return { text: mode === "text" && /[|*\\]|\[.*\]/.test(query) ? `Nothing found. This looked for exactly ${JSON.stringify(query)}. For alternatives such as error|fatal, use mode "pattern".` : "Nothing found.", view };
         if (!found.hits.length) return { text: `There are only ${words(found.total, "hit", "hits")}.`, view };
         const last = skip + found.hits.length;
         const more = last < found.total ? ` Use skip=${last} for the next.` : "";

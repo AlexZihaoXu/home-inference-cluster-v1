@@ -7,7 +7,8 @@ import { formatSize, int, READ_MAX_BYTES, READ_MAX_LINES } from "./lines.ts";
 /** Of a line that is too long to be shown whole. */
 export const LINE_PART = 20_000;
 export const HEX_BYTES = 256;
-const HEX_MAX = 4096;
+/** Some 3,000 tokens. */
+const HEX_MAX = 1024;
 const STRINGS_MAX = 200;
 const STRINGS_BYTES = 20_000;
 const SHORTEST_STRING = 6;
