@@ -68,3 +68,40 @@ export async function copyText(text: string, env: ClipboardEnv = defaultEnv()): 
     return copyWithTextarea(text, env);
   }
 }
+
+/** Copies a text that has to be fetched first. Call it straight from the click: the promise keeps its place in the clipboard. */
+export async function copyTextLater(text: Promise<string>): Promise<boolean> {
+  if (canCopyLater()) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]);
+      return true;
+    } catch {
+      // This browser wants the text at once: the click may still count.
+    }
+  }
+  return text.then((t) => copyText(t), () => false);
+}
+
+const canCopyLater = () => typeof window !== "undefined" && window.isSecureContext && typeof ClipboardItem !== "undefined" && !!navigator.clipboard?.write;
+/** Not over plain HTTP, and not in every browser. */
+export const canCopyImages = canCopyLater;
+
+/** Copies a picture, as PNG: the only format that every browser takes. */
+export async function copyImage(url: string): Promise<boolean> {
+  const png = async () => {
+    const blob = await (await fetch(url)).blob();
+    if (blob.type === "image/png") return blob;
+    const bmp = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [bmp.width, bmp.height];
+    canvas.getContext("2d")!.drawImage(bmp, 0, 0);
+    bmp.close();
+    return new Promise<Blob>((go, no) => canvas.toBlob((b) => (b ? go(b) : no(new Error("no picture"))), "image/png"));
+  };
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png() })]);
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -7,7 +7,7 @@ import { api, type FileInfo, type UploadPart, type UploadView } from "@/lib/api"
 import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, DownloadIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CodeText, CopyTool, Drawing, Fits, Tool, ViewSwitch } from "./FileView";
+import { CodeText, CopyTool, Drawing, Fits, ToList, Tool, ViewSwitch } from "./FileView";
 import { aboutUpload, kindOf, nameOf } from "./model";
 import { columnsOf, hasHeading, narrowHex, numberColumns, rowsOf } from "./table";
 import "./files.css";
@@ -18,7 +18,7 @@ const low = (s = "") => s.charAt(0).toLowerCase() + s.slice(1);
 /** How it's shown besides its plain text. */
 type Nice = "table" | "document" | "drawing" | "looks" | "sheet" | null;
 
-export function UploadPanel({ file, compact, onClose }: { file: FileInfo; compact: boolean; onClose: () => void }) {
+export function UploadPanel({ file, compact, onClose, onList }: { file: FileInfo; compact: boolean; onClose: () => void; onList?: () => void }) {
   const u = file.upload!;
   const [parts, setParts] = useState<UploadPart[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +67,7 @@ export function UploadPanel({ file, compact, onClose }: { file: FileInfo; compac
   return (
     <div className="file-view" data-compact={compact || undefined}>
       <header className="file-head">
-        {compact ? <Tool label="Back" big onClick={onClose}><ArrowLeftIcon className="size-5" /></Tool> : viewSwitch}
+        {compact ? <Tool label="Back" big onClick={onClose}><ArrowLeftIcon className="size-5" /></Tool> : <><ToList onList={onList} />{viewSwitch}</>}
         <div className="file-name">
           <span className="file-name-title" title={file.path}>{name}</span>
           {compact ? <span className="file-name-line truncate">{aboutUpload(file)}</span> : <Fits title={u.about}>{aboutUpload(file)}</Fits>}

@@ -11,15 +11,15 @@ import { type Delta, deltaSoFar } from "./files/delta.ts";
 import { deriveStats, type NodeFinal, type StoredStats } from "./stats.ts";
 import { countLines } from "./files/lines.ts";
 import { shortArgs } from "./files/tools.ts";
-import { isSkipped, uiRounds, uiSteps, type StepResult, type StoredSteps, type StoredTurn, type UiRound, type UiStep } from "./steps.ts";
+import { isSkipped, uiRounds, uiSteps, type StepResult, type StoredSteps, type StoredTurn, type ToolStage, type UiRound, type UiStep } from "./steps.ts";
 
 export type RunStatus = "running" | "done" | "stopped" | "error";
 export type Phase = "waiting" | "thinking" | "answering" | "tool" | "ended";
 
 export interface WireEvent {
-  /** 0: progress that isn't kept or replayed (a file being written). */
+  /** 0: progress that isn't kept or replayed (a file being written, how far a tool is). */
   seq: number;
-  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "file" | "progress" | "wait" | "round" | "end" | "title" | "closed";
+  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "stage" | "file" | "progress" | "wait" | "round" | "end" | "title" | "closed";
   data: Record<string, unknown>;
 }
 
@@ -82,6 +82,8 @@ export interface GenerateSink {
   /** More of a file call's arguments arrived (all of it so far). */
   fileDraft(d: FileDraft): void;
   toolStart(id: string): void;
+  /** What a tool's call is doing, before it starts (writing) and while it runs. */
+  toolStage?(id: string, stage: ToolStage, name: string): void;
   toolEnd(result: StepResult): void;
 }
 
@@ -285,6 +287,9 @@ export class Run {
     return { seq: 0, type: "file", data: { id: d.id, name: d.name, path: d.path, title: d.title, lines: countLines(d.text), ...deltaOf(d), from, d: d.text.slice(from) } };
   }
 
+  /** The one tool that is written or runs, when there is more to say than that. */
+  private stage: { id: string; stage: ToolStage; name: string; at: number; turn: number } | null = null;
+
   /** The files being written as events that start from nothing, for a browser that reconnects. */
   draftEvents(): WireEvent[] {
     return [...this.drafts.values()].map((d) => this.draftEvent(d, ""));
@@ -292,6 +297,7 @@ export class Run {
 
   onTurnEnd(calls: Array<{ id: string; name: string; args: Record<string, unknown> }>) {
     if (this.status !== "running") return;
+    if (!calls.some((c) => c.id === this.stage?.id)) this.stage = null;
     this.endThinking();
     const turn = this.turns[this.turns.length - 1];
     if (!turn) return;
@@ -304,8 +310,24 @@ export class Run {
     for (const id of [...this.drafts.keys()]) if (!calls.some((c) => c.id === id)) this.drafts.delete(id);
   }
 
+  onToolStage(id: string, stage: ToolStage, name: string) {
+    if (this.status !== "running") return;
+    if (stage === "writing") {
+      this.endThinking();
+      this.phase = "tool";
+    }
+    this.stage = { id, stage, name, at: this.text.length, turn: this.turns.length - 1 };
+    for (const e of this.stageEvents()) this.tell(e);
+  }
+
+  /** What the tool is doing right now, for a browser that reconnects. */
+  stageEvents(): WireEvent[] {
+    return this.stage ? [{ seq: 0, type: "stage", data: { ...this.stage } }] : [];
+  }
+
   onToolStart(id: string) {
     if (this.status !== "running") return;
+    this.stage = null;
     const call = this.turns[this.turns.length - 1]?.calls.find((c) => c.id === id);
     if (!call) return;
     this.endThinking();
@@ -318,6 +340,7 @@ export class Run {
     const turn = this.turns.find((t) => t.calls.some((c) => c.id === r.id));
     if (!turn || turn.results.some((x) => x.id === r.id)) return;
     turn.results.push(r);
+    this.stage = null;
     this.drafts.delete(r.id);
     this.toolMs += r.ms ?? 0;
     this.emit("tool_end", { id: r.id, isError: r.isError, view: r.view, ...(isSkipped(r) ? { skipped: true } : {}) });
@@ -522,10 +545,11 @@ export class RunManager {
       prompt: (size, added) => run.onPrompt(size, added),
       fileDraft: (d) => run.onFileDraft(d),
       toolStart: (id) => run.onToolStart(id),
+      toolStage: (id, stage, name) => run.onToolStage(id, stage, name),
       toolEnd: (r) => {
         run.onToolEnd(r);
-        // A change to a file is stored at once; so is the step that made it, in case the server stops now.
-        if (r.view?.kind === "file") this.flush(run);
+        // A change to a file or a picture is stored at once; so is the step that made it, in case the server stops now.
+        if (r.view?.kind === "file" || r.view?.kind === "python") this.flush(run);
       },
     };
     void (async () => {

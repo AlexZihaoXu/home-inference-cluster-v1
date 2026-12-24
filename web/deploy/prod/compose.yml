@@ -22,8 +22,9 @@ services:
     image: inference-v1-web:prod
     environment:
       CONVERT_URL: http://convert:8492
+      PYTHON_URL: http://python:8493
       BACKUPS_DIR: /backups
-    networks: [default, documents]
+    networks: [default, documents, python]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -73,10 +74,32 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
+  # Runs Python for the chat (docs/python.md). It holds nothing, has no way out, and only the web container reaches it. Without it the
+  # app goes on, and the model is told that Python isn't available.
+  python:
+    build: { context: ../../python }
+    image: inference-v1-python:prod
+    networks: [python]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    cpus: 2
+    mem_limit: 2560m
+    memswap_limit: 2560m
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
 networks:
   # Between the web container and the converter only.
   documents:
     internal: true
+  # Between the web container and python only, without an address of this machine on it.
+  python:
+    internal: true
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
 
 volumes:
   web-prod-data:

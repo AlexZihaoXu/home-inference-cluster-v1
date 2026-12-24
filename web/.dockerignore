@@ -3,5 +3,6 @@
 secrets
 deploy
 scripts
+python
 **/.DS_Store
 convert

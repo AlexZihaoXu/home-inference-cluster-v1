@@ -1,15 +1,17 @@
 // How each tool's step looks: its words, its icon, and how the icon moves while the tool works (index.css, .step-*). A new
 // tool is one entry here. What a step shows when it's opened is in WebSteps.tsx (StepDetails).
 
-import type { FileStepView, Step } from "@/lib/api";
+import type { FileStepView, PythonStepView, Step } from "@/lib/api";
 import { hostOf } from "@/lib/steps";
 import { cn } from "@/lib/utils";
 import {
-  CircleSlashIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
+  CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { CodeIcon } from "./icons/CodeIcon";
 import { FolderTreeIcon } from "./icons/FolderTreeIcon";
+import { HourglassIcon } from "./icons/HourglassIcon";
 import { ScanTextIcon } from "./icons/ScanTextIcon";
 import { WritingIcon } from "./icons/WritingIcon";
 
@@ -18,7 +20,9 @@ export interface Look {
   words: [string, string, string];
   Icon: LucideIcon;
   /** While it runs: a class that moves the icon, or an icon of its own. */
-  motion: string | ((p: { className: string }) => ReactNode);
+  motion: string | ((p: { className: string }, step: Step) => ReactNode);
+  /** Other words than those, for some of its steps. */
+  says?: (step: Step) => { verb: string; what: string } | null;
   /** What it's about: a file, words, a site. */
   what?: (step: Step) => string;
 }
@@ -29,6 +33,27 @@ const moved = (s: Step) => {
   const to = file(s)?.to ?? String(s.args.to ?? "");
   return to ? `${path(s)} to ${to}` : path(s);
 };
+
+/** The files of a run, and how one ended that failed. */
+const given = (s: Step) => {
+  const files = (s.view?.kind === "python" ? s.view.files : Array.isArray(s.args.files) ? (s.args.files as unknown[]).map(String) : null) ?? [];
+  return files.length ? `with ${files.length === 1 ? files[0]!.split("/").pop() : `${files.length} files`}` : "";
+};
+/** "KeyError: 'b'", the line of a traceback that says it. */
+const reason = (v: PythonStepView) => v.error?.split("\n").reverse().find((l) => /^\w/.test(l)) ?? "";
+function pythonSays(s: Step): { verb: string; what: string } | null {
+  if (s.status === "running") return s.stage && s.stage !== "running" ? { verb: { writing: "Writing Python", waiting: "Waiting to run Python", starting: "Starting Python" }[s.stage], what: given(s) } : null;
+  const v = s.view?.kind === "python" ? s.view : null;
+  if (s.status !== "error") return null;
+  switch (v?.ended) {
+    case undefined: return { verb: "Not finished:", what: "Python" };
+    case "error": return { verb: "Python failed:", what: reason(v!) };
+    case "time": return { verb: "Python stopped:", what: "it took too long" };
+    case "memory": return { verb: "Python stopped:", what: "out of memory" };
+    case "output": return { verb: "Python stopped:", what: "it printed too much" };
+    default: return null;
+  }
+}
 
 const LOOKS: Record<string, Look> = {
   web_search: { words: ["Searching:", "Searched:", "Search failed:"], Icon: SearchIcon, motion: "searching", what: (s) => (s.view?.kind === "search" ? s.view.query : String(s.args.query ?? "")) },
@@ -42,6 +67,10 @@ const LOOKS: Record<string, Look> = {
   move: { words: ["Moving", "Moved", "Couldn't move"], Icon: FolderInputIcon, motion: "step-moves", what: moved },
   copy: { words: ["Copying", "Copied", "Couldn't copy"], Icon: CopyIcon, motion: "step-copies", what: moved },
   delete: { words: ["Asking to delete", "Asked to delete", "Couldn't ask to delete"], Icon: Trash2Icon, motion: "step-asks", what: path },
+  run_python: {
+    words: ["Running Python", "Ran Python", "Couldn't run Python"], Icon: CodeXmlIcon, what: (s) => (s.status === "error" ? "" : given(s)), says: pythonSays,
+    motion: (p, s) => (s.stage === "writing" ? <WritingIcon on {...p} /> : s.stage === "waiting" ? <HourglassIcon {...p} /> : <CodeIcon on {...p} />),
+  },
 };
 const OTHER: Look = { words: ["Running", "Ran", "Couldn't run"], Icon: WrenchIcon, motion: "step-asks", what: (s) => s.name };
 export const lookOf = (name: string): Look => LOOKS[name] ?? OTHER;
@@ -49,7 +78,9 @@ export const lookOf = (name: string): Look => LOOKS[name] ?? OTHER;
 export function wordsOf(step: Step): { verb: string; what: string } {
   const look = lookOf(step.name);
   const what = look.what?.(step) ?? "";
-  if (step.skipped) return { verb: "Skipped", what };
+  if (step.skipped) return { verb: "Skipped", what: what || (step.name === "run_python" ? "Python" : "") };
+  const said = look.says?.(step);
+  if (said) return said;
   if (step.status === "running") return { verb: look.words[0], what };
   if (step.status === "error") return { verb: step.view || !(step.name in LOOKS) ? look.words[2] : "Not finished:", what };
   return { verb: step.name === "write" && file(step)?.created === false ? "Rewrote" : look.words[1], what };
@@ -64,7 +95,7 @@ export function StepIcon({ step, live }: { step: Step; live: boolean }) {
   return (
     <span className="step-icon" data-running={running || undefined} aria-hidden>
       <Still className={size} />
-      {(running || live) && <span className="step-icon-moving">{typeof look.motion === "string" ? <look.Icon className={cn(size, look.motion)} /> : look.motion({ className: size })}</span>}
+      {(running || live) && <span className="step-icon-moving">{typeof look.motion === "string" ? <look.Icon className={cn(size, look.motion)} /> : <span key={step.stage ?? ""} className="step-icon-stage">{look.motion({ className: size }, step)}</span>}</span>}
     </span>
   );
 }

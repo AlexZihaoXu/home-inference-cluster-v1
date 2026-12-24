@@ -2,14 +2,17 @@
 // see it at full size when it's larger than the window (then scroll around); click beside it, press Escape or
 // use the X to close. Several images: arrows and arrow keys.
 
+import { FileMenu } from "@/files/FileMenu";
 import { cn } from "@/lib/utils";
-import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, XIcon } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 
 export interface PreviewItem {
   src: string;
   alt: string;
+  /** Where to download it, if that's offered. */
+  save?: string;
 }
 
 const ROUND = "flex size-10 items-center justify-center rounded-full bg-black/50 text-white outline-none transition-colors hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-white/80";
@@ -77,6 +80,7 @@ export function ImagePreview({ images, at, onAt }: { images: PreviewItem[]; at: 
             onClick={(e) => e.target === e.currentTarget && onAt(null)}
           >
             {item && (
+              <FileMenu about={{ kind: "picture", src: item.src, save: item.save }} open onOpen={() => onAt(null)}>
               <img
                 ref={img}
                 src={item.src}
@@ -91,8 +95,14 @@ export function ImagePreview({ images, at, onAt }: { images: PreviewItem[]; at: 
                 // m-auto centres it at full size too, and still lets every edge be reached by scrolling.
                 className={cn("m-auto", full ? "max-w-none shrink-0 cursor-zoom-out" : "max-h-full max-w-full rounded-lg object-contain", !full && larger && "cursor-zoom-in")}
               />
+              </FileMenu>
             )}
           </div>
+          {item?.save && (
+            <a href={item.save} download className={cn(ROUND, "absolute top-3 right-15")} aria-label="Download" title="Download">
+              <DownloadIcon className="size-5" />
+            </a>
+          )}
           <Dialog.Close className={cn(ROUND, "absolute top-3 right-3")} aria-label="Close">
             <XIcon className="size-5" />
           </Dialog.Close>

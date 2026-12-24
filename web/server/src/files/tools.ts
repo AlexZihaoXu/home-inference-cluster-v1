@@ -276,9 +276,9 @@ export function areaOf(raw: unknown): Area | null {
 
 type Done = { text: string; view: Partial<FileView>; pictures?: Picture[] };
 
-/** `pictures`: the model can see them. `room`: how many bytes of them a reply can still take. */
-export function makeFileTools(space: FileSpace, o: { pictures: boolean; room?: number } = { pictures: true }): AgentTool[] {
-  let room = o.room ?? Infinity;
+/** `pictures`: the model can see them. `room`: how many bytes of them a reply can still take, shared with other tools. */
+export function makeFileTools(space: FileSpace, o: { pictures: boolean; room?: { left: number } } = { pictures: true }): AgentTool[] {
+  const room = o.room ?? { left: Infinity };
   /** Runs a call; what goes wrong is told to the model, and shown shortly in the step. */
   const tool = (
     name: FileView["op"], label: string, description: string, properties: Record<string, object>, required: string[],
@@ -372,8 +372,8 @@ export function makeFileTools(space: FileSpace, o: { pictures: boolean; room?: n
           const area = areaOf(a.area);
           const show = (pictures: Picture[], what: string, note: string, notice = ""): Done => {
             const size = pictures.reduce((n, p) => n + p.size, 0);
-            if (size > room) throw new Error("There is no more room for pictures in this reply. Go on with what you have seen.");
-            room -= size;
+            if (size > room.left) throw new Error("There is no more room for pictures in this reply. Go on with what you have seen.");
+            room.left -= size;
             return { text: `${f.path}${what}:${notice}`, view: { path: f.path, ...kindOf(f), note, pictures: pictures.map((p) => p.id) }, pictures };
           };
           if (u?.info.way === "picture") return show(area ? await space.looks(u, [1], area, signal) : [{ id: u.id, mime: u.mime, size: u.size }], area ? ", a part of it" : "", area ? "A part of it, larger" : "As a picture");

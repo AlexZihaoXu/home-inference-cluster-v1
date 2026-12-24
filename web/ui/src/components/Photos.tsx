@@ -4,6 +4,7 @@
 // The space is fixed from the start: the height comes from the number asked for, and only the widths follow the
 // pictures. When none can be shown it folds away.
 
+import { FileMenu } from "@/files/FileMenu";
 import type { Photo, PhotoSet, PhotoTag } from "@/lib/photos";
 import { api } from "@/lib/api";
 import { siteName } from "@/lib/sites";
@@ -77,13 +78,15 @@ function Picture({ photo, onOpen }: { photo: Photo; onOpen: () => void }) {
   const ratio = Math.min(1.9, Math.max(0.75, photo.width / photo.height));
   return (
     <figure className="photo" style={{ "--ratio": ratio } as CSSProperties}>
-      <button type="button" className="photo-frame" disabled={state !== "loaded"} aria-label={`Show large: ${photo.title}`} onClick={onOpen}>
+      <FileMenu about={state === "loaded" ? { kind: "picture", src: photo.src } : null} open={false} onOpen={onOpen}>
+      <button type="button" className="photo-frame has-menu" disabled={state !== "loaded"} aria-label={`Show large: ${photo.title}`} onClick={onOpen}>
         {state === "failed" ? (
           <ImageOffIcon aria-hidden />
         ) : (
           <img ref={img} src={photo.src} alt="" data-loaded={state === "loaded" || undefined} loading="lazy" decoding="async" draggable={false} onLoad={() => setState("loaded")} onError={() => setState("failed")} />
         )}
       </button>
+      </FileMenu>
       <figcaption>
         <span className="photo-title" title={photo.title}>{photo.title}</span>
         <a

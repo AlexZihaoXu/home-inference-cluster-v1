@@ -183,7 +183,8 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
           const cur = liveRef.current;
           const i = Number(d.i);
           if (!cur || i !== cur.rounds.length) return;
-          commit({ ...cur, rounds: [...cur.rounds, { thinkingAt: Number(d.thinkingAt) || 0, textAt: Number(d.textAt) || 0, thinkingMs: null }] });
+          // (A call that was broken off while it was written never started.)
+          commit({ ...cur, steps: cur.steps.filter((s) => s.stage !== "writing"), rounds: [...cur.rounds, { thinkingAt: Number(d.thinkingAt) || 0, textAt: Number(d.textAt) || 0, thinkingMs: null }] });
         });
       });
       es.addEventListener("progress", (e) => {
@@ -256,12 +257,28 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
         put(0, () => {
           flushNow();
           const cur = liveRef.current;
-          if (!cur || cur.steps.some((s) => s.id === d.id)) return;
+          if (!cur || cur.steps.some((s) => s.id === d.id && s.stage !== "writing")) return;
           const step: Step = {
             id: String(d.id), name: String(d.name), args: (d.args as Record<string, unknown>) ?? {}, at: Number(d.at) || 0,
             status: "running", view: null, turn: typeof d.turn === "number" ? d.turn : undefined,
           };
-          commit({ ...cur, phase: "tool", steps: [...cur.steps, step] });
+          commit({ ...cur, phase: "tool", steps: cur.steps.some((s) => s.id === d.id) ? cur.steps.map((s) => (s.id === d.id ? step : s)) : [...cur.steps, step] });
+        });
+      });
+      // What a tool is doing: the model still writes the call, or it runs.
+      es.addEventListener("stage", (e) => {
+        const d = parse(e as MessageEvent);
+        put(0, () => {
+          flushNow();
+          const cur = liveRef.current;
+          if (!cur) return;
+          const stage = d.stage as Step["stage"];
+          const has = cur.steps.some((s) => s.id === d.id);
+          if (!has && stage !== "writing") return;
+          const steps = has
+            ? cur.steps.map((s) => (s.id === d.id && s.status === "running" ? { ...s, stage } : s))
+            : [...cur.steps, { id: String(d.id), name: String(d.name), args: {}, at: Number(d.at) || 0, status: "running" as const, stage, view: null, turn: Number(d.turn) || 0 }];
+          commit({ ...cur, phase: "tool", steps });
         });
       });
       es.addEventListener("tool_end", (e) => {
@@ -271,7 +288,7 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
           if (!cur) return;
           const steps = cur.steps.map((s) =>
             s.id === d.id
-              ? { ...s, status: d.isError ? ("error" as const) : ("done" as const), view: (d.view as StepView | null) ?? null, ...(d.skipped ? { skipped: true as const } : {}) }
+              ? { ...s, stage: undefined, status: d.isError ? ("error" as const) : ("done" as const), view: (d.view as StepView | null) ?? null, ...(d.skipped ? { skipped: true as const } : {}) }
               : s,
           );
           commit({ ...cur, steps, drafts: cur.drafts.filter((x) => x.id !== d.id) });

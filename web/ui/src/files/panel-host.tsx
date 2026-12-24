@@ -48,8 +48,15 @@ function useBackCloses(active: boolean, close: () => void) {
   }, [active]);
 }
 
-/** `covered`: something else covers the phone's screen (the list of files); Back closes that too. */
-export function PanelHost({ open, label, covered, onClose, children }: { open: boolean; label: string; covered: boolean; onClose: () => void; children: (compact: boolean) => ReactNode }) {
+/** Whatever a chat puts at the right end of the top bar. */
+const Top = createContext<HTMLElement | null>(null);
+export const TopPlace = Top.Provider;
+export function InTopBar({ children }: { children: ReactNode }) {
+  const place = useContext(Top);
+  return place && createPortal(children, place);
+}
+
+export function PanelHost({ open, label, onClose, children }: { open: boolean; label: string; onClose: () => void; children: (compact: boolean) => ReactNode }) {
   const place = useContext(Place);
   const mobile = useIsMobile();
   const [room, setRoom] = useState(0);
@@ -63,7 +70,7 @@ export function PanelHost({ open, label, covered, onClose, children }: { open: b
     return () => size.disconnect();
   }, [place]);
   const compact = mobile || (room > 0 && room < MIN + MIN_CHAT);
-  useBackCloses(compact && (open || covered), onClose);
+  useBackCloses(compact && open, onClose);
   if (!place) return null;
   if (compact) {
     return (

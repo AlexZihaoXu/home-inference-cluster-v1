@@ -417,7 +417,7 @@ function chat(req: Request, body: Record<string, unknown>): Response {
     sample = { key: "/search", about: "", titles: [], think: [], answer: "", rotate: false };
     thinking = level === "none" ? "" : "calls" in plan
       ? plan.calls[0]!.name !== "web_search" && plan.calls[0]!.name !== "open_page"
-        ? "This is something to keep, so it goes into a file."
+        ? plan.calls[0]!.name === "run_python" ? "Better to calculate this than to guess." : "This is something to keep, so it goes into a file."
         : `The user wants current information. I should use ${plan.calls[0]!.name === "web_search" ? "web_search to look it up" : "open_page to read the first result"}.`
       : !toolPlan(messages, text) ? "That's done." : "I have the tool results. Next:\n\n- **summarise** them\n- cite the links\n\nKeep it short.";
     answer = "answer" in plan ? plan.answer : (plan.say ?? "");

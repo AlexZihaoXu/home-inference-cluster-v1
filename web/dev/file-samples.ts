@@ -194,7 +194,32 @@ const code = (n: number) => Array.from({ length: n }, (_, i) => `def step_${i + 
 const write = (path: string, content: string, versions?: boolean): FileCall => ({ name: "write", args: { path, content, ...(versions === undefined ? {} : { versions }) } });
 const edit = (path: string, ...edits: Array<[string, string]>): FileCall => ({ name: "edit", args: { path, edits: edits.map(([oldText, newText]) => ({ oldText, newText })) } });
 
+const PLOT = `import numpy as np
+import matplotlib.pyplot as plt
+
+years = np.arange(0, 31)
+rates = {"3%": 0.03, "5%": 0.05, "7%": 0.07}
+
+fig, ax = plt.subplots(figsize=(8, 5))
+for name, r in rates.items():
+    # $200 a month, paid at the end of each month
+    balance = 200 * ((1 + r / 12) ** (years * 12) - 1) / (r / 12)
+    ax.plot(years, balance / 1000, label=name)
+    print(f"{name}: \${balance[-1]:,.0f}")
+
+ax.set(title="Saving $200 a month", xlabel="Years", ylabel="Thousand dollars")
+ax.legend(title="Return per year")
+ax.grid(alpha=0.3)
+plt.show()
+`;
+const python = (code: string, files?: string[]): FileCall => ({ name: "run_python", args: { code, ...(files ? { files } : {}) } });
+
 export const FILE_PLANS: FilePlan[] = [
+  { key: "/python", about: "runs Python: numbers and a plot", rounds: [{ say: "I'll work it out for three rates and draw it.", calls: [python(PLOT)] }], answer: "After 30 years you'd have about **$116,500** at 3% a year, **$166,500** at 5% and **$244,000** at 7%. You'd have paid in $72,000 yourself, so the rate matters more the longer you wait." },
+  { key: "/pyplots", about: "runs Python: three pictures, one of them tall", rounds: [{ calls: [python("import matplotlib.pyplot as plt\nplt.figure(); plt.bar([\"tea\", \"coffee\", \"cocoa\"], [12, 30, 7])\nplt.figure(); plt.pie([3, 5, 2], labels=[\"a\", \"b\", \"c\"])\nplt.figure(figsize=(3, 8)); plt.plot([1, 4, 2, 5], range(4))")] }], answer: "Here they are: the units, the shares and the depth." },
+  { key: "/pymend", about: "Python with a mistake, then mended", rounds: [{ say: "I'll add it up.", calls: [python("import pandas as pd\n\nsales = pd.DataFrame({\"item\": [\"tea\", \"coffee\"], \"units\": [12, 30]})\nprint(sales)\nsales[\"unit\"].sum()")] }, { calls: [python("import pandas as pd\n\nsales = pd.DataFrame({\"item\": [\"tea\", \"coffee\"], \"units\": [12, 30]})\nsales[\"units\"].sum()")] }], answer: "42 units were sold in all." },
+  { key: "/pyloop", about: "Python that never ends: stopped after 30 s", rounds: [{ calls: [python("print(\"counting\")\nn = 0\nwhile True:\n    n += 1")] }], answer: "That ran for too long, so it was stopped." },
+  { key: "/pycsv", about: "Python on uploads/orders.csv (add it first)", rounds: [{ calls: [python("import io\nimport pandas as pd\n\norders = pd.read_csv(io.BytesIO(files[\"uploads/orders.csv\"]))\norders.groupby(\"item\").units.agg([\"count\", \"sum\", \"mean\"]).round(2)", ["uploads/orders.csv"])] }], answer: "Those are the units by item." },
   { key: "/file", about: "makes snake.html (keeps versions)", rounds: [{ calls: [{ ...write("snake.html", SNAKE, true), args: { path: "snake.html", title: "Snake Game", content: SNAKE, versions: true } }] }], answer: "I made a Snake game you can play with the arrow keys. It counts your score and has a restart button." },
   { key: "/faster", about: "edits snake.html: speed (needs /file first)", rounds: [{ calls: [edit("snake.html", ["const SPEED = 120;", "const SPEED = 70;"])] }], answer: "The snake moves faster now." },
   { key: "/blue", about: "edits snake.html twice in one reply", rounds: [{ calls: [edit("snake.html", ['ctx.fillStyle = "#22c55e";', 'ctx.fillStyle = "#3b82f6";'])] }, { calls: [edit("snake.html", ["--cell: #22c55e", "--cell: #3b82f6"], ["<title>Snake</title>", "<title>Blue Snake</title>"])] }], answer: "The snake and the button are blue now." },
