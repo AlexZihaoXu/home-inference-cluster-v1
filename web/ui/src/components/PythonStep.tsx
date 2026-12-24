@@ -1,6 +1,7 @@
 // What a run of Python shows: in its opened step the code, what came out and the pictures; the pictures also in the answer,
 // because the steps fold away once the reply is done.
 
+import { FileMenu } from "@/files/FileMenu";
 import type { PythonStepView, Step } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import "@/remote/remote.css";
@@ -53,9 +54,12 @@ function Pictures({ pictures, small, live, className }: { pictures: Shown; small
 
 function Picture({ picture: p, live, onOpen }: { picture: Shown[number]; live: boolean; onOpen: () => void }) {
   const [appears] = useState(live);
+  const src = `/api/attachments/${p.id}`;
   return (
-    <button type="button" className="python-picture" data-in={appears || undefined} aria-label="Show the picture large" onClick={onOpen} style={{ "--w": p.width, "--h": p.height } as React.CSSProperties}>
-      <img src={`/api/attachments/${p.id}`} alt="Picture made with Python" width={p.width} height={p.height} decoding="async" draggable={false} />
+    <FileMenu about={{ kind: "picture", src, save: `${src}?save` }} open={false} onOpen={onOpen}>
+    <button type="button" className="python-picture has-menu" data-in={appears || undefined} aria-label="Show the picture large" onClick={onOpen} style={{ "--w": p.width, "--h": p.height } as React.CSSProperties}>
+      <img src={src} alt="Picture made with Python" width={p.width} height={p.height} decoding="async" draggable={false} />
     </button>
+    </FileMenu>
   );
 }

@@ -73,8 +73,8 @@ export function FileMenu({ about, open = null, onOpen, onRetry, onRemove, button
       case "open": case "close": return onOpen?.();
       case "retry": return onRetry?.();
       case "remove": return onRemove?.();
-      case "download": return upload ? save(upload) : actions?.api.download(id);
-      case "copy-image": return copy(copyImage(`/api/attachments/${upload}`));
+      case "download": return about?.kind === "picture" ? save(about.save!) : upload ? save(`/api/attachments/${upload}?save`) : actions?.api.download(id);
+      case "copy-image": return copy(copyImage(about?.kind === "picture" ? about.src : `/api/attachments/${upload}`));
       case "copy-text": return copy(copyTextLater(upload ? api.uploadPart(upload, null).then((p) => p.text) : loadText(actions!.chatId, id)));
       case "share":
         leads.current = true;
@@ -135,9 +135,9 @@ export function FileMenu({ about, open = null, onOpen, onRetry, onRemove, button
 }
 
 /** The original of something that was uploaded. */
-function save(id: string) {
+function save(url: string) {
   const a = document.createElement("a");
-  a.href = `/api/attachments/${id}?save`;
+  a.href = url;
   a.download = "";
   a.click();
 }

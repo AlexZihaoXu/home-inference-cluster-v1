@@ -459,7 +459,7 @@ const UserMessage = memo(function UserMessage({
               </button>
             </FileMenu>
           ))}
-          <ImagePreview images={pictures.map((a) => ({ src: a.url, alt: "Attached image" }))} at={preview} onAt={setPreview} />
+          <ImagePreview images={pictures.map((a) => ({ src: a.url, alt: "Attached image", save: `${a.url}?save` }))} at={preview} onAt={setPreview} />
         </div>
       )}
       {others.length > 0 && (

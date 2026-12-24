@@ -33,7 +33,7 @@
 /* A thin edge, so that a white picture ends somewhere on a white page. */
 .photo-frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent); transition: background-color 150ms; pointer-events: none; }
 .photo-frame:enabled:hover::after { background: color-mix(in srgb, var(--foreground) 7%, transparent); }
-.photo-frame:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+.photo-frame:is(:focus-visible, [data-state="open"]) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
 .photo figcaption, .photo-line { display: flow-root; height: 40px; margin-top: 6px; padding-inline: 2px; }
 .photo-title, .photo figcaption a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photo-title { font-size: 13px; line-height: 20px; }
