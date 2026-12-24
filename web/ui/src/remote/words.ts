@@ -60,7 +60,7 @@ export function lasting(ms: number): string {
 export function programWords(p: Placed, now = Date.now()): string {
   const after = `after ${lasting(p.ms)}`;
   switch (p.state) {
-    case "running": return `Running for ${lasting(now - p.began)}${p.left ? ", left behind by another command" : ""}`;
+    case "running": return `Running for ${lasting(now - p.began)}${p.left ? ", left behind by another command" : ""}${p.watched ? ", pi watches it" : ""}`;
     case "stopping": return "Stopping…";
     case "done": return `Finished ${after}`;
     case "stopped": return `Stopped ${after}`;

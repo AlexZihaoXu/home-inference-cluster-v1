@@ -16,8 +16,8 @@ export type Item = { id: string; at: number; cut?: boolean } & (
 );
 export type ItemOf<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 
-/** A command in the background. `ms`: how long it runs, or ran. `time`: its time was up. `left`: another command left it behind. */
-export interface Listed { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean }
+/** A command in the background. `ms`: how long it runs, or ran. `time`: its time was up. `left`: another command left it behind. `watched`: pi has a monitor on it. */
+export interface Listed { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean; watched?: boolean }
 
 /** A slash command that can be given from HIC. `takes`: what can come after it, which it `needs`. `options`: what that can be, and which it is `now`. */
 export interface Command { name: string; kind: "pi" | "extension" | "prompt" | "skill"; about: string; takes?: string; needs?: boolean; now?: string; options?: { value: string; label?: string }[] }

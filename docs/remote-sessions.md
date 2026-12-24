@@ -53,7 +53,7 @@ pi says:
 | `snap` | `to` (viewer), `n`, `items[]`, `more`, `last` | the answer to `open`, in parts of at most 200 KB |
 | `item` | `item` | a new item, or a whole new state of one with the same `id` |
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
-| `programs` | `list [{id, command, state, ms, code, left}]` | the commands in the background, all of them: when a page opens, and when one begins, ends or is over |
+| `programs` | `list [{id, command, state, ms, code, left, watched}]` | the commands in the background, all of them: when a page opens, and when one begins, ends or is over |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |

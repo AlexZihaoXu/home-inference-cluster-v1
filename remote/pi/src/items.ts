@@ -57,7 +57,8 @@ function whatOf(tool: ToolKind, name: string, a: Record<string, unknown>): strin
     case "find": return [string(a.pattern), string(a.path) && `in ${string(a.path)}`, string(a.glob) && `(${string(a.glob)})`].filter(Boolean).join(" ");
     case "search": { const q = strings(a.queries); return (q.length ? q : [string(a.query)]).join("\n"); }
     case "page": { const u = strings(a.urls); return u.length ? u.join("\n") : string(a.url) || string(a.query) || (name === "get_search_content" ? string(a.findText) || strings(a.findText).join(", ") : ""); }
-    case "other": return Object.entries(a).slice(0, 12).map(([k, v]) => `${k}: ${typeof v === "string" ? v.slice(0, 400) : (JSON.stringify(v) ?? "").slice(0, 400)}`).join("\n");
+    // Ours: what it runs, or the text it looks for and where.
+    case "other": if (name === "monitor" && (a.command || a.pattern)) return string(a.command) || `${string(a.pattern)} (${string(a.task)})`; return Object.entries(a).slice(0, 12).map(([k, v]) => `${k}: ${typeof v === "string" ? v.slice(0, 400) : (JSON.stringify(v) ?? "").slice(0, 400)}`).join("\n");
   }
 }
 

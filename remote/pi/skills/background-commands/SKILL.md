@@ -1,6 +1,6 @@
 ---
 name: background-commands
-description: How to run dev servers, watchers, long builds and tests in the background with bash, and what to do when a command hangs or timed out.
+description: How to run dev servers, watchers, long builds and tests in the background with bash, how to be told of errors or changes with monitor, and what to do when a command hangs or timed out.
 ---
 
 # Commands in the background
@@ -10,6 +10,7 @@ description: How to run dev servers, watchers, long builds and tests in the back
 - **It ends within 2 minutes:** plain `bash`.
 - **It keeps running** (dev server, watcher) **or takes minutes:** `bash` with `run_in_background`. You get an id, a log file, and a message when it ends.
 - **You need to know when it's ready:** add `notify_on` with a text that it writes then.
+- **You need to know each time something happens** (errors of a dev server, a file or a page that changes): `monitor`.
 
 ```json
 { "command": "npm run dev", "run_in_background": true, "notify_on": "Local:|error" }
@@ -26,6 +27,24 @@ To wait for something else, start a command that ends when it's there:
 ```json
 { "command": "until curl -sf localhost:3000/health; do sleep 1; done", "run_in_background": true, "timeout": 120 }
 ```
+
+## Each time something happens
+
+On a command that runs in the background, each new line with one of the texts:
+
+```json
+{ "task": "bg-1", "pattern": "error|failed|exception" }
+```
+
+Or a command of its own. Each line it writes is a message, so it writes only what is new, and it sleeps in between:
+
+```json
+{ "command": "old=; while true; do new=$(git ls-remote origin main); [ \"$new\" != \"$old\" ] && echo \"main: $new\"; old=$new; sleep 60; done", "minutes": 120 }
+```
+
+- `pattern` is plain text: `|` is either, `.*` is anything in between. Name what a failure looks like too, or a crash is silent.
+- With `tail -n 0 -f LOG | grep`, use `grep --line-buffered`.
+- One that sends too much is ended. After 30 minutes it ends too, unless `minutes` says more. You are told.
 
 ## Its output
 

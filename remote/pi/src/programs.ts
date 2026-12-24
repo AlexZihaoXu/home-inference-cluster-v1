@@ -36,6 +36,12 @@ export interface Program {
   stopping?: Why;
   /** When it came to the background, and whether it was said that it's silent. */
   moved?: number; told?: boolean;
+  /** pi is told what it writes (monitor.ts). */
+  watched?: true;
+  /** It was started only for that. */
+  monitor?: true;
+  /** Monitors of it that ended with it. */
+  ends?: string[];
   /** On Windows, what a command left behind can't be reached. */
   lost?: boolean;
   child: ChildProcess;
@@ -58,6 +64,8 @@ export interface Events {
   ended?: (p: Program) => void;
   /** Its text was there. */
   seen?: (p: Program) => void;
+  /** What one in the background writes. */
+  wrote?: (p: Program, b: Buffer, which: 0 | 1) => void;
   /** Something is different: how many run, or which. */
   changed?: () => void;
 }
@@ -161,9 +169,11 @@ export function lines(text: string, most: number, width = 200): string[] {
   return all.slice(-most).map((l) => (l.length > width ? `${l.slice(0, width - 1)}…` : l));
 }
 
-/** What to look for: "ready|listening" is either, ".*" in between is anything. Everything else is meant as it's written. */
+/** Signs of a regular expression that finder() doesn't understand: it would look for them as they're written, and never find them. */
+export const tooClever = (what: string): boolean => /\\[a-zA-Z]|\[[^\]]*(?:\w-\w[^\]]*\]|\][+*?{])|\(\?|\([^)]*\|/.test(what);
+/** What to look for: "ready|listening" is either, ".*" in between is anything. ".*" alone is every line. Everything else is meant as it's written. */
 export function finder(what: string): (line: string) => string | undefined {
-  const any = what.slice(0, 500).split("|").map((one) => one.split(".*").map((s) => s.replace(/\\(.)/g, "$1").toLowerCase()).filter(Boolean)).filter((parts) => parts.length > 0);
+  const any = what.slice(0, 500).split("|").filter((one) => one.trim()).map((one) => one.replace(/^\s*\^|(?<!\\)\$\s*$/g, "").split(/(?<!\\)\.[*+]\??/).map((s) => s.replace(/\\(.)/g, "$1").toLowerCase()).filter(Boolean));
   return (line) => {
     const l = line.toLowerCase();
     return any.some((parts) => { let at = 0; return parts.every((s) => { const i = l.indexOf(s, at); at = i + s.length; return i >= 0; }); }) ? line.trim() : undefined;
@@ -201,6 +211,9 @@ export class Programs {
   get(id: string): Program | undefined { const n = /(\d+)\s*$/.exec(id)?.[1]; return this.list().find((p) => p.id === `bg-${n}`); }
   /** So that a session that is opened again has no number twice. */
   countFrom(n: number): void { this.count = Math.max(this.count, n); }
+
+  /** The next id. */
+  number(): string { return `bg-${++this.count}`; }
 
   private folder(): string { return (this.dir ??= mkdtempSync(join(tmpdir(), "hic-bg-"))); }
 
@@ -316,7 +329,7 @@ export class Programs {
   private write(p: Program, own: Own, b: Buffer, which: 0 | 1): void {
     p.wrote = Date.now();
     own.tail = b.length >= TAIL ? Buffer.from(b.subarray(-TAIL)) : Buffer.concat([own.tail, b]).subarray(-TAIL);
-    if (p.how) { this.save(p, own, b); this.heard?.(p, b); }
+    if (p.how) { this.save(p, own, b); this.heard?.(p, b); this.on.wrote?.(p, b, which); }
     else {
       own.kept.push(b); own.size += b.length;
       while (own.size > KEPT && own.kept.length > 1) { own.size -= own.kept.shift()!.length; own.cut = true; }
@@ -369,7 +382,7 @@ export class Programs {
   background(p: Program, how: How): void {
     const own = this.all.get(p);
     if (!own || p.how || p.ended !== undefined) return;
-    p.id = `bg-${++this.count}`;
+    p.id = this.number();
     p.log = join(this.folder(), `${p.id}.log`).replaceAll("\\", "/");
     p.how = how;
     p.moved = Date.now();

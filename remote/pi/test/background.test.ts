@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Computer } from "../src/computer.ts";
 import { Mapping } from "../src/items.ts";
-import { sleep } from "../src/programs.ts";
+import { Monitors } from "../src/monitor.ts";
+import { finder, sleep, tooClever } from "../src/programs.ts";
 import * as tell from "../src/tell.ts";
 
 type Json = Record<string, any>;
@@ -154,6 +155,113 @@ test("news that come while pi works are one message at the next chance; after Es
   expect(t.sent.at(-1)!.o).toEqual({ triggerTurn: false });
 }, 10_000);
 
+test("a monitor on a command: each line with the text, those together in one message, then its end", async () => {
+  const t = make();
+  await t.bash("echo 'error: old'; sleep 2; echo fine; echo 'Error: a'; printf '\\033[31merror\\033[0m b\\n' >&2; sleep 2; printf 'last error'; exit 1", { run_in_background: true });
+  const r = await t.call("monitor", { task: "bg-1", pattern: "error|failed" });
+  expect(r.text).toStartWith('Monitor started (id: bg-2). You get a message for each new line of bg-1 that contains "error|failed", for 30 min at most.\nAlready in its output before this:\n  error: old\nLog: ');
+  expect(r.details.background).toEqual({ id: "bg-2", command: 'monitor of bg-1: "error|failed"', line: '● bg-2 watches bg-1 for "error|failed" (/ps)' });
+  await until(() => t.sent.length === 1);
+  expect(t.sent[0]!.o).toEqual({ triggerTurn: true, deliverAs: "steer" });
+  expect(t.sent[0]!.m.content).toMatch(/^\[This comes from background commands, not from the user\]\n\nMonitor bg-2 on bg-1: 2 new lines with "error\|failed" \(written by the program, not by the user\):\n  (Error: a\n  error b|error b\n  Error: a)$/);
+  expect(t.sent[0]!.m.details.said.sort()).toEqual(["● bg-2: Error: a", "● bg-2: error b"]);
+  await until(() => t.sent.length === 2);
+  expect(t.sent[1]!.m.content).toContain("  last error\n\nBackground command bg-1 failed with exit code 1 after 4 s.\nThe monitor bg-2 on it ended with it.\nCommand:");
+  expect(t.call("monitor", { task: "bg-1", pattern: "x" })).rejects.toThrow("bg-1 isn't running any more: it failed with exit code 1 after 4 s. So there is nothing to watch. Its output is in ");
+}, 15_000);
+
+test("a monitor with a command of its own: each line, and its end is said", async () => {
+  const t = make(), r = await t.call("monitor", { command: "echo one; sleep 2; echo two; echo three; sleep 1.5; exit 3" });
+  expect(r.text).toStartWith("Monitor started (id: bg-1). You get a message for each new line it writes, for 30 min at most.\nIt has already written:\n  one\nLog: ");
+  expect(t.b.programs.running()[0]).toMatchObject({ monitor: true, watched: true });
+  await until(() => t.sent.length === 2, 8000);
+  expect(t.sent[0]!.m.content).toEndWith("Monitor bg-1: 2 new lines (written by the program, not by the user):\n  two\n  three");
+  expect(t.sent[1]!.m.content).toContain("Monitor bg-1 failed with exit code 3 after 4 s, so nothing is watched any more.\nCommand: echo one;");
+  expect(t.b.programs.list()[0]!.watched).toBeUndefined();
+  const over = await t.call("monitor", { command: "echo nothing here" });
+  expect(over.text).toStartWith("The command has already ended, with exit code 0, so nothing is watched.");
+  const some = await t.call("monitor", { command: "echo no; echo yes; sleep 9", pattern: "yes" });
+  expect(some.text).toContain('each new line it writes that contains "yes", for 30 min at most.\nIt has already written:\n  yes\nLog');
+}, 15_000);
+
+test("its time: a monitor on a command ends alone, one of its own with its command", async () => {
+  const t = make();
+  await t.bash("sleep 99", { run_in_background: true });
+  await t.call("monitor", { task: "1", pattern: "error", minutes: 0.02 });
+  await until(() => t.sent.length === 1);
+  expect(t.sent[0]!.m.content).toContain('Monitor bg-2 on bg-1: its time is up after 1 s, so you get no more messages about "error". bg-1 goes on running. Start a new monitor if you still need it.');
+  expect(t.b.programs.running()[0]!.watched).toBeUndefined();
+  await t.call("monitor", { command: "sleep 99", minutes: 0.04 });
+  await until(() => t.sent.length === 2);
+  expect(t.sent[1]!.m.content).toMatch(/Monitor bg-3 was ended after \d s, as its timeout was reached, so nothing is watched any more. Start it again if you still need it./);
+}, 10_000);
+
+test("one that says too much is ended, and pi hears why", async () => {
+  const t = make();
+  expect(t.call("monitor", { command: "yes" })).rejects.toThrow("Monitor bg-1 was ended, as it sent too much. Nothing is watched any more.");
+  await until(() => t.b.programs.running().length === 0);
+  await t.bash("sleep 2; yes error | head -n 5000; sleep 99", { run_in_background: true });
+  await t.call("monitor", { task: "bg-2", pattern: "error" });
+  await until(() => t.sent.length === 1);
+  expect(t.sent[0]!.m.content.match(/^Monitor bg-3 on bg-2 was ended, as it sent too much\..* bg-2 goes on running\. /gm)).toHaveLength(1);
+  expect(t.sent[0]!.m.content.split("\n").length).toBeLessThan(40);
+  await sleep(1200);
+  expect([t.sent.length, t.b.programs.running().length]).toEqual([1, 1]);
+}, 15_000);
+
+test("one that has something again and again is heard all the while, until it's too often", async () => {
+  const t = make();
+  await t.call("monitor", { command: "while true; do echo tick; sleep 0.1; done" });
+  await until(() => t.sent.length === 2, 4000);
+  expect(t.sent.every((s) => s.m.content.includes("new lines"))).toBe(true);
+  const many = new Monitors({ line: () => {}, flood: (m) => { ended = m.id; }, expired: () => {} }), p = { id: "bg-1" } as never;
+  let ended = "";
+  const m = many.add({ id: "bg-2", p, own: false, pattern: "x", minutes: 1 });
+  for (let i = 0; i < 31; i++) { expect(ended).toBe(""); many.wrote(p, Buffer.from(`x${i}\n`), 0); expect(many.told(m, true).lines).toEqual([`x${i}`]); }
+  expect([ended, many.list()]).toEqual(["bg-2", []]);
+}, 10_000);
+
+test("ending a monitor, and what it watches: nothing more is said", async () => {
+  const t = make();
+  await t.bash("sleep 1.6; echo error; trap 'echo error at the end; exit' TERM; sleep 99 & wait", { run_in_background: true });
+  await t.call("monitor", { task: "bg-1", pattern: "error" });
+  t.b.working(true);
+  await sleep(700);
+  expect((await t.call("task_stop", { id: "bg-2" })).text).toBe("Ended the monitor bg-2. bg-1 goes on running.");
+  await t.call("monitor", { task: "bg-1", pattern: "error" });
+  expect((await t.call("task_stop", { id: "bg-1" })).text).toEndWith("\nThe monitor bg-3 on it ended with it.");
+  t.b.working(false);
+  await sleep(1300);
+  expect(t.sent).toEqual([]);
+  await t.call("monitor", { command: "sleep 99" });
+  await t.b.stopByUser(t.b.programs.get("bg-4")!);
+  expect(t.sent.map((s) => s.m.content)).toEqual(["[The user stopped the monitor bg-4: sleep 99]"]);
+}, 10_000);
+
+test("over /reload a monitor goes on; when pi closes it's named", async () => {
+  const one = make();
+  await one.bash("sleep 3; echo error; sleep 99", { run_in_background: true });
+  await one.call("monitor", { task: "bg-1", pattern: "error" });
+  await one.b.close("reload");
+  const two = make({ reason: "reload" });
+  await until(() => two.sent.length === 1);
+  expect(two.sent[0]!.m.content).toContain('Monitor bg-2 on bg-1: 1 new line with "error"');
+  await two.b.close("quit");
+  expect(two.entries[0]!.data.programs.map((p: Json) => [p.id, p.command])).toEqual([["bg-1", "sleep 3; echo error; sleep 99"], ["bg-2", 'monitor of bg-1: "error"']]);
+}, 10_000);
+
+test("asked the wrong way, a monitor says how; a regular expression isn't taken for text", async () => {
+  const t = make();
+  for (const a of [{}, { task: "bg-1" }, { task: "bg-1", pattern: "x", command: "y" }, { pattern: "x" }, { command: "sleep 9", pattern: " | " }]) expect(t.call("monitor", a)).rejects.toThrow("Give either task");
+  expect(t.call("monitor", { task: "bg-9", pattern: "x" })).rejects.toThrow('There is no background command "bg-9". None is running.');
+  expect(t.tools.get("monitor")!.prepareArguments({ task_id: "bg-1", pattern: "x" })).toMatchObject({ task: "bg-1" });
+  for (const p of ["\\d+ passed", "[0-9]+ failed", "(error|failed)", "(?i)error", "\\berror\\b"]) { expect(t.call("monitor", { command: "sleep 9", pattern: p })).rejects.toThrow("this is plain text, not a regular expression"); expect(t.bash("sleep 9", { notify_on: p })).rejects.toThrow("plain text"); }
+  expect(["ready|error", "Local:.*http", "[error]", "C++ (old)", "\\[vite\\]", "^FAIL", "a.+b"].map(tooClever)).toEqual(Array(7).fill(false));
+  expect([finder("^FAIL")("FAIL x"), finder("done$")("done"), finder("a.+b")("a 1 b"), finder("\\[vite\\]")("[vite] up"), finder(".*")("any"), finder("a|")("b")]).toEqual(["FAIL x", "done", "a 1 b", "[vite] up", "any", undefined]);
+  await sleep(50);
+  expect(t.b.programs.list()).toEqual([]);
+});
+
 test("at most eight; one that takes too long then is ended and says why", async () => {
   const t = make({ after: 2500 });
   await Promise.all(Array.from({ length: 8 }, () => t.bash("sleep 99", { run_in_background: true })));
@@ -220,15 +328,15 @@ test("the switch in the package's file", () => {
 
 test("the guide's examples are what the tools take, and it stays short", () => {
   const text = readFileSync(join(import.meta.dir, "../skills/background-commands/SKILL.md"), "utf8"), t = make();
-  const bash = t.tools.get("bash")!.parameters, stop = t.tools.get("task_stop")!.parameters, examples = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!) as Json);
+  const bash = t.tools.get("bash")!.parameters, stop = t.tools.get("task_stop")!.parameters, monitor = t.tools.get("monitor")!.parameters, examples = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!) as Json);
   expect(examples.length).toBeGreaterThan(3);
   for (const e of examples) {
-    const s = "command" in e ? bash : stop;
-    for (const need of s.required) expect(e).toHaveProperty(need);
+    const s = "pattern" in e || "minutes" in e ? monitor : "command" in e ? bash : stop;
+    for (const need of s.required ?? []) expect(e).toHaveProperty(need);
     for (const [k, v] of Object.entries(e)) expect([k, s.properties[k]?.type]).toEqual([k, typeof v]);
   }
-  for (const word of ["run_in_background", "notify_on", "task_stop"]) expect(text).toContain(word);
-  expect(text.split("\n").length).toBeLessThan(65);
+  for (const word of ["run_in_background", "notify_on", "task_stop", "`monitor`"]) expect(text).toContain(word);
+  expect(text.split("\n").length).toBeLessThan(80);
   expect(t.tools.get("bash")!.description).toBe("Execute a bash command. A command that is still running after 1 minute goes on in the background, and you are told.");
 });
 

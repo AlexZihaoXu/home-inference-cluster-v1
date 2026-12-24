@@ -27,7 +27,7 @@ export interface FakeOptions {
   again?: number;
 }
 
-export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; started: number; ended?: number; code?: number; left?: boolean; out: string; cut?: boolean; /** Can't be stopped. */ stays?: boolean }
+export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; started: number; ended?: number; code?: number; left?: boolean; watched?: boolean; out: string; cut?: boolean; /** Can't be stopped. */ stays?: boolean }
 
 const SNAP_BYTES = 200 * 1024;
 const SNAPSHOT_BYTES = 3 * 1024 * 1024;
@@ -463,9 +463,10 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
     history(p, "Start the server and the tests, and then look at the slow page");
     p.program({ command: "npm run build", state: "done", started: ago(1900), ended: ago(1816), out: "vite v7.3.1 building for production...\n✓ 412 modules transformed.\n✓ built in 1m 24s\n" });
     p.program({ command: "npx playwright test --project=chromium tests/checkout.spec.ts tests/basket.spec.ts tests/sign-in.spec.ts", state: "failed", code: 1, started: ago(1500), ended: ago(1481), out: "Running 14 tests using 4 workers\n\n  1) checkout.spec.ts:31:5 › pays with a card\n\n    Error: expected 200, got 500\n\n  1 failed\n  13 passed (18.7s)\n" });
-    const dev = p.program({ command: "npm run dev", state: "running", started: ago(1470), out: "> shop@2.1.0 dev\n> vite\n\n  VITE v7.3.1  ready in 412 ms\n\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host to expose\n" });
+    const dev = p.program({ command: "npm run dev", state: "running", started: ago(1470), watched: true, out: "> shop@2.1.0 dev\n> vite\n\n  VITE v7.3.1  ready in 412 ms\n\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host to expose\n" });
     p.program({ command: "psql -f migrate.sql", state: "running", started: ago(200), left: true, stays: true, out: "Password for user shop: " });
     const noisy = p.program({ command: "tail -f logs/access.log | grep -v health", state: "running", started: ago(65), out: "", cut: true });
+    p.item({ kind: "tool", tool: "other", name: "monitor", what: "error|failed (bg-3)", state: "ok", ms: 3, out: "" });
     p.item({ kind: "text", text: "The server runs at `localhost:5173`. While the log is watched, I look at the slow page.\n", open: false });
     p.is("idle", "done");
     for (let n = 1; ; n++) {

@@ -92,7 +92,7 @@ const PROGRAM = ["running", "stopping", "done", "failed", "stopped", "time"] as 
 export const programs = (v: unknown): Json[] =>
   (Array.isArray(v) ? v.slice(0, 50) : []).flatMap((p) => {
     const [name, state] = isObject(p) ? [id(p.id, 40), oneOf(p.state, PROGRAM)] : [];
-    return name === undefined || !state ? [] : [{ id: name, command: shown((p as Json).command, 4000).text, state, ms: number((p as Json).ms) ?? 0, code: number((p as Json).code), left: (p as Json).left === true || undefined }];
+    return name === undefined || !state ? [] : [{ id: name, command: shown((p as Json).command, 4000).text, state, ms: number((p as Json).ms) ?? 0, code: number((p as Json).code), left: (p as Json).left === true || undefined, watched: (p as Json).watched === true || undefined }];
   });
 const COMMAND = ["pi", "extension", "prompt", "skill"] as const;
 /** The slash commands that pi takes from here. Names and values are handed back as they are, so one that isn't plain is left out. */

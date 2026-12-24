@@ -27,7 +27,7 @@ export interface Row {
 }
 
 /** A command in the background. `ms`: how long it runs, or ran. */
-export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean }
+export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean; /** pi has a monitor on it. */ watched?: boolean }
 /** `began`: by the clock here. */
 export interface Placed extends Program { began: number }
 

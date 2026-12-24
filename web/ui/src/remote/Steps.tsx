@@ -9,7 +9,7 @@ import { Changes } from "@/files/Changes";
 import "@/files/files.css";
 import { seconds } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
-import { FilePenIcon, FileSearchIcon, FileTextIcon, LoaderCircleIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
+import { EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, LoaderCircleIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Output } from "./Output";
 import type { Tool, ToolItem } from "./types";
@@ -26,6 +26,9 @@ const VERBS: Record<Exclude<Tool, "search" | "page">, [string, string, string]> 
   find: ["Looking for", "Looked for", "Couldn't look for"],
   other: ["Using", "Used", "Didn't work"],
 };
+/** Our own tool that tells pi what a command in the background writes. */
+const MONITOR: [string, string, string] = ["Beginning to watch", "Watching", "Couldn't watch"];
+const isMonitor = (item: ToolItem) => item.tool === "other" && item.name === "monitor";
 const PATHS: ReadonlySet<Tool> = new Set(["read", "edit", "write", "list"]);
 
 /** A command that runs this long shows what it writes; one that is done goes on showing it this long. */
@@ -48,6 +51,7 @@ function Icon({ item, fresh }: { item: ToolItem; fresh: boolean }) {
   const cls = "size-3.5 shrink-0";
   if (item.state === "error") return <TriangleAlertIcon className={cls} aria-hidden />;
   const on = item.state === "running";
+  if (isMonitor(item)) return <EyeIcon className={cls} aria-hidden />;
   switch (item.tool) {
     case "run": return on ? <LoaderCircleIcon className={cn(cls, "animate-spin")} aria-hidden /> : <TerminalIcon className={cls} aria-hidden />;
     case "read": return on ? <ScanTextIcon on className={cls} /> : <FileTextIcon className={cls} aria-hidden />;
@@ -60,7 +64,7 @@ function Icon({ item, fresh }: { item: ToolItem; fresh: boolean }) {
 
 function What({ item }: { item: ToolItem }): ReactNode {
   const what = item.what ?? "";
-  if (item.tool === "run") return <span className="min-w-0 truncate font-mono text-[13px]">{what.trimStart().split("\n")[0]}</span>;
+  if (item.tool === "run" || isMonitor(item)) return <span className="min-w-0 truncate font-mono text-[13px]">{what.trimStart().split("\n")[0]}</span>;
   if (PATHS.has(item.tool)) {
     // What is cut off is the folder, not the file's name.
     const { dir, name } = pathParts(what);
@@ -77,7 +81,7 @@ function What({ item }: { item: ToolItem }): ReactNode {
 function Line({ item, fresh }: { item: ToolItem; fresh: boolean }) {
   const running = item.state === "running";
   const tool = item.tool as keyof typeof VERBS;
-  const verb = VERBS[tool][running ? 0 : item.state === "error" ? 2 : 1];
+  const verb = (isMonitor(item) ? MONITOR : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
   const what = item.what || (tool === "other" ? item.name : "");
   const out = item.out ?? "";
   const long = !!item.what && (item.what.length > LONG || item.what.includes("\n"));

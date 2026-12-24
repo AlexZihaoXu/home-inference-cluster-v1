@@ -3,7 +3,8 @@
 
 import type { Program } from "./programs.ts";
 import type { Plan } from "./remove.ts";
-import { short, span, type News } from "./tell.ts";
+import { short, span, type MonitorNews, type News } from "./tell.ts";
+import type { Monitor, Told } from "./monitor.ts";
 import { oneLine } from "./protocol.ts";
 
 export type Role = "accent" | "text" | "muted" | "dim" | "success" | "warning" | "error";
@@ -49,7 +50,7 @@ const markOf = (p: Program): Part => (p.ended === undefined ? part("success", "�
 export function stateOf(p: Program, now = Date.now()): string {
   const after = span((p.ended ?? now) - p.started);
   if (p.stopping) return "Stopping…";
-  if (p.ended === undefined) return `Running for ${after}, ${p.wrote ? `last output ${span(now - p.wrote)} ago` : "no output yet"}${p.how === "left" ? ", left behind by a command" : ""}`;
+  if (p.ended === undefined) return `Running for ${after}, ${p.wrote ? `last output ${span(now - p.wrote)} ago` : "no output yet"}${p.how === "left" ? ", left behind by a command" : ""}${p.watched ? ", pi watches it" : ""}`;
   switch (p.why) {
     case "stopped": case "closed": return `Stopped after ${after}`;
     case "time": return `Ended after ${after}, its time was up`;
@@ -76,6 +77,14 @@ export function newsLine(what: News, p: Program): string {
   if (what === "silent") return `○ ${which}: running, but silent`;
   return `${markOf(p).text} ${which}: ${stateOf(p).replace(/^./, (l) => l.toLowerCase())}`;
 }
+/** What a monitor has: the last of its lines, as each may be long. */
+export function monitorLines(what: MonitorNews, m: Monitor, t: Told): string[] {
+  if (what === "expired") return [`○ ${m.id}, monitor of ${m.p.id}: its time is up`];
+  if (what === "flood") return [`○ ${m.id}, monitor${m.own ? "" : ` of ${m.p.id}`}: ended, as it sent too much`];
+  const more = t.more + Math.max(0, t.lines.length - 3);
+  return [...(more > 0 ? [`● ${m.id}: ${more} more ${more === 1 ? "line" : "lines"} and`] : []), ...t.lines.slice(-3).map((l) => `● ${m.id}: ${short(l)}`)];
+}
+export const watchingLine = (m: Monitor): string => `● ${m.id} watches ${m.own ? "" : `${m.p.id} `}for ${m.pattern ? `"${short(m.pattern, 60)}"` : "each line"} (/ps)`;
 export const closedLines = (all: readonly { id: string; command: string }[]): string[] => all.map((p) => `○ ${p.id}, ${short(p.command, 60)}: stopped when pi closed`);
 /** Those lines with their marks in color. */
 export const newsBlock = (said: readonly string[]): Block => said.map((l) => ({ mark: part(l[0] === "✗" ? "error" : l[0] === "○" ? "warning" : "success", l[0] ?? " "), parts: [part("muted", l.slice(2))] }));

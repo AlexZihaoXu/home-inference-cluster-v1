@@ -11,6 +11,10 @@ server, a watcher or a long build running and go on working. It's told when one 
 - **A command that takes longer than 2.5 minutes** goes to the background by itself, and pi is asked to look whether it hangs. Nothing is
   ended by that. If it then writes nothing for 10 minutes, pi is asked once more. A `timeout` that pi gave the command still ends it.
 - **Writing a message** while a command runs lets go of it too, so pi reads your message at once.
+- **`monitor`** (since 1.7.0): pi can be told each time something happens, not only at the end: each new line of a running command with a text in it, such as
+  the errors of a dev server, or each line of a small script that looks for changes. A message wakes pi, so this uses the model each time. It
+  ends with the command, after 30 minutes unless pi asked for longer (a day at most), or when it sends too much (more than 200 lines in a
+  minute, or 30 messages in 10), and pi is told. Such a command has `pi watches it` in `/ps` and on the Code page; to end it, stop it there or tell pi.
 - **When pi closes,** all of them are stopped, with everything they started. Open the session again and it says what was stopped. `/reload`
   leaves them running; `/new` and `/resume` are like closing. If pi itself is killed or the computer crashes, a program can be left on Mac and Linux.
 - **At most 8** run at the same time.

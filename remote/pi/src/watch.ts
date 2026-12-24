@@ -69,7 +69,7 @@ export class Watch {
     return {
       id: p.id, command: cut ? `${command.slice(0, COMMAND)}…` : command, ms: Math.max(0, (p.ended ?? Date.now()) - p.started),
       state: p.stopping ? "stopping" : p.ended === undefined ? "running" : p.why === "stopped" || p.why === "closed" ? "stopped" : p.why === "time" ? "time" : p.why === "exit" && p.code === 0 ? "done" : "failed",
-      ...(p.why === "exit" && p.code ? { code: p.code } : {}), ...(p.how === "left" ? { left: true } : {}),
+      ...(p.why === "exit" && p.code ? { code: p.code } : {}), ...(p.how === "left" ? { left: true } : {}), ...(p.watched ? { watched: true } : {}),
     };
   }
   /** Which there are, to every page. */

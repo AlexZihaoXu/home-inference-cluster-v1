@@ -36,6 +36,7 @@ test("a session has them once pi tells, and none from a package that doesn't", (
 test("words", () => {
   const w = (x: Partial<Placed>, now = 200_000) => programWords(p("a", "running", x), now);
   expect([w({ began: 188_000 }), w({ began: 50_000 }), w({ began: 0 }, 7_500_000), w({ began: 0, left: true })]).toEqual(["Running for 12 s", "Running for 2 min", "Running for 2 h 5 min", "Running for 3 min, left behind by another command"]);
+  expect(w({ began: 188_000, watched: true })).toBe("Running for 12 s, pi watches it");
   expect([w({ state: "stopping" }), w({ state: "done", ms: 400 }), w({ state: "failed", ms: 19_000, code: 1 }), w({ state: "failed" }), w({ state: "time", ms: 60_000 }), w({ state: "stopped", ms: 3_600_000 })])
     .toEqual(["Stopping…", "Finished after 1 s", "Failed after 19 s, exit code 1", "Couldn't be started", "Ended after 1 min, its time was up", "Stopped after 1 h"]);
 });
