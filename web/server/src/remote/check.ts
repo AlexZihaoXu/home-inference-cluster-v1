@@ -59,9 +59,10 @@ export function item(v: unknown): Json | null {
     case "tool": {
       const out = typeof v.out === "string" ? v.out : undefined;
       return {
-        ...common, tool: oneOf(v.tool, TOOLS) ?? "other", name: line(v.name, 100) ?? "", what: text(v.what, 8 * 1024) ?? "", state: oneOf(v.state, ["running", "ok", "error"]) ?? "running",
+        ...common, tool: oneOf(v.tool, TOOLS) ?? "other", name: line(v.name, 100) ?? "", what: text(v.what, 8 * 1024) ?? "", state: oneOf(v.state, ["running", "ok", "error"]) ?? "running", writing: v.writing === true || undefined,
         ms: number(v.ms), add: number(v.add), del: number(v.del), lines: number(v.lines),
         out: out && out.length > MAX_OUT ? out.slice(-MAX_OUT) : out, cut: common.cut || (out !== undefined && out.length > MAX_OUT) || undefined,
+        images: number(v.images),
         results: v.tool === "search" && Array.isArray(v.results) ? v.results.slice(0, MAX_RESULTS).flatMap(result) : undefined,
         page: v.tool === "page" && isObject(v.page) ? result(v.page).map(({ url, title }) => ({ url, title }))[0] : undefined,
       };
@@ -114,6 +115,23 @@ export const commands = (v: unknown): Json[] => {
 };
 /** A piece of what one writes. */
 export const output = (v: unknown) => text(v) ?? "";
+
+const NONE = ["missing", "outside", "secret", "denied", "large", "other", "failed"] as const;
+/** What pi says of a file or a folder that a page looks at: a list, a change of a text, a picture that can be fetched, or why
+ * there is nothing. Null: none of these. */
+export function file(m: Json): Json | null {
+  if (isObject(m.folder) && Array.isArray(m.folder.list)) {
+    // A name goes back to pi as it is, so one that isn't plain is left out.
+    const list = m.folder.list.slice(0, 1000).flatMap((e) => (isObject(e) && typeof e.name === "string" && e.name !== "" && e.name.length <= 255 && !/[\p{C}/]/u.test(e.name) ? [{ name: e.name, dir: e.dir === true || undefined, size: number(e.size) }] : []));
+    return { folder: { list, more: m.folder.more === true || list.length < m.folder.list.length || undefined } };
+  }
+  if (isObject(m.text)) {
+    const { from, del, add, size, fresh, whole, cut } = m.text;
+    return { text: { from: number(from) ?? 0, del: number(del) ?? 0, add: text(add) ?? "", size: number(size) ?? 0, fresh: fresh === true || undefined, whole: whole === true || undefined, cut: cut === true || undefined } };
+  }
+  if (isObject(m.picture)) return { picture: { size: number(m.picture.size) ?? 0, v: line(m.picture.v, 80) ?? "" } };
+  return isObject(m.none) ? { none: { why: oneOf(m.none.why, NONE) ?? "failed", size: number(m.none.size) } } : null;
+}
 
 /** `running`: commands in the background; undefined: this package doesn't tell. */
 export interface State { state: "working" | "question" | "idle"; since: number; ended?: "done" | "stopped" | "error"; /** pi summarizes the conversation. */ room?: true; running?: number }

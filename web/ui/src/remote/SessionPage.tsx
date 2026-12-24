@@ -187,10 +187,21 @@ function useSources(items: Item[] | null) {
   return useMemo(() => sourcesOf(list), [list]);
 }
 
+/** A text that got no letter for this long isn't moving. */
+const QUIET_MS = 1200;
 /** The dot of the chat, while pi works and nothing else on the page moves. */
 function Thinks({ live, on }: { live: Live; on: boolean }) {
-  const moves = live.items?.slice(-20).some((i) => (i.kind === "tool" && i.state === "running") || ((i.kind === "text" || i.kind === "thinking") && i.open));
-  if (!on || live.state !== "working" || moves) return null;
+  const moves = live.items?.slice(-20).some((i) => (i.kind === "tool" && i.state === "running") || (i.kind === "thinking" && i.open));
+  const last = live.items?.at(-1);
+  const writes = last?.kind === "text" && last.open ? `${last.id} ${last.text.length}` : null;
+  // The model may pause, or write something that pi doesn't tell of.
+  const [quiet, setQuiet] = useState<string | null>(null);
+  useEffect(() => {
+    if (writes === null) return;
+    const t = setTimeout(() => setQuiet(writes), QUIET_MS);
+    return () => clearTimeout(t);
+  }, [writes]);
+  if (!on || live.state !== "working" || moves || (writes !== null && quiet !== writes)) return null;
   return <div className="pending-dot my-2 shrink-0" aria-label="Working" />;
 }
 

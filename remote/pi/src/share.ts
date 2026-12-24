@@ -2,9 +2,10 @@
 
 import { hostname, homedir } from "node:os";
 import { Feed } from "./feed.ts";
-import { dropFiles, fetchFiles, offers, type Saved } from "./files.ts";
+import { dropFiles, fetchFiles, giveFile, offers, type Saved } from "./files.ts";
 import { Link, type Heard, type Socket } from "./link.ts";
 import * as look from "./look.ts";
+import { isPicture, PICTURE, type Browse, type Why } from "./browse.ts";
 import type { Computer } from "./computer.ts";
 import { oneLine, plain, webAddress, type Command, type Ended, type Facts, type State } from "./protocol.ts";
 import type { Setup } from "./remove.ts";
@@ -35,6 +36,8 @@ export interface ShareOptions {
   setup: Setup; key: string; computer: Computer; feed: Feed; host: Host;
   /** The commands in the background. */
   watch: Watch;
+  /** The files of its folder. */
+  browse: Browse;
   /** After /reload: nobody has to be told that it goes on. */
   quiet?: boolean;
   /** It was shared when it was open the last time: only goes on for the same person. */
@@ -85,12 +88,12 @@ export class Share {
         return {
           t: "hello", v: 1, key: o.key, device: { id: device, name: oneLine(hostname(), 100), os: OS[process.platform] ?? process.platform },
           session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()), ...(o.after ? { after: o.after } : {}) },
-          ...state, facts, replies: true, can: ["name", "programs", "commands", "files"],
+          ...state, facts, replies: true, can: ["name", "programs", "commands", "files", "browse"],
         };
       },
       hear: (m) => this.hear(m),
       up: (on) => this.connected(on),
-      lost: () => { o.feed.again(); o.watch.again(); },
+      lost: () => { o.feed.again(); o.watch.again(); o.browse.again(); },
       beat: (ms) => { this.slow = ms === null; if (ms !== null) this.ms = ms; o.host.changed(); },
     });
     this.first = setTimeout(() => { if (!this.up && !this.told) o.host.show(look.notReached()); }, 4000);
@@ -121,7 +124,7 @@ export class Share {
       this.gone = false;
       // It may have changed since the first message, before the server took anything.
       if (JSON.stringify(this.state()) !== this.stated) this.sayState();
-    } else { this.ms = undefined; this.pages = 0; this.o.feed.close(); this.o.watch.close(); this.leave(); }
+    } else { this.ms = undefined; this.pages = 0; this.o.feed.close(); this.o.watch.close(); this.o.browse.close(); this.leave(); }
     this.o.host.changed();
   }
 
@@ -154,7 +157,7 @@ export class Share {
   // ---- the server ----
 
   private hear(m: Heard): void {
-    const { host, feed, watch } = this.o;
+    const { host, feed, watch, browse } = this.o;
     switch (m.t) {
       case "welcome": {
         clearTimeout(this.first);
@@ -172,12 +175,12 @@ export class Share {
       }
       case "no": if (m.code === "off") this.forget(); if (typeof m.retry !== "number") host.ended(look.refused(String(m.code))); break;
       case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) { feed.view(m.viewer); watch.tell(); this.sayCommands(true); } break;
-      case "look": if (typeof m.id === "string" && m.id.length <= 200) watch.look(m.id, m.program); break;
-      case "unlook": if (typeof m.id === "string") watch.unlook(m.id); break;
+      case "look": if (typeof m.id === "string" && m.id.length <= 200) { if (m.path !== undefined) browse.look(m.id, m.path); else watch.look(m.id, m.program); } break;
+      case "unlook": if (typeof m.id === "string") { watch.unlook(m.id); browse.unlook(m.id); } break;
       case "close": if (typeof m.viewer === "string") feed.unview(m.viewer); break;
       case "watching": this.pages = typeof m.n === "number" && m.n > 0 ? Math.min(999, Math.floor(m.n)) : 0; host.changed(); break;
       case "off": this.forget(); this.ack(m, undefined); host.ended(look.stoppedThere()); break;
-      case "send": case "answer": case "stop": case "name": case "end": this.command(m);
+      case "send": case "answer": case "stop": case "name": case "end": case "give": this.command(m);
     }
   }
   private ack(m: Heard, why: string | undefined, ran = false): void { this.say({ t: "ack", id: m.id, ok: why === undefined, ...(why ? { why } : {}), ...(ran ? { ran } : {}) }); }
@@ -191,6 +194,11 @@ export class Share {
       // It's answered when it has ended, which can take some seconds.
       this.done(m.id);
       void this.o.watch.end(m.program).catch(() => "stays").then((why) => this.ack(m, why));
+      return;
+    }
+    if (m.t === "give") {
+      this.done(m.id);
+      void this.give(m).catch(() => "failed").then((why) => this.ack(m, why));
       return;
     }
     if (m.t === "send" && m.files !== undefined) {
@@ -217,6 +225,18 @@ export class Share {
     if (why === undefined) this.done(m.id);
     this.ack(m, why);
   }
+  /** A picture that a page wants to show. */
+  private async give(m: Heard): Promise<string | undefined> {
+    const got = m.item === undefined ? await this.o.browse.picture(m.path) : this.pictured(m);
+    if (typeof got === "string") return got;
+    await giveFile(m.to, got, { address: this.o.setup.address, key: this.o.key });
+    return undefined;
+  }
+  /** One of the conversation. */
+  private pictured(m: Heard): Buffer | Why {
+    const b = typeof m.item === "string" && m.item.length <= 100 && Number.isSafeInteger(m.n) ? this.o.feed.picture(m.item, m.n as number) : undefined;
+    return !b ? "missing" : b.length > PICTURE ? "large" : isPicture(b) ? b : "other";
+  }
   /** A message with files: they're fetched first. */
   private async withFiles(m: Heard): Promise<string | undefined> {
     const all = offers(m.files);
@@ -238,6 +258,7 @@ export class Share {
     this.up = false;
     this.o.feed.close();
     this.o.watch.close();
+    this.o.browse.close();
     return this.link.stop(why ? { t: "bye", why } : undefined);
   }
 }

@@ -41,6 +41,17 @@ export const asSent = (item: ItemOf<"user">, m: Pick<Mark, "typed" | "files">): 
   ...item, from: "hic", ...(m.typed ? { typed: m.typed } : {}), ...(m.files ? { text: withoutNote(item.text) } : {}), ...(m.files?.length ? { files: m.files } : {}),
 });
 const imagesOf = (content: unknown): number => blocks(content).filter((b) => b.type === "image").length;
+/** The nth picture of an item, as the model got it: one in a message, or in what a tool gave. */
+export function imageIn(messages: readonly Message[], item: string, n: number): Buffer | undefined {
+  const [, kind, at, part] = /^([ua])(\d+)(?:\.(\d+))?$/.exec(item) ?? [];
+  let from = messages.find((m) => String(m.timestamp ?? 0) === at && m.role === (kind === "u" ? "user" : "assistant"));
+  if (kind === "a" && from) {
+    const call = blocks(from.content)[Number(part)]?.id;
+    from = typeof call === "string" ? messages.find((m) => m.role === "toolResult" && m.toolCallId === call) : undefined;
+  }
+  const b = from && blocks(from.content).filter((b) => b.type === "image")[n];
+  return b && typeof b.data === "string" ? Buffer.from(b.data, "base64") : undefined;
+}
 const linesIn = (s: string): number => (s === "" ? 0 : s.split("\n").length - (s.endsWith("\n") ? 1 : 0));
 
 /** The titles and links in what web_search says: "1. Title", and its address on the next line. */
@@ -169,6 +180,21 @@ export class Mapping {
     return item;
   }
 
+  /** A call that is still being written: what it is so far, and the text that is in the making. Others than these are short. */
+  draft(b: Record<string, unknown>, i: number, at: number): { item: ItemOf<"tool">; text: string } | undefined {
+    const name = string(b.name), tool = Object.hasOwn(TOOLS, name) ? TOOLS[name]! : "other", a = record(b.arguments);
+    if (b.type !== "toolCall" || (tool !== "write" && tool !== "edit" && tool !== "run" && tool !== "other")) return undefined;
+    const item: ItemOf<"tool"> = { kind: "tool", id: `a${at}.${i}`, at, tool, name, what: "", state: "running", writing: true };
+    if (tool === "run") return { item, text: string(a.command) };
+    if (tool === "other") return { item, text: "" };
+    // Its path is whole once something comes after it.
+    if (Object.keys(a).some((k) => k !== "path" && k !== "file_path")) item.what = string(a.path) || string(a.file_path);
+    if (tool === "write") { item.add = linesIn(string(a.content)); return { item, text: string(a.content) }; }
+    const edits = (Array.isArray(a.edits) ? a.edits : [a]).map(record), signed = (s: string, sign: string) => s.replace(/\n$/, "").split("\n").map((l) => sign + l).join("\n");
+    for (const e of edits) { item.del = (item.del ?? 0) + linesIn(string(e.oldText)); item.add = (item.add ?? 0) + linesIn(string(e.newText)); }
+    return { item, text: edits.flatMap((e) => [string(e.oldText) && signed(string(e.oldText), "-"), string(e.newText) && signed(string(e.newText), "+")]).filter(Boolean).join("\n") };
+  }
+
   /** A call with what came of it, or what there is of that so far. */
   tool(callId: string, result: Result, state: "running" | "ok" | "error"): ItemOf<"tool"> | undefined {
     const call = this.calls.get(callId);
@@ -177,8 +203,11 @@ export class Mapping {
     // pi-web-access says so in its details.
     item.state = state === "ok" && (item.tool === "search" || item.tool === "page") && string(d.error) ? "error" : state;
     if (item.state === "error") return { ...item, out: text || string(d.error) };
+    const images = imagesOf(result.content);
+    if (images > 0) item.images = images;
     switch (item.tool) {
-      case "read": if (state === "ok") item.lines = linesIn(text); break;
+      // Of a picture the text only says that it is one.
+      case "read": if (state === "ok" && images === 0) item.lines = linesIn(text); break;
       case "write": break;
       case "edit": { const patch = string(d.patch); if (patch) Object.assign(item, countPatch(patch), { out: patch }); break; }
       case "find": case "list": item.out = text; if (state === "ok") item.lines = /^No (?:files|matches)|^\(empty/.test(text) ? 0 : linesIn(text); break;

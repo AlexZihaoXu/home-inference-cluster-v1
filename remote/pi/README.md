@@ -21,6 +21,7 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/tell.ts` | what the model reads about them |
 | `src/ps.ts` | `/ps` |
 | `src/watch.ts` | the same for HIC's page: the list, what one writes while somebody looks, ending one |
+| `src/browse.ts` | the files of the session's folder for HIC's page: lists, texts in pieces, pictures; only to look at |
 | `src/secrets.ts` | hides passwords and keys, also in a text that is still written |
 | `src/questions.ts` | dialogs of extensions, answered in pi or in HIC |
 | `src/computer.ts` | what is kept on the computer: its id, which sessions are shared, and a switch for `threads.ts` |

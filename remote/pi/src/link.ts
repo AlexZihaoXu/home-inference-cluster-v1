@@ -27,7 +27,7 @@ export interface LinkOptions {
 }
 
 /** What a page is told, which it can get again as a whole. */
-const CONTENT = new Set(["snap", "item", "add", "out"]);
+const CONTENT = new Set(["snap", "item", "add", "out", "file"]);
 /** Of these only the newest counts. */
 const NEWEST = new Set(["state", "facts", "replies", "programs"]);
 /** Bytes and messages a second, and how many of them at once: a little less than the server allows. */

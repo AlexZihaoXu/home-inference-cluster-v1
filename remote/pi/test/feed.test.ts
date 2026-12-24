@@ -218,3 +218,117 @@ test("a question of which anything was hidden, cut or cleaned goes out without a
   expect(gate("a\u202eb").title).not.toContain("\u202e");
   expect(isPlain("a\tb\nc")).toBe(true);
 });
+
+/** An answer as pi's library tells it: no part is over before the whole answer is. */
+async function written(pi: Pi, parts: Record<string, any>[], seen: () => void = () => {}, ms = 30) {
+  const m = { role: "assistant", timestamp: pi.ts++, content: [] as Record<string, any>[], stopReason: "pending" };
+  pi.feed.begin(m);
+  for (const [i, p] of parts.entries()) {
+    const tool = p.type === "toolCall", key = p.type === "thinking" ? "thinking" : "text";
+    const b: Record<string, any> = tool ? { type: "toolCall", id: p.id, name: p.name, arguments: {} } : { type: p.type, [key]: "" };
+    m.content.push(b);
+    pi.feed.update(m, { type: tool ? "toolcall_start" : `${key}_start`, contentIndex: i });
+    const whole = tool ? String(Object.values(p.arguments).at(-1)) : p[key], names = Object.keys(p.arguments ?? {});
+    for (let at = 0; at < whole.length; at += Math.ceil(whole.length / 20)) {
+      const piece = whole.slice(at, at + Math.ceil(whole.length / 20));
+      if (tool) b.arguments = { ...p.arguments, [names.at(-1)!]: whole.slice(0, at + piece.length) }; else b[key] += piece;
+      pi.feed.update(m, { type: tool ? "toolcall_delta" : `${key}_delta`, contentIndex: i, delta: piece });
+      await sleep(ms);
+      seen();
+    }
+  }
+  for (const [i, p] of parts.entries()) pi.feed.update(m, { type: p.type === "toolCall" ? "toolcall_end" : `${p.type}_end`, contentIndex: i });
+  pi.feed.end(m);
+  pi.add({ message: m });
+  return m;
+}
+
+test("a file is seen while the model writes it, and the text before it is over", async () => {
+  const pi = new Pi(), code = Array.from({ length: 300 }, (_, i) => `line ${i} of the file, with some words\n`).join("") + "key = 'sk-inf-0123456789'\n";
+  pi.feed.view("v");
+  pi.feed.working(true);
+  const seen: any[][] = [];
+  await written(pi, [{ type: "thinking", thinking: "I'll write it now." }, text("Here it comes."), call("c1", "write", { path: "src/a.ts", content: code })], () => seen.push(structuredClone(page(pi.said, "v"))), 130);
+  const drafts = seen.filter((items) => items[2]?.writing);
+  expect(drafts.length).toBeGreaterThan(8);
+  for (const [thought, said, file] of drafts) {
+    expect(thought.open).toBeFalsy();
+    expect(thought.ms).toBeLessThan(3500);
+    expect(said).toMatchObject({ kind: "text", text: "Here it comes." });
+    expect(said.open).toBeFalsy();
+    expect(file).toMatchObject({ kind: "tool", tool: "write", what: "src/a.ts", state: "running" });
+    expect(file.out.length).toBeLessThan(5100);
+  }
+  const adds = drafts.map((d) => d[2].add);
+  expect(adds).toEqual([...adds].sort((a, b) => a - b));
+  expect(new Set(adds).size).toBeGreaterThan(3);
+  expect(drafts.at(-1)![2].cut).toBeTrue();
+  const now = page(pi.said, "v")[2] as any;
+  expect(now).toMatchObject({ what: "src/a.ts", add: 301, state: "running" });
+  expect("writing" in now || "out" in now).toBeFalse();
+  expect(JSON.stringify(pi.said)).not.toContain("0123456789");
+  pi.feed.close();
+}, 20_000);
+
+test("a command and a change while they're written; a page that opens in the middle", async () => {
+  const pi = new Pi();
+  pi.feed.view("v");
+  pi.feed.working(true);
+  let n = 0;
+  await written(pi, [call("c1", "bash", { command: "python3 - <<'E'\n" + "print('hello')\n".repeat(40) + "E" }), call("c2", "edit", { path: "b.ts", newText: "some new words\n".repeat(9) })], () => { if (++n === 15) pi.feed.view("w"); }, 60);
+  const drafts = pi.said.flatMap((m: any) => (m.t === "item" && m.item.writing ? [m.item] : []));
+  const run = drafts.filter((d) => d.tool === "run");
+  expect(run.at(-1)).toMatchObject({ what: "python3 - <<'E'" });
+  expect(run.at(-1).out).toStartWith("python3 - <<'E'\nprint('hello')\n");
+  expect(drafts.some((d) => d.tool === "edit" && d.what === "b.ts")).toBeTrue();
+  const snap = pi.said.find((m: any) => m.t === "snap" && m.to === "w") as any;
+  expect(snap.items[0]).toMatchObject({ kind: "tool", writing: true, what: "python3 - <<'E'" });
+  expect(page(pi.said, "w")).toEqual(page(pi.said, "v"));
+  pi.feed.close();
+});
+
+test("an edit in the making has its lines with - and +", () => {
+  const map = new Mapping();
+  const d = map.draft(call("c", "edit", { path: "a", edits: [{ oldText: "one\ntwo\n", newText: "1\n2\n3\n" }, { oldText: "x" }] }), 0, 5)!;
+  expect(d.text).toBe("-one\n-two\n+1\n+2\n+3\n-x");
+  expect(d.item).toMatchObject({ what: "a", add: 3, del: 3, writing: true });
+  expect(map.draft(call("c", "read", { path: "a" }), 0, 5)).toBeUndefined();
+});
+
+test("a text that goes on after a call", async () => {
+  const pi = new Pi();
+  pi.feed.view("v");
+  pi.feed.working(true);
+  const m = { role: "assistant", timestamp: pi.ts++, content: [{ type: "text", text: "Before" }, call("c1", "bash", { command: "ls" })] as Record<string, any>[] };
+  pi.feed.begin(m);
+  pi.feed.update(m, { type: "text_delta", contentIndex: 0, delta: "Before" });
+  pi.feed.update(m, { type: "toolcall_start", contentIndex: 1 });
+  expect((page(pi.said, "v")[0] as any).open).toBeFalsy();
+  m.content[0]!.text += " and after ";
+  pi.feed.update(m, { type: "text_delta", contentIndex: 0, delta: " and after " });
+  m.content[0]!.text += "it. ";
+  pi.feed.update(m, { type: "text_delta", contentIndex: 0, delta: "it. " });
+  await sleep(150);
+  expect(page(pi.said, "v")[0]).toMatchObject({ text: "Before and after it. ", open: true });
+  pi.feed.close();
+});
+
+test("the pictures that the model got, of a message and of a step, also before they are in the file", async () => {
+  const pi = new Pi(), img = (data: string) => ({ type: "image", data: Buffer.from(data).toString("base64"), mimeType: "image/png" });
+  pi.feed.view("v");
+  pi.feed.working(true);
+  const u = pi.message({ role: "user", content: [text("Look"), img("one"), img("two")] });
+  const a = await pi.answer([text("I will."), call("c1", "read", { path: "/tmp/shot.png" })], "toolUse");
+  const id = `a${a.timestamp}.1`, result = { role: "toolResult", toolCallId: "c1", timestamp: pi.ts++, content: [text("Read image file [image/png]"), img("three")] } as Message;
+  pi.feed.end(result);
+  const seen = () => [pi.feed.picture(`u${u.timestamp}`, 1), pi.feed.picture(id, 0)].map(String);
+  expect(seen()).toEqual(["two", "three"]);
+  pi.add({ message: result });
+  pi.feed.sync();
+  expect(seen()).toEqual(["two", "three"]);
+  const step = page(pi.said, "v").at(-1) as any;
+  expect(step).toMatchObject({ id, tool: "read", what: "/tmp/shot.png", state: "ok", images: 1 });
+  expect(step.lines).toBeUndefined();
+  for (const [i, n] of [[id, 1], ["u1", 0], ["a1.0", 0], [`a${a.timestamp}.0`, 0], ["constructor", 0], ["", 0]] as const) expect(pi.feed.picture(i, n)).toBeUndefined();
+  pi.feed.close();
+});

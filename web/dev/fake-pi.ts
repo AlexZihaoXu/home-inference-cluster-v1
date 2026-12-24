@@ -14,7 +14,8 @@
 //   gone      leaves after 3 s: a gray row
 //   programs  commands in the background: a server that writes now and then, one that writes without end, one that asks, some that ended
 // --no-replies: like the package before 1.1.0, which took none without a code.
-// What you send decides what comes: "slow" (one word a second), "long" (much output), "search", "ask" (a question), "fail" (an
+// What you send decides what comes: "slow" (one word a second), "long" (much output), "files" (it writes
+// files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
 // error), "bye" (leaves), "start" (one more in the background), anything else a normal answer. Stop works while it writes.
 
 type Json = Record<string, any>;
@@ -58,6 +59,11 @@ export class FakePi {
   /** The commands in the background, and who looks at their output. */
   readonly programs: Program[] = [];
   readonly looks = new Map<string, string>();
+  /** The session's folder: texts and pictures by their path. And who looks at what in it. */
+  readonly folder = new Map<string, string | Uint8Array<ArrayBuffer>>();
+  readonly watched = new Map<string, string>();
+  /** The pictures of the conversation: "ITEM N". */
+  readonly pictures = new Map<string, Uint8Array<ArrayBuffer>>();
   private questions = new Map<string, (a: string) => void>();
 
   constructor(readonly o: FakeOptions) {
@@ -70,7 +76,7 @@ export class FakePi {
       const ws = (this.ws = new WebSocket(`${this.o.url.replace(/^http/, "ws").replace(/\/$/, "")}/v1/remote`));
       ws.onopen = () => {
         const { device = { id: "fake-pi-device", name: "Fake PC", os: "linux" }, session, key } = this.o;
-        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, ...this.count(), facts: this.facts, replies: this.allowed, can: this.o.can ?? ["name", "programs", "commands", "files"] });
+        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, ...this.count(), facts: this.facts, replies: this.allowed, can: this.o.can ?? ["name", "programs", "commands", "files", "browse"] });
         this.quiet = setInterval(() => this.say({ t: "ping" }), 25_000);
       };
       ws.onmessage = (e) => {
@@ -84,6 +90,7 @@ export class FakePi {
         if (this.ws === ws) this.ws = null;
         this.viewers.clear();
         this.looks.clear();
+        this.watched.clear();
         done();
         const wait = this.refused ? this.refused.retry : this.o.again;
         if (!this.leaving && wait !== undefined && this.o.again !== undefined) setTimeout(() => !this.leaving && void this.connect(), wait * 1000);
@@ -125,18 +132,25 @@ export class FakePi {
         this.list();
         return this.offer();
       case "look": {
+        if (m.path !== undefined) return void (this.watched.set(m.id, m.path), this.show(m.id, m.path));
         const p = this.programs.find((p) => p.id === m.program);
         if (!p) return this.say({ t: "out", to: m.id, gone: true });
         this.looks.set(m.id, p.id);
         return this.say({ t: "out", to: m.id, text: p.out, fresh: true, cut: p.cut });
       }
       case "unlook":
+        this.watched.delete(m.id);
         return void this.looks.delete(m.id);
       case "close":
         return void this.viewers.delete(m.viewer);
       case "watching":
         this.watching = m.n;
         return;
+      case "give": {
+        const b = m.item !== undefined ? this.pictures.get(`${m.item} ${m.n}`) : this.folder.get(m.path);
+        if (!b || typeof b === "string") return ack(false, b === undefined ? "missing" : "other");
+        return void fetch(`${this.o.url.replace(/\/$/, "")}/v1/remote/files/${m.to}`, { method: "POST", headers: { authorization: `Bearer ${this.o.key}` }, body: b }).then((r) => ack(r.ok, "failed"));
+      }
       case "off":
         ack(true);
         return this.leave("off");
@@ -200,6 +214,28 @@ export class FakePi {
     this.item({ ...q, answer, by: "hic" });
     this.questions.delete(m.item);
     waits(answer);
+  }
+
+  // ---- its folder ----
+  /** Written, changed, or gone. */
+  file(path: string, what: string | Uint8Array<ArrayBuffer> | null) {
+    if (what === null) this.folder.delete(path); else this.folder.set(path, what);
+    for (const [to, p] of this.watched) if (p === path || path.startsWith(p && `${p}/`)) this.show(to, p);
+  }
+  private show(to: string, path: string) {
+    const f = this.folder.get(path), inside = [...this.folder.keys()].filter((p) => !path || p.startsWith(`${path}/`)).map((p) => p.slice(path ? path.length + 1 : 0));
+    if (f === undefined && !inside.length && path) return this.say({ t: "file", to, none: { why: path.includes("..") ? "outside" : "missing" } });
+    if (/(^|\/)\.env$/.test(path)) return this.say({ t: "file", to, none: { why: "secret", size: 20 } });
+    if (f === undefined) {
+      const dirs = [...new Set(inside.filter((p) => p.includes("/")).map((p) => p.split("/")[0]!))].sort();
+      return this.say({ t: "file", to, folder: { list: [...dirs.map((name) => ({ name, dir: true })), ...inside.filter((p) => !p.includes("/")).sort().map((name) => ({ name, size: this.folder.get(path ? `${path}/${name}` : name)!.length }))] } });
+    }
+    if (typeof f !== "string") return this.say({ t: "file", to, picture: { size: f.length, v: `${f.length}` } });
+    // In pieces, as from a disk far away.
+    const size = 24_000, parts = Math.max(1, Math.ceil(f.length / size));
+    for (let i = 0; i < parts; i++) setTimeout(() => {
+      if (this.watched.get(to) === path && this.folder.get(path) === f) this.say({ t: "file", to, text: { from: i * size, del: 0, add: f.slice(i * size, (i + 1) * size), size: f.length, ...(i === 0 ? { fresh: true } : {}), ...(i === parts - 1 ? { whole: true } : {}) } });
+    }, i * 120 * (this.o.pace ?? 1));
   }
 
   /** Another branch: every page gets everything again. */
@@ -320,8 +356,18 @@ export class FakePi {
       this.item({ ...i, open: false, ...(kind === "thinking" ? { ms: Date.now() - since } : {}) });
     }
   }
-  async tool(tool: string, what: string, ms: number, end: Json = {}) {
-    const i = this.item({ kind: "tool", tool, name: NAMES[tool] ?? tool, what, state: "running" });
+  /** A call as the model writes it: its text comes line by line, the end of it every 400 ms. Then it's an item for `tool`. */
+  async draft(tool: "run" | "write" | "edit", what: string, text: string, linesAtOnce = 6): Promise<Json> {
+    const lines = text.split("\n"), i: Json = this.item({ kind: "tool", tool, name: NAMES[tool] ?? tool, what: "", state: "running", writing: true });
+    for (let n = linesAtOnce; n < lines.length + linesAtOnce; n += linesAtOnce) {
+      await this.wait(400);
+      const some = lines.slice(0, n), signs = (s: string) => some.filter((l) => l.startsWith(s)).length;
+      this.item({ ...i, what, out: some.slice(-60).join("\n"), cut: some.length > 60 || undefined, ...(tool === "write" ? { add: some.length } : tool === "edit" ? { add: signs("+"), del: signs("-") } : {}) });
+    }
+    return { id: i.id, at: i.at };
+  }
+  async tool(tool: string, what: string, ms: number, end: Json = {}, drafted: Json = {}) {
+    const i = this.item({ kind: "tool", tool, name: NAMES[tool] ?? tool, what, state: "running", ...drafted });
     let state = "error";
     try {
       await this.wait(ms);
@@ -400,6 +446,16 @@ export const search = async (p: FakePi) => {
   await p.tool("search", "a search that finds nothing", 500, { results: [] });
   await p.write("text", `A server can send a ping at any time, and the other side has to answer it ([RFC 6455](${RESULTS[2]!.url})). In browsers there is no way to send one yourself ([MDN](${RESULTS[1]!.url})), so programs send a small message of their own.\n`);
 };
+/** What a model does most of the time: a text, and then it writes files. */
+const writes = async (p: FakePi) => {
+  const code = Array.from({ length: 140 }, (_, i) => `export const step${i} = (value: number): number => value * ${i} + ${i % 7}; // step ${i}`).join("\n");
+  await p.write("text", "The table needs its own file, so I'll write that first.");
+  await p.tool("write", "src/table/steps.ts", 60, { add: 140 }, await p.draft("write", "src/table/steps.ts", code, 8));
+  await p.tool("edit", "src/table/index.ts", 60, { add: 12, del: 12, out: DIFF }, await p.draft("edit", "src/table/index.ts", Array.from({ length: 12 }, (_, i) => `-const old${i} = ${i};`).concat(Array.from({ length: 12 }, (_, i) => `+const next${i} = step${i}(${i});`)).join("\n"), 4));
+  const script = `python3 - <<'E'\n${Array.from({ length: 40 }, (_, i) => `print("check ${i}", ${i} * 2)`).join("\n")}\nE`;
+  await p.tool("run", script, 1500, { out: Array.from({ length: 40 }, (_, i) => `check ${i} ${i * 2}`).join("\n") }, await p.draft("run", "python3 - <<'E'", script));
+  await p.write("text", "All of it is there, and the checks pass.");
+};
 const long = async (p: FakePi) => {
   const lines = Array.from({ length: 400 }, (_, i) => `[${String(i + 1).padStart(3)}/400] compiling module ${i + 1} with a rather long name, so that the line has to break or scroll on a phone`).join("\n");
   await p.tool("run", "make -j8 all && ./scripts/check-everything.sh --with-a-very-long-option=yes --and-another-one=/a/path/that/goes/on/and/on", 3000, { out: lines.slice(-8000), cut: true, lines: 400 });
@@ -419,6 +475,14 @@ export function answers(p: FakePi) {
     const t = text.toLowerCase();
     if (/\bslow\b/.test(t)) await p.write("text", "This comes one word at a time, so that there is time to look at it, to scroll, to close the page and to open it again.", 0.5);
     else if (/\blong\b/.test(t)) await long(p);
+    else if (/\bfiles\b/.test(t)) await writes(p);
+    else if (/\bpause\b/.test(t)) { // as with a package that doesn't tell of calls while they're written
+      const i = p.item({ kind: "text", text: "", open: true });
+      p.add(i, "Now I'll write the file. ");
+      await p.wait(6000);
+      p.item({ ...i, open: false });
+      await p.tool("write", "src/table/steps.ts", 60, { add: 140 });
+    }
     else if (/\bsearch\b/.test(t)) await search(p);
     else if (/\bask\b/.test(t)) await questions(p);
     else if (/\bstart\b/.test(t)) {

@@ -5,8 +5,8 @@ import { type Call, HttpError, json, type Me, readJson, type Route, signedIn, wi
 import { ApiError } from "../outside/errors.ts";
 import { RateLimit } from "../shares/limit.ts";
 import { id as idOf, sessionName } from "./check.ts";
-import type { Attached, Carry } from "./carry.ts";
-import type { Hub, Outcome } from "./hub.ts";
+import { type Attached, type Carry, pictureType } from "./carry.ts";
+import type { Hub, Outcome, Seen } from "./hub.ts";
 import { FILES, MAX_LIVE, MAX_SEND } from "./limits.ts";
 import type { Outbox } from "./outbox.ts";
 import { deviceId, type RemoteRow, type RemoteRows } from "./rows.ts";
@@ -37,6 +37,12 @@ const WHY: Record<string, string> = {
   files: "The computer couldn't fetch the files. Try again.",
   disk: "The files couldn't be saved on the computer.",
   plain: "Files can't go along with this command. Send them with a message.",
+  missing: "This file isn't there any more.",
+  outside: "Only files in the session's folder can be shown.",
+  secret: "This file isn't shown, as it may hold passwords or keys.",
+  denied: "pi may not read this file.",
+  large: "This picture is too large to show here.",
+  other: "This isn't a picture.",
   stays: "It couldn't be stopped. Look at it on the computer.",
 };
 const BROKE_OFF = "The connection to the computer broke off. This may not have arrived.";
@@ -82,6 +88,29 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
     if (name === undefined) throw new HttpError(400, "unknown command");
     return name;
   }
+
+  /** A path in the session's folder; "" is that folder. pi decides where it leads (remote/pi/src/browse.ts). */
+  function pathOf(c: Call): string {
+    const path = c.url.searchParams.get("path");
+    if (path === null || path.length > 2000 || /\p{C}/u.test(path)) throw new HttpError(400, "unknown path");
+    return path;
+  }
+  function nth(c: Call): number {
+    const n = Number(c.url.searchParams.get("n") ?? 0);
+    if (!Number.isInteger(n) || n < 0 || n > 999) throw new HttpError(400, "unknown picture");
+    return n;
+  }
+  function look(c: Call, me: Me, row: RemoteRow, what: Seen): Response {
+    return stream(c, me, (closed) => {
+      const out = hub.look(row, what, closed);
+      if (out !== "many") return out;
+      closed();
+      throw new HttpError(429, "Too many commands and files of this session are open. Close some of them first.", undefined, { "Retry-After": "5" });
+    });
+  }
+  const mayBrowse = (row: RemoteRow) => {
+    if (hub.isLive(row) && !hub.can(row, "browse")) throw new HttpError(409, `To see files from here, update HIC on ${row.device_name}: run the command in Settings > API keys there again, then type /reload in pi.`);
+  };
 
   /** What was sent, and the session it's for, both looked at once the body is here: until then anything can have changed. */
   async function sent<B = Record<string, unknown>>(c: Call, me: Me, replies = true, read = () => readJson(c.req, MAX_BODY) as Promise<B>): Promise<{ row: RemoteRow; body: B }> {
@@ -153,12 +182,33 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
       const row = own(c, me);
       const name = program(c.url.searchParams.get("program"));
       if (hub.isLive(row) && !hub.can(row, "programs")) throw new HttpError(409, WHY.unknown!);
-      return stream(c, me, (closed) => {
-        const out = hub.look(row, name, closed);
-        if (out !== "many") return out;
-        closed();
-        throw new HttpError(429, "The output of too many commands is open. Close some of it first.", undefined, { "Retry-After": "5" });
-      });
+      return look(c, me, row, { program: name });
+    }),
+    signedIn("GET", "/api/remote/:id/file", (c, me) => {
+      const row = own(c, me);
+      const path = pathOf(c);
+      mayBrowse(row);
+      return look(c, me, row, { path });
+    }),
+    // pi brings it to a place that is only there while this waits.
+    signedIn("GET", "/api/remote/:id/picture", async (c, me) => {
+      const row = own(c, me);
+      // One of the folder, or the nth of a message or a step.
+      const item = idOf(c.url.searchParams.get("item"), 100);
+      const what = item === undefined ? { path: pathOf(c) } : { item, n: nth(c) };
+      if (!hub.isLive(row)) throw new HttpError(409, OFFLINE);
+      mayBrowse(row);
+      const place = carry.expect(me.user.id);
+      try {
+        answer(await hub.command(row, { t: "give", ...what, to: place.id }));
+        me.check();
+        const bytes = place.bytes();
+        const type = bytes && pictureType(bytes);
+        if (!type) throw new HttpError(409, WHY.other!);
+        return new Response(bytes, { headers: { "Content-Type": type, "Cache-Control": "private, no-store", "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'; sandbox" } });
+      } finally {
+        place.drop();
+      }
     }),
 
     post("send", async (c, me) => {
@@ -216,6 +266,12 @@ export const remoteKeyRoutes = ({ hub, carry, rows }: Pick<RemoteDeps, "hub" | "
     const bytes = carry.get(key.user_id, c.params.id!);
     if (!bytes) throw new ApiError(404, "not_found", "This file isn't here any more.");
     return new Response(bytes, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+  }),
+  // It brings a picture that a page waits for: it was told the id.
+  withKey("POST", `${REMOTE_PATH}/files/:id`, async (c, key) => {
+    const status = await carry.take(key.user_id, c.params.id!, c.req);
+    if (status !== 200) throw new ApiError(status, status === 404 ? "not_found" : status === 429 ? "too_many_requests" : "invalid_request", "Nobody waits for this file, or it's too large.");
+    return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   }),
   // HIC is removed from a computer: its sessions end and its rows go. The same answer when there were none.
   withKey("DELETE", `${REMOTE_PATH}/device`, (c, key) => {

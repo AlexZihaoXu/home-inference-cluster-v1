@@ -10,6 +10,8 @@ export class Standin {
   deleted: string[] = [];
   /** What can be fetched, by id. */
   readonly files = new Map<string, string | Uint8Array<ArrayBuffer>>();
+  /** What pi brought, by id. */
+  readonly given = new Map<string, Uint8Array>();
   bytes = 0;
   /** What a page would show: made only of what was said to it. */
   readonly pages = new Map<string, Map<string, Item>>();
@@ -30,6 +32,7 @@ export class Standin {
         if (url.pathname === "/v1/remote" && this.hold) return new Response("", { status: 503 });
         if (url.pathname === "/v1/remote") return server.upgrade(req) ? undefined : new Response("", { status: 400 });
         if (url.pathname === "/v1/remote/device" && req.method === "DELETE") { if (req.headers.get("authorization") !== `Bearer ${this.key}`) return new Response("", { status: 401 }); this.deleted.push(url.searchParams.get("id") ?? ""); return new Response(null, { status: 204 }); }
+        if (url.pathname.startsWith("/v1/remote/files/") && req.method === "POST") return req.arrayBuffer().then((b) => { this.given.set(url.pathname.slice(17), new Uint8Array(b)); return new Response("{}", { status: req.headers.get("authorization") === `Bearer ${this.key}` ? 200 : 401 }); });
         if (url.pathname.startsWith("/v1/remote/files/")) { const f = this.files.get(url.pathname.slice(17)); return new Response(f ?? "", { status: req.headers.get("authorization") !== `Bearer ${this.key}` ? 401 : f === undefined ? 404 : 200 }); }
         if (url.pathname === "/do") { this.say(JSON.parse(url.searchParams.get("m")!)); return new Response("ok"); }
         if (url.pathname === "/drop") { this.hold = url.searchParams.get("hold") === "1"; this.drop(); return new Response("ok"); }

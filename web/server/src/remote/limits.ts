@@ -14,7 +14,7 @@ export const MAX_LIVE = 10;
 /** Connections that haven't said who they are, from one address and from all. Over the first a new one is refused, over the second
  * the oldest goes: whoever is really a pi says so at once. */
 export const MAX_NEW = { address: 20, all: 200 };
-/** Pages that look at what a command of one session writes. The package takes 8. */
+/** Pages that look at what a command of one session writes, or at a file of it. The package takes 8 of each. */
 export const MAX_LOOKS = 8;
 /** Commands on their way to one session. */
 export const MAX_COMMANDS = 20;
@@ -23,6 +23,9 @@ export const MAX_SEND = 64_000;
 /** Files that go along with a message for pi: how many, all of one message together, and on their way at once for one person and for
  * all. (The server has 1 GiB, and while a message comes in there are two of each byte.) */
 export const FILES = { count: 20, message: 30 * MB, person: 64 * MB, all: 128 * MB };
+
+/** A picture on its way from pi to a page, which counts with the files above. */
+export const MAX_PICTURE = 20 * MB;
 
 const RATE = { bytes: MB, messages: 100 };
 const BURST = { bytes: 4 * MB, messages: 500 };

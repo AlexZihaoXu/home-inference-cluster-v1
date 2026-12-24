@@ -1,7 +1,7 @@
 // What the pages that have the session open know, and what they still have to be told. Without a page it only remembers what isn't
 // in the session's file yet. Nothing here waits for anything: pi calls it while an answer is written.
 
-import { asSent, Mapping, type Mark, type Entry, type Message, type Result } from "./items.ts";
+import { asSent, imageIn, Mapping, type Mark, type Entry, type Message, type Result } from "./items.ts";
 import { fit, isPlain, OUT_BYTES, oneLine, plain, PART_BYTES, sizeOf, SNAP_BYTES, TEXT_BYTES, type Item, type ItemOf, type Said, type Source } from "./protocol.ts";
 import { Hider, hideSecrets } from "./secrets.ts";
 
@@ -11,6 +11,10 @@ const EVERY = 100, TOOL_EVERY = 400;
 const LOOK = 64_000;
 
 interface Streaming { item: ItemOf<"text"> | ItemOf<"thinking">; hider: Hider; waiting: string[]; bytes: number; full: boolean }
+/** A call that is being written: its place in the message, and the end of its text without secrets. */
+interface Draft { m: Message; i: number; dirty: boolean; told: number; hider: Hider; seen: string; head: string; text: string; cut: boolean }
+/** Of a text that is being written, about this much of the end is sent each time. */
+const DRAFT = 2500;
 interface Running { result?: Result; dirty: boolean; told: number }
 
 export interface FeedOptions {
@@ -49,7 +53,7 @@ export function seal(item: Item, secrets: readonly string[]): Item {
       const out: ItemOf<"tool"> = { ...item, name: oneLine(item.name, 100), what: short(item.what, 4000) };
       if (item.out !== undefined) {
         // The end says how it went; of a patch the beginning says what it's about.
-        const end = item.tool !== "edit" || item.state === "error";
+        const end = item.tool !== "edit" || item.state === "error" || item.writing === true;
         const near = item.out.length > LOOK ? (end ? item.out.slice(-LOOK) : item.out.slice(0, LOOK)) : item.out;
         const t = fit(hide(headless(near)), OUT_BYTES, end);
         // A whole line to begin with.
@@ -79,6 +83,7 @@ export class Feed {
   private readonly items = new Map<string, Item>();
   private readonly writing = new Map<string, Streaming>();
   private readonly running = new Map<string, Running>();
+  private readonly drafts = new Map<string, Draft>();
   /** Messages that aren't in the file yet: pi writes them down after it told us. */
   private late: Message[] = [];
   private current: Message | undefined;
@@ -90,6 +95,9 @@ export class Feed {
   constructor(o: FeedOptions) { this.o = o; this.ms = o.ms ?? new Map(); this.questions = o.questions ?? []; this.map = new Mapping(this.ms); }
 
   get open(): boolean { return this.viewers.size > 0; }
+
+  /** A picture of the conversation: what the model saw. */
+  picture(item: string, n: number): Buffer | undefined { return imageIn([...this.o.branch().flatMap((e) => (e.type === "message" && e.message ? [e.message] : [])), ...this.late], item, n); }
 
   // ---- pages ----
 
@@ -108,7 +116,7 @@ export class Feed {
     this.build();
     for (const v of this.viewers) this.snap(v);
   }
-  private forget(): void { this.items.clear(); this.writing.clear(); clearTimeout(this.timer); this.timer = undefined; }
+  private forget(): void { this.items.clear(); this.writing.clear(); this.drafts.clear(); clearTimeout(this.timer); this.timer = undefined; }
 
   private snap(to: string): void {
     // As many of the newest as go in, sent with the oldest first.
@@ -164,6 +172,11 @@ export class Feed {
   /** The text that is written right now goes on from where it is. */
   private resume(m: Message): void {
     const i = Array.isArray(m.content) ? m.content.length - 1 : -1, id = `a${m.timestamp ?? 0}.${i}`, item = this.items.get(id);
+    if (item?.kind === "tool") {
+      const s = this.sketch(this.draft(id, m, i));
+      if (s) this.items.set(id, s);
+      return;
+    }
     if (!item || (item.kind !== "text" && item.kind !== "thinking") || this.ms.has(id)) return;
     const b = (m.content as Record<string, unknown>[])[i]!, raw = String(b.text ?? b.thinking ?? "");
     const s = this.write({ ...item, text: "", open: true });
@@ -205,6 +218,8 @@ export class Feed {
     this.current = m;
     const i = e.contentIndex;
     if (i === undefined) return;
+    // pi says that a part is over only when the whole answer is. But once the next one is written, it is.
+    if (i !== this.part) { this.over(m, i); this.part = i; }
     if (e.type === "thinking_start") this.begun.set(`a${m.timestamp ?? 0}.${i}`, Date.now());
     if (e.type === "thinking_end") this.time(`a${m.timestamp ?? 0}.${i}`);
     if (!this.open) return;
@@ -213,22 +228,66 @@ export class Feed {
       case "text_delta": case "thinking_delta": {
         let s = this.writing.get(id);
         if (!s) {
-          if (this.items.has(id)) return;
           const b = (m.content as Record<string, unknown>[])[i], text = String(b?.text ?? b?.thinking ?? "");
           if (!text.trim()) return;
+          // It was over and goes on after all: with what it had.
+          const more = this.items.has(id);
           s = this.write({ kind: e.type === "text_delta" ? "text" : "thinking", id, at, text: "", open: true });
-          this.o.say({ t: "item", item: s.item });
           s.waiting.push(text);
+          if (more) { this.release(s, false); if (e.type === "thinking_delta") this.begun.set(id, Date.now() - (this.ms.get(id) ?? 0)); }
+          this.o.say({ t: "item", item: { ...s.item } });
         } else s.waiting.push(e.delta ?? "");
+        this.later(EVERY);
+        break;
+      }
+      case "toolcall_start": case "toolcall_delta": {
+        this.draft(id, m, i).dirty = true;
         this.later(EVERY);
         break;
       }
       case "text_end": case "thinking_end": case "toolcall_end": {
         const b = (m.content as Record<string, unknown>[])[i], item = b && this.map.block(b, i, at);
         this.writing.delete(id);
+        this.drafts.delete(id);
         if (item) this.upsert([item]);
       }
     }
+  }
+  /** The part of the answer that is written now. */
+  private part = -1;
+  /** All parts but this one are over, for now. */
+  private over(m: Message, now: number): void {
+    const at = m.timestamp ?? 0, mine = `a${at}.`;
+    for (const id of [...this.begun.keys()]) if (id !== `${mine}${now}`) this.time(id);
+    for (const id of [...this.writing.keys(), ...this.drafts.keys()]) {
+      if (id === `${mine}${now}` || !id.startsWith(mine)) continue;
+      const i = Number(id.slice(mine.length)), b = (m.content as Record<string, unknown>[])[i], item = b && this.map.block(b, i, at);
+      this.writing.delete(id);
+      this.drafts.delete(id);
+      if (item) this.upsert([item]);
+    }
+  }
+  private draft(id: string, m: Message, i: number): Draft {
+    let d = this.drafts.get(id);
+    if (!d) this.drafts.set(id, (d = { m, i, dirty: false, told: 0, hider: new Hider(this.o.secrets()), seen: "", head: "", text: "", cut: false }));
+    d.m = m;
+    return d;
+  }
+  /** What a page is told of a call that is being written. */
+  private sketch(d: Draft): Item | undefined {
+    const b = (d.m.content as Record<string, unknown>[])[d.i], now = b && this.map.draft(b, d.i, d.m.timestamp ?? 0);
+    if (!now) return undefined;
+    if (!now.text.startsWith(d.seen)) Object.assign(d, { hider: new Hider(this.o.secrets()), seen: "", head: "", text: "", cut: false });
+    // In pieces, as it comes: what could still become a secret waits, and one that began before the end is known.
+    const more = plain(d.hider.push(now.text.slice(d.seen.length)));
+    d.seen = now.text;
+    if (d.head.length < 300) d.head = (d.head + more).slice(0, 300);
+    d.text += more;
+    if (d.text.length > DRAFT * 2) { const from = d.text.length - DRAFT, line = d.text.indexOf("\n", from); d.text = d.text.slice(line < 0 || line > from + 400 ? from : line + 1); d.cut = true; }
+    const item = now.item;
+    if (item.tool === "run") item.what = d.head.trimStart().split("\n")[0]!;
+    if (d.text.trim()) item.out = d.text;
+    return seal(d.cut ? { ...item, cut: true } : item, this.o.secrets());
   }
   private time(id: string): void {
     const since = this.begun.get(id);
@@ -242,7 +301,7 @@ export class Feed {
   }
 
   end(m: Message): void {
-    if (m.role === "assistant") { this.current = undefined; this.begun.clear(); }
+    if (m.role === "assistant") { this.current = undefined; this.begun.clear(); this.drafts.clear(); this.part = -1; }
     if (m.role === "toolResult") this.running.delete(String(m.toolCallId));
     this.late.push(m);
     if (this.late.length > 200) this.late.shift();
@@ -330,6 +389,16 @@ export class Feed {
     for (const s of this.writing.values()) this.release(s, true);
     const now = Date.now();
     let soon = false;
+    for (const d of this.drafts.values()) {
+      if (!d.dirty) continue;
+      if (now - d.told < TOOL_EVERY) { soon = true; continue; }
+      d.dirty = false;
+      d.told = now;
+      const item = this.sketch(d);
+      if (!item) continue;
+      this.items.set(item.id, item);
+      this.o.say({ t: "item", item });
+    }
     for (const [call, r] of this.running) {
       if (!r.dirty || !r.result) continue;
       if (now - r.told < TOOL_EVERY) { soon = true; continue; }

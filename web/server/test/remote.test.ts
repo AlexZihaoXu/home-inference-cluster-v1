@@ -115,6 +115,8 @@ class Site {
       rows: async () => (await ask("GET", "/api/remote")).body.rows as Json[],
       page: (row: string) => Page.open(f, `${this.base}/api/remote/${row}/stream`),
       output: (row: string, program: string) => Page.open(f, `${this.base}/api/remote/${row}/output?program=${program}`),
+      file: (row: string, path: string) => Page.open(f, `${this.base}/api/remote/${row}/file?path=${encodeURIComponent(path)}`),
+      raw: (path: string) => f(this.base + path),
       list: () => Page.open(f, `${this.base}/api/remote/stream`),
       pi: async (session = "one", o: Partial<FakeOptions> = {}) => {
         const p = new FakePi({ url: this.base, key, pace: 0, session: { id: session, name: `Session ${session}`, folder: "~/x" }, ...o });
@@ -659,6 +661,81 @@ describe("only the owner", () => {
   });
 });
 
+describe("the files of a session's folder", () => {
+  const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 1, 2, 3]);
+  const setup = async (o: Partial<FakeOptions> = {}, times: Partial<Times> = {}) => {
+    const s = new Site(times), ada = s.person("Ada"), pi = await ada.pi("one", o), id = rowOf(pi);
+    pi.file("src/a.ts", "one\n");
+    pi.file("p.png", PNG);
+    const get = (me: Person, q: string) => me.raw(`/api/remote/${id}/picture?${q}`);
+    return { s, ada, pi, id, get };
+  };
+
+  test("a folder, a text that changes, and why there's nothing to see; pi hears when nobody looks any more", async () => {
+    const { ada, pi, id } = await setup();
+    const top = await ada.file(id, ""), a = await ada.file(id, "src/a.ts"), none = await ada.file(id, "../x");
+    await until(() => top.of("file").length && a.of("file").length && none.of("file").length);
+    expect(top.of("file")[0]).toEqual({ folder: { list: [{ name: "src", dir: true }, { name: "p.png", size: 15 }] } });
+    expect(a.of("file")[0]).toEqual({ text: { from: 0, del: 0, add: "one\n", size: 4, fresh: true, whole: true } });
+    expect(none.of("file")[0]).toEqual({ none: { why: "outside" } });
+    pi.file("src/a.ts", "one\ntwo\n");
+    await until(() => a.of("file").length === 2);
+    a.close();
+    await until(() => pi.got.some((m) => m.t === "unlook"));
+    pi.leave();
+    await until(() => top.ended);
+  });
+
+  test("pictures of the folder and of the conversation, and nothing of them stays", async () => {
+    const { s, ada, pi, id, get } = await setup();
+    pi.pictures.set("a5.0 1", PNG);
+    for (const q of ["path=p.png&v=1", "item=a5.0&n=1"]) {
+      const r = await get(ada, q);
+      expect([r.status, r.headers.get("content-type"), r.headers.get("cache-control")]).toEqual([200, "image/png", "private, no-store"]);
+      expect(await r.bytes()).toEqual(PNG);
+    }
+    for (const [q, status] of [["item=a5.0&n=0", 409], ["path=src/a.ts", 409], ["item=a5.0&n=-1", 400], ["", 400], [`path=${"x".repeat(2001)}`, 400]] as const) expect((await get(ada, q)).status).toBe(status);
+    // It says that it is one, and isn't.
+    pi.file("bad.png", new TextEncoder().encode("<svg onload=alert(1)>"));
+    expect((await get(ada, "path=bad.png")).status).toBe(409);
+    expect(s.app.carry.now).toEqual({ bytes: 0, files: 0 });
+    pi.leave();
+    await until(async () => !(await ada.rows())[0]!.live);
+    expect((await get(ada, "path=p.png")).status).toBe(409);
+    expect(id).toBeString();
+  });
+
+  test("are only for the owner, and only the owner's key brings a picture, once", async () => {
+    const { s, ada, pi, id, get } = await setup({}, { answerMs: 200, filesMs: 200 });
+    const bob = s.person("Bob");
+    expect((await get(bob, "path=p.png")).status).toBe(404);
+    expect(ada.file(id, "p.png").then((p) => p.close())).resolves.toBeUndefined();
+    expect(bob.file(id, "p.png")).rejects.toThrow("404");
+    const place = s.app.carry.expect(ada.id);
+    const bring = (key: string, body: Uint8Array<ArrayBuffer>) => fetch(`${s.base}/v1/remote/files/${place.id}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body }).then((r) => r.status);
+    expect(await bring(bob.key, PNG)).toBe(404);
+    expect(await bring(ada.key, new Uint8Array(21 << 20))).toBe(413);
+    expect(await bring(ada.key, PNG)).toBe(200);
+    expect(await bring(ada.key, PNG)).toBe(404);
+    place.drop();
+    expect(s.app.carry.now).toEqual({ bytes: 0, files: 0 });
+    // pi never comes.
+    pi["hear"] = () => {};
+    expect((await get(ada, "path=p.png")).status).toBe(504);
+    expect(s.app.carry.now).toEqual({ bytes: 0, files: 0 });
+  });
+
+  test("not for an older package, and not too many at once", async () => {
+    const { ada, id, get } = await setup({ can: ["name", "programs"] });
+    const r = await get(ada, "path=p.png");
+    expect([r.status, ((await r.json()) as Json).error.message]).toEqual([409, expect.stringContaining("update HIC on Fake PC")]);
+    expect(ada.file(id, "")).rejects.toThrow("409");
+    const now = await setup(), all = await Promise.all(Array.from({ length: MAX_LOOKS }, () => now.ada.file(now.id, "")));
+    expect(now.ada.file(now.id, "")).rejects.toThrow("429");
+    for (const p of all) p.close();
+  });
+});
+
 describe("coming back", () => {
   test("after a break the page gets everything again, without a gap", async () => {
     const s = new Site();
@@ -950,7 +1027,7 @@ describe("files for pi", () => {
     const bob = s.person("Bob");
     const page = await ada.page(rowOf(pi));
     await until(() => page.of("replies").length);
-    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true });
+    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true, browse: true });
     const r = await send(ada, form("look", new File([PNG], "a.png", { type: "image/png" }), new File(["hello"], "../n\u202eotes.md", { type: "text/markdown" }), new File(["x"], "fake.png", { type: "image/png" })));
     expect([r.status, r.body]).toEqual([200, { ok: true }]);
     expect(pi.files.map((f) => [f.name, f.type, f.size])).toEqual([["a.png", "image/png", 15], ["notes.md", "text/markdown", 5], ["fake.png", "application/octet-stream", 1]]);

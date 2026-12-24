@@ -92,8 +92,9 @@ class Viewer {
   constructor(readonly session: string) {}
 }
 
-/** A page that looks at what one command in the background writes. */
-interface Look { /** Of what pi sends it now; a new one each time it begins again. */ id: string; program: string; behind: number; timer?: ReturnType<typeof setTimeout>; out: Outbox }
+/** What a page looks at beside the conversation: what one command in the background writes, or a file or folder. */
+export type Seen = { program: string } | { path: string };
+interface Look { /** Of what pi sends it now; a new one each time it begins again. */ id: string; what: Seen; behind: number; timer?: ReturnType<typeof setTimeout>; out: Outbox }
 
 class Room {
   conn: Conn | null = null;
@@ -300,7 +301,7 @@ export class Hub {
   }
 
   /** What can be sent to it. */
-  private replies = (room: Room) => ({ allowed: room.allowed, files: room.can.includes("files") });
+  private replies = (room: Room) => ({ allowed: room.allowed, files: room.can.includes("files"), browse: room.can.includes("browse") });
 
   // ---- what pi says ----
 
@@ -330,7 +331,8 @@ export class Hub {
       case "commands":
         return this.toViewers(room, "commands", { list: check.commands(m.list) });
       case "out":
-        return this.output(room, m);
+      case "file":
+        return this.seen(room, m);
       case "snap":
         return this.snap(room, c, m, size);
       case "item": {
@@ -382,14 +384,14 @@ export class Hub {
     v.out.release();
   }
 
-  // ---- what a command in the background writes ----
+  // ---- what a command in the background writes, and files ----
 
   /** A page looks at one. Null: the session is offline. */
-  look(row: RemoteRow, program: string, closed: () => void): Outbox | "many" | null {
+  look(row: RemoteRow, what: Seen, closed: () => void): Outbox | "many" | null {
     const room = this.rooms.get(row.id);
     if (!room?.conn) return null;
     if (room.looks.size >= MAX_LOOKS) return "many";
-    const l: Look = { id: "", program, behind: 0, out: undefined! };
+    const l: Look = { id: "", what, behind: 0, out: undefined! };
     l.out = new Outbox({
       person: row.user_id, waiting: this.waiting, clock: this.d.clock,
       drained: () => {
@@ -412,7 +414,7 @@ export class Hub {
 
   private ask(room: Room, l: Look) {
     l.id = newId();
-    room.conn?.say({ t: "look", id: l.id, program: l.program });
+    room.conn?.say({ t: "look", id: l.id, ...l.what });
   }
 
   /** Ends a look once the page has read what is there. */
@@ -422,15 +424,17 @@ export class Hub {
     l.out.end();
   }
 
-  private output(room: Room, m: Record<string, unknown>) {
+  private seen(room: Room, m: Record<string, unknown>) {
     const l = [...room.looks].find((l) => l.id !== "" && l.id === m.to);
-    if (!l) return;
+    if (!l || "path" in l.what !== (m.t === "file")) return;
+    const file = m.t === "file" ? check.file(m) : null;
+    if (m.t === "file" && !file) return;
     if (m.gone === true) {
       l.out.push(sse("gone", {}));
       return this.unlook(room, l);
     }
-    if (l.out.push(sse("out", { text: check.output(m.text), fresh: m.fresh === true || undefined, cut: m.cut === true || undefined }))) return;
-    // It doesn't read that fast: what waited is thrown away, and later it begins with the end of the output.
+    if (l.out.push(file ? sse("file", file) : sse("out", { text: check.output(m.text), fresh: m.fresh === true || undefined, cut: m.cut === true || undefined }))) return;
+    // It doesn't read that fast: what waited is thrown away, and later it begins with the end of the output, or the file from its beginning.
     room.conn?.say({ t: "unlook", id: l.id });
     l.id = "";
     l.behind++;
@@ -578,7 +582,7 @@ export class Hub {
   onlyThere = (row: RemoteRow, item: string) => this.rooms.get(row.id)?.there.has(item) === true;
   allows = (row: RemoteRow) => this.rooms.get(row.id)?.allowed === true;
 
-  can = (row: RemoteRow, what: "name" | "programs" | "files") => this.rooms.get(row.id)?.can.includes(what) === true;
+  can = (row: RemoteRow, what: "name" | "programs" | "files" | "browse") => this.rooms.get(row.id)?.can.includes(what) === true;
 
   /** Removes rows of one person, live or not. */
   remove(user: string, rows: readonly RemoteRow[]) {
@@ -595,7 +599,7 @@ export class Hub {
   // ---- what the owner says ----
 
   /** Tells pi something and waits for what became of it. */
-  command(row: RemoteRow, m: { t: "send" | "answer" | "stop" | "name" | "end" | "off" } & Record<string, unknown>): Promise<Outcome> {
+  command(row: RemoteRow, m: { t: "send" | "answer" | "stop" | "name" | "end" | "give" | "off" } & Record<string, unknown>): Promise<Outcome> {
     const room = this.rooms.get(row.id);
     if (!room?.conn) return Promise.resolve("lost");
     if (room.commands.size >= MAX_COMMANDS) return Promise.resolve("many");
@@ -607,7 +611,7 @@ export class Hub {
         room.commands.delete(id);
         resolve(o);
       };
-      const timer = setTimeout(() => done("late"), m.files ? this.times.filesMs : this.times.answerMs);
+      const timer = setTimeout(() => done("late"), m.files || m.t === "give" ? this.times.filesMs : this.times.answerMs);
       room.commands.set(id, done);
       conn.say({ ...m, id });
     });

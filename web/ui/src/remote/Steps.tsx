@@ -51,6 +51,7 @@ function Icon({ item, fresh }: { item: ToolItem; fresh: boolean }) {
   const cls = "size-3.5 shrink-0";
   if (item.state === "error") return <TriangleAlertIcon className={cls} aria-hidden />;
   const on = item.state === "running";
+  if (item.writing && item.tool !== "other") return <WritingIcon on className={cls} />;
   if (isMonitor(item)) return <EyeIcon className={cls} aria-hidden />;
   switch (item.tool) {
     case "run": return on ? <LoaderCircleIcon className={cn(cls, "animate-spin")} aria-hidden /> : <TerminalIcon className={cls} aria-hidden />;
@@ -78,18 +79,34 @@ function What({ item }: { item: ToolItem }): ReactNode {
   return <span className="min-w-0 truncate">{item.tool === "other" ? [item.name, what].filter(Boolean).join(" ") : what}</span>;
 }
 
+/** What the model wrote stays for as long as its box takes to close: then the step is as it always was. */
+function useWritten(item: ToolItem): { out: string; cut?: boolean; draft: boolean } {
+  const [kept, setKept] = useState<{ out: string; cut?: boolean } | null>(null);
+  const out = item.out ?? "";
+  if (item.writing && out && out !== kept?.out) setKept({ out, cut: item.cut });
+  useEffect(() => {
+    if (item.writing || !kept) return;
+    const t = setTimeout(() => setKept(null), CLOSES_MS + 400);
+    return () => clearTimeout(t);
+  }, [item.writing, kept]);
+  if (out || !kept) return { out, cut: item.cut, draft: !!item.writing };
+  return { ...kept, draft: true };
+}
+
 function Line({ item, fresh }: { item: ToolItem; fresh: boolean }) {
   const running = item.state === "running";
   const tool = item.tool as keyof typeof VERBS;
-  const verb = (isMonitor(item) ? MONITOR : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
+  // A command that is still being written doesn't run yet.
+  const verb = item.writing && tool === "run" ? (item.what ? "Writing" : "Writing a command") : (isMonitor(item) ? MONITOR : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
   const what = item.what || (tool === "other" ? item.name : "");
-  const out = item.out ?? "";
+  const { out, cut, draft } = useWritten(item);
   const long = !!item.what && (item.what.length > LONG || item.what.includes("\n"));
   const opens = !!out.trim() || long || item.lines !== undefined;
   const took = tool === "run" && !running && item.ms != null && item.ms >= 1000 ? seconds(item.ms) : null;
 
   // What a command writes is seen while it runs, and folds away once it's done, unless the reader opened or closed it.
-  const shows = running && tool === "run" && !!out.trim();
+  // The same goes for what the model writes: a file, a change, a long command.
+  const shows = running && (item.writing ? out.includes("\n") : tool === "run" && !!item.out?.trim());
   const [open, setOpen] = useState(shows && !fresh);
   const touched = useRef(false);
   useEffect(() => {
@@ -127,7 +144,7 @@ function Line({ item, fresh }: { item: ToolItem; fresh: boolean }) {
       <CollapsibleContent className={FOLD}>
         {tool === "run" || out.trim() ? (
           <div className="pt-1.5 pb-2">
-            <Output text={out} cut={item.cut} live={running} command={long ? item.what : undefined} diff={tool === "edit"} />
+            <Output text={out} cut={cut} live={running || draft} command={long && !draft ? item.what : undefined} diff={tool === "edit"} />
           </div>
         ) : (
           <div className={cn("pt-1 pb-1", CAP)}>

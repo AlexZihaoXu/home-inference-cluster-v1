@@ -69,6 +69,15 @@ export async function fetchFiles(all: readonly Offer[], from: { address: string;
     });
   } catch (e) { drop(dir); throw Object.assign(new Error("not saved"), { disk: true, cause: e }); }
 }
+/** Takes one to the server, where a page waits for it. */
+export async function giveFile(id: unknown, bytes: Buffer, to: { address: string; key: string }): Promise<void> {
+  if (typeof id !== "string" || !/^[A-Za-z0-9]{1,64}$/.test(id)) throw new Error("no place for it");
+  const r = await fetch(`${to.address}/v1/remote/files/${id}`, {
+    method: "POST", headers: { authorization: `Bearer ${to.key}`, "content-type": "application/octet-stream" }, body: new Uint8Array(bytes), redirect: "error", signal: AbortSignal.timeout(FETCH_MS),
+  });
+  await r.body?.cancel();
+  if (!r.ok) throw new Error("not taken");
+}
 const drop = (dir: string): void => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* it goes with the old ones */ } };
 
 /** Those of a message that pi didn't take. */

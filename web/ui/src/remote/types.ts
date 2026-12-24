@@ -62,10 +62,14 @@ export interface ToolItem extends Of<"tool"> {
   /** The command, path, query or address. */
   what?: string;
   state: "running" | "ok" | "error";
+  /** The call itself is still being written; `out` is the end of its text so far. */
+  writing?: boolean;
   ms?: number | null;
   add?: number;
   del?: number;
   lines?: number;
+  /** So many pictures it gave the model. */
+  images?: number;
   /** The end of what it wrote. */
   out?: string;
   results?: Array<{ title?: string; url: string; text?: string; date?: string }>;

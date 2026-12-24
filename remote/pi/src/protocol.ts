@@ -9,7 +9,8 @@ export type Item = { id: string; at: number; cut?: boolean } & (
   | { kind: "thinking"; text: string; open?: boolean; ms?: number }
   | {
     kind: "tool"; tool: ToolKind; name: string; what: string; state: "running" | "ok" | "error"; ms?: number;
-    add?: number; del?: number; lines?: number; out?: string; results?: Source[]; page?: { url: string; title: string };
+    /** The model still writes the call; `out` is the end of what it has of the file, the change or the command. */ writing?: true;
+    add?: number; del?: number; lines?: number; out?: string; /** So many pictures the model got from it. */ images?: number; results?: Source[]; page?: { url: string; title: string };
   }
   | { kind: "question"; title: string; text: string; options: string[]; input: boolean; answer?: string; by?: "pi" | "hic"; /** Can't be answered in HIC: not all of it is shown there. */ there?: boolean }
   | { kind: "note"; text: string; sort: "error" | "compacted" | "model" | "other" }

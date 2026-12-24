@@ -11,7 +11,7 @@ any device where they're signed in, and they can reply from there. Three parts: 
 2. **Nothing of a session is stored by the server:** not in the database, a log or a backup. It passes through. A page gets what
    happened before from pi itself. Kept is the row: name, folder, computer, last seen; and of a computer when it was first seen.
 3. **What nobody looks at isn't sent.** While no page has the session open, pi sends only its row and state, with how many commands run in the
-   background. What one of those writes is sent only while somebody has its output open.
+   background. What one of those writes, and a file or folder, is sent only while somebody has it open.
 4. **Only the owner** sees a session or its row, in every route. To others, admins included, it doesn't exist.
 5. **Sharing is the permission.** Who types `/remote-control` allows replies to that session, until the sharing ends. pi says at once whose
    HIC it goes to, so that somebody else's key is noticed. (Before 1.1.0 of the package replies needed a code from pi as well.)
@@ -40,7 +40,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0.
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0.
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -56,6 +56,7 @@ pi says:
 | `programs` | `list [{id, command, state, ms, code, left, watched}]` | the commands in the background, all of them: when a page opens, and when one begins, ends or is over |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
+| `file` | `to`, and `folder`, `text`, `picture` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
 | `ack` | `id`, `ok`, `ran` (it was a slash command), `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays" \| "files" \| "disk" \| "plain"` | what became of a command; the server has the words for people |
 | `bye` | `why: "off" \| "closed"` | before leaving |
@@ -74,6 +75,8 @@ The server says:
 | `stop` | `id` | like Escape |
 | `name` | `id`, `text` | a new name for the session; pi's own name changes. Only if `can` has `name` |
 | `look` / `unlook` | `id`, and `program` with `look` | a page opened or closed the output of a command in the background. Only if `can` has `programs` |
+| `look` | `id`, `path` | a page opened a file or folder ("" is the session's own); `unlook` ends it. Only if `can` has `browse`, as `give` |
+| `give` | `id`, `to`, and `path` or `item` and `n` | bring a picture of the folder, or the nth of an item, to `POST /v1/remote/files/TO` |
 | `end` | `id`, `program` | stop that command. The `ack` comes when it has ended |
 | `off` | `id` | end the sharing. |
 
@@ -84,7 +87,7 @@ Items, in order, each with `id` and `at`, and `cut` when something of it was lef
 | `user` | `text`, `images` (a number), `from: "pi" \| "hic"`, `typed` when pi made more of what was sent, `files` (names of those that came along, but for the images in `images`) |
 | `text` | `text`, `open` while it's written |
 | `thinking` | `text`, `open`, `ms` |
-| `tool` | `tool: "run" \| "read" \| "edit" \| "write" \| "list" \| "find" \| "search" \| "page" \| "other"`, `name`, `what` (command, path, query, address), `state: "running" \| "ok" \| "error"`, `ms`, `add`, `del`, `lines`, `out` (its end, at most 8 KB), `cut`, `results [{title, url, text, date}]` for `search`, `page {url, title}` |
+| `tool` | `tool: "run" \| "read" \| "edit" \| "write" \| "list" \| "find" \| "search" \| "page" \| "other"`, `name`, `what` (command, path, query, address), `state: "running" \| "ok" \| "error"`, `ms`, `add`, `del`, `lines`, `out` (its end, at most 8 KB), `cut`, `writing: true` while the model still writes the call, `images` (how many pictures it gave the model), `results [{title, url, text, date}]` for `search`, `page {url, title}` |
 | `question` | `title`, `text`, `options[]`, `input: boolean`, `answer`, `by: "pi" \| "hic"`, `there: true` when it can only be answered in pi |
 | `note` | `text`, `sort: "error" \| "compacted" \| "model" \| "other"` |
 
@@ -94,6 +97,10 @@ in an answer, with the parts of the web chat.
 What pi puts in them: `what` has one query or address a line if there are several. `out` of an edit is its patch, from the beginning; reading
 and writing have only counts, not the content. A typed answer isn't told to anyone (`answer: ""`), as it may be a password. A session's
 `name` is only one that was given: the first message would be content. `pi` in `from` is also what other extensions send.
+
+**A call is told while it's written,** two or three times a second, as a file or a script can take a minute: an item with `writing` and, in `out`, about the last 2,500 to 5,000 characters of the
+file, of the command, or of the change with `-` and `+` before its lines. What could still become a secret waits. Once the call is complete it's told as before, without `writing`. The libraries of pi end a text or
+a thought only with the whole answer; the package ends it when the next part begins, and opens it again should it go on.
 
 **A question that isn't shown in full can't be answered from HIC.** If hiding secrets, cutting or cleaning changed anything in its title, text
 or options, it has `there: true`, without `options` and `input`, and pi refuses an `answer` to it (`ack` with `there`): what was left out
@@ -143,6 +150,16 @@ a command that never stops writing costs about 64 KB/s. Colors and other signs f
 line that isn't over is held back while it could be the beginning of a secret, for a second at most: it may be a question. A line that is written over keeps its
 `\r`. `gone`: there is no such command. At most 8 look at the same time.
 
+<a id="browse"></a>
+**Files of the session's folder** can be looked at, never changed. A path is relative to that folder; whatever leads out of it, also over a link, is `none` with `outside`. What is open follows the disk, which is asked once a
+second. `folder {list [{name, dir, size}], more}`: folders first, at most 1,000 entries. `text {from, del, add, size, fresh, whole, cut}` is a change to what the page has: at `from` take out `del` characters and put in `add`;
+`fresh` begins with nothing, `whole` says that it's all there now. Texts come in pieces of 64 KB up to 1 MB (`cut`: the file goes on). `picture {size, v}`: the page fetches it, again when `v` is another one.
+`none {why, size}`: `missing`, `outside`, `secret`, `denied`, `large`, `other` (neither text nor a picture), `failed`. Files that are there to hold secrets (`.env`, `*.pem`, what is in `.ssh` …) aren't shown; in others
+secrets are hidden as everywhere. Looks at files and at commands count together, at most 8.
+
+**Pictures** (PNG, JPEG, GIF, WebP, AVIF, at most 20 MB) of the folder, and those of the conversation: what was sent in a message or what a tool gave the model, exactly as the model got it, wherever it was from. The page asks
+for one, the server tells pi a place, pi brings it with its key, and the page has it: in memory only, checked by its first bytes on both sides, and gone at once.
+
 **Limits:** a message 256 KB; what the owner sends 64,000 characters; 10 live sessions a person; about 1 MB/s and 100 messages/s
 each, with more in short bursts (snapshots that were asked for don't count); a snapshot 3 MB, the newest items (`more`: earlier
 ones were left out). Over it, the server says `no` with `limit`. A page that can't keep up gets a new snapshot. Texts that are
@@ -158,7 +175,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 ## The page and the server
 
 `GET /api/remote` (rows and which are live), `GET /api/remote/stream` (SSE: rows as they change), `GET /api/remote/:id/stream` (SSE:
-`snap`, `item`, `add`, `state`, `programs`, `commands`, `facts`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `POST /api/remote/:id/{send,answer,stop,end,name,off}`, `DELETE /api/remote/:id`
+`snap`, `item`, `add`, `state`, `programs`, `commands`, `facts`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `GET /api/remote/:id/file?path=PATH` (SSE: `file`, `gone`), `GET /api/remote/:id/picture?path=PATH` or `?item=ITEM&n=N`, `POST /api/remote/:id/{send,answer,stop,end,name,off}`, `DELETE /api/remote/:id`
 (an offline row), `DELETE /api/remote/devices/:id` (its offline rows). `DELETE /v1/remote/device?id=ID` with the key and the id pi gave in
 `hello`: when HIC is removed from a computer. Its sessions end, its rows go.
 

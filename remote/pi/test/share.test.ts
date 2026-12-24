@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Browse } from "../src/browse.ts";
 import { Feed } from "../src/feed.ts";
 import { Link, type Socket } from "../src/link.ts";
 import { plainText, type Block } from "../src/look.ts";
@@ -23,6 +24,7 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
   let s!: Share;
   const feed = new Feed({ say: (m) => s.say(m), branch: () => [{ type: "message", id: "1", parentId: null, timestamp: "", message: { role: "user", timestamp: 1, content: "hi" } }], secrets: () => [KEY] });
   const programs = new Programs(), watch = new Watch({ programs, say: (m) => s.say(m), open: () => feed.open, secrets: () => [KEY], stop: (p) => programs.stop(p, "stopped") });
+  const browse = new Browse({ root: () => dir, say: (m) => s.say(m), secrets: () => [KEY], every: 20, pace: 5 });
   const host: Host = {
     session: { id: "s1", name: () => "A name", folder: "/work/shop" }, now: () => ({ state: "idle", since: 5, ended: "done" }),
     facts: () => ({ model: "M", level: "high", context: { used: 1, size: 2 }, name: "A name" }),
@@ -30,7 +32,7 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
     run: (t) => { if (!t.startsWith("/")) return undefined; did.push(`run ${t}`); return t === "/bad" ? Promise.reject(new Error("x")) : Promise.resolve(t === "/settings" ? { why: "inpi" } : {}); }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, rename: (n) => { did.push(`name ${n}`); },
     show: (b: Block | undefined) => { seen.push(b ? plainText(b) : "-"); }, changed: () => {}, ended: (b) => { did.push("ended"); seen.push(plainText(b)); void s.close("off"); },
   };
-  s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, watch, host, ...more });
+  s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, watch, browse, host, ...more });
   open.push(s);
   return { s, did, seen, folders, computer, feed, programs, answer: async (m: Record<string, unknown>) => { const a = server.until((x) => x.t === "ack"); server.say(m); return a; } };
 }
@@ -56,7 +58,7 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   expect(did.at(-1)).toBe("send a bred[2J2J\tc\nde");
   expect(await answer({ t: "answer", id: "6z", item: "q", text: "\u001b[2Jorders\u0007" })).toMatchObject({ ok: true });
   expect(did.at(-1)).toBe('answer q {"text":"orders"}');
-  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands", "files"], 0]);
+  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands", "files", "browse"], 0]);
   expect(await answer({ t: "send", id: "c1", text: "/compact\u001b[2J" })).toEqual({ t: "ack", id: "c1", ok: true, ran: true });
   expect(did.at(-1)).toBe("run /compact");
   expect(await answer({ t: "send", id: "c2", text: "/settings" })).toMatchObject({ ok: false, why: "inpi" });
@@ -285,3 +287,22 @@ test("after a break the server hears again what runs, and what a page looked at 
   expect(server.heard.filter((m) => m.t === "out").length).toBe(n);
   await programs.stopAll("closed");
 }, 10_000);
+
+test("the folder's files: looked at over the connection, and a picture is brought with the key", async () => {
+  const { s, answer } = share();
+  while (!s.up) await sleep(5);
+  writeFileSync(join(dir, "a.txt"), `one\nkey ${KEY}\n`);
+  writeFileSync(join(dir, "p.png"), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2]));
+  const file = server.until((m) => m.t === "file");
+  server.say({ t: "look", id: "l1", path: "a.txt" });
+  expect(await file).toMatchObject({ to: "l1", text: { from: 0, del: 0, add: "one\nkey [hidden]\n", fresh: true, whole: true } });
+  server.say({ t: "unlook", id: "l1" });
+  expect(await answer({ t: "give", id: "g1", to: "place1", path: "p.png" })).toEqual({ t: "ack", id: "g1", ok: true });
+  expect(server.given.get("place1")).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2]));
+  expect(await answer({ t: "give", id: "g2", to: "place2", path: "a.txt" })).toMatchObject({ ok: false, why: "other" });
+  expect(await answer({ t: "give", id: "g3", to: "place3", path: "../x" })).toMatchObject({ ok: false, why: "outside" });
+  expect(await answer({ t: "give", id: "g4", to: "../x", path: "p.png" })).toMatchObject({ ok: false, why: "failed" });
+  // Of the conversation: this message has none.
+  expect(await answer({ t: "give", id: "g5", to: "place5", item: "u1", n: 0 })).toMatchObject({ ok: false, why: "missing" });
+  expect(await answer({ t: "give", id: "g6", to: "place6", item: 7, n: -1 })).toMatchObject({ ok: false, why: "missing" });
+});
