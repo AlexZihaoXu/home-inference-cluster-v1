@@ -5,6 +5,9 @@
 //   db-2026-12-23T091700Z.images       the names of the images and files that belong to it
 //   attachments/…                      the images and files, each once, for all of these copies
 //
+//   .lock                              held while this, or the cleaning of deleted chats (forget/copies.ts), works here
+//   deleted-chats.json                 chats that may still be in a copy (forget/forgotten.ts)
+//
 // Left out: the pictures in answers (photos/), which are fetched again when someone looks, and the key that opens the nodes'
 // keys (server_key_file), which must not lie next to the database. Files only get their name when they are whole.
 
@@ -13,17 +16,20 @@ import { chmodSync, closeSync, copyFileSync, createReadStream, createWriteStream
 import { join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
+import { forgetNotes } from "./forget/copies.ts";
 
 /** One copy of each of the last days and weeks that have any (UTC; weeks begin on Monday). */
 const DAYS = 7;
 const WEEKS = 4;
+/** For the cleaning of deleted chats, when it works in the folder just now. */
+const WAIT_MS = 10 * 60_000;
 
 const COPY = /^db-(\d{4})-(\d\d)-(\d\d)T(\d\d)(\d\d)(\d\d)Z\.sqlite\.gz$/;
-const IMAGE = /^[A-Za-z0-9]{8,64}\.(png|jpg|bin)$/;
+export const IMAGE = /^[A-Za-z0-9]{8,64}\.(png|jpg|bin)$/;
 /** What this makes on the way: `.part-` and which run. */
 const PART = /^\.part-[a-z0-9]+(-journal|-wal|-shm)?$/;
 
-const listOf = (copy: string) => copy.replace(/\.sqlite\.gz$/, ".images");
+export const listOf = (copy: string) => copy.replace(/\.sqlite\.gz$/, ".images");
 const timeOf = (copy: string) => {
   const [, y, mo, d, h, mi, s] = COPY.exec(copy)!.map(Number) as [number, number, number, number, number, number, number];
   return Date.UTC(y, mo - 1, d, h, mi, s);
@@ -46,8 +52,37 @@ export function toKeep(copies: readonly string[]): Set<string> {
   return keep;
 }
 
+export const copiesIn = (folder: string) => readdirSync(folder).filter((f) => COPY.test(f)).sort();
+
+/** Works in the folder while nobody else does, and first removes what a run that was cut off has left. The lock is the system's
+ * own (SQLite takes it), so it goes with its process, however that ends. `wait`: for so many ms. */
+export async function locked<T>(folder: string, wait: number, work: () => Promise<T>): Promise<T> {
+  const lock = new Database(join(folder, ".lock"), { create: true });
+  try {
+    lock.exec(`PRAGMA busy_timeout = ${wait}`);
+    try {
+      lock.exec("BEGIN EXCLUSIVE");
+    } catch (err) {
+      throw (err as { code?: string }).code === "SQLITE_BUSY" ? new Failed("another process is working in the folder") : err;
+    }
+    for (const dir of [folder, join(folder, "attachments")]) if (existsSync(dir)) for (const f of readdirSync(dir)) if (PART.test(f)) unlinkSync(join(dir, f));
+    return await work();
+  } finally {
+    lock.close();
+  }
+}
+
+/** Removes the images and files that none of these copies has. Nothing when one of them doesn't say what it has. */
+export function removeUnneeded(folder: string, copies: Iterable<string>) {
+  const images = join(folder, "attachments");
+  const lists = [...copies].map((f) => join(folder, listOf(f)));
+  if (!existsSync(images) || !lists.every((l) => existsSync(l))) return;
+  const needed = new Set(lists.flatMap((l) => readFileSync(l, "utf8").split("\n")));
+  for (const f of readdirSync(images)) if (IMAGE.test(f) && !needed.has(f)) unlinkSync(join(images, f));
+}
+
 /** Really on the disk before it gets its name. */
-function settle(part: string, name: string) {
+export function settle(part: string, name: string) {
   const f = openSync(part, "r");
   fsyncSync(f);
   closeSync(f);
@@ -64,9 +99,11 @@ async function run(dataDir: string, folder: string, now: Date): Promise<string> 
   if (`${realpathSync(folder)}${sep}`.startsWith(`${realpathSync(dataDir)}${sep}`)) throw new Failed("the folder must be outside the data folder");
   const images = join(folder, "attachments");
   mkdirSync(images, { recursive: true, mode: 0o700 });
-  // Left by a run that was cut off. (One that still goes on touches its files all the time.)
-  for (const dir of [folder, images]) for (const f of readdirSync(dir)) if (PART.test(f) && now.getTime() - statSync(join(dir, f)).mtimeMs > 6 * 3600_000) unlinkSync(join(dir, f));
+  return locked(folder, WAIT_MS, () => make(dataDir, folder, now));
+}
 
+async function make(dataDir: string, folder: string, now: Date): Promise<string> {
+  const [source, images] = [join(dataDir, "web.sqlite"), join(folder, "attachments")];
   const id = `.part-${crypto.randomUUID().replaceAll("-", "")}`;
   const part = join(folder, id);
   const packed = join(folder, `${id}z`);
@@ -85,6 +122,7 @@ async function run(dataDir: string, folder: string, now: Date): Promise<string> 
       copy.exec("PRAGMA journal_mode = DELETE; PRAGMA foreign_keys = ON");
       // Everything of these chats goes with them. Uploads that weren't sent yet can belong to one too.
       copy.exec("DELETE FROM chats WHERE incognito = 1; DELETE FROM attachments WHERE message_id IS NULL");
+      forgetNotes(copy);
       copy.exec("VACUUM"); // nothing of it stays in free pages
       const said = copy.query<{ integrity_check: string }, []>("PRAGMA integrity_check").all().map((r) => r.integrity_check);
       if (said.length !== 1 || said[0] !== "ok") throw new Failed(`the copy is damaged: ${said[0] ?? "no answer"}`);
@@ -123,18 +161,14 @@ async function run(dataDir: string, folder: string, now: Date): Promise<string> 
   settle(packed, join(folder, listOf(name)));
 
   // Only now that there is a good one: the old copies, and the images that none of the others has.
-  const copies = readdirSync(folder).filter((f) => COPY.test(f));
+  const copies = copiesIn(folder);
   const keep = toKeep(copies);
   for (const f of copies) {
     if (keep.has(f)) continue;
     unlinkSync(join(folder, f));
     rmSync(join(folder, listOf(f)), { force: true });
   }
-  const lists = [...keep].map((f) => join(folder, listOf(f)));
-  if (lists.every((l) => existsSync(l))) {
-    const needed = new Set(lists.flatMap((l) => readFileSync(l, "utf8").split("\n")));
-    for (const f of readdirSync(images)) if (IMAGE.test(f) && !needed.has(f)) unlinkSync(join(images, f));
-  }
+  removeUnneeded(folder, keep);
   const mib = (statSync(join(folder, name)).size / 1024 / 1024).toFixed(1);
   return `${name} (${mib} MiB), ${copied} new of ${wanted.length} images${missing ? `, ${missing} not there any more` : ""}; ${keep.size} copies kept`;
 }

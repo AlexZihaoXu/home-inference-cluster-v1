@@ -23,6 +23,7 @@ services:
     environment:
       CONVERT_URL: http://convert:8492
       PYTHON_URL: http://python:8493
+      BACKUPS_DIR: /backups
     networks: [default, documents, python]
     read_only: true
     tmpfs: [/tmp]

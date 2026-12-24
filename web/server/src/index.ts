@@ -7,6 +7,7 @@ import { createApp } from "./app.ts";
 import { backup } from "./backup.ts";
 import { loadConfig } from "./config.ts";
 import { Converter } from "./convert/client.ts";
+import { cleanBackups, runCleaning } from "./forget/copies.ts";
 import { MAX_BODY } from "./outside/limits.ts";
 import { Python } from "./python/client.ts";
 import { UPLOAD_LIMITS } from "./uploads/uploads.ts";
@@ -21,6 +22,7 @@ if (command === "reset-password") {
   process.exit(await resetPassword(dataDir, args));
 }
 if (command === "allow-people") process.exit(await allowPeople(loadConfig(), args));
+if (command === "clean-backups") process.exit(await cleanBackups(args)); // the app's own, see forget/copies.ts
 if (command === "backup") process.exit(await backup(loadConfig().dataDir, args));
 if (command !== undefined) {
   console.error(`unknown command "${command}"; there are: reset-password [email], allow-people, backup <folder>`);
@@ -32,7 +34,13 @@ const config = loadConfig();
 const convertUrl = process.env.CONVERT_URL;
 // The same for the container that runs Python. Without it, the model has no tool for that.
 const pythonUrl = process.env.PYTHON_URL;
-const app = createApp(config, { ...(convertUrl ? { documents: new Converter(convertUrl) } : {}), ...(pythonUrl ? { python: new Python(pythonUrl) } : {}) });
+// Where `web.sh backup prod` puts its copies, also set there: deleted chats are taken out of them.
+const backups = process.env.BACKUPS_DIR;
+const app = createApp(config, {
+  ...(convertUrl ? { documents: new Converter(convertUrl) } : {}),
+  ...(pythonUrl ? { python: new Python(pythonUrl) } : {}),
+  ...(backups ? { backups: { folder: backups, clean: runCleaning } } : {}),
+});
 
 const server = Bun.serve({
   hostname: config.listen.host,

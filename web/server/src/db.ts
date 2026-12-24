@@ -2,6 +2,7 @@
 
 import { Database } from "bun:sqlite";
 import { migrateAccounts, migrateAllowed, migrateEvenApi, migrateTemporaryPasswords } from "./accounts/migration.ts";
+import { migrateForgotten } from "./forget/migration.ts";
 import { migrateUploads } from "./uploads/migration.ts";
 import type { FileRow } from "./files/state.ts";
 import type { NewChange } from "./files/tools.ts";
@@ -29,6 +30,8 @@ export interface ChatRow {
   updated_at: number;
   /** The node that wrote here last. */
   node_id: string | null;
+  /** What nodes know it by (forget/): random, and used for nothing else. */
+  keep_id: string;
 }
 export interface MessageRow {
   id: string;
@@ -85,6 +88,7 @@ export interface PhotoSetRow {
 }
 
 const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const newKeepId = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
 /** Random URL-safe id (base62, ~95 bits for 16 chars). */
 export function newId(len = 16): string {
   const bytes = crypto.getRandomValues(new Uint8Array(len * 2));
@@ -272,6 +276,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateEvenApi,
   // 20: files of all kinds from the user, and moving files.
   migrateUploads,
+  // 21: what is left to do about deleted chats.
+  migrateForgotten,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */
@@ -311,10 +317,10 @@ export class Store {
     const row: ChatRow = {
       id: newId(), user_id: userId, title: null, incognito: incognito ? 1 : 0,
       expires_at: incognito ? now + ttlS * 1000 : null, current_leaf_id: null, pinned_at: null,
-      created_at: now, updated_at: now, node_id: null,
+      created_at: now, updated_at: now, node_id: null, keep_id: newKeepId(),
     };
-    this.db.query(`INSERT INTO chats (id, user_id, title, incognito, expires_at, current_leaf_id, pinned_at, created_at, updated_at, node_id)
-      VALUES ($id, $user_id, $title, $incognito, $expires_at, $current_leaf_id, $pinned_at, $created_at, $updated_at, $node_id)`).run(named(row));
+    this.db.query(`INSERT INTO chats (id, user_id, title, incognito, expires_at, current_leaf_id, pinned_at, created_at, updated_at, node_id, keep_id)
+      VALUES ($id, $user_id, $title, $incognito, $expires_at, $current_leaf_id, $pinned_at, $created_at, $updated_at, $node_id, $keep_id)`).run(named(row));
     return row;
   }
 
@@ -378,12 +384,12 @@ export class Store {
     this.db.query("UPDATE chats SET current_leaf_id = ? WHERE id = ?").run(leafId, chatId);
   }
 
-  /** Deletes a chat and returns the attachment files to remove from disk. */
   /** What was deleted is written over (secure_delete), and not kept in the write-ahead log either. */
   forget() {
     this.db.query("PRAGMA wal_checkpoint(TRUNCATE)").all();
   }
 
+  /** Deletes a chat and returns the attachment files to remove from disk. The backups and the nodes come after (forget/). */
   deleteChat(id: string): string[] {
     const files = this.db.query<{ file: string }, [string]>("SELECT file FROM attachments WHERE chat_id = ?").all(id).map((r) => r.file);
     this.db.query("DELETE FROM chats WHERE id = ?").run(id);

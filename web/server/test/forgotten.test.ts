@@ -1,0 +1,396 @@
+// A deleted chat leaves the backups too (forget/): only that one, whatever stops in the middle, and also when an old copy is put
+// back.
+
+import { Database } from "bun:sqlite";
+import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { createApp } from "../src/app.ts";
+import { backup, locked } from "../src/backup.ts";
+import { parseConfig } from "../src/config.ts";
+import { type ChatRow, migrate, newId, Store } from "../src/db.ts";
+import { cleanCopies, runCleaning } from "../src/forget/copies.ts";
+import { type Backups, Forgotten } from "../src/forget/forgotten.ts";
+import type { NodeClient } from "../src/llm.ts";
+import { addUser } from "./helpers.ts";
+
+const dirs: string[] = [];
+let [out, err] = [undefined!, undefined!] as [Mock<typeof console.log>, Mock<typeof console.error>];
+beforeEach(() => {
+  out = spyOn(console, "log").mockImplementation(() => {});
+  err = spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  out.mockRestore();
+  err.mockRestore();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const temp = () => (dirs.push(mkdtempSync(join(tmpdir(), "web-forget-"))), dirs.at(-1)!);
+const said = () => [...out.mock.calls, ...err.mock.calls].map((c) => c.join(" ")).filter((l) => l.startsWith("deleted chats"));
+
+/** A data folder with chats full of a word that is looked for later. */
+function data(dir = temp()) {
+  mkdirSync(join(dir, "attachments"), { recursive: true });
+  const store = new Store(join(dir, "web.sqlite"));
+  const user = addUser(store);
+  const chat = (word: string, incognito = false): ChatRow & { file: string } => {
+    const c = store.createChat(user.id, incognito, 600);
+    const row = { chat_id: c.id, thinking: `${word} thinking`, thinking_ms: 1, status: "done" as const, error: null, effort: null, usage: null };
+    const q = store.insertMessage({ ...row, parent_id: null, role: "user", content: `${word} ${"x".repeat(9000)}` });
+    const a = store.insertMessage({ ...row, parent_id: q.id, role: "assistant", content: `${word} answer` });
+    const id = newId();
+    writeFileSync(join(dir, "attachments", `${id}.bin`), `${word} file`);
+    store.insertAttachment({ id, user_id: user.id, chat_id: c.id, message_id: q.id, mime: "x", size: `${word} file`.length, file: `${id}.bin`, created_at: 1, position: 0, name: `uploads/${word}.txt`, info: JSON.stringify({ way: "text", label: "Text", head: word }) });
+    store.addFileRow(c.id, a.id, { path: `${word}.md`, op: "write", content: `${word} ${"y".repeat(9000)}`, size: 9, lines: 1 });
+    store.setTitle(c.id, `${word} title`);
+    return { ...c, file: `${id}.bin` };
+  };
+  return { dir, store, user, chat };
+}
+const day = (n: number) => new Date(Date.UTC(2026, 0, n, 9, 17));
+const copies = (folder: string) => readdirSync(folder).filter((f) => f.endsWith(".gz")).sort();
+const unpacked = (b: Buffer) => {
+  try {
+    return gunzipSync(b);
+  } catch {
+    return b;
+  }
+};
+/** Every file below the folder, the packed ones unpacked, that has the word in it. (Not the lock: reading it here would free it,
+ * so the system wants it.) */
+const holding = (folder: string, word: string) =>
+  readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name !== ".lock").filter((e) => {
+    const b = readFileSync(join(e.parentPath, e.name));
+    return e.name.includes(word) || (e.name.endsWith(".gz") ? unpacked(b) : b).includes(word);
+  }).map((e) => e.name).sort();
+/** All that a copy says, table by table. */
+function contents(file: string, without: string[] = []) {
+  const path = join(temp(), "c.sqlite");
+  writeFileSync(path, gunzipSync(readFileSync(file)));
+  const db = new Database(path);
+  const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((t) => t.name);
+  const all = Object.fromEntries(tables.map((t) => [t, db.query<Record<string, unknown>, []>(`SELECT * FROM "${t}"`).all().filter((r) => !without.includes(String(t === "chats" ? r.id : r.chat_id))).map((r) => JSON.stringify(r)).sort()]));
+  db.close();
+  return all;
+}
+
+describe("the copies", () => {
+  test("a deleted chat is gone from each, and nothing else changes", async () => {
+    const d = data();
+    const folder = temp();
+    const [keep, gone] = [d.chat("KEEPSAKE"), d.chat("MARKER")];
+    for (const n of [1, 2]) expect(await backup(d.dir, [folder], day(n))).toBe(0);
+    d.chat("LATER");
+    expect(await backup(d.dir, [folder], day(3))).toBe(0);
+    d.store.deleteChat(gone.id);
+    expect(await backup(d.dir, [folder], day(4))).toBe(0); // it was never in this one
+    expect(holding(folder, "MARKER")).toHaveLength(4); // three copies and the file
+    const before = copies(folder).map((c) => ({ c, stat: statSync(join(folder, c)), all: contents(join(folder, c), [gone.id]), raw: readFileSync(join(folder, c)) }));
+
+    expect(await cleanCopies(folder, [gone.id])).toEqual({ changed: 3, left: [] });
+    expect(holding(folder, "MARKER")).toEqual([]);
+    expect(holding(folder, gone.file)).toEqual([]);
+    expect(holding(folder, gone.id)).toEqual([]);
+    expect(copies(folder)).toEqual(before.map((b) => b.c));
+    for (const b of before) {
+      expect(contents(join(folder, b.c))).toEqual(b.all);
+      const now = statSync(join(folder, b.c));
+      expect([Math.floor(now.mtimeMs), now.mode & 0o777]).toEqual([Math.floor(b.stat.mtimeMs), 0o600]);
+    }
+    expect(readFileSync(join(folder, before[3]!.c)).equals(before[3]!.raw)).toBe(true);
+    expect(readFileSync(join(folder, "attachments", keep.file), "utf8")).toBe("KEEPSAKE file");
+    expect(readdirSync(join(folder, "attachments"))).toHaveLength(2);
+    // Again, and with ids that nobody has: nothing to do.
+    expect(await cleanCopies(folder, [gone.id, "nobody", ""])).toEqual({ changed: 0, left: [] });
+    // The days and weeks go on as before.
+    for (let n = 5; n <= 12; n++) expect(await backup(d.dir, [folder], day(n))).toBe(0);
+    expect(copies(folder)).toContain("db-2026-01-04T091700Z.sqlite.gz");
+    d.store.close();
+  });
+
+  test("a copy that can't be read stays as it is, with its files, and the others are cleaned", async () => {
+    const d = data();
+    const folder = temp();
+    const gone = d.chat("MARKER");
+    for (const n of [1, 2, 3, 4]) expect(await backup(d.dir, [folder], day(n))).toBe(0);
+    const [cut, junk, odd] = copies(folder).map((c) => join(folder, c)) as [string, string, string];
+    writeFileSync(cut, readFileSync(cut).subarray(0, 900));
+    const bytes = Buffer.from(gunzipSync(readFileSync(junk)));
+    bytes.fill(0x5a, 4096, 4096 * 12);
+    writeFileSync(junk, gzipSync(bytes));
+    writeFileSync(odd, gzipSync("not a database"));
+    const before = [cut, junk, odd].map((f) => readFileSync(f));
+    const r = await cleanCopies(folder, [gone.id]);
+    expect([r.changed, r.left.map((l) => join(folder, l.copy))]).toEqual([1, [cut, junk, odd]]);
+    [cut, junk, odd].forEach((f, i) => expect(readFileSync(f).equals(before[i]!)).toBe(true));
+    expect(readdirSync(join(folder, "attachments"))).toEqual([gone.file]);
+    expect(readdirSync(folder).filter((f) => f.startsWith(".part"))).toEqual([]);
+    // Once those are gone, so is the file.
+    for (const f of [cut, junk, odd]) for (const n of [f, f.replace(".sqlite.gz", ".images")]) rmSync(n);
+    expect(await cleanCopies(folder, [gone.id])).toEqual({ changed: 0, left: [] });
+    expect(holding(folder, "MARKER")).toEqual([]);
+    d.store.close();
+  });
+
+  test("a stop at any step: every copy is whole, nothing is lost, and the next time finishes it", async () => {
+    for (const [step, nth] of [["written", 1], ["packed", 1], ["named", 1], ["named", 2], ["copies", 1]] as const) {
+      const d = data();
+      const folder = temp();
+      const [keep, gone] = [d.chat("KEEPSAKE"), d.chat("MARKER")];
+      for (const n of [1, 2]) expect(await backup(d.dir, [folder], day(n))).toBe(0);
+      // A process of its own that ends right there, as when the power goes.
+      let n = 0;
+      const code = `const { cleanCopies } = await import(${JSON.stringify(join(import.meta.dir, "../src/forget/copies.ts"))}); let n = 0;
+        await cleanCopies(${JSON.stringify(folder)}, [${JSON.stringify(gone.id)}], 0, (s) => { if (s === ${JSON.stringify(step)} && ++n === ${nth}) process.kill(process.pid, "SIGKILL"); });`;
+      const p = Bun.spawn([process.execPath, "-e", code], { stdout: "ignore", stderr: "ignore" });
+      expect([step, await p.exited]).toEqual([step, 137]);
+      for (const c of copies(folder)) {
+        const all = contents(join(folder, c));
+        expect(all.chats!.some((r) => r.includes(keep.id))).toBe(true);
+        for (const f of (all.attachments ?? []).map((r) => JSON.parse(r).file)) expect(existsSync(join(folder, "attachments", f))).toBe(true);
+        n++;
+      }
+      expect(n).toBe(2);
+      expect((await cleanCopies(folder, [gone.id])).left).toEqual([]);
+      expect([step, holding(folder, "MARKER"), readdirSync(folder).filter((f) => f.startsWith(".part"))]).toEqual([step, [], []]);
+      expect(readdirSync(join(folder, "attachments"))).toEqual([keep.file]);
+      d.store.close();
+    }
+  }, 30_000);
+
+  test("never while a backup is made, and the other way round", async () => {
+    const d = data();
+    const folder = temp();
+    const gone = d.chat("MARKER");
+    expect(await backup(d.dir, [folder], day(1))).toBe(0);
+    let free = () => {};
+    const held = locked(folder, 0, () => new Promise<void>((go) => (free = go)));
+    await expect(cleanCopies(folder, [gone.id])).rejects.toThrow("another process is working in the folder");
+    expect(holding(folder, "MARKER")).toHaveLength(2);
+    // One of another process waits until it's free.
+    const waits = Bun.spawn([process.execPath, "-e", `const { cleanCopies } = await import(${JSON.stringify(join(import.meta.dir, "../src/forget/copies.ts"))}); await cleanCopies(${JSON.stringify(folder)}, [${JSON.stringify(gone.id)}], 10000)`], { stderr: "ignore" });
+    await Bun.sleep(400);
+    expect(holding(folder, "MARKER")).toHaveLength(2);
+    free();
+    await held;
+    expect(await waits.exited).toBe(0);
+    expect(holding(folder, "MARKER")).toEqual([]);
+    d.store.close();
+  });
+
+  test("a folder without copies, or without anything", async () => {
+    expect(await cleanCopies(temp(), ["x"])).toEqual({ changed: 0, left: [] });
+    await expect(cleanCopies(join(temp(), "none"), ["x"])).rejects.toThrow();
+  });
+});
+
+describe("the list", () => {
+  const config = (dir: string) => parseConfig({ node: { url: "http://127.0.0.1:1", key_file: "k" }, data_dir: dir, web_tools: "off" }, () => "test-key-0123456789abcdef");
+  const start = (dir: string, backups?: Backups, clock?: () => number) =>
+    createApp(config(dir), { backups, clock, node: { status: () => ({ images: true }), pickEffort: () => "low" } as unknown as NodeClient });
+  const clean = (folder: string, chats: readonly string[]) => cleanCopies(folder, chats);
+  const rows = (store: Store) => store.db.query<{ chat_id: string; backups: number }, []>("SELECT chat_id, backups FROM forgotten ORDER BY chat_id").all();
+  /** Those that the copies still wait for. (The app also has a node from its config, which is told later.) */
+  const left = (store: Store) => rows(store).filter((r) => r.backups === 1).map((r) => r.chat_id);
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 200 && !ok(); i++) await Bun.sleep(10);
+    expect(ok()).toBe(true);
+  };
+
+  test("each way to delete a chat puts it there: ids and a time, nothing of the chat", () => {
+    const d = data();
+    const [a, b, secret] = [d.chat("MARKER"), d.chat("MARKER"), d.chat("MARKER", true)];
+    expect(new Set([a, b, secret].map((c) => c.keep_id)).size).toBe(3);
+    for (const c of [a, b, secret]) {
+      expect(c.keep_id).toMatch(/^[0-9a-f]{32}$/);
+      expect(d.store.chatOfAnyone(c.id)!.keep_id).toBe(c.keep_id);
+    }
+    d.store.db.exec("INSERT INTO nodes (id, name, address, place, key_inference, created_at) VALUES ('n1', '', 'http://a', 'a', 'k', 1), ('n2', '', 'http://b', 'b', NULL, 1)");
+    d.store.deleteChat(a.id);
+    d.store.deleteChat(secret.id);
+    d.store.db.query("DELETE FROM users WHERE id = ?").run(d.user.id); // with all that hangs on it
+    const all = d.store.db.query<Record<string, unknown>, []>("SELECT * FROM forgotten").all();
+    expect(all.map((r) => [r.keep_id, r.chat_id, r.backups]).sort()).toEqual([[a.keep_id, a.id, 1], [b.keep_id, b.id, 1], [secret.keep_id, secret.id, 0]].sort());
+    for (const r of all) {
+      expect(Object.keys(r).sort()).toEqual(["at", "backups", "chat_id", "keep_id"]);
+      expect(Math.abs(Number(r.at) - Date.now())).toBeLessThan(5000);
+    }
+    // Only a node that writes replies has to hear of it.
+    expect(d.store.db.query<{ node_id: string }, []>("SELECT node_id FROM forgotten_nodes").all().map((r) => r.node_id)).toEqual(["n1", "n1", "n1"]);
+    // One that nobody deletes in the end isn't there.
+    d.store.db.exec("INSERT INTO users (id, name, created_at) VALUES ('u', 'U', 1)");
+    const c = d.store.createChat("u", false, 0);
+    try {
+      d.store.db.transaction(() => {
+        d.store.deleteChat(c.id);
+        throw new Error("no");
+      })();
+    } catch {
+      // as it should
+    }
+    expect(d.store.chatOfAnyone(c.id)).not.toBeNull();
+    expect(rows(d.store).map((r) => r.chat_id)).not.toContain(c.id);
+    d.store.close();
+  });
+
+  test("chats from before get an id each", () => {
+    const db = new Database(":memory:", { strict: true });
+    db.exec("PRAGMA foreign_keys = ON");
+    migrate(db, 20);
+    db.exec("INSERT INTO users (id, name, created_at) VALUES ('u', 'U', 1); INSERT INTO chats (id, user_id, created_at, updated_at, incognito) VALUES ('a', 'u', 1, 1, 0), ('b', 'u', 1, 1, 0)");
+    migrate(db);
+    db.exec("INSERT INTO chats (id, user_id, created_at, updated_at, incognito) VALUES ('c', 'u', 1, 1, 0)"); // as an older version does, after a way back
+    const ids = db.query<{ keep_id: string }, []>("SELECT keep_id FROM chats").all().map((r) => r.keep_id);
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{32}$/);
+    db.close();
+  });
+
+  test("in the app: gone from the backups folder too, at most every 20 minutes, and then off the list", async () => {
+    const d = data();
+    const folder = temp();
+    const [one, two, keep] = [d.chat("MARKER"), d.chat("MARKER"), d.chat("KEEPSAKE")];
+    expect(await backup(d.dir, [folder], day(1))).toBe(0);
+    d.store.close();
+    let now = 0;
+    const app = start(d.dir, { folder, clean }, () => now);
+    app.store.deleteChat(one.id);
+    app.sweep();
+    expect(JSON.parse(readFileSync(join(folder, "deleted-chats.json"), "utf8"))).toEqual({ v: 1, chats: [{ keep: one.keep_id, chat: one.id, at: expect.any(Number) }] });
+    expect(statSync(join(folder, "deleted-chats.json")).mode & 0o777).toBe(0o600);
+    await until(() => left(app.store).length === 0);
+    expect(existsSync(join(folder, "deleted-chats.json"))).toBe(false);
+    app.store.deleteChat(two.id);
+    now += 19 * 60_000;
+    app.sweep();
+    await Bun.sleep(100);
+    expect(left(app.store)).toEqual([two.id]);
+    expect(holding(folder, "MARKER")).toHaveLength(2);
+    now += 2 * 60_000;
+    app.sweep();
+    await until(() => left(app.store).length === 0);
+    expect(holding(folder, "MARKER")).toEqual([]);
+    expect(contents(join(folder, copies(folder)[0]!)).chats).toHaveLength(1);
+    expect(app.store.chatOfAnyone(keep.id)).not.toBeNull();
+    expect(said()).toEqual(Array(2).fill("deleted chats: gone from the backups too (1 copy written anew)"));
+    expect(JSON.stringify(said())).not.toContain("MARKER");
+    await app.shutdown();
+  });
+
+  test("an older copy that is put back comes without what was deleted since", async () => {
+    const d = data();
+    const folder = temp();
+    const [gone, keep] = [d.chat("MARKER"), d.chat("KEEPSAKE")];
+    expect(await backup(d.dir, [folder], day(1))).toBe(0);
+    const copy = readFileSync(join(folder, copies(folder)[0]!)); // from before it's cleaned
+    d.store.close();
+    const never = () => new Promise<never>(() => {});
+    const app = start(d.dir, { folder, clean: never });
+    app.store.deleteChat(gone.id);
+    await app.shutdown(); // before any sweep: the list is written all the same
+    expect(existsSync(join(folder, "deleted-chats.json"))).toBe(true);
+
+    const dir = temp();
+    writeFileSync(join(dir, "web.sqlite"), gunzipSync(copy));
+    cpSync(join(folder, "attachments"), join(dir, "attachments"), { recursive: true });
+    const again = start(dir, { folder, clean });
+    expect(again.store.chatOfAnyone(gone.id)).toBeNull();
+    expect(again.store.chatOfAnyone(keep.id)).not.toBeNull();
+    expect(readdirSync(join(dir, "attachments"))).toEqual([keep.file]);
+    expect(holding(dir, "MARKER")).toEqual([]);
+    expect(rows(again.store)).toEqual([{ chat_id: gone.id, backups: 1 }]);
+    expect(said()).toEqual(["deleted chats: 1 that came back with an older copy is deleted again"]);
+    again.sweep();
+    await until(() => left(again.store).length === 0);
+    expect(holding(folder, "MARKER")).toEqual([]);
+    await again.shutdown();
+  });
+
+  test("a list that is damaged or made by someone else deletes nothing that it doesn't name rightly", async () => {
+    const d = data();
+    const folder = temp();
+    const c = d.chat("KEEPSAKE");
+    d.store.close();
+    for (const text of ["", "{", "null", "[]", '{"chats":7}', JSON.stringify({ chats: [null, 1, {}, { keep: "x", chat: c.id, at: 1 }, { keep: "0".repeat(32), chat: ["a"], at: 1 }, { keep: "0".repeat(32), chat: "' OR 1", at: 1 }] })]) {
+      writeFileSync(join(folder, "deleted-chats.json"), text);
+      const app = start(d.dir, { folder, clean });
+      expect(app.store.chatOfAnyone(c.id)).not.toBeNull();
+      expect(rows(app.store)).toEqual([]);
+      await app.shutdown();
+    }
+  });
+
+  test("a copy that can't be cleaned: said once, tried again later, and new deletions don't wait for it", async () => {
+    const d = data();
+    const folder = temp();
+    const [one, two] = [d.chat("MARKER"), d.chat("MARKER")];
+    for (const n of [1, 2]) expect(await backup(d.dir, [folder], day(n))).toBe(0);
+    const bad = join(folder, copies(folder)[0]!);
+    writeFileSync(bad, "junk");
+    let [now, runs] = [0, 0];
+    const f = new Forgotten(d.store.db, { folder, clean: (a, b) => (runs++, cleanCopies(a, b)) }, () => now);
+    const sweep = async () => (f.sweep(), await Bun.sleep(150));
+    d.store.deleteChat(one.id);
+    await sweep();
+    expect(said()).toEqual([expect.stringContaining("1 of the backups couldn't be cleaned and is as before: db-2026-01-01T091700Z.sqlite.gz (")]);
+    now += 60 * 60_000;
+    await sweep();
+    expect([runs, rows(d.store).length]).toEqual([1, 1]);
+    d.store.deleteChat(two.id);
+    await sweep();
+    expect([runs, holding(folder, two.id)]).toEqual([2, ["deleted-chats.json"]]); // the good copy is clean of it
+    rmSync(bad); // too old by now
+    now += 7 * 3600_000;
+    await sweep();
+    expect([runs, rows(d.store)]).toEqual([3, []]);
+    d.store.close();
+  });
+
+  test("no folder, no room, no backups at all", async () => {
+    const d = data();
+    const [one, two] = [d.chat("MARKER"), d.chat("MARKER")];
+    d.store.deleteChat(one.id);
+    const folder = join(temp(), "later");
+    let now = 0;
+    const gone = new Forgotten(d.store.db, { folder, clean }, () => now);
+    gone.apply(() => {});
+    gone.sweep();
+    gone.sweep();
+    gone.shutdown();
+    expect([rows(d.store).length, said()]).toEqual([1, ["deleted chats: the backups folder isn't there; the copies are cleaned once it is"]]);
+    // It fails as a whole (a full disk, another process at work): later.
+    mkdirSync(folder);
+    let full = true;
+    const f = new Forgotten(d.store.db, { folder, clean: async (a, b) => { if (full) throw new Error("ENOSPC"); return cleanCopies(a, b); } }, () => now);
+    f.sweep();
+    await Bun.sleep(50);
+    expect([rows(d.store).length, said().at(-1)]).toEqual([1, "deleted chats: the backups can't be cleaned yet: ENOSPC"]);
+    full = false;
+    now += 21 * 60_000;
+    f.sweep();
+    await until(() => rows(d.store).length === 0);
+    // Without backups there is nothing to wait for.
+    d.store.deleteChat(two.id);
+    new Forgotten(d.store.db, null).sweep();
+    expect(rows(d.store)).toEqual([]);
+    d.store.close();
+  });
+
+  test("the process that does it: started as the app does, and ended with it", async () => {
+    const d = data();
+    const folder = temp();
+    const gone = d.chat("MARKER");
+    expect(await backup(d.dir, [folder], day(1))).toBe(0);
+    const index = join(import.meta.dir, "../src/index.ts");
+    expect(await runCleaning(folder, [gone.id], new AbortController().signal, index)).toEqual({ changed: 1, left: [] });
+    expect(holding(folder, "MARKER")).toEqual([]);
+    await expect(runCleaning(join(folder, "none"), ["x"], new AbortController().signal, index)).rejects.toThrow("clean-backups: FAILED");
+    const stop = new AbortController();
+    const p = runCleaning(folder, ["x"], stop.signal, index);
+    stop.abort();
+    await expect(p).rejects.toThrow();
+    d.store.close();
+  });
+});

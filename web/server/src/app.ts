@@ -48,6 +48,7 @@ import { Settings } from "./settings.ts";
 import { isShared, shareRoutes, unlisted, withoutToken } from "./shares/routes.ts";
 import { Shares } from "./shares/store.ts";
 import { deriveStats, parseStats } from "./stats.ts";
+import { type Backups, Forgotten } from "./forget/forgotten.ts";
 import { type Documents, noDocuments } from "./uploads/documents.ts";
 import { pictureInfo, UPLOAD_LIMITS, uploadOf, Uploads } from "./uploads/uploads.ts";
 import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type UiSource } from "./steps.ts";
@@ -171,6 +172,8 @@ export function createApp(
     documents?: Documents;
     /** Runs Python for the model (python/client.ts). */
     python?: Python;
+    /** Where the backups are, which deleted chats have to leave too (forget/forgotten.ts). */
+    backups?: Backups;
     /** How long remote sessions wait for things. */
     remoteTimes?: Partial<Times>;
   } = {},
@@ -183,6 +186,7 @@ export function createApp(
   if (interrupted > 0) console.log(`marked ${interrupted} unfinished repl${interrupted === 1 ? "y" : "ies"} as interrupted`);
   const uploads = new Uploads(store, filesDir, opts.documents ?? noDocuments);
   const ending = new AbortController();
+  const forgotten = new Forgotten(store.db, opts.backups ?? null, opts.clock);
   const accounts = new Accounts(store.db, opts.now);
   const clock = opts.clock ?? (() => performance.now());
   const setup = config.google ? null : new Setup(accounts, config.adminSetupWindowS, clock);
@@ -511,6 +515,7 @@ export function createApp(
     sessionsEnded();
     removeLeftFiles();
     photos.removeOrphans();
+    store.forget();
   }
 
   /** What an open stream does when its session has ended, by session. */
@@ -1160,6 +1165,7 @@ export function createApp(
   const inApp = routes.filter((r) => r.rule !== "api-key");
 
   removeLeftFiles();
+  forgotten.apply(deleteChat);
 
   return {
     store,
@@ -1221,6 +1227,7 @@ export function createApp(
       removeFiles(store.deleteOrphanAttachments(now - 3600_000));
       accounts.sweep();
       removeLeftFiles();
+      forgotten.sweep();
       if (opts.documents) void uploads.readAgain(ending.signal);
     },
     async shutdown() {
@@ -1231,6 +1238,7 @@ export function createApp(
       remote.shutdown();
       runs.shutdown();
       await nodes.shutdown();
+      forgotten.shutdown();
       store.close();
     },
   };
