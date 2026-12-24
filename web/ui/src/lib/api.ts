@@ -309,7 +309,34 @@ export interface Attachment {
   id: string;
   url: string;
   mime: string;
+  /** Where it is among the chat's files. Missing for images from before there were other files. */
+  path?: string;
+  size?: number;
+  upload?: UploadView;
 }
+
+/** What an uploaded file is (server: uploadView in web/server/src/app.ts). */
+export interface UploadView {
+  /** Its attachment's. */
+  id: string;
+  way: "text" | "picture" | "binary";
+  /** "PDF", "Markdown", "Windows program". */
+  label: string;
+  /** The same with size, lines and columns: what the model is told. */
+  about: string;
+  mime: string;
+  columns?: number;
+  /** What read it. */
+  how?: string;
+}
+/** A part of what the model sees in one. */
+export interface UploadPart {
+  text: string;
+  /** Which part: "Lines 1 to 2,000 of 48,210". */
+  note: string;
+  next: { offset: number; position?: number } | null;
+}
+export interface Uploaded { id: string; url: string; name: string; size: number; upload: UploadView; /** It looks as if there are passwords or keys in it. */ secret: boolean }
 
 export type MessageStatus = "done" | "streaming" | "stopped" | "interrupted" | "error";
 
@@ -346,8 +373,18 @@ export type StepView =
 
 export interface FileStepView {
   kind: "file";
-  op: "read" | "write" | "edit" | "ls" | "delete";
+  op: "read" | "ls" | "view" | "search" | "write" | "edit" | "move" | "copy" | "delete";
   path: string;
+  /** Which part, or how much was found, in words. */
+  note?: string;
+  /** move, copy: the new path. */
+  to?: string;
+  query?: string;
+  label?: string;
+  /** view: attachments' ids. */
+  pictures?: string[];
+  /** delete: a folder with so many files. */
+  folder?: number;
   title?: string;
   /** write, edit: the file after it. */
   id?: string;
@@ -382,6 +419,8 @@ export interface FileInfo {
   at: number;
   /** Oldest first; empty without versions. */
   history: Array<{ id: string; at: number; restored?: number; added?: number; removed?: number }>;
+  /** It's as someone uploaded it. */
+  upload?: UploadView;
 }
 
 /** What a reply did with a file. */
@@ -394,6 +433,8 @@ export interface FileCardInfo {
   added?: number;
   removed?: number;
   ask?: { id: string; status: "open" | "deleted" | "kept" | "gone" };
+  /** delete: a folder with so many files. */
+  folder?: number;
 }
 
 /** A file while the model writes it. */
@@ -518,6 +559,8 @@ export interface ChatView {
   chat: ChatSummary;
   messages: ChatMessage[];
   files: FileInfo[];
+  /** Every folder there is, also those without a file. */
+  folders?: string[];
   run: RunSnapshot | null;
 }
 
@@ -569,6 +612,8 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
 }
 
 type Entered = { user: Account };
+/** delete and keep answer the model's question; the others are the person's own. */
+export type FileAction = "delete" | "keep" | "restore" | "move" | "remove" | "folder";
 
 export const api = {
   session: () => call<{ product: string; user: Account | null; setup: Setup; google?: FirebaseConfig }>("GET", "/api/session"),
@@ -646,7 +691,7 @@ export const api = {
   /** The pictures of a <photos> tag; answers when they're there. */
   photos: (id: string, message: string, query: string) => call<{ items: Photo[] }>("GET", `/api/chats/${id}/photos?${new URLSearchParams({ message, query })}`),
   /** `id`: the question for delete and keep, the version for restore. `messageId`: the last reply shown. */
-  fileAction: (id: string, body: { action: "delete" | "keep" | "restore"; path: string; id: string; messageId: string }) =>
+  fileAction: (id: string, body: { action: FileAction; path: string; id?: string; to?: string; messageId: string }) =>
     call<ChatView>("POST", `/api/chats/${id}/files`, body),
   stop: (id: string) => call<{ stopped: boolean }>("POST", `/api/chats/${id}/stop`, {}),
   upload: (file: File) => {
@@ -654,4 +699,26 @@ export const api = {
     fd.append("file", file);
     return call<{ id: string; url: string; mime: string; size: number }>("POST", "/api/attachments", fd);
   },
+  /** Any file that isn't an image. `fetch` doesn't tell how far it is. */
+  uploadFile: (file: File, onProgress: (part: number) => void, signal: AbortSignal) =>
+    new Promise<Uploaded>((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open("POST", `/api/uploads?name=${encodeURIComponent(file.name)}`);
+      x.responseType = "json";
+      x.setRequestHeader("Content-Type", "application/octet-stream");
+      x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+      x.onload = () => {
+        const error = (x.response as { error?: { message?: string } } | null)?.error;
+        if (x.status === 401) signedOut();
+        if (x.status >= 200 && x.status < 300 && x.response) resolve(x.response as Uploaded);
+        else reject(new ApiError(x.status, error?.message ?? (x.status === 413 ? "This file is too large." : `HTTP ${x.status}`)));
+      };
+      x.onerror = () => reject(new Error("It couldn't be sent. Is it a folder, or is the connection gone?"));
+      signal.addEventListener("abort", () => x.abort(), { once: true });
+      x.send(file);
+    }),
+  /** Takes back one that isn't sent yet. */
+  dropUpload: (id: string) => call<{ ok: true }>("DELETE", `/api/attachments/${id}`),
+  uploadPart: (id: string, next: UploadPart["next"]) =>
+    call<UploadPart>("GET", `/api/attachments/${id}/part${next ? `?offset=${next.offset}${next.position !== undefined ? `&position=${next.position}` : ""}` : ""}`),
 };

@@ -171,3 +171,37 @@
   .file-in, .file-undo, .file-wait, .file-cover[data-state] { animation: none; }
   .file-ask, .file-bar, .file-switch-knob { transition: none; }
 }
+
+/* ---- a file of the user, in the message box and in the message ---- */
+.file-chip {
+  position: relative; display: flex; align-items: center; gap: 10px; width: 232px; max-width: 100%; height: 4rem; padding: 0 12px 0 10px; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--card); text-align: left; transition: border-color 150ms, background-color 150ms;
+}
+.file-chip:has(> .file-chip-remove) { padding-right: 30px; }
+.file-chip:has(> .file-card-button:enabled:hover) { background: color-mix(in srgb, var(--foreground) 3%, var(--card)); }
+.file-chip[data-open] { border-color: var(--ring); }
+.file-chip > .file-card-button:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+.file-chip > :is(.file-tile, .file-chip-text) { position: relative; pointer-events: none; }
+.file-chip-text { flex: 1 1 0; min-width: 0; }
+.file-chip-name, .file-chip-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-chip-name { font-size: 14px; line-height: 20px; font-weight: 500; }
+.file-chip-line { font-size: 13px; line-height: 18px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.file-chip-line.text-destructive { color: var(--destructive); }
+.file-chip-remove { position: absolute; top: 4px; right: 4px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 80%, transparent); color: var(--background); outline: none; }
+.file-chip-remove:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+.file-chip-bar { position: absolute; inset: auto 0 0; height: 2px; background: var(--primary); transform-origin: left; transition: transform 200ms ease-out; }
+
+/* ---- an uploaded file in the panel ---- */
+.upload-view { display: flex; flex-direction: column; min-height: 100%; }
+.upload-more { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 4px 18px calc(24px + env(safe-area-inset-bottom)); font-size: 13px; line-height: 18px; color: var(--muted-foreground); text-align: center; }
+.upload-picture { display: flex; flex: 1; align-items: center; justify-content: center; padding: 24px; min-height: 0; }
+.upload-picture img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.upload-view > .file-doc { width: 100%; }
+.upload-view:has(> .upload-code) { background: var(--code); }
+.upload-code { position: relative; flex: 1; }
+.upload-code > .file-scroll { position: static; overflow: visible; }
+.upload-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.upload-table :is(th, td) { max-width: 320px; padding: 6px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--border); text-align: left; }
+.upload-table th { position: sticky; top: 0; background: var(--card); font-weight: 500; }
+.upload-table :is(th, td):first-child { padding-left: 18px; }
+@media (prefers-reduced-motion: reduce) { .file-chip-bar { transition: none; } }

@@ -35,7 +35,9 @@ import { markersToLinks } from "@/lib/citations";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine, SummaryLine } from "./WebSteps";
 import { Later } from "./Later";
 import { FileCards, type FilesApi } from "@/files/FileCards";
+import { FileChip } from "@/files/FileChip";
 import { FilesPill } from "@/files/FilesPill";
+import { UploadPanel } from "@/files/UploadPanel";
 import { FileView, type FileViewProps } from "@/files/FileView";
 import { cardsOf, nameOf, sameTarget, type Target, withSteps } from "@/files/model";
 import { PanelHost } from "@/files/panel-host";
@@ -245,7 +247,9 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   const filesApi = useMemo<FilesApi>(() => ({
     files, shown, toggle,
     download: (id) => {
-      const path = files.find((f) => f.id === id || f.history.some((h) => h.id === id))?.path;
+      const file = files.find((f) => f.id === id || f.history.some((h) => h.id === id));
+      const path = file?.path;
+      if (file?.upload) return void window.location.assign(`/api/attachments/${file.upload.id}?save`);
       loadText(chatId, id).then((text) => saveFile(nameOf(path ?? "file.txt"), text), (err: Error) => notify(err.message));
     },
     answer: (path, ask, action) => fileAction(action, path, ask),
@@ -281,7 +285,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
                 )}
                 <Later far={i < view.messages.length - NEAR} text={m.content}>
                   {m.role === "user" ? (
-                    <UserMessage m={m} disabled={busy} onEdit={onEdit} onSwitch={onSwitch} />
+                    <UserMessage m={m} disabled={busy} onEdit={onEdit} onSwitch={onSwitch} files={filesApi} />
                   ) : (
                     <AssistantMessage
                       m={m}
@@ -322,7 +326,9 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
           setFileList(false);
         }}
       >
-        {(compact) => inPanel.current && (
+        {(compact) => inPanel.current && (inPanel.current.file?.upload && !inPanel.current.draft ? (
+          <UploadPanel key={`${chatId}/${inPanel.current.file.id}`} file={inPanel.current.file} compact={compact} onClose={() => setTarget(null)} />
+        ) : (
           <FileView
             key={`${chatId}/${inPanel.current.target.path}`}
             chatId={chatId}
@@ -334,7 +340,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
             onRestore={filesApi.restore}
             onClose={() => setTarget(null)}
           />
-        )}
+        ))}
       </PanelHost>
     </div>
   );
@@ -379,9 +385,10 @@ function Versions({ m, onSwitch, disabled }: { m: ChatMessage; onSwitch: (id: st
 }
 
 const UserMessage = memo(function UserMessage({
-  m, disabled, onEdit, onSwitch,
+  m, disabled, onEdit, onSwitch, files,
 }: {
   m: ChatMessage;
+  files: FilesApi;
   disabled: boolean;
   onEdit: (m: ChatMessage, text: string) => Promise<boolean>;
   onSwitch: (id: string) => void;
@@ -391,6 +398,8 @@ const UserMessage = memo(function UserMessage({
   const [preview, setPreview] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const pictures = m.attachments.filter((a) => a.mime.startsWith("image/"));
+  const others = m.attachments.filter((a) => !a.mime.startsWith("image/"));
 
   useEffect(() => {
     if (editing && ref.current) {
@@ -402,9 +411,9 @@ const UserMessage = memo(function UserMessage({
 
   return (
     <Message from="user" className="pt-2 pb-0">
-      {m.attachments.length > 0 && (
+      {pictures.length > 0 && (
         <div className="flex flex-wrap justify-end gap-2">
-          {m.attachments.map((a, i) => (
+          {pictures.map((a, i) => (
             <button
               key={a.id}
               type="button"
@@ -415,7 +424,17 @@ const UserMessage = memo(function UserMessage({
               <img src={a.url} alt="Attached image" className="max-h-56 max-w-[min(18rem,70vw)] rounded-2xl border object-cover" />
             </button>
           ))}
-          <ImagePreview images={m.attachments.map((a) => ({ src: a.url, alt: "Attached image" }))} at={preview} onAt={setPreview} />
+          <ImagePreview images={pictures.map((a) => ({ src: a.url, alt: "Attached image" }))} at={preview} onAt={setPreview} />
+        </div>
+      )}
+      {others.length > 0 && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {others.map((a) => {
+            // Where it is by now: it can have been moved, or deleted.
+            const now = files.files.find((f) => f.id === a.id && !f.deleted);
+            const target = now && { path: now.path, id: null };
+            return <FileChip key={a.id} path={now?.path ?? a.path ?? "file"} size={a.size ?? 0} upload={a.upload} open={!!target && sameTarget(files.shown, target)} onOpen={target && (() => files.toggle(target))} />;
+          })}
         </div>
       )}
       {editing ? (

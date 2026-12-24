@@ -567,6 +567,28 @@
 }
 @media (prefers-reduced-motion: reduce) { .searching { animation: none; } }
 
+/* A step's icon: the moving one lies over the still one and fades into it when the tool is done (step-looks.tsx). */
+.step-icon { display: inline-grid; flex-shrink: 0; place-items: center; }
+.step-icon > * { grid-area: 1 / 1; transition: opacity 250ms ease-out; }
+.step-icon-moving { display: grid; opacity: 0; }
+.step-icon-moving > svg { overflow: visible; }
+.step-icon[data-running] > :first-child { opacity: 0; }
+.step-icon[data-running] > .step-icon-moving { opacity: 1; }
+.step-icon:not([data-running]) .step-icon-moving * { animation-play-state: paused; }
+/* Looks closer; goes into the folder; lays one sheet beside the other; asks. */
+.step-looks { animation: step-looks 1.8s ease-in-out infinite; }
+@keyframes step-looks { 0%, 100% { transform: none; } 50% { transform: scale(1.16); } }
+.step-moves { animation: step-moves 1.4s ease-in-out infinite; }
+@keyframes step-moves { 0%, 100% { transform: none; } 45% { transform: translateX(2px); } }
+.step-copies { animation: step-copies 1.4s ease-in-out infinite; }
+@keyframes step-copies { 0%, 100% { transform: none; } 45% { transform: translate(-1.5px, -1.5px); } }
+.step-asks { animation: step-asks 1.6s ease-in-out infinite; }
+@keyframes step-asks { 0%, 40%, 100% { transform: none; } 10%, 30% { transform: rotate(-7deg); } 20% { transform: rotate(7deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .step-icon > * { transition: none; }
+  .step-looks, .step-moves, .step-copies, .step-asks { animation: none; }
+}
+
 /* The brain beside "Thinking": its lines draw themselves back and forth (BrainIcon.tsx). */
 [data-thinks] { overflow: visible; animation: brain-beat 2.8s ease-in-out infinite; }
 [data-thinks] :is(.brain-stem, .brain-side, .brain-top, .brain-low) { stroke-dasharray: 1 1; animation: brain-draw 2.8s ease-in-out infinite; }
