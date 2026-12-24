@@ -66,6 +66,16 @@ def end(why):
 class Pictures:
     def __init__(self):
         self.given, self.left = [], 0
+        self.saved = []  # figures that the code saved: it means them to be seen, also when it closes them then
+        self.quiet = False
+
+    def save(self, fig):
+        if any(f is fig for f in self.saved):
+            return
+        if len(self.saved) < PICTURES:
+            self.saved.append(fig)
+        else:
+            self.left += 1
 
     def add(self, make):
         if len(self.given) >= PICTURES:
@@ -90,8 +100,14 @@ class Pictures:
     def figure(self, fig):
         def make():
             to = io.BytesIO()
+            size, box = fig.get_size_inches(), None
+            # With what stands beside the axes, and without empty edges; unless something is far away from the rest.
+            around = fig.get_tightbbox()
+            if 0 < around.width <= 2 * size[0] and 0 < around.height <= 2 * size[1]:
+                box = around.padded(0.2)
+                size = box.width, box.height
             # As sharp as fits: however large somebody makes a figure, it's drawn at this size.
-            fig.savefig(to, format="png", dpi=min(150, SIDE / max(*fig.get_size_inches(), 0.1)))
+            fig.savefig(to, format="png", dpi=min(150, (SIDE - 2) / max(*size, 0.1)), bbox_inches=box)
             return to.getvalue()
         self.add(make)
 
@@ -112,9 +128,32 @@ def prepare():
     plt.close("all")
     plt.show = lambda *a, **k: None  # figures left open are shown at the end
     Image.Image.show = lambda self, *a, **k: pictures.image(self)
+    # What is saved is shown too: there's no other place where it could go.
+    from matplotlib.figure import Figure
+    save_figure, save_image, open_image = Figure.savefig, Image.Image.save, Image.open
+
+    def savefig(self, *a, **k):
+        was, pictures.quiet = pictures.quiet, True
+        try:
+            return save_figure(self, *a, **k)
+        finally:
+            pictures.quiet = was
+            if not was:
+                pictures.save(self)
+
+    def save(self, fp, *a, **k):
+        r = save_image(self, fp, *a, **k)
+        if not pictures.quiet and isinstance(fp, (str, os.PathLike)):
+            pictures.image(self)
+        return r
+
+    Figure.savefig, Image.Image.save = savefig, save
+    # (Pillow takes bytes for the name of a file.)
+    Image.open = lambda fp, *a, **k: open_image(io.BytesIO(fp) if isinstance(fp, bytes) else fp, *a, **k)
     warnings.resetwarnings()
     warnings.simplefilter("default")
-    warnings.filterwarnings("ignore", module=r"(?!__main__)")
+    for kind in (DeprecationWarning, PendingDeprecationWarning, FutureWarning, ResourceWarning):
+        warnings.simplefilter("ignore", kind)
 
 
 GONE = ("js", "pyodide_js", "pyodide", "_pyodide", "_pyodide_core", "pyodide_http", "micropip", "ctypes", "_ctypes", "webbrowser")
@@ -183,13 +222,37 @@ def value(v):
         send("value", s=short(repr(v), 20_000).encode("utf-8", "replace").decode())
 
 
+class Content(bytes):
+    """The bytes of a file, which can also be read like an open file: pd.read_csv(files[name]), Image.open(files[name])."""
+    mode = "rb"
+
+    def __getattr__(self, name):
+        if name.startswith("__") or not hasattr(io.BytesIO, name):
+            raise AttributeError(f"'bytes' object has no attribute {name!r}")
+        f = self.__dict__.get("_open")
+        if f is None or f.closed:
+            f = self.__dict__["_open"] = io.BytesIO(self)
+        return getattr(f, name)
+
+
 class Files(dict):
     """What was handed in, by name; the last part of a path is enough when it's clear."""
 
-    def __missing__(self, name):
-        same = [n for n in self if n.rsplit("/", 1)[-1] == str(name).rsplit("/", 1)[-1]]
-        if len(same) == 1:
-            return self[same[0]]
+    def __getitem__(self, name):
+        if name not in self:
+            same = [n for n in self if n.rsplit("/", 1)[-1] == str(name).rsplit("/", 1)[-1]]
+            name = same[0] if len(same) == 1 else self._missing(name)
+        content = super().__getitem__(name)
+        getattr(content, "__dict__", {}).pop("_open", None)  # each time from its beginning
+        return content
+
+    def get(self, name, default=None):
+        try:
+            return self[name]
+        except KeyError:
+            return default
+
+    def _missing(self, name):
         raise KeyError(f"{name} wasn't handed in; there is {', '.join(self) or 'nothing'}")
 
 
@@ -198,7 +261,7 @@ def run(code, files):
     sys.stdout, sys.stderr, sys.stdin = Printed("out"), Printed("err"), io.StringIO()
     sys.argv = [NAME]
     linecache.cache[NAME] = (len(code), None, code.splitlines(True), NAME)
-    space = {"__name__": "__main__", "__builtins__": builtins, "files": Files(files)}
+    space = {"__name__": "__main__", "__builtins__": builtins, "files": Files({n: Content(b) for n, b in files.items()})}
     why = "done"
     reserve = bytearray(16 * 1024 * 1024)  # to be able to say so when memory has run out
     try:
@@ -221,8 +284,10 @@ def run(code, files):
         send("error", s=explain(err).encode("utf-8", "replace").decode())
         err.__traceback__ = None
     try:
-        for n in plt.get_fignums():
-            pictures.figure(plt.figure(n))
+        pictures.quiet = True
+        last = [plt.figure(n) for n in plt.get_fignums()]
+        for fig in [*pictures.saved, *(f for f in last if not any(f is s for s in pictures.saved))]:
+            pictures.figure(fig)
         for png in pictures.given:
             send("picture", s=base64.b64encode(png).decode())
         if pictures.left:

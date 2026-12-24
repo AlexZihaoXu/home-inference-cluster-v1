@@ -121,6 +121,9 @@ describe("run_python", () => {
     // One sheet named, or the name as plain text: models do that.
     m = await say(id, { code: "x", files: "uploads/s.xlsx!Two" });
     expect(m.steps[0].view.files).toEqual(["uploads/s.xlsx"]);
+    // Not named, but plain from the code.
+    m = await say(id, { code: `x files["t.csv"] files.get('uploads/s.xlsx!One') files["no.csv"]` });
+    expect(m.steps[0].view.files).toEqual(["uploads/t.csv", "uploads/s.xlsx"]);
     const before = jobs.length;
     m = await say(id, { code: "x", files: ["sales.csv"] });
     expect(m.content).toContain("File not found: sales.csv. Files in this chat: uploads/s.xlsx, uploads/t.csv.");
@@ -136,7 +139,7 @@ describe("run_python", () => {
     const before = onDisk();
     const id = await newChat();
     const m = await say(id, { code: "plot" });
-    expect(m.content).toContain("drawn\n[2 pictures, which the user sees too.]");
+    expect(m.content).toContain("drawn\n[2 pictures. The user sees them above your answer and can download them there, so don't link to a file.]");
     const [a, b] = m.steps[0].view.pictures;
     expect(a).toEqual({ id: a.id, width: 40, height: 30 });
     const shown = await me(`${base}/api/attachments/${a.id}`);
@@ -219,5 +222,5 @@ test("without the container's address there is no such tool", async () => {
 
 test("what the tool costs in every request stays small", () => {
   const t = makePythonTool({} as never);
-  expect(JSON.stringify({ name: t.name, description: t.description, parameters: t.parameters }).length).toBeLessThan(1150);
+  expect(JSON.stringify({ name: t.name, description: t.description, parameters: t.parameters }).length).toBeLessThan(1250);
 });

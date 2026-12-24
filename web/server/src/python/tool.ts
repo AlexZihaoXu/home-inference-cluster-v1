@@ -16,7 +16,7 @@ const NOTICED_MS = 400;
 
 const DESCRIPTION =
   "Run Python 3.14 to calculate, check numbers, work through data or plot it. Has numpy, pandas, sympy, matplotlib and Pillow. Not for what you can work out at a glance. " +
-  "No files, no internet, nothing to install, and each run starts empty. Print what you need; the last expression's value comes back too. The user sees figures left open, and Pillow images that are the last value, as pictures.";
+  "No files, no internet, nothing to install; each run starts empty and is stopped after 30 s. Print what you need; the last expression's value comes back too. The user sees every matplotlib figure, and Pillow images that are saved or the last value, as pictures to download.";
 
 export interface PythonTool {
   python: Python;
@@ -38,7 +38,7 @@ export function makePythonTool(o: PythonTool): AgentTool {
       type: "object", required: ["code"],
       properties: {
         code: { type: "string", description: "The Python code" },
-        files: { type: "array", items: { type: "string" }, description: 'Files of this chat that the code needs, such as ["uploads/a.csv"]. In the code, files["uploads/a.csv"] is the content as bytes. Of documents it is their text; a spreadsheet gives each sheet as files["uploads/a.xlsx!Sheet1"], with tabs.' },
+        files: { type: "array", items: { type: "string" }, description: 'Files of this chat that the code needs, such as ["uploads/a.csv"]. In the code, files["uploads/a.csv"] is the content: bytes that can also be read like an open file. Of documents it is their text; a spreadsheet gives each sheet as files["uploads/a.xlsx!Sheet1"], with tabs.' },
       },
     },
     async execute(_id, params, signal, onUpdate): Promise<AgentToolResult<Details>> {
@@ -53,7 +53,7 @@ export function makePythonTool(o: PythonTool): AgentTool {
       try {
         const code = typeof args.code === "string" ? args.code : "";
         if (!code.trim()) throw new Error("code is required.");
-        const given = await contents(o.space, names);
+        const given = await contents(o.space, [...names, ...named(code, o.space)]);
         files = given.paths;
         const r = await o.python.run(o.person, code, given.files, { signal, onStage: (s) => stages.at(s) });
         const base: PythonView = {
@@ -89,7 +89,8 @@ export function makePythonTool(o: PythonTool): AgentTool {
 
 /** What the model reads. */
 function textOf(r: PythonResult, notes: readonly string[], pictures: number, seen: boolean): string {
-  const shown = pictures ? [`${pictures === 1 ? "1 picture, which the user sees" : `${pictures} pictures, which the user sees`}${seen ? " too" : pictures === 1 ? ". You can't see it" : ". You can't see them"}.`] : [];
+  const [it, them] = pictures === 1 ? ["it", "1 picture"] : ["them", `${pictures} pictures`];
+  const shown = pictures ? [`${them}. The user sees ${it} above your answer and can download ${it} there, so don't link to a file.${seen ? "" : ` You can't see ${it}.`}`] : [];
   const parts = [r.output.replace(/\n+$/, ""), r.value ?? "", r.error ?? "", ...[...notes, ...shown].map((n) => `[${n}]`)].filter(Boolean);
   return parts.join("\n") || "(Nothing was printed.)";
 }
@@ -112,6 +113,17 @@ class Stages {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
+}
+
+/** Files that the code takes from `files` by a name that is one, for a model that forgot to say so. */
+function named(code: string, space: FileSpace): string[] {
+  const all = space.files.list().map((f) => f.path);
+  return [...code.matchAll(/\bfiles\s*(?:\[|\.get\()\s*(["'])([^"'\n]{1,200})\1/g)].flatMap(([, , raw]) => {
+    const name = raw!.split("!")[0]!;
+    if (all.includes(name)) return [name];
+    const same = all.filter((p) => p.split("/").pop() === name);
+    return same.length === 1 ? same : [];
+  });
 }
 
 /** The files by name: a text in UTF-8, of a document its text, anything else as it is. */

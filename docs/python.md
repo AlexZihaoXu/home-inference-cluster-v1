@@ -7,7 +7,7 @@ WebAssembly, inside a container that has none of these either.
 - **What goes in:** the code, and the content of the chat's files that the model names, as bytes in `files` (`files["uploads/a.csv"]`). Of a document
   it's the text, and a spreadsheet gives each sheet on its own (`files["uploads/a.xlsx!Sheet1"]`, with tabs). At most 20 MB together.
 - **What comes out:** what was printed, the last expression's value, the traceback of an error, and up to 4 pictures: matplotlib figures
-  left open, and Pillow images that are shown or are the last value.
+  that are left open or saved, and Pillow images that are shown, saved or the last value.
 - **Limits:** 30 s, 512 MB for Python, output cut at 2,000 lines or 50 KB, pictures at most 1,600 pixels wide or high and 4 MB each.
 - **Every run starts fresh.** `open("x", "w")` works, but writes into the run's own memory, and is gone with it.
 - **Turns:** two runs at the same time, one per person. Others wait, up to 90 s.

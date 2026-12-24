@@ -56,7 +56,16 @@ test("numpy, sympy, pandas and their versions", async () => {
 test("figures left open are pictures, also after show(), closed ones not", async () => {
   const r = await run("import matplotlib.pyplot as plt\nplt.plot([1, 2])\nplt.show()\nf = plt.figure(); plt.close(f)\nplt.figure(); plt.bar(['ä', '数'], [1, 2])");
   is([r.pictures.length, r.why, r.left], [2, "done", 0]);
-  is(size(r.pictures[0]!), [960, 720]);
+  const [w, h] = size(r.pictures[0]!);
+  if (w! < 700 || w! > 1000 || h! < 500 || h! > 800) throw new Error(`${w} x ${h}`);
+});
+test("what is saved is shown too, once, also when it's closed then", async () => {
+  const r = await run("import matplotlib.pyplot as plt, io\nfrom PIL import Image\nf, ax = plt.subplots(); ax.plot([1, 2]); ax.set_title('t', y=1.2)\nf.savefig('a.png', dpi=300); f.savefig(io.BytesIO()); plt.close(f)\ng = plt.figure(); plt.savefig('b.png')\nImage.new('L', (50, 20)).save('c.png')\nImage.new('L', (50, 20)).save(io.BytesIO(), 'PNG')");
+  is([r.pictures.length, r.error, r.why, size(r.pictures[0]!)], [3, undefined, "done", [50, 20]]);
+});
+test("something far outside of a figure doesn't make it huge", async () => {
+  const r = await run("import matplotlib.pyplot as plt\nplt.plot([1, 2])\nplt.text(1e6, 1e6, 'far')\nplt.text(1.5, 1.5, 'near')");
+  is([r.pictures.length, r.why, Math.max(...size(r.pictures[0]!)) <= 1600], [1, "done", true]);
 });
 test("a PIL image as the last value, or shown", async () => {
   const r = await run("from PIL import Image\nImage.new('RGB', (30, 20), 'red').show()\nImage.new('CMYK', (40, 10))");
@@ -68,6 +77,11 @@ test("content of files as values", async () => {
   ]);
   is([r.out, r.value], ["b'\\x00\\xff\\n' ['raw', 'up/ä/b.csv'] True\n", "np.int64(4)"]);
   has((await run("files['c.csv']", [{ name: "raw", bytes: new Uint8Array(1) }])).error, "c.csv wasn't handed in; there is raw");
+});
+test("content can be read like a file, more than once", async () => {
+  const r = await run("import pandas as pd, io\nfrom PIL import Image\nb = io.BytesIO(); Image.new('L', (7, 5)).save(b, 'PNG')\nf = files['a.csv']\nprint(pd.read_csv(f).x.sum(), pd.read_csv(files['a.csv']).y.sum(), pd.read_csv(files.get('a.csv')).y.sum(), files.get('b'), f.decode().split()[0], len(f), type(f)(b.getvalue()) == b.getvalue(), Image.open(type(f)(b.getvalue())).size, f[:1])\nf.nothing", [{ name: "a.csv", bytes: new TextEncoder().encode("x,y\n1,2\n3,4\n") }]);
+  is(r.out, "4 6 6 None x,y 12 True (7, 5) b'x'\n");
+  has(r.error, "'bytes' object has no attribute 'nothing'");
 });
 test("a word that helps when something isn't here", async () => {
   has((await run("open('a.csv')")).error, "There are no files here.");
