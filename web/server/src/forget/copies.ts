@@ -1,8 +1,8 @@
-// `index.js clean-backups <folder>`: takes deleted chats out of the copies of the database (backup.ts), in a process of its own,
-// started by the app (forgotten.ts). The chats' ids come as JSON on standard input, what became of it goes as JSON to standard
+// `index.js clean-backups <folder>`: takes deleted chats and artifacts out of the copies of the database (backup.ts), in a process
+// of its own, started by the app (forgotten.ts). Their ids come as JSON on standard input, what became of it goes as JSON to standard
 // output.
 //
-// Only the chats that are named go: never "all that the app doesn't have", so that a broken or empty database can't empty the
+// Only what is named goes: never "all that the app doesn't have", so that a broken or empty database can't empty the
 // copies. A copy is written anew beside the old one, checked, and then takes its place in one step, with its name and date. So a
 // stop at any point leaves each copy as it was or as it should be, and doing it all again is always right.
 
@@ -30,16 +30,18 @@ async function hashOf(...streams: Array<NodeJS.ReadableStream | NodeJS.ReadWrite
   return h.digest("hex");
 }
 
-/** Takes the chats out of an unpacked copy. Returns how many there were, and the files that it still needs. */
-function takeOut(file: string, chats: readonly string[]): { found: number; files: string[] } {
+/** Takes chats and artifacts out of an unpacked copy. Returns how many there were, and the files that it still needs. */
+function takeOut(file: string, gone: readonly string[]): { found: number; files: string[] } {
   const db = new Database(file, { readwrite: true, strict: true });
   try {
     db.exec("PRAGMA journal_mode = DELETE; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON");
-    const ids = JSON.stringify(chats);
-    const found = db.query<{ n: number }, [string]>("SELECT count(*) AS n FROM chats WHERE id IN (SELECT value FROM json_each(?))").get(ids)!.n;
+    const ids = JSON.stringify(gone);
+    // An older copy has no artifacts.
+    const tables = ["chats", "artifacts"].filter((t) => db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t));
+    const found = tables.reduce((n, t) => n + db.query<{ n: number }, [string]>(`SELECT count(*) AS n FROM ${t} WHERE id IN (SELECT value FROM json_each(?))`).get(ids)!.n, 0);
     if (found) {
       db.transaction(() => {
-        db.query("DELETE FROM chats WHERE id IN (SELECT value FROM json_each(?))").run(ids); // and all that hangs on them
+        for (const t of tables) db.query(`DELETE FROM ${t} WHERE id IN (SELECT value FROM json_each(?))`).run(ids); // and all that hangs on them
         forgetNotes(db);
       })();
       db.exec("VACUUM");

@@ -86,7 +86,7 @@ export class Outside {
 
   private answer(req: Request, server: Server<unknown>, url: URL): Response | Promise<Response> {
     const match = matchRoute(this.routes, req.method, url.pathname);
-    if (match === 404) throw new ApiError(404, "unknown_url", "There is nothing at this address. This API has GET /v1/models and POST /v1/chat/completions.");
+    if (match === 404) throw new ApiError(404, "unknown_url", "There is nothing at this address. This API has GET /v1/models, POST /v1/chat/completions and /v1/artifacts.");
     if (match === 405) throw new ApiError(405, "method_not_allowed", "This address doesn't take this method.");
     const key = this.keyOf(req, server);
     return match.route.run({ req, server, url, params: match.params, body: {} }, null, null, key);

@@ -17,6 +17,10 @@ import { partText, readCells, readParts } from "./files/parts.ts";
 import { readHex, readText } from "./files/reading.ts";
 import { fileNote, Files, type Upload } from "./files/state.ts";
 import { type Delta, delta, sum } from "./files/delta.ts";
+import { ArtifactFeed } from "./artifacts/feed.ts";
+import { artifactKeyRoutes, artifactRoutes } from "./artifacts/routes.ts";
+import { Artifacts } from "./artifacts/store.ts";
+import { makeArtifactTools } from "./artifacts/tools.ts";
 import { FileSpace, LIMITS, makeFileTools } from "./files/tools.ts";
 import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
 import { cameOverHttp, toHttps } from "./https.ts";
@@ -214,15 +218,18 @@ export function createApp(
   });
   const node = opts.node ?? new NodeClient(nodes, config.maxOutputTokens);
   const keys = new Keys(store.db, opts.now);
+  const artifacts: Artifacts = new Artifacts(store.db, opts.now, (userId, ids) => artifactFeed.changed(userId, ids));
+  const artifactFeed = new ArtifactFeed(clock, (userId, id) => artifacts.get(userId, id));
   const remoteRows = new RemoteRows(store.db, opts.now);
   const carry = new Carry();
+  const refused = (keyId: string) => { const k = keys.stillWorks(keyId); return typeof k === "string" ? REFUSED[k] : null; };
   const remote = new Hub({
     rows: remoteRows, keys, clock, times: opts.remoteTimes,
     person: (id) => ({ id, name: accounts.user(id)?.name ?? "" }),
     keyOf: (given, address) => outside.keyFor(given, address),
-    refused: (id) => { const k = keys.stillWorks(id); return typeof k === "string" ? REFUSED[k] : null; },
+    refused,
   });
-  const outside: Outside = new Outside({ config, keys, pool: nodes, models, clock, quiet: opts.quiet, more: remoteKeyRoutes({ hub: remote, carry, rows: remoteRows }) });
+  const outside: Outside = new Outside({ config, keys, pool: nodes, models, clock, quiet: opts.quiet, more: [...remoteKeyRoutes({ hub: remote, carry, rows: remoteRows }), ...artifactKeyRoutes({ artifacts, clock, refused })] });
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
   // The web tools send their requests through the nodes that have web access switched on and working, else from here.
@@ -463,6 +470,7 @@ export function createApp(
       // (and from this reply's own searches, added as they come in).
       const seen = { pictures: node.status().images, room: { left: REQUEST_IMAGES - images.size } };
       const tools = makeFileTools(space, seen);
+      if (!chat.incognito) tools.push(...makeArtifactTools({ artifacts, space, person: chat.user_id, chat: chat.id, message: a.id }));
       if (opts.python) tools.push(makePythonTool({ python: opts.python, space, person: chat.user_id, ...seen, keep: (png) => uploads.keepPicture(png, chat.user_id, a.id) }));
       if (web) {
         const allowed = new AllowedLinks();
@@ -493,8 +501,25 @@ export function createApp(
   const removeFiles = (files: readonly string[]) => uploads.remove(files);
 
   function deleteChat(id: string) {
+    const from = artifacts.touchedIn(id);
     removeFiles(store.deleteChat(id));
     photos.removeOrphans();
+    for (const a of from) artifactFeed.changed(a.user, [a.id]); // they stay, but no longer say from which chat
+  }
+
+  function deleteArtifact(id: string) {
+    const user = artifacts.ownerOf(id);
+    if (user) artifacts.remove(user, [id]);
+  }
+
+  /** A state of a file of the chat, wherever in the chat it is. */
+  function fileState(chat: ChatRow, id: string) {
+    const f = store.fileText(chat.id, id);
+    if (!f) return null;
+    const message = store.fileRows(chat.id).find((r) => r.id === id)!.message_id;
+    const space = fileSpace(chat, new Tree(store.messagesOf(chat.id)).pathTo(message), message);
+    const holder = space.files.holderOf(id);
+    return { path: holder?.path ?? f.path, title: holder?.title ?? null, content: f.content, states: space.statesOf(id) };
   }
 
   /** Images of deleted accounts: also those that a stop of the server left behind. */
@@ -526,6 +551,11 @@ export function createApp(
   const streams = new Map<() => void, { session: string; user: string; admin?: boolean }>();
   function assertRoomForStream(userId: string) {
     if ([...streams.values()].filter((s) => s.user === userId).length >= STREAMS_AT_ONCE) throw new HttpError(429, "This app is open in too many tabs or windows of yours. Close some, and it goes on here.", undefined, { "Retry-After": "5" });
+  }
+  function follow(me: Me, close: () => void): () => void {
+    assertRoomForStream(me.user.id);
+    streams.set(close, { session: me.session, user: me.user.id });
+    return () => void streams.delete(close);
   }
   function sessionsEnded() {
     const users = new Map<string, ReturnType<Accounts["sessionUser"]>>();
@@ -1069,12 +1099,10 @@ export function createApp(
     ...shareRoutes({ config, store, shares, accounts, cookie, settings, clock }),
     ...remoteRoutes({
       hub: remote, carry, rows: remoteRows, clock,
-      follow: (me, close) => {
-        assertRoomForStream(me.user.id);
-        streams.set(close, { session: me.session, user: me.user.id });
-        return () => void streams.delete(close);
-      },
+      follow,
     }),
+
+    ...artifactRoutes({ artifacts, feed: artifactFeed, clock, follow, file: fileState }),
 
     signedIn("GET", "/api/bootstrap", async () => {
       // Only right after the start is there anything to wait for, and not for long: a node can be dead.
@@ -1117,8 +1145,10 @@ export function createApp(
       if (typeof body.pinned === "boolean") store.setPinned(chat.id, body.pinned);
       return json({ chat: chatSummary(store.getChat(chat.id, chat.user_id)!) });
     }),
-    ownChat("DELETE", "/api/chats/:chat", (_c, chat) => {
+    // `?artifacts=1`: with those that began in it, else they stay (how many: GET .../artifacts).
+    ownChat("DELETE", "/api/chats/:chat", (c, chat, me) => {
       runs.forget(chat.id);
+      if (c.url.searchParams.get("artifacts") === "1") artifacts.remove(me.user.id, artifacts.begunIn(me.user.id, chat.id));
       deleteChat(chat.id);
       return json({ ok: true });
     }),
@@ -1169,7 +1199,7 @@ export function createApp(
   const inApp = routes.filter((r) => r.rule !== "api-key");
 
   removeLeftFiles();
-  forgotten.apply(deleteChat);
+  forgotten.apply(deleteChat, deleteArtifact);
 
   return {
     store,
@@ -1241,6 +1271,7 @@ export function createApp(
       photos.shutdown();
       clearInterval(streamCheck);
       remote.shutdown();
+      artifactFeed.shutdown();
       runs.shutdown();
       await nodes.shutdown();
       forgotten.shutdown();

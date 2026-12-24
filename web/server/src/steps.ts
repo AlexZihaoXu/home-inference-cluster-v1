@@ -25,7 +25,33 @@ export type StepView =
   | { kind: "search"; query: string; results: FoundPage[]; error?: string }
   | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string; id?: string }
   | FileView
-  | PythonView;
+  | PythonView
+  | ArtifactStep;
+
+/** What a reply did with the person's artifacts (artifacts/tools.ts). */
+export interface ArtifactStep {
+  kind: "artifact";
+  op: "publish" | "list" | "open";
+  /** The artifact, and the version that was made or opened. */
+  id?: string;
+  title?: string;
+  name?: string;
+  v?: number;
+  /** publish: it wasn't there before. */
+  created?: boolean;
+  /** publish: that version is the same text, so none was made. */
+  same?: boolean;
+  /** The chat's file: its path, and the state that was published or made. */
+  path?: string;
+  file?: string;
+  /** publish, of one that was there: lines. */
+  added?: number;
+  removed?: number;
+  /** list: what for, and how many there are. */
+  query?: string;
+  count?: number;
+  error?: string;
+}
 
 /** A run of Python (python/tool.ts). The code is in the call's arguments. */
 export interface PythonView {

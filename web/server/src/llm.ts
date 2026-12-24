@@ -17,6 +17,7 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import { ARTIFACTS_PROMPT } from "./artifacts/prompt.ts";
 import { FILES_PROMPT } from "./files/prompt.ts";
 import { cleanTitle as fileTitle } from "./files/tools.ts";
 import type { NodePool, Reply } from "./nodes/pool.ts";
@@ -180,10 +181,10 @@ const STYLE_PROMPT =
 const FIRST_PROMPT = `# Answer first, then work
 When a reply takes tools or long thinking, first write the user one short sentence on what you're going to do, such as "I'll get the current scores for both.": after a moment's thought, before the first tool call. Then think and work as long as it takes. Do it once, not before each step. When you can simply answer, just answer.`;
 
-/** `web`, `widgets`, `files`: which of them this request can use. */
-export function systemPrompt(now = new Date(), web = false, widgets = false, files = false): string {
+/** `web`, `widgets`, `files`, `artifacts`: which of them this request can use. */
+export function systemPrompt(now = new Date(), web = false, widgets = false, files = false, artifacts = false): string {
   const base = `You are a helpful assistant. ${STYLE_PROMPT} Current date: ${now.toISOString().slice(0, 10)}.`;
-  return [base, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(web || files ? [FIRST_PROMPT] : [])].join("\n\n");
+  return [base, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(artifacts ? [ARTIFACTS_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(web || files ? [FIRST_PROMPT] : [])].join("\n\n");
 }
 
 /** Whether a chunk of the node's stream brings something written: the node sends one for each token. */
@@ -298,7 +299,7 @@ export class NodeClient {
     const has = (name: string) => tools.some((t) => t.name === name);
     const agent = new Agent({
       initialState: {
-        systemPrompt: systemPrompt(new Date(), has("web_search"), opts.widgets === true, has("write")),
+        systemPrompt: systemPrompt(new Date(), has("web_search"), opts.widgets === true, has("write"), has("publish_artifact")),
         model,
         thinkingLevel: toPiLevel(opts.effort),
         tools,

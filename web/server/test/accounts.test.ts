@@ -15,6 +15,7 @@ import { parseConfig } from "../src/config.ts";
 import { migrate } from "../src/db.ts";
 import type { NodeClient } from "../src/llm.ts";
 import { drawPng } from "../src/photos/stub.ts";
+import { Artifacts } from "../src/artifacts/store.ts";
 import { RemoteRows } from "../src/remote/rows.ts";
 
 const DAY = 86_400_000;
@@ -648,6 +649,10 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "DELETE /v1/remote/device": { rule: "api-key" },
   "GET /v1/remote/files/:id": { rule: "api-key" },
   "POST /v1/remote/files/:id": { rule: "api-key" },
+  "GET /v1/artifacts": { rule: "api-key" },
+  "POST /v1/artifacts": { rule: "api-key" },
+  "GET /v1/artifacts/:id": { rule: "api-key" },
+  "POST /v1/artifacts/:id": { rule: "api-key" },
   "GET /api/chats": { rule: "own-data" },
   "GET /api/chats/search": { rule: "own-data" },
   "POST /api/chats": { rule: "own-data", body: {} },
@@ -672,6 +677,16 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "POST /api/chats/:chat/stop": { rule: "own-thing", body: {} },
   "GET /api/chats/:chat/stream": { rule: "own-thing" },
   "DELETE /api/chats/:chat": { rule: "own-thing" },
+  // Artifacts (artifacts.test.ts).
+  "GET /api/artifacts": { rule: "own-data" },
+  "GET /api/artifacts/stream": { rule: "own-data" },
+  "GET /api/artifacts/:id": { rule: "own-thing" },
+  "GET /api/artifacts/:id/text": { rule: "own-thing" },
+  "PATCH /api/artifacts/:id": { rule: "own-thing", body: { title: "taken" } },
+  "POST /api/artifacts/:id/restore": { rule: "own-thing", body: { version: 1 } },
+  "DELETE /api/artifacts/:id": { rule: "own-thing" },
+  "GET /api/chats/:chat/artifacts": { rule: "own-thing" },
+  "POST /api/chats/:chat/artifacts": { rule: "own-thing", body: { file: "FILE" } },
   // Shared files (the visitors' two routes: shares.test.ts).
   "GET /api/shared/:token": { rule: "anyone" },
   "GET /api/shared/:token/download": { rule: "anyone" },
@@ -735,15 +750,16 @@ describe("every route", () => {
   let share = { id: "", person: "" };
   let file = "";
   let apiKey = "";
+  let artifact = "";
   let remote = { id: "", device_id: "" };
   /** The path and body of a route, filled in with Ada's things. */
   const real = (key: string, body?: object) => {
     const [method, path] = key.split(" ") as [string, string];
-    const id = path.includes("attachments") ? image : path.includes("/api/photos") ? picture : path.includes("/api/shares") ? share.id : path.includes("/remote/devices") ? remote.device_id : path.includes("/api/remote") ? remote.id : path.includes("/api/keys") ? apiKey : path.includes("/nodes/") ? s.app.nodes.all()[0]!.id : a.id;
+    const id = path.includes("attachments") ? image : path.includes("/api/photos") ? picture : path.includes("/api/shares") ? share.id : path.includes("/remote/devices") ? remote.device_id : path.includes("/api/remote") ? remote.id : path.includes("/api/keys") ? apiKey : path.includes("/api/artifacts") ? artifact : path.includes("/nodes/") ? s.app.nodes.all()[0]!.id : a.id;
     const query = path.endsWith("search") ? "?q=secret" : path.endsWith("site-icon") ? "?host=example.com" : path.endsWith("/files") ? "?id=x" : path.endsWith("/output") ? "?program=bg-1" : path.endsWith("/photos") ? `?message=${c.messageId}&query=x` : "";
     return { method, path: path.replace(":chat", c.id).replace(":id", id).replace(":n", "0").replace(":person", share.person).replace(":key", apiKey) + query, body: body && JSON.parse(JSON.stringify(body).replace("MESSAGE", c.messageId).replace("FILE", file)) };
   };
-  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "shares", "share_people", "remote_sessions", "api_keys", "usage", "usage_lines", "models", "settings", "nodes", "node_changes"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
+  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "shares", "share_people", "remote_sessions", "api_keys", "artifacts", "artifact_versions", "usage", "usage_lines", "models", "settings", "nodes", "node_changes"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
   const setUp = async () => {
     s = new Site();
     a = await s.admin();
@@ -759,6 +775,9 @@ describe("every route", () => {
     const { body } = await a.post(`/api/chats/${c.id}/shares`, { file: add("a.md"), access: "people" });
     share = { id: body.share.id, person: (await a.post(`/api/shares/${body.share.id}/people`, { email: "cleo@example.com" })).body.share.people[0].id };
     file = add("b.md");
+    const own = new Artifacts(s.app.store.db);
+    artifact = own.create(a.id, { content: "secret", name: "a.md", source: { kind: "key", key: apiKey } }).id;
+    own.update(a.id, artifact, 1, { content: "secret 2", source: { kind: "key", key: apiKey } });
   };
 
   test("has a rule here, the same as in the code", async () => {
@@ -797,7 +816,7 @@ describe("every route", () => {
       const got = await b.ask(q.method, q.path, q.body);
       expect([key, got.status]).toEqual([key, r.rule === "admin" ? 403 : 404]);
       // The same as for something that never was.
-      if (r.rule === "own-thing") expect(got.body).toEqual((await b.ask(q.method, q.path.replace(c.id, "nothing").replace(image, "nothing").replace(picture, "nothing").replace(share.id, "nothing").replace(apiKey, "nothing").replace(remote.id, "nothing").replace(remote.device_id, "nothing"), q.body)).body);
+      if (r.rule === "own-thing") expect(got.body).toEqual((await b.ask(q.method, q.path.replace(c.id, "nothing").replace(image, "nothing").replace(picture, "nothing").replace(share.id, "nothing").replace(apiKey, "nothing").replace(artifact, "nothing").replace(remote.id, "nothing").replace(remote.device_id, "nothing"), q.body)).body);
     }
     expect(dump()).toBe(before);
     // The owner gets all of them.

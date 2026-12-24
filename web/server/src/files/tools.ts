@@ -175,6 +175,26 @@ export class FileSpace {
     return this.need(target);
   }
 
+  /** A text from elsewhere (an artifact), as a file of the model's from then on: it can be as long as one that is edited. */
+  bring(path: string, content: string, title: string | null): FileState {
+    const size = byteLength(content);
+    if (size > this.limits.edited) throw new Error(`This is ${formatSize(size)}, over the limit of ${formatSize(this.limits.edited)} for one file.`);
+    if (!this.files.get(path)) {
+      checkTextName(path);
+      this.room(path);
+    }
+    this.fitsIn(size);
+    this.change({ path, op: "write", content, versions: true, title }, size, countLines(content));
+    return this.need(path);
+  }
+
+  /** The states that a file's text came from, the newest first, as far back as it goes on this path. */
+  statesOf(id: string): string[] {
+    const out = [id];
+    for (let at = this.files.was.get(id); at !== undefined; at = this.files.was.get(at)) out.push(at);
+    return out;
+  }
+
   /** A file or a folder to another name or place. */
   move(from: string, to: unknown, byUser = false): string {
     const folder = !this.files.get(from) && this.files.isFolder(from);
@@ -463,8 +483,12 @@ export function makeFileTools(space: FileSpace, o: { pictures: boolean; room?: {
 
 export const FILE_TOOLS: ReadonlySet<string> = new Set(["read", "ls", "view", "search", "write", "edit", "move", "copy", "delete"]);
 
+/** artifacts/tools.ts. */
+export const ARTIFACT_TOOLS: ReadonlySet<string> = new Set(["publish_artifact", "list_artifacts", "open_artifact"]);
+
 /** A call's arguments as the browser gets them: no file contents. */
 export function shortArgs(name: string, args: Record<string, unknown>): Record<string, unknown> {
+  if (ARTIFACT_TOOLS.has(name)) return Object.fromEntries(["path", "title", "query", "artifact"].flatMap((k) => (typeof args[k] === "string" ? [[k, args[k].slice(0, 200)]] : [])));
   if (!FILE_TOOLS.has(name)) return args;
   const out: Record<string, unknown> = {};
   for (const k of ["path", "to", "query"]) if (typeof args[k] === "string") out[k] = args[k].slice(0, 200);

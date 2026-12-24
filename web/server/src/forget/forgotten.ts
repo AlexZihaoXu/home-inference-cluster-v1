@@ -1,5 +1,5 @@
 // What is left to do after a chat was deleted (INF-21). The database notes each deletion by itself (migration.ts), as two random
-// ids and a time, nothing else. A row goes once the copies in the backups folder are clean and every node has been told.
+// ids and a time, nothing else. Deleted artifacts (INF-22) are noted the same way, only that no node has to be told. A row goes once the copies in the backups folder are clean and every node has been told.
 //
 // The nodes: each is told what to forget once it can, whenever that is: it may be off, still starting, or of a version that
 // can't do it yet, and it keeps no list of its own. So a row stays until the node said that it's done, or is taken out of the
@@ -30,6 +30,9 @@ const MOST = 20_000;
 interface Entry { keep: string; chat: string; at: number }
 const KEEP = /^[0-9a-f]{32}$/;
 const CHAT = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Its id (artifacts/migration.ts); a chat's has 16 characters. */
+const isArtifact = (id: string) => /^art[A-Za-z0-9]{16}$/.test(id);
 
 export interface Backups {
   folder: string;
@@ -62,7 +65,7 @@ export class Forgotten {
   constructor(private readonly db: Database, private readonly backups: Backups | null, private readonly nodes: () => readonly ToTell[] = () => [], private readonly clock: () => number = () => performance.now(), private readonly most = MOST) {}
 
   /** At the start: what the list beside the copies says was deleted, and is here again because an older copy was put back. */
-  apply(deleteChat: (id: string) => void) {
+  apply(deleteChat: (id: string) => void, deleteArtifact: (id: string) => void = () => {}) {
     if (!this.backups) return;
     let list: unknown;
     try {
@@ -75,12 +78,13 @@ export class Forgotten {
     let back = 0;
     for (const e of Array.isArray(chats) ? (chats as Partial<Entry>[]) : []) {
       if (typeof e?.keep !== "string" || !KEEP.test(e.keep) || typeof e.chat !== "string" || !CHAT.test(e.chat) || !Number.isFinite(e.at)) continue;
-      if (this.db.query("SELECT 1 FROM chats WHERE id = ?").get(e.chat)) {
-        deleteChat(e.chat);
+      const artifact = isArtifact(e.chat);
+      if (this.db.query(`SELECT 1 FROM ${artifact ? "artifacts" : "chats"} WHERE id = ?`).get(e.chat)) {
+        (artifact ? deleteArtifact : deleteChat)(e.chat);
         back++;
       }
       this.db.transaction(() => {
-        if (this.db.query("INSERT OR IGNORE INTO forgotten (keep_id, chat_id, at, backups) VALUES (?, ?, ?, 1)").run(e.keep!, e.chat!, e.at!).changes) {
+        if (this.db.query("INSERT OR IGNORE INTO forgotten (keep_id, chat_id, at, backups) VALUES (?, ?, ?, 1)").run(e.keep!, e.chat!, e.at!).changes && !artifact) {
           this.db.query("INSERT OR IGNORE INTO forgotten_nodes (keep_id, node_id) SELECT ?, id FROM nodes WHERE key_inference IS NOT NULL").run(e.keep!);
         }
       })();

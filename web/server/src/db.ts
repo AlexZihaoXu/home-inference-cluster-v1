@@ -2,6 +2,7 @@
 
 import { Database } from "bun:sqlite";
 import { migrateAccounts, migrateAllowed, migrateEvenApi, migrateTemporaryPasswords } from "./accounts/migration.ts";
+import { migrateArtifacts } from "./artifacts/migration.ts";
 import { migrateForgotten } from "./forget/migration.ts";
 import { migrateUploads } from "./uploads/migration.ts";
 import type { FileRow } from "./files/state.ts";
@@ -278,6 +279,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateUploads,
   // 21: what is left to do about deleted chats.
   migrateForgotten,
+  // 22: artifacts (artifacts/store.ts).
+  migrateArtifacts,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */
@@ -590,6 +593,7 @@ export class Store {
         ref: r.ref && (ids.get(r.ref) ?? uploads.get(r.ref) ?? null), blob_id: r.blob_id && (uploads.get(r.blob_id) ?? null),
       });
       ids.set(r.id, copy.id);
+      this.db.query("INSERT INTO artifact_files (file_id, artifact_id, n) SELECT ?, artifact_id, n FROM artifact_files WHERE file_id = ?").run(copy.id, r.id);
     }
   }
 
