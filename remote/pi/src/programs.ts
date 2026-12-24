@@ -6,6 +6,7 @@ import { accessSync, closeSync, constants, lstatSync, mkdtempSync, openSync, rea
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { known } from "./pattern.ts";
 import { plain } from "./protocol.ts";
 
 const WINDOWS = process.platform === "win32";
@@ -32,6 +33,8 @@ export interface Program {
   wrote?: number;
   /** The text that is waited for, until it was there. */
   watch?: string; seen?: string;
+  /** It isn't looked for any more, as that takes too long. */
+  slow?: true;
   /** Somebody is ending it. */
   stopping?: Why;
   /** When it came to the background, and whether it was said that it's silent. */
@@ -40,7 +43,7 @@ export interface Program {
   watched?: true;
   /** It was started only for that. */
   monitor?: true;
-  /** Monitors of it that ended with it. */
+  /** Monitors of it that ended with it, and what they had: for the model. */
   ends?: string[];
   /** On Windows, what a command left behind can't be reached. */
   lost?: boolean;
@@ -64,6 +67,8 @@ export interface Events {
   ended?: (p: Program) => void;
   /** Its text was there. */
   seen?: (p: Program) => void;
+  /** Looking for it takes too long. */
+  slow?: (p: Program) => void;
   /** What one in the background writes. */
   wrote?: (p: Program, b: Buffer, which: 0 | 1) => void;
   /** Something is different: how many run, or which. */
@@ -76,8 +81,8 @@ const KEPT = 1024 * 1024;
 const TAIL = 16 * 1024;
 /** A log file, and as much again of what came before. */
 const LOG = 20 * 1024 * 1024;
-/** A line in which a text is looked for. */
-const LINE = 8 * 1024;
+/** A line in which a text is looked for, and what is looked through at once: so much, or what came in so many ms. */
+const LINE = 8 * 1024, BATCH = 64 * 1024, GATHER = 50;
 /** Those that are over stay in the list, so many. */
 const OVER = 20;
 /** After the shell has ended: pi waits so long for the rest of the output, and what still runs then was left behind. */
@@ -153,7 +158,7 @@ export function clearLogs(olderMs: number, root = tmpdir()): void {
       try {
         const s = lstatSync(dir);
         if (!s.isDirectory() || (process.getuid && s.uid !== process.getuid())) continue;
-        const files = readdirSync(dir).filter((f) => /^bg-\d+(?:\.before)?\.log$/.test(f)).map((f) => join(dir, f));
+        const files = readdirSync(dir).filter((f) => /^bg-\d+(?:\.matches)?(?:\.before)?\.log$/.test(f)).map((f) => join(dir, f));
         if (Date.now() - Math.max(s.mtimeMs, ...files.map((f) => lstatSync(f).mtimeMs)) < olderMs) continue;
         for (const f of files) rmSync(f, { force: true });
         rmdirSync(dir);
@@ -169,16 +174,21 @@ export function lines(text: string, most: number, width = 200): string[] {
   return all.slice(-most).map((l) => (l.length > width ? `${l.slice(0, width - 1)}…` : l));
 }
 
-/** Signs of a regular expression that finder() doesn't understand: it would look for them as they're written, and never find them. */
-export const tooClever = (what: string): boolean => /\\[a-zA-Z]|\[[^\]]*(?:\w-\w[^\]]*\]|\][+*?{])|\(\?|\([^)]*\|/.test(what);
-/** What to look for: "ready|listening" is either, ".*" in between is anything. ".*" alone is every line. Everything else is meant as it's written. */
-export function finder(what: string): (line: string) => string | undefined {
-  const any = what.slice(0, 500).split("|").filter((one) => one.trim()).map((one) => one.replace(/^\s*\^|(?<!\\)\$\s*$/g, "").split(/(?<!\\)\.[*+]\??/).map((s) => s.replace(/\\(.)/g, "$1").toLowerCase()).filter(Boolean));
-  return (line) => {
-    const l = line.toLowerCase();
-    return any.some((parts) => { let at = 0; return parts.every((s) => { const i = l.indexOf(s, at); at = i + s.length; return i >= 0; }); }) ? line.trim() : undefined;
-  };
+/** Adds to a file that is only the user's. A full one becomes the one before. */
+export function append(f: { file?: number | undefined; written: number }, path: string, b: Buffer): void {
+  try {
+    f.file ??= openSync(path, "a", 0o600);
+    if (f.written + b.length > LOG && f.written > 0) {
+      closeSync(f.file);
+      delete f.file;
+      renameSync(path, path.replace(/\.log$/, ".before.log"));
+      f.file = openSync(path, "a", 0o600);
+      f.written = writeSync(f.file, "[What came before is in the file .before.log beside this one]\n");
+    }
+    f.written += writeSync(f.file, b);
+  } catch { /* the disk is full: it runs all the same */ }
 }
+export function shut(f: { file?: number | undefined }): void { if (f.file !== undefined) try { closeSync(f.file); } catch { /* it was all written */ } delete f.file; }
 
 interface Own {
   /** What was written before it came to the background. */
@@ -186,6 +196,8 @@ interface Own {
   tail: Buffer; file?: number; written: number;
   /** For each of the two outputs: the line that isn't over yet. */
   open: [string, string]; decode: [StringDecoder, StringDecoder];
+  /** They're looked through in a moment. */
+  looks?: boolean;
   exited?: { code: number | null; at: number };
   data?: ((b: Buffer) => void) | undefined; wait?: Waiter | undefined; limit?: number;
   timers: Set<ReturnType<typeof setTimeout>>; off: (() => void)[];
@@ -308,7 +320,8 @@ export class Programs {
     Object.assign(p, { ended: Date.now(), why, code, ...(error ? { error } : {}) });
     delete p.stopping;
     this.drop(own);
-    if (own.file !== undefined) { try { closeSync(own.file); } catch { /* it was all written */ } delete own.file; }
+    if (why === "exit" || why === "time") this.look(p, own);
+    shut(own);
     if (p.child.pid) live().delete(p.child.pid);
     const { wait } = own;
     delete own.wait; delete own.data;
@@ -322,6 +335,7 @@ export class Programs {
     for (const t of own.timers) clearTimeout(t);
     own.timers.clear();
     for (const f of own.off.splice(0)) f();
+    delete own.looks;
   }
 
   // ---- output ----
@@ -329,37 +343,33 @@ export class Programs {
   private write(p: Program, own: Own, b: Buffer, which: 0 | 1): void {
     p.wrote = Date.now();
     own.tail = b.length >= TAIL ? Buffer.from(b.subarray(-TAIL)) : Buffer.concat([own.tail, b]).subarray(-TAIL);
-    if (p.how) { this.save(p, own, b); this.heard?.(p, b); this.on.wrote?.(p, b, which); }
+    if (p.how) { append(own, p.log, b); this.heard?.(p, b); this.on.wrote?.(p, b, which); }
     else {
       own.kept.push(b); own.size += b.length;
       while (own.size > KEPT && own.kept.length > 1) { own.size -= own.kept.shift()!.length; own.cut = true; }
     }
     own.data?.(b);
-    if (p.watch && !p.seen) this.look(p, own, own.decode[which].write(b), which);
+    if (!p.watch || p.seen || p.slow) return;
+    own.open[which] += own.decode[which].write(b);
+    if (own.open[which].length > BATCH) this.look(p, own);
+    else if (!own.looks) { own.looks = true; this.timer(own, GATHER, () => this.look(p, own)); }
   }
-  private save(p: Program, own: Own, b: Buffer): void {
-    try {
-      if (own.file === undefined) own.file = openSync(p.log, "a", 0o600);
-      if (own.written + b.length > LOG) {
-        closeSync(own.file);
-        delete own.file;
-        renameSync(p.log, p.log.replace(/\.log$/, ".before.log"));
-        own.file = openSync(p.log, "a", 0o600);
-        own.written = writeSync(own.file, "[What came before is in the file .before.log beside this one]\n");
-      }
-      own.written += writeSync(own.file, b);
-    } catch { /* the disk is full: it runs all the same */ }
-  }
-  private look(p: Program, own: Own, text: string, which: 0 | 1): void {
-    const find = finder(p.watch!), all = (own.open[which] + text).split("\n");
-    for (const l of all) {
-      const hit = find(plain(l.slice(-LINE)));
-      if (hit === undefined) continue;
-      p.seen = hit.slice(0, 300);
-      if (p.how) this.on.seen?.(p);
+  /** In whole lines, and in the one that isn't over yet: a question has no end. */
+  private look(p: Program, own: Own): void {
+    delete own.looks;
+    if (!p.watch || p.seen || p.slow) return;
+    for (const which of [0, 1] as const) {
+      if (own.open[which] === "") continue;
+      const all = plain(own.open[which]).split("\n").map((l) => l.slice(-LINE));
+      own.open[which] = own.open[which].slice(own.open[which].lastIndexOf("\n") + 1).slice(-LINE);
+      try {
+        const [hit] = known(p.watch).find(all);
+        if (hit === undefined) continue;
+        p.seen = all[hit]!.trim().slice(0, 300);
+      } catch { p.slow = true; }
+      if (p.how) (p.seen ? this.on.seen : this.on.slow)?.(p);
       return;
     }
-    own.open[which] = all.at(-1)!.slice(-LINE);
   }
 
   /** Its last lines. */
@@ -387,8 +397,8 @@ export class Programs {
     p.how = how;
     p.moved = Date.now();
     delete own.data; delete own.wait;
-    this.save(p, own, own.cut ? Buffer.from("[The beginning is left out]\n") : Buffer.alloc(0));
-    for (const b of own.kept.splice(0)) this.save(p, own, b);
+    append(own, p.log, own.cut ? Buffer.from("[The beginning is left out]\n") : Buffer.alloc(0));
+    for (const b of own.kept.splice(0)) append(own, p.log, b);
     this.on.changed?.();
   }
 

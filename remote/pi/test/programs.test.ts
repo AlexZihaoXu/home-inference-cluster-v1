@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clearLogs, finder, groupAlive, lines, Programs, sleep, type Order, type Program } from "../src/programs.ts";
+import { clearLogs, groupAlive, lines, Programs, sleep, type Order, type Program } from "../src/programs.ts";
 
 const shell = { shell: "/bin/bash", args: ["-c"] };
 const open: Programs[] = [];
@@ -112,16 +112,22 @@ test("a log doesn't grow without end", async () => {
 
 test("old logs go, other things in that folder stay", () => {
   const root = mkdtempSync(join(tmpdir(), "hic-test-")), dir = (n: string, file: string) => { mkdirSync(join(root, n)); writeFileSync(join(root, n, file), ""); for (const f of [join(root, n, file), join(root, n)]) utimesSync(f, 1, 1); };
-  dir("hic-bg-Ab12Cd", "bg-1.log"); dir("hic-bg-Ab12Ce", "mine.txt"); dir("hic-bg-other", "bg-1.log"); mkdirSync(join(root, "hic-bg-Fresh1"));
+  dir("hic-bg-Ab12Cd", "bg-1.log"); for (const f of ["bg-2.matches.log", "bg-2.matches.before.log"]) writeFileSync(join(root, "hic-bg-Ab12Cd", f), ""); for (const f of [...readdirSync(join(root, "hic-bg-Ab12Cd")), ""]) utimesSync(join(root, "hic-bg-Ab12Cd", f), 1, 1); dir("hic-bg-Ab12Ce", "mine.txt"); dir("hic-bg-other", "bg-1.log"); mkdirSync(join(root, "hic-bg-Fresh1"));
   clearLogs(1000, root);
   expect(["hic-bg-Ab12Cd", "hic-bg-Ab12Ce", "hic-bg-other", "hic-bg-Fresh1"].map((n) => existsSync(join(root, n)))).toEqual([false, true, true, true]);
   rmSync(root, { recursive: true });
 });
 
-test("what is looked for: a text, one of several, something in between; never an expression that could hang", () => {
-  const has = (what: string, line: string) => finder(what)(line) !== undefined;
-  expect([has("ready", "  VITE v7 READY in 90 ms"), has("Local:.*http", "  Local:   http://localhost:5173/"), has("listening|started", "Server started"), has("compiled\\.", "Compiled.")]).toEqual([true, true, true, true]);
-  expect([has("ready", "not yet"), has("http.*Local", "Local: http"), has("a(b", "xa(bx"), has("|", "x"), has("(a+)+$", "aaaaaaaa!")]).toEqual([false, false, true, false, false]);
+test("what is looked for: seen without a line's end, and in the last words; one that takes too long is given up", async () => {
+  const all = make(), said: string[] = [];
+  all.on = { seen: (p) => said.push(`${p.command.slice(-3)}: ${p.seen}`), slow: (p) => said.push(`slow ${p.watch}`) };
+  const go = (command: string, watch: string) => { const p = all.start(order(command, { watch })); all.background(p, "asked"); return p; };
+  go("printf 'a\\r\\033[1mPort: \\033[0m80 ok'; sleep 9 #1", "port: \\d+");
+  const last = go("printf 'the end' #2", "^the (end|beginning)$"), bad = go(`printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!'; sleep 1; echo; sleep 9 #3`, "(a+)+$");
+  await until(() => said.length === 3 && last.ended);
+  expect(said.sort()).toEqual([" #1: Port: 80 ok", " #2: the end", "slow (a+)+$"]);
+  expect([bad.slow, bad.ended]).toEqual([true, undefined]);
+  await all.stopAll("closed");
 });
 
 test("last lines as they'd be read", () => {

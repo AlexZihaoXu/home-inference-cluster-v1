@@ -75,14 +75,15 @@ export function newsLine(what: News, p: Program): string {
   const which = `${p.id}, ${short(p.command, 60)}`;
   if (what === "seen") return `● ${which}: ${p.seen}`;
   if (what === "silent") return `○ ${which}: running, but silent`;
+  if (what === "slow") return `○ ${which}: "${short(p.watch!, 40)}" isn't looked for any more, it takes too long`;
   return `${markOf(p).text} ${which}: ${stateOf(p).replace(/^./, (l) => l.toLowerCase())}`;
 }
 /** What a monitor has: the last of its lines, as each may be long. */
 export function monitorLines(what: MonitorNews, m: Monitor, t: Told): string[] {
   if (what === "expired") return [`○ ${m.id}, monitor of ${m.p.id}: its time is up`];
-  if (what === "flood") return [`○ ${m.id}, monitor${m.own ? "" : ` of ${m.p.id}`}: ended, as it sent too much`];
-  const more = t.more + Math.max(0, t.lines.length - 3);
-  return [...(more > 0 ? [`● ${m.id}: ${more} more ${more === 1 ? "line" : "lines"} and`] : []), ...t.lines.slice(-3).map((l) => `● ${m.id}: ${short(l)}`)];
+  if (what !== "lines") return [`○ ${m.id}, monitor${m.own ? "" : ` of ${m.p.id}`}: ended, as ${what === "slow" ? "its pattern takes too long" : "it sent too much"}`];
+  const more = t.n - Math.min(t.lines.length, 3);
+  return [...(more > 0 ? [`● ${m.id}: ${more.toLocaleString("en-US")} more ${more === 1 ? "line" : "lines"} and`] : []), ...t.lines.slice(-3).map((l) => `● ${m.id}: ${short(l)}`)];
 }
 export const watchingLine = (m: Monitor): string => `● ${m.id} watches ${m.own ? "" : `${m.p.id} `}for ${m.pattern ? `"${short(m.pattern, 60)}"` : "each line"} (/ps)`;
 export const closedLines = (all: readonly { id: string; command: string }[]): string[] => all.map((p) => `○ ${p.id}, ${short(p.command, 60)}: stopped when pi closed`);

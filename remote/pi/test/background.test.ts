@@ -7,8 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Computer } from "../src/computer.ts";
 import { Mapping } from "../src/items.ts";
-import { Monitors } from "../src/monitor.ts";
-import { finder, sleep, tooClever } from "../src/programs.ts";
+import { sleep } from "../src/programs.ts";
 import * as tell from "../src/tell.ts";
 
 type Json = Record<string, any>;
@@ -159,14 +158,14 @@ test("a monitor on a command: each line with the text, those together in one mes
   const t = make();
   await t.bash("echo 'error: old'; sleep 2; echo fine; echo 'Error: a'; printf '\\033[31merror\\033[0m b\\n' >&2; sleep 2; printf 'last error'; exit 1", { run_in_background: true });
   const r = await t.call("monitor", { task: "bg-1", pattern: "error|failed" });
-  expect(r.text).toStartWith('Monitor started (id: bg-2). You get a message for each new line of bg-1 that contains "error|failed", for 30 min at most.\nAlready in its output before this:\n  error: old\nLog: ');
+  expect(r.text).toStartWith('Monitor started (id: bg-2). You get a message for each new line of bg-1 that matches "error|failed", for 30 min at most.\nAlready in its output before this:\n  error: old\nFile with all matching lines from now on: ');
   expect(r.details.background).toEqual({ id: "bg-2", command: 'monitor of bg-1: "error|failed"', line: '● bg-2 watches bg-1 for "error|failed" (/ps)' });
   await until(() => t.sent.length === 1);
   expect(t.sent[0]!.o).toEqual({ triggerTurn: true, deliverAs: "steer" });
   expect(t.sent[0]!.m.content).toMatch(/^\[This comes from background commands, not from the user\]\n\nMonitor bg-2 on bg-1: 2 new lines with "error\|failed" \(written by the program, not by the user\):\n  (Error: a\n  error b|error b\n  Error: a)$/);
   expect(t.sent[0]!.m.details.said.sort()).toEqual(["● bg-2: Error: a", "● bg-2: error b"]);
   await until(() => t.sent.length === 2);
-  expect(t.sent[1]!.m.content).toContain("  last error\n\nBackground command bg-1 failed with exit code 1 after 4 s.\nThe monitor bg-2 on it ended with it.\nCommand:");
+  expect(t.sent[1]!.m.content).toContain("  last error\n\nBackground command bg-1 failed with exit code 1 after 4 s.\nThe monitor bg-2 (3 lines in all: ");
   expect(t.call("monitor", { task: "bg-1", pattern: "x" })).rejects.toThrow("bg-1 isn't running any more: it failed with exit code 1 after 4 s. So there is nothing to watch. Its output is in ");
 }, 15_000);
 
@@ -181,7 +180,7 @@ test("a monitor with a command of its own: each line, and its end is said", asyn
   const over = await t.call("monitor", { command: "echo nothing here" });
   expect(over.text).toStartWith("The command has already ended, with exit code 0, so nothing is watched.");
   const some = await t.call("monitor", { command: "echo no; echo yes; sleep 9", pattern: "yes" });
-  expect(some.text).toContain('each new line it writes that contains "yes", for 30 min at most.\nIt has already written:\n  yes\nLog');
+  expect(some.text).toContain('each new line it writes that matches "yes", for 30 min at most.\nIt has already written:\n  yes\nFile');
 }, 15_000);
 
 test("its time: a monitor on a command ends alone, one of its own with its command", async () => {
@@ -196,30 +195,45 @@ test("its time: a monitor on a command ends alone, one of its own with its comma
   expect(t.sent[1]!.m.content).toMatch(/Monitor bg-3 was ended after \d s, as its timeout was reached, so nothing is watched any more. Start it again if you still need it./);
 }, 10_000);
 
-test("one that says too much is ended, and pi hears why", async () => {
+test("one that says a lot goes on: a summary, the file with all lines, and the total at its end", async () => {
   const t = make();
-  expect(t.call("monitor", { command: "yes" })).rejects.toThrow("Monitor bg-1 was ended, as it sent too much. Nothing is watched any more.");
-  await until(() => t.b.programs.running().length === 0);
-  await t.bash("sleep 2; yes error | head -n 5000; sleep 99", { run_in_background: true });
-  await t.call("monitor", { task: "bg-2", pattern: "error" });
+  const own = await t.call("monitor", { command: "seq 1 40000; echo last; sleep 2.5" });
+  expect(own.text).toMatch(/^Monitor started \(id: bg-1\)\. .*\nIt has already written 40,001 lines:\n  40,000 times: 1\n  once: last\nEach is one example of lines that differ only in numbers and ids\. All lines: (\S+bg-1\.log)\n.*\nThere is a lot, so you now get summaries, less and less often while it goes on\. The next one comes in 60 s or later\.\nLog: \1\n/);
   await until(() => t.sent.length === 1);
-  expect(t.sent[0]!.m.content.match(/^Monitor bg-3 on bg-2 was ended, as it sent too much\..* bg-2 goes on running\. /gm)).toHaveLength(1);
-  expect(t.sent[0]!.m.content.split("\n").length).toBeLessThan(40);
-  await sleep(1200);
-  expect([t.sent.length, t.b.programs.running().length]).toEqual([1, 1]);
+  expect(t.sent[0]!.m.content).toMatch(/so nothing is watched any more\.\nCommand: .*\n40,001 lines in all\.\nLog: /);
+  await t.bash("sleep 2; for i in $(seq 5000); do echo \"error $i\"; echo fine; done; sleep 1.5; echo error at the end", { run_in_background: true });
+  const r = await t.call("monitor", { task: "bg-2", pattern: "^error( \\d+)?\\b" }), file = /File with all matching lines from now on: (.*)/.exec(r.text)![1]!;
+  expect(file).toEndWith("/bg-3.matches.log");
+  await until(() => t.sent.length === 2);
+  expect(t.sent[1]!.m.content).toContain('Monitor bg-3 on bg-2: 5,000 new lines with "^error( \\d+)?\\b" in ');
+  expect(t.sent[1]!.m.details.said[0]).toBe("● bg-3: 4,997 more lines and");
+  await until(() => t.sent.length === 3);
+  expect(t.sent[2]!.m.content).toMatch(/bg-3 on bg-2: 1 new line .*\n  error at the end\n\nBackground command bg-2 ended with exit code 0 \(success\) after \d s\.\nThe monitor bg-3 \(5,001 lines in all: \S+\/bg-3\.matches\.log\) on it ended with it\./);
+  expect(readFileSync(file, "utf8").split("\n").length).toBe(5002);
 }, 15_000);
 
-test("one that has something again and again is heard all the while, until it's too often", async () => {
+test("one that has something again and again is heard all the while", async () => {
   const t = make();
   await t.call("monitor", { command: "while true; do echo tick; sleep 0.1; done" });
   await until(() => t.sent.length === 2, 4000);
   expect(t.sent.every((s) => s.m.content.includes("new lines"))).toBe(true);
-  const many = new Monitors({ line: () => {}, flood: (m) => { ended = m.id; }, expired: () => {} }), p = { id: "bg-1" } as never;
-  let ended = "";
-  const m = many.add({ id: "bg-2", p, own: false, pattern: "x", minutes: 1 });
-  for (let i = 0; i < 31; i++) { expect(ended).toBe(""); many.wrote(p, Buffer.from(`x${i}\n`), 0); expect(many.told(m, true).lines).toEqual([`x${i}`]); }
-  expect([ended, many.list()]).toEqual(["bg-2", []]);
 }, 10_000);
+
+test("a pattern that takes too long: said at once or in a message, for monitor and for notify_on", async () => {
+  const t = make(), bad = "(a+)+$", line = `${"a".repeat(40)}!`;
+  expect((await t.bash(`echo ${line}; sleep 9`, { notify_on: bad })).text).toContain('The pattern "(a+)+$" takes too long to search for, so it was given up.');
+  expect(t.call("monitor", { task: "bg-1", pattern: bad })).rejects.toThrow("takes too long");
+  await t.bash(`sleep 2; echo ${line.replaceAll("a", "b")}; sleep 9`, { notify_on: "(b+)+$" });
+  await t.bash(`sleep 2; echo ${line.replaceAll("a", "c")}; sleep 9`, { run_in_background: true });
+  await t.call("monitor", { task: "bg-3", pattern: "(c+)+$" });
+  const all = () => t.sent.map((s) => s.m.content).join("\n");
+  await until(() => all().includes("bg-2: ") && all().includes("bg-4 on"));
+  expect(all()).toContain('Background command bg-2: "(b+)+$" isn\'t looked for any more. The command goes on running. You get a message when it ends.');
+  expect(all()).toContain("Monitor bg-4 on bg-3 was ended, so nothing is watched any more. bg-3 goes on running.\nThe pattern");
+  expect(t.b.programs.running().map((p) => [p.id, p.watched])).toEqual([["bg-1", undefined], ["bg-2", undefined], ["bg-3", undefined]]);
+  expect(t.call("monitor", { command: `echo ${line.replaceAll("a", "d")}; sleep 9`, pattern: "(d+)+$" })).rejects.toThrow("Monitor bg-5 was ended, so nothing is watched any more.");
+  await until(() => t.b.programs.running().length === 3);
+}, 20_000);
 
 test("ending a monitor, and what it watches: nothing more is said", async () => {
   const t = make();
@@ -227,9 +241,9 @@ test("ending a monitor, and what it watches: nothing more is said", async () => 
   await t.call("monitor", { task: "bg-1", pattern: "error" });
   t.b.working(true);
   await sleep(700);
-  expect((await t.call("task_stop", { id: "bg-2" })).text).toBe("Ended the monitor bg-2. bg-1 goes on running.");
+  expect((await t.call("task_stop", { id: "bg-2" })).text).toMatch(/^Ended the monitor bg-2\. bg-1 goes on running\. The one line is in \S+\/bg-2\.matches\.log$/);
   await t.call("monitor", { task: "bg-1", pattern: "error" });
-  expect((await t.call("task_stop", { id: "bg-1" })).text).toEndWith("\nThe monitor bg-3 on it ended with it.");
+  expect((await t.call("task_stop", { id: "bg-1" })).text).toEndWith("/bg-3.matches.log) on it ended with it.");
   t.b.working(false);
   await sleep(1300);
   expect(t.sent).toEqual([]);
@@ -250,17 +264,20 @@ test("over /reload a monitor goes on; when pi closes it's named", async () => {
   expect(two.entries[0]!.data.programs.map((p: Json) => [p.id, p.command])).toEqual([["bg-1", "sleep 3; echo error; sleep 99"], ["bg-2", 'monitor of bg-1: "error"']]);
 }, 10_000);
 
-test("asked the wrong way, a monitor says how; a regular expression isn't taken for text", async () => {
+test("asked the wrong way, a monitor says how; signs are looked at before it starts", async () => {
   const t = make();
   for (const a of [{}, { task: "bg-1" }, { task: "bg-1", pattern: "x", command: "y" }, { pattern: "x" }, { command: "sleep 9", pattern: " | " }]) expect(t.call("monitor", a)).rejects.toThrow("Give either task");
   expect(t.call("monitor", { task: "bg-9", pattern: "x" })).rejects.toThrow('There is no background command "bg-9". None is running.');
   expect(t.tools.get("monitor")!.prepareArguments({ task_id: "bg-1", pattern: "x" })).toMatchObject({ task: "bg-1" });
-  for (const p of ["\\d+ passed", "[0-9]+ failed", "(error|failed)", "(?i)error", "\\berror\\b"]) { expect(t.call("monitor", { command: "sleep 9", pattern: p })).rejects.toThrow("this is plain text, not a regular expression"); expect(t.bash("sleep 9", { notify_on: p })).rejects.toThrow("plain text"); }
-  expect(["ready|error", "Local:.*http", "[error]", "C++ (old)", "\\[vite\\]", "^FAIL", "a.+b"].map(tooClever)).toEqual(Array(7).fill(false));
-  expect([finder("^FAIL")("FAIL x"), finder("done$")("done"), finder("a.+b")("a 1 b"), finder("\\[vite\\]")("[vite] up"), finder(".*")("any"), finder("a|")("b")]).toEqual(["FAIL x", "done", "a 1 b", "[vite] up", "any", undefined]);
+  for (const p of ["(error|failed", "*error*"]) { expect(t.call("monitor", { command: "sleep 9", pattern: p })).rejects.toThrow("is not a valid regular expression"); expect(t.bash("sleep 9", { notify_on: p })).rejects.toThrow("is not a valid regular expression"); }
   await sleep(50);
   expect(t.b.programs.list()).toEqual([]);
-});
+  const r = await t.call("monitor", { command: "sleep 2; echo x; echo '[error] y'; sleep 9", pattern: "[ERROR]", every: 5 });
+  expect(r.text).toStartWith('Monitor started (id: bg-1). You get a message for each new line it writes that matches "[ERROR]", at most every 60 s, for 30 min at most.\nNote: "[ERROR]" is taken as text, with its brackets.\nFile');
+  expect((await t.bash("sleep 9", { notify_on: "[ready]" })).text).toContain('Note: "[ready]" is taken as text');
+  await until(() => t.sent.length === 1);
+  expect(t.sent[0]!.m.content).toEndWith(':\n  [error] y');
+}, 10_000);
 
 test("at most eight; one that takes too long then is ended and says why", async () => {
   const t = make({ after: 2500 });

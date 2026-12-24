@@ -9,7 +9,7 @@ description: How to run dev servers, watchers, long builds and tests in the back
 
 - **It ends within 2 minutes:** plain `bash`.
 - **It keeps running** (dev server, watcher) **or takes minutes:** `bash` with `run_in_background`. You get an id, a log file, and a message when it ends.
-- **You need to know when it's ready:** add `notify_on` with a text that it writes then.
+- **You need to know when it's ready:** add `notify_on` with a pattern for what it writes then.
 - **You need to know each time something happens** (errors of a dev server, a file or a page that changes): `monitor`.
 
 ```json
@@ -30,7 +30,7 @@ To wait for something else, start a command that ends when it's there:
 
 ## Each time something happens
 
-On a command that runs in the background, each new line with one of the texts:
+On a command that runs in the background, each new line that matches:
 
 ```json
 { "task": "bg-1", "pattern": "error|failed|exception" }
@@ -42,9 +42,11 @@ Or a command of its own. Each line it writes is a message, so it writes only wha
 { "command": "old=; while true; do new=$(git ls-remote origin main); [ \"$new\" != \"$old\" ] && echo \"main: $new\"; old=$new; sleep 60; done", "minutes": 120 }
 ```
 
-- `pattern` is plain text: `|` is either, `.*` is anything in between. Name what a failure looks like too, or a crash is silent.
+- `pattern` and `notify_on` are regular expressions as in JavaScript, for one line at a time, upper and lower case ignored: `\d+ failed`, `^error`. Put `\` before signs that are meant as text: `main\(\)`. Name what a failure looks like too, or a crash is silent.
+- Few lines come at once. If there are many you get a summary: each kind of line, how often it came, and an example. Summaries come less and less often while it goes on. All lines are in the file that the message names, with their time. Search in it: `tail -n 50 FILE`, `grep -i "timeout" FILE | tail`.
+- `every` is the least time between two messages, in seconds, for example 600.
 - With `tail -n 0 -f LOG | grep`, use `grep --line-buffered`.
-- One that sends too much is ended. After 30 minutes it ends too, unless `minutes` says more. You are told.
+- After 30 minutes it ends, unless `minutes` says more. You are told.
 
 ## Its output
 

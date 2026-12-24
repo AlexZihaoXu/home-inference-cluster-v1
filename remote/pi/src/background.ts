@@ -8,7 +8,8 @@ import type { Entry } from "./items.ts";
 import * as look from "./look.ts";
 import { Monitors, type Monitor } from "./monitor.ts";
 import { clearFiles } from "./files.ts";
-import { clearLogs, finder, Programs, sleep, tooClever, type Handed, type How, type Program, type Shell } from "./programs.ts";
+import { finder, TooSlow } from "./pattern.ts";
+import { clearLogs, Programs, sleep, type Handed, type How, type Program, type Shell } from "./programs.ts";
 import * as tell from "./tell.ts";
 import { blockView, type Theme } from "./view.ts";
 
@@ -29,8 +30,8 @@ const MOST = 8;
 const TOGETHER = 300;
 /** The lines of a monitor: an error is often many. */
 const LINES = 1000;
-/** Minutes that one runs, and at most. */
-const WATCH = 30, WATCH_MOST = 24 * 60;
+/** Minutes that one runs, and at most; and the shortest time between two messages that pi can ask for, in seconds. */
+const WATCH = 30, WATCH_MOST = 24 * 60, EVERY = 60;
 const OLD_LOGS = 3 * 24 * 3600_000;
 
 /** What /reload would lose: the package is loaded again, the process stays. */
@@ -63,7 +64,7 @@ export class Background {
   readonly programs = new Programs();
   private readonly monitors = new Monitors({
     line: (m) => { if (!this.news.some(([what, , x]) => what === "lines" && x === m)) this.tell("lines", m.p, m); },
-    flood: (m) => { this.tell("flood", m.p, m); if (m.own) void this.programs.stop(m.p, "stopped", true); else this.status(); },
+    slow: (m) => { this.tell("slow", m.p, m); if (m.own) void this.programs.stop(m.p, "stopped", true); else this.status(); },
     expired: (m) => { this.tell("expired", m.p, m); this.status(); },
   });
   private readonly pi: ExtensionAPI;
@@ -92,14 +93,15 @@ export class Background {
     this.silent = o.silent ?? SILENT;
     this.programs.on = {
       ended: (p) => {
-        const others = this.monitors.ended(p).filter((m) => !m.own && !m.flood);
-        if (others.length > 0) p.ends = others.map((m) => m.id);
+        const others = this.monitors.ended(p).filter((m) => !m.slow), more = others.some((m) => !m.own);
+        if (others.length > 0) p.ends = others.map(tell.had);
         // Who stopped it knows, and its last words are no news.
-        if (p.why === "stopped" || p.why === "closed") { this.news = this.news.filter((n) => n[1] !== p || !n[2] || n[0] === "flood"); return; }
-        if (p.how !== "left" || others.length > 0) this.tell("ended", p);
+        if (p.why === "stopped" || p.why === "closed") { this.news = this.news.filter((n) => n[1] !== p || !n[2] || n[0] === "slow"); return; }
+        if (p.how !== "left" || more) this.tell("ended", p);
       },
       wrote: (p, b, which) => this.monitors.wrote(p, b, which),
       seen: (p) => this.tell("seen", p),
+      slow: (p) => this.tell("slow", p),
       changed: () => this.status(),
     };
   }
@@ -113,9 +115,9 @@ export class Background {
     const mine = box && box.handed.v === 1 && reason === "reload" && box.session === c.sessionManager.getSessionId();
     if (box) {
       const { on } = this.programs;
-      if (!mine) this.programs.on = {}; else this.monitors.again(box.monitors ?? []);
+      if (!mine) this.programs.on = {}; else { this.news = box.news; this.monitors.again(box.monitors ?? []); }
       this.programs.take(box.handed);
-      if (mine) { this.news = box.news; for (const p of this.programs.running()) this.silence(p); }
+      if (mine) { for (const p of this.programs.running()) this.silence(p); }
       else void this.programs.stopAll("closed").finally(() => { this.programs.on = on; });
     }
     const after = this.o.after();
@@ -201,11 +203,10 @@ export class Background {
   private send(wake = true): void {
     if (this.news.length === 0 || !this.on) return;
     const said: string[] = [], ids: string[] = [], parts: string[] = [];
-    // One at a time: a monitor that has said too much adds that to them here.
-    for (let n = this.news.shift(); n; n = this.news.shift()) {
+    for (const n of this.news.splice(0)) {
       if (n.length === 3) {
         const [what, , m] = n, told = this.monitors.told(m, what === "lines");
-        if (what === "lines" && told.lines.length === 0) continue;
+        if (what === "lines" && told.n === 0) continue;
         said.push(...look.monitorLines(what, m, told));
         ids.push(m.id);
         parts.push(tell.monitorNews(what, m, told));
@@ -262,11 +263,11 @@ export class Background {
         return blockView([null, ...look.newsBlock([line])], theme, 0);
       },
       execute: async (id: string, a: Asked, signal: AbortSignal | undefined, update: ((r: Result) => void) | undefined, c: ExtensionContext | undefined) => {
-        if (a.notify_on && tooClever(a.notify_on)) throw new Error(tell.tooClever(a.notify_on));
+        const note = a.notify_on?.trim() && finder(a.notify_on.trim()).note;
         const asked = { command: a.command, ...(a.timeout === undefined ? {} : { timeout: a.timeout }) }, cwd = c?.cwd ?? this.ctx?.cwd ?? process.cwd();
         // The id of a call that another tool made ends with "/1", "/2", …
         if (!this.on || this.nested.delete(id) || /\/\d+$/.test(id)) return own(cwd).execute(id, asked, signal, update as never, c as never);
-        return (a.run_in_background ?? !!a.notify_on) ? this.apart(id, a, asked, cwd, own, signal, c) : this.here(id, a, asked, cwd, own, signal, update, c);
+        return (a.run_in_background ?? !!a.notify_on) ? this.apart(id, { ...a, note }, asked, cwd, own, signal, c) : this.here(id, a, asked, cwd, own, signal, update, c);
       },
     } as never);
     pi.registerTool({
@@ -293,7 +294,7 @@ export class Background {
   /** Another package may have a tool of this name. */
   private registerMonitor(own: (cwd: string, exec?: never) => ReturnType<typeof createBashToolDefinition>): void {
     if (this.pi.getAllTools().some((t) => t.name === tell.MONITOR.name)) return;
-    type Asked = { task?: string; pattern?: string; command?: string; minutes?: number };
+    type Asked = { task?: string; pattern?: string; command?: string; minutes?: number; every?: number };
     this.pi.registerTool({
       ...tell.MONITOR,
       prepareArguments: (a: unknown) => { const r = record(a), id = r.task_id ?? r.id; return r.task === undefined && id !== undefined ? { ...r, task: String(id) } : a; },
@@ -305,16 +306,18 @@ export class Background {
         const task = a.task?.trim(), command = a.command?.trim(), pattern = a.pattern?.trim() || undefined, minutes = Math.min(a.minutes ?? WATCH, WATCH_MOST);
         if (!task === !command || (task && !pattern) || (pattern && !/[^|\s]/.test(pattern))) throw new Error(tell.HOW);
         if (!(minutes > 0)) throw new Error("minutes must be more than 0");
-        if (pattern && tooClever(pattern)) throw new Error(tell.tooClever(pattern));
-        if (command) return this.apart(id, { command }, { command, timeout: minutes * 60 }, c?.cwd ?? this.ctx?.cwd ?? process.cwd(), own, signal, c, { pattern, minutes });
+        const find = pattern ? finder(pattern) : undefined, every = a.every && a.every > 0 ? Math.max(a.every, EVERY) * 1000 : undefined;
+        if (command) return this.apart(id, { command }, { command, timeout: minutes * 60 }, c?.cwd ?? this.ctx?.cwd ?? process.cwd(), own, signal, c, { pattern, minutes, every, note: find?.note });
         const p = this.programs.get(task!), all = this.monitors.list().filter((m) => !m.own);
         if (!p) throw new Error(tell.unknown(task!, this.programs.running()));
         if (p.ended !== undefined) throw new Error(tell.notWatched(p));
         if (all.length >= MOST) throw new Error(tell.tooManyMonitors(all));
-        const find = finder(pattern!), before = this.programs.last(p, 1000, 500).filter((l) => find(l) !== undefined);
-        const m = this.monitors.add({ id: this.programs.number(), p, own: false, pattern, minutes });
+        const last = this.programs.last(p, 1000, 500);
+        let before: string[];
+        try { before = find!.find(last).map((i) => last[i]!.trim()); } catch (e) { throw e instanceof TooSlow ? new Error(tell.slowPattern(pattern!)) : e; }
+        const m = this.monitors.add({ id: this.programs.number(), p, own: false, pattern, minutes, every });
         this.status();
-        return say(tell.monitoring(m, { lines: before.slice(-3), more: Math.max(0, before.length - 3) }), { id: m.id, command: tell.monitorOf(m) }, false, look.watchingLine(m));
+        return say(tell.monitoring(m, { n: before.length, lines: before.slice(-3), rest: 0, ms: 0 }, find!.note), { id: m.id, command: tell.monitorOf(m) }, false, look.watchingLine(m));
       },
     } as never);
   }
@@ -378,7 +381,7 @@ export class Background {
   }
 
   /** In the background from the start. */
-  private async apart(id: string, a: { command: string; notify_on?: string }, asked: object, cwd: string, own: (cwd: string, exec: never) => ReturnType<typeof createBashToolDefinition>, signal: AbortSignal | undefined, c: ExtensionContext | undefined, watch?: { pattern: string | undefined; minutes: number }): Promise<Result> {
+  private async apart(id: string, a: { command: string; notify_on?: string; note?: string | undefined }, asked: object, cwd: string, own: (cwd: string, exec: never) => ReturnType<typeof createBashToolDefinition>, signal: AbortSignal | undefined, c: ExtensionContext | undefined, watch?: { pattern: string | undefined; minutes: number; every: number | undefined; note: string | undefined }): Promise<Result> {
     const others = this.programs.running().filter((x) => x.how !== "left");
     if (others.length >= MOST) throw new Error(tell.tooMany(others));
     let p: Program | undefined, m: Monitor | undefined;
@@ -393,12 +396,12 @@ export class Background {
     };
     await own(cwd, exec as never).execute(id, asked as never, signal, undefined, c as never);
     const is = p!;
-    for (const end = Date.now() + GRACE; Date.now() < end && is.ended === undefined && !is.seen && !m?.flood && !signal?.aborted; ) await sleep(25);
+    for (const end = Date.now() + GRACE; Date.now() < end && is.ended === undefined && !is.seen && !is.slow && !m?.slow && !signal?.aborted; ) await sleep(25);
     if (signal?.aborted && is.ended === undefined) { await this.programs.stop(is, "stopped", true); this.fresh.delete(is); throw new Error("Command aborted"); }
-    if (m?.flood) { await this.programs.stop(is, "stopped", true); this.fresh.delete(is); throw new Error(tell.monitorNews("flood", m, this.monitors.told(m, false))); }
+    if (m?.slow) { await this.programs.stop(is, "stopped", true); this.fresh.delete(is); throw new Error(tell.monitorNews("slow", m, this.monitors.told(m, false))); }
     this.fresh.delete(is);
-    if (m && is.ended === undefined) { this.status(); return say(tell.monitoring(m, this.monitors.told(m, false)), is, false, look.watchingLine(m)); }
-    if (is.ended === undefined) return say(tell.started(is, this.programs.last(is, 10)), is, false, look.movedLine(is));
+    if (m && is.ended === undefined) { this.status(); return say(tell.monitoring(m, this.monitors.told(m, false), watch!.note), is, false, look.watchingLine(m)); }
+    if (is.ended === undefined) return say(tell.started(is, this.programs.last(is, 10), a.note), is, false, look.movedLine(is));
     if (is.why === "failed") throw new Error(is.error);
     if (m) return say(tell.monitorOver(is, this.programs.last(is, 50, 500)), is, is.code !== 0);
     return say(tell.endedAtOnce(is, this.programs.last(is, 50, 500)), is, is.code !== 0);

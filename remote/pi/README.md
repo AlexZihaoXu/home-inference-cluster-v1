@@ -17,7 +17,8 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/files.ts` | images and other files that come with a message from HIC: fetched, saved, and named in the message |
 | `src/waiting.ts` | messages from HIC that pi can't take yet |
 | `src/background.ts`, `programs.ts` | commands in the background: pi's bash with more options, `task_stop`, waking pi; and running, logging and stopping them |
-| `src/monitor.ts` | monitors: the lines that pi is told of, and their limits |
+| `src/monitor.ts` | monitors: the lines that pi is told of, the file with all of them, and when a message goes out |
+| `src/pattern.ts` | what they look for: regular expressions with a time limit, as pi has one thread |
 | `src/tell.ts` | what the model reads about them |
 | `src/ps.ts` | `/ps` |
 | `src/watch.ts` | the same for HIC's page: the list, what one writes while somebody looks, ending one |
