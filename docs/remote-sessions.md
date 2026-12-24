@@ -40,7 +40,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0.
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0.
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -48,15 +48,16 @@ pi says:
 | `t` | Fields | When |
 |---|---|---|
 | `hello` | `v: 1`, `key`, `device {id, name, os}`, `session {id, name, folder}`, `state`, `facts`, `replies`, `can` | first; again after a reconnect |
-| `state` | `state: "working" \| "question" \| "idle"`, `since` | `question`: a dialog waits. `idle`: your turn or finished, `ended: "done" \| "stopped" \| "error"`. `running`: how many commands run in the background, since 1.4.0 |
+| `state` | `state: "working" \| "question" \| "idle"`, `since` | `question`: a dialog waits. `idle`: your turn or finished, `ended: "done" \| "stopped" \| "error"`. `running`: how many commands run in the background, since 1.4.0. `room: true`: pi summarizes the conversation |
 | `facts` | `model`, `level`, `context {used, size}`, `name` | when one changes |
 | `snap` | `to` (viewer), `n`, `items[]`, `more`, `last` | the answer to `open`, in parts of at most 200 KB |
 | `item` | `item` | a new item, or a whole new state of one with the same `id` |
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
 | `programs` | `list [{id, command, state, ms, code, left}]` | the commands in the background, all of them: when a page opens, and when one begins, ends or is over |
+| `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
-| `ack` | `id`, `ok`, `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays"` | what became of a command; the server has the words for people |
+| `ack` | `id`, `ok`, `ran` (it was a slash command), `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays"` | what became of a command; the server has the words for people |
 | `bye` | `why: "off" \| "closed"` | before leaving |
 
 The server says:
@@ -80,7 +81,7 @@ Items, in order, each with `id` and `at`, and `cut` when something of it was lef
 
 | `kind` | Fields |
 |---|---|
-| `user` | `text`, `images` (a number), `from: "pi" \| "hic"` |
+| `user` | `text`, `images` (a number), `from: "pi" \| "hic"`, `typed` when pi made more of what was sent |
 | `text` | `text`, `open` while it's written |
 | `thinking` | `text`, `open`, `ms` |
 | `tool` | `tool: "run" \| "read" \| "edit" \| "write" \| "list" \| "find" \| "search" \| "page" \| "other"`, `name`, `what` (command, path, query, address), `state: "running" \| "ok" \| "error"`, `ms`, `add`, `del`, `lines`, `out` (its end, at most 8 KB), `cut`, `results [{title, url, text, date}]` for `search`, `page {url, title}` |
@@ -101,6 +102,18 @@ may be the part that counts. Characters that aren't seen or turn the direction o
 **What the owner writes** reaches pi without control sequences and direction characters: it's shown in a terminal. Tabs and line breaks stay.
 While pi makes room in its context, messages wait in the package; if the sharing ends meanwhile, they're dropped. A message
 that is already in pi's own queue, because it was working, can't be called back.
+
+<a id="slash-commands"></a>
+**Slash commands** come as `send`, like any message: the package looks whether it's one, as pi does with what is typed there. If so, the `ack` has `ran: true`,
+and no `user` item comes of it. `/compact [what to keep]`, `/thinking LEVEL`, `/model PROVIDER/MODEL` and `/name NAME` are done by the package, as pi keeps its own
+commands from extensions; commands of other extensions are given to pi. Prompt templates and skills are messages that pi writes out: their `user` item has `typed`,
+which is what was sent. pi's other commands (`/settings`, `/tree`, `/new` ...) and the package's own are refused with `inpi`: they need pi's screen, or would end the sharing. Anything else
+that begins with `/` is a message, as in pi. `/compact` stops what pi is doing, as there; its `ack` comes once pi has begun, or after 10 s, and meanwhile the state is `working` with `room: true`.
+What a command of an extension shows only in pi's window isn't seen in HIC; its questions are.
+
+`commands` has what the page suggests: `name`, `kind: "pi" | "extension" | "prompt" | "skill"`, `about`, `takes` (what can come after it), `needs: true` if something has to, `options [{value, label}]` and
+`now`, the one in use. It goes to every page when one opens the session, and when the model or the level changes; at most 200 commands and 200 models, descriptions cut and without secrets. Each that was done is marked
+in pi's conversation: `From HIC: /thinking high`.
 
 **A snapshot** is how things stood when its first part (`n: 0`) was sent, with the items in order over all parts; `last` ends it. pi goes on
 sending `item` and `add` to everyone meanwhile: the server holds them back for that viewer until `last`. A viewer's id is for one
@@ -133,7 +146,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 ## The page and the server
 
 `GET /api/remote` (rows and which are live), `GET /api/remote/stream` (SSE: rows as they change), `GET /api/remote/:id/stream` (SSE:
-`snap`, `item`, `add`, `state`, `programs`, `facts`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `POST /api/remote/:id/{send,answer,stop,end,name,off}`, `DELETE /api/remote/:id`
+`snap`, `item`, `add`, `state`, `programs`, `commands`, `facts`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `POST /api/remote/:id/{send,answer,stop,end,name,off}`, `DELETE /api/remote/:id`
 (an offline row), `DELETE /api/remote/devices/:id` (its offline rows). `DELETE /v1/remote/device?id=ID` with the key and the id pi gave in
 `hello`: when HIC is removed from a computer. Its sessions end, its rows go.
 
@@ -147,14 +160,14 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - **The output of a command** is a stream of its own, so it ends with whoever looks: closing the page or the panel is enough. It also ends when pi's connection breaks
   off; the page asks again. Nothing of it or of the list is kept here: the server only knows how many run, while the session is live.
 - **The POSTs** answer once pi has: `send {text}`, `answer {item, choice}` or
-  `{item, text}`, `stop {}`, `end {program}` (once that command has ended), `name {name}`, `off {}` give `{ok: true}`, or an error whose message is for people (409 refused or offline, 403 replies aren't
+  `{item, text}`, `stop {}`, `end {program}` (once that command has ended), `name {name}`, `off {}` give `{ok: true}` (with `ran: true` for a slash command), or an error whose message is for people (409 refused or offline, 403 replies aren't
   allowed, 429 too many, 504 pi didn't answer).
 
 **Questions that can't be seen whole:** the server sets `there` too, and takes away options and input, when its own limits, or characters that
 nobody sees or that turn the direction around, changed something in title, text or options. It refuses an answer to such a question itself.
 The page shows what there is and says where to answer.
 
-**What pi can refuse a command with** besides the words above: `model` (none is chosen in pi) and `busy` (too many messages wait there). The page
+**What pi can refuse a command with** besides the words above: `model` (none is chosen in pi) `busy` (too many messages wait there), and for commands `inpi`, `small`, `making`, `level`, `nomodel`, `nokey`, `noname`, `failed`. The page
 gets a sentence of ours for each; a word we don't know is "pi didn't take this."
 
 To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol.
@@ -176,7 +189,7 @@ which is never sent. On another one the file gives a new id. Files: `remote/pi/R
 After `/reload` a shared session goes on, and also when it's opened again (`pi -r`, `pi -c`, `/resume`): `state.json` has the ids of the last 200,
 with the server and the person. Stopped in pi or on the page it's forgotten, and with the key of someone else it isn't shared. A new session
 (`/new`, `/fork`) never is by itself. What was done from HIC is marked in the
-conversation with entries of type `hic`, which the model doesn't get. Slash commands from HIC aren't run: they arrive as text.
+conversation with entries of type `hic`, which the model doesn't get. Slash commands from HIC work as if they were typed in pi ([which](#slash-commands)).
 
 **Requests to HIC's models** go out with only what's new in the conversation, packed, whether a session is shared or not
 ([api.md](api.md#10-sending-only-whats-new)). The package registers HIC's provider again, with pi's own implementation of OpenAI's format and a

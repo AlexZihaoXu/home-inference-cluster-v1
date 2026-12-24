@@ -37,7 +37,7 @@ export function seal(item: Item, secrets: readonly string[]): Item {
   const hide = (s: string) => hideSecrets(s, secrets);
   const short = (s: string, most: number) => { const t = hide(plain(s.slice(0, most * 2))); return t.length > most ? `${t.slice(0, most - 1)}…` : t; };
   switch (item.kind) {
-    case "user": case "text": case "thinking": case "note": { const t = fit(hide(item.text.slice(0, TEXT_BYTES * 2)), TEXT_BYTES); return { ...item, text: t.text, ...(t.cut || item.text.length > TEXT_BYTES * 2 ? { cut: true } : {}) }; }
+    case "user": case "text": case "thinking": case "note": { const t = fit(hide(item.text.slice(0, TEXT_BYTES * 2)), TEXT_BYTES); return { ...item, text: t.text, ...("typed" in item && item.typed ? { typed: fit(hide(item.typed), OUT_BYTES).text } : {}), ...(t.cut || item.text.length > TEXT_BYTES * 2 ? { cut: true } : {}) }; }
     case "question": {
       const there = item.there || !isWhole(item, secrets);
       return {
@@ -195,9 +195,9 @@ export class Feed {
     this.lastEntry = entries.at(-1)?.id ?? "";
   }
 
-  begin(m: Message, fromHic = false): void {
+  begin(m: Message, fromHic = false, typed?: string): void {
     if (m.role === "assistant") { this.current = m; return; }
-    if (this.open && m.role !== "toolResult") this.upsert(this.map.message(m).map((i) => (fromHic && i.kind === "user" ? { ...i, from: "hic" } : i)));
+    if (this.open && m.role !== "toolResult") this.upsert(this.map.message(m).map((i) => (fromHic && i.kind === "user" ? { ...i, from: "hic", ...(typed ? { typed } : {}) } : i)));
   }
 
   /** A piece of an answer. The one thing that happens hundreds of times a second. */
@@ -289,7 +289,7 @@ export class Feed {
     for (const item of items) {
       const was = this.items.get(item.id);
       // The file has the message without where it came from, if it was told live already.
-      const sealed = seal(was?.kind === "user" && item.kind === "user" && was.from === "hic" ? { ...item, from: "hic" } : item, this.o.secrets());
+      const sealed = seal(was?.kind === "user" && item.kind === "user" && was.from === "hic" ? { ...item, from: "hic", ...(was.typed ? { typed: was.typed } : {}) } : item, this.o.secrets());
       if (was?.kind === "tool" && sealed.kind === "tool" && was.state !== "running" && sealed.state === "running") continue;
       this.tell(sealed);
     }

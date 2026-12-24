@@ -4,7 +4,7 @@ export type ToolKind = "run" | "read" | "edit" | "write" | "list" | "find" | "se
 export interface Source { title: string; url: string; text?: string; date?: string }
 
 export type Item = { id: string; at: number; cut?: boolean } & (
-  | { kind: "user"; text: string; images: number; from: "pi" | "hic" }
+  | { kind: "user"; text: string; images: number; from: "pi" | "hic"; /** What was typed in HIC, if pi made more of it: a skill or a prompt template. */ typed?: string }
   | { kind: "text"; text: string; open?: boolean }
   | { kind: "thinking"; text: string; open?: boolean; ms?: number }
   | {
@@ -18,6 +18,9 @@ export type ItemOf<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 
 /** A command in the background. `ms`: how long it runs, or ran. `time`: its time was up. `left`: another command left it behind. */
 export interface Listed { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean }
+
+/** A slash command that can be given from HIC. `takes`: what can come after it, which it `needs`. `options`: what that can be, and which it is `now`. */
+export interface Command { name: string; kind: "pi" | "extension" | "prompt" | "skill"; about: string; takes?: string; needs?: boolean; now?: string; options?: { value: string; label?: string }[] }
 
 export type State = "working" | "question" | "idle";
 export type Ended = "done" | "stopped" | "error";

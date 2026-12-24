@@ -36,7 +36,7 @@ const KEEP_MS = 60_000;
 type No = "key" | "version" | "limit" | "busy" | "off";
 type Gone = "lost" | "off" | "closed" | "removed";
 /** What became of a command. "lost": the connection broke off, "late": no answer. */
-export type Outcome = { ok: boolean; why?: string } | "lost" | "late" | "many";
+export type Outcome = { ok: boolean; why?: string; /** It was a slash command, which pi did itself. */ ran?: boolean } | "lost" | "late" | "many";
 
 export interface HubDeps {
   rows: RemoteRows;
@@ -320,6 +320,8 @@ export class Hub {
         return this.touch(room);
       case "programs":
         return this.toViewers(room, "programs", { list: check.programs(m.list) });
+      case "commands":
+        return this.toViewers(room, "commands", { list: check.commands(m.list) });
       case "out":
         return this.output(room, m);
       case "snap":
@@ -335,7 +337,7 @@ export class Hub {
         return id !== undefined && typeof m.text === "string" ? this.toFollowers(room, sse("add", { id, text: m.text })) : undefined;
       }
       case "ack":
-        if (typeof m.id === "string") room.commands.get(m.id)?.({ ok: m.ok === true, why: check.line(m.why, 300) });
+        if (typeof m.id === "string") room.commands.get(m.id)?.({ ok: m.ok === true, why: check.line(m.why, 300), ran: m.ran === true });
         return;
       case "bye":
         return this.end(c, m.why === "off" ? "off" : "closed");

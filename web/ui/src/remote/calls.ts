@@ -6,7 +6,7 @@ import type { Row } from "./types";
 const at = (id: string) => `/api/remote/${encodeURIComponent(id)}`;
 export const remote = {
   rows: () => call<{ rows: Row[] }>("GET", "/api/remote"),
-  send: (id: string, text: string) => call<{ ok: true }>("POST", `${at(id)}/send`, { text }),
+  send: (id: string, text: string) => call<{ ok: true; /** It was a slash command: no message comes of it. */ ran?: true }>("POST", `${at(id)}/send`, { text }),
   answer: (id: string, item: string, a: { choice: number } | { text: string }) => call<{ ok: true }>("POST", `${at(id)}/answer`, { item, ...a }),
   stop: (id: string) => call<{ ok: true }>("POST", `${at(id)}/stop`, {}),
   end: (id: string, program: string) => call<{ ok: true }>("POST", `${at(id)}/end`, { program }),

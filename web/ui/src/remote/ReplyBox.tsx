@@ -3,20 +3,26 @@
 import { cn } from "@/lib/utils";
 import { typeToFocus } from "@/lib/type-to-focus";
 import { ArrowUpIcon, SquareIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CommandMenu, optionId } from "./CommandMenu";
+import { type Choice, choicesFor, commandOf } from "./commands";
 import { draftOf, saveDraft } from "./drafts";
+import type { Command } from "./types";
 
 const MOST_PX = 240;
 /** The server takes this many characters. */
 const MOST = 64_000;
 
-export function ReplyBox({ id, where, working, off, onSend, onStop }: {
+export function ReplyBox({ id, where, working, off, commands, onSend, onStop }: {
   id: string;
   where: string;
   working: boolean;
   /** Nothing can be sent just now. */
   off: boolean;
-  onSend: (text: string) => void;
+  /** Slash commands; null: pi's package doesn't take any. */
+  commands: Command[] | null;
+  /** Rejects if it should stay in the box. */
+  onSend: (text: string) => Promise<void>;
   onStop: () => Promise<unknown>;
 }) {
   const [text, setText] = useState(() => draftOf(id));
@@ -41,11 +47,43 @@ export function ReplyBox({ id, where, working, off, onSend, onStop }: {
 
   const over = text.trim().length - MOST;
   const can = !off && text.trim() !== "" && over <= 0;
-  const send = () => {
-    if (!can) return;
-    onSend(text.trim());
+  const give = (what: string) => {
     setText("");
     area.current?.focus();
+    onSend(what).catch(() => setText((now) => now || what));
+  };
+  const send = () => {
+    if (!can) return;
+    const what = text.trim();
+    // What has to come after it is chosen or written first.
+    if (commandOf(what, commands)?.needs && !/\s/.test(what)) return setText(`${what} `);
+    give(what);
+  };
+
+  const menu = useId();
+  const [focused, setFocused] = useState(false);
+  /** The text for which Escape closed the menu. */
+  const [closed, setClosed] = useState<string | null>(null);
+  const choices = useMemo(() => choicesFor(text, commands), [text, commands]);
+  const [active, setActive] = useState(0);
+  useLayoutEffect(() => setActive(Math.max(0, /\s$/.test(text) ? choices.findIndex((c) => c.now) : 0)), [text, choices]);
+  const suggests = focused && !off && closed !== text && choices.length > 0;
+  const at = Math.min(active, choices.length - 1);
+  const pick = (c: Choice) => {
+    if (c.whole) return give(c.text);
+    setText(c.text);
+    area.current?.focus();
+  };
+  /** Whether the menu took the key. */
+  const inMenu = (key: string): boolean => {
+    const c = choices[at];
+    if (!suggests || !c) return false;
+    if (key === "ArrowDown" || key === "ArrowUp") setActive((at + (key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length);
+    else if (key === "Enter") pick(c);
+    else if (key === "Tab") setText(c.takes && c.whole ? `${c.text} ` : c.text);
+    else if (key === "Escape") setClosed(text);
+    else return false;
+    return true;
   };
   const stop = () => {
     setStopping(true);
@@ -59,8 +97,21 @@ export function ReplyBox({ id, where, working, off, onSend, onStop }: {
         rows={1}
         aria-label="Message"
         placeholder={working ? "pi reads it after this step" : where.length > 18 ? "Message pi" : `Message pi on ${where}`}
-        onChange={(e) => setText(e.target.value)}
+        aria-autocomplete="list"
+        aria-controls={suggests ? menu : undefined}
+        aria-activedescendant={suggests ? optionId(menu, at) : undefined}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(e) => {
+          setText(e.target.value);
+          setClosed(null);
+        }}
         onKeyDown={(e) => {
+          if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.nativeEvent.isComposing && inMenu(e.key)) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
           if (e.key === "Enter" && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
             e.preventDefault();
             send();
@@ -92,8 +143,10 @@ export function ReplyBox({ id, where, working, off, onSend, onStop }: {
     </div>
   );
   return (
-    <div>
+    <div className="relative">
+      {suggests && <CommandMenu id={menu} choices={choices} active={at} onActive={setActive} onPick={pick} />}
       {box}
+      {commands === null && text.startsWith("/") && <p className="remote-late px-2 pt-2 text-[13px] leading-5 text-pretty text-muted-foreground">To use pi's commands from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /reload in pi.</p>}
       {over > 0 && <p role="alert" className="px-2 pt-2 text-[13px] leading-5 text-destructive">Too long by {over.toLocaleString("en-US")} {over === 1 ? "character" : "characters"}. A message can have {MOST.toLocaleString("en-US")}.</p>}
     </div>
   );

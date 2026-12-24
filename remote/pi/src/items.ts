@@ -18,7 +18,7 @@ interface Call { id: string; at: number; name: string; args: Record<string, unkn
 
 /** Our own entries in a session: what is done from HIC is marked in it. The model doesn't get them. */
 export const MARK = "hic";
-export interface Mark { from: "hic"; what: "message" | "answer" | "stop"; answer?: string }
+export interface Mark { from: "hic"; what: "message" | "answer" | "stop" | "command"; answer?: string; /** The message as it was typed, if pi made more of it. */ typed?: string; command?: string }
 
 const TOOLS: Record<string, ToolKind> = {
   bash: "run", powershell: "run", read: "read", edit: "edit", write: "write", ls: "list", grep: "find", find: "find",
@@ -30,6 +30,11 @@ const string = (v: unknown): string => (typeof v === "string" ? v : "");
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const blocks = (content: unknown): Record<string, unknown>[] => (Array.isArray(content) ? content.map(record) : typeof content === "string" ? [{ type: "text", text: content }] : []);
 export const textOf = (content: unknown): string => blocks(content).filter((b) => b.type === "text").map((b) => string(b.text)).join("\n");
+/** pi puts all of a skill into the message; in its own window only the name is seen. */
+const skillAsTyped = (s: string): string => {
+  const m = /^<skill name="([^"\n]{1,200})" location="[^\n]*">\n[\s\S]*?\n<\/skill>(?:\n\n([\s\S]*))?$/.exec(s);
+  return m ? `/skill:${m[1]}${m[2] ? ` ${m[2]}` : ""}` : s;
+};
 const imagesOf = (content: unknown): number => blocks(content).filter((b) => b.type === "image").length;
 const linesIn = (s: string): number => (s === "" ? 0 : s.split("\n").length - (s.endsWith("\n") ? 1 : 0));
 
@@ -74,6 +79,7 @@ export class Mapping {
   /** What pi-web-access kept of its searches: it has a few words of each page. */
   private readonly searches = new Map<string, Source[]>();
   private fromHic = false;
+  private typed = "";
   private talked = false;
   constructor(ms = new Map<string, number>()) { this.ms = ms; }
 
@@ -87,7 +93,7 @@ export class Mapping {
       case "custom_message": return e.display ? this.message({ role: "custom", customType: e.customType, content: e.content, details: e.details, display: true, timestamp: at }) : [];
       case "custom": {
         const d = record(e.data);
-        if (e.customType === MARK) this.fromHic = d.what === "message";
+        if (e.customType === MARK && d.what !== "command") { this.fromHic = d.what === "message"; this.typed = this.fromHic ? string(d.typed) : ""; }
         if (e.customType === "web-search-results" && typeof d.id === "string") {
           const found = (Array.isArray(d.queries) ? d.queries : []).flatMap((q) => { const r = record(q).results; return Array.isArray(r) ? r.map(record) : []; });
           this.searches.set(d.id, found.map((r) => ({ title: oneLine(r.title), url: webAddress(r.url), text: oneLine(r.snippet, 300) })).filter((r) => r.url));
@@ -106,10 +112,11 @@ export class Mapping {
     const at = m.timestamp ?? 0;
     switch (m.role) {
       case "user": {
-        const from = this.fromHic ? "hic" : "pi";
+        const from = this.fromHic ? "hic" : "pi", typed = this.typed;
         this.fromHic = false;
+        this.typed = "";
         this.talked = true;
-        return [{ kind: "user", id: `u${at}`, at, text: textOf(m.content), images: imagesOf(m.content), from }];
+        return [{ kind: "user", id: `u${at}`, at, text: skillAsTyped(textOf(m.content)), images: imagesOf(m.content), from, ...(typed ? { typed } : {}) }];
       }
       case "assistant": return this.assistant(m, at);
       case "toolResult": {

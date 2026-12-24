@@ -39,9 +39,9 @@ export function offline(ts: number, now = Date.now()): string {
 
 /** What a mark beside the words says too. */
 export type Tone = "working" | "turn" | "done" | "stopped" | "failed" | "off";
-export function stateOf(s: Pick<Row, "state" | "since" | "ended"> & { live?: boolean; seenAt?: number }, now = Date.now()): { tone: Tone; words: string } {
+export function stateOf(s: Pick<Row, "state" | "since" | "ended"> & { room?: boolean; live?: boolean; seenAt?: number }, now = Date.now()): { tone: Tone; words: string } {
   if (s.live === false) return { tone: "off", words: offline(s.seenAt ?? now, now) };
-  if (s.state === "working") return { tone: "working", words: "Working" };
+  if (s.state === "working") return { tone: "working", words: s.room ? "Summarizing to make room" : "Working" };
   if (s.state === "question") return { tone: "turn", words: "Your turn" };
   const when = s.since ? ` ${ago(s.since, now)}` : "";
   if (s.ended === "error") return { tone: "failed", words: `Failed${when}` };

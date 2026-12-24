@@ -13,6 +13,7 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/link.ts` | the connection: comes back, keeps to the limits, never blocks |
 | `src/feed.ts`, `items.ts` | what pages are told, from pi's session file and its events with one mapping |
 | `src/threads.ts`, `provider.ts` | requests to HIC's models: only what's new in a conversation, packed ([the API](../../docs/api.md#10-sending-only-whats-new)) |
+| `src/commands.ts` | slash commands from HIC: which there are, and what each does |
 | `src/waiting.ts` | messages from HIC that pi can't take yet |
 | `src/background.ts`, `programs.ts` | commands in the background: pi's bash with more options, `task_stop`, waking pi; and running, logging and stopping them |
 | `src/tell.ts` | what the model reads about them |

@@ -287,6 +287,30 @@ describe("replies", () => {
     expect((await ada.rows()).find((x) => x.id === rowOf(p))!.name).toBe("Fix the login");
   });
 
+  test("slash commands: an open page gets the list, pi does them, and the page hears that no message comes of it", async () => {
+    const s = new Site();
+    const ada = s.person("Ada");
+    const p = await ada.pi("one", { allowed: true });
+    const id = rowOf(p);
+    const page = await ada.page(id);
+    await until(() => page.of("commands").length);
+    expect(page.of("commands")[0]!.list[1]).toEqual({ name: "thinking", kind: "pi", about: "How much the model thinks", takes: "level", needs: true, now: "medium", options: ["off", "minimal", "low", "medium", "high"].map((value) => ({ value })) });
+    expect((await post(ada, id, "send", { text: "/thinking high" })).body).toEqual({ ok: true, ran: true });
+    await until(() => page.of("facts").at(-1)?.level === "high" && page.of("commands").at(-1)!.list[1].now === "high");
+    const no = await post(ada, id, "send", { text: "/settings" });
+    expect([no.status, no.body.error.message]).toEqual([409, "This command only works in pi itself, on the computer."]);
+    expect((await post(ada, id, "send", { text: "/compact" })).body).toEqual({ ok: true, ran: true });
+    await until(() => page.of("state").some((x) => x.state === "working" && x.room === true));
+    await until(() => page.of("state").at(-1)!.state === "idle");
+    expect(page.of("state").at(-1)!.room).toBeUndefined();
+    expect((await post(ada, id, "send", { text: "/review it" })).body).toEqual({ ok: true });
+    expect(p.items.filter((i) => i.kind === "user").map((i) => i.text)).toEqual(["/review it"]);
+    // Wrong ones are left out, and nothing is made to look like something else.
+    p.say({ t: "commands", list: [null, { name: "a b", kind: "pi" }, { name: "x\u202e", kind: "pi" }, { name: "x", kind: "?" }, { name: "ok", kind: "prompt", about: "a\nb", more: 1, options: [5, { value: "" }, { value: "v", label: 5 }] }] });
+    await until(() => page.of("commands").at(-1)!.list.length === 1);
+    expect(page.of("commands").at(-1)).toEqual({ list: [{ name: "ok", kind: "prompt", about: "a b", options: [{ value: "v" }] }] });
+  });
+
   const dev = { command: "npm run\tdev\u202e", state: "running" as const, started: Date.now() - 5000, out: "ready\n" };
   test("commands in the background: how many is in the row, which are told to an open page, what one writes only to who looks", async () => {
     const s = new Site();

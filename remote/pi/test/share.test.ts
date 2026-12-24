@@ -26,7 +26,8 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
   const host: Host = {
     session: { id: "s1", name: () => "A name", folder: "/work/shop" }, now: () => ({ state: "idle", since: 5, ended: "done" }),
     facts: () => ({ model: "M", level: "high", context: { used: 1, size: 2 }, name: "A name" }),
-    send: (t) => { did.push(`send ${t}`); return undefined; }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, rename: (n) => { did.push(`name ${n}`); },
+    send: (t) => { did.push(`send ${t}`); return undefined; }, commands: () => [{ name: "compact", kind: "pi", about: "" }],
+    run: (t) => { if (!t.startsWith("/")) return undefined; did.push(`run ${t}`); return t === "/bad" ? Promise.reject(new Error("x")) : Promise.resolve(t === "/settings" ? { why: "inpi" } : {}); }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, rename: (n) => { did.push(`name ${n}`); },
     show: (b: Block | undefined) => { seen.push(b ? plainText(b) : "-"); }, changed: () => {}, ended: (b) => { did.push("ended"); seen.push(plainText(b)); void s.close("off"); },
   };
   s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, watch, host, ...more });
@@ -55,7 +56,15 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   expect(did.at(-1)).toBe("send a bred[2J2J\tc\nde");
   expect(await answer({ t: "answer", id: "6z", item: "q", text: "\u001b[2Jorders\u0007" })).toMatchObject({ ok: true });
   expect(did.at(-1)).toBe('answer q {"text":"orders"}');
-  expect([hello.can, hello.running]).toEqual([["name", "programs"], 0]);
+  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands"], 0]);
+  expect(await answer({ t: "send", id: "c1", text: "/compact\u001b[2J" })).toEqual({ t: "ack", id: "c1", ok: true, ran: true });
+  expect(did.at(-1)).toBe("run /compact");
+  expect(await answer({ t: "send", id: "c2", text: "/settings" })).toMatchObject({ ok: false, why: "inpi" });
+  expect(await answer({ t: "send", id: "c3", text: "/bad" })).toMatchObject({ ok: false, why: "failed" });
+  const offered = server.until((m) => m.t === "commands");
+  server.say({ t: "open", viewer: "c" });
+  expect((await offered).list).toHaveLength(1);
+  server.say({ t: "close", viewer: "c" });
   expect(await answer({ t: "name", id: "7", text: " Fix\u001b[2J the\nlogin " })).toMatchObject({ ok: true });
   expect(did.at(-1)).toBe("name Fix the login");
   for (const [k, text] of ["", " \u202e", 5].entries()) expect(await answer({ t: "name", id: `7${k}`, text })).toMatchObject({ ok: false, why: "empty" });

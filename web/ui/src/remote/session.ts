@@ -1,7 +1,7 @@
 // A followed session: what its stream says, put together. No React here, so it can be tested with bun test.
 
 import { place } from "./running";
-import type { Context, Ended, Gone, Item, Placed, SessionEvent, SessionState } from "./types";
+import type { Command, Context, Ended, Gone, Item, Placed, SessionEvent, SessionState } from "./types";
 
 export interface Live {
   /** Null until the first snapshot is complete. */
@@ -11,6 +11,8 @@ export interface Live {
   state: SessionState;
   since: number | null;
   ended: Ended | null;
+  /** pi summarizes the conversation to make room. */
+  room: boolean;
   model: string | null;
   level: string | null;
   context: Context | null;
@@ -18,6 +20,8 @@ export interface Live {
   replies: boolean | null;
   /** The commands in the background; null: not known. */
   programs: Placed[] | null;
+  /** The slash commands; null: pi's package doesn't take any. */
+  commands: Command[] | null;
   gone: Gone | null;
   /** Snapshots so far. */
   snaps: number;
@@ -26,7 +30,7 @@ export interface Live {
 }
 
 export const EMPTY: Live = {
-  items: null, more: false, state: "idle", since: null, ended: null, model: null, level: null, context: null, replies: null, programs: null, gone: null, snaps: 0, coming: null,
+  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, replies: null, programs: null, commands: null, gone: null, snaps: 0, coming: null,
 };
 
 /** The newest are asked for most. */
@@ -112,10 +116,13 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
         return;
       }
       case "state":
-        s = { ...s, state: e.state, since: e.since ?? null, ended: e.ended ?? null, programs: e.running === undefined ? null : s.programs };
+        s = { ...s, state: e.state, since: e.since ?? null, ended: e.ended ?? null, room: e.room === true, programs: e.running === undefined ? null : s.programs };
         return;
       case "programs":
         s = { ...s, programs: place(e.list ?? [], s.programs) };
+        return;
+      case "commands":
+        s = { ...s, commands: e.list ?? [] };
         return;
       case "facts":
         s = { ...s, model: e.model === undefined ? s.model : e.model, level: e.level === undefined ? s.level : e.level, context: e.context === undefined ? s.context : e.context };
@@ -194,7 +201,7 @@ export function settle(sent: readonly Sent[], items: readonly Item[]): readonly 
     const from = m.after === null ? 0 : placeOf(items, m.after) + 1;
     for (let i = from; i < items.length; i++) {
       const it = items[i]!;
-      if (it.kind !== "user" || it.from !== "hic" || used.has(it.id) || it.text.trim() !== m.text.trim()) continue;
+      if (it.kind !== "user" || it.from !== "hic" || used.has(it.id) || (it.typed ?? it.text).trim() !== m.text.trim()) continue;
       used.add(it.id);
       return false;
     }

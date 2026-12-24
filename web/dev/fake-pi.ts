@@ -66,7 +66,7 @@ export class FakePi {
       const ws = (this.ws = new WebSocket(`${this.o.url.replace(/^http/, "ws").replace(/\/$/, "")}/v1/remote`));
       ws.onopen = () => {
         const { device = { id: "fake-pi-device", name: "Fake PC", os: "linux" }, session, key } = this.o;
-        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, ...this.count(), facts: this.facts, replies: this.allowed, can: this.o.can ?? ["name", "programs"] });
+        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, ...this.count(), facts: this.facts, replies: this.allowed, can: this.o.can ?? ["name", "programs", "commands"] });
         this.quiet = setInterval(() => this.say({ t: "ping" }), 25_000);
       };
       ws.onmessage = (e) => {
@@ -118,7 +118,8 @@ export class FakePi {
       case "open":
         this.viewers.add(m.viewer);
         this.snapshot(m.viewer);
-        return this.list();
+        this.list();
+        return this.offer();
       case "look": {
         const p = this.programs.find((p) => p.id === m.program);
         if (!p) return this.say({ t: "out", to: m.id, gone: true });
@@ -155,6 +156,21 @@ export class FakePi {
       return this.stopped?.abort();
     }
     if (m.t === "send") {
+      const [, name, rest = ""] = /^\/(\S+)\s*(.*)$/.exec(m.text) ?? [];
+      const ran = (why?: string) => this.say({ t: "ack", id: m.id, ok: !why, why, ran: true });
+      const c = this.commands().find((c) => c.name === name);
+      if (name === "settings") return ran("inpi");
+      if (c?.kind === "pi" || c?.kind === "extension") {
+        if (name === "name") this.know({ name: rest });
+        if (name === "thinking" || name === "model") {
+          const o = c.options.find((o: Json) => o.value === rest);
+          if (!o) return ran(name === "model" ? "nomodel" : "level");
+          this.know(name === "model" ? { model: o.label } : { level: rest });
+          this.offer();
+        }
+        if (name === "compact") void this.compact();
+        return ran();
+      }
       ack(true);
       this.item({ kind: "user", text: m.text, images: 0, from: "hic" });
       return this.onSend(m.text);
@@ -208,6 +224,31 @@ export class FakePi {
   is(state: "working" | "question" | "idle", ended?: "done" | "stopped" | "error") {
     this.state = { state, since: Date.now(), ended };
     this.say({ t: "state", ...this.state, ...this.count() });
+  }
+  // ---- slash commands ----
+  private commands(): Json[] {
+    const models = [["hic/nemochonk-nano-95b", "nemochonk-nano-95b"], ["example/large-2", "Large 2"], ["example/small-2", "Small 2"]];
+    return [
+      { name: "compact", kind: "pi", about: "Summarize the conversation to make room", takes: "what to keep" },
+      { name: "thinking", kind: "pi", about: "How much the model thinks", takes: "level", needs: true, now: this.facts.level, options: ["off", "minimal", "low", "medium", "high"].map((value) => ({ value })) },
+      { name: "model", kind: "pi", about: "Choose another model", takes: "model", needs: true, now: models.find((m) => m[1] === this.facts.model)?.[0], options: models.map(([value, label]) => ({ value, label })) },
+      { name: "name", kind: "pi", about: "Give this session a name", takes: "name", needs: true },
+      { name: "deploy", kind: "extension", about: "Put the current branch on the test server" },
+      { name: "review", kind: "prompt", about: "Look through the last changes for mistakes" },
+      { name: "skill:pdf", kind: "skill", about: "Read, fill in and make PDF files, also scanned ones, with tables and forms that go over several pages" },
+    ];
+  }
+  private offer() {
+    if (this.viewers.size && (this.o.can ?? ["commands"]).includes("commands")) this.say({ t: "commands", list: this.commands() });
+  }
+  private async compact() {
+    this.stopped?.abort();
+    this.state = { state: "working", since: Date.now(), room: true };
+    this.say({ t: "state", ...this.state, ...this.count() });
+    await Bun.sleep(4000 * (this.o.pace ?? 1));
+    this.item({ kind: "note", sort: "compacted", text: "Earlier messages were summarized to make room" });
+    this.know({ context: { used: 9_800, size: 300_000 } });
+    this.is("idle", "done");
   }
   // ---- commands in the background ----
   private count = () => ((this.o.can ?? ["programs"]).includes("programs") ? { running: this.programs.filter((p) => p.state === "running" || p.state === "stopping").length } : {});

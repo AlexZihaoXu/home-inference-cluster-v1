@@ -48,7 +48,7 @@ export function item(v: unknown): Json | null {
   if (common.id === undefined || common.at === undefined) return null;
   switch (v.kind) {
     case "user":
-      return { ...common, text: text(v.text) ?? "", images: number(v.images) ?? 0, from: oneOf(v.from, ["pi", "hic"]) ?? "pi" };
+      return { ...common, text: text(v.text) ?? "", images: number(v.images) ?? 0, from: oneOf(v.from, ["pi", "hic"]) ?? "pi", typed: text(v.typed, 8 * 1024) };
     case "text":
       return { ...common, text: text(v.text) ?? "", open: v.open === true };
     case "thinking":
@@ -94,18 +94,33 @@ export const programs = (v: unknown): Json[] =>
     const [name, state] = isObject(p) ? [id(p.id, 40), oneOf(p.state, PROGRAM)] : [];
     return name === undefined || !state ? [] : [{ id: name, command: shown((p as Json).command, 4000).text, state, ms: number((p as Json).ms) ?? 0, code: number((p as Json).code), left: (p as Json).left === true || undefined }];
   });
+const COMMAND = ["pi", "extension", "prompt", "skill"] as const;
+/** The slash commands that pi takes from here. Names and values are handed back as they are, so one that isn't plain is left out. */
+export const commands = (v: unknown): Json[] => {
+  const plain = (x: unknown, max: number) => (typeof x === "string" && x !== "" && x.length <= max && line(x, max) === x ? x : undefined);
+  return (Array.isArray(v) ? v.slice(0, 200) : []).flatMap((c) => {
+    if (!isObject(c)) return [];
+    const [name, kind] = [plain(c.name, 100), oneOf(c.kind, COMMAND)];
+    if (name === undefined || /\s/.test(name) || !kind) return [];
+    const options = Array.isArray(c.options) ? c.options.slice(0, 200).flatMap((o) => {
+      const value = isObject(o) ? plain(o.value, 300) : undefined;
+      return value === undefined ? [] : [{ value, label: line((o as Json).label, 100) || undefined }];
+    }) : undefined;
+    return [{ name, kind, about: line(c.about, 200) ?? "", takes: line(c.takes, 40) || undefined, needs: c.needs === true || undefined, now: line(c.now, 300) || undefined, options }];
+  });
+};
 /** A piece of what one writes. */
 export const output = (v: unknown) => text(v) ?? "";
 
 /** `running`: commands in the background; undefined: this package doesn't tell. */
-export interface State { state: "working" | "question" | "idle"; since: number; ended?: "done" | "stopped" | "error"; running?: number }
+export interface State { state: "working" | "question" | "idle"; since: number; ended?: "done" | "stopped" | "error"; /** pi summarizes the conversation. */ room?: true; running?: number }
 export interface Facts { model: string | null; level: string | null; context: { used: number; size: number } | null }
 
 /** Null: that's no state. */
 export function state(v: unknown): State | null {
   const s = isObject(v) ? oneOf(v.state, ["working", "question", "idle"]) : undefined;
   if (!isObject(v) || !s) return null;
-  return { state: s, since: number(v.since) ?? Date.now(), ended: s === "idle" ? oneOf(v.ended, ["done", "stopped", "error"]) : undefined, running: v.running === undefined ? undefined : Math.min(number(v.running) ?? 0, 99) };
+  return { state: s, since: number(v.since) ?? Date.now(), ended: s === "idle" ? oneOf(v.ended, ["done", "stopped", "error"]) : undefined, room: (s === "working" && v.room === true) || undefined, running: v.running === undefined ? undefined : Math.min(number(v.running) ?? 0, 99) };
 }
 
 /** With what was known before: a message has only what changed. */

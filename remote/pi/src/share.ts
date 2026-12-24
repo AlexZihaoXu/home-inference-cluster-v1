@@ -5,12 +5,12 @@ import { Feed } from "./feed.ts";
 import { Link, type Heard, type Socket } from "./link.ts";
 import * as look from "./look.ts";
 import type { Computer } from "./computer.ts";
-import { oneLine, plain, webAddress, type Ended, type Facts, type State } from "./protocol.ts";
+import { oneLine, plain, webAddress, type Command, type Ended, type Facts, type State } from "./protocol.ts";
 import type { Setup } from "./remove.ts";
 import { hideSecrets } from "./secrets.ts";
 import type { Watch } from "./watch.ts";
 
-export interface Now { state: State; since: number; ended?: Ended }
+export interface Now { state: State; since: number; ended?: Ended; /** pi summarizes the conversation. */ room?: boolean }
 /** What sharing needs from pi. */
 export interface Host {
   session: { id: string; name: () => string; folder: string };
@@ -18,6 +18,9 @@ export interface Host {
   facts: () => Facts;
   /** What the owner does from HIC. The result is why not. */
   send: (text: string) => string | undefined;
+  /** A slash command. Undefined: it's none, but a message. */
+  run: (text: string) => Promise<{ why?: string }> | undefined;
+  commands: () => Command[];
   answer: (item: string, a: { choice?: number; text?: string }) => string | undefined;
   stop: () => void;
   rename: (name: string) => void;
@@ -58,6 +61,8 @@ export class Share {
   private known = "";
   /** The state that was told last. */
   private stated = "";
+  /** The commands that were told last. */
+  private offered = "";
   private readonly seen: string[] = [];
   private away: ReturnType<typeof setTimeout> | undefined;
   private readonly first: ReturnType<typeof setTimeout>;
@@ -77,7 +82,7 @@ export class Share {
         return {
           t: "hello", v: 1, key: o.key, device: { id: device, name: oneLine(hostname(), 100), os: OS[process.platform] ?? process.platform },
           session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()) },
-          ...state, facts, replies: true, can: ["name", "programs"],
+          ...state, facts, replies: true, can: ["name", "programs", "commands"],
         };
       },
       hear: (m) => this.hear(m),
@@ -122,7 +127,7 @@ export class Share {
   forget(): void { try { this.o.computer.forget(this.o.host.session.id); } catch { /* the file can't be written */ } }
 
   say(m: { t: string } & Record<string, unknown>): void { this.link.send(m); }
-  private state() { const n = this.o.host.now(); return { state: n.state, since: n.since, ...(n.ended ? { ended: n.ended } : {}), running: this.o.watch.running }; }
+  private state() { const n = this.o.host.now(); return { state: n.state, since: n.since, ...(n.ended ? { ended: n.ended } : {}), ...(n.room ? { room: true } : {}), running: this.o.watch.running }; }
   sayState(): void { const s = this.state(); this.stated = JSON.stringify(s); this.say({ t: "state", ...s }); }
   /** A command in the background began, ends or is over. */
   sayPrograms(): void { if (JSON.stringify(this.state()) !== this.stated) this.sayState(); this.o.watch.changed(); }
@@ -133,6 +138,15 @@ export class Share {
     this.known = now;
     this.say({ t: "facts", ...facts });
   }
+  /** To every page; only when they are different, or for a new one (`all`). */
+  sayCommands(all = false): void {
+    if (!this.o.feed.open) return;
+    const list = this.o.host.commands(), now = JSON.stringify(list);
+    if (now === this.offered && !all) return;
+    this.offered = now;
+    this.say({ t: "commands", list });
+  }
+
   // ---- the server ----
 
   private hear(m: Heard): void {
@@ -153,7 +167,7 @@ export class Share {
         break;
       }
       case "no": if (m.code === "off") this.forget(); if (typeof m.retry !== "number") host.ended(look.refused(String(m.code))); break;
-      case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) { feed.view(m.viewer); watch.tell(); } break;
+      case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) { feed.view(m.viewer); watch.tell(); this.sayCommands(true); } break;
       case "look": if (typeof m.id === "string" && m.id.length <= 200) watch.look(m.id, m.program); break;
       case "unlook": if (typeof m.id === "string") watch.unlook(m.id); break;
       case "close": if (typeof m.viewer === "string") feed.unview(m.viewer); break;
@@ -162,7 +176,7 @@ export class Share {
       case "send": case "answer": case "stop": case "name": case "end": this.command(m);
     }
   }
-  private ack(m: Heard, why: string | undefined): void { this.say({ t: "ack", id: m.id, ok: why === undefined, ...(why ? { why } : {}) }); }
+  private ack(m: Heard, why: string | undefined, ran = false): void { this.say({ t: "ack", id: m.id, ok: why === undefined, ...(why ? { why } : {}), ...(ran ? { ran } : {}) }); }
 
   private command(m: Heard): void {
     if (typeof m.id !== "string" || m.id === "" || m.id.length > 200) return;
@@ -182,7 +196,13 @@ export class Share {
     else if (typeof m.text !== "string" || m.text.length > MESSAGE) why = typeof m.text === "string" ? "long" : "empty";
     else {
       // It's shown in a terminal and given to a model: only what can be read, no commands for either.
-      const text = plain(m.text);
+      const text = plain(m.text), ran = host.run(text);
+      if (ran) {
+        // Most are done at once; pi may have to stop first before it makes room.
+        this.done(m.id);
+        void ran.catch(() => ({ why: "failed" })).then((r: { why?: string }) => this.ack(m, r.why, true));
+        return;
+      }
       why = text.trim() === "" ? "empty" : host.send(text);
     }
     if (why === undefined) this.done(m.id);

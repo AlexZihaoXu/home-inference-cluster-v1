@@ -11,6 +11,7 @@ import { useApp } from "@/state";
 import { ChevronLeftIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
+import { commandOf } from "./commands";
 import { closePanel, tellPanel, usePanelOpen } from "./panel";
 import { ProgramsPanel } from "./Programs";
 import { type Answering, AnsweringContext } from "./Question";
@@ -71,6 +72,19 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
     return () => clearTimeout(t);
   }, [there]);
 
+  /** Commands aren't messages: what they do is seen in pi's state, or said here. */
+  const submit = useStable(async (text: string) => {
+    const c = commandOf(text, live.commands);
+    if (!c) return send(text);
+    await remote.send(id, text).then(
+      () => c.kind === "extension" && notify(`/${c.name} runs in pi.`),
+      (err: Error) => {
+        notify(err.message);
+        throw err;
+      },
+    );
+  });
+
   const open = !offline && live.replies === true;
   const answerIt = useStable((item: string, a: { choice: number } | { text: string }) =>
     remote.answer(id, item, a).then(() => {}, (err: Error) => {
@@ -119,7 +133,7 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
                   To reply from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /remote-control in pi.
                 </p>
               ) : live.replies ? (
-                <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} onSend={send} onStop={stop} />
+                <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={live.commands} onSend={submit} onStop={stop} />
               ) : null}
             </div>
           )

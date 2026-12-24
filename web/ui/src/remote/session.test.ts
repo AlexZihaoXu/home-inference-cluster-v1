@@ -44,6 +44,12 @@ describe("a followed session", () => {
     expect(l).toMatchObject({ model: "M", level: "low", context: { used: 1, size: 2 }, state: "idle", since: 5, ended: "done", replies: true });
   });
 
+  test("the commands, and that pi makes room, until the next state", () => {
+    const l = after({ t: "commands", list: [{ name: "compact", kind: "pi", about: "" }] }, { t: "state", state: "working", room: true });
+    expect([EMPTY.commands, l.commands?.length, l.room]).toEqual([null, 1, true]);
+    expect(follow(l, [{ t: "state", state: "idle" }]).room).toBe(false);
+  });
+
   test("gone, and back with the next snapshot", () => {
     const l = after(snap([user("a")]), { t: "gone", why: "lost" });
     expect([l.gone, ids(l)]).toEqual(["lost", ["a"]]);

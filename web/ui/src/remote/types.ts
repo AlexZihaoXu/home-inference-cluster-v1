@@ -29,6 +29,19 @@ export interface Program { id: string; command: string; state: "running" | "stop
 /** `began`: by the clock here. */
 export interface Placed extends Program { began: number }
 
+/** A slash command that pi takes from here. */
+export interface Command {
+  name: string;
+  /** pi's own, of an extension, or one that becomes a message: a prompt template or a skill. */
+  kind: "pi" | "extension" | "prompt" | "skill";
+  about: string;
+  /** What can come after it, which it `needs`; what that can be, and which it is `now`. */
+  takes?: string;
+  needs?: boolean;
+  now?: string;
+  options?: Array<{ value: string; label?: string }>;
+}
+
 interface Of<K extends string> {
   kind: K;
   id: string;
@@ -36,7 +49,7 @@ interface Of<K extends string> {
   /** Something of it was left out: of a command's output the beginning. */
   cut?: boolean;
 }
-export interface UserItem extends Of<"user"> { text: string; images?: number; from?: "pi" | "hic" }
+export interface UserItem extends Of<"user"> { text: string; images?: number; from?: "pi" | "hic"; /** What was typed here, if pi made more of it. */ typed?: string }
 export interface TextItem extends Of<"text"> { text: string; open?: boolean }
 export interface ThinkingItem extends Of<"thinking"> { text: string; open?: boolean; ms?: number | null }
 export type Tool = "run" | "read" | "edit" | "write" | "list" | "find" | "search" | "page" | "other";
@@ -77,7 +90,8 @@ export type SessionEvent =
   | { t: "snap"; n: number; items: Item[]; more?: boolean; last?: boolean }
   | { t: "item"; item: Item }
   | { t: "add"; id: string; text: string }
-  | { t: "state"; state: SessionState; since?: number | null; ended?: Ended | null; running?: number }
+  | { t: "state"; state: SessionState; since?: number | null; ended?: Ended | null; room?: boolean; running?: number }
+  | { t: "commands"; list: Command[] }
   | { t: "programs"; list: Program[] }
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string }
   | { t: "replies"; allowed: boolean }

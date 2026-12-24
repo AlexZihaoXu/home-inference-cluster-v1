@@ -4,6 +4,7 @@
 import type { Program } from "./programs.ts";
 import type { Plan } from "./remove.ts";
 import { short, span, type News } from "./tell.ts";
+import { oneLine } from "./protocol.ts";
 
 export type Role = "accent" | "text" | "muted" | "dim" | "success" | "warning" | "error";
 export interface Part { text: string; role: Role; bold?: boolean }
@@ -115,6 +116,7 @@ export function refused(code: string): Block {
 // what follows: pi puts an empty line between the two ----
 
 export const fromHic = (): Block => [muted("From HIC:")];
+export const commandFromHic = (command: string | undefined): Block => [row(part("muted", "From HIC: "), part("text", oneLine(command)))];
 export const answeredThere = (answer: string | undefined): Block => [row(part("muted", `Answered from HIC${answer ? ": " : ""}`), ...(answer ? [part("text", answer)] : []))];
 export const stoppedByHic = (): Block => [muted("Stopped from HIC")];
 

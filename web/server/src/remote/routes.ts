@@ -25,6 +25,14 @@ const WHY: Record<string, string> = {
   model: "No model is chosen in pi. Choose one there first.",
   busy: "Too many messages are waiting in pi already. Try again in a moment.",
   unknown: "This command isn't there any more.",
+  inpi: "This command only works in pi itself, on the computer.",
+  small: "There isn't enough in this conversation to summarize yet.",
+  making: "pi is summarizing the conversation already.",
+  level: "The model doesn't have this thinking level.",
+  nomodel: "pi doesn't have this model.",
+  nokey: "pi has no key for this model.",
+  noname: "Write the new name after /name.",
+  failed: "pi couldn't do this. Look at it on the computer.",
   stays: "It couldn't be stopped. Look at it on the computer.",
 };
 const BROKE_OFF = "The connection to the computer broke off. This may not have arrived.";
@@ -89,7 +97,7 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
       const why = o.why !== undefined && Object.hasOwn(WHY, o.why) ? WHY[o.why]! : "pi didn't take this.";
       throw new HttpError(o.why === "permission" ? 403 : 409, why);
     }
-    return json({ ok: true });
+    return json({ ok: true, ran: o.ran || undefined });
   }
 
   const words = (raw: unknown, what: string): string => {

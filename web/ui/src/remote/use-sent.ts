@@ -35,7 +35,7 @@ export function useSent(id: string, items: readonly Item[] | null) {
   const send = useCallback((text: string) => {
     const key = `sent-${++count}`;
     put(id, [...get(id), { key, text, state: "sending", after: last }]);
-    remote.send(id, text).then(() => mark(id, key, { state: "there" }), (err: Error) => mark(id, key, { state: "failed", why: err instanceof ApiError ? err.message : "This didn't arrive: the server can't be reached." }));
+    remote.send(id, text).then((r) => (r.ran ? put(id, get(id).filter((m) => m.key !== key)) : mark(id, key, { state: "there" })), (err: Error) => mark(id, key, { state: "failed", why: err instanceof ApiError ? err.message : "This didn't arrive: the server can't be reached." }));
   }, [id, last]);
   const drop = useCallback((key: string) => put(id, get(id).filter((m) => m.key !== key)), [id]);
   return { sent: shown, send, drop };

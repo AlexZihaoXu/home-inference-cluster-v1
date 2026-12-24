@@ -9,6 +9,7 @@ import { Background, NEWS, type Said } from "./background.ts";
 import { Feed, isWhole } from "./feed.ts";
 import { MARK, textOf, type Entry, type Mark, type Message, type Result } from "./items.ts";
 import * as look from "./look.ts";
+import { Coming, Commands } from "./commands.ts";
 import { Computer } from "./computer.ts";
 import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
 import { provide } from "./provider.ts";
@@ -29,9 +30,11 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   const folder = dirname(dirname(fileURLToPath(import.meta.url))), agentDir = getAgentDir();
   const computer = new Computer(stateFile(agentDir));
   let ctx: ExtensionContext | undefined, share: Share | undefined, feed: Feed | undefined, questions: Questions | undefined;
-  let working = false, since = Date.now(), ended: Ended | undefined, asked: number | undefined, compacting = false, halted = false;
+  let working = false, since = Date.now(), ended: Ended | undefined, asked: number | undefined, compacting = false, madeSince = 0, halted = false;
   /** Messages from HIC that pi hasn't begun with. */
-  let coming: string[] = [];
+  const coming = new Coming();
+  /** Whoever waits for pi to begin with making room. */
+  let making: ((why?: string) => void) | undefined;
   let shown: look.Block | undefined;
   /** The key: it's hidden wherever it turns up. */
   let hidden: string[] = [];
@@ -74,8 +77,35 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   // ---- sharing ----
 
-  const now = (): Now => (asked !== undefined ? { state: "question", since: asked } : working ? { state: "working", since } : { state: "idle", since, ended: ended ?? "done" });
-  const deliver = (text: string) => { coming.push(text.trim()); if (coming.length > 50) coming.shift(); pi.sendUserMessage(text, { deliverAs: "steer" }); };
+  const now = (): Now => (compacting ? { state: "working", since: madeSince, room: true } : asked !== undefined ? { state: "question", since: asked } : working ? { state: "working", since } : { state: "idle", since, ended: ended ?? "done" });
+  const commands = new Commands({
+    others: () => pi.getCommands(), model: () => ctx?.model, level: () => ctx?.thinkingLevel ?? pi.getThinkingLevel(),
+    // Those that were chosen for this session, as in pi's own list.
+    models: () => { const chosen = ctx?.scopedModels ?? []; return chosen.length > 0 ? chosen.map((s) => s.model) : (ctx?.modelRegistry.getAvailable() ?? []); },
+    setModel: (m) => pi.setModel(m), setLevel: (l) => pi.setThinkingLevel(l as Parameters<typeof pi.setThinkingLevel>[0]),
+    rename: (name) => { pi.setSessionName(name); share?.sayFacts(); status(); },
+    run: (text) => pi.sendUserMessage(text, { deliverAs: "steer", expandPromptTemplates: true }),
+    compact: (instructions) => new Promise((done) => {
+      if (!ctx?.model) { done("model"); return; }
+      if (compacting) { done("making"); return; }
+      const begun = (why?: string) => { clearTimeout(late); if (making === begun) making = undefined; done(why); };
+      // It may first have to stop something that takes its time; the page can't wait longer.
+      const late = setTimeout(() => begun(), 10_000);
+      making = begun;
+      ctx.compact({
+        ...(instructions ? { customInstructions: instructions } : {}),
+        onError: (e) => { begun(/nothing to compact|already compacted/i.test(e.message) ? "small" : "failed"); room(); },
+      });
+    }),
+  });
+  const run = (text: string) => {
+    try { return commands.run(text)?.then((r) => { if (!r.why) mark({ what: "command", command: text.trim().slice(0, 500) }); return r; }); } catch { return Promise.resolve({ why: "failed" }); }
+  };
+  const deliver = (text: string) => {
+    const w = commands.written(text);
+    coming.add(w ? { ...w, typed: text.trim() } : { text: text.trim() });
+    pi.sendUserMessage(w?.text ?? text, { deliverAs: "steer", ...(w ? { expandPromptTemplates: true } : {}) });
+  };
   const held = new Waiting(deliver, () => share !== undefined);
 
   function begin(c: ExtensionContext, setup: Setup, key: string, over?: Handover, again = false): void {
@@ -106,6 +136,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           deliver(text);
           return undefined;
         },
+        run, commands: () => commands.list(hidden),
         answer: (item, a) => (questions ? questions.answer(item, a) : "answered"),
         stop: () => {
           // Said when pi has stopped, so that it's below what was stopped.
@@ -221,7 +252,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   pi.registerEntryRenderer(MARK, (entry, _options, theme) => {
     const m = entry.data as Mark | undefined;
-    const block = m?.what === "message" ? look.fromHic() : m?.what === "answer" ? look.answeredThere(m.answer) : m?.what === "stop" ? look.stoppedByHic() : undefined;
+    const block = m?.what === "message" ? look.fromHic() : m?.what === "answer" ? look.answeredThere(m.answer) : m?.what === "command" ? look.commandFromHic(m.command) : m?.what === "stop" ? look.stoppedByHic() : undefined;
     return block ? (blockView(block, theme as unknown as Theme, 1, false) as never) : undefined;
   });
 
@@ -306,7 +337,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("agent_settled", safe((e, c) => {
     ctx = c;
     working = false;
-    coming = [];
+    coming.clear();
     if (halted) mark({ what: "stop" });
     halted = false;
     if (e.aborted) ended = "stopped"; else if (ended !== "error") ended = "done";
@@ -319,12 +350,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   }));
   pi.on("message_start", safe((e) => {
     const m = known(e.message);
-    let hic = false;
-    if (m.role === "user" && coming.length > 0) {
-      const i = coming.indexOf(textOf(m.content).trim());
-      if (i >= 0) { coming.splice(i, 1); hic = true; mark({ what: "message" }); }
-    }
-    feed?.begin(m, hic);
+    const from = m.role === "user" ? coming.take(textOf(m.content)) : undefined;
+    if (from) mark({ what: "message", ...from });
+    feed?.begin(m, from !== undefined, from?.typed);
   }));
   pi.on("message_update", safe((e) => feed?.update(known(e.message), e.assistantMessageEvent as never)));
   pi.on("message_end", (e) => {
@@ -340,13 +368,13 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   // Both give nothing back: that would change what pi does next.
   pi.on("turn_end", ((e: { message?: Message }) => { try { feed?.sync(); share?.sayFacts(); } catch { /* as above */ } try { background.turn(e.message?.stopReason === "aborted"); } catch { /* it comes later */ } }) as never);
 
-  const room = safe(() => { compacting = false; feed?.sync(); share?.sayFacts(); setTimeout(safe(() => { if (!compacting) held.release(); }), 100).unref?.(); });
-  pi.on("session_before_compact", () => { compacting = true; });
-  pi.on("session_compact", room);
+  const room = safe(() => { const was = compacting; compacting = false; if (was && !working) at(); feed?.sync(); share?.sayFacts(); if (was) share?.sayState(); setTimeout(safe(() => { if (!compacting) held.release(); }), 100).unref?.(); });
+  pi.on("session_before_compact", () => { compacting = true; madeSince = Date.now(); making?.(); share?.sayState(); });
+  pi.on("session_compact", (e) => { if (e.reason === "manual" && !working) ended = "done"; room(); });
   pi.on("session_compact_failed", room);
   pi.on("session_tree", safe(() => feed?.again()));
-  pi.on("model_select", safe((_e, c) => { ctx = c; feed?.sync(); share?.sayFacts(); }));
-  pi.on("thinking_level_select", safe((_e, c) => { ctx = c; share?.sayFacts(); }));
+  pi.on("model_select", safe((_e, c) => { ctx = c; feed?.sync(); share?.sayFacts(); share?.sayCommands(); }));
+  pi.on("thinking_level_select", safe((_e, c) => { ctx = c; share?.sayFacts(); share?.sayCommands(); }));
   pi.on("session_info_changed", safe((_e, c) => { ctx = c; share?.sayFacts(); status(); }));
   pi.on("ui_prompt_start", safe((e) => questions?.began(e.kind, e.title)));
   pi.on("ui_prompt_end", safe(() => questions?.ended()));
