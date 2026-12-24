@@ -14,17 +14,20 @@ export function keepText(id: string, text: string) {
   while (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value!);
 }
 
-export async function loadText(chatId: string, id: string): Promise<string> {
+export const loadText = (chatId: string, id: string) => loadOnce(id, () => api.fileText(chatId, id));
+/** `id` names a text that never changes. */
+export async function loadOnce(id: string, load: () => Promise<{ content: string }>): Promise<string> {
   const have = kept.get(id);
   if (have !== undefined) return have;
-  const { content } = await api.fileText(chatId, id);
+  const { content } = await load();
   keepText(id, content);
   return content;
 }
 
 export interface Loaded { id: string; text: string }
 /** The text of a version. Until it's here, the one before it stays. */
-export function useFileText(chatId: string, id: string | null): { loaded: Loaded | null; error: string | null; retry: () => void } {
+export const useFileText = (chatId: string, id: string | null) => useText(id, () => api.fileText(chatId, id!));
+export function useText(id: string | null, load: () => Promise<{ content: string }>): { loaded: Loaded | null; error: string | null; retry: () => void } {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
@@ -33,14 +36,14 @@ export function useFileText(chatId: string, id: string | null): { loaded: Loaded
     if (id === null) return;
     let gone = false;
     setError(null);
-    loadText(chatId, id).then(
+    loadOnce(id, load).then(
       (text) => !gone && setLoaded({ id, text }),
       (err: Error) => !gone && setError(err.message),
     );
     return () => {
       gone = true;
     };
-  }, [chatId, id, tries]);
+  }, [id, tries]); // eslint-disable-line react-hooks/exhaustive-deps
   return { loaded: id !== null && have !== undefined ? { id, text: have } : loaded, error, retry: () => setTries((n) => n + 1) };
 }
 

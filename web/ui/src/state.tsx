@@ -103,7 +103,8 @@ interface AppState {
   setDialog: (d: Dialog) => void;
   togglePin: (chat: ChatSummary) => Promise<void>;
   rename: (chat: ChatSummary, title: string) => Promise<void>;
-  remove: (chat: ChatSummary) => Promise<void>;
+  /** `artifacts`: with those that began in it. */
+  remove: (chat: ChatSummary, artifacts?: boolean) => Promise<void>;
   /** Shown in the toast area at the bottom. */
   notice: string | null;
   notify: (msg: string) => void;
@@ -210,9 +211,9 @@ export function AppProvider({ product, user, children }: { product: string; user
   );
 
   const remove = useCallback(
-    async (chat: ChatSummary) => {
+    async (chat: ChatSummary, artifacts = false) => {
       try {
-        await api.deleteChat(chat.id);
+        await api.deleteChat(chat.id, artifacts);
         setChats((list) => list.filter((c) => c.id !== chat.id));
         if (window.location.pathname === `/c/${chat.id}`) navigate("/", true);
       } catch (err) {

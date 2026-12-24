@@ -22,6 +22,7 @@ import { LinkDialogHost } from "./components/LinkDialog";
 import { Composer } from "./components/Composer";
 import { ChooseOwnPassword, CreateAdmin, SetupClosed, SignIn, Unreachable } from "./components/SignIn";
 import { IncognitoIcon } from "./components/IncognitoIcon";
+import { ArtifactsButton, ArtifactsPanel } from "./artifacts/ArtifactsPanel";
 import { CODE_PATH, type Mode, modeOf } from "./components/ModeSwitch";
 import { setTabTitle } from "./lib/tab-title";
 import { PanelPlace, TopPlace } from "./files/panel-host";
@@ -160,6 +161,7 @@ function Shell() {
         )}
         {mode === "code" ? <CodePage path={path} /> : chatId ? <TopPlace value={top}><ChatPage chatId={chatId} onChat={onChat} /></TopPlace> : <HomePage />}
       </main>
+      <ArtifactsPanel />
       </PanelPlace>
       <InlineCodeCopy />
     </div>
@@ -261,6 +263,7 @@ function TopBar({
         </Tooltip>
       )}
       <div ref={onEnd} className="contents" />
+      <ArtifactsButton />
     </header>
   );
 }

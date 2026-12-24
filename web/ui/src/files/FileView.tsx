@@ -14,11 +14,13 @@ import { cn } from "@/lib/utils";
 import { useSharing, type Sharing } from "@/share/use-share";
 import { SandboxFrame, useRunGuard } from "@/widgets/SandboxFrame";
 import { pageState } from "@/widgets/state";
-import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, RotateCwIcon, Share2Icon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, LibraryIcon, type LucideIcon, RotateCwIcon, Share2Icon, XIcon } from "lucide-react";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Changes } from "./Changes";
+import { useFileActions } from "./FileActions";
 import { LiveCode } from "./LiveCode";
 import { hasPreview, kindOf, langOf, linesLabel, nameOf, type Target, under } from "./model";
+import { LABELS } from "./menu";
 import { keepText, saveFile, useFileText } from "./text";
 import "./files.css";
 
@@ -39,10 +41,11 @@ export interface FileViewProps {
   onList?: () => void;
 }
 
-export const ToList = ({ onList }: { onList?: () => void }) => (onList ? <Tool label="All files" onClick={onList}><ArrowLeftIcon className="size-4" /></Tool> : null);
+export const ToList = ({ onList, label = "All files" }: { onList?: () => void; label?: string }) => (onList ? <Tool label={label} onClick={onList}><ArrowLeftIcon className="size-4" /></Tool> : null);
 
 export function FileView({ chatId, incognito, target, file, draft, compact, busy, onTarget, onRestore, onClose, onList }: FileViewProps) {
   const { path } = target;
+  const actions = useFileActions();
   const preview = hasPreview(path);
   const [code, setCode] = useState(!preview);
   const [reloads, setReloads] = useState(0);
@@ -70,6 +73,7 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
   const canReload = kindOf(path) === "page" && !asCode;
   const versions = !!file && file.versions && file.history.length > 1 && !state;
   const share = useSharing({ chatId, path, name: title || name, file: state ? null : id, old, deleted: !!file?.deleted, incognito });
+  const canSave = !!actions && !incognito && !!file && !file.upload && !file.deleted && !state && !!id;
   const viewSwitch = preview && <ViewSwitch code={asCode} disabled={!!writing} compact={compact} onCode={setCode} />;
 
   return (
@@ -86,7 +90,7 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
         {compact ? (
           <>
             {viewSwitch}
-            <More text={text} name={name} reload={canReload ? () => setReloads((n) => n + 1) : null} share={share} />
+            <More text={text} name={name} reload={canReload ? () => setReloads((n) => n + 1) : null} share={share} items={canSave ? [{ label: LABELS.artifact, Icon: LibraryIcon, onSelect: () => actions!.start({ what: "artifact", file, version: id! }) }] : undefined} />
           </>
         ) : (
           <>
@@ -182,7 +186,7 @@ export function CopyTool({ text }: { text: string | null }) {
 }
 
 /** The phone's menu for what doesn't fit in the bar. `save`: its own way to download. */
-export function More({ text, name, reload, share, save }: { text: string | null; name: string; reload: (() => void) | null; share?: Sharing | null; save?: () => void }) {
+export function More({ text, name, reload, share, save, items }: { text: string | null; name: string; reload: (() => void) | null; share?: Sharing | null; save?: () => void; /** What else there is. */ items?: ReadonlyArray<{ label: string; Icon: LucideIcon; red?: boolean; onSelect: () => void }> }) {
   const [open, setOpen] = useState(false);
   const [state, copy] = useCopy();
   useEffect(() => {
@@ -203,6 +207,7 @@ export function More({ text, name, reload, share, save }: { text: string | null;
         </DropdownMenuItem>
         <DropdownMenuItem className={item} disabled={text === null} onSelect={() => (save ? save() : text !== null && void saveFile(name, text))}><DownloadIcon />Download</DropdownMenuItem>
         {share && <DropdownMenuItem className={item} disabled={share.disabled} onSelect={share.open}><ShareMark on={share.on} />{share.on ? "Shared" : "Share"}</DropdownMenuItem>}
+        {items?.map(({ label, Icon, red, onSelect }) => <DropdownMenuItem key={label} className={cn(item, red && "text-destructive focus:text-destructive [&_svg]:!text-destructive")} onSelect={onSelect}><Icon />{label}</DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
   );

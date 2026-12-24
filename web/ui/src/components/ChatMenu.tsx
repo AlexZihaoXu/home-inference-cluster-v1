@@ -5,6 +5,8 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { artifacts } from "@/artifacts/calls";
+import "@/artifacts/artifacts.css";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -106,6 +108,20 @@ function RenameDialog({ chat, onOpenChange }: { chat: ChatSummary | null; onOpen
 
 function DeleteDialog({ chat, onOpenChange }: { chat: ChatSummary | null; onOpenChange: (o: boolean) => void }) {
   const { remove } = useApp();
+  /** The artifacts that began in it, and whether they go too. They are the person's, so not unless they say so. */
+  const [begun, setBegun] = useState(0);
+  const [too, setToo] = useState(false);
+  const id = chat && !chat.incognito ? chat.id : null;
+  useEffect(() => {
+    if (!id) return;
+    let gone = false;
+    setBegun(0);
+    setToo(false);
+    artifacts.begun(id).then((r) => !gone && setBegun(r.begun), () => {});
+    return () => {
+      gone = true;
+    };
+  }, [id]);
   return (
     <AlertDialog open={!!chat} onOpenChange={onOpenChange}>
       <AlertDialogContent className="rounded-2xl sm:max-w-md">
@@ -116,11 +132,20 @@ function DeleteDialog({ chat, onOpenChange }: { chat: ChatSummary | null; onOpen
             versions. It can't be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {begun > 0 && (
+          <label className="artifact-too">
+            <input type="checkbox" checked={too} onChange={(e) => setToo(e.target.checked)} />
+            <span>
+              Also delete {begun === 1 ? "the artifact" : `the ${begun} artifacts`} that began in it
+              <span className="block text-[13px] leading-[18px] text-muted-foreground">Otherwise {begun === 1 ? "it stays" : "they stay"} in your artifacts.</span>
+            </span>
+          </label>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel className="rounded-full">Cancel</AlertDialogCancel>
           <AlertDialogAction
             className="rounded-full bg-destructive-solid text-white hover:bg-destructive-solid/90"
-            onClick={() => chat && void remove(chat)}
+            onClick={() => chat && void remove(chat, begun > 0 && too)}
           >
             Delete
           </AlertDialogAction>

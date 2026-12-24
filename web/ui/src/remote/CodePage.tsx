@@ -67,7 +67,7 @@ export function SessionHead({ row }: { row: Row }) {
           <span className="max-w-[60%] shrink-0 truncate whitespace-pre">{row.folder ? " on " : ""}{row.device.name}</span>
         </p>
       </div>
-      <div className="flex shrink-0 items-center">
+      <div className="flex shrink-0 items-center gap-1">
         <PanelButton label="Background commands" there={row.live && (panel.some || running > 0)} open={panel.open === "commands"} mark={running} icon={<RunsIcon className="size-[18px] shrink-0" />} onClick={() => togglePanel(row.id, "commands")} />
         <PanelButton label="Files" there={row.live} open={panel.open === "files"} icon={<FolderIcon className="size-[18px] shrink-0" aria-hidden />} onClick={() => togglePanel(row.id, "files")} />
       </div>

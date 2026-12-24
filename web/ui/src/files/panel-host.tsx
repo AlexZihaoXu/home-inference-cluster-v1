@@ -56,6 +56,20 @@ export function InTopBar({ children }: { children: ReactNode }) {
   return place && createPortal(children, place);
 }
 
+/** There is one place: a panel that opens closes the one that was there. */
+const opened = new Set<() => void>();
+function useOnlyOne(open: boolean, close: () => void) {
+  const cb = useRef(close);
+  cb.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const mine = () => cb.current();
+    for (const other of [...opened]) other();
+    opened.add(mine);
+    return () => void opened.delete(mine);
+  }, [open]);
+}
+
 export function PanelHost({ open, label, onClose, children }: { open: boolean; label: string; onClose: () => void; children: (compact: boolean) => ReactNode }) {
   const place = useContext(Place);
   const mobile = useIsMobile();
@@ -70,6 +84,7 @@ export function PanelHost({ open, label, onClose, children }: { open: boolean; l
     return () => size.disconnect();
   }, [place]);
   const compact = mobile || (room > 0 && room < MIN + MIN_CHAT);
+  useOnlyOne(open, onClose);
   useBackCloses(compact && open, onClose);
   if (!place) return null;
   if (compact) {

@@ -2,7 +2,7 @@
 // sources under the answer (one line, "3 sources", that opens to the list). Links open in a new tab without a referrer or opener.
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import type { FileStepView, Source, Step } from "@/lib/api";
+import type { ArtifactStepView, FileStepView, Source, Step } from "@/lib/api";
 import { Changes } from "@/files/Changes";
 import { fileSize } from "@/files/model";
 import { hostOf } from "@/lib/steps";
@@ -12,7 +12,7 @@ import { PythonDetails } from "./PythonStep";
 import { SiteIcon } from "./SourceChip";
 import { StepIcon, wordsOf } from "./step-looks";
 import { cn } from "@/lib/utils";
-import { ChevronRightIcon, CodeXmlIcon, FilePenIcon, GlobeIcon, ListIcon, SearchIcon } from "lucide-react";
+import { ChevronRightIcon, CodeXmlIcon, FilePenIcon, GlobeIcon, LibraryIcon, ListIcon, SearchIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 const int = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -67,6 +67,13 @@ function FileDetails({ v }: { v: FileStepView }) {
   );
 }
 
+function ArtifactDetails({ v }: { v: ArtifactStepView }) {
+  if (v.error) return <p className="break-words">{v.error}</p>;
+  if (v.op === "list") return <p>{v.count ? some(v.count, "artifact", "artifacts") : "None found."}</p>;
+  if (v.op === "open") return <p className="break-words">Version {v.v}{v.path ? `, now ${v.path} among this chat's files` : ""}</p>;
+  return <p className="break-words">{v.same ? `Version ${v.v} is the same text.` : `Version ${v.v}${v.path ? `, from ${v.path}` : ""}`}</p>;
+}
+
 /** A page that couldn't be read, in plain words. */
 export function pageProblem(error: string): string {
   if (/not from search results/i.test(error)) return "Not opened: this link wasn't in the search results.";
@@ -83,6 +90,7 @@ function StepDetails({ step }: { step: Step }) {
   if (step.name === "tool_help" && step.status !== "running") return <p>The app's own notes for the AI on how its tools work.</p>;
   if (!v) return <p>{step.status === "running" ? "Working…" : stepKind(step) === "file" ? "Stopped before it was finished, so nothing was changed." : "No details."}</p>;
   if (v.kind === "file") return <FileDetails v={v} />;
+  if (v.kind === "artifact") return <ArtifactDetails v={v} />;
   if (v.kind === "python") return null; // (PythonDetails)
   if (v.error) {
     if (v.kind === "search") return <p className="break-words">{`The search didn't work: ${v.error}.`}</p>;
@@ -140,7 +148,7 @@ export function StepLine({ step, live }: { step: Step; live?: boolean }) {
         <StepIcon step={step} live={appears} />
         <span className={cn("shrink-0", running && "shimmer-text")}>{verb}</span>
         {what && <span className="min-w-0 truncate">{what}</span>}
-        {step.view?.kind === "file" && <Changes added={step.view.added} removed={step.view.removed} className="shrink-0" />}
+        {(step.view?.kind === "file" || step.view?.kind === "artifact") && <Changes added={step.view.added} removed={step.view.removed} className="shrink-0" />}
         {(!running || python) && <RowChevron />}
       </CollapsibleTrigger>
       <CollapsibleContent className={FOLD}>
@@ -157,7 +165,7 @@ export function StepLine({ step, live }: { step: Step; live?: boolean }) {
 }
 
 const PART_ICONS: Record<SummaryPart["kind"], (p: { className: string }) => ReactNode> = {
-  thought: (p) => <BrainIcon {...p} />, search: (p) => <SearchIcon {...p} />, page: (p) => <GlobeIcon {...p} />, file: (p) => <FilePenIcon {...p} />, python: (p) => <CodeXmlIcon {...p} />, step: (p) => <ListIcon {...p} />,
+  thought: (p) => <BrainIcon {...p} />, search: (p) => <SearchIcon {...p} />, page: (p) => <GlobeIcon {...p} />, file: (p) => <FilePenIcon {...p} />, python: (p) => <CodeXmlIcon {...p} />, artifact: (p) => <LibraryIcon {...p} />, step: (p) => <ListIcon {...p} />,
 };
 /** What a finished reply did, in one line. */
 export function SummaryLine({ parts }: { parts: SummaryPart[] }) {

@@ -8,9 +8,9 @@ const show = (about: About, o: Partial<Parameters<typeof menuOf>[1]> = {}) =>
   menuOf(about, { open: false, busy: false, incognito: false, images: true, ...o }).map((g) => g.map((l) => (l.disabled ? `(${l.label})` : l.label)).join(", "));
 
 test("the model's files", () => {
-  expect(show({ kind: "file", file: file() })).toEqual(["Open, Download, Copy text, Share", "Rename, Move to…", "Delete"]);
+  expect(show({ kind: "file", file: file() })).toEqual(["Open, Download, Copy text, Share, Save to artifacts", "Rename, Move to…", "Delete"]);
   expect(show({ kind: "file", file: file() }, { open: true, busy: true, incognito: true })).toEqual(["Close, Download, Copy text", "(Rename), (Move to…)", "(Delete)"]);
-  expect(show({ kind: "file", file: file(), writing: true }, { busy: true })).toEqual(["Open, (Download), (Copy text), (Share)", "(Rename), (Move to…)", "(Delete)"]);
+  expect(show({ kind: "file", file: file(), writing: true }, { busy: true })).toEqual(["Open, (Download), (Copy text), (Share), (Save to artifacts)", "(Rename), (Move to…)", "(Delete)"]);
   expect(show({ kind: "file", file: file({ deleted: true }) })).toEqual(["Open, Download, Copy text"]);
 });
 

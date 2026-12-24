@@ -1,0 +1,14 @@
+/* What a person's artifacts have besides the looks of a chat's files (files/files.css). */
+
+/* Where the version that is seen came from, under the bar. */
+.artifact-from { display: flex; flex-shrink: 0; flex-direction: column; padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
+.artifact-from > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-from a { color: var(--foreground); text-underline-offset: 3px; border-radius: 4px; outline: none; }
+.artifact-from a:hover { text-decoration: underline; }
+.artifact-from a:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+
+.artifact-search { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; padding: 0 8px; }
+
+/* In the window that deletes a chat. */
+.artifact-too { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 20px; cursor: pointer; }
+.artifact-too > input { flex-shrink: 0; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--primary); cursor: pointer; }

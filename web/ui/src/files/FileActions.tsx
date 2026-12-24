@@ -7,6 +7,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SaveToArtifacts } from "@/artifacts/SaveToArtifacts";
 import type { FileInfo } from "@/lib/api";
 import { useSharing } from "@/share/use-share";
 import { FolderIcon } from "lucide-react";
@@ -17,7 +18,7 @@ import { allFolders, canMove, folderOf, movedTo, UPLOADS } from "./tree";
 
 /** A file or a folder. */
 export interface Thing { kind: "file" | "folder"; path: string; name: string; /** In a folder. */ files: number }
-export type Doing = { what: "rename" | "delete" | "move"; row: Thing } | { what: "folder"; in: string } | { what: "share"; file: FileInfo; version: string } | null;
+export type Doing = { what: "rename" | "delete" | "move"; row: Thing } | { what: "folder"; in: string } | { what: "share" | "artifact"; file: FileInfo; version: string } | null;
 
 interface Actions { chatId: string; incognito: boolean; busy: boolean; api: FilesApi; start: (d: Doing) => void }
 const Context = createContext<Actions | null>(null);
@@ -52,6 +53,7 @@ export function FileActions({ chatId, incognito, api, folders, busy, children }:
       )}
       {doing?.what === "move" && <MoveDialog row={doing.row} folders={allFolders(files, folders)} onClose={close} onMove={(folder) => void api.move(doing.row.path, movedTo(doing.row.path, folder))} />}
       {doing?.what === "share" && <ShareHere key={doing.version} chatId={chatId} file={doing.file} version={doing.version} onClose={close} />}
+      {doing?.what === "artifact" && <SaveToArtifacts key={doing.version} chatId={chatId} version={doing.version} onClose={close} />}
       <DeleteDialog row={doing?.what === "delete" ? doing.row : null} onClose={close} onDelete={(row) => void remove(row)} />
     </Context.Provider>
   );
@@ -65,7 +67,7 @@ function ShareHere({ chatId, file, version, onClose }: { chatId: string; file: F
   return <>{share?.window}</>;
 }
 
-function NameDialog({ title, start, action, onClose, onName }: { title: string; start: string; action: string; onClose: () => void; onName: (name: string) => Promise<boolean> }) {
+export function NameDialog({ title, about = "Its name among the files of this chat.", start, action, onClose, onName }: { title: string; about?: string; start: string; action: string; onClose: () => void; onName: (name: string) => Promise<boolean> }) {
   const [value, setValue] = useState(start);
   const [sending, setSending] = useState(false);
   const name = value.trim();
@@ -89,7 +91,7 @@ function NameDialog({ title, start, action, onClose, onName }: { title: string; 
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className="sr-only">Its name among the files of this chat.</DialogDescription>
+          <DialogDescription className="sr-only">{about}</DialogDescription>
         </DialogHeader>
         <Input
           ref={field} value={value} maxLength={100} aria-label="Name" className="h-10 text-[15px] md:text-[15px]"

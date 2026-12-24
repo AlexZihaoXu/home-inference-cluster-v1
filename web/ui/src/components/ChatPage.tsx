@@ -37,6 +37,8 @@ import { RunPictures } from "./PythonStep";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine, SummaryLine } from "./WebSteps";
 import { Later } from "./Later";
 import { FileCards, type FilesApi } from "@/files/FileCards";
+import { ArtifactCards } from "@/artifacts/ArtifactCards";
+import { publishedIn } from "@/artifacts/model";
 import { FileActions } from "@/files/FileActions";
 import { FileChip } from "@/files/FileChip";
 import { FileMenu } from "@/files/FileMenu";
@@ -633,7 +635,10 @@ const AssistantMessage = memo(function AssistantMessage({
   // Seen while it was written: its file cards fade in. The saved ones replace the live ones in place.
   const wasLive = useRef(false);
   if (live) wasLive.current = true;
-  const cards = live ? cardsOf(allSteps) : (m.files ?? NO_CARDS);
+  // A file as it was published is the artifact's card, not a second one.
+  const published = publishedIn(allSteps);
+  const made = live ? cardsOf(allSteps) : (m.files ?? NO_CARDS);
+  const cards = published.length ? made.filter((c) => !published.some((p) => p.file === c.id)) : made;
   const thinkingClock = smoothThinking.clock;
   const textClock = smoothText.clock;
   const thinkingFade = useMemo(() => new Map<number, FadeSource>(), [thinkingClock]);
@@ -695,6 +700,7 @@ const AssistantMessage = memo(function AssistantMessage({
         )}
         {sources.length > 0 && <SourceList sources={sources} />}
         <FileCards cards={cards} drafts={live?.drafts ?? NO_DRAFTS} live={wasLive.current} busy={disabled} api={files} />
+        <ArtifactCards cards={published} live={wasLive.current} />
         {!revealing && <EndNotes m={m} live={live} status={status} error={error} text={text} />}
       </MessageContent>
       </PhotosContext.Provider>

@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import { canCopyImages, copyImage, copyTextLater } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import {
-  CheckIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, FolderInputIcon, FolderPlusIcon, ImageIcon, type LucideIcon, PencilIcon, RotateCwIcon, Share2Icon, Trash2Icon, XIcon,
+  CheckIcon, CopyIcon, DownloadIcon, EllipsisIcon, EyeIcon, FolderInputIcon, FolderPlusIcon, ImageIcon, LibraryIcon, type LucideIcon, PencilIcon, RotateCwIcon, Share2Icon, Trash2Icon, XIcon,
 } from "lucide-react";
 import { type ComponentType, createContext, Fragment, type ReactElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { type Thing, useFileActions } from "./FileActions";
@@ -18,7 +18,7 @@ import { nameOf } from "./model";
 import { loadText } from "./text";
 
 const ICONS: Record<Entry, LucideIcon> = {
-  open: EyeIcon, close: XIcon, download: DownloadIcon, "copy-text": CopyIcon, "copy-image": ImageIcon, share: Share2Icon, folder: FolderPlusIcon, rename: PencilIcon, move: FolderInputIcon, delete: Trash2Icon,
+  open: EyeIcon, close: XIcon, download: DownloadIcon, "copy-text": CopyIcon, "copy-image": ImageIcon, share: Share2Icon, artifact: LibraryIcon, folder: FolderPlusIcon, rename: PencilIcon, move: FolderInputIcon, delete: Trash2Icon,
   retry: RotateCwIcon, remove: XIcon,
 };
 const RED: ReadonlySet<Entry> = new Set(["delete"]);
@@ -44,32 +44,15 @@ export function FileMenu({ about, open = null, onOpen, onRetry, onRemove, button
   children: ReactElement;
 }) {
   const actions = useFileActions();
-  const [copied, setCopied] = useState<{ entry: Entry; ok: boolean } | null>(null);
-  /** A window that opens takes the focus itself. */
-  const leads = useRef(false);
-  const timer = useRef(0);
-  const stop = useRef<(() => void) | null>(null);
-  useEffect(() => () => {
-    window.clearTimeout(timer.current);
-    stop.current?.();
-  }, []);
-
-  const act = (l: Line, e: Event) => {
-    const copy = (done: Promise<boolean>) => {
-      e.preventDefault(); // it stays a moment, to say so
-      void done.then((ok) => {
-        setCopied({ entry: l.entry, ok });
-        timer.current = window.setTimeout(closeMenu, ok ? 700 : 1500);
-      });
-    };
+  const act: Act = (entry, copy, leads) => {
     const start = (what: "rename" | "move" | "delete", row: Thing) => {
-      leads.current = true;
+      leads();
       actions?.start({ what, row });
     };
     const id = about?.kind === "sent" ? about.id : about?.kind === "file" ? (about.version ?? about.file.id) : "";
     const upload = about?.kind === "sent" ? about.id : about?.kind === "file" ? about.file.upload?.id : undefined;
     const row: Thing | null = about?.kind === "file" ? { kind: "file", path: about.file.path, name: nameOf(about.file.path), files: 0 } : about?.kind === "folder" ? about : null;
-    switch (l.entry) {
+    switch (entry) {
       case "open": case "close": return onOpen?.();
       case "retry": return onRetry?.();
       case "remove": return onRemove?.();
@@ -77,16 +60,41 @@ export function FileMenu({ about, open = null, onOpen, onRetry, onRemove, button
       case "copy-image": return copy(copyImage(about?.kind === "picture" ? about.src : `/api/attachments/${upload}`));
       case "copy-text": return copy(copyTextLater(upload ? api.uploadPart(upload, null).then((p) => p.text) : loadText(actions!.chatId, id)));
       case "share":
-        leads.current = true;
+        leads();
         return about?.kind === "file" ? actions?.start({ what: "share", file: about.file, version: id }) : undefined;
+      case "artifact": return about?.kind === "file" ? actions?.start({ what: "artifact", file: about.file, version: id }) : undefined;
       case "folder":
-        leads.current = true;
+        leads();
         return row ? actions?.start({ what: "folder", in: row.path }) : undefined;
-      default: return row ? start(l.entry, row) : undefined;
+      default: return row ? start(entry, row) : undefined;
     }
   };
 
   const groups = about ? menuOf(about, { open, busy: actions?.busy ?? false, incognito: actions?.incognito ?? false, images: canCopyImages() }) : [];
+  return <EntryMenu groups={groups} act={act} button={button}>{children}</EntryMenu>;
+}
+
+/** What an entry does. `copy`: the menu stays a moment, to say how it went. `leads`: a window opens, which takes the focus itself. */
+export type Act = (entry: Entry, copy: (done: Promise<boolean>) => void, leads: () => void) => void;
+
+/** The menu itself, with these entries around `children`; without any there is none, and none of the browser's either. */
+export function EntryMenu({ groups, act, button, children }: { groups: Line[][]; act: Act; button?: "small" | "large"; children: ReactElement }) {
+  const [copied, setCopied] = useState<{ entry: Entry; ok: boolean } | null>(null);
+  const leads = useRef(false);
+  const timer = useRef(0);
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => {
+    window.clearTimeout(timer.current);
+    stop.current?.();
+  }, []);
+  const run = (l: Line, e: Event) => act(l.entry, (done) => {
+    e.preventDefault();
+    void done.then((ok) => {
+      setCopied({ entry: l.entry, ok });
+      timer.current = window.setTimeout(closeMenu, ok ? 700 : 1500);
+    });
+  }, () => (leads.current = true));
+
   const menu: Menu = {
     lines: (Item, Separator) => groups.map((g, i) => (
       <Fragment key={g[0]!.entry}>
@@ -96,7 +104,7 @@ export function FileMenu({ about, open = null, onOpen, onRetry, onRemove, button
           const said = copied?.entry === l.entry ? copied : null;
           const Icon = said?.ok ? CheckIcon : ICONS[l.entry];
           return (
-            <Item key={l.entry} className={cn(MENU_ITEM, RED.has(l.entry) && "text-destructive focus:text-destructive [&_svg]:!text-destructive")} disabled={l.disabled} onSelect={(e) => act(l, e)}>
+            <Item key={l.entry} className={cn(MENU_ITEM, RED.has(l.entry) && "text-destructive focus:text-destructive [&_svg]:!text-destructive")} disabled={l.disabled} onSelect={(e) => run(l, e)}>
               <Icon />
               {said ? (said.ok ? "Copied" : "Couldn't copy") : l.label}
             </Item>

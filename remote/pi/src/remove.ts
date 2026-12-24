@@ -147,10 +147,10 @@ function unlink(p: string): void { try { unlinkSync(p); } catch (e) { if (proces
 function removeFolder(folder: string): void {
   if (isLink(folder)) { unlink(folder); return; }
   if (!existsSync(folder)) return;
-  const folders = ["src", "skills", join("skills", "hic"), join("skills", "background-commands")], linked = folders.filter((d) => isLink(join(folder, d)));
+  const folders = ["src", "skills", join("skills", "hic"), join("skills", "artifacts"), join("skills", "background-commands")], linked = folders.filter((d) => isLink(join(folder, d)));
   for (const d of linked) if (isLink(join(folder, d))) unlink(join(folder, d));
   for (const f of OURS) if (!linked.some((d) => f.startsWith(`${d.replaceAll("\\", "/")}/`))) rmSync(join(folder, f), { force: true });
-  for (const d of ["src", join("skills", "hic"), join("skills", "background-commands"), "skills", ""]) { const p = join(folder, d); if (existsSync(p) && readdirSync(p).length === 0) rmdirSync(p); }
+  for (const d of ["src", join("skills", "hic"), join("skills", "artifacts"), join("skills", "background-commands"), "skills", ""]) { const p = join(folder, d); if (existsSync(p) && readdirSync(p).length === 0) rmdirSync(p); }
 }
 
 /** Tells the server that this computer is gone, so that its rows go too. It works without. */

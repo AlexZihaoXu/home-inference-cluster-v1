@@ -1,11 +1,11 @@
 // How each tool's step looks: its words, its icon, and how the icon moves while the tool works (index.css, .step-*). A new
 // tool is one entry here. What a step shows when it's opened is in WebSteps.tsx (StepDetails).
 
-import type { FileStepView, PythonStepView, Step } from "@/lib/api";
+import type { ArtifactStepView, FileStepView, PythonStepView, Step } from "@/lib/api";
 import { hostOf } from "@/lib/steps";
 import { cn } from "@/lib/utils";
 import {
-  BookOpenIcon, CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
+  BookOpenIcon, CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, LibraryIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -33,6 +33,8 @@ const moved = (s: Step) => {
   const to = file(s)?.to ?? String(s.args.to ?? "");
   return to ? `${path(s)} to ${to}` : path(s);
 };
+
+const artifact = (s: Step): ArtifactStepView | null => (s.view?.kind === "artifact" ? s.view : null);
 
 /** The files of a run, and how one ended that failed. */
 const given = (s: Step) => {
@@ -67,6 +69,15 @@ const LOOKS: Record<string, Look> = {
   move: { words: ["Moving", "Moved", "Couldn't move"], Icon: FolderInputIcon, motion: "step-moves", what: moved },
   copy: { words: ["Copying", "Copied", "Couldn't copy"], Icon: CopyIcon, motion: "step-copies", what: moved },
   delete: { words: ["Asking to delete", "Asked to delete", "Couldn't ask to delete"], Icon: Trash2Icon, motion: "step-asks", what: path },
+  publish_artifact: {
+    words: ["Publishing", "Published", "Couldn't publish"], Icon: LibraryIcon, motion: "step-moves", what: (s) => artifact(s)?.title ?? String(s.args.title ?? s.args.path ?? ""),
+    says: (s) => {
+      const v = artifact(s);
+      return s.status === "done" && v && !v.created ? { verb: v.same ? "Already published:" : "Updated", what: v.title ?? "" } : null;
+    },
+  },
+  list_artifacts: { words: ["Looking through artifacts", "Looked through artifacts", "Couldn't look through artifacts"], Icon: LibraryIcon, motion: "step-looks", what: (s) => ((q) => (q ? `for ${q}` : ""))(artifact(s)?.query ?? String(s.args.query ?? "")) },
+  open_artifact: { words: ["Opening", "Opened", "Couldn't open"], Icon: LibraryIcon, motion: "step-looks", what: (s) => artifact(s)?.title ?? "an artifact" },
   tool_help: { words: ["Reading up on", "Read up on", "Couldn't read up on"], Icon: BookOpenIcon, motion: (p) => <ScanTextIcon on {...p} />, what: (s) => TOPICS[String(s.args.topic ?? "")] ?? "its tools" },
   run_python: {
     words: ["Running Python", "Ran Python", "Couldn't run Python"], Icon: CodeXmlIcon, what: (s) => (s.status === "error" ? "" : given(s)), says: pythonSays,

@@ -15,11 +15,11 @@ export type About =
   /** In the message box, not sent yet. */
   | { kind: "waiting"; failed: boolean };
 
-export type Entry = "open" | "close" | "download" | "copy-text" | "copy-image" | "share" | "folder" | "rename" | "move" | "delete" | "retry" | "remove";
+export type Entry = "open" | "close" | "download" | "copy-text" | "copy-image" | "share" | "artifact" | "folder" | "rename" | "move" | "delete" | "retry" | "remove";
 export interface Line { entry: Entry; label: string; disabled?: boolean }
 
 export const LABELS: Record<Entry, string> = {
-  open: "Open", close: "Close", download: "Download", "copy-text": "Copy text", "copy-image": "Copy image", share: "Share", folder: "New folder in it", rename: "Rename", move: "Move to…", delete: "Delete",
+  open: "Open", close: "Close", download: "Download", "copy-text": "Copy text", "copy-image": "Copy image", share: "Share", artifact: "Save to artifacts", folder: "New folder in it", rename: "Rename", move: "Move to…", delete: "Delete",
   retry: "Try again", remove: "Remove",
 };
 
@@ -49,7 +49,7 @@ export function menuOf(about: About, o: { open: boolean | null; busy: boolean; i
         const u = f.upload;
         const text = u ? u.way === "text" && f.size <= WHOLE.size && f.lines <= WHOLE.lines : true;
         return [
-          [...show, line("download", writing), ...(text ? [line("copy-text", writing)] : []), ...(u?.way === "picture" && o.images ? [line("copy-image")] : []), ...(!u && !o.incognito && !f.deleted ? [line("share", writing)] : [])],
+          [...show, line("download", writing), ...(text ? [line("copy-text", writing)] : []), ...(u?.way === "picture" && o.images ? [line("copy-image")] : []), ...(!u && !o.incognito && !f.deleted ? [line("share", writing), line("artifact", writing)] : [])],
           ...(f.deleted ? [] : [change, [line("delete", o.busy)]]),
         ];
       }

@@ -3,7 +3,7 @@
 // into one line ("Thought for 6 s · 3 searches · 1 page") once the reply is done.
 // No React here, so it can be tested with bun test.
 
-import type { FileStepView, Round, Step } from "./api";
+import type { ArtifactStepView, FileStepView, Round, Step } from "./api";
 import { segments } from "./steps";
 
 export type TimelineItem =
@@ -136,7 +136,7 @@ export const seconds = (ms: number) => {
 
 /** One part of the folded line, with the icon it gets. */
 export interface SummaryPart {
-  kind: "thought" | "search" | "page" | "file" | "python" | "step";
+  kind: "thought" | "search" | "page" | "file" | "python" | "artifact" | "step";
   text: string;
 }
 /** The folded line: "Thought for 6 s", "3 searches", "1 page", with only the parts that apply. */
@@ -156,7 +156,9 @@ export function foldSummary(p: { thought: boolean; thinkingMs: number | null; st
   add("file", files, "file", "files");
   const runs = ok.filter((s) => s.name === "run_python").length;
   add("python", runs, "Python run", "Python runs");
-  add("step", ok.length - searches - pages - onFiles.length - runs, "step", "steps");
+  const published = ok.filter((s) => s.view?.kind === "artifact" && s.view.op === "publish");
+  add("artifact", new Set(published.map((s) => (s.view as ArtifactStepView).id)).size, "artifact", "artifacts");
+  add("step", ok.length - searches - pages - onFiles.length - runs - published.length, "step", "steps");
   // Nothing worked and no thinking: still a line to open, to see what was tried.
   if (!parts.length) add("step", p.steps.length, "step", "steps");
   return parts;

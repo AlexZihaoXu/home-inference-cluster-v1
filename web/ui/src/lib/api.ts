@@ -380,7 +380,30 @@ export type StepView =
   | { kind: "search"; query: string; results: Array<{ title: string; url: string; published: string | null; snippet?: string; id?: string }>; error?: string }
   | { kind: "page"; url: string; finalUrl: string | null; title: string; /** Not known of a page that pi read. */ chars?: number; cut: boolean; error?: string; id?: string }
   | FileStepView
-  | PythonStepView;
+  | PythonStepView
+  | ArtifactStepView;
+
+/** What a reply did with the person's artifacts (server: steps.ts). */
+export interface ArtifactStepView {
+  kind: "artifact";
+  op: "publish" | "list" | "open";
+  /** The artifact, and the version that was made or opened. */
+  id?: string;
+  title?: string;
+  name?: string;
+  v?: number;
+  created?: boolean;
+  /** publish: that version is the same text, so none was made. */
+  same?: boolean;
+  /** The chat's file: its path, and the state that was published or made. */
+  path?: string;
+  file?: string;
+  added?: number;
+  removed?: number;
+  query?: string;
+  count?: number;
+  error?: string;
+}
 
 /** A run of Python. The code is in the step's arguments. */
 export interface PythonStepView {
@@ -727,7 +750,8 @@ export const api = {
   getChat: (id: string) => call<ChatView>("GET", `/api/chats/${id}`),
   updateChat: (id: string, patch: { title?: string; pinned?: boolean }) =>
     call<{ chat: ChatSummary }>("PATCH", `/api/chats/${id}`, patch),
-  deleteChat: (id: string) => call<{ ok: true }>("DELETE", `/api/chats/${id}`),
+  /** `artifacts`: also those that began in it. */
+  deleteChat: (id: string, artifacts = false) => call<{ ok: true }>("DELETE", `/api/chats/${id}${artifacts ? "?artifacts=1" : ""}`),
   send: (
     id: string,
     body: { text: string; parentId: string | null; attachments: string[]; effort: string; edit?: boolean; copyAttachmentsFrom?: string; widgets: boolean; widgetValues?: WidgetValues[] },
