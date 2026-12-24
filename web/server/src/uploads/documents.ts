@@ -46,6 +46,8 @@ export interface Look { number: number; mime: "image/png" | "image/jpeg"; bytes:
 
 /** It can't be read, in plain words for the person and the model: "This PDF is locked with a password." */
 export class Unreadable extends Error {}
+/** The same, but only for now: it's tried again later (Uploads.readAgain). */
+export class NotNow extends Unreadable {}
 
 export interface Documents {
   /** Called once, while the upload waits for the answer (at most 60 s, then `signal` aborts). Null: not a kind it knows, so the
@@ -60,7 +62,7 @@ export interface Documents {
 /** Until there is something that reads them. */
 export const noDocuments: Documents = {
   read: async (source) => {
-    if (/pdf|document|workbook|spreadsheet|slides|e-book|zip/i.test(source.label)) throw new Unreadable(`Files of this kind (${source.label}) can't be read yet, only kept.`);
+    if (/pdf|document|workbook|spreadsheet|slides|e-book|zip/i.test(source.label)) throw new NotNow(`Files of this kind (${source.label}) can't be read yet, only kept.`);
     return null;
   },
   pictures: async () => {

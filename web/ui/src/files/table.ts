@@ -67,13 +67,13 @@ export function numberColumns(rows: readonly string[][]): boolean[] {
   });
 }
 
-/** Rows of 16 bytes as rows of 8, where there is less room. */
+/** Rows of 16 bytes as rows of 8 with a shorter place, where there is less room: 40 letters, which fit the narrowest panel. */
 export function narrowHex(text: string): string {
   return text.split("\n").flatMap((line) => {
     const m = /^(\d{8})  (.{47})  (.*)$/.exec(line);
     if (!m) return [line];
     const [, at, hex, words] = m as unknown as [string, string, string, string];
-    const half = (i: 0 | 1) => `${String(Number(at) + i * 8).padStart(8, "0")}  ${hex.slice(i * 24, i * 24 + 23).padEnd(23)}  ${words.slice(i * 8, i * 8 + 8)}`;
+    const half = (i: 0 | 1) => `${String(Number(at) + i * 8).padStart(4, "0")}  ${hex.slice(i * 24, i * 24 + 23).padEnd(23)}  ${words.slice(i * 8, i * 8 + 8)}`;
     return words.length > 8 ? [half(0), half(1)] : [half(0)];
   }).join("\n");
 }

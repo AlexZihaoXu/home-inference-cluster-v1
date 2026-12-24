@@ -29,6 +29,6 @@ test("numbers go to the right, also with a formula beside them", () => {
 test("hex in rows of 8", () => {
   const row = (at: string, hex: string, words: string) => `${at}  ${hex.padEnd(47)}  ${words}`;
   expect(narrowHex([row("00000016", "4d 5a 90 00 03 00 00 00 04 00 00 00 ff ff 00 41", "MZ.............A"), row("00000032", "41 42", "AB")].join("\n")).split("\n")).toEqual([
-    "00000016  4d 5a 90 00 03 00 00 00  MZ......", "00000024  04 00 00 00 ff ff 00 41  .......A", "00000032  41 42                    AB",
+    "0016  4d 5a 90 00 03 00 00 00  MZ......", "0024  04 00 00 00 ff ff 00 41  .......A", "0032  41 42                    AB",
   ]);
 });

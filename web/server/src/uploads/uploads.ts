@@ -16,7 +16,7 @@ import type { FileLog } from "../files/tools.ts";
 import { HttpError, type Me } from "../http.ts";
 import { sniffImage } from "../images.ts";
 import type { Picture } from "../steps.ts";
-import { type Area, type Documents, type DocumentText, Unreadable } from "./documents.ts";
+import { type Area, type Documents, type DocumentText, NotNow, Unreadable } from "./documents.ts";
 import { Searches } from "./find.ts";
 
 const MIB = 1024 * 1024;
@@ -274,13 +274,50 @@ export class Uploads {
     } catch (err) {
       if (signal.aborted) throw err;
       if (!(err instanceof Unreadable)) console.error("uploads: reading a document failed:", err instanceof Error ? err.message.slice(0, 200) : "unknown");
-      return { info: { way: "binary", label, problem: err instanceof Unreadable ? words(err.message, 300) : "It couldn't be read, only kept." } };
+      return { info: { way: "binary", label, problem: err instanceof Unreadable ? words(err.message, 300) : "It couldn't be read, only kept.", ...(err instanceof NotNow ? { again: true } : {}) } };
     }
     if (!read) return { info: { way: "binary", label } };
     try {
       return checkDocument(read, label, this.limits);
     } catch (err) {
       return { info: { way: "binary", label, problem: err instanceof Unreadable ? err.message : "It couldn't be read, only kept." } };
+    }
+  }
+
+  private busyAgain = false;
+  /** Reads what couldn't be read when it came, because nothing that reads documents was there or it was down. */
+  async readAgain(signal: AbortSignal): Promise<void> {
+    if (this.busyAgain) return;
+    this.busyAgain = true;
+    try {
+      let failed = 0;
+      for (const { id, user_id } of this.store.unreadAttachments()) {
+        const a = this.store.getAttachment(id, user_id);
+        const old = a && uploadOf(a).info;
+        // (Those from before `again` was kept have only the words.)
+        if (!a || old?.way !== "binary" || !(old.again || old.problem?.endsWith("can't be read yet, only kept."))) continue;
+        const read = await this.document(a.file, a.name!.split("/").pop()!, old.label, signal);
+        if (read.info.again) {
+          if (++failed >= 3) break; // it's down: later
+          continue;
+        }
+        failed = 0;
+        const file = read.text === undefined ? null : `${newId()}.bin`;
+        if (file) await Bun.write(join(this.dir, file), read.text!);
+        // It may have been sent, or deleted, in the meantime.
+        const kept = this.store.db.transaction(() => {
+          const now = this.store.getAttachment(id, user_id);
+          if (!now) return false;
+          this.store.setAttachmentInfo(id, JSON.stringify(read.info));
+          if (file) this.store.insertAttachment({ ...now, id: newId(), mime: "application/octet-stream", size: read.info.textSize!, file, created_at: Date.now(), position: 0, name: null, info: null, parent_id: id, part: "text" });
+          return true;
+        })();
+        if (!kept && file) this.remove([file]);
+      }
+    } catch (err) {
+      if (!signal.aborted) console.error("uploads: reading again failed:", err instanceof Error ? err.message.slice(0, 200) : "unknown");
+    } finally {
+      this.busyAgain = false;
     }
   }
 

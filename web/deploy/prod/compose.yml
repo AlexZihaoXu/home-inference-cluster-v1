@@ -20,6 +20,10 @@ services:
       target: runtime
       args: { APP_UID: "${WEB_UID:-1000}", APP_GID: "${WEB_GID:-1000}" }
     image: inference-v1-web:prod
+    environment:
+      CONVERT_URL: http://convert:8492
+      PYTHON_URL: http://python:8493
+    networks: [default, documents, python]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -43,16 +47,34 @@ services:
       # Optional admin key of the config's node (admin_key_file), to configure it from the app: node-admin/node.key.
       # All of these node keys are only read on the first start; after that nodes are managed in the app.
       - ../../secrets/prod/node-admin:/run/secrets/node-admin:ro
-    environment:
-      PYTHON_URL: http://python:8493
-    networks: [default, python]
     mem_limit: 1g
     pids_limit: 256
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
-  # Python for the chat (docs/python.md). The chat works without it.
+  # Reads PDF, Word, Excel and other documents for the web container (docs/web-documents.md). It holds no data and no keys, has no
+  # way out, and only the web container reaches it. Without it the app goes on, and documents are kept but not read.
+  convert:
+    build: { context: ../../convert }
+    image: inference-v1-convert:prod
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    tmpfs: ["/tmp:size=256m,mode=1777,noexec"]
+    networks: [documents]
+    mem_limit: 1500m
+    memswap_limit: 1500m
+    pids_limit: 128
+    cpus: 2
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # Runs Python for the chat (docs/python.md). It holds nothing, has no way out, and only the web container reaches it. Without it the
+  # app goes on, and the model is told that Python isn't available.
   python:
     build: { context: ../../python }
     image: inference-v1-python:prod
@@ -69,11 +91,14 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
-volumes:
-  web-prod-data:
-
 networks:
-  # Only for the web server to reach python: no way out of it, and no address of this machine on it.
+  # Between the web container and the converter only.
+  documents:
+    internal: true
+  # Between the web container and python only, without an address of this machine on it.
   python:
     internal: true
     driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
+
+volumes:
+  web-prod-data:

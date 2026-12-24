@@ -6,6 +6,7 @@ import { resetPassword } from "./accounts/reset-password.ts";
 import { createApp } from "./app.ts";
 import { backup } from "./backup.ts";
 import { loadConfig } from "./config.ts";
+import { Converter } from "./convert/client.ts";
 import { MAX_BODY } from "./outside/limits.ts";
 import { Python } from "./python/client.ts";
 import { UPLOAD_LIMITS } from "./uploads/uploads.ts";
@@ -27,9 +28,11 @@ if (command !== undefined) {
 }
 
 const config = loadConfig();
-// Set by the compose files, which start the container for Python beside this. Without it, the model has no tool for that.
+// Set by the compose files, which start the converter beside this. Without it, documents are kept but not read.
+const convertUrl = process.env.CONVERT_URL;
+// The same for the container that runs Python. Without it, the model has no tool for that.
 const pythonUrl = process.env.PYTHON_URL;
-const app = createApp(config, { ...(pythonUrl ? { python: new Python(pythonUrl) } : {}) });
+const app = createApp(config, { ...(convertUrl ? { documents: new Converter(convertUrl) } : {}), ...(pythonUrl ? { python: new Python(pythonUrl) } : {}) });
 
 const server = Bun.serve({
   hostname: config.listen.host,

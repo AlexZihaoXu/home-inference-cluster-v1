@@ -3,6 +3,7 @@
 #
 #   scripts/web.sh start dev [--mock]   dev on 100.100.1.3:8490 (--mock: with the mock node)
 #   scripts/web.sh start prod           prod on 127.0.0.1:8480, with the keys in secrets/prod/
+#                                       both with the converter, which reads documents (docs/web-documents.md)
 #   scripts/web.sh stop dev|prod
 #   scripts/web.sh status | logs dev|prod | test | mock-key
 #   scripts/web.sh test-python          tries to get out of the container that runs Python (docs/python.md; seven minutes)

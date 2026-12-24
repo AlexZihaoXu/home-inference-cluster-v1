@@ -178,10 +178,13 @@ describe("run_python", () => {
       return [...text.matchAll(/event: (stage|tool_start|tool_end)\ndata: (.*)/g)].map((x) => (x[1] === "stage" ? JSON.parse(x[2]!).stage : x[1]));
     };
     // (That it's being written is over before the page listens, on a busy machine.)
-    let quick: string[] = [];
-    for (let i = 0; i < 20 && !quick.includes("writing"); i++) quick = await stages("1");
-    expect(quick).toEqual(["writing", "tool_start", "tool_end"]);
-    expect((await stages("cold")).filter((s) => s !== "writing")).toEqual(["tool_start", "starting", "running", "tool_end"]);
+    const all = async (code: string) => {
+      let got: string[] = [];
+      for (let i = 0; i < 20 && !got.includes("writing"); i++) got = await stages(code);
+      return got;
+    };
+    expect(await all("1")).toEqual(["writing", "tool_start", "tool_end"]);
+    expect(await all("cold")).toEqual(["writing", "tool_start", "starting", "running", "tool_end"]);
   });
 
   test("stopping the reply stops the run, and nothing is left running", async () => {
