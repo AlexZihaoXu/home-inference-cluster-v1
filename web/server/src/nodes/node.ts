@@ -113,7 +113,7 @@ export class ComputeNode {
   ) {
     this.row = row;
     this.link = new NodeLink(row.address, opt.fetch);
-    this.queue = new NodeQueue(opt.slice, { fetch: opt.fetch, people: opt.people, can: () => ({ threads: this.canRemember, gzip: Array.isArray(this.info.request_encodings) && this.info.request_encodings.includes("gzip") }) });
+    this.queue = new NodeQueue(opt.slice, { fetch: opt.fetch, people: opt.people, can: () => ({ threads: this.canRemember, gzip: Array.isArray(this.info.request_encodings) && this.info.request_encodings.includes("gzip"), forget: this.canForget === true }) });
     this.update(row);
   }
 
@@ -177,6 +177,22 @@ export class ComputeNode {
   /** It keeps conversations for a while, so that only what's new has to be sent. */
   get canRemember(): boolean {
     return this.info.capabilities?.threads === true;
+  }
+
+  /** It can forget a conversation when it's told to; null: that isn't known. */
+  get canForget(): boolean | null {
+    return this.info.object === "node.info" ? this.info.capabilities?.forget === true : null;
+  }
+
+  /** It answers now, and lets us ask for replies: what is said of it is no older than its last check. */
+  get answers(): boolean {
+    return !this.unknown && !this.problem && !!this.row.keys.inference;
+  }
+
+  /** Everything of one conversation goes, there too. Throws a NodeError. */
+  async forget(keep: string): Promise<void> {
+    const res = await this.link.open(`/v1/conversations/${keep}`, { method: "DELETE", key: this.row.keys.inference, timeoutMs: 30_000 });
+    await res.body?.cancel();
   }
 
   // ---- how busy it is ----

@@ -15,6 +15,8 @@ import type { Count, Use } from "./usage/ledger.ts";
 
 /** Who is asking: one reply with all its model turns, or one piece of short work. */
 export interface Caller {
+  /** What the node is to know its conversation by, so that it can be told to forget it (forget/forgotten.ts). */
+  keep?: string;
   /** Requests of the same chat share its turn: they don't get more by being many. */
   chat: string;
   /** People take turns too: someone with many chats doesn't get more than someone with one. Without it, each chat counts
@@ -289,7 +291,7 @@ export class NodeQueue {
   /** `can`: what this node can do, besides what all of them can. */
   constructor(
     slice: number | (() => number),
-    private readonly opt: { can?: () => { threads: boolean; gzip: boolean }; fetch?: Fetch; retryMs?: number; silentMs?: number; deadMs?: number; count?: Open; people?: () => number } = {},
+    private readonly opt: { can?: () => { threads: boolean; gzip: boolean; forget: boolean }; fetch?: Fetch; retryMs?: number; silentMs?: number; deadMs?: number; count?: Open; people?: () => number } = {},
   ) {
     this.turns = new Turns(Infinity, opt.people);
     this.slice = typeof slice === "number" ? () => slice : slice;
@@ -353,7 +355,7 @@ export class NodeQueue {
   async write(c: Caller, turn: Turn, url: string, init: RequestInit, talk: Talk, out: Out): Promise<Failed | null> {
     const post: Fetch = this.opt.fetch ?? fetch;
     const body = talk.fields;
-    const can = this.opt.can?.() ?? { threads: false, gzip: false };
+    const can = this.opt.can?.() ?? { threads: false, gzip: false, forget: false };
     const known = can.threads ? this.known : null;
     const signal = AbortSignal.any([out.closed, ...(init.signal ? [init.signal] : []), ...(c.gone ? [c.gone] : [])]);
     const stopped = () => out.closed.aborted || init.signal?.aborted === true;
@@ -420,7 +422,9 @@ export class NodeQueue {
       if (!load) return { error: NOT_KNOWN, status: 409 };
       const { from, name } = load;
       const thread = known && talk.nodeScope ? { thread: { scope: talk.nodeScope, ...(from ? { base: from.toString("hex") } : {}) } } : {};
-      const res = await send({ ...body, ...thread }, load.json).finally(load.done);
+      // (What is resumed is known by its first request.)
+      const keep = can.forget && c.keep ? { keep: { id: c.keep } } : {};
+      const res = await send({ ...body, ...thread, ...keep }, load.json).finally(load.done);
       talk.kept = res.headers.get("x-thread") === name.toString("hex");
       if (known && talk.kept) load.keep(known);
       if (res.status !== 409 || !known || !from) return res;

@@ -24,7 +24,7 @@ export class NodeError extends Error {
 type Json = Record<string, any>;
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 export interface Ask {
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   key?: string;
   body?: unknown;
   headers?: Record<string, string>;

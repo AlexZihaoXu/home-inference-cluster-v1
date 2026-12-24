@@ -1,6 +1,10 @@
 // What is left to do after a chat was deleted (INF-21). The database notes each deletion by itself (migration.ts), as two random
 // ids and a time, nothing else. A row goes once the copies in the backups folder are clean and every node has been told.
 //
+// The nodes: each is told what to forget once it answers, whenever that is. One that can't do that (an older version) isn't
+// waited for: it doesn't know which conversations are whose. A node that is off, or never comes back, is waited for as long as
+// it's in the settings; taking it out there ends that.
+//
 // The copies: soon after a deletion, and at most every CLEAN_MS, the copies are written anew without those chats, by a process of
 // its own (copies.ts). Until then the list also lies beside the copies, in `deleted-chats.json`: whoever puts an older copy back
 // in that time gets it without them, since the app applies that list when it starts.
@@ -15,6 +19,12 @@ const LIST = "deleted-chats.json";
 const CLEAN_MS = 20 * 60_000;
 const AGAIN_MS = 6 * 3600_000;
 
+/** After a deletion: what was still on its way to a node is over by then, so nothing of the chat gets there after the word to
+ * forget it. */
+const CALM_MS = 3000;
+/** One node is told so many at a time. */
+const AT_ONCE = 200;
+
 interface Entry { keep: string; chat: string; at: number }
 const KEEP = /^[0-9a-f]{32}$/;
 const CHAT = /^[A-Za-z0-9_-]{1,64}$/;
@@ -24,7 +34,19 @@ export interface Backups {
   clean: (folder: string, chats: readonly string[], signal: AbortSignal) => Promise<Cleaned>;
 }
 
+/** A node, as far as it matters here (nodes/node.ts). */
+export interface ToTell {
+  id: string;
+  name: string;
+  answers: boolean;
+  canForget: boolean | null;
+  forget(keep: string): Promise<void>;
+}
+
 export class Forgotten {
+  private readonly telling = new Map<string, Promise<void>>();
+  /** Nodes that refused, so that it's said once. */
+  private readonly refused = new Set<string>();
   private readonly ending = new AbortController();
   private cleaning: Promise<void> | null = null;
   private cleanedAt = -Infinity;
@@ -33,7 +55,7 @@ export class Forgotten {
   private written: string | null = null;
   private missing = false;
 
-  constructor(private readonly db: Database, private readonly backups: Backups | null, private readonly clock: () => number = () => performance.now()) {}
+  constructor(private readonly db: Database, private readonly backups: Backups | null, private readonly nodes: () => readonly ToTell[] = () => [], private readonly clock: () => number = () => performance.now()) {}
 
   /** At the start: what the list beside the copies says was deleted, and is here again because an older copy was put back. */
   apply(deleteChat: (id: string) => void) {
@@ -64,6 +86,7 @@ export class Forgotten {
 
   /** Every half a minute. */
   sweep() {
+    this.tellNodes();
     if (!this.backups) this.db.exec("UPDATE forgotten SET backups = 0 WHERE backups = 1");
     this.tidy();
     if (!this.backups) return;
@@ -82,6 +105,41 @@ export class Forgotten {
     this.cleanedAt = this.clock();
     this.cleaning = this.clean(this.backups, chats).finally(() => (this.cleaning = null));
   }
+
+  // ---- nodes ----
+
+  private tellNodes() {
+    for (const n of this.nodes()) {
+      if (!n.answers || n.canForget === null || this.telling.has(n.id) || this.ending.signal.aborted) continue;
+      if (!n.canForget) {
+        this.db.query("DELETE FROM forgotten_nodes WHERE node_id = ?").run(n.id);
+        continue;
+      }
+      const ids = this.db.query<{ keep: string }, [string, number, number]>(
+        "SELECT n.keep_id AS keep FROM forgotten_nodes n JOIN forgotten f ON f.keep_id = n.keep_id WHERE n.node_id = ? AND f.at <= ? ORDER BY f.at LIMIT ?",
+      ).all(n.id, Date.now() - CALM_MS, AT_ONCE).map((r) => r.keep);
+      if (ids.length) this.telling.set(n.id, this.tell(n, ids).finally(() => this.telling.delete(n.id)));
+    }
+  }
+
+  private async tell(n: ToTell, ids: string[]) {
+    try {
+      for (const keep of ids) {
+        await n.forget(keep);
+        if (this.ending.signal.aborted) return; // the database may be closed; it's told again, which does no harm
+        this.db.query("DELETE FROM forgotten_nodes WHERE keep_id = ? AND node_id = ?").run(keep, n.id);
+      }
+      this.refused.delete(n.id);
+      this.tidy();
+    } catch (err) {
+      // The next time. That it's down is said elsewhere.
+      if (this.ending.signal.aborted || (err as { problem?: string }).problem === "unreachable" || this.refused.has(n.id)) return;
+      this.refused.add(n.id);
+      console.error(`deleted chats: node ${n.name} doesn't forget them yet:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
+    }
+  }
+
+  // ---- backups ----
 
   private async clean({ folder, clean }: Backups, chats: string[]) {
     try {

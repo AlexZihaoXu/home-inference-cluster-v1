@@ -36,6 +36,10 @@
 // It remembers conversations like the real node (docs/node-api.md, "Sending only what's new"), without its limits; MOCK_THREADS=0:
 // an older node that can't. GET /mock says how many messages it has, how many bytes and messages came with the last request, and
 // how often it didn't know one. POST /mock {"forgetThreads":true} loses them.
+//
+// It forgets a conversation when it's told to (`keep`, DELETE /v1/conversations/{id}); MOCK_FORGET=0: an older node that can't.
+// GET /mock says what it still knows by its id (`kept`) and what it was told to forget (`forgotten`, in that order). POST /mock
+// {"refuseForget":true} answers that with an error.
 
 import { FILE_PLANS } from "./file-samples.ts";
 import { longReply } from "./long-samples.ts";
@@ -62,6 +66,7 @@ const adminKey = await secret("MOCK_ADMIN_KEY");
 const webKey = await secret("MOCK_WEB_KEY");
 const proxyOnly = flag(process.env.MOCK_PROXY_ONLY, false);
 const canRemember = flag(process.env.MOCK_THREADS, true);
+const canForget = flag(process.env.MOCK_FORGET, true);
 // Prompt-reading delay and the odd hiccup only at realistic speeds; tests run at >= 1000 tok/s.
 const realistic = tokensPerS < 1000;
 const thinkScale = Number(process.env.MOCK_THINK_SCALE ?? process.env.MOCK_THINK_WORDS ?? 1);
@@ -341,7 +346,7 @@ const FULL = () => error(429, "queue_full", "all slots are busy and the queue is
 
 /** Paused replies: called with the next response to go on in. */
 const paused = new Map<string, (out: ReadableStreamDefaultController, signal: AbortSignal, pauseAfter: number) => void>();
-const state = { writing: 0, most: 0, busy: 0, pause: true, allow: true, hang: false, dieAfter: -1, refuse: "", chats: 0, web: 0, unknown: 0, bytes: 0, messages: 0 };
+const state = { writing: 0, most: 0, busy: 0, pause: true, allow: true, hang: false, dieAfter: -1, refuse: "", chats: 0, web: 0, unknown: 0, bytes: 0, messages: 0, refuseForget: false };
 const SSE = { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" };
 
 function resume(req: Request, body: Record<string, unknown>): Response {
@@ -359,6 +364,10 @@ function resume(req: Request, body: Record<string, unknown>): Response {
 
 /** The messages it remembers, by whose they are and the name up to them. */
 const remembered = new Map<string, { message: Msg; before: string | null }>();
+/** By the ids that requests came with: the names of what it remembers of them. */
+const kept = new Map<string, Set<string>>();
+const forgotten: string[] = [];
+const KEEP = /^[0-9a-f]{32}$/;
 
 /** Puts the earlier messages in front of a request's, and says what the whole is called. Null: they aren't here. */
 function wholeOf(body: Record<string, unknown>, bytes: Buffer): string | undefined | null {
@@ -367,13 +376,18 @@ function wholeOf(body: Record<string, unknown>, bytes: Buffer): string | undefin
   const keyOf = (name: string) => `${t.scope} ${name}`;
   const earlier: Msg[] = [];
   if (t.base && !remembered.has(keyOf(t.base))) return null;
-  for (let at: string | null = t.base ?? null; at; at = remembered.get(keyOf(at))!.before) earlier.unshift(remembered.get(keyOf(at))!.message);
+  const mine = kept.get((body.keep as { id?: string } | undefined)?.id ?? "");
+  for (let at: string | null = t.base ?? null; at; at = remembered.get(keyOf(at))!.before) {
+    earlier.unshift(remembered.get(keyOf(at))!.message);
+    mine?.add(keyOf(at));
+  }
   let name: Buffer = t.base ? Buffer.from(t.base, "hex") : START;
   const raw = elementsOf(bytes, "messages") ?? [];
   ((body.messages as Msg[] | undefined) ?? []).forEach((message, i) => {
     const before = name.equals(START) ? null : name.toString("hex");
     name = next(name, raw[i]!);
     remembered.set(keyOf(name.toString("hex")), { message, before });
+    mine?.add(keyOf(name.toString("hex")));
   });
   body.messages = [...earlier, ...((body.messages as Msg[] | undefined) ?? [])];
   return name.toString("hex");
@@ -607,7 +621,7 @@ const server = Bun.serve({
     if (req.method === "GET" && url.pathname === "/v1/node/info") {
       return Response.json({
         object: "node.info", name, version: "0.0.0-mock", api_version: "v1", started_at: engine.started, uptime_s: 1, adapter: proxyOnly ? "none" : "strata",
-        engine: { ...engine.status().engine, state: engine.state }, capabilities: { chat: !proxyOnly, web_fetch: webKey !== "", threads: canRemember }, threads: { ttl_s: 600, max_bytes: 256 << 20 }, ...(canRemember ? { request_encodings: ["gzip"] } : {}), web: { enabled: webKey !== "", methods: ["GET", "POST"] },
+        engine: { ...engine.status().engine, state: engine.state }, capabilities: { chat: !proxyOnly, web_fetch: webKey !== "", threads: canRemember, ...(canForget ? { forget: true } : {}) }, threads: { ttl_s: 600, max_bytes: 256 << 20 }, ...(canRemember ? { request_encodings: ["gzip"] } : {}), web: { enabled: webKey !== "", methods: ["GET", "POST"] },
       });
     }
     if (req.method === "GET" && url.pathname === "/v1/node/load") return Response.json(engine.load_({ read: PROMPT_TOKENS_PER_S, write: tokensPerS }));
@@ -642,6 +656,11 @@ const server = Bun.serve({
         state.refuse = "";
         return error(code.startsWith("context") || code.startsWith("invalid") ? 400 : 502, code, `mock: ${code}`, "api_error");
       }
+      const keep = body.keep as { id?: unknown } | undefined;
+      if (keep !== undefined) {
+        if (!canForget || typeof keep?.id !== "string" || !KEEP.test(keep.id)) return error(400, "invalid_request", "keep isn't right");
+        if (!kept.has(keep.id)) kept.set(keep.id, new Set());
+      }
       const name = wholeOf(body, bytes);
       if (name === null) {
         state.unknown++;
@@ -659,11 +678,23 @@ const server = Bun.serve({
     if (req.method === "DELETE" && freed) {
       return paused.delete(freed[1]!) ? new Response(null, { status: 204 }) : error(404, "resume_not_found", "no paused reply with this resume_id");
     }
+    const forget = /^\/v1\/conversations\/([^/]+)$/.exec(url.pathname);
+    if (req.method === "DELETE" && forget && canForget) {
+      if (!KEEP.test(forget[1]!)) return error(400, "invalid_request", "not an id");
+      if (state.refuseForget) return error(500, "engine_error", "mock: can't forget", "api_error");
+      forgotten.push(forget[1]!);
+      const names = kept.get(forget[1]!) ?? [];
+      kept.delete(forget[1]!);
+      // What others begin with too stays.
+      for (const name of names) if (![...kept.values()].some((k) => k.has(name))) remembered.delete(name);
+      return new Response(null, { status: 204 });
+    }
     if (url.pathname === "/mock") {
       if (req.method === "POST") {
-        const o = (await req.json()) as { forget?: boolean; busy?: number; pause?: boolean; allow?: boolean; hang?: boolean; dieAfter?: number; refuse?: string; trip?: boolean; forgetThreads?: boolean };
+        const o = (await req.json()) as { forget?: boolean; busy?: number; pause?: boolean; allow?: boolean; hang?: boolean; dieAfter?: number; refuse?: string; trip?: boolean; forgetThreads?: boolean; refuseForget?: boolean };
         if (o.forgetThreads) remembered.clear();
         if (o.forget) paused.clear();
+        if (o.refuseForget !== undefined) state.refuseForget = o.refuseForget;
         if (o.busy !== undefined) state.busy = o.busy;
         if (o.pause !== undefined) state.pause = o.pause;
         if (o.allow !== undefined) state.allow = o.allow;
@@ -673,7 +704,7 @@ const server = Bun.serve({
         if (o.trip) engine.trip();
         state.most = state.writing;
       }
-      return Response.json({ ...state, paused: paused.size, remembered: remembered.size });
+      return Response.json({ ...state, paused: paused.size, remembered: remembered.size, kept: [...kept.keys()], forgotten });
     }
     return error(404, "not_found", "not found");
   },

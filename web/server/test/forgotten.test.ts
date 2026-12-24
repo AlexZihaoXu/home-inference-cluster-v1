@@ -1,11 +1,11 @@
 // A deleted chat leaves the backups too (forget/): only that one, whatever stops in the middle, and also when an old copy is put
-// back.
+// back. And the nodes are told to forget it, whenever they answer.
 
 import { Database } from "bun:sqlite";
-import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { createApp } from "../src/app.ts";
 import { backup, locked } from "../src/backup.ts";
@@ -14,7 +14,7 @@ import { type ChatRow, migrate, newId, Store } from "../src/db.ts";
 import { cleanCopies, runCleaning } from "../src/forget/copies.ts";
 import { type Backups, Forgotten } from "../src/forget/forgotten.ts";
 import type { NodeClient } from "../src/llm.ts";
-import { addUser } from "./helpers.ts";
+import { addUser, fetchAs } from "./helpers.ts";
 
 const dirs: string[] = [];
 let [out, err] = [undefined!, undefined!] as [Mock<typeof console.log>, Mock<typeof console.error>];
@@ -171,7 +171,7 @@ describe("the copies", () => {
     expect(holding(folder, "MARKER")).toHaveLength(2);
     // One of another process waits until it's free.
     const waits = Bun.spawn([process.execPath, "-e", `const { cleanCopies } = await import(${JSON.stringify(join(import.meta.dir, "../src/forget/copies.ts"))}); await cleanCopies(${JSON.stringify(folder)}, [${JSON.stringify(gone.id)}], 10000)`], { stderr: "ignore" });
-    await Bun.sleep(400);
+    await Bun.sleep(600);
     expect(holding(folder, "MARKER")).toHaveLength(2);
     free();
     await held;
@@ -194,8 +194,10 @@ describe("the list", () => {
   const rows = (store: Store) => store.db.query<{ chat_id: string; backups: number }, []>("SELECT chat_id, backups FROM forgotten ORDER BY chat_id").all();
   /** Those that the copies still wait for. (The app also has a node from its config, which is told later.) */
   const left = (store: Store) => rows(store).filter((r) => r.backups === 1).map((r) => r.chat_id);
+  /** The cleaning that it has begun is over. */
+  const idle = (f: Forgotten) => (f as unknown as { cleaning: Promise<void> | null }).cleaning;
   const until = async (ok: () => boolean) => {
-    for (let i = 0; i < 200 && !ok(); i++) await Bun.sleep(10);
+    for (let i = 0; i < 1000 && !ok(); i++) await Bun.sleep(10);
     expect(ok()).toBe(true);
   };
 
@@ -330,8 +332,8 @@ describe("the list", () => {
     const bad = join(folder, copies(folder)[0]!);
     writeFileSync(bad, "junk");
     let [now, runs] = [0, 0];
-    const f = new Forgotten(d.store.db, { folder, clean: (a, b) => (runs++, cleanCopies(a, b)) }, () => now);
-    const sweep = async () => (f.sweep(), await Bun.sleep(150));
+    const f = new Forgotten(d.store.db, { folder, clean: (a, b) => (runs++, cleanCopies(a, b)) }, () => [], () => now);
+    const sweep = async () => (f.sweep(), await idle(f));
     d.store.deleteChat(one.id);
     await sweep();
     expect(said()).toEqual([expect.stringContaining("1 of the backups couldn't be cleaned and is as before: db-2026-01-01T091700Z.sqlite.gz (")]);
@@ -354,7 +356,7 @@ describe("the list", () => {
     d.store.deleteChat(one.id);
     const folder = join(temp(), "later");
     let now = 0;
-    const gone = new Forgotten(d.store.db, { folder, clean }, () => now);
+    const gone = new Forgotten(d.store.db, { folder, clean }, () => [], () => now);
     gone.apply(() => {});
     gone.sweep();
     gone.sweep();
@@ -363,9 +365,9 @@ describe("the list", () => {
     // It fails as a whole (a full disk, another process at work): later.
     mkdirSync(folder);
     let full = true;
-    const f = new Forgotten(d.store.db, { folder, clean: async (a, b) => { if (full) throw new Error("ENOSPC"); return cleanCopies(a, b); } }, () => now);
+    const f = new Forgotten(d.store.db, { folder, clean: async (a, b) => { if (full) throw new Error("ENOSPC"); return cleanCopies(a, b); } }, () => [], () => now);
     f.sweep();
-    await Bun.sleep(50);
+    await idle(f);
     expect([rows(d.store).length, said().at(-1)]).toEqual([1, "deleted chats: the backups can't be cleaned yet: ENOSPC"]);
     full = false;
     now += 21 * 60_000;
@@ -393,4 +395,170 @@ describe("the list", () => {
     await expect(p).rejects.toThrow();
     d.store.close();
   });
+});
+
+describe("the nodes", () => {
+  const KEY = "test-key-0123456789abcdef";
+  type Json = Record<string, any>;
+  const mocks: Array<ReturnType<typeof Bun.spawn>> = [];
+  let [able, old] = ["", ""];
+  beforeAll(async () => {
+    [able, old] = (await Promise.all([{}, { MOCK_FORGET: "0" }].map(async (env) => {
+      const p = Bun.spawn(["bun", resolve(import.meta.dir, "../../dev/mock-node.ts"), "--port", "0"], { env: { ...process.env, MOCK_NODE_KEY: KEY, MOCK_TOKENS_PER_S: "5000", MOCK_THINK_SCALE: "0.2", ...env }, stdout: "pipe", stderr: "inherit" });
+      mocks.push(p);
+      return /listening on (http:\/\/\S+)/.exec(new TextDecoder().decode((await p.stdout.getReader().read()).value))![1]!;
+    }))) as [string, string];
+  });
+  afterAll(() => mocks.forEach((m) => m.kill()));
+
+  /** The app with one node, behind a relay that says what was asked, and that can be cut. */
+  function site(node: string) {
+    const dir = temp();
+    const sent: Array<{ method: string; path: string; body: Json | null }> = [];
+    const s = { up: true, sent };
+    const relay = Bun.serve({
+      hostname: "127.0.0.1", port: 0, idleTimeout: 0,
+      fetch: async (q) => {
+        if (!s.up) return new Promise<Response>(() => {});
+        const bytes = q.method === "POST" ? Buffer.from(await q.arrayBuffer()) : undefined;
+        const packed = q.headers.get("content-encoding");
+        const path = new URL(q.url).pathname;
+        if (!q.url.includes("/v1/node/") && !q.url.endsWith("/v1/models")) sent.push({ method: q.method, path, body: bytes ? JSON.parse(Buffer.from(packed ? Bun.gunzipSync(bytes) : bytes).toString()) : null });
+        return fetch(node + path, { method: q.method, headers: { authorization: q.headers.get("authorization") ?? "", "content-type": "application/json", ...(packed ? { "content-encoding": packed } : {}) }, body: bytes, signal: q.signal });
+      },
+    });
+    const config = parseConfig({ node: { url: `http://127.0.0.1:${relay.port}`, key_file: "k" }, data_dir: dir, web_tools: "off" }, () => KEY);
+    const app = createApp(config, { flushMs: 20, keepMs: 20, nodeTimes: { checkMs: 100, downMs: [100], timeoutMs: 400 } });
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (q, v) => app.fetch(q, v) });
+    const me = fetchAs(app);
+    const ask = async (method: string, path: string, body: unknown = {}) => {
+      const r = await me(`http://127.0.0.1:${server.port}${path}`, { method, headers: { "content-type": "application/json" }, ...(method === "GET" ? {} : { body: JSON.stringify(body) }) });
+      if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
+      return (await r.json()) as Json;
+    };
+    const mock = async (set?: object) => (await fetch(`${node}/mock`, { method: set ? "POST" : "GET", headers: { authorization: `Bearer ${KEY}` }, ...(set ? { body: JSON.stringify(set) } : {}) })).json() as Promise<Json>;
+    /** A chat with a reply and its title. */
+    const chat = async (text = "Hello there") => {
+      const { chat: c } = await ask("POST", "/api/chats");
+      await ask("POST", `/api/chats/${c.id}/messages`, { text });
+      const row = () => app.store.chatOfAnyone(c.id)!;
+      for (let i = 0; i < 500 && !(row().title && app.store.messagesOf(c.id).every((m) => m.status === "done")); i++) await Bun.sleep(20);
+      expect(row().title).toBeTruthy();
+      return row();
+    };
+    const notes = () => app.store.db.query<{ keep_id: string }, []>("SELECT keep_id FROM forgotten_nodes").all().map((r) => r.keep_id);
+    /** As if some seconds had gone by. */
+    const later = () => {
+      app.store.db.exec("UPDATE forgotten SET at = at - 5000");
+      app.sweep();
+    };
+    return Object.assign(s, { app, ask, mock, chat, notes, later, stop: async () => (server.stop(true), await app.shutdown(), void relay.stop(true)) });
+  }
+  const until = async (ok: () => unknown) => {
+    for (let i = 0; i < 700; i++) if (await ok()) return;
+      else await Bun.sleep(20);
+    throw new Error("timed out");
+  };
+
+  test("a chat's requests say which it is, its title too, and once it's deleted the node is told to forget that one", async () => {
+    const s = site(able);
+    await until(() => s.app.store.db.query("SELECT 1 FROM nodes").get());
+    const [a, b] = [await s.chat(), await s.chat("Another one, with a few more words")];
+    const chats = s.sent.filter((r) => r.body?.messages);
+    expect(chats).toHaveLength(4); // a reply and a title each
+    expect(chats.map((r) => r.body!.keep)).toEqual([a, a, b, b].map((c) => ({ id: c.keep_id })));
+    for (const r of s.sent.filter((r) => r.body?.resume_id)) expect(r.body!.keep).toBeUndefined();
+    for (const r of s.sent) for (const c of [a, b]) expect(JSON.stringify(r)).not.toContain(c.id);
+    const before = await s.mock();
+    expect(before.kept).toEqual([a.keep_id, b.keep_id]);
+
+    await s.ask("DELETE", `/api/chats/${a.id}`);
+    s.app.sweep(); // too early: something may still be on its way there
+    await Bun.sleep(50);
+    expect([s.notes(), (await s.mock()).forgotten]).toEqual([[a.keep_id], before.forgotten]);
+    s.later();
+    await until(() => s.notes().length === 0);
+    const after = await s.mock();
+    expect([after.kept, after.forgotten.at(-1), after.remembered < before.remembered]).toEqual([[b.keep_id], a.keep_id, true]);
+    expect(s.sent.filter((r) => r.method === "DELETE" && r.path.startsWith("/v1/conversations/"))).toEqual([{ method: "DELETE", path: `/v1/conversations/${a.keep_id}`, body: null }]);
+    await until(() => (s.app.sweep(), !s.app.store.db.query("SELECT 1 FROM forgotten").get()));
+    // The other goes on as ever.
+    await s.ask("POST", `/api/chats/${b.id}/messages`, { text: "More", parentId: s.app.store.messagesOf(b.id).at(-1)!.id });
+    await until(() => s.app.store.messagesOf(b.id).length === 4 && s.app.store.messagesOf(b.id).every((m) => m.status === "done"));
+    await s.stop();
+  }, 30_000);
+
+  test("deleted while the reply is written: nothing of it goes there after the word to forget it", async () => {
+    const s = site(able);
+    const { chat: c } = await s.ask("POST", "/api/chats");
+    const keep = s.app.store.chatOfAnyone(c.id)!.keep_id;
+    await s.ask("POST", `/api/chats/${c.id}/messages`, { text: "/slow" });
+    await until(() => s.sent.some((r) => r.body?.keep?.id === keep));
+    await s.ask("DELETE", `/api/chats/${c.id}`);
+    s.later();
+    await until(() => s.notes().length === 0);
+    await Bun.sleep(300);
+    const at = s.sent.findIndex((r) => r.path === `/v1/conversations/${keep}`);
+    expect(at).toBeGreaterThan(0);
+    expect(s.sent.slice(at + 1).filter((r) => r.method === "POST")).toEqual([]);
+    expect((await s.mock()).kept).not.toContain(keep);
+    await s.stop();
+  }, 30_000);
+
+  test("a branched chat has an id of its own, and the page never hears of either", async () => {
+    const s = site(able);
+    const a = await s.chat();
+    const { chat: copy } = await s.ask("POST", `/api/chats/${a.id}/branch`, { messageId: s.app.store.messagesOf(a.id).at(-1)!.id });
+    expect(s.app.store.chatOfAnyone(copy.id)!.keep_id).toMatch(/^[0-9a-f]{32}$/);
+    expect(s.app.store.chatOfAnyone(copy.id)!.keep_id).not.toBe(a.keep_id);
+    // Nor does the page get to know it.
+    expect(JSON.stringify([await s.ask("GET", "/api/chats"), await s.ask("GET", `/api/chats/${a.id}`)])).not.toContain(a.keep_id);
+    await s.stop();
+  }, 30_000);
+
+  test("one that can't forget is neither sent ids nor waited for", async () => {
+    const s = site(old);
+    const c = await s.chat();
+    expect(s.sent.filter((r) => r.body && "keep" in r.body)).toEqual([]);
+    await s.ask("DELETE", `/api/chats/${c.id}`);
+    s.later();
+    await until(() => !s.app.store.db.query("SELECT 1 FROM forgotten").get());
+    expect(s.sent.filter((r) => r.path.startsWith("/v1/conversations"))).toEqual([]);
+    await s.stop();
+  }, 30_000);
+
+  test("one that is off, or refuses, is told later; one that is taken out isn't waited for", async () => {
+    const s = site(able);
+    const [a, b] = [await s.chat(), await s.chat()];
+    await s.mock({ refuseForget: true });
+    s.app.store.deleteChat(a.id);
+    for (let i = 0; i < 3; i++) {
+      s.later();
+      await Bun.sleep(60);
+    }
+    expect(s.notes()).toEqual([a.keep_id]);
+    expect(said()).toEqual([expect.stringContaining("doesn't forget them yet: mock: can't forget")]);
+    await s.mock({ refuseForget: false });
+    s.up = false;
+    const node = s.app.store.db.query<{ id: string }, []>("SELECT id FROM nodes").get()!.id;
+    s.app.store.deleteChat(b.id);
+    await Bun.sleep(700); // it's noticed
+    s.later();
+    await Bun.sleep(600);
+    expect(s.notes().sort()).toEqual([a.keep_id, b.keep_id].sort());
+    s.up = true;
+    await until(() => (s.later(), s.notes().length === 0));
+    expect((await s.mock()).forgotten).toEqual(expect.arrayContaining([a.keep_id, b.keep_id]));
+    expect(said()).toHaveLength(1);
+    // Off for good.
+    const c = await s.chat();
+    s.up = false;
+    await Bun.sleep(600);
+    s.app.store.deleteChat(c.id);
+    expect(s.notes()).toEqual([c.keep_id]);
+    s.app.store.db.query("DELETE FROM nodes WHERE id = ?").run(node); // as when an admin takes it out
+    s.app.sweep();
+    expect(s.app.store.db.query("SELECT 1 FROM forgotten").get()).toBeNull();
+    await s.stop();
+  }, 30_000);
 });

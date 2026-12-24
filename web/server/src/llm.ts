@@ -267,6 +267,8 @@ export class NodeClient {
     history: HistoryItem[];
     effort: NodeLevel;
     sessionId: string;
+    /** What nodes know the chat by. */
+    keep?: string;
     /** Whose reply it is: people take turns at the node, however many chats they have. */
     person?: string;
     /** When the message reached the server (performance.now()): the time to the first token counts from there. */
@@ -280,7 +282,7 @@ export class NodeClient {
     widgets?: boolean;
   }): Promise<GenerateResult> {
     // Just after the start, or while nothing is known yet: what do the nodes say?
-    const caller: Caller = { chat: opts.sessionId, person: opts.person, category: "chat", since: opts.since ?? performance.now(), onWait: opts.sink.waiting, onRound: opts.sink.round, pictures: opts.pictures };
+    const caller: Caller = { chat: opts.sessionId, keep: opts.keep, person: opts.person, category: "chat", since: opts.since ?? performance.now(), onWait: opts.sink.waiting, onRound: opts.sink.round, pictures: opts.pictures };
     if (!this.info) await this.pool.look();
     const model = this.modelFor(caller);
     const tools = opts.tools?.length && this.info?.capabilities?.tools === true ? opts.tools : [];
@@ -377,7 +379,7 @@ export class NodeClient {
   }
 
   /** A short chat title from the first exchange. Thinking off where the model allows it. */
-  async title(user: string, assistant: string, whose: { chat: string; person?: string }, signal: AbortSignal): Promise<string | null> {
+  async title(user: string, assistant: string, whose: { chat: string; person?: string; keep?: string }, signal: AbortSignal): Promise<string | null> {
     // A minute to write it; the time it waits for its turn is extra.
     const late = new AbortController();
     const limit = (ms: number) => setTimeout(() => late.abort(), ms);
