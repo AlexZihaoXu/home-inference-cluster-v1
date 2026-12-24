@@ -523,6 +523,7 @@ On start, the node uses `pending` if present. If the engine does not become heal
 | `pcie_cold_prefill` | string | `auto`, `off`, `on` | `on` | `STRATA_PCIE_COLD_PREFILL` |
 | `mxfp4_only` | boolean | | true | `STRATA_MXFP4_ONLY` |
 | `adapt` | boolean | | true | `STRATA_ADAPT` |
+| `pass_convs` | integer | 2–4 | 4 | `STRATA_PASS_CONVS` (engine 2026.12.5 or later) |
 | `slot_plan` | string | `block:count,…` or empty | `4:45,5:60,7:95,8:60,9:70,10:30` | `STRATA_SLOT_PLAN` |
 
 The engine always listens on 127.0.0.1 at `engine.internal_port`. `ckpt_min_free_gb` must be above the watchdog's

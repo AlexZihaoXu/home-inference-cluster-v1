@@ -31,6 +31,7 @@ const PROPERTIES: Record<string, Json> = {
   pcie_cold_prefill: one(["auto", "off", "on"], "on", "Stream cold experts over PCIe during prefill (STRATA_PCIE_COLD_PREFILL)"),
   mxfp4_only: bool(true, "MXFP4-only expert path (STRATA_MXFP4_ONLY)"),
   adapt: bool(true, "Adaptive expert placement (STRATA_ADAPT)"),
+  pass_convs: int(2, 4, 4, "Conversations that write in one pass over the model at most (STRATA_PASS_CONVS)"),
   slot_plan: { type: "string", pattern: "^$|^[0-9]{1,2}:[0-9]{1,3}(,[0-9]{1,2}:[0-9]{1,3}){0,63}$", maxLength: 512, default: "4:45,5:60,7:95,8:60,9:70,10:30", description: "Extra GPU experts per block, block:count,... (STRATA_SLOT_PLAN); empty = off" },
 };
 const MIN_DISK_GIB = 15;
