@@ -75,8 +75,17 @@ const TurnView = memo(function TurnView({ turn, sep, far, landed, done, rests }:
             {blocks.map((b, i) =>
               "steps" in b ? (
                 <div key={b.key} className="flex min-w-0 flex-col gap-0.5">
-                  {b.steps.map((s) => (s.kind === "thinking" ? <Thinking key={s.id} item={s} landed={landed} flows={flows} /> : <Appears key={s.id} on={landed}>{(fresh) => <ToolLine item={s} fresh={fresh} />}</Appears>))}
-                  <Pictures places={placesOf(b.steps.flatMap((s) => (s.kind === "tool" ? [s] : [])))} className="mt-2 mb-1" />
+                  {b.steps.map((s) => (s.kind === "thinking" ? <Thinking key={s.id} item={s} landed={landed} flows={flows} /> : (
+                    <Appears key={s.id} on={landed}>
+                      {(fresh) => (
+                        <>
+                          <ToolLine item={s} fresh={fresh} />
+                          {/* What pi looked at, small and under the step that did. */}
+                          {!!s.images && <Pictures places={placesOf([s])} small />}
+                        </>
+                      )}
+                    </Appears>
+                  )))}
                 </div>
               ) : b.item.kind === "text" ? (
                 <Text key={b.key} item={b.item} far={(far || i < blocks.length - NEAR * 2) && !landed} landed={landed} flows={flows} />

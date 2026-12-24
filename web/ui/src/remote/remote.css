@@ -111,5 +111,11 @@
 .remote-picture-wait { display: grid; place-items: center; border-radius: 16px; background: var(--muted); color: var(--muted-foreground); }
 .remote-pictures:not([data-one]) .remote-picture-wait { aspect-ratio: 1; }
 .remote-pictures[data-one] .remote-picture-wait { width: min(22rem, 70vw); height: 13rem; }
+/* What pi looked at: below the words of its step, all as high, so nothing moves when one arrives. */
+.remote-pictures-small { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 8px calc(var(--spacing) * 5); }
+.remote-pictures-small button { display: block; overflow: hidden; border-radius: 10px; outline: none; }
+.remote-pictures-small button:is(:focus-visible, [data-state="open"]) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+.remote-pictures-small img { max-width: min(16rem, 60vw); height: 104px; object-fit: scale-down; border: 1px solid var(--border); border-radius: 10px; }
+.remote-pictures-small .remote-picture-wait { width: 168px; height: 104px; border-radius: 10px; }
 /* What is clear in a picture is seen as such, in both modes. */
 .remote-picture { border: 1px solid var(--border); }

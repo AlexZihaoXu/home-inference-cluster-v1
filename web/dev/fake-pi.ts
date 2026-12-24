@@ -553,7 +553,10 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
     p.item({ kind: "note", text: "nemochonk-nano-95b, thinking high", sort: "model" });
     p.item({ kind: "tool", tool: "run", name: "bash", what: "npm run build", state: "error", ms: 5100, out: "Error: Cannot find module './missing'" });
     for (const [n, w, h] of [[1, 900, 560], [3, 420, 900]] as const) {
-      const files = Array.from({ length: n }, (_, i) => p.item({ kind: "tool", tool: "read", name: "read", what: `/tmp/shot-${i + 1}.png`, state: "ok", images: 1 }));
+      const files = Array.from({ length: n }, (_, i) => {
+        if (i === 1) p.item({ kind: "thinking", text: "The next one is lower.", open: false, ms: 1400 });
+        return p.item({ kind: "tool", tool: "read", name: "read", what: `/tmp/shot-${i + 1}.png`, state: "ok", images: 1 });
+      });
       files.forEach((f, i) => p.pictures.set(`${f.id} 0`, picture(w, h - i * 200, 100 * i + n * 40)));
       p.item({ kind: "text", text: n === 1 ? "The page is there, but its header is too high." : "On a phone all three look right.", open: false });
     }

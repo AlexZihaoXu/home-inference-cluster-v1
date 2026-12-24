@@ -1,4 +1,4 @@
-// Pictures of the conversation: one is shown large, several as a grid of tiles. They come from pi once they're in sight.
+// Pictures of the conversation: in a message one is shown large and several as a grid of tiles, under a step they are small. They come from pi once they're in sight.
 
 import { ImagePreview } from "@/components/ImagePreview";
 import { FileMenu } from "@/files/FileMenu";
@@ -15,7 +15,7 @@ export interface Place { item: string; n: number }
 export const placesOf = (items: ReadonlyArray<{ id: string; images?: number }>): Place[] => items.flatMap((i) => Array.from({ length: Math.min(i.images ?? 0, 50) }, (_, n) => ({ item: i.id, n })));
 const keyOf = (p: Place) => `${p.item} ${p.n}`;
 
-export function Pictures({ places, className }: { places: readonly Place[]; className?: string }) {
+export function Pictures({ places, small, className }: { places: readonly Place[]; small?: boolean; className?: string }) {
   const session = useContext(PicturesContext);
   const [there, setThere] = useState<Readonly<Record<string, string>>>({});
   const [at, setAt] = useState<number | null>(null);
@@ -23,16 +23,16 @@ export function Pictures({ places, className }: { places: readonly Place[]; clas
   const loaded = places.filter((p) => there[keyOf(p)]);
   const one = places.length === 1;
   return (
-    <div className={cn("remote-pictures", className)} data-one={one || undefined}>
+    <div className={cn(small ? "remote-pictures-small" : "remote-pictures", className)} data-one={(!small && one) || undefined}>
       {places.map((p) => (
-        <Tile key={keyOf(p)} session={session} place={p} src={there[keyOf(p)]} one={one} onSrc={(src) => setThere((t) => ({ ...t, [keyOf(p)]: src }))} onOpen={() => setAt(loaded.indexOf(p))} />
+        <Tile key={keyOf(p)} session={session} place={p} src={there[keyOf(p)]} whole={small || one} onSrc={(src) => setThere((t) => ({ ...t, [keyOf(p)]: src }))} onOpen={() => setAt(loaded.indexOf(p))} />
       ))}
       <ImagePreview images={loaded.map((p) => ({ src: there[keyOf(p)]!, alt: "Picture", save: there[keyOf(p)]! }))} at={at} onAt={setAt} />
     </div>
   );
 }
 
-function Tile({ session, place, src, one, onSrc, onOpen }: { session: string; place: Place; src: string | undefined; one: boolean; onSrc: (src: string) => void; onOpen: () => void }) {
+function Tile({ session, place, src, whole, onSrc, onOpen }: { session: string; place: Place; src: string | undefined; /** Not cut to a square. */ whole: boolean; onSrc: (src: string) => void; onOpen: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const { item, n } = place;
@@ -58,7 +58,7 @@ function Tile({ session, place, src, one, onSrc, onOpen }: { session: string; pl
   return (
     <FileMenu about={{ kind: "picture", src, save: src }} open={false} onOpen={onOpen}>
       <button type="button" aria-label="Show the picture large" onClick={onOpen} className="has-menu remote-in">
-        <img src={src} alt="Picture" className={one ? undefined : "size-full object-cover"} />
+        <img src={src} alt="Picture" className={whole ? undefined : "size-full object-cover"} />
       </button>
     </FileMenu>
   );
