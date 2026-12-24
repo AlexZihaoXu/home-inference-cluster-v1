@@ -23,9 +23,10 @@ import type { NodePool, Reply } from "./nodes/pool.ts";
 import { pictureRef, type Pictures } from "./nodes/threads.ts";
 import type { Caller } from "./node-queue.ts";
 import { PHOTOS_PROMPT } from "./photos/prompt.ts";
+import { PYTHON_TOOL } from "./python/tool.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
-import { type Picture, TOOL_LIMIT_TEXT, type StepView, type StoredSteps } from "./steps.ts";
+import { type Picture, TOOL_LIMIT_TEXT, type StepView, type StoredSteps, type ToolStage } from "./steps.ts";
 import { TOOLS_PROMPT } from "./web/tools.ts";
 import { widgetsPrompt } from "./widgets.ts";
 
@@ -325,6 +326,8 @@ export class NodeClient {
       },
     });
     let final: AssistantMessage | null = null;
+    /** The call of Python that is being written. */
+    let begun = "";
     agent.subscribe((ev) => {
       if (ev.type === "message_start" && ev.message.role === "assistant") {
         node = null;
@@ -335,6 +338,8 @@ export class NodeClient {
         else if (a.type === "text_delta") opts.sink.text(a.delta);
         else if (a.type === "toolcall_start" || a.type === "toolcall_delta" || a.type === "toolcall_end") {
           const c = a.partial.content[a.contentIndex];
+          // Code can take a while to write. (What it says shows once it runs.)
+          if (c?.type === "toolCall" && c.id && c.name === PYTHON_TOOL && begun !== c.id) opts.sink.toolStage?.((begun = c.id), "writing", c.name);
           if (c?.type === "toolCall" && c.id && (c.name === "write" || c.name === "edit")) {
             const args = (c.arguments ?? {}) as Record<string, unknown>;
             // The arguments so far: the last one may be half written, and half a name isn't one.
@@ -349,6 +354,9 @@ export class NodeClient {
         opts.sink.turnEnd(calls.map((c) => ({ id: c.id, name: c.name, args: (c.arguments ?? {}) as Record<string, unknown> })));
       } else if (ev.type === "tool_execution_start") {
         opts.sink.toolStart(ev.toolCallId);
+      } else if (ev.type === "tool_execution_update") {
+        const stage = (ev.partialResult as { details?: { stage?: ToolStage } } | undefined)?.details?.stage;
+        if (stage) opts.sink.toolStage?.(ev.toolCallId, stage, ev.toolName);
       } else if (ev.type === "tool_execution_end") {
         const r = ev.result as { content?: Array<{ type: string; text?: string }>; details?: { view?: StepView; pictures?: Picture[] } } | undefined;
         const content = (r?.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");

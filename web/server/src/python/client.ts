@@ -8,7 +8,7 @@ import { Turns } from "./turns.ts";
 
 const MIB = 1024 * 1024;
 export const MAX_CODE = 200_000;
-export const MAX_FILES = 20;
+export const MAX_FILES = 100;
 /** All files of one run together. The runner takes a little more than that and the code. */
 export const MAX_FILE_BYTES = 20 * MIB;
 export const MAX_PICTURES = 4;
@@ -24,6 +24,11 @@ export type Stage = "waiting" | "starting" | "running" | "done" | "stopped";
 /** Why it ended. error: the code raised one. broken: the runner's trouble, not the code's. */
 export type Ended = "done" | "error" | "time" | "memory" | "output" | "broken";
 
+export interface PythonPicture {
+  bytes: Uint8Array;
+  width: number;
+  height: number;
+}
 export interface PythonFile {
   name: string;
   content: string | Uint8Array;
@@ -38,7 +43,7 @@ export interface PythonResult {
   /** The traceback. */
   error?: string;
   /** PNG, checked. */
-  pictures: Uint8Array[];
+  pictures: PythonPicture[];
   /** How long the code ran, without waiting and starting. */
   ms: number;
   /** What was cut, left out or stopped, in plain words, for the model and the page. */
@@ -63,6 +68,8 @@ export interface PythonTimes {
 const TIMES: PythonTimes = { startMs: 65_000, runMs: 35_000, waitMs: 90_000 };
 const LIMIT_S = 30;
 const MEMORY = "512 MB";
+/** For people who want to know. The version is the container's (web/python/Dockerfile). */
+export const HOW = "Python 3.14 in WebAssembly";
 
 export class Python {
   private readonly turns = new Turns();
@@ -72,7 +79,7 @@ export class Python {
     this.times = { ...TIMES, ...times };
   }
 
-  /** Runs `code` for a person. In it, `files` has the content of each by its name. Throws PythonFailed when it couldn't run. */
+  /** Runs `code` for a person. In it, `files` has the bytes of each by its name. Throws PythonFailed when it couldn't run. */
   async run(person: string, code: string, files: readonly PythonFile[] = [], opts: { signal?: AbortSignal; onStage?: (s: Stage, why?: Ended) => void } = {}): Promise<PythonResult> {
     const job = pack(code, files);
     const { signal, onStage } = opts;
@@ -144,10 +151,10 @@ export class Python {
 function pack(code: string, files: readonly PythonFile[]): Blob {
   if (code.length > MAX_CODE) throw new PythonFailed(`The code is too long: ${code.length} characters, and at most ${MAX_CODE} can run.`, "too_large");
   if (files.length > MAX_FILES) throw new PythonFailed(`Too many files: at most ${MAX_FILES} can be handed in at once.`, "too_large");
-  const parts = files.map((f) => ({ name: f.name.toWellFormed(), text: typeof f.content === "string", bytes: typeof f.content === "string" ? new TextEncoder().encode(f.content) : f.content }));
+  const parts = files.map((f) => ({ name: f.name.toWellFormed(), bytes: typeof f.content === "string" ? new TextEncoder().encode(f.content) : f.content }));
   const size = parts.reduce((n, p) => n + p.bytes.length, 0);
   if (size > MAX_FILE_BYTES) throw new PythonFailed(`The files are too large together: ${Math.ceil(size / MIB)} MB, and at most ${MAX_FILE_BYTES / MIB} MB can be handed in.`, "too_large");
-  const head = JSON.stringify({ code: code.toWellFormed(), files: parts.map((p) => ({ name: p.name, size: p.bytes.length, text: p.text })) });
+  const head = JSON.stringify({ code: code.toWellFormed(), files: parts.map((p) => ({ name: p.name, size: p.bytes.length })) });
   return new Blob([`${head}\n`, ...parts.map((p) => p.bytes as Uint8Array<ArrayBuffer>)]);
 }
 
@@ -174,7 +181,7 @@ class Answer {
   private output = "";
   private value?: string;
   private error?: string;
-  private readonly pictures: Uint8Array[] = [];
+  private readonly pictures: PythonPicture[] = [];
   private left = 0;
   private ms?: number;
   /** How much was printed, as the runner counts: it stops sending at some point. */
@@ -264,7 +271,7 @@ function short(s: string): string {
 }
 
 /** A PNG of a size that a browser can take, or null. */
-function picture(base64: string): Uint8Array | null {
+function picture(base64: string): PythonPicture | null {
   if (!base64 || base64.length > (MAX_PICTURE * 4) / 3 + 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return null;
   const b = new Uint8Array(Buffer.from(base64, "base64"));
   if (sniffImage(b)?.mime !== "image/png" || b.length < 33) return null;
@@ -272,5 +279,5 @@ function picture(base64: string): Uint8Array | null {
   const v = new DataView(b.buffer);
   if (v.getUint32(4) !== 0x0d0a1a0a || v.getUint32(12) !== 0x49484452) return null;
   const [w, h] = [v.getUint32(16), v.getUint32(20)];
-  return w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE ? b : null;
+  return w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE ? { bytes: b, width: w, height: h } : null;
 }

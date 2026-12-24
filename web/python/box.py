@@ -2,7 +2,7 @@
 # file descriptor 1, which is the only way out of here. The code shares this interpreter, so nothing below keeps it from
 # anything: these are conveniences, and tidying up. What holds is in box.ts, box.sh and the container.
 
-import ast, base64, builtins, io, json, linecache, os, sys, traceback, warnings
+import ast, base64, builtins, errno, io, json, linecache, os, sys, traceback, warnings
 
 NAME = "<code>"
 MOST_CHARS, MOST_LINES = 64 * 1024, 2_500  # a little more than the web server shows (client.ts), which cuts it exactly
@@ -139,6 +139,12 @@ def short(text, most):
     return text if len(text) <= most else f"{text[: most // 2]}\n[... {len(text) - most} characters left out ...]\n{text[-most // 2 :]}"
 
 
+HINTS = (
+    (ModuleNotFoundError, "Only Python's own library, numpy, pandas, sympy, matplotlib and Pillow are here, and nothing can be installed."),
+    (FileNotFoundError, "There are no files here. Name those of the chat that you need in the call's `files`; their bytes are in files[name]."),
+)
+
+
 def explain(err):
     """The traceback without this file's part, and of the libraries only where it was raised."""
     said = traceback.TracebackException(type(err), err, err.__traceback__, compact=True)
@@ -152,8 +158,16 @@ def explain(err):
         own = [f for f in frames if f.filename == NAME]
         kept = own + frames[-1:] if frames and frames[-1].filename != NAME else own
         t.stack = traceback.StackSummary.from_list(kept)
+        for before in ("__cause__", "__context__"):  # what went wrong inside a library first
+            c = getattr(t, before)
+            if c and not any(f.filename == NAME for f in c.stack):
+                setattr(t, before, None)
         todo += [t.__cause__, t.__context__]
-    return short("".join(said.format()).rstrip(), 8_000)
+    text = short("".join(said.format()).rstrip(), 8_000)
+    hint = next((h for kind, h in HINTS if isinstance(err, kind)), None)
+    if hint is None and isinstance(err, OSError) and err.errno in (errno.EHOSTUNREACH, errno.ECONNREFUSED, errno.ENETUNREACH) or type(err).__name__ in ("URLError", "HTTPError"):
+        hint = "There is no internet here."
+    return f"{text}\n({hint})" if hint else text
 
 
 def value(v):
@@ -169,12 +183,22 @@ def value(v):
         send("value", s=short(repr(v), 20_000).encode("utf-8", "replace").decode())
 
 
+class Files(dict):
+    """What was handed in, by name; the last part of a path is enough when it's clear."""
+
+    def __missing__(self, name):
+        same = [n for n in self if n.rsplit("/", 1)[-1] == str(name).rsplit("/", 1)[-1]]
+        if len(same) == 1:
+            return self[same[0]]
+        raise KeyError(f"{name} wasn't handed in; there is {', '.join(self) or 'nothing'}")
+
+
 def run(code, files):
     import matplotlib.pyplot as plt
     sys.stdout, sys.stderr, sys.stdin = Printed("out"), Printed("err"), io.StringIO()
     sys.argv = [NAME]
     linecache.cache[NAME] = (len(code), None, code.splitlines(True), NAME)
-    space = {"__name__": "__main__", "__builtins__": builtins, "files": files}
+    space = {"__name__": "__main__", "__builtins__": builtins, "files": Files(files)}
     why = "done"
     reserve = bytearray(16 * 1024 * 1024)  # to be able to say so when memory has run out
     try:

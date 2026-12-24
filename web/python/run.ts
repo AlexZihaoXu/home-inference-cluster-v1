@@ -1,5 +1,5 @@
 // Runs Python for the chat (docs/python.md). The web server sends one job per request, POST /run: a line of JSON
-// ({ code, files: [{ name, size, text }] }), then the files' bytes. The answer is lines of JSON, as things happen:
+// ({ code, files: [{ name, size }] }), then the files' bytes. The answer is lines of JSON, as things happen:
 //   { k: "stage", s: "starting" | "running" }       from here, not from the code
 //   { k: "out" | "err" | "value" | "error", s }     text
 //   { k: "picture", s }                             a PNG, base64

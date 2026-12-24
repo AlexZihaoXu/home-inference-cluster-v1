@@ -2,11 +2,11 @@
 // the compose files: test/test.sh starts both.
 
 const URL_ = Deno.env.get("RUNNER") ?? "http://runner:8493";
-type Input = { name: string; bytes: Uint8Array; text: boolean };
+type Input = { name: string; bytes: Uint8Array };
 type Said = { stages: string[]; out: string; err: string; all: string; value?: string; error?: string; pictures: Uint8Array[]; left: number; why: string; ms: number; chars: number };
 
 async function run(code: string, files: Input[] = [], signal?: AbortSignal): Promise<Said> {
-  const head = new TextEncoder().encode(`${JSON.stringify({ code, files: files.map((f) => ({ name: f.name, size: f.bytes.length, text: f.text })) })}\n`);
+  const head = new TextEncoder().encode(`${JSON.stringify({ code, files: files.map((f) => ({ name: f.name, size: f.bytes.length })) })}\n`);
   let res: Response;
   for (;;) {
     res = await fetch(`${URL_}/run`, { method: "POST", body: new Blob([head, ...files.map((f) => f.bytes as BlobPart)]), signal });
@@ -63,10 +63,16 @@ test("a PIL image as the last value, or shown", async () => {
   is([r.pictures.map(size), r.value], [[[30, 20], [40, 10]], undefined]);
 });
 test("content of files as values", async () => {
-  const r = await run("import pandas as pd, io\nprint(files['raw'][:3], sorted(files))\npd.read_csv(io.StringIO(files['ä b.csv'])).x.sum()", [
-    { name: "ä b.csv", bytes: new TextEncoder().encode("x,y\n1,2\n3,4\n"), text: true }, { name: "raw", bytes: new Uint8Array([0, 255, 10, 7]), text: false },
+  const r = await run("import pandas as pd, io\nprint(files['raw'][:3], sorted(files), files['b.csv'] == files['up/ä/b.csv'])\npd.read_csv(io.BytesIO(files['up/ä/b.csv'])).x.sum()", [
+    { name: "up/ä/b.csv", bytes: new TextEncoder().encode("x,y\n1,2\n3,4\n") }, { name: "raw", bytes: new Uint8Array([0, 255, 10, 7]) },
   ]);
-  is([r.out, r.value], ["b'\\x00\\xff\\n' ['raw', 'ä b.csv']\n", "np.int64(4)"]);
+  is([r.out, r.value], ["b'\\x00\\xff\\n' ['raw', 'up/ä/b.csv'] True\n", "np.int64(4)"]);
+  has((await run("files['c.csv']", [{ name: "raw", bytes: new Uint8Array(1) }])).error, "c.csv wasn't handed in; there is raw");
+});
+test("a word that helps when something isn't here", async () => {
+  has((await run("open('a.csv')")).error, "There are no files here.");
+  has((await run("import requests")).error, "nothing can be installed");
+  has((await run("import urllib.request\nurllib.request.urlopen('http://example.com')")).error, "There is no internet here.");
 });
 test("a traceback has only the code's own lines", async () => {
   const r = await run("def f(x):\n    return 1 / x\nprint('before')\nf(0)");
@@ -74,7 +80,8 @@ test("a traceback has only the code's own lines", async () => {
   has((await run("x = = 1")).error, /line 1\n\s+x = = 1\n[^]*SyntaxError/);
   const lib = await run("import pandas as pd\npd.DataFrame({'a': [1]})['b']");
   has(lib.error, "KeyError: 'b'");
-  if (lib.error!.split("\n").length > 16) throw new Error(lib.error);
+  if (lib.error!.split("\n").length > 7) throw new Error(lib.error);
+  has((await run("try: 1/0\nexcept Exception: {}['x']")).error, /ZeroDivisionError[^]*During handling[^]*KeyError/);
 });
 test("exit() ends the run quietly", async () => {
   const r = await run("print(1)\nimport sys\nsys.exit(3)\nprint(2)");

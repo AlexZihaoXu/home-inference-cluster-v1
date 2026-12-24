@@ -2,10 +2,9 @@
 // everything a runner could send that has been taken over. The runner has tests of its own (web/python/test).
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { parseConfig } from "../src/config.ts";
 import { type Ended, MAX_CODE, MAX_FILE_BYTES, Python, type PythonFailed, type PythonFile, type Stage } from "../src/python/client.ts";
 
-type Job = { code: string; files: Array<{ name: string; size: number; text: boolean; bytes: Uint8Array }> };
+type Job = { code: string; files: Array<{ name: string; size: number; bytes: Uint8Array }> };
 type Reply = (job: Job, say: (frame: unknown) => void, req: Request) => Promise<void> | void;
 
 const open: Array<ReturnType<typeof Bun.serve>> = [];
@@ -65,7 +64,7 @@ describe("a run", () => {
     expect({ ...r, pictures: r.pictures.length }).toEqual({ ended: "done", output: "a\nb\n", value: "3", pictures: 1, ms: 1, notes: [] });
     expect(stages).toEqual([["starting"], ["running"], ["done", "done"]]);
     expect(job!.code).toBe("print('a')");
-    expect(job!.files.map((f) => [f.name, f.text, f.text ? new TextDecoder().decode(f.bytes) : [...f.bytes]])).toEqual([["ä.csv", true, "x\n1é"], ["b", false, [0, 10, 255]]]);
+    expect(job!.files.map((f) => [f.name, [...f.bytes]])).toEqual([["ä.csv", [...new TextEncoder().encode("x\n1é")]], ["b", [0, 10, 255]]]);
     expect(await p.ready()).toBe(true);
   });
   test("an error of the code is a result, and the run is done", async () => {
@@ -177,7 +176,7 @@ describe("when it can't run", () => {
     const p = runner(() => void asked++);
     expect((await failure(p.run("u", "x".repeat(MAX_CODE + 1)))).message).toContain("200001 characters");
     expect((await failure(p.run("u", "x", [{ name: "a", content: new Uint8Array(MAX_FILE_BYTES) }, { name: "b", content: "x" }]))).reason).toBe("too_large");
-    expect((await failure(p.run("u", "x", Array.from({ length: 21 }, (_, i) => ({ name: `${i}`, content: "" }))))).reason).toBe("too_large");
+    expect((await failure(p.run("u", "x", Array.from({ length: 101 }, (_, i) => ({ name: `${i}`, content: "" }))))).reason).toBe("too_large");
     expect(asked).toBe(0);
   });
   test("cancelled: before, while waiting, and while it runs, which the runner notices", async () => {
@@ -234,8 +233,3 @@ describe("whose turn it is", () => {
   });
 });
 
-test("config: python_url", () => {
-  expect(parseConfig({ python_url: "http://python:8493" }, () => "").pythonUrl).toBe("http://python:8493");
-  expect(parseConfig({}, () => "").pythonUrl).toBeUndefined();
-  for (const python_url of ["", "python:8493", "https://python:8493", "http://a:1/run", "http://u:p@a:1"]) expect(() => parseConfig({ python_url }, () => "")).toThrow("python_url");
-});

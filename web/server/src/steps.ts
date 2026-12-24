@@ -24,7 +24,29 @@ export const TOOL_LIMIT_TEXT = "Tool limit reached";
 export type StepView =
   | { kind: "search"; query: string; results: FoundPage[]; error?: string }
   | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string; id?: string }
-  | FileView;
+  | FileView
+  | PythonView;
+
+/** A run of Python (python/tool.ts). The code is in the call's arguments. */
+export interface PythonView {
+  kind: "python";
+  ended: "done" | "error" | "time" | "memory" | "output" | "broken" | "not run";
+  /** How long the code ran. */
+  ms?: number;
+  /** What ran it, for people who want to know. */
+  how: string;
+  /** Those handed in, by their paths. */
+  files?: string[];
+  output?: string;
+  /** The last expression's. */
+  value?: string;
+  /** The traceback, or why it wasn't run. */
+  error?: string;
+  /** Attachments, with their sizes. */
+  pictures?: Array<{ id: string; width: number; height: number }>;
+  /** What was cut, left out or stopped, in plain words. */
+  notes?: string[];
+}
 
 /** A picture that a tool shows the model. In later turns it's sent again by its id, like the ones people upload. */
 export interface Picture {
@@ -114,6 +136,9 @@ export interface StoredSteps {
   v: 1;
   turns: StoredTurn[];
 }
+
+/** The model still writes the call; it has to wait for its turn; what runs it has to start; it runs. */
+export type ToolStage = "writing" | "waiting" | "starting" | "running";
 
 /** A step as the API sends it. */
 export interface UiStep {

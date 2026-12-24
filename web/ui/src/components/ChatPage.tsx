@@ -32,6 +32,7 @@ import { LiveStats } from "./LiveStats";
 import { BeforeWriting } from "./BeforeWriting";
 import { type SourceIds, SourceIdsContext, type SourceMap, SourcesContext, sourceKey } from "./SourceChip";
 import { markersToLinks } from "@/lib/citations";
+import { RunPictures } from "./PythonStep";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine, SummaryLine } from "./WebSteps";
 import { Later } from "./Later";
 import { FileCards, type FilesApi } from "@/files/FileCards";
@@ -641,6 +642,7 @@ const AssistantMessage = memo(function AssistantMessage({
             ))}
           </ReplySteps>
         )}
+        <RunPictures steps={allSteps} live={wasLive.current} className={answer.text.trim() || streaming ? "mb-3" : "mb-1"} />
         {dot && (
           <div className="relative my-2">
             <div className="pending-dot" data-hides={waits || reads || undefined} aria-label="Writing" />

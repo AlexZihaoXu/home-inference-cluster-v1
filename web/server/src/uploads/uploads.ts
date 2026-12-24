@@ -169,6 +169,22 @@ export class Uploads {
     return numbers.map((n) => ({ id: have.get(n)!.id, mime: have.get(n)!.mime, size: have.get(n)!.size }));
   }
 
+  /** A picture that a tool made for a reply: it goes with that message, like what a person sent with theirs. */
+  async keepPicture(png: Uint8Array, userId: string, messageId: string): Promise<Picture> {
+    if (this.store.attachmentUse(userId).bytes + png.length > this.limits.person) throw new Error("the storage for files is full");
+    const id = newId();
+    const file = `${id}.png`;
+    await Bun.write(join(this.dir, file), png);
+    // The chat may be gone by now.
+    const m = this.store.getMessage(messageId);
+    if (!m) {
+      this.remove([file]);
+      throw new Error("the chat is gone");
+    }
+    this.store.insertAttachment({ id, user_id: userId, chat_id: m.chat_id, message_id: messageId, mime: "image/png", size: png.length, file, created_at: Date.now(), position: 0 });
+    return { id, mime: "image/png", size: png.length };
+  }
+
   /** Whether there is room for one more of this size. */
   checkRoom(userId: string, size: number) {
     const { bytes, waiting } = this.store.attachmentUse(userId);

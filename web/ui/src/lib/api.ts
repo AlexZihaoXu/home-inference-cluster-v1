@@ -379,7 +379,25 @@ export interface AnswerStats {
 export type StepView =
   | { kind: "search"; query: string; results: Array<{ title: string; url: string; published: string | null; snippet?: string; id?: string }>; error?: string }
   | { kind: "page"; url: string; finalUrl: string | null; title: string; /** Not known of a page that pi read. */ chars?: number; cut: boolean; error?: string; id?: string }
-  | FileStepView;
+  | FileStepView
+  | PythonStepView;
+
+/** A run of Python. The code is in the step's arguments. */
+export interface PythonStepView {
+  kind: "python";
+  ended: "done" | "error" | "time" | "memory" | "output" | "broken" | "not run";
+  ms?: number;
+  /** What ran it: "Python 3.14 in WebAssembly". */
+  how: string;
+  files?: string[];
+  output?: string;
+  value?: string;
+  /** The traceback, or why it wasn't run. */
+  error?: string;
+  /** Attachments, with their sizes. */
+  pictures?: Array<{ id: string; width: number; height: number }>;
+  notes?: string[];
+}
 
 export interface FileStepView {
   kind: "file";
@@ -468,6 +486,8 @@ export interface Step {
   /** How much of the reply's text came before this step. */
   at: number;
   status: "running" | "done" | "error";
+  /** Of one that isn't done, when there is more to say than that. */
+  stage?: "writing" | "waiting" | "starting" | "running";
   view: StepView | null;
   /** The model turn that made the call. */
   turn?: number;

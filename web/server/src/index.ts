@@ -7,6 +7,7 @@ import { createApp } from "./app.ts";
 import { backup } from "./backup.ts";
 import { loadConfig } from "./config.ts";
 import { MAX_BODY } from "./outside/limits.ts";
+import { Python } from "./python/client.ts";
 import { UPLOAD_LIMITS } from "./uploads/uploads.ts";
 
 const [command, ...args] = process.argv.slice(2);
@@ -26,7 +27,9 @@ if (command !== undefined) {
 }
 
 const config = loadConfig();
-const app = createApp(config);
+// Set by the compose files, which start the container for Python beside this. Without it, the model has no tool for that.
+const pythonUrl = process.env.PYTHON_URL;
+const app = createApp(config, { ...(pythonUrl ? { python: new Python(pythonUrl) } : {}) });
 
 const server = Bun.serve({
   hostname: config.listen.host,

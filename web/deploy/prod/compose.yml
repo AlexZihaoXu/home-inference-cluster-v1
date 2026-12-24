@@ -43,6 +43,8 @@ services:
       # Optional admin key of the config's node (admin_key_file), to configure it from the app: node-admin/node.key.
       # All of these node keys are only read on the first start; after that nodes are managed in the app.
       - ../../secrets/prod/node-admin:/run/secrets/node-admin:ro
+    environment:
+      PYTHON_URL: http://python:8493
     networks: [default, python]
     mem_limit: 1g
     pids_limit: 256
@@ -50,7 +52,7 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
-  # Python for the chat (docs/python.md), used when the config has python_url. The chat works without it.
+  # Python for the chat (docs/python.md). The chat works without it.
   python:
     build: { context: ../../python }
     image: inference-v1-python:prod

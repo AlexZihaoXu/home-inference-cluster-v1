@@ -8,10 +8,11 @@ import { fileSize } from "@/files/model";
 import { hostOf } from "@/lib/steps";
 import { stepKind, type SummaryPart } from "@/lib/timeline";
 import { BrainIcon } from "./icons/BrainIcon";
+import { PythonDetails } from "./PythonStep";
 import { SiteIcon } from "./SourceChip";
 import { StepIcon, wordsOf } from "./step-looks";
 import { cn } from "@/lib/utils";
-import { ChevronRightIcon, FilePenIcon, GlobeIcon, ListIcon, SearchIcon } from "lucide-react";
+import { ChevronRightIcon, CodeXmlIcon, FilePenIcon, GlobeIcon, ListIcon, SearchIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 const int = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -81,6 +82,7 @@ function StepDetails({ step }: { step: Step }) {
   if (step.skipped) return <p>Not run: this reply had used all its steps.</p>;
   if (!v) return <p>{step.status === "running" ? "Working…" : stepKind(step) === "file" ? "Stopped before it was finished, so nothing was changed." : "No details."}</p>;
   if (v.kind === "file") return <FileDetails v={v} />;
+  if (v.kind === "python") return null; // (PythonDetails)
   if (v.error) {
     if (v.kind === "search") return <p className="break-words">{`The search didn't work: ${v.error}.`}</p>;
     return (
@@ -129,28 +131,32 @@ export function StepLine({ step, live }: { step: Step; live?: boolean }) {
   const [appears] = useState(!!live);
   const { verb, what } = wordsOf(step);
   const running = step.status === "running";
+  // Code can be read as soon as it's there.
+  const python = !step.skipped && step.name === "run_python" && typeof step.args.code === "string";
   return (
     <Collapsible className="not-prose min-w-0">
-      <CollapsibleTrigger disabled={running} className={cn(ROW, "disabled:hover:text-muted-foreground")}>
+      <CollapsibleTrigger disabled={running && !python} className={cn(ROW, "disabled:hover:text-muted-foreground")}>
         <StepIcon step={step} live={appears} />
         <span className={cn("shrink-0", running && "shimmer-text")}>{verb}</span>
         {what && <span className="min-w-0 truncate">{what}</span>}
         {step.view?.kind === "file" && <Changes added={step.view.added} removed={step.view.removed} className="shrink-0" />}
-        {!running && <RowChevron />}
+        {(!running || python) && <RowChevron />}
       </CollapsibleTrigger>
       <CollapsibleContent className={FOLD}>
-        <div className={cn("pt-1 pb-1", CAP)}>
-          <div className="ml-[7px] border-l-2 border-border pl-4 text-[13px] text-muted-foreground">
-            <StepDetails step={step} />
+        {python ? <PythonDetails step={step} /> : (
+          <div className={cn("pt-1 pb-1", CAP)}>
+            <div className="ml-[7px] border-l-2 border-border pl-4 text-[13px] text-muted-foreground">
+              <StepDetails step={step} />
+            </div>
           </div>
-        </div>
+        )}
       </CollapsibleContent>
     </Collapsible>
   );
 }
 
 const PART_ICONS: Record<SummaryPart["kind"], (p: { className: string }) => ReactNode> = {
-  thought: (p) => <BrainIcon {...p} />, search: (p) => <SearchIcon {...p} />, page: (p) => <GlobeIcon {...p} />, file: (p) => <FilePenIcon {...p} />, step: (p) => <ListIcon {...p} />,
+  thought: (p) => <BrainIcon {...p} />, search: (p) => <SearchIcon {...p} />, page: (p) => <GlobeIcon {...p} />, file: (p) => <FilePenIcon {...p} />, python: (p) => <CodeXmlIcon {...p} />, step: (p) => <ListIcon {...p} />,
 };
 /** What a finished reply did, in one line. */
 export function SummaryLine({ parts }: { parts: SummaryPart[] }) {

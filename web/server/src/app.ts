@@ -42,6 +42,8 @@ import { errorText, parseEventId, RunManager, type Generate, type GenerateSink, 
 import { Hub, type Times } from "./remote/hub.ts";
 import { REMOTE_PATH, remoteKeyRoutes, remoteRoutes } from "./remote/routes.ts";
 import { RemoteRows } from "./remote/rows.ts";
+import type { Python } from "./python/client.ts";
+import { makePythonTool } from "./python/tool.ts";
 import { Settings } from "./settings.ts";
 import { isShared, shareRoutes, unlisted, withoutToken } from "./shares/routes.ts";
 import { Shares } from "./shares/store.ts";
@@ -167,6 +169,8 @@ export function createApp(
     quiet?: Quiet;
     /** Reads files that aren't text (uploads/documents.ts). */
     documents?: Documents;
+    /** Runs Python for the model (python/client.ts). */
+    python?: Python;
     /** How long remote sessions wait for things. */
     remoteTimes?: Partial<Times>;
   } = {},
@@ -383,7 +387,7 @@ export function createApp(
         for (const r of item.steps?.turns.flatMap((t) => t.results) ?? []) {
           if (!r.pictures?.some((p) => !sent.has(p.id))) continue;
           r.pictures = r.pictures.filter((p) => sent.has(p.id));
-          r.content += "\n[Pictures left out: there are too many in this chat by now. Use view to see them again.]";
+          r.content += `\n[Pictures left out: there are too many in this chat by now.${r.name === "view" ? " Use view to see them again." : ""}]`;
         }
       }
       if (m.role === "user") {
@@ -448,8 +452,9 @@ export function createApp(
       const history = await historyFor(path, space.files, images.sent);
       // open_page may only open links from the user's messages and the search results on this path
       // (and from this reply's own searches, added as they come in).
-      const tools = makeFileTools(space, { pictures: node.status().images, room: REQUEST_IMAGES - images.size });
-      // (The place for a tool that runs code, INF-20: it gets the files someone chose through `space.open`.)
+      const seen = { pictures: node.status().images, room: { left: REQUEST_IMAGES - images.size } };
+      const tools = makeFileTools(space, seen);
+      if (opts.python) tools.push(makePythonTool({ python: opts.python, space, person: chat.user_id, ...seen, keep: (png) => uploads.keepPicture(png, chat.user_id, a.id) }));
       if (web) {
         const allowed = new AllowedLinks();
         const ids = new SourceIds();
@@ -669,6 +674,8 @@ export function createApp(
             stats: src.stats, steps: stepsOf(src.steps), widget_values: src.widget_values,
           });
           copied.push(...copyAttachments(src.id, copy.id, row.id, ids));
+          // Those that were made in this very reply.
+          if (src.role === "assistant" && row.steps) store.setSteps(row.id, stepsOf(src.steps)!);
           parent = row.id;
           messages.set(src.id, row.id);
         }
@@ -853,7 +860,7 @@ export function createApp(
       headers: {
         "Content-Type": a.mime,
         ...cache,
-        "Content-Disposition": isImage(a) && !save ? "inline" : `attachment; filename*=UTF-8''${encodeURIComponent((a.name ?? a.file).split("/").pop()!).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+        "Content-Disposition": isImage(a) && !save ? "inline" : `attachment; filename*=UTF-8''${encodeURIComponent((a.name ?? `picture.${extOf(a.file)}`).split("/").pop()!).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
         "Content-Security-Policy": "default-src 'none'; sandbox",
       },
     });
@@ -944,9 +951,10 @@ export function createApp(
         detach = att.detach;
         if (att.replay) {
           for (const e of att.replay) sendEvent(run, e);
-          for (const e of run.draftEvents()) sendEvent(run, e);
+          for (const e of [...run.draftEvents(), ...run.stageEvents()]) sendEvent(run, e);
         } else {
           write(`id: ${run.id}:${run.seq}\nevent: snapshot\ndata: ${JSON.stringify(run.snapshot())}\n\n`);
+          for (const e of run.stageEvents()) sendEvent(run, e);
           if (run.closed) write(`id: ${run.id}:${run.seq}\nevent: closed\ndata: {}\n\n`);
         }
         if (run.closed) {

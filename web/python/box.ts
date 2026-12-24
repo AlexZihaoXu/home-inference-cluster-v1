@@ -49,7 +49,7 @@ send({ k: "ready" });
 // The job: a line of JSON, then the files' bytes one after the other.
 const job = readAll();
 const nl = job.indexOf(10);
-const { code, files } = JSON.parse(new TextDecoder().decode(job.subarray(0, nl))) as { code: string; files: Array<{ name: string; size: number; text: boolean }> };
+const { code, files } = JSON.parse(new TextDecoder().decode(job.subarray(0, nl))) as { code: string; files: Array<{ name: string; size: number }> };
 let at = nl + 1;
 FS.writeFile("/box/job.json", JSON.stringify({ code, files }));
 FS.writeFile("/box/files", job.subarray(at));
@@ -61,9 +61,7 @@ def _start():
     with open("/box/job.json") as f: job = json.load(f)
     files = {}
     with open("/box/files", "rb") as f:
-        for x in job["files"]:
-            b = f.read(x["size"])
-            files[x["name"]] = b.decode("utf-8", "replace") if x["text"] else b
+        for x in job["files"]: files[x["name"]] = f.read(x["size"])
     for name in os.listdir("/box"): os.remove("/box/" + name)
     os.rmdir("/box")
     globals().pop("_start")

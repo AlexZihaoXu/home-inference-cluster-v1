@@ -99,8 +99,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export const worked = (s: Step) => s.status === "done" && !s.skipped && !s.view?.error;
 
 /** The kind of row a step makes: searches, page reads ("Read" and "Couldn't read" alike), others. */
-export const stepKind = (s: Step): "search" | "page" | "file" | "other" =>
-  s.name === "web_search" ? "search" : s.name === "open_page" ? "page" : FILE_TOOLS.has(s.name) ? "file" : "other";
+export const stepKind = (s: Step): "search" | "page" | "file" | "python" | "other" =>
+  s.name === "web_search" ? "search" : s.name === "open_page" ? "page" : FILE_TOOLS.has(s.name) ? "file" : s.name === "run_python" ? "python" : "other";
 const FILE_TOOLS = new Set(["read", "ls", "view", "search", "write", "edit", "move", "copy", "delete"]);
 
 export type Row =
@@ -136,7 +136,7 @@ export const seconds = (ms: number) => {
 
 /** One part of the folded line, with the icon it gets. */
 export interface SummaryPart {
-  kind: "thought" | "search" | "page" | "file" | "step";
+  kind: "thought" | "search" | "page" | "file" | "python" | "step";
   text: string;
 }
 /** The folded line: "Thought for 6 s", "3 searches", "1 page", with only the parts that apply. */
@@ -154,7 +154,9 @@ export function foldSummary(p: { thought: boolean; thinkingMs: number | null; st
   add("search", searches, "search", "searches");
   add("page", pages, "page", "pages");
   add("file", files, "file", "files");
-  add("step", ok.length - searches - pages - onFiles.length, "step", "steps");
+  const runs = ok.filter((s) => s.name === "run_python").length;
+  add("python", runs, "Python run", "Python runs");
+  add("step", ok.length - searches - pages - onFiles.length - runs, "step", "steps");
   // Nothing worked and no thinking: still a line to open, to see what was tried.
   if (!parts.length) add("step", p.steps.length, "step", "steps");
   return parts;

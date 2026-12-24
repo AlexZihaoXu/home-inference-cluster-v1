@@ -72,6 +72,7 @@ describe("foldSummary", () => {
     expect([59_400, 59_600, 125_000, 448_000].map(seconds)).toEqual(["59 s", "1 min", "2 min 5 s", "7 min 28 s"]);
     expect(line({ thought: true, thinkingMs: 300, steps: [step("a", 0, 0, "open_page")] })).toBe("Thought for 1 s · 1 page");
     expect(line({ thought: true, thinkingMs: null, steps: [step("a", 0, 0, "other_tool")] })).toBe("Thought · 1 step");
+    expect(line({ thought: false, thinkingMs: null, steps: [step("a", 0, 0, "run_python"), step("b", 0, 0, "run_python"), step("c", 0, 0)] })).toBe("1 search · 2 Python runs");
   });
 });
 

@@ -12,6 +12,5 @@
   "slice_tokens": 2048,
   "max_upload_mib": 10,
   "web_tools": "real",
-  "exa_key_file": "/run/secrets/exa/exa.key",
-  "python_url": "http://python:8493"
+  "exa_key_file": "/run/secrets/exa/exa.key"
 }
