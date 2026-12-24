@@ -33,3 +33,44 @@ export function checkTextName(path: string) {
   const m = BINARY.exec(path);
   if (m) throw new PathError(`Only text files can be written, not ${m[0].toLowerCase()}. Use .md for a document, .html for a page or .svg for a drawing.`);
 }
+
+/** Where the user's own files are. Only they put something in there, and it stays as it came. */
+export const UPLOADS = "uploads";
+export const inUploads = (path: string) => path === UPLOADS || path.startsWith(`${UPLOADS}/`);
+
+/** The name of a file from someone's computer, made into one that `cleanPath` takes. */
+export function uploadName(raw: string): string {
+  const last = normalized(raw.toWellFormed(), "NFC").split(/[\\/]/).pop()!;
+  let name = last.replace(/[\p{C}\u2028\u2029]/gu, "").replace(/:/g, "-").replace(/^~+/, "").replace(/\s+/g, " ").trim();
+  if (!name || name === "." || name === "..") name = "file";
+  if (name.length > MAX_NAME - 6) {
+    const ext = /\.[^. ]{1,12}$/.exec(name)?.[0] ?? "";
+    name = name.slice(0, MAX_NAME - 6 - ext.length).toWellFormed().replace(/\uFFFD$/, "").trim() + ext;
+  }
+  return name;
+}
+
+/** `path`, or with a number when that name is taken: "report (2).pdf". */
+export function freePath(path: string, taken: (path: string) => boolean): string {
+  if (!taken(path)) return path;
+  const [, stem, ext] = /^(.*[^/])(\.[^./]*)$/s.exec(path) ?? ["", path, ""];
+  for (let n = 2; ; n++) {
+    const next = `${stem} (${n})${ext}`;
+    if (!taken(next)) return next;
+  }
+}
+
+/** Whether a name fits a pattern with `*` for any letters. Without "/" in the pattern, only the last part of the path counts. */
+export function fits(path: string, pattern: string): boolean {
+  const text = (pattern.includes("/") ? path : path.slice(path.lastIndexOf("/") + 1)).toLowerCase();
+  const want = pattern.toLowerCase();
+  let [t, w, star, back] = [0, 0, -1, 0];
+  while (t < text.length) {
+    if (w < want.length && want[w] === "*") [star, back] = [w++, t];
+    else if (w < want.length && want[w] === text[t]) [t, w] = [t + 1, w + 1];
+    else if (star !== -1) [w, t] = [star + 1, ++back];
+    else return false;
+  }
+  while (want[w] === "*") w++;
+  return w === want.length;
+}

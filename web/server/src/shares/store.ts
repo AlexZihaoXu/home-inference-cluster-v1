@@ -73,8 +73,14 @@ export class Shares {
     this.db.query("DELETE FROM shares WHERE id = ?").run(id);
   }
 
-  endFile(chatId: string, path: string) {
-    this.db.query("DELETE FROM shares WHERE chat_id = ? AND path = ?").run(chatId, path);
+  /** A file or a whole folder was deleted. */
+  endFiles(chatId: string, path: string) {
+    this.db.query("DELETE FROM shares WHERE chat_id = ?1 AND (path = ?2 OR substr(path, 1, length(?2) + 1) = ?2 || '/')").run(chatId, path);
+  }
+
+  /** A file or folder has another name: its links stay. (Unless a file of that name is shared from another branch.) */
+  moveFiles(chatId: string, from: string, to: string) {
+    this.db.query("UPDATE OR IGNORE shares SET path = ?3 || substr(path, length(?2) + 1) WHERE chat_id = ?1 AND (path = ?2 OR substr(path, 1, length(?2) + 1) = ?2 || '/')").run(chatId, from, to);
   }
 
   people(shareId: string): SharePerson[] {

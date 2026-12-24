@@ -651,8 +651,11 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "POST /api/chats": { rule: "own-data", body: {} },
   "GET /api/site-icon": { rule: "own-data" },
   "POST /api/attachments": { rule: "own-data" },
+  "POST /api/uploads": { rule: "own-data" },
   // A thing with an id: for others it doesn't exist.
   "GET /api/attachments/:id": { rule: "own-thing" },
+  "GET /api/attachments/:id/part": { rule: "own-thing" },
+  "DELETE /api/attachments/:id": { rule: "own-thing" },
   "GET /api/photos/:id/:n": { rule: "own-thing" },
   "GET /api/chats/:chat": { rule: "own-thing" },
   "PATCH /api/chats/:chat": { rule: "own-thing", body: { title: "taken" } },
@@ -812,7 +815,7 @@ describe("every route", () => {
     const mine = await b.chat("mine");
     const loose = await a.upload();
     const use = (path: string, body: object) => b.post(`/api/chats/${mine.id}/${path}`, body);
-    expect((await use("messages", { text: "x", parentId: mine.messageId, attachments: [loose] })).body.error.message).toBe("unknown attachment");
+    expect((await use("messages", { text: "x", parentId: mine.messageId, attachments: [loose] })).body.error.message).toStartWith("A file isn't here any more");
     expect((await use("messages", { text: "x", parentId: c.messageId })).status).toBe(400);
     for (const p of ["retry", "switch", "branch"]) expect((await use(p, { messageId: c.messageId })).status).toBe(400);
     const r = await use("messages", { text: "x", parentId: null, edit: true, copyAttachmentsFrom: c.userMessageId });

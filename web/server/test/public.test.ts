@@ -224,8 +224,8 @@ describe("large images", () => {
     }
     const last = s.asked.at(-1)!.filter((m) => m.role === "user");
     expect(last.map((m) => m.images?.length)).toEqual([0, 1, 1]);
-    expect(last[0]!.text).toStartWith("look\n\n[The 2 images of this message were left out");
-    expect(last[1]!.text).toBe("look");
+    expect(last[0]!.text).toStartWith("look\n\n[In the files: uploads/a.jpg, uploads/a (2).jpg]\n\n[The 2 images of this message were left out");
+    expect(last[1]!.text).toBe("look\n\n[In the files: uploads/a (3).jpg]");
   });
   test("which ones", () => {
     const list = [9, 9, 9, 1].map((mib, i) => ({ id: String(i), size: mib * MIB }));

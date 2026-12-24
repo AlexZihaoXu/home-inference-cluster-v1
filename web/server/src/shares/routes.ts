@@ -85,9 +85,10 @@ export function shareRoutes({ config, store, shares, accounts, cookie, settings,
     const rows = store.fileRows(chat.id);
     const row = rows.find((r) => r.id === id);
     if (!row || !store.fileText(chat.id, row.id)) throw new HttpError(404, "that version of the file isn't here any more");
-    if (filesNow(chat).all.get(row.path)?.deleted) throw new HttpError(409, "This file was deleted. Bring it back to share it.");
+    const now = filesNow(chat).holderOf(row.id);
+    if (now?.deleted) throw new HttpError(409, "This file was deleted. Bring it back to share it.");
     const path = new Tree(store.messagesOf(chat.id)).pathTo(row.message_id).map((m) => m.id);
-    return { id: row.id, path: row.path, title: new Files(rows.filter((r) => r.seq <= row.seq), path).all.get(row.path)?.title ?? null };
+    return { id: row.id, path: now?.path ?? row.path, title: new Files(rows.filter((r) => r.seq <= row.seq), path).all.get(row.path)?.title ?? null };
   }
 
   const visits = new RateLimit(120, 2, clock);

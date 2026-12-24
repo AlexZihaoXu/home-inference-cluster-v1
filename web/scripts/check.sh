@@ -18,6 +18,6 @@ export -f one
   for f in server/test/*.test.ts; do echo "server s-$(basename "$f") bun test test/$(basename "$f")"; done
   (cd ui && find src -name '*.test.ts' -o -name '*.test.tsx') | while read -r f; do echo "ui u-${f//\//_} bun test $f"; done
 } | xargs -P "$(($(nproc) > 8 ? 8 : $(nproc)))" -I{} bash -c 'one {}'
-one server bundle bash -c 'bun build src/index.ts src/web/read-page.ts --target=bun --splitting --outdir dist --entry-naming "[name].[ext]" --minify-syntax --minify-whitespace && bun test/bundle-smoke.ts dist/index.js'
+one server bundle bash -c 'bun build src/index.ts src/web/read-page.ts src/uploads/find-process.ts --target=bun --splitting --outdir dist --entry-naming "[name].[ext]" --minify-syntax --minify-whitespace && bun test/bundle-smoke.ts dist/index.js'
 cat log/s-* log/u-* | awk '/^ *[0-9]+ (pass|fail)$/ {n[$2] += $1} END {printf "%d passed, %d failed", n["pass"], n["fail"]}'; echo ", $((SECONDS - start)) s"
 [ ! -e log/failed ]

@@ -26,11 +26,31 @@ export type StepView =
   | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string; id?: string }
   | FileView;
 
-/** A file tool's step (INF-6): what it did, never the text. */
+/** A picture that a tool shows the model. In later turns it's sent again by its id, like the ones people upload. */
+export interface Picture {
+  /** An attachment's. */
+  id: string;
+  mime: string;
+  size: number;
+}
+
+/** A file tool's step (INF-6, INF-19): what it did, never the text. */
 export interface FileView {
   kind: "file";
-  op: "read" | "write" | "edit" | "ls" | "delete";
+  op: "read" | "ls" | "view" | "search" | "write" | "edit" | "move" | "copy" | "delete";
   path: string;
+  /** What part it was, or how much was found, for people: "Lines 1 to 2,000 of 48,210". */
+  note?: string;
+  /** move, copy: the new path. */
+  to?: string;
+  /** search: what for. */
+  query?: string;
+  /** Of an uploaded file: its kind, such as "PDF". */
+  label?: string;
+  /** view: the pictures, by their ids. */
+  pictures?: string[];
+  /** delete: a folder with so many files. */
+  folder?: number;
   /** Its name for people. */
   title?: string;
   /** write, edit: the file after it (its change's id, only valid in this chat). */
@@ -65,6 +85,8 @@ export interface StepResult {
   /** What the UI shows. */
   view: StepView | null;
   ms: number | null;
+  /** What the model saw besides the text. */
+  pictures?: Picture[];
 }
 
 export interface StoredTurn {
