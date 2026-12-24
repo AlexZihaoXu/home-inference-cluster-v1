@@ -91,7 +91,8 @@ export function ChatsDetails({ v }: { v: ChatsStepView | null }) {
           <span className="block truncate text-[12px]">{v.way === "open" ? `Messages ${v.from} to ${v.to} of ${v.total}` : `${day(c.at)}${c.pieces?.[0]?.text ? `: ${c.pieces[0].text}` : ""}`}</span>
         </div>
       ))}
-      {gone > 0 && <p>{gone === 1 ? "One chat" : `${gone} chats`} that {gone === 1 ? "was" : "were"} found here {gone === 1 ? "has" : "have"} been deleted since.</p>}
+      {gone > 0 && v.way === "open" && <p>You have deleted this chat since.</p>}
+      {gone > 0 && v.way === "search" && <p>{gone === 1 ? "One chat" : `${gone} chats`} that {gone === 1 ? "was" : "were"} found here {gone === 1 ? "has" : "have"} been deleted since.</p>}
       {v.by === "chat" && search?.allowed && (
         <p className="text-[12px]">Allowed in this chat. <button type="button" onClick={search.askAgain} className="text-link underline-offset-2 hover:underline">Ask again</button></p>
       )}

@@ -30,6 +30,7 @@ import { PYTHON_TOOL } from "./python/tool.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
 import { type Picture, TOOL_LIMIT_TEXT, type StepView, type StoredSteps, type ToolStage } from "./steps.ts";
+import { TOOL_HELP, toolsPrompt, topicsFor } from "./tool-docs/index.ts";
 import { TOOLS_PROMPT } from "./web/tools.ts";
 import { widgetsPrompt } from "./widgets.ts";
 
@@ -183,10 +184,11 @@ const STYLE_PROMPT =
 const FIRST_PROMPT = `# Answer first, then work
 When a reply takes tools or long thinking, first write the user one short sentence on what you're going to do, such as "I'll get the current scores for both.": after a moment's thought, before the first tool call. Then think and work as long as it takes. Do it once, not before each step. When you can simply answer, just answer.`;
 
-/** `web`, `widgets`, `files`, `chats`: which of them this request can use. */
-export function systemPrompt(now = new Date(), web = false, widgets = false, files = false, chats = false): string {
+/** `web`, `widgets`, `files`: which of them this request can use. `names`: all its tools. */
+export function systemPrompt(now = new Date(), web = false, widgets = false, files = false, names: readonly string[] = []): string {
   const base = `You are a helpful assistant. ${STYLE_PROMPT} Current date: ${now.toISOString().slice(0, 10)}.`;
-  return [base, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(chats ? [CHATS_PROMPT] : []), ...(web || files || chats ? [FIRST_PROMPT] : [])].join("\n\n");
+  const have = names.includes(TOOL_HELP) ? [toolsPrompt(topicsFor([...names, ...(widgets ? ["widgets"] : [])]))] : [];
+  return [base, ...have, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(names.includes(SEARCH_TOOL) ? [CHATS_PROMPT] : []), ...(web || files ? [FIRST_PROMPT] : [])].join("\n\n");
 }
 
 /** Whether a chunk of the node's stream brings something written: the node sends one for each token. */
@@ -301,7 +303,7 @@ export class NodeClient {
     const has = (name: string) => tools.some((t) => t.name === name);
     const agent = new Agent({
       initialState: {
-        systemPrompt: systemPrompt(new Date(), has("web_search"), opts.widgets === true, has("write"), has(SEARCH_TOOL)),
+        systemPrompt: systemPrompt(new Date(), has("web_search"), opts.widgets === true, has("write"), tools.map((t) => t.name)),
         model,
         thinkingLevel: toPiLevel(opts.effort),
         tools,

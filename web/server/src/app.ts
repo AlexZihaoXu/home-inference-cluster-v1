@@ -66,6 +66,7 @@ import { AllowedLinks } from "./web/links.ts";
 import { numberedSources, SourceIds } from "./web/source-ids.ts";
 import { FallbackSearchProvider } from "./web/fallback.ts";
 import { ExaProvider, KeenableProvider, ParallelProvider, StubSearchProvider, type SearchProvider } from "./web/search.ts";
+import { makeToolHelp, topicsFor } from "./tool-docs/index.ts";
 import { makeWebTools, SafePageReader, StubPageReader, type PageReader } from "./web/tools.ts";
 import { NodeWebProxy, proxiedFetch, proxiedSafeFetch } from "./web/node-proxy.ts";
 import { checkHost, mentionsHost, SiteIcons } from "./web/site-icon.ts";
@@ -500,6 +501,7 @@ export function createApp(
         }
         tools.push(...makeWebTools({ search: web.search, pages: web.pages, allowed, ids }));
       }
+      tools.push(makeToolHelp(topicsFor([...tools.map((t) => t.name), ...(widgets ? ["widgets"] : [])])));
       return node.generate({ history, effort, sessionId: chat.id, keep: chat.keep_id, person: chat.user_id, since, signal, sink, pictures: picturesFor(sink), tools, widgets });
     };
     const run = runs.start(chat.id, a.id, effort, generate);

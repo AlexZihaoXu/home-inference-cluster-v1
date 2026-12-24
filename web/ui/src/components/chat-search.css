@@ -3,6 +3,7 @@
 .chat-ask > div { min-width: 0; min-height: 0; overflow: hidden; margin: -3px; padding: 3px; }
 .chat-ask[data-open="false"] { grid-template-rows: 0fr; margin: 0; opacity: 0; }
 .chat-ask-card { display: grid; grid-template-columns: 40px minmax(0, 1fr); border-color: var(--ring); container-type: inline-size; }
+.chat-ask-card > .file-tile { align-self: start; }
 .chat-ask-title { font-size: 15px; line-height: 21px; font-weight: 500; }
 .chat-ask-what { font-size: 13px; line-height: 19px; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .chat-ask-what bdi { color: var(--foreground); }

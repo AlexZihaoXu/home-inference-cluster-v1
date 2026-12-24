@@ -5,7 +5,7 @@ import type { ChatsStepView, FileStepView, PythonStepView, Step } from "@/lib/ap
 import { hostOf } from "@/lib/steps";
 import { cn } from "@/lib/utils";
 import {
-  CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, MessageCircleQuestionMarkIcon, MessagesSquareIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
+  BookOpenIcon, CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, MessageCircleQuestionMarkIcon, MessagesSquareIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -78,11 +78,14 @@ const LOOKS: Record<string, Look> = {
   delete: { words: ["Asking to delete", "Asked to delete", "Couldn't ask to delete"], Icon: Trash2Icon, motion: "step-asks", what: path },
   search_chats: { words: ["Searching your chats for", "Searched your chats for", "Couldn't search your chats for"], Icon: MessagesSquareIcon, motion: asks(SearchIcon, "searching"), what: words, says: chatWords("Asking to search your chats for", "Didn't search your chats for", words) },
   open_chat: { words: ["Reading the chat", "Read the chat", "Couldn't read a chat"], Icon: MessagesSquareIcon, motion: (p, s) => (s.stage === "asking" ? asks(SearchIcon, "")(p, s) : <ScanTextIcon on {...p} />), what: chatTitle, says: chatWords("Asking to read the chat", "Didn't read the chat", chatTitle) },
+  tool_help: { words: ["Reading up on", "Read up on", "Couldn't read up on"], Icon: BookOpenIcon, motion: (p) => <ScanTextIcon on {...p} />, what: (s) => TOPICS[String(s.args.topic ?? "")] ?? "its tools" },
   run_python: {
     words: ["Running Python", "Ran Python", "Couldn't run Python"], Icon: CodeXmlIcon, what: (s) => (s.status === "error" ? "" : given(s)), says: pythonSays,
     motion: (p, s) => (s.stage === "writing" ? <WritingIcon on {...p} /> : s.stage === "waiting" ? <HourglassIcon {...p} /> : <CodeIcon on {...p} />),
   },
 };
+/** The pages of tool_help (server: tool-docs/). */
+const TOPICS: Record<string, string> = { widgets: "widgets", files: "files", python: "Python", web: "web search", chats: "your other chats", app: "this app" };
 const OTHER: Look = { words: ["Running", "Ran", "Couldn't run"], Icon: WrenchIcon, motion: "step-asks", what: (s) => s.name };
 export const lookOf = (name: string): Look => LOOKS[name] ?? OTHER;
 
@@ -93,7 +96,7 @@ export function wordsOf(step: Step): { verb: string; what: string } {
   const said = look.says?.(step);
   if (said) return said;
   if (step.status === "running") return { verb: look.words[0], what };
-  if (step.status === "error") return { verb: step.view || !(step.name in LOOKS) ? look.words[2] : "Not finished:", what };
+  if (step.status === "error") return { verb: step.view || step.name === "tool_help" || !(step.name in LOOKS) ? look.words[2] : "Not finished:", what };
   return { verb: step.name === "write" && file(step)?.created === false ? "Rewrote" : look.words[1], what };
 }
 
