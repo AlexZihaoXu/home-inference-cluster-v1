@@ -553,6 +553,8 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
       p.item({ kind: "text", text: n === 1 ? "The page is there, but its header is too high." : "On a phone all three look right.", open: false });
     }
     p.item({ kind: "question", title: "Delete the old build folder?", text: "", options: ["Yes", "No"], input: false, answer: "Yes", by: "pi" });
+    for (const what of ["list build", "get https://hic.example/artifacts/artAbCdEf0123456789", "get notes/build-plan.md", "publish docs/build.md"]) p.item({ kind: "tool", tool: "other", name: "artifact", what, state: "ok", ms: 90 });
+    p.item({ kind: "tool", tool: "other", name: "artifact", what: "publish .env", state: "error", ms: 4, out: ".env is a file for passwords or keys, so it can't be published" });
     p.item({ kind: "text", text: "The old folder is gone. Shall I write the new config?", open: false });
     p.is("idle", "done");
   } },
