@@ -23,8 +23,8 @@ const TEXT = 2 * 1024 * 1024, SHOWN = 50 * 1024, LINES = 2000, LISTED = 50, ASK_
 export const ARTIFACT = {
   name: "artifact", label: "artifact",
   description: "The user's artifacts in HIC: pages, documents and other texts that they keep in one list on HIC's web page, with every version, from all their chats and pi sessions. "
-    + "publish puts a text file of this project there; the same file again becomes the next version. list shows which there are. get gives the text of one, or saves it as a new file with path. "
-    + "Publish when the user asks to save, publish or share something as an artifact, or to update one.",
+    + "publish puts a text file of this project there, and the same file again as its next version. list shows which there are. get gives the text of one, or saves it as a new file with path. "
+    + "Publish when the user asks for it, or to update one that they mean. The skill artifacts has the details.",
   promptSnippet: "Publish a file to the user's artifacts in HIC, list them, get one",
   parameters: {
     type: "object",

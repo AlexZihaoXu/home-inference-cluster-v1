@@ -258,8 +258,8 @@ describe("the model's tools", () => {
     expect(s.tools.filter((t) => t.includes("artifact"))).toEqual([]);
     expect((await ada.ask("POST", `/api/chats/${c}/artifacts`, { file: v.files[0].id })).status).toBe(409);
     expect(await ada.list()).toEqual([]);
-    expect(systemPrompt(new Date(), false, false, true, false)).not.toContain("artifact");
-    expect(systemPrompt(new Date(), false, false, true, true)).toContain("publish_artifact");
+    expect(systemPrompt(new Date(), false, false, true, ["write"])).not.toContain("artifact");
+    expect(systemPrompt(new Date(), false, false, true, ["publish_artifact"])).toContain("publish_artifact");
     await ada.say(await ada.chat());
     expect(s.tools.filter((t) => t.includes("artifact"))).toEqual(["publish_artifact", "list_artifacts", "open_artifact"]);
   });

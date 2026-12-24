@@ -143,3 +143,9 @@ test("list, a server that has none of it yet, and one that can't be reached", as
   server.stop(true);
   expect(await t.run({ action: "list" })).toContain("couldn't be reached");
 });
+
+test("the examples of the guide are calls of the tool", () => {
+  const guide = readFileSync(join(import.meta.dir, "../skills/artifacts/SKILL.md"), "utf8"), examples = [...guide.matchAll(/```json\n([^`]+)```/g)].map((m) => JSON.parse(m[1]!) as Json);
+  expect(new Set(examples.map((e) => e.action))).toEqual(new Set(ARTIFACT.parameters.properties.action.enum));
+  for (const e of examples) for (const k of Object.keys(e)) expect(Object.keys(ARTIFACT.parameters.properties)).toContain(k);
+});

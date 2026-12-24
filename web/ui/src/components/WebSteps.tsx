@@ -80,6 +80,7 @@ export function pageProblem(error: string): string {
 function StepDetails({ step }: { step: Step }) {
   const v = step.view;
   if (step.skipped) return <p>Not run: this reply had used all its steps.</p>;
+  if (step.name === "tool_help" && step.status !== "running") return <p>The app's own notes for the AI on how its tools work.</p>;
   if (!v) return <p>{step.status === "running" ? "Working…" : stepKind(step) === "file" ? "Stopped before it was finished, so nothing was changed." : "No details."}</p>;
   if (v.kind === "file") return <FileDetails v={v} />;
   if (v.kind === "python") return null; // (PythonDetails)

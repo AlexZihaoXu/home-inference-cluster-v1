@@ -29,7 +29,7 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/look.ts`, `view.ts` | every text in the terminal, and its drawing in pi's colors |
 | `src/remove.ts`, `json.ts`, `remove.mjs` | taking it out, from pi and from a command line |
 | `skills/hic/` | so that pi can do it when asked |
-| `skills/background-commands/` | the guide for the model, short; a test holds its examples against the tools |
+| `skills/background-commands/`, `skills/artifacts/` | the guides for the model, short; tests hold their examples against the tools |
 
 No dependencies, no build: pi loads the TypeScript, and `remove.mjs` needs Node 22.19 or newer, or Bun. Only syntax that can be stripped.
 
