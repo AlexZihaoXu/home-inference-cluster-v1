@@ -147,10 +147,10 @@ function LookAt({ id, n, label, wide }: { id: string; n: number; label: string; 
     const el = ref.current;
     if (!el || src || error) return;
     let timer = 0;
-    // Not for pages that only fly by.
-    const seen = new IntersectionObserver(([e]) => {
+    // Not for pages that only fly by. Several changes can come at once: the last one counts.
+    const seen = new IntersectionObserver((all) => {
       window.clearTimeout(timer);
-      if (e?.isIntersecting) timer = window.setTimeout(() => api.uploadLook(id, n).then((r) => setSrc(r.url), (err: Error) => setError(err.message)), 150);
+      if (all.at(-1)?.isIntersecting) timer = window.setTimeout(() => api.uploadLook(id, n).then((r) => setSrc(r.url), (err: Error) => setError(err.message)), 150);
     }, { rootMargin: "300px" });
     seen.observe(el);
     return () => {

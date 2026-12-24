@@ -2,6 +2,7 @@
 
 import { ImagePreview } from "@/components/ImagePreview";
 import { FileMenu } from "@/files/FileMenu";
+import { whenNear } from "@/lib/fill";
 import { cn } from "@/lib/utils";
 import { ImageOffIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -43,15 +44,10 @@ function Tile({ session, place, src, one, onSrc, onOpen }: { session: string; pl
     const el = box.current;
     if (!el || has) return;
     let over = false;
-    const sight = new IntersectionObserver(([e]) => {
-      if (!e?.isIntersecting) return;
-      sight.disconnect();
-      seen(session, item, n).then((url) => !over && told.current(url), () => !over && setFailed(true));
-    }, { rootMargin: "300px" });
-    sight.observe(el);
+    const leave = whenNear(el, () => void seen(session, item, n).then((url) => !over && told.current(url), () => !over && setFailed(true)), 300);
     return () => {
       over = true;
-      sight.disconnect();
+      leave();
     };
   }, [session, item, n, has]);
   if (!src) return (
