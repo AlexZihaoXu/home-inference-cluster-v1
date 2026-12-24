@@ -334,3 +334,17 @@ test("the pictures that the model got, of a message and of a step, also before t
   for (const [i, n] of [[id, 1], ["u1", 0], ["a1.0", 0], [`a${a.timestamp}.0`, 0], ["constructor", 0], ["", 0]] as const) expect(pi.feed.picture(i, n)).toBeUndefined();
   pi.feed.close();
 });
+
+test("a message of an extension is told once, though the file has another time for it", async () => {
+  const pi = new Pi();
+  pi.feed.view("live");
+  const m = { role: "custom", customType: "hic-background", content: "long", details: { said: ["bg-1: done"] }, display: true, timestamp: pi.ts++ } as Message;
+  pi.feed.begin(m);
+  pi.feed.end(m);
+  pi.add({ type: "custom_message", customType: m.customType!, content: m.content, details: m.details, display: true });
+  await sleep(10);
+  pi.feed.sync();
+  pi.feed.view("after");
+  expect(page(pi.said, "live").map((i) => (i as { text: string }).text)).toEqual(["bg-1: done"]);
+  expect(page(pi.said, "after")).toEqual(page(pi.said, "live"));
+});

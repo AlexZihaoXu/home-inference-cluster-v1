@@ -210,7 +210,7 @@ export class Feed {
 
   begin(m: Message, sent?: Pick<Mark, "typed" | "files">): void {
     if (m.role === "assistant") { this.current = m; return; }
-    if (this.open && m.role !== "toolResult") this.upsert(this.map.message(m).map((i) => (sent && i.kind === "user" ? asSent(i, sent) : i)));
+    if (this.open && m.role !== "toolResult" && m.role !== "custom") this.upsert(this.map.message(m).map((i) => (sent && i.kind === "user" ? asSent(i, sent) : i)));
   }
 
   /** A piece of an answer. The one thing that happens hundreds of times a second. */
@@ -301,6 +301,8 @@ export class Feed {
   }
 
   end(m: Message): void {
+    // One of an extension's gets another time in the session's file, by which it's known. It's there in a moment.
+    if (m.role === "custom") { setTimeout(() => { try { this.sync(); } catch { /* the session is over */ } }, 0).unref?.(); return; }
     if (m.role === "assistant") { this.current = undefined; this.begun.clear(); this.drafts.clear(); this.part = -1; }
     if (m.role === "toolResult") this.running.delete(String(m.toolCallId));
     this.late.push(m);
