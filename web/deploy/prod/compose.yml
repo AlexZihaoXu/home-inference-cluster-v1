@@ -22,6 +22,7 @@ services:
     image: inference-v1-web:prod
     environment:
       CONVERT_URL: http://convert:8492
+      BACKUPS_DIR: /backups
     networks: [default, documents]
     read_only: true
     tmpfs: [/tmp]

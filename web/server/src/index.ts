@@ -7,6 +7,7 @@ import { createApp } from "./app.ts";
 import { backup } from "./backup.ts";
 import { loadConfig } from "./config.ts";
 import { Converter } from "./convert/client.ts";
+import { cleanBackups, runCleaning } from "./forget/copies.ts";
 import { MAX_BODY } from "./outside/limits.ts";
 import { UPLOAD_LIMITS } from "./uploads/uploads.ts";
 
@@ -20,6 +21,7 @@ if (command === "reset-password") {
   process.exit(await resetPassword(dataDir, args));
 }
 if (command === "allow-people") process.exit(await allowPeople(loadConfig(), args));
+if (command === "clean-backups") process.exit(await cleanBackups(args)); // the app's own, see forget/copies.ts
 if (command === "backup") process.exit(await backup(loadConfig().dataDir, args));
 if (command !== undefined) {
   console.error(`unknown command "${command}"; there are: reset-password [email], allow-people, backup <folder>`);
@@ -29,7 +31,12 @@ if (command !== undefined) {
 const config = loadConfig();
 // Set by the compose files, which start the converter beside this. Without it, documents are kept but not read.
 const convertUrl = process.env.CONVERT_URL;
-const app = createApp(config, convertUrl ? { documents: new Converter(convertUrl) } : {});
+// Where `web.sh backup prod` puts its copies, also set there: deleted chats are taken out of them.
+const backups = process.env.BACKUPS_DIR;
+const app = createApp(config, {
+  ...(convertUrl ? { documents: new Converter(convertUrl) } : {}),
+  ...(backups ? { backups: { folder: backups, clean: runCleaning } } : {}),
+});
 
 const server = Bun.serve({
   hostname: config.listen.host,

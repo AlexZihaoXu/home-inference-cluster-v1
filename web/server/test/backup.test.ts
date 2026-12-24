@@ -65,7 +65,7 @@ test("next to the running app: whole, private, without incognito chats, the phot
   expect(await backup(a.data, [folder], new Date("2026-12-23T09:17:00Z"))).toBe(0);
   clearInterval(writing);
 
-  expect(readdirSync(folder).sort()).toEqual(["attachments", "db-2026-12-23T091700Z.images", "db-2026-12-23T091700Z.sqlite.gz"]);
+  expect(readdirSync(folder).sort()).toEqual([".lock", "attachments", "db-2026-12-23T091700Z.images", "db-2026-12-23T091700Z.sqlite.gz"]);
   expect(readdirSync(join(folder, "attachments"))).toEqual([kept.file]);
   for (const f of ["db-2026-12-23T091700Z.images", "db-2026-12-23T091700Z.sqlite.gz", `attachments/${kept.file}`]) expect([f, statSync(join(folder, f)).mode & 0o777]).toEqual([f, 0o600]);
   const bytes = unpack(folder);
@@ -133,14 +133,11 @@ test("other files in the folder are never touched, and what a broken run left go
   mkdirSync(join(folder, "attachments"));
   const mine = ["notes.txt", "db-2020-01-01T000000Z.sqlite", "db-2020-01-01.sqlite.gz", "xdb-2020-01-01T000000Z.sqlite.gz", "attachments/readme.md"];
   for (const f of mine) writeFileSync(join(folder, f), "mine");
-  for (const f of [".part-0a1b", ".part-0a1b-journal", "attachments/.part-0a1b", ".part-new"]) writeFileSync(join(folder, f), "half");
-  const old = new Date(Date.now() - 7 * 3600_000);
-  for (const f of [".part-0a1b", ".part-0a1b-journal", "attachments/.part-0a1b"]) utimesSync(join(folder, f), old, old);
+  for (const f of [".part-0a1b", ".part-0a1b-journal", "attachments/.part-0a1b", ".part-0a1c"]) writeFileSync(join(folder, f), "half");
   expect(await backup(a.data, [folder])).toBe(0);
-  expect(existsSync(join(folder, ".part-new"))).toBe(true); // that run may still go on
   for (let i = 1; i < 10; i++) expect(await backup(a.data, [folder], new Date(Date.now() + i * 86_400_000))).toBe(0);
   for (const f of mine) expect([f, existsSync(join(folder, f))]).toEqual([f, true]);
-  for (const f of [".part-0a1b", ".part-0a1b-journal", "attachments/.part-0a1b"]) expect([f, existsSync(join(folder, f))]).toEqual([f, false]);
+  for (const f of [".part-0a1b", ".part-0a1b-journal", "attachments/.part-0a1b", ".part-0a1c"]) expect([f, existsSync(join(folder, f))]).toEqual([f, false]);
   a.store.close();
 });
 
