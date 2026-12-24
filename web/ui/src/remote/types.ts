@@ -86,7 +86,7 @@ export interface QuestionItem extends Of<"question"> {
   answer?: string | null;
   by?: "pi" | "hic" | null;
 }
-export interface NoteItem extends Of<"note"> { text: string; sort?: "error" | "compacted" | "model" | "other" }
+export interface NoteItem extends Of<"note"> { text: string; sort?: "error" | "compacted" | "model" | "thinking" | "command" | "other" }
 export type Item = UserItem | TextItem | ThinkingItem | ToolItem | QuestionItem | NoteItem;
 
 export type Gone = "lost" | "off" | "closed" | "removed";

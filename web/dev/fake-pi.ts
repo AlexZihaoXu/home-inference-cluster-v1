@@ -209,11 +209,16 @@ export class FakePi {
       const c = this.commands().find((c) => c.name === name);
       if (name === "settings") return ran("inpi");
       if (c?.kind === "pi" || c?.kind === "extension") {
-        if (name === "name") this.know({ name: rest });
+        if (name === "name") {
+          this.know({ name: rest });
+          this.item({ kind: "note", sort: "command", text: `Session renamed to ${rest}` });
+        }
+        if (c.kind === "extension") this.item({ kind: "note", sort: "command", text: `Ran ${m.text}` });
         if (name === "thinking" || name === "model") {
           const o = c.options.find((o: Json) => o.value === rest);
           if (!o) return ran(name === "model" ? "nomodel" : "level");
           this.know(name === "model" ? { model: o.label } : { level: rest });
+          this.item({ kind: "note", sort: name, text: name === "model" ? `Model set to ${o.label}` : `Thinking set to ${rest}` });
           this.offer();
         }
         if (name === "compact") void this.compact();

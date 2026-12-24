@@ -68,3 +68,22 @@ test("the page gets what was typed, and of a skill only its name", () => {
   expect(map.message({ role: "user", timestamp: 2, content: `${skill}\n\nread it` })).toEqual([{ kind: "user", id: "u2", at: 2, text: "/skill:pdf read it", images: 0, from: "pi" }]);
   expect(map.message({ role: "user", timestamp: 3, content: skill })).toMatchObject([{ text: "/skill:pdf" }]);
 });
+
+test("the page gets a line for what was set or run, once, also when it was so already", () => {
+  const map = new Mapping();
+  const add = (e: object) => map.entry({ id: "1", parentId: null, timestamp: "", type: "custom", customType: "hic", ...e }).map((i) => (i.kind === "note" ? `${i.sort}: ${i.text}` : i.kind));
+  const ran = (command: string) => add({ data: { from: "hic", what: "command", command } }), level = (thinkingLevel: string) => add({ type: "thinking_level_change", thinkingLevel });
+  // What a session begins with says nothing.
+  expect(level("low")).toEqual([]);
+  expect(ran("/thinking low")).toEqual(["thinking: Thinking set to low"]);
+  map.message({ role: "user", timestamp: 1, content: "hi" });
+  expect(level("high")).toEqual(["thinking: Thinking set to high"]);
+  expect(ran("/thinking high")).toEqual([]);
+  expect(ran("/thinking HIGH")).toEqual(["thinking: Thinking set to high"]);
+  expect(add({ type: "model_change", provider: "a", modelId: "org/big" })).toEqual(["model: Model set to org/big"]);
+  expect(ran("/model a/org/big")).toEqual([]);
+  expect(ran("/model a/org/big")).toEqual(["model: Model set to org/big"]);
+  expect(ran("/deploy staging")).toEqual(["command: Ran /deploy staging"]);
+  expect(ran("/name New name")).toEqual(["command: Session renamed to New name"]);
+  expect([ran("/compact"), ran("/new")]).toEqual([[], []]);
+});

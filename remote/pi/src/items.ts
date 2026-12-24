@@ -12,7 +12,7 @@ export interface Message {
 }
 export interface Entry {
   type: string; id: string; parentId: string | null; timestamp: string; message?: Message; customType?: string; data?: unknown;
-  content?: unknown; details?: unknown; display?: boolean; provider?: string; modelId?: string; tokensBefore?: number;
+  content?: unknown; details?: unknown; display?: boolean; provider?: string; modelId?: string; thinkingLevel?: string; tokensBefore?: number;
 }
 export interface Result { content?: unknown; details?: unknown }
 interface Call { id: string; at: number; name: string; args: Record<string, unknown> }
@@ -92,6 +92,9 @@ export function countPatch(patch: string): { add: number; del: number } {
   return { add, del };
 }
 
+const modelSet = (id: string) => ({ sort: "model" as const, text: `Model set to ${id}` });
+const thinkingSet = (level: string) => ({ sort: "thinking" as const, text: `Thinking set to ${level}` });
+
 export class Mapping {
   /** How long things took. Of thoughts pi's file doesn't say it, so that's only known if this ran meanwhile. */
   readonly ms: Map<string, number>;
@@ -101,19 +104,23 @@ export class Mapping {
   /** The next message is this one from HIC. */
   private sent: Pick<Mark, "typed" | "files"> | undefined;
   private talked = false;
+  /** The last thing was that the model or its thinking was changed, and the page has a line for it. */
+  private changed = false;
   constructor(ms = new Map<string, number>()) { this.ms = ms; }
 
   /** The item of a call, by pi's id of it. */
   idOf(call: string): string | undefined { return this.calls.get(call)?.id; }
 
   entry(e: Entry): Item[] {
-    const at = Date.parse(e.timestamp) || 0, id = `e${e.id}`;
+    const at = Date.parse(e.timestamp) || 0, id = `e${e.id}`, changed = this.changed;
+    this.changed = false;
     switch (e.type) {
       case "message": return e.message ? this.message(e.message) : [];
       case "custom_message": return e.display ? this.message({ role: "custom", customType: e.customType, content: e.content, details: e.details, display: true, timestamp: at }) : [];
       case "custom": {
         const d = record(e.data);
         if (e.customType === MARK && d.what !== "command") this.sent = d.what === "message" ? { typed: string(d.typed), ...(Array.isArray(d.files) ? { files: strings(d.files) } : {}) } : undefined;
+        if (e.customType === MARK && d.what === "command") return this.command(string(d.command), changed).map((n) => ({ kind: "note", id, at, ...n }));
         if (e.customType === "web-search-results" && typeof d.id === "string") {
           const found = (Array.isArray(d.queries) ? d.queries : []).flatMap((q) => { const r = record(q).results; return Array.isArray(r) ? r.map(record) : []; });
           this.searches.set(d.id, found.map((r) => ({ title: oneLine(r.title), url: webAddress(r.url), text: oneLine(r.snippet, 300) })).filter((r) => r.url));
@@ -122,9 +129,26 @@ export class Mapping {
       }
       case "compaction": return [{ kind: "note", id, at, sort: "compacted", text: "Earlier messages were summarized to make room" }];
       case "branch_summary": return [{ kind: "note", id, at, sort: "other", text: "Went back to an earlier point" }];
-      // The one a session begins with says nothing new.
-      case "model_change": return this.talked ? [{ kind: "note", id, at, sort: "model", text: string(e.modelId) }] : [];
+      // Those a session begins with say nothing new.
+      case "model_change": case "thinking_level_change": {
+        if (!this.talked) return [];
+        this.changed = true;
+        return [{ kind: "note", id, at, ...(e.type === "model_change" ? modelSet(string(e.modelId)) : thinkingSet(string(e.thinkingLevel))) }];
+      }
       default: return [];
+    }
+  }
+
+  /** A command from HIC: the page has no other sign of it. `changed`: but for what it changed there is a line already. */
+  private command(text: string, changed: boolean): Pick<ItemOf<"note">, "sort" | "text">[] {
+    const [, name, rest = ""] = /^\/(\S+)\s*([\s\S]*)$/.exec(text) ?? [];
+    switch (name) {
+      // The first says so itself, and the other is another session.
+      case undefined: case "compact": case "new": return [];
+      case "thinking": return changed ? [] : [thinkingSet(rest.toLowerCase())];
+      case "model": return changed ? [] : [modelSet(rest.slice(rest.indexOf("/") + 1))];
+      case "name": return [{ sort: "command", text: `Session renamed to ${oneLine(rest, 100)}` }];
+      default: return [{ sort: "command", text: `Ran ${oneLine(text, 200)}` }];
     }
   }
 

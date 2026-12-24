@@ -80,7 +80,7 @@ export function item(v: unknown): Json | null {
       };
     }
     case "note":
-      return { ...common, text: text(v.text, 16 * 1024) ?? "", sort: oneOf(v.sort, ["error", "compacted", "model", "other"]) ?? "other" };
+      return { ...common, text: text(v.text, 16 * 1024) ?? "", sort: oneOf(v.sort, ["error", "compacted", "model", "thinking", "command", "other"]) ?? "other" };
     default:
       return null;
   }

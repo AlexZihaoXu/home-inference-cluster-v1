@@ -1,7 +1,7 @@
 // A followed session: what its stream says, put together. No React here, so it can be tested with bun test.
 
 import { place } from "./running";
-import type { Command, Context, Ended, Gone, Item, Placed, SessionEvent, SessionState, UserItem } from "./types";
+import type { Command, Context, Ended, Gone, Item, NoteItem, Placed, SessionEvent, SessionState, UserItem } from "./types";
 
 export interface Live {
   /** Null until the first snapshot is complete. */
@@ -166,6 +166,16 @@ export function turnsOf(items: readonly Item[], before: readonly Turn[]): Turn[]
   items.forEach((x, i) => x.kind === "user" && close(i));
   close(items.length);
   return out;
+}
+
+/** What was set or run in between, which says nothing about the answer before it. */
+const ASIDE = new Set(["model", "thinking", "command", "compacted"]);
+/** What pi did, and apart from it such lines at the end. Of a level that was changed a few times in a row only the last counts. */
+export function apart(rest: readonly Item[]): { rest: Item[]; after: NoteItem[] } {
+  const all = rest.filter((x, i) => { const next = rest[i + 1]; return !(x.kind === "note" && x.sort === "thinking" && next?.kind === "note" && next.sort === "thinking"); });
+  const after: NoteItem[] = [];
+  for (let x = all.at(-1); x?.kind === "note" && ASIDE.has(x.sort ?? ""); x = all.at(-1)) after.unshift(all.pop() as NoteItem);
+  return { rest: all, after };
 }
 
 /** What pi does between two texts belongs together: a list of short lines. */

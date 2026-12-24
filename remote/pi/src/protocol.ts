@@ -13,7 +13,7 @@ export type Item = { id: string; at: number; cut?: boolean } & (
     add?: number; del?: number; lines?: number; out?: string; /** So many pictures the model got from it. */ images?: number; results?: Source[]; page?: { url: string; title: string };
   }
   | { kind: "question"; title: string; text: string; options: string[]; input: boolean; answer?: string; by?: "pi" | "hic"; /** Can't be answered in HIC: not all of it is shown there. */ there?: boolean }
-  | { kind: "note"; text: string; sort: "error" | "compacted" | "model" | "other" }
+  | { kind: "note"; text: string; sort: "error" | "compacted" | "model" | "thinking" | "command" | "other" }
 );
 export type ItemOf<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 

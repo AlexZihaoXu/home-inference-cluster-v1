@@ -89,7 +89,7 @@ Items, in order, each with `id` and `at`, and `cut` when something of it was lef
 | `thinking` | `text`, `open`, `ms` |
 | `tool` | `tool: "run" \| "read" \| "edit" \| "write" \| "list" \| "find" \| "search" \| "page" \| "other"`, `name`, `what` (command, path, query, address), `state: "running" \| "ok" \| "error"`, `ms`, `add`, `del`, `lines`, `out` (its end, at most 8 KB), `cut`, `writing: true` while the model still writes the call, `images` (how many pictures it gave the model), `results [{title, url, text, date}]` for `search`, `page {url, title}` |
 | `question` | `title`, `text`, `options[]`, `input: boolean`, `answer`, `by: "pi" \| "hic"`, `there: true` when it can only be answered in pi |
-| `note` | `text`, `sort: "error" \| "compacted" \| "model" \| "other"` |
+| `note` | `text`, `sort: "error" \| "compacted" \| "model" \| "thinking" \| "command" \| "other"` |
 
 `search` and `page` are pi-web-access's `web_search`, `fetch_content` and `get_search_content`; the page draws them, and the sources
 in an answer, with the parts of the web chat.

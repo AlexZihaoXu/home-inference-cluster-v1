@@ -16,7 +16,7 @@ import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import { picturesOf } from "./pictures";
 import { Pictures, PicturesContext, placesOf } from "./SeenPictures";
 import { AnsweringContext, Question } from "./Question";
-import { type Attached, blocksOf, type Turn } from "./session";
+import { apart, type Attached, blocksOf, type Turn } from "./session";
 import { ToolLine } from "./Steps";
 import type { NoteItem, TextItem, ThinkingItem, UserItem } from "./types";
 
@@ -48,7 +48,8 @@ export function Turns({ turns, landed, busy }: { turns: Turn[]; landed: boolean;
 }
 
 const TurnView = memo(function TurnView({ turn, sep, far, landed, done, rests }: { turn: Turn; sep: string | null; far: boolean; landed: boolean; done: boolean; rests: boolean }) {
-  const { user, rest } = turn;
+  const { user } = turn;
+  const { rest, after } = useMemo(() => apart(turn.rest), [turn.rest]);
   // Whether a text is still flowing in: what comes after it waits for that, which is a moment at most.
   const [flowing, setFlowing] = useState<ReadonlySet<string>>(() => new Set());
   const flows = useCallback((id: string, on: boolean) => {
@@ -92,6 +93,7 @@ const TurnView = memo(function TurnView({ turn, sep, far, landed, done, rests }:
           )}
         </Message>
       )}
+      {until < 0 && after.length > 0 && <div className="pb-3">{after.map((n) => <Appears key={n.id} on={landed}>{() => <Note item={n} />}</Appears>)}</div>}
     </div>
   );
 });

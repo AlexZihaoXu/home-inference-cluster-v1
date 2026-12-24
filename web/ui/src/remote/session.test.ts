@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { blocksOf, EMPTY, endOf, follow, type Live, merge, type Sent, settle, turnsOf } from "./session.ts";
+import { apart, blocksOf, EMPTY, endOf, follow, type Live, merge, type Sent, settle, turnsOf } from "./session.ts";
 import type { Item, SessionEvent } from "./types.ts";
 
 const user = (id: string, text = id, from: "pi" | "hic" = "pi"): Item => ({ kind: "user", id, at: 1, text, from });
@@ -85,6 +85,12 @@ describe("turns", () => {
   test("a message with what came after it; the beginning may have none", () => {
     const t = turnsOf([text("x"), user("a"), text("b"), run("c"), user("d")], []);
     expect(t.map((x) => [x.key, x.user?.id ?? null, x.rest.map((i) => i.id)])).toEqual([["x", null, ["x"]], ["a", "a", ["b", "c"]], ["d", "d", []]]);
+  });
+  test("what was set after an answer stands apart from it; of several levels in a row the last", () => {
+    const note = (id: string, sort: "thinking" | "model" | "error") => ({ kind: "note", id, at: 1, text: id, sort }) as Item;
+    const ids = (rest: Item[]) => { const a = apart(rest); return [a.rest.map((x) => x.id), a.after.map((x) => x.id)]; };
+    expect(ids([text("a"), note("low", "thinking"), note("high", "thinking"), note("m", "model")])).toEqual([["a"], ["high", "m"]]);
+    expect(ids([note("max", "thinking"), text("a"), note("e", "error")])).toEqual([["max", "a", "e"], []]);
   });
   test("those that didn't change stay the same objects", () => {
     const [a, b, c, d] = [user("a"), text("b"), user("c"), text("d")];

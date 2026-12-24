@@ -117,7 +117,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     }),
   });
   const run = (text: string) => {
-    try { return commands.run(text)?.then((r) => { if (!r.why && text.trim() !== "/new") mark({ what: "command", command: text.trim().slice(0, 500) }); return r; }); } catch { return Promise.resolve({ why: "failed" }); }
+    try { return commands.run(text)?.then((r) => { if (!r.why && text.trim() !== "/new") { mark({ what: "command", command: text.trim().slice(0, 500) }); feed?.sync(); } return r; }); } catch { return Promise.resolve({ why: "failed" }); }
   };
   const deliver = ({ text, files = [] }: { text: string; files?: Saved[] }) => {
     const w = commands.written(text), sees = ctx?.model?.input.includes("image") ?? false;
@@ -426,7 +426,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("session_compact_failed", room);
   pi.on("session_tree", safe(() => feed?.again()));
   pi.on("model_select", safe((_e, c) => { ctx = c; feed?.sync(); share?.sayFacts(); share?.sayCommands(); }));
-  pi.on("thinking_level_select", safe((_e, c) => { ctx = c; share?.sayFacts(); share?.sayCommands(); }));
+  pi.on("thinking_level_select", safe((_e, c) => { ctx = c; feed?.sync(); share?.sayFacts(); share?.sayCommands(); }));
   pi.on("session_info_changed", safe((_e, c) => { ctx = c; share?.sayFacts(); status(); }));
   pi.on("ui_prompt_start", safe((e) => questions?.began(e.kind, e.title)));
   pi.on("ui_prompt_end", safe(() => questions?.ended()));
