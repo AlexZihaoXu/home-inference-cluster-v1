@@ -55,7 +55,7 @@ function FileCard({ path, card, draft, growing, live, api }: { path: string; car
       <span className="file-card-text">
         <span className="file-card-title" title={path || undefined}>{name}</span>
         <span className="file-card-line" role={growing ? "status" : undefined}>
-          {draft && !growing ? <>{under(path, title)}{draft.lines > 0 && ` · ${linesLabel(draft.lines)}`}<Changes {...countsOf(draft)} /></> : draft ? <><span className="shimmer-text">{draft.name === "edit" ? "Editing" : "Writing"}{title && path && ` ${nameOf(path)}`}</span>{draft.lines > 0 && ` · ${linesLabel(draft.lines)}`}<Changes {...countsOf(draft)} /></> : <>{cardLine(card!, file)}<Changes {...countsOf(card)} /></>}
+          {draft && !growing ? <>{under(path, title)}{draft.lines > 0 && `, ${linesLabel(draft.lines)}`}<Changes {...countsOf(draft)} /></> : draft ? <><span className="shimmer-text">{draft.name === "edit" ? "Editing" : "Writing"}{title && path && ` ${nameOf(path)}`}</span>{draft.lines > 0 && `, ${linesLabel(draft.lines)}`}<Changes {...countsOf(draft)} /></> : <>{cardLine(card!, file)}<Changes {...countsOf(card)} /></>}
         </span>
       </span>
       {card && !draft && (
@@ -85,8 +85,8 @@ function DeleteCard({ card, live, busy, api }: { card: FileCardInfo; live: boole
     setSending(false);
   };
   const line = asking
-    ? `${kind}${file && !file.upload ? ` · ${linesLabel(file.lines)}` : ""}`
-    : status === "deleted" ? (folder || file?.deleted ? `${kind} · deleted` : `${kind} · deleted, then brought back`) : status === "kept" ? `${kind} · kept` : `${kind} · changed since, so it stays`;
+    ? `${kind}${file && !file.upload ? `, ${linesLabel(file.lines)}` : ""}`
+    : status === "deleted" ? (folder || file?.deleted ? `${kind}, deleted` : `${kind}, deleted, then brought back`) : status === "kept" ? `${kind}, kept` : `${kind}, changed since, so it stays`;
   return (
     <div className={cn("file-card file-card-ask", appears && "file-in")} data-open={open || undefined} role="group" aria-label={asking ? `Delete ${name}?` : name}>
       <button type="button" className="file-card-button" disabled={folder} aria-pressed={open} aria-label={open ? `Close ${name}` : `Open ${name}`} onClick={() => api.toggle(target)} />

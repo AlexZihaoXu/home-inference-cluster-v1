@@ -7,7 +7,7 @@ import { LinkDialogHost } from "@/components/LinkDialog";
 import { ChooseOwnPassword, EntryPage, SignIn, WIDE } from "@/components/SignIn";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { CodeText, CopyTool, Drawing, More, Page, Tool, ViewSwitch } from "@/files/FileView";
+import { CodeText, CopyTool, Drawing, Fits, More, Page, Tool, ViewSwitch } from "@/files/FileView";
 import { hasPreview, kindOf } from "@/files/model";
 import { saveFile } from "@/files/text";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -110,7 +110,7 @@ function Shared({ token, file: { name, title, content }, onGone }: { token: stri
           {!compact && viewSwitch}
           <div className="file-name">
             <h1 className="file-name-title" title={title || name}>{title || name}</h1>
-            {title && <span className={compact ? "file-name-line truncate" : "file-name-path"}>{name}</span>}
+            {title && (compact ? <span className="file-name-line truncate">{name}</span> : <Fits>{name}</Fits>)}
           </div>
           {compact ? (
             <>

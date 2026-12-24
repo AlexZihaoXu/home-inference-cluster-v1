@@ -37,9 +37,9 @@ test("what a card opens", () => {
   expect(targetOf({ path: "gone", id: "r2" }, [f])).toEqual({ path: "gone", id: null });
   expect(sameTarget({ path: "a", id: null }, { path: "a", id: null })).toBe(true);
   expect(sameTarget({ path: "a", id: null }, null)).toBe(false);
-  expect(cardLine({ path: "a.html", action: "edited", id: "r2", v: 2 }, f)).toBe("Page · edited · version 2");
-  expect(cardLine({ path: "a.html", action: "edited", id: "r2", v: 2 }, { ...f, title: "My Page" })).toBe("a.html · edited · version 2");
-  expect(cardLine({ path: "a.html", action: "created", id: "r1", v: 1 }, { ...f, deleted: true })).toBe("Page · created · deleted since");
+  expect(cardLine({ path: "a.html", action: "edited", id: "r2", v: 2 }, f)).toBe("Page, edited, version 2");
+  expect(cardLine({ path: "a.html", action: "edited", id: "r2", v: 2 }, { ...f, title: "My Page" })).toBe("a.html, edited, version 2");
+  expect(cardLine({ path: "a.html", action: "created", id: "r1", v: 1 }, { ...f, deleted: true })).toBe("Page, created, deleted since");
 });
 
 test("the folded line counts files, not calls", () => {
@@ -56,5 +56,5 @@ test("moves and copies of the running reply", () => {
     expect(f.map((x) => [x.path, x.id, x.upload?.id]).sort()).toEqual([["b.bin", "r2", "u"], ["uploads/big.bin", "u", "u"], ["y/a.md", "r1", undefined]]);
   }
   expect(cardsOf(steps).map((c) => [c.path, c.action])).toEqual([["y/a.md", "created"], ["b.bin", "created"]]);
-  expect(cardLine({ path: "b.bin", action: "created", id: "r2", v: 1 }, big)).toBe("Binary file · created");
+  expect(cardLine({ path: "b.bin", action: "created", id: "r2", v: 1 }, big)).toBe("Binary file, created");
 });
