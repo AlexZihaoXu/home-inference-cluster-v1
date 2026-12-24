@@ -4,11 +4,13 @@
 // - Only text that arrives while this component watches the live run is animated. Text that is
 //   already there on the first live render (a page load or a reattach) shows at once, and history
 //   never animates.
+// - A page that was out of sight shows at once what came meanwhile (lib/behind.ts), and goes on from there.
 // - After the run ends, the rest is revealed quickly (finishing spring), then the text is passed
 //   through unchanged.
 // - prefers-reduced-motion: no reveal, no fade; the text shows as it arrives.
 
 import { useCallback, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from "react";
+import { behind } from "./behind";
 import { continues } from "./continues";
 import { SafeCut } from "./safe-cut";
 import { FadeClock, stepReveal } from "./smooth";
@@ -57,6 +59,14 @@ export function usePrefersReducedMotion() {
   return useSyncExternalStore(subscribeReduced, getReduced, () => false);
 }
 
+/** All of it is there, without a reveal. */
+function showAll(r: Reveal, target: string) {
+  r.x = r.cut = r.rateLen = target.length;
+  r.v = 0;
+  r.shown = target;
+  r.clock.clear();
+}
+
 /**
  * @param target the full text received so far
  * @param live   the text is streaming now (the reveal starts on the first live render)
@@ -81,18 +91,17 @@ export function useSmoothText(target: string, live: boolean, hold = false, limit
     };
   }
   const r = ref.current;
-  if (r && (target.length < r.cut || !continues(target, r.shown))) {
-    // Not a continuation of what's shown (another version, a reload with different text): show it all.
-    r.x = r.cut = target.length;
-    r.v = 0;
-    r.shown = target;
-    r.clock.clear();
-  }
+  // Not a continuation of what's shown (another version, a reload with different text), or the page is behind: show it all.
+  if (r && (target.length < r.cut || !continues(target, r.shown) || (target.length > r.cut && behind()))) showAll(r, target);
 
   const frame = useCallback((now: number) => {
     const s = ref.current;
     if (!s) return;
     s.raf = 0;
+    if (s.cut < s.target.length && behind()) {
+      showAll(s, s.target);
+      rerender();
+    }
     const dt = s.last ? (now - s.last) / 1000 : 1 / 60;
     const prev = s.last || now - 1000 / 60;
     s.last = now;

@@ -1,9 +1,10 @@
 // Copied from vercel/ai-elements@3f8282d packages/elements/src/conversation.tsx
 // (registry sha256 ac2589ea88b2a231…, Apache-2.0, see ./LICENSE).
 // Changes: import paths; ConversationEmptyState, ConversationDownload and the `ai` UIMessage type removed;
-// the scroll button restyled; `initial` scroll is instant; soft fades at the top and bottom edge (EdgeFades).
+// the scroll button restyled; `initial` scroll is instant, and so is the one of a page that is behind (lib/behind.ts); soft fades at the top and bottom edge (EdgeFades).
 
 import { Button } from "@/components/ui/button";
+import { useBehind } from "@/lib/behind";
 import { cn } from "@/lib/utils";
 import { ArrowDownIcon } from "lucide-react";
 import type { ComponentProps } from "react";
@@ -12,13 +13,13 @@ import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
 
-export const Conversation = ({ className, children, ...props }: ConversationProps) => (
+export const Conversation = ({ className, children, resize = "smooth", ...props }: ConversationProps) => (
   <StickToBottom
     className={cn("relative flex-1 overflow-y-hidden", className)}
     initial="instant"
-    resize="smooth"
     role="log"
     {...props}
+    resize={useBehind() ? "instant" : resize}
   >
     {(context) => (
       <>

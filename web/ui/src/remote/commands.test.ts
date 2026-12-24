@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { choicesFor, commandOf, refusesFiles } from "./commands.ts";
+import { choicesFor, commandOf, refusesFiles, withOff } from "./commands.ts";
 import type { Command } from "./types.ts";
 
 const ALL: Command[] = [
@@ -43,4 +43,11 @@ test("files go along with a message or a skill, not with a command or a prompt t
   const all: Command[] = [...ALL, { name: "review", kind: "prompt", about: "" }];
   expect(["/compact", "/compact keep it", "/deploy", "/review a"].map((t) => refusesFiles(t, all))).toEqual([true, true, true, true]);
   expect(["", "look", "/home/me/x", "/new files aren't seen", "/skill:pdf read it"].map((t) => refusesFiles(t, all))).toEqual([false, false, false, false, false]);
+});
+
+test("the sharing can be ended from here, whatever pi's package offers", () => {
+  const all = withOff(ALL)!;
+  expect(choicesFor("/remote", all).map((c) => [c.text, c.whole])).toEqual([["/remote-control-off", true]]);
+  expect(withOff(all)!.length).toBe(all.length);
+  expect(withOff(null)).toBeNull();
 });

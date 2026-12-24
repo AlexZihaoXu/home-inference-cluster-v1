@@ -12,12 +12,13 @@ import { useApp } from "@/state";
 import { ChevronLeftIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
-import { commandOf } from "./commands";
+import { commandOf, OFF, withOff } from "./commands";
 import { closePanel, tellPanel, usePanelOpen } from "./panel";
 import { ProgramsPanel } from "./Programs";
 import { type Answering, AnsweringContext } from "./Question";
 import { ReplyBox } from "./ReplyBox";
 import { type Attached, type Live, type Sent, type Turn, turnsOf } from "./session";
+import { StopSharing } from "./SessionMenu";
 import { StateLine } from "./StateLine";
 import { Bubble, Turns } from "./Turns";
 import type { Item, Row } from "./types";
@@ -84,10 +85,14 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
     return () => clearTimeout(t);
   }, [there]);
 
+  const commands = useMemo(() => withOff(live.commands), [live.commands]);
+  const [asksOff, setAsksOff] = useState(false);
   /** Commands aren't messages: what they do is seen in pi's state, or said here. */
   const submit = useStable(async (text: string, files: readonly Attached[]) => {
     if (files.length) return send(text, files);
-    const c = commandOf(text, live.commands);
+    // Also where pi's package doesn't take commands yet.
+    if (text.trim() === `/${OFF.name}`) return setAsksOff(true);
+    const c = commandOf(text, commands);
     if (!c) return send(text);
     const renews = c.kind === "pi" && c.name === "new";
     if (renews) setRenews(true);
@@ -154,12 +159,13 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                   To reply from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /remote-control in pi.
                 </p>
               ) : live.replies ? (
-                <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={live.commands} files={live.files} onSend={submit} onStop={stop} />
+                <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={commands} files={live.files} onSend={submit} onStop={stop} />
               ) : null}
             </div>
           )
         )}
       </div>
+      {known.current && <StopSharing row={known.current} open={asksOff} onOpenChange={setAsksOff} />}
       <PanelHost open={panel} label="Background commands" onClose={closePanel}>
         {(compact) => <ProgramsPanel id={id} list={programs ?? []} off={broken || offline} compact={compact} onClose={closePanel} />}
       </PanelHost>

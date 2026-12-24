@@ -7,6 +7,7 @@ import { ImagePreview } from "@/components/ImagePreview";
 import { Later } from "@/components/Later";
 import { FileChip } from "@/files/FileChip";
 import { FileMenu } from "@/files/FileMenu";
+import { behind } from "@/lib/behind";
 import { hidePartialFence } from "@/lib/partial-fence";
 import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useSmoothText } from "@/lib/use-smooth-text";
@@ -95,7 +96,7 @@ const TurnView = memo(function TurnView({ turn, sep, far, landed, done, rests }:
 
 /** Fades in what came just now; what was there is simply there. */
 function Appears({ on, children }: { on: boolean; children: (fresh: boolean) => React.ReactNode }) {
-  const [fresh] = useState(on);
+  const fresh = useFresh(on);
   return <div className={cn("min-w-0", fresh && "remote-in")}>{children(fresh)}</div>;
 }
 
@@ -170,8 +171,11 @@ function useFlow(item: TextItem | ThinkingItem, fresh: boolean, flows: Flows) {
   return { text, fade, on: on || !!item.open };
 }
 
+/** What appears now came just now. Not on a page that catches up: there it's simply there. */
+const useFresh = (landed: boolean) => useState(() => landed && !behind())[0];
+
 function Text({ item, far, landed, flows }: { item: TextItem; far: boolean; landed: boolean; flows: Flows }) {
-  const [fresh] = useState(landed);
+  const fresh = useFresh(landed);
   return (
     <Later far={far} text={item.text}>
       <Written item={item} fresh={fresh} flows={flows} />
@@ -193,7 +197,7 @@ const Written = memo(function Written({ item, fresh, flows }: { item: TextItem; 
 });
 
 const Thinking = memo(function Thinking({ item, landed, flows }: { item: ThinkingItem; landed: boolean; flows: Flows }) {
-  const [fresh] = useState(landed);
+  const fresh = useFresh(landed);
   const { text, fade, on } = useFlow(item, fresh, flows);
   if (!item.text.trim() && !item.open) return null;
   return (

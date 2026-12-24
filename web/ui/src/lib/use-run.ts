@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pace, type Round as TurnRound } from "../../../shared/pace";
+import { behind, catchUp } from "./behind";
 import { prefs } from "./prefs";
 import { checkSession } from "./session";
 import type { AnswerStats, FileDraft, Phase, Progress, Round, RunSnapshot, Step, StepView } from "./api";
@@ -94,6 +95,8 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
     let retry: ReturnType<typeof setTimeout> | null = null;
     let done = false;
     let ended = false;
+    /** The connection is gone; what is missed comes when it's back. */
+    let broke = false;
 
     const schedule = () => {
       if (frame.current === null) frame.current = requestAnimationFrame(flush);
@@ -121,12 +124,15 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
     };
     const put = (size: number, give: () => void) => {
       // A page in the background gets no frames: it's kept up to date without them.
-      if (document.hidden || !(pace.on || (round && prefs().even))) return give();
+      if (behind()) {
+        if (!pace.empty) showAll();
+        return give();
+      }
+      if (!(pace.on || (round && prefs().even))) return give();
       pace.put(size, performance.now(), give);
       raf ||= requestAnimationFrame(step);
     };
     const showAll = () => {
-      if (!document.hidden || pace.empty) return;
       pace.flush();
       flushNow();
     };
@@ -147,6 +153,10 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
 
     const open = () => {
       es = new EventSource(`/api/chats/${chatId}/stream`);
+      es.onopen = () => {
+        if (broke) catchUp();
+        broke = false;
+      };
       es.addEventListener("snapshot", (e) => {
         const s = parse(e as MessageEvent) as unknown as RunSnapshot;
         if (s.status !== "running") { // the reply is saved; only its title is still to come
@@ -329,6 +339,7 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
       es.addEventListener("closed", finish);
       es.addEventListener("idle", finish);
       es.onerror = () => {
+        broke = true;
         // The browser retries on its own while the connection is CONNECTING; reopen if it gave up.
         if (es && es.readyState === EventSource.CLOSED && !done) {
           es = null;

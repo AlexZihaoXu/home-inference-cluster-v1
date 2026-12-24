@@ -1,5 +1,6 @@
 // What a command writes, as text. While it runs, the box is small and follows the end, unless the reader scrolled up.
 
+import { behind } from "@/lib/behind";
 import { useLayoutEffect, useRef } from "react";
 import { plain } from "./words";
 
@@ -17,7 +18,7 @@ function useEnd(what: string) {
     const s = at.current;
     if (!el) return;
     // It opens at its end.
-    if (!s.begun || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (!s.begun || behind() || matchMedia("(prefers-reduced-motion: reduce)").matches) {
       if (s.end) el.scrollTop = el.scrollHeight;
       s.top = el.scrollTop;
       s.begun = true;

@@ -3,6 +3,7 @@
 // All of it is put straight into the page, line by line: only what is new is worked on, so a long file costs no more than
 // a short one.
 
+import { behind } from "@/lib/behind";
 import { codePlugin } from "@/lib/code-plugin";
 import { FADE_EASING, SMOOTH } from "@/lib/smooth-config";
 import { type RevealState, stepReveal } from "@/lib/smooth";
@@ -263,8 +264,9 @@ class Flow {
     const s = Math.min(ms, 2000) / 1000;
     if (s > 0) this.rate += ((this.text.length - this.counted) / s - this.rate) * (1 - Math.exp(-s / SPRING.rateTauS));
     this.counted = this.text.length;
-    this.at = this.calm ? { x: this.text.length, v: 0 } : stepReveal(this.at, { target: this.text.length, dt: s, rate: this.rate, finishing: false }, SPRING);
-    this.show(Math.max(this.cut, wholeCut(this.text, this.at.x)), this.calm ? null : now);
+    const atOnce = this.calm || behind();
+    this.at = atOnce ? { x: this.text.length, v: 0 } : stepReveal(this.at, { target: this.text.length, dt: s, rate: this.rate, finishing: false }, SPRING);
+    this.show(Math.max(this.cut, wholeCut(this.text, this.at.x)), atOnce ? null : now);
     this.colour();
 
     let fading = false;

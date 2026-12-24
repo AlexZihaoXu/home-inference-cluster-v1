@@ -1,5 +1,6 @@
 // Follows one session. What comes in is put together at most once a frame.
 
+import { catchUp } from "@/lib/behind";
 import { normalizeMath } from "@/lib/math";
 import { loadMath, mathRenderer } from "@/lib/math-loader";
 import { useEffect, useRef, useState } from "react";
@@ -12,6 +13,8 @@ const EVENTS = ["snap", "item", "add", "state", "programs", "commands", "facts",
 const PATIENCE_MS = 1500;
 /** Out of sight there are no frames. */
 const HIDDEN_MS = 500;
+/** The time to draw what was missed. */
+const MISSED_MS = 400;
 
 const hasMath = (live: Live) => live.items?.some((i) => i.kind === "text" && normalizeMath(i.text).hasMath) ?? false;
 
@@ -61,6 +64,7 @@ export function useLive(id: string, on: boolean): Following {
       now.current = next;
       if (next.gone === "lost") breaks();
       else if (next.gone || next.snaps !== before.snaps) whole();
+      if (before.items && next.snaps !== before.snaps) catchUp(MISSED_MS);
       // Formulas don't show as source first and then jump.
       if (!before.items && next.items && !mathRenderer() && hasMath(next)) {
         holding = true;
@@ -74,6 +78,8 @@ export function useLive(id: string, on: boolean): Following {
       }
       setLive(next);
     };
+    // Whoever looks again sees it as it is.
+    document.addEventListener("visibilitychange", flush);
     const stop = stream(
       `/api/remote/${encodeURIComponent(id)}/stream`,
       EVENTS,
@@ -90,6 +96,7 @@ export function useLive(id: string, on: boolean): Following {
     );
     return () => {
       over = true;
+      document.removeEventListener("visibilitychange", flush);
       stop();
       cancelAnimationFrame(frame);
       clearTimeout(timer);
