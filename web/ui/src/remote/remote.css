@@ -62,8 +62,15 @@
 .remote-in { animation: remote-in 220ms ease-out; }
 @keyframes remote-in { from { opacity: 0; } }
 
+/* ---- commands in the background ---- */
+/* The cursor of a terminal in which something runs, and the sign that takes its place when it's over. */
+.remote-cursor { animation: remote-cursor 1.4s ease-in-out infinite; }
+@keyframes remote-cursor { 0%, 45% { opacity: 1; } 60%, 85% { opacity: 0.15; } }
+.remote-turns { display: block; animation: remote-turns 260ms cubic-bezier(0.33, 1, 0.68, 1); }
+@keyframes remote-turns { from { opacity: 0; scale: 0.7; } }
+
 @media (prefers-reduced-motion: reduce) {
-  .remote-mark, .remote-in { animation: none !important; }
+  .remote-mark, .remote-in, .remote-cursor, .remote-turns { animation: none !important; }
   .remote-meter > i { transition: none; }
 }
 .changes-added-line { color: var(--wg-good); }

@@ -1,6 +1,6 @@
 // The words of the Code page. No React here, so it can be tested with bun test.
 
-import type { Row } from "./types";
+import type { Placed, Row } from "./types";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const startOfDay = (ts: number) => {
@@ -48,6 +48,25 @@ export function stateOf(s: Pick<Row, "state" | "since" | "ended"> & { live?: boo
   if (s.ended === "stopped") return { tone: "stopped", words: `Stopped${when}` };
   if (s.ended === "done") return { tone: "done", words: `Finished${when}` };
   return { tone: "turn", words: "Your turn" };
+}
+
+/** "45 s", "12 min", "2 h 5 min". */
+export function lasting(ms: number): string {
+  if (ms < MIN) return `${Math.max(1, Math.floor(ms / 1000))} s`;
+  const min = Math.floor(ms / MIN);
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`;
+}
+/** How a command in the background is, or how it went. */
+export function programWords(p: Placed, now = Date.now()): string {
+  const after = `after ${lasting(p.ms)}`;
+  switch (p.state) {
+    case "running": return `Running for ${lasting(now - p.began)}${p.left ? ", left behind by another command" : ""}`;
+    case "stopping": return "Stopping…";
+    case "done": return `Finished ${after}`;
+    case "stopped": return `Stopped ${after}`;
+    case "time": return `Ended ${after}, its time was up`;
+    default: return p.code === undefined ? "Couldn't be started" : `Failed ${after}, exit code ${p.code}`;
+  }
 }
 
 /** Tokens: "840", "3.4k", "34k", "1.2M". */

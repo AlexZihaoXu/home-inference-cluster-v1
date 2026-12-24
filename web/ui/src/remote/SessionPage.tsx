@@ -10,6 +10,7 @@ import { useApp } from "@/state";
 import { ChevronLeftIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
+import { Programs } from "./Programs";
 import { type Answering, AnsweringContext } from "./Question";
 import { ReplyBox } from "./ReplyBox";
 import { type Live, type Sent, type Turn, turnsOf } from "./session";
@@ -50,6 +51,7 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
   const offline = away || over || row === null;
 
   const { items } = live;
+  const [programs, showPrograms] = useState(false);
   const { sent, send, drop } = useSent(id, items);
   const turns = useTurns(items);
   const sources = useSources(items);
@@ -104,7 +106,10 @@ export function SessionPage({ id, row }: { id: string; row: Row | null }) {
         ) : (
           items !== null && (
             <div className="remote-in flex flex-col gap-2.5">
-              <StateLine live={live} broken={broken} />
+              <div>
+                {live.programs && <Programs id={id} list={live.programs} open={programs} off={broken} />}
+                <StateLine live={live} broken={broken} open={programs} onOpen={showPrograms} />
+              </div>
               {/* false: the package from when replies needed a code. */}
               {live.replies === false ? (
                 <p className="px-2 pb-2 text-[14px] leading-5 text-pretty text-muted-foreground">
