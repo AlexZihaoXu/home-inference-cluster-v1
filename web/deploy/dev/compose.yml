@@ -23,7 +23,8 @@ services:
     environment:
       CONVERT_URL: http://convert:8492
       PYTHON_URL: http://python:8493
-    networks: [default, documents, python]
+      VOICE_URL: http://voice:8494
+    networks: [default, documents, python, voice]
     ports:
       - "100.100.1.3:8490:8480"
     volumes:
@@ -72,6 +73,26 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
+  # Reads answers aloud (docs/read-aloud.md). It keeps nothing, has no way out, and only the web container reaches it. Without it the app
+  # goes on, and the button isn't there. The few shares: when others need the processor, they go first.
+  voice:
+    build: { context: ../../voice }
+    image: inference-v1-voice:dev
+    init: true
+    networks: [voice]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    cpus: 2
+    cpu_shares: 256
+    mem_limit: 1500m
+    memswap_limit: 1500m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
   mock-node:
     <<: *hardening
     profiles: [mock]
@@ -96,6 +117,10 @@ networks:
     internal: true
   # Between the web container and python only, without an address of this machine on it.
   python:
+    internal: true
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
+  # The same for the voice.
+  voice:
     internal: true
     driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
 

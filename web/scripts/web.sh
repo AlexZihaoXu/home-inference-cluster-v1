@@ -3,10 +3,12 @@
 #
 #   scripts/web.sh start dev [--mock]   dev on 100.100.1.3:8490 (--mock: with the mock node)
 #   scripts/web.sh start prod           prod on 127.0.0.1:8480, with the keys in secrets/prod/
-#                                       both with the converter, which reads documents (docs/web-documents.md)
+#                                       both with the converter, which reads documents (docs/web-documents.md), Python
+#                                       (docs/python.md) and the voice that reads aloud (docs/read-aloud.md)
 #   scripts/web.sh stop dev|prod
 #   scripts/web.sh status | logs dev|prod | test | mock-key
 #   scripts/web.sh test-python          tries to get out of the container that runs Python (docs/python.md; seven minutes)
+#   scripts/web.sh test-voice           tries the container that reads aloud, and to get out of it (docs/read-aloud.md; 90 seconds)
 #   scripts/web.sh reset-password dev|prod [email]   new password for someone who lost it (no email: the only admin)
 #   scripts/web.sh allow-people dev|prod < file      with Google sign-in: puts people on the list, one "email | note" on each
 #                                                    line; works before the first start and while it runs (docs/web-sign-in.md)
@@ -149,9 +151,10 @@ case "${1:-}" in
   logs) compose "${2:-dev}" --profile mock logs --tail=200 -f ;;
   test) docker build --target test --build-context pi-package="$web/../remote/pi" -t inference-v1-web:test "$web" ;;
   test-python) "$web/python/test/test.sh" "${@:2}" ;;
+  test-voice) "$web/voice/test/test.sh" ;;
   mock-key) ensure_mock_key ;;
   reset-password) reset_password "${2:-}" "${3:-}" ;;
   allow-people) allow_people "${2:-}" ;;
   backup) backup "${2:-}" ;;
-  *) sed -n '2,15p' "$0"; exit 2 ;;
+  *) sed -n '2,17p' "$0"; exit 2 ;;
 esac
