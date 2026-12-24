@@ -10,7 +10,8 @@ any device where they're signed in, and they can reply from there. Three parts: 
    shared when pi closed is shared again when it's opened again, until somebody stops it.
 2. **Nothing of a session is stored by the server:** not in the database, a log or a backup. It passes through. A page gets what
    happened before from pi itself. Kept is the row: name, folder, computer, last seen; and of a computer when it was first seen.
-3. **What nobody looks at isn't sent.** While no page has the session open, pi sends only its row and state.
+3. **What nobody looks at isn't sent.** While no page has the session open, pi sends only its row and state, with how many commands run in the
+   background. What one of those writes is sent only while somebody has its output open.
 4. **Only the owner** sees a session or its row, in every route. To others, admins included, it doesn't exist.
 5. **Sharing is the permission.** Who types `/remote-control` allows replies to that session, until the sharing ends. pi says at once whose
    HIC it goes to, so that somebody else's key is noticed. (Before 1.1.0 of the package replies needed a code from pi as well.)
@@ -39,21 +40,23 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0.
-In `hello`, `state` comes with `since` and `ended` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0.
+In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
 
 | `t` | Fields | When |
 |---|---|---|
 | `hello` | `v: 1`, `key`, `device {id, name, os}`, `session {id, name, folder}`, `state`, `facts`, `replies`, `can` | first; again after a reconnect |
-| `state` | `state: "working" \| "question" \| "idle"`, `since` | `question`: a dialog waits. `idle`: your turn or finished, `ended: "done" \| "stopped" \| "error"` |
+| `state` | `state: "working" \| "question" \| "idle"`, `since` | `question`: a dialog waits. `idle`: your turn or finished, `ended: "done" \| "stopped" \| "error"`. `running`: how many commands run in the background, since 1.4.0 |
 | `facts` | `model`, `level`, `context {used, size}`, `name` | when one changes |
 | `snap` | `to` (viewer), `n`, `items[]`, `more`, `last` | the answer to `open`, in parts of at most 200 KB |
 | `item` | `item` | a new item, or a whole new state of one with the same `id` |
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
+| `programs` | `list [{id, command, state, ms, code, left}]` | the commands in the background, all of them: when a page opens, and when one begins, ends or is over |
+| `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
-| `ack` | `id`, `ok`, `why: "permission" \| "answered" \| "empty" \| "long" \| "there"` | what became of a command; the server has the words for people |
+| `ack` | `id`, `ok`, `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays"` | what became of a command; the server has the words for people |
 | `bye` | `why: "off" \| "closed"` | before leaving |
 
 The server says:
@@ -69,6 +72,8 @@ The server says:
 | `answer` | `id`, `item`, `choice` (which of `options`, from 0) or `text` | the answer to a `question` item |
 | `stop` | `id` | like Escape |
 | `name` | `id`, `text` | a new name for the session; pi's own name changes. Only if `can` has `name` |
+| `look` / `unlook` | `id`, and `program` with `look` | a page opened or closed the output of a command in the background. Only if `can` has `programs` |
+| `end` | `id`, `program` | stop that command. The `ack` comes when it has ended |
 | `off` | `id` | end the sharing. |
 
 Items, in order, each with `id` and `at`, and `cut` when something of it was left out:
@@ -102,6 +107,17 @@ sending `item` and `add` to everyone meanwhile: the server holds them back for t
 snapshot: whoever needs another gets a new id, and parts for an id that was closed go nowhere. pi can also begin again by itself for the same
 viewer, with `n: 0`, when the session went to another branch.
 
+**Commands in the background** ([what they are](background-commands.md)). `state` is `running`, `stopping`, `done`, `failed` (with `code`, if it could be
+started), `stopped` or `time` (its time was up); `ms` how long it runs or ran, and not since when, as two clocks differ; `left`: another command left it behind.
+`command` has secrets hidden and at most 2,000 characters. The id is the package's own (`bg-3`), and `end` takes only one that is in its list, exactly as it's
+written there: a process number means nothing to it. It does what `x` in `/ps` does, so pi's model is told that the user stopped it.
+
+`out` with `fresh` replaces what the page has: first the last 64 KB, from the start of a line (`cut`: there was more). After that, what is added, four times a
+second at most. When it's more than 32 KB at a time, for all that look together, the rest is skipped and it begins again with the end, twice a second at most:
+a command that never stops writing costs about 64 KB/s. Colors and other signs for a terminal are taken out, and secrets as everywhere. The end of a
+line that isn't over is held back while it could be the beginning of a secret, for a second at most: it may be a question. A line that is written over keeps its
+`\r`. `gone`: there is no such command. At most 8 look at the same time.
+
 **Limits:** a message 256 KB; what the owner sends 64,000 characters; 10 live sessions a person; about 1 MB/s and 100 messages/s
 each, with more in short bursts (snapshots that were asked for don't count); a snapshot 3 MB, the newest items (`more`: earlier
 ones were left out). Over it, the server says `no` with `limit`. A page that can't keep up gets a new snapshot. Texts that are
@@ -117,19 +133,21 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 ## The page and the server
 
 `GET /api/remote` (rows and which are live), `GET /api/remote/stream` (SSE: rows as they change), `GET /api/remote/:id/stream` (SSE:
-`snap`, `item`, `add`, `state`, `facts`, `replies`, `gone`), `POST /api/remote/:id/{send,answer,stop,name,off}`, `DELETE /api/remote/:id`
+`snap`, `item`, `add`, `state`, `programs`, `facts`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `POST /api/remote/:id/{send,answer,stop,end,name,off}`, `DELETE /api/remote/:id`
 (an offline row), `DELETE /api/remote/devices/:id` (its offline rows). `DELETE /v1/remote/device?id=ID` with the key and the id pi gave in
 `hello`: when HIC is removed from a computer. Its sessions end, its rows go.
 
 - **A row:** `id`, `name`, `folder`, `device {id, name, os, new}`, `live`, `seenAt`, and while live `state`, `since`, `ended`, `model`, `level`,
-  `context`, `replies` (else null). The device's id is the server's own, not pi's. It's `new`
+  `context`, `replies`, `running` (else null; `running` is null for a package before 1.4.0). The device's id is the server's own, not pi's. It's `new`
   when this person's HIC sees it for the first time, for a day. A session's page is `/code/ROW`.
 - **The rows' stream** begins with `rows {rows}`, which replaces all, then `row {row}` (new or changed) and `removed {id}`.
 - **A session's stream** begins with `state`, `facts`, `replies`; 409 while it's offline. The data are the fields of pi's messages, without
   `t` and `to`. `snap` with `n: 0` starts over. `gone {why}`: `lost` (the stream stays, and goes on with a new `snap` when pi is back) or
   `off`, `closed`, `removed` (the stream ends).
+- **The output of a command** is a stream of its own, so it ends with whoever looks: closing the page or the row is enough. It also ends when pi's connection breaks
+  off; the page asks again. Nothing of it or of the list is kept here: the server only knows how many run, while the session is live.
 - **The POSTs** answer once pi has: `send {text}`, `answer {item, choice}` or
-  `{item, text}`, `stop {}`, `name {name}`, `off {}` give `{ok: true}`, or an error whose message is for people (409 refused or offline, 403 replies aren't
+  `{item, text}`, `stop {}`, `end {program}` (once that command has ended), `name {name}`, `off {}` give `{ok: true}`, or an error whose message is for people (409 refused or offline, 403 replies aren't
   allowed, 429 too many, 504 pi didn't answer).
 
 **Questions that can't be seen whole:** the server sets `there` too, and takes away options and input, when its own limits, or characters that
