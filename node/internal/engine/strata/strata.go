@@ -76,6 +76,7 @@ var schema = engine.Schema{
 	{Name: "slots", Type: "integer", Min: 1, Max: 8, Default: 2, Description: "Requests served at once (--slots)"},
 	{Name: "slot_ctx", Type: "string", Pattern: `^$|^[0-9]{4,7}(,[0-9]{4,7}){0,7}$`, MaxLen: 64, Default: "",
 		Description: "Slots of different sizes: the tokens of each, e.g. 196608,196608,393216, used instead of ctx and slots (--slot-ctx); empty = off"},
+	{Name: "pass_convs", Type: "integer", Min: 2, Max: 4, Default: 4, Description: "Conversations that write in one pass over the model at most (STRATA_PASS_CONVS)"},
 	{Name: "kv", Type: "string", Enum: []string{"bf16", "q8_0", "q4_0"}, Default: "q8_0", Description: "KV cache format (--kv)"},
 	{Name: "chunk", Type: "integer", Min: 0, Max: 65536, Default: 12288, Description: "Prefill chunk, tokens; 0 = auto (--chunk)"},
 	{Name: "cpu_threads", Type: "integer", Min: 0, Max: 256, Default: 8, Description: "CPU threads for cold experts; 0 = auto (--cpu-threads)"},
@@ -197,6 +198,7 @@ func (a *Adapter) launch(s map[string]any) (engine.Launch, error) {
 		"STRATA_LAYER_BITS=all:"+itoa(engine.Int(s, "layer_bits")),
 		"STRATA_MXFP4_ONLY="+b01[engine.Bool(s, "mxfp4_only")],
 		"STRATA_ADAPT="+b01[engine.Bool(s, "adapt")],
+		"STRATA_PASS_CONVS="+itoa(engine.Int(s, "pass_convs")),
 	)
 	switch engine.Str(s, "pcie_cold_prefill") {
 	case "on":

@@ -32,11 +32,11 @@ COPY dev/ /src/dev/
 # build context of its own: the compose files name it, `docker build` needs --build-context pi-package=remote/pi.
 COPY --from=pi-package . /remote/pi/
 RUN bunx tsc --noEmit -p . \
- && bun build src/index.ts src/web/read-page.ts --target=bun --splitting --outdir dist --entry-naming "[name].[ext]" --minify-syntax --minify-whitespace
+ && bun build src/index.ts src/web/read-page.ts src/uploads/find-process.ts --target=bun --splitting --outdir dist --entry-naming "[name].[ext]" --minify-syntax --minify-whitespace
 # --splitting is required: without it Bun's bundler wraps pi-ai's lazily imported API module so that
 # pi-ai's telemetry runs before its module state exists ("instrumentCache.get" on undefined). The
-# bundle smoke test in the test stage guards this. read-page.js is a second entry: the server starts it as a process of its
-# own for each web page it reads (src/web/pages.ts).
+# bundle smoke test in the test stage guards this. read-page.js and find-process.js are entries too: the server starts them as processes of their
+# own, for each web page it reads (src/web/pages.ts) and each search in files (src/uploads/find.ts).
 
 # `docker build --target test .` runs the unit and end-to-end tests (against the mock node),
 # then the bundled server itself against the mock.

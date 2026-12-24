@@ -1,9 +1,9 @@
-// `index.js backup <folder>`: a consistent copy of the database and the images people sent, next to the running app and in a
+// `index.js backup <folder>`: a consistent copy of the database and the images and files people sent, next to the running app and in a
 // process of its own (docs/web-backups.md). In the folder:
 //
 //   db-2026-12-23T091700Z.sqlite.gz    the database, without incognito chats
-//   db-2026-12-23T091700Z.images       the names of the images that belong to it
-//   attachments/…                      the images, each once, for all of these copies
+//   db-2026-12-23T091700Z.images       the names of the images and files that belong to it
+//   attachments/…                      the images and files, each once, for all of these copies
 //
 // Left out: the pictures in answers (photos/), which are fetched again when someone looks, and the key that opens the nodes'
 // keys (server_key_file), which must not lie next to the database. Files only get their name when they are whole.
@@ -19,7 +19,7 @@ const DAYS = 7;
 const WEEKS = 4;
 
 const COPY = /^db-(\d{4})-(\d\d)-(\d\d)T(\d\d)(\d\d)(\d\d)Z\.sqlite\.gz$/;
-const IMAGE = /^[A-Za-z0-9]{8,64}\.(png|jpg)$/;
+const IMAGE = /^[A-Za-z0-9]{8,64}\.(png|jpg|bin)$/;
 /** What this makes on the way: `.part-` and which run. */
 const PART = /^\.part-[a-z0-9]+(-journal|-wal|-shm)?$/;
 

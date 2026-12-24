@@ -10,6 +10,7 @@ import { useMemo, useRef } from "react";
 import { remote } from "./calls";
 import { HowToBegin } from "./HowToBegin";
 import { Mark } from "./Mark";
+import { RunsIcon } from "./Programs";
 import { byComputer, type Computer } from "./list";
 import { forget, reload, useRows, useTrouble } from "./rows";
 import { SessionMenu } from "./SessionMenu";
@@ -97,6 +98,12 @@ function LiveRow({ row, now, active, onOpen }: { row: Row; now: number; active: 
           <span className="flex leading-5">{node}</span>
           <span className={cn("block truncate text-[13px] leading-[18px]", active ? "text-foreground/75" : "text-muted-foreground")}>{words}</span>
         </span>
+        {!!row.running && (
+          <span className="remote-in shrink-0 text-muted-foreground" title={`${row.running} running in the background`}>
+            <RunsIcon className="size-3.5" />
+            <span className="sr-only">{row.running} running in the background</span>
+          </span>
+        )}
         <Mark tone={tone} />
       </button>
     </SessionMenu>

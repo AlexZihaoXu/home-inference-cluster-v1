@@ -200,7 +200,7 @@ function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
 function anyPlan(messages: Msg[], userText: string): ToolPlan | null {
   const m = /(?:^|\s)\/call (\S+) (\{.*\})/.exec(userText);
   if (!m) return null;
-  const last = messages[messages.length - 1]!;
+  const last = messages.findLast((x) => !fromTool(x))!;
   if (last.role !== "tool") return { calls: [{ name: m[1]!, args: JSON.parse(m[2]!) as Record<string, unknown> }] };
   return { answer: `The tool said: ${typeof last.content === "string" ? last.content : (last.content ?? []).map((p) => p.text ?? "").join("")}` };
 }
@@ -210,15 +210,18 @@ function filePlan(messages: Msg[], userText: string): ToolPlan | null {
   const plan = FILE_PLANS.find((p) => new RegExp(`(^|\\s)${p.key}(?![\\w-])`, "i").test(userText));
   if (!plan) return null;
   let i = messages.length - 1;
-  while (i >= 0 && messages[i]!.role !== "user") i--;
+  while (i >= 0 && (messages[i]!.role !== "user" || fromTool(messages[i]!))) i--;
   const round = plan.rounds[messages.slice(i + 1).filter((m) => m.role === "assistant").length];
   return round ?? { answer: plan.answer };
 }
 
+/** Pictures that a tool showed come after its answer, in a message of their own (pi's words): not something a person said. */
+const fromTool = (m: Msg) => m.role === "user" && Array.isArray(m.content) && /^Attached image\(s\) from tool result/.test(m.content[0]?.text ?? "");
+
 function lastUserText(messages: Msg[]): { text: string; images: number } {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
-    if (m.role !== "user") continue;
+    if (m.role !== "user" || fromTool(m)) continue;
     if (typeof m.content === "string") return { text: m.content, images: 0 };
     const parts = m.content ?? [];
     return {

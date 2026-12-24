@@ -1,30 +1,39 @@
-// The composer: multi-line input with an expand button, "+" for images, the Effort picker and the
-// send (or stop) button in the accent colour. Images can also be pasted or dropped.
+// The composer: multi-line input with an expand button, "+" for files, the Effort picker and the
+// send (or stop) button in the accent colour. Files and images can also be pasted or dropped, and a very long text that is
+// pasted becomes a file.
 
-import { api } from "@/lib/api";
-import { type Dragged, useFileDrop } from "@/lib/file-drop";
+import { FileChip } from "@/files/FileChip";
+import { api, type UploadView } from "@/lib/api";
+import { useFileDrop } from "@/lib/file-drop";
 import { dropDraft, keepDraft, keptDraft } from "@/lib/draft";
 import { ImageError, prepareImage } from "@/lib/images";
 import { sessionEnded } from "@/lib/session";
 import { typeToFocus } from "@/lib/type-to-focus";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
-import { ArrowUpIcon, ImagePlusIcon, LoaderIcon, Maximize2Icon, Minimize2Icon, PlusIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, FilePlusIcon, LoaderIcon, Maximize2Icon, Minimize2Icon, PlusIcon, SquareIcon, XIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EffortPicker } from "./EffortPicker";
 import { ImagePreview } from "./ImagePreview";
 
-export interface PendingImage {
+/** An image, or with `file` any other file. */
+export interface PendingFile {
   key: string;
   id: string | null; // set once uploaded
-  preview: string; // blob: URL
+  preview: string; // blob: URL of an image
+  file?: { name: string; size: number; progress: number | null; upload?: UploadView; secret?: boolean };
   error?: string;
 }
 
-// Any image: formats the node can't take are converted to PNG or JPEG before upload (lib/images.ts).
-const ACCEPT = "image/*";
-const MAX_IMAGES = 10;
+/** Files of one message, and the size of one: as the server takes them (UPLOAD_LIMITS in web/server/src/uploads/uploads.ts). */
+const MAX_FILES = 20;
+const MAX_BYTES = 30 * 1024 * 1024;
+/** A pasted text from this length on is a file: it would only be in the way in the message box. */
+const LONG_PASTE = 10_000;
+
+/** Images that browsers show. A drawing (svg) is a text, for the model too; other formats are tried, HEIC can come without a type. */
+const maybeImage = (f: File) => (f.type.startsWith("image/") && f.type !== "image/svg+xml") || (f.type === "" && /\.(heic|heif|avif|jxl)$/i.test(f.name));
 
 export const Composer = memo(function Composer({
   onSend, onStop, running, autoFocus, className, placeholder = "Ask anything",
@@ -38,7 +47,7 @@ export const Composer = memo(function Composer({
 }) {
   const { notify } = useApp();
   const [text, setText] = useState(() => keptDraft()?.text ?? "");
-  const [images, setImages] = useState<PendingImage[]>(() => keptDraft()?.images ?? []);
+  const [images, setImages] = useState<PendingFile[]>(() => keptDraft()?.images ?? []);
   const [expanded, setExpanded] = useState(false);
   const [multiline, setMultiline] = useState(false);
   const [sending, setSending] = useState(false);
@@ -46,6 +55,8 @@ export const Composer = memo(function Composer({
   const [preview, setPreview] = useState<number | null>(null);
   const wrapAt = useRef<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  /** Uploads on their way, to stop them; and the files, to try again. */
+  const sent = useRef(new Map<string, { file: File; stop: AbortController }>());
   const touch = typeof window !== "undefined" && window.matchMedia("(hover: none)").matches;
 
   // Grow with the text (up to a limit); switch to the two-row layout once there is more than one line.
@@ -88,21 +99,40 @@ export const Composer = memo(function Composer({
     dropDraft();
     return () => {
       if (sessionEnded()) keepDraft(typed.current);
-      else typed.current.images.forEach((i) => URL.revokeObjectURL(i.preview));
+      else {
+        sent.current.forEach((x) => x.stop.abort());
+        typed.current.images.forEach((i) => URL.revokeObjectURL(i.preview));
+      }
     };
   }, []);
 
+  const change = useCallback((key: string, to: Partial<PendingFile> | ((i: PendingFile) => Partial<PendingFile>)) =>
+    setImages((list) => list.map((i) => (i.key === key ? { ...i, ...(typeof to === "function" ? to(i) : to) } : i))), []);
+
+  const sendFile = useCallback((key: string, f: File) => {
+    const stop = new AbortController();
+    sent.current.set(key, { file: f, stop });
+    const about = { name: f.name || "file", size: f.size };
+    change(key, { error: undefined, preview: "", file: { ...about, progress: 0 } });
+    const fail = (error: string) => change(key, { error, file: { ...about, progress: null } });
+    if (f.size > MAX_BYTES) return fail(`Over ${MAX_BYTES / 1024 / 1024} MB, too large`);
+    api.uploadFile(f, (progress) => change(key, (i) => (i.id || i.error ? {} : { file: { ...about, progress } })), stop.signal).then(
+      (r) => change(key, { id: r.id, file: { name: r.name, size: r.size, progress: null, upload: r.upload, secret: r.secret } }),
+      (err: Error) => fail(err.message),
+    );
+  }, [change]);
+
   const addFiles = useCallback(
     (files: File[]) => {
-      // Anything image-like goes on; HEIC can arrive with an empty type. prepareImage converts what the
-      // node can't take (WebP, AVIF, GIF, HEIC, …) to PNG or JPEG and rejects what the browser can't decode.
-      const imgs = files.filter((f) => f.type.startsWith("image/") || f.type === "");
-      if (imgs.length < files.length) notify("Only images can be attached.");
-      const room = MAX_IMAGES - images.length;
-      if (imgs.length > room) notify(`At most ${MAX_IMAGES} images per message.`);
-      for (const f of imgs.slice(0, Math.max(0, room))) {
+      const room = MAX_FILES - images.length;
+      if (files.length > room) notify(`At most ${MAX_FILES} files per message.`);
+      for (const f of files.slice(0, Math.max(0, room))) {
         const key = Math.random().toString(36).slice(2);
-        setImages((list) => [...list, { key, id: null, preview: "" }]);
+        setImages((list) => [...list, { key, id: null, preview: "", ...(maybeImage(f) ? {} : { file: { name: f.name, size: f.size, progress: 0 } }) }]);
+        if (!maybeImage(f)) {
+          sendFile(key, f);
+          continue;
+        }
         const drop = (message: string) => {
           notify(message);
           setImages((list) => {
@@ -111,26 +141,40 @@ export const Composer = memo(function Composer({
             return list.filter((i) => i.key !== key);
           });
         };
+        // prepareImage converts what the node can't take (WebP, AVIF, GIF, HEIC, …) to PNG or JPEG. What this browser can't
+        // read as an image goes along as a file.
         prepareImage(f).then(
           (ready) => {
             const preview = URL.createObjectURL(ready);
-            setImages((list) => list.map((i) => (i.key === key ? { ...i, preview } : i)));
+            change(key, { preview });
             api.upload(ready).then(
-              (r) => setImages((list) => list.map((i) => (i.key === key ? { ...i, id: r.id } : i))),
+              (r) => change(key, { id: r.id }),
               (err: Error) => drop(`Upload failed: ${err.message}`),
             );
           },
-          (err: Error) => drop(err instanceof ImageError ? err.message : `Couldn't prepare the image: ${err.message}`),
+          (err: Error) => (err instanceof ImageError ? sendFile(key, f) : drop(`Couldn't prepare the image: ${err.message}`)),
         );
       }
     },
-    [images.length, notify],
+    [images.length, notify, change, sendFile],
   );
+
+  const remove = (i: PendingFile) => {
+    sent.current.get(i.key)?.stop.abort();
+    sent.current.delete(i.key);
+    if (i.id) void api.dropUpload(i.id).catch(() => {}); // else it goes by itself after an hour
+    URL.revokeObjectURL(i.preview);
+    setImages((list) => list.filter((x) => x.key !== i.key));
+  };
 
   const dragged = useFileDrop(area, addFiles);
 
-  const uploading = images.some((i) => i.id === null);
-  const canSend = !running && !sending && !uploading && (text.trim().length > 0 || images.length > 0);
+  const uploading = images.some((i) => i.id === null && !i.error);
+  // What couldn't be sent is tried again or removed first: nobody should think that it went along.
+  const failed = images.some((i) => i.error);
+  const secret = images.filter((i) => i.file?.secret).map((i) => i.file!.name);
+  const pictures = images.filter((i) => !i.file);
+  const canSend = !running && !sending && !uploading && !failed && (text.trim().length > 0 || images.length > 0);
 
   const submit = async () => {
     if (!canSend) return;
@@ -139,6 +183,7 @@ export const Composer = memo(function Composer({
     setSending(false);
     if (ok) {
       images.forEach((i) => URL.revokeObjectURL(i.preview));
+      sent.current.clear();
       setText("");
       setImages([]);
       setExpanded(false);
@@ -174,7 +219,7 @@ export const Composer = memo(function Composer({
     <button
       type="button"
       onClick={() => fileInput.current?.click()}
-      aria-label="Add images"
+      aria-label="Add files"
       className="flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/80 hover:bg-muted"
     >
       <PlusIcon className="size-5" strokeWidth={1.75} />
@@ -185,14 +230,13 @@ export const Composer = memo(function Composer({
     <div
       className={cn(
         "relative w-full rounded-[28px] border bg-card shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition-colors",
-        dragged === "images" && "border-primary",
+        dragged && "border-primary",
         className,
       )}
     >
       <input
         ref={fileInput}
         type="file"
-        accept={ACCEPT}
         multiple
         hidden
         onChange={(e) => {
@@ -200,14 +244,20 @@ export const Composer = memo(function Composer({
           e.target.value = "";
         }}
       />
-      {dragged && <DropHint main={area.current?.closest("main") ?? null} what={dragged} />}
+      {dragged && <DropHint main={area.current?.closest("main") ?? null} />}
       {images.length > 0 && (
         <div className="flex flex-wrap gap-2 px-3 pt-3">
-          <ImagePreview images={images.map((i) => ({ src: i.preview, alt: "Image to send" }))} at={preview} onAt={setPreview} />
-          {images.map((img, i) => (
+          <ImagePreview images={pictures.map((i) => ({ src: i.preview, alt: "Image to send" }))} at={preview} onAt={setPreview} />
+          {images.map((img) => img.file ? (
+            <FileChip
+              key={img.key} path={img.file.name} size={img.file.size} upload={img.file.upload} progress={img.file.progress} error={img.error}
+              onOpen={img.error && img.file.size <= MAX_BYTES ? () => { const s = sent.current.get(img.key); if (s) sendFile(img.key, s.file); } : undefined}
+              onRemove={() => remove(img)}
+            />
+          ) : (
             <div key={img.key} className="relative size-16 overflow-hidden rounded-xl border bg-muted">
               {img.preview ? (
-                <button type="button" aria-label="Show the image large" onClick={() => setPreview(i)} className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+                <button type="button" aria-label="Show the image large" onClick={() => setPreview(pictures.indexOf(img))} className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
                   <img src={img.preview} alt="" className={cn("size-full object-cover", !img.id && "opacity-50")} />
                 </button>
               ) : (
@@ -217,10 +267,7 @@ export const Composer = memo(function Composer({
               <button
                 type="button"
                 aria-label="Remove image"
-                onClick={() => {
-                  URL.revokeObjectURL(img.preview);
-                  setImages((list) => list.filter((i) => i.key !== img.key));
-                }}
+                onClick={() => remove(img)}
                 className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-foreground/80 text-background"
               >
                 <XIcon className="size-3" />
@@ -228,6 +275,11 @@ export const Composer = memo(function Composer({
             </div>
           ))}
         </div>
+      )}
+      {secret.length > 0 && (
+        <p className="px-4 pt-2 text-[13px] leading-[18px] text-muted-foreground">
+          {secret.length === 1 ? `${secret[0]} looks` : `${secret.join(" and ")} look`} as if there are passwords or keys inside. The model will read them.
+        </p>
       )}
       <div className={cn("flex items-center gap-1 p-2", multiline && "flex-col items-stretch gap-0")}>
         {!multiline && plusButton}
@@ -245,6 +297,12 @@ export const Composer = memo(function Composer({
               if (files.length) {
                 e.preventDefault();
                 addFiles(files);
+                return;
+              }
+              const pasted = e.clipboardData.getData("text/plain");
+              if (pasted.length >= LONG_PASTE && images.length < MAX_FILES) {
+                e.preventDefault();
+                addFiles([new File([pasted], "Pasted text.txt", { type: "text/plain" })]);
               }
             }}
             onKeyDown={(e) => {
@@ -289,7 +347,7 @@ export const Composer = memo(function Composer({
 });
 
 /** Covers the chat area while files are dragged over it. */
-function DropHint({ main, what }: { main: HTMLElement | null; what: Dragged }) {
+function DropHint({ main }: { main: HTMLElement | null }) {
   if (!main) return null;
   return createPortal(
     <div
@@ -297,9 +355,9 @@ function DropHint({ main, what }: { main: HTMLElement | null; what: Dragged }) {
       style={{ left: main.offsetLeft, top: main.offsetTop, width: main.offsetWidth, height: main.offsetHeight }}
       className="pointer-events-none fixed z-40 flex animate-in items-center justify-center bg-background/92 p-3 duration-150 fade-in-0 motion-reduce:animate-none"
     >
-      <div className={cn("flex size-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed", what === "images" ? "border-primary" : "border-border")}>
-        <ImagePlusIcon className={cn("size-8", what === "images" ? "text-primary" : "text-muted-foreground")} strokeWidth={1.5} />
-        <p className="text-[15px] font-medium">{what === "images" ? "Drop images to add them to your message" : "Only images can be added for now"}</p>
+      <div className="flex size-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-primary">
+        <FilePlusIcon className="size-8 text-primary" strokeWidth={1.5} />
+        <p className="text-[15px] font-medium">Drop files to add them to your message</p>
       </div>
     </div>,
     document.body,

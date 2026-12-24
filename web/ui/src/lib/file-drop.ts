@@ -4,30 +4,23 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 
 const OPEN_DIALOG = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
 
-/** What is being dragged, as far as the browser tells before the drop. */
-export type Dragged = "images" | "other";
-
-/** Files only (not text, links or parts of the page). A file without a type may be a photo (HEIC): give it a chance. */
-export function draggedFiles(dt: Pick<DataTransfer, "types" | "items"> | null): Dragged | null {
-  if (!dt || !Array.from(dt.types).includes("Files")) return null;
-  const files = Array.from(dt.items ?? []).filter((i) => i.kind === "file");
-  return files.length === 0 || files.some((i) => i.type === "" || i.type.startsWith("image/")) ? "images" : "other";
-}
+/** Files only, not text, links or parts of the page. */
+export const draggedFiles = (dt: Pick<DataTransfer, "types"> | null): boolean => !!dt && Array.from(dt.types).includes("Files");
 
 /**
  * Watches the whole window. Over `within`'s <main> the files can be dropped; elsewhere (the sidebar, an open
  * dialog) they are refused, so a miss doesn't make the browser leave the app to show the file.
  */
-export function useFileDrop(within: RefObject<HTMLElement | null>, onFiles: (files: File[]) => void): Dragged | null {
-  const [over, setOver] = useState<Dragged | null>(null);
+export function useFileDrop(within: RefObject<HTMLElement | null>, onFiles: (files: File[]) => void): boolean {
+  const [over, setOver] = useState(false);
   const handler = useRef(onFiles);
   handler.current = onFiles;
   useEffect(() => {
     let hide = 0;
-    const target = (e: DragEvent): Dragged | null => {
+    const target = (e: DragEvent): boolean => {
       const what = draggedFiles(e.dataTransfer);
       const main = within.current?.closest("main");
-      return what && main?.contains(e.target as Node) && !document.querySelector(OPEN_DIALOG) ? what : null;
+      return what && !!main?.contains(e.target as Node) && !document.querySelector(OPEN_DIALOG);
     };
     const onOver = (e: DragEvent) => {
       if (!draggedFiles(e.dataTransfer)) return;
@@ -37,16 +30,16 @@ export function useFileDrop(within: RefObject<HTMLElement | null>, onFiles: (fil
       setOver(what);
       // dragover repeats while files are held over the window; without it the drag has ended or left.
       window.clearTimeout(hide);
-      hide = window.setTimeout(() => setOver(null), 600);
+      hide = window.setTimeout(() => setOver(false), 600);
     };
     const onLeave = (e: DragEvent) => {
-      if (e.relatedTarget === null) setOver(null);
+      if (e.relatedTarget === null) setOver(false);
     };
     const onDrop = (e: DragEvent) => {
       if (!draggedFiles(e.dataTransfer)) return;
       e.preventDefault();
       window.clearTimeout(hide);
-      setOver(null);
+      setOver(false);
       if (target(e)) handler.current(Array.from(e.dataTransfer!.files));
     };
     window.addEventListener("dragover", onOver);

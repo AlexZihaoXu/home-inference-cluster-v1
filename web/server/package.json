@@ -8,7 +8,7 @@
     "test": "bun test",
     "smoke:bundle": "bun run build && bun test/bundle-smoke.ts dist/index.js",
     "typecheck": "tsc --noEmit -p .",
-    "build": "bun build src/index.ts src/web/read-page.ts --target=bun --splitting --outdir dist --entry-naming \"[name].[ext]\" --minify-syntax --minify-whitespace --sourcemap=linked"
+    "build": "bun build src/index.ts src/web/read-page.ts src/uploads/find-process.ts --target=bun --splitting --outdir dist --entry-naming \"[name].[ext]\" --minify-syntax --minify-whitespace --sourcemap=linked"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.10.0",

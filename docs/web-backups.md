@@ -1,6 +1,6 @@
 # Backups of the web app
 
-`web/scripts/web.sh backup prod` copies the database and the images people have sent into a folder, while the app runs. A
+`web/scripts/web.sh backup prod` copies the database and the images and files people have sent into a folder, while the app runs. A
 systemd timer does it every day at 04:17, Toronto time.
 
 ## What is in it
@@ -11,16 +11,17 @@ starts prod).
 | File | What |
 |---|---|
 | `db-2026-12-23T091700Z.sqlite.gz` | the database at that time (UTC), checked and compressed |
-| `db-2026-12-23T091700Z.images` | the names of the images that belong to it |
-| `attachments/` | the images, each one once for all copies |
+| `db-2026-12-23T091700Z.images` | the names of the images and files that belong to it |
+| `attachments/` | the images and files, each one once for all copies |
 
-- **Not in it:** incognito chats, images that weren't sent yet, and the pictures in answers (the app fetches them again).
+- **Not in it:** incognito chats, images and files that weren't sent yet, and the pictures in answers (the app fetches them again).
 - **Never in it: the server key** (`server_key_file`, for prod `web/secrets/prod/server-key/server.key`). It opens the nodes'
   keys in the database, so it must not lie next to it. Keep a copy of it somewhere else, once; it doesn't change. Without it
   everything else can be restored, and the nodes' keys have to be entered again.
 - The files are readable by their owner only. They hold everyone's chats: treat them like the app itself.
 - **Kept:** the newest copy of each of the last 7 days and the last 4 weeks that have one. Older ones are removed after a new
   backup has worked, never before. What someone deletes in the app is gone from the backups after about four weeks.
+- One person can have up to 1 GB of files in the app, and a file is at most 30 MB: look at the folder's size now and then.
 - The folder is on the same machine. For the case that the machine is lost, copy it to another one.
 
 ## The timer

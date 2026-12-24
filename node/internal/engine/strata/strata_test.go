@@ -27,7 +27,7 @@ func TestLaunchArgvAndEnv(t *testing.T) {
 		t.Fatalf("argv:\n got %q\nwant %q", l.Args, want)
 	}
 	env := strings.Join(l.Env, "\n")
-	for _, e := range []string{"STRATA_PCIE_COLD_PREFILL=1", "STRATA_MXFP4_ONLY=1", "STRATA_ADAPT=1",
+	for _, e := range []string{"STRATA_PCIE_COLD_PREFILL=1", "STRATA_MXFP4_ONLY=1", "STRATA_ADAPT=1", "STRATA_PASS_CONVS=4",
 		"STRATA_SLOT_PLAN=4:45,5:60,7:95,8:60,9:70,10:30", "STRATA_LAYER_BITS=all:6", "LD_LIBRARY_PATH=/opt/rocm/lib"} {
 		if !strings.Contains(env, e) {
 			t.Errorf("env lacks %s", e)

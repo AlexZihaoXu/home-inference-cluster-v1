@@ -5,7 +5,9 @@ import { Face } from "@/components/Face";
 import { Button } from "@/components/ui/button";
 import { useApp } from "@/state";
 import { useRef, useState } from "react";
+import { PanelButton } from "@/components/PanelButton";
 import { HowToBegin } from "./HowToBegin";
+import { togglePanel, usePanel } from "./panel";
 import { useRows } from "./rows";
 import { StopSharing } from "./SessionMenu";
 import { SessionPage } from "./SessionPage";
@@ -55,6 +57,8 @@ function NotHere({ row }: { row: Row | null }) {
 /** The session's name and where it runs, for the top bar, and the end of its sharing. */
 export function SessionHead({ row }: { row: Row }) {
   const [asks, setAsks] = useState(false);
+  const panel = usePanel(row.id);
+  const running = panel.running ?? row.running ?? 0;
   return (
     <>
       <div className="min-w-0 flex-1 px-2.5 md:px-2">
@@ -64,11 +68,14 @@ export function SessionHead({ row }: { row: Row }) {
           <span className="max-w-[60%] shrink-0 truncate whitespace-pre">{row.folder ? " on " : ""}{row.device.name}</span>
         </p>
       </div>
-      {row.live && (
-        <Button variant="ghost" className="shrink-0 rounded-full px-3.5 text-muted-foreground hover:text-foreground" onClick={() => setAsks(true)}>
-          Stop sharing
-        </Button>
-      )}
+      <div className="flex shrink-0 items-center">
+        {row.live && (
+          <Button variant="ghost" className="shrink-0 rounded-full px-3.5 text-muted-foreground hover:text-foreground" onClick={() => setAsks(true)}>
+            Stop sharing
+          </Button>
+        )}
+        <PanelButton label="Background commands" there={row.live && (panel.some || running > 0)} open={panel.open} mark={running} onClick={() => togglePanel(row.id)} />
+      </div>
       <StopSharing row={row} open={asks} onOpenChange={setAsks} />
     </>
   );

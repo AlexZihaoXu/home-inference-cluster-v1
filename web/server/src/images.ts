@@ -27,6 +27,9 @@ export const CHAT_IMAGES = 20 * MIB;
 /** Images on their way to the nodes at the same time; the others wait. The server has 1 GiB. */
 const ALL_IMAGES = 24 * MIB;
 
+/** What a request can hold of them, with those that tools showed in this reply. */
+export const REQUEST_IMAGES = 23 * MIB;
+
 type Image = Pick<AttachmentRow, "id" | "size">;
 const total = (images: readonly Image[]) => images.reduce((n, a) => n + a.size, 0);
 

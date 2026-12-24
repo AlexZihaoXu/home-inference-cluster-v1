@@ -10,7 +10,7 @@ import type { KeyRow, Keys } from "../keys/store.ts";
 import { ApiError } from "../outside/errors.ts";
 import { RateLimit } from "../shares/limit.ts";
 import * as check from "./check.ts";
-import { MAX_COMMANDS, MAX_FRAME, MAX_LIVE, MAX_MESSAGE, MAX_NEW, MAX_SNAPSHOT, Meter, Waiting } from "./limits.ts";
+import { MAX_COMMANDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_SNAPSHOT, Meter, Waiting } from "./limits.ts";
 import { Outbox, sse } from "./outbox.ts";
 import { deviceId, type RemoteRow, type RemoteRows } from "./rows.ts";
 
@@ -90,9 +90,13 @@ class Viewer {
   constructor(readonly session: string) {}
 }
 
+/** A page that looks at what one command in the background writes. */
+interface Look { /** Of what pi sends it now; a new one each time it begins again. */ id: string; program: string; behind: number; timer?: ReturnType<typeof setTimeout>; out: Outbox }
+
 class Room {
   conn: Conn | null = null;
   readonly viewers = new Set<Viewer>();
+  readonly looks = new Set<Look>();
   readonly commands = new Map<string, (o: Outcome) => void>();
   state!: check.State;
   facts!: check.Facts;
@@ -269,6 +273,7 @@ export class Hub {
     if (room.conn) room.conn.room = null;
     room.conn = null;
     for (const v of room.viewers) v.id = null;
+    for (const l of [...room.looks]) this.unlook(room, l); // the page asks again
     for (const done of [...room.commands.values()]) done("lost");
   }
 
@@ -313,6 +318,10 @@ export class Hub {
         room.allowed = m.allowed === true;
         this.toViewers(room, "replies", { allowed: room.allowed });
         return this.touch(room);
+      case "programs":
+        return this.toViewers(room, "programs", { list: check.programs(m.list) });
+      case "out":
+        return this.output(room, m);
       case "snap":
         return this.snap(room, c, m, size);
       case "item": {
@@ -362,6 +371,60 @@ export class Hub {
     v.phase = "live";
     v.since = this.d.clock();
     v.out.release();
+  }
+
+  // ---- what a command in the background writes ----
+
+  /** A page looks at one. Null: the session is offline. */
+  look(row: RemoteRow, program: string, closed: () => void): Outbox | "many" | null {
+    const room = this.rooms.get(row.id);
+    if (!room?.conn) return null;
+    if (room.looks.size >= MAX_LOOKS) return "many";
+    const l: Look = { id: "", program, behind: 0, out: undefined! };
+    l.out = new Outbox({
+      person: row.user_id, waiting: this.waiting, clock: this.d.clock,
+      drained: () => {
+        if (l.id || l.timer || !room.looks.has(l)) return;
+        l.timer = setTimeout(() => this.guarded(() => {
+          l.timer = undefined;
+          if (room.looks.has(l)) this.ask(room, l);
+        }), Math.min(30_000, this.times.againMs * 2 ** (l.behind - 1)));
+      },
+      closed: () => {
+        closed();
+        clearTimeout(l.timer);
+        if (room.looks.delete(l) && l.id) room.conn?.say({ t: "unlook", id: l.id });
+      },
+    });
+    room.looks.add(l);
+    this.ask(room, l);
+    return l.out;
+  }
+
+  private ask(room: Room, l: Look) {
+    l.id = newId();
+    room.conn?.say({ t: "look", id: l.id, program: l.program });
+  }
+
+  /** Ends a look once the page has read what is there. */
+  private unlook(room: Room, l: Look) {
+    room.looks.delete(l);
+    clearTimeout(l.timer);
+    l.out.end();
+  }
+
+  private output(room: Room, m: Record<string, unknown>) {
+    const l = [...room.looks].find((l) => l.id !== "" && l.id === m.to);
+    if (!l) return;
+    if (m.gone === true) {
+      l.out.push(sse("gone", {}));
+      return this.unlook(room, l);
+    }
+    if (l.out.push(sse("out", { text: check.output(m.text), fresh: m.fresh === true || undefined, cut: m.cut === true || undefined }))) return;
+    // It doesn't read that fast: what waited is thrown away, and later it begins with the end of the output.
+    room.conn?.say({ t: "unlook", id: l.id });
+    l.id = "";
+    l.behind++;
   }
 
   // ---- to the pages ----
@@ -445,7 +508,7 @@ export class Hub {
     const live = room?.conn ? room : null;
     return {
       id: row.id, name: live?.name ?? row.name, folder: row.folder, device: { id: row.device_id, name: row.device_name, os: row.device_os, new: this.d.rows.isNew(row) }, live: !!live, seenAt: row.seen_at,
-      state: live?.state.state ?? null, since: live?.state.since ?? null, ended: live?.state.ended ?? null,
+      state: live?.state.state ?? null, since: live?.state.since ?? null, ended: live?.state.ended ?? null, running: live?.state.running ?? null,
       model: live?.facts.model ?? null, level: live?.facts.level ?? null, context: live?.facts.context ?? null, replies: live?.allowed ?? null,
     };
   }
@@ -506,7 +569,7 @@ export class Hub {
   onlyThere = (row: RemoteRow, item: string) => this.rooms.get(row.id)?.there.has(item) === true;
   allows = (row: RemoteRow) => this.rooms.get(row.id)?.allowed === true;
 
-  can = (row: RemoteRow, what: "name") => this.rooms.get(row.id)?.can.includes(what) === true;
+  can = (row: RemoteRow, what: "name" | "programs") => this.rooms.get(row.id)?.can.includes(what) === true;
 
   /** Removes rows of one person, live or not. */
   remove(user: string, rows: readonly RemoteRow[]) {
@@ -523,7 +586,7 @@ export class Hub {
   // ---- what the owner says ----
 
   /** Tells pi something and waits for what became of it. */
-  command(row: RemoteRow, m: { t: "send" | "answer" | "stop" | "name" | "off" } & Record<string, unknown>): Promise<Outcome> {
+  command(row: RemoteRow, m: { t: "send" | "answer" | "stop" | "name" | "end" | "off" } & Record<string, unknown>): Promise<Outcome> {
     const room = this.rooms.get(row.id);
     if (!room?.conn) return Promise.resolve("lost");
     if (room.commands.size >= MAX_COMMANDS) return Promise.resolve("many");
@@ -566,8 +629,8 @@ export class Hub {
 
   private tick() {
     const now = this.d.clock();
-    for (const { conn: c, viewers } of [...this.rooms.values()]) {
-      for (const v of viewers) v.out.tick();
+    for (const { conn: c, viewers, looks } of [...this.rooms.values()]) {
+      for (const v of [...viewers, ...looks]) v.out.tick();
       if (!c) continue;
       if (now - c.heard >= this.times.deadMs) {
         this.left(c, "lost");
@@ -599,7 +662,7 @@ export class Hub {
       const conn = room.conn;
       this.detach(room);
       conn?.ws?.terminate();
-      for (const v of [...room.viewers]) v.out.close();
+      for (const v of [...room.viewers, ...room.looks]) v.out.close();
     }
     for (const list of [...this.lists.values()]) for (const out of [...list]) out.close();
   }

@@ -651,8 +651,12 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "POST /api/chats": { rule: "own-data", body: {} },
   "GET /api/site-icon": { rule: "own-data" },
   "POST /api/attachments": { rule: "own-data" },
+  "POST /api/uploads": { rule: "own-data" },
   // A thing with an id: for others it doesn't exist.
   "GET /api/attachments/:id": { rule: "own-thing" },
+  "GET /api/attachments/:id/part": { rule: "own-thing" },
+  "GET /api/attachments/:id/looks/:n": { rule: "own-thing" },
+  "DELETE /api/attachments/:id": { rule: "own-thing" },
   "GET /api/photos/:id/:n": { rule: "own-thing" },
   "GET /api/chats/:chat": { rule: "own-thing" },
   "PATCH /api/chats/:chat": { rule: "own-thing", body: { title: "taken" } },
@@ -680,10 +684,12 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "GET /api/remote": { rule: "own-data" },
   "GET /api/remote/stream": { rule: "own-data" },
   "GET /api/remote/:id/stream": { rule: "own-thing" },
+  "GET /api/remote/:id/output": { rule: "own-thing" },
   "POST /api/remote/:id/send": { rule: "own-thing", body: { text: "hello" } },
   "POST /api/remote/:id/answer": { rule: "own-thing", body: { item: "x", choice: 0 } },
   "POST /api/remote/:id/name": { rule: "own-thing", body: { name: "x" } },
   "POST /api/remote/:id/stop": { rule: "own-thing", body: {} },
+  "POST /api/remote/:id/end": { rule: "own-thing", body: { program: "bg-1" } },
   "POST /api/remote/:id/off": { rule: "own-thing", body: {} },
   "DELETE /api/remote/:id": { rule: "own-thing" },
   "DELETE /api/remote/devices/:id": { rule: "own-thing" },
@@ -730,7 +736,7 @@ describe("every route", () => {
   const real = (key: string, body?: object) => {
     const [method, path] = key.split(" ") as [string, string];
     const id = path.includes("attachments") ? image : path.includes("/api/photos") ? picture : path.includes("/api/shares") ? share.id : path.includes("/remote/devices") ? remote.device_id : path.includes("/api/remote") ? remote.id : path.includes("/api/keys") ? apiKey : path.includes("/nodes/") ? s.app.nodes.all()[0]!.id : a.id;
-    const query = path.endsWith("search") ? "?q=secret" : path.endsWith("site-icon") ? "?host=example.com" : path.endsWith("/files") ? "?id=x" : path.endsWith("/photos") ? `?message=${c.messageId}&query=x` : "";
+    const query = path.endsWith("search") ? "?q=secret" : path.endsWith("site-icon") ? "?host=example.com" : path.endsWith("/files") ? "?id=x" : path.endsWith("/output") ? "?program=bg-1" : path.endsWith("/photos") ? `?message=${c.messageId}&query=x` : "";
     return { method, path: path.replace(":chat", c.id).replace(":id", id).replace(":n", "0").replace(":person", share.person).replace(":key", apiKey) + query, body: body && JSON.parse(JSON.stringify(body).replace("MESSAGE", c.messageId).replace("FILE", file)) };
   };
   const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "shares", "share_people", "remote_sessions", "api_keys", "usage", "usage_lines", "models", "settings", "nodes", "node_changes"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
@@ -812,7 +818,7 @@ describe("every route", () => {
     const mine = await b.chat("mine");
     const loose = await a.upload();
     const use = (path: string, body: object) => b.post(`/api/chats/${mine.id}/${path}`, body);
-    expect((await use("messages", { text: "x", parentId: mine.messageId, attachments: [loose] })).body.error.message).toBe("unknown attachment");
+    expect((await use("messages", { text: "x", parentId: mine.messageId, attachments: [loose] })).body.error.message).toStartWith("A file isn't here any more");
     expect((await use("messages", { text: "x", parentId: c.messageId })).status).toBe(400);
     for (const p of ["retry", "switch", "branch"]) expect((await use(p, { messageId: c.messageId })).status).toBe(400);
     const r = await use("messages", { text: "x", parentId: null, edit: true, copyAttachmentsFrom: c.userMessageId });

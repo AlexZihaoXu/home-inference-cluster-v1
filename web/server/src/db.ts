@@ -2,7 +2,9 @@
 
 import { Database } from "bun:sqlite";
 import { migrateAccounts, migrateAllowed, migrateEvenApi, migrateTemporaryPasswords } from "./accounts/migration.ts";
+import { migrateUploads } from "./uploads/migration.ts";
 import type { FileRow } from "./files/state.ts";
+import type { NewChange } from "./files/tools.ts";
 import { migrateKeys } from "./keys/migration.ts";
 import { migrateNodes } from "./nodes/migration.ts";
 import { migrateRemote } from "./remote/migration.ts";
@@ -61,7 +63,15 @@ export interface AttachmentRow {
   created_at: number;
   /** Place among its message's images (0 first). */
   position: number;
+  /** Its path in the chat's files, "uploads/report.pdf"; until it's sent, only its name. Null: an image from before INF-19. */
+  name: string | null;
+  /** What it is (JSON, UploadInfo in files/state.ts). */
+  info: string | null;
+  /** Made from another one, such as its text in UTF-8 (`part` says what), and goes with it. */
+  parent_id: string | null;
+  part: string | null;
 }
+type NewAttachment = Omit<AttachmentRow, "name" | "info" | "parent_id" | "part"> & Partial<AttachmentRow>;
 
 /** What one <photos> tag of an answer shows. */
 export interface PhotoSetRow {
@@ -260,18 +270,24 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateRemote,
   // 19: answers to API keys at an even pace.
   migrateEvenApi,
+  // 20: files of all kinds from the user, and moving files.
+  migrateUploads,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */
 export function migrate(db: Database, to = MIGRATIONS.length): number {
   db.exec(SCHEMA);
   const current = db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version ?? 0;
+  // A table that others point at is made anew in one of the steps. While they are checked, dropping it would empty those.
+  const checked = db.query<{ foreign_keys: number }, []>("PRAGMA foreign_keys").get()?.foreign_keys === 1;
+  if (checked && current < to) db.exec("PRAGMA foreign_keys = OFF");
   for (let v = current; v < to; v++) {
     db.transaction(() => {
       MIGRATIONS[v]!(db);
       db.exec(`PRAGMA user_version = ${v + 1}`);
     })();
   }
+  if (checked) db.exec("PRAGMA foreign_keys = ON");
   return to;
 }
 
@@ -438,29 +454,52 @@ export class Store {
 
   // ---- attachments ----
 
-  insertAttachment(a: AttachmentRow) {
-    this.db.query(`INSERT INTO attachments (id, user_id, chat_id, message_id, mime, size, file, created_at, position)
-      VALUES ($id, $user_id, $chat_id, $message_id, $mime, $size, $file, $created_at, $position)`).run(named(a));
+  insertAttachment(a: NewAttachment) {
+    this.db.query(`INSERT INTO attachments (id, user_id, chat_id, message_id, mime, size, file, created_at, position, name, info, parent_id, part)
+      VALUES ($id, $user_id, $chat_id, $message_id, $mime, $size, $file, $created_at, $position, $name, $info, $parent_id, $part)`)
+      .run(named({ ...a, name: a.name ?? null, info: a.info ?? null, parent_id: a.parent_id ?? null, part: a.part ?? null }));
   }
 
   getAttachment(id: string, userId: string): AttachmentRow | null {
     return this.db.query<AttachmentRow, [string, string]>("SELECT * FROM attachments WHERE id = ? AND user_id = ?").get(id, userId);
   }
 
+  /** What people sent, without what was made from it. */
   attachmentsOf(chatId: string): AttachmentRow[] {
-    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE chat_id = ? ORDER BY position, created_at, id").all(chatId);
+    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE chat_id = ? AND parent_id IS NULL ORDER BY position, created_at, id").all(chatId);
   }
 
   attachmentsOfMessage(messageId: string): AttachmentRow[] {
-    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE message_id = ? ORDER BY position, created_at, id").all(messageId);
+    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE message_id = ? AND parent_id IS NULL ORDER BY position, created_at, id").all(messageId);
   }
 
-  attachToMessage(ids: string[], userId: string, chatId: string, messageId: string): AttachmentRow[] {
-    const q = this.db.query("UPDATE attachments SET chat_id = ?, message_id = ?, position = ? WHERE id = ? AND user_id = ? AND message_id IS NULL");
+  /** What was made from one. */
+  partsOf(attachmentId: string): AttachmentRow[] {
+    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE parent_id = ? ORDER BY created_at, id").all(attachmentId);
+  }
+
+  partOf(attachmentId: string, part: string): AttachmentRow | null {
+    return this.db.query<AttachmentRow, [string, string]>("SELECT * FROM attachments WHERE parent_id = ? AND part = ?").get(attachmentId, part);
+  }
+
+  /** All that someone has sent, and what isn't sent yet. */
+  attachmentUse(userId: string): { bytes: number; waiting: number } {
+    return this.db.query<{ bytes: number; waiting: number }, [string]>(
+      "SELECT COALESCE(SUM(size), 0) AS bytes, COALESCE(SUM(message_id IS NULL AND parent_id IS NULL), 0) AS waiting FROM attachments WHERE user_id = ?",
+    ).get(userId)!;
+  }
+
+  /** `names`: their paths in the chat's files, in the same order. */
+  attachToMessage(ids: string[], userId: string, chatId: string, messageId: string, names: Array<string | null> = []): AttachmentRow[] {
+    const q = this.db.query("UPDATE attachments SET chat_id = ?, message_id = ?, position = ?, name = COALESCE(?, name) WHERE id = ? AND user_id = ? AND message_id IS NULL");
+    const parts = this.db.query("UPDATE attachments SET chat_id = ?, message_id = ? WHERE parent_id = ? AND user_id = ? AND message_id IS NULL");
     this.db.transaction(() => {
-      ids.forEach((id, i) => q.run(chatId, messageId, i, id, userId));
+      ids.forEach((id, i) => {
+        q.run(chatId, messageId, i, names[i] ?? null, id, userId);
+        parts.run(chatId, messageId, id, userId);
+      });
     })();
-    return this.db.query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE message_id = ? ORDER BY position, created_at, id").all(messageId);
+    return this.attachmentsOfMessage(messageId);
   }
 
   /** Uploads never sent with a message. Returns their files after deleting the rows. */
@@ -475,21 +514,35 @@ export class Store {
     return rows.map((r) => r.file);
   }
 
+  /** One that isn't sent yet, with what was made from it. Returns the files to remove. */
+  deleteWaiting(id: string, userId: string): string[] {
+    const a = this.getAttachment(id, userId);
+    if (!a || a.message_id || a.parent_id) return [];
+    const files = [a, ...this.partsOf(id)].map((r) => r.file);
+    this.db.query("DELETE FROM attachments WHERE id = ?1 OR parent_id = ?1").run(id);
+    return files;
+  }
+
+  setSteps(messageId: string, steps: string) {
+    this.db.query("UPDATE messages SET steps = ? WHERE id = ?").run(steps, messageId);
+  }
+
   // ---- files the model made (rows of text; nothing is on disk) ----
 
   /** All changes in a chat, over all its branches, without the texts. */
   fileRows(chatId: string): FileRow[] {
-    return this.db.query<FileRow, [string]>("SELECT id, message_id, seq, path, op, size, lines, versions, title, ref, created_at FROM files WHERE chat_id = ? ORDER BY seq").all(chatId);
+    return this.db.query<FileRow, [string]>("SELECT id, message_id, seq, path, op, size, lines, versions, title, ref, to_path, blob_id, by_user, created_at FROM files WHERE chat_id = ? ORDER BY seq").all(chatId);
   }
 
-  addFileRow(chatId: string, messageId: string, c: Pick<FileRow, "path" | "op" | "size" | "lines" | "ref"> & { content: string | null; versions: boolean | null; title?: string | null; created_at?: number }): FileRow {
+  addFileRow(chatId: string, messageId: string, c: NewChange & { size: number; lines: number; created_at?: number }): FileRow {
     const seq = (this.db.query<{ n: number | null }, [string]>("SELECT MAX(seq) AS n FROM files WHERE chat_id = ?").get(chatId)?.n ?? 0) + 1;
     const row: FileRow = {
       id: newId(), message_id: messageId, seq, path: c.path, op: c.op, size: c.size, lines: c.lines,
-      versions: c.versions === null ? null : c.versions ? 1 : 0, title: c.title ?? null, ref: c.ref, created_at: c.created_at ?? Date.now(),
+      versions: c.versions == null ? null : c.versions ? 1 : 0, title: c.title ?? null, ref: c.ref ?? null,
+      to_path: c.to_path ?? null, blob_id: c.blob_id ?? null, by_user: c.by_user ? 1 : 0, created_at: c.created_at ?? Date.now(),
     };
-    this.db.query(`INSERT INTO files (id, chat_id, message_id, seq, path, op, content, size, lines, versions, title, ref, created_at)
-      VALUES ($id, $chat_id, $message_id, $seq, $path, $op, $content, $size, $lines, $versions, $title, $ref, $created_at)`).run(named({ ...row, chat_id: chatId, content: c.content }));
+    this.db.query(`INSERT INTO files (id, chat_id, message_id, seq, path, op, content, size, lines, versions, title, ref, to_path, blob_id, by_user, created_at)
+      VALUES ($id, $chat_id, $message_id, $seq, $path, $op, $content, $size, $lines, $versions, $title, $ref, $to_path, $blob_id, $by_user, $created_at)`).run(named({ ...row, chat_id: chatId, content: c.content }));
     return row;
   }
 
@@ -498,17 +551,20 @@ export class Store {
   }
 
   fileBytes(chatId: string): number {
-    return this.db.query<{ n: number | null }, [string]>("SELECT SUM(size) AS n FROM files WHERE chat_id = ?").get(chatId)?.n ?? 0;
+    return this.db.query<{ n: number | null }, [string]>("SELECT SUM(size) AS n FROM files WHERE chat_id = ? AND content IS NOT NULL").get(chatId)?.n ?? 0;
   }
 
-  /** Copies the changes along a path to a branched chat; `messages`: old message id → new one. */
-  copyFileRows(fromChat: string, toChat: string, messages: ReadonlyMap<string, string>) {
+  /** Copies the changes along a path to a branched chat; `messages`: old message id → new one, `uploads`: the same for attachments. */
+  copyFileRows(fromChat: string, toChat: string, messages: ReadonlyMap<string, string>, uploads: ReadonlyMap<string, string>) {
     const ids = new Map<string, string>();
     for (const r of this.fileRows(fromChat)) {
       const message = messages.get(r.message_id);
       if (!message) continue;
       const content = this.fileText(fromChat, r.id)?.content ?? null;
-      const copy = this.addFileRow(toChat, message, { ...r, content, versions: r.versions === null ? null : r.versions === 1, ref: r.ref && (ids.get(r.ref) ?? null) });
+      const copy = this.addFileRow(toChat, message, {
+        ...r, content, versions: r.versions === null ? null : r.versions === 1, by_user: r.by_user === 1,
+        ref: r.ref && (ids.get(r.ref) ?? uploads.get(r.ref) ?? null), blob_id: r.blob_id && (uploads.get(r.blob_id) ?? null),
+      });
       ids.set(r.id, copy.id);
     }
   }

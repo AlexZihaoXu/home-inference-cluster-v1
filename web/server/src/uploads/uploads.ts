@@ -1,0 +1,305 @@
+// What people upload (INF-19): the original on the disk under a name of ours, in the folder of the images, and a row in
+// `attachments` that says what it is. Its bytes are looked at once, as they come: is it text, how many lines. Nothing in it is
+// opened, unpacked or run here.
+
+import { unlinkSync } from "node:fs";
+import { join } from "node:path";
+import { type AttachmentRow, newId, type Store } from "../db.ts";
+import { type Bytes, decode, letterEnd, LineCounter } from "../files/bytes.ts";
+import { binaryLabel, separatorOf, tableRows, textLabel } from "../files/kind.ts";
+import { uploadName } from "../files/paths.ts";
+import { type Encoding, Scanner } from "../files/scan.ts";
+import { looksSecret } from "../files/secret.ts";
+import type { PartPlace, Unit } from "../files/parts.ts";
+import type { Upload, UploadInfo } from "../files/state.ts";
+import type { FileLog } from "../files/tools.ts";
+import { HttpError, type Me } from "../http.ts";
+import { sniffImage } from "../images.ts";
+import type { Picture } from "../steps.ts";
+import { type Area, type Documents, type DocumentText, Unreadable } from "./documents.ts";
+import { Searches } from "./find.ts";
+
+const MIB = 1024 * 1024;
+export const UPLOAD_LIMITS = {
+  /** One file. */
+  file: 30 * MIB,
+  /** Files of one message, images among them. */
+  message: 20,
+  /** All that one person has here, with what was made from it. */
+  person: 1024 * MIB,
+  /** The text of a document. */
+  text: 40 * MIB,
+  /** Its pages, sheets, … */
+  parts: 5000,
+  /** A picture of a page. */
+  look: 5 * MIB,
+  /** Uploaded, but not sent yet (after an hour they are removed). */
+  waiting: 60,
+};
+/** What is kept with the row of how a text begins. */
+const HEAD = 16 * 1024;
+const ENCODINGS: Record<Encoding, string> = { "utf-8": "UTF-8", "utf-16le": "UTF-16", "utf-16be": "UTF-16", "windows-1252": "Windows-1252" };
+
+export const uploadOf = (a: AttachmentRow): Upload => ({ id: a.id, message_id: a.message_id, path: a.name ?? a.id, mime: a.mime, size: a.size, info: JSON.parse(a.info ?? "null") ?? { way: "picture", label: "Picture" }, created_at: a.created_at });
+export const pictureInfo = (mime: string): UploadInfo => ({ way: "picture", label: mime === "image/png" ? "PNG picture" : "JPEG picture" });
+
+const UNITS: readonly Unit[] = ["page", "sheet", "slide", "chapter", "file", "document"];
+/** One line of plain words. */
+const words = (v: unknown, most: number) => String(v ?? "").toWellFormed().replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim().slice(0, most).toWellFormed();
+
+/** Turns what a reader says into what is kept: the parts one after the other, and where each begins. */
+export function checkDocument(d: DocumentText, label: string, limits = UPLOAD_LIMITS): { info: UploadInfo; text: string } {
+  if (!UNITS.includes(d.unit) || !Array.isArray(d.parts) || !d.parts.length) throw new Unreadable("Nothing could be read in it.");
+  const cut = d.parts.length > limits.parts;
+  const names = new Set<string>();
+  const places: PartPlace[] = [];
+  const texts: string[] = [];
+  let [at, line, over] = [0, 1, cut];
+  for (const [i, p] of d.parts.slice(0, limits.parts).entries()) {
+    let text = String(p?.text ?? "").toWellFormed().replace(/\r\n?/g, "\n").replace(/\u0000/g, "");
+    let end = text.length;
+    while (end > 0 && text.charCodeAt(end - 1) === 10) end--;
+    text = text.slice(0, end);
+    const size = Buffer.byteLength(text, "utf-8");
+    if (at + size > limits.text) {
+      over = true;
+      break;
+    }
+    let name = words(p?.name, 100) || String(i + 1);
+    for (let n = 2; names.has(name.toLowerCase()); n++) name = `${name.replace(/ \(\d+\)$/, "")} (${n})`;
+    names.add(name.toLowerCase());
+    let [lines, columns] = [1, 1];
+    for (let k = text.indexOf("\n"); k !== -1; k = text.indexOf("\n", k + 1)) lines++;
+    if (d.unit === "sheet") {
+      let run = 1;
+      for (let k = 0; k < text.length; k++) {
+        const c = text.charCodeAt(k);
+        if (c === 9) columns = Math.max(columns, ++run);
+        else if (c === 10) run = 1;
+      }
+    }
+    places.push({ name, at, line, ...(d.unit === "sheet" ? { columns: text ? columns : 0 } : {}) });
+    texts.push(text);
+    at += size + 1;
+    line += lines;
+  }
+  if (!places.length) throw new Unreadable("Its text is too long to read.");
+  const text = texts.join("\n");
+  const lines = new LineCounter();
+  lines.add(Buffer.from(text, "utf-8"));
+  const count = Number(d.looks?.count);
+  const looks = d.looks && ["page", "slide", "picture"].includes(d.looks.kind) && count >= 1 ? { kind: d.looks.kind, count: Math.min(100_000, Math.floor(count)) } : undefined;
+  const notes = [...(Array.isArray(d.notes) ? d.notes : []).slice(0, 5).map((n) => words(n, 200)).filter(Boolean), ...(over ? ["It's very long: only the first part could be read."] : [])];
+  const start = text.slice(0, 20_000).replace(/\n{3,}/g, "\n\n").trim();
+  return {
+    text,
+    info: {
+      way: "document", label: words(d.label, 40) || label, how: words(d.how, 120), index: lines.index, apart: true, textSize: Buffer.byteLength(text, "utf-8"),
+      unit: d.unit, parts: places, ...(looks ? { looks } : {}), ...(notes.length ? { notes } : {}), head: start.slice(0, HEAD).toWellFormed(),
+    },
+  };
+}
+
+export class Uploads {
+  private readonly searches = new Searches();
+  constructor(private readonly store: Store, private readonly dir: string, private readonly documents: Documents, private readonly limits = UPLOAD_LIMITS) {}
+
+  bytes(file: string): Bytes {
+    const f = Bun.file(join(this.dir, file));
+    return { size: f.size, read: async (from, to) => (to > from ? new Uint8Array(await f.slice(from, to).arrayBuffer()) : new Uint8Array(0)) };
+  }
+
+  /** What was uploaded, for the files of this person's chat. */
+  forUser(userId: string): Pick<FileLog, "original" | "text" | "search" | "looks"> {
+    const row = (u: Upload) => {
+      const a = this.store.getAttachment(u.id, userId);
+      if (!a) throw new Error(`Could not read ${u.path}.`);
+      return a;
+    };
+    const textFile = (u: Upload) => {
+      const a = row(u);
+      return (u.info.apart ? (this.store.partOf(a.id, "text") ?? a) : a).file;
+    };
+    return {
+      original: (u) => this.bytes(row(u).file),
+      text: (u) => this.bytes(textFile(u)),
+      looks: (u, numbers, area, signal) => this.looks(u, numbers, area, userId, signal),
+      search: (files, query, signal) => this.searches.run({
+        query,
+        files: files.map(({ path, content, upload: u }) => {
+          if (!u) return { path, content };
+          const text = u.info.index !== undefined && query.mode !== "hex";
+          return { path, file: join(this.dir, text ? textFile(u) : row(u).file), binary: !text, ...(text && u.info.unit ? { places: { unit: u.info.unit, parts: u.info.parts! } } : {}) };
+        }),
+      }, signal),
+    };
+  }
+
+  /** Pages as pictures. Each is made once and kept with the file. */
+  async looks(u: Upload, numbers: number[], area: Area | null, userId: string, signal?: AbortSignal): Promise<Picture[]> {
+    const a = this.store.getAttachment(u.id, userId);
+    if (!a) throw new Error(`Could not read ${u.path}.`);
+    const part = (n: number) => `look ${n}${area ? ` ${[area.x, area.y, area.width, area.height].map((v) => Math.round(v * 1000)).join(" ")}` : ""}`;
+    const have = new Map(numbers.map((n) => [n, this.store.partOf(a.id, part(n))]));
+    const missing = numbers.filter((n) => !have.get(n));
+    if (missing.length) {
+      const until = AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]);
+      const made = await this.documents.pictures({ bytes: Bun.file(join(this.dir, a.file)), name: u.path.split("/").pop()!, label: u.info.label }, missing, area, until).catch((err: unknown) => {
+        if (signal?.aborted) throw new Error("Operation aborted");
+        if (err instanceof Unreadable) throw err;
+        console.error("uploads: making a picture failed:", err instanceof Error ? err.message.slice(0, 200) : "unknown");
+        throw new Error("The pictures couldn't be made. Use read for the text.");
+      });
+      for (const n of missing) {
+        const p = made.find((m) => m.number === n);
+        const kind = p && p.bytes.length <= this.limits.look ? sniffImage(p.bytes) : null;
+        if (!kind) throw new Error("The pictures couldn't be made. Use read for the text.");
+        const file = `${newId()}.${kind.ext}`;
+        await Bun.write(join(this.dir, file), p!.bytes);
+        // The chat may be gone by now, or someone else asked for the same page.
+        const now = this.store.getAttachment(a.id, userId);
+        const same = now && this.store.partOf(a.id, part(n));
+        const row: AttachmentRow = { id: newId(), user_id: userId, chat_id: now?.chat_id ?? null, message_id: now?.message_id ?? null, mime: kind.mime, size: p!.bytes.length, file, created_at: Date.now(), position: 0, name: null, info: null, parent_id: a.id, part: part(n) };
+        if (now && !same) this.store.insertAttachment(row);
+        else this.remove([file]);
+        if (!now) throw new Error(`Could not read ${u.path}.`);
+        have.set(n, same || row);
+      }
+    }
+    return numbers.map((n) => ({ id: have.get(n)!.id, mime: have.get(n)!.mime, size: have.get(n)!.size }));
+  }
+
+  /** Whether there is room for one more of this size. */
+  checkRoom(userId: string, size: number) {
+    const { bytes, waiting } = this.store.attachmentUse(userId);
+    if (waiting >= this.limits.waiting) throw new HttpError(429, "Too many files are waiting to be sent. Send or remove some first.");
+    if (bytes + size > this.limits.person) throw new HttpError(413, `Your files take ${Math.round(this.limits.person / MIB / 1024)} GB already, the most there is room for. Delete some old chats with files first.`);
+  }
+
+  /** Takes the body of a request as a file. */
+  async receive(req: Request, rawName: string, me: Me): Promise<{ row: AttachmentRow; upload: Upload; secret: boolean }> {
+    const most = `${this.limits.file / MIB} MB`;
+    const tooLarge = () => new HttpError(413, `This file is too large: the most is ${most}.`);
+    const said = Number(req.headers.get("content-length") ?? "0");
+    if (said > this.limits.file) throw tooLarge();
+    this.checkRoom(me.user.id, said);
+    const name = uploadName(rawName);
+    const id = newId();
+    const file = `${id}.bin`;
+    const made: string[] = [file];
+    const scanner = new Scanner();
+    let size = 0;
+    try {
+      const out = Bun.file(join(this.dir, file)).writer();
+      try {
+        if (req.body) for await (const p of req.body as unknown as AsyncIterable<Uint8Array>) {
+          size += p.length;
+          if (size > this.limits.file) throw tooLarge();
+          for (let i = 0; i < p.length; i += MIB) {
+            const part = p.subarray(i, i + MIB);
+            scanner.add(part);
+            out.write(part);
+            await out.flush();
+          }
+        }
+      } finally {
+        await out.end();
+      }
+      if (!size) throw new HttpError(400, "This file is empty.");
+      const seen = scanner.end();
+      const parts: AttachmentRow[] = [];
+      const starts = (s: string) => Buffer.from(seen.first.subarray(0, s.length)).toString("latin1") === s;
+      const row: AttachmentRow = { id, user_id: me.user.id, chat_id: null, message_id: null, mime: "application/octet-stream", size, file, created_at: Date.now(), position: 0, name, info: null, parent_id: null, part: null };
+      let info: UploadInfo;
+      const label = seen.encoding && !starts("%PDF-") ? (starts("{\\rtf") ? "Text document" : textLabel(name)) : binaryLabel(seen.first, name);
+      // Some are written as text, but not to be read like that.
+      const plain = seen.encoding !== null && !starts("%PDF-");
+      const read = !plain || ["Text document", "Notebook", "Mail"].includes(label) ? await this.document(file, name, label, req.signal) : null;
+      if (read?.text !== undefined) {
+        const text = `${newId()}.bin`;
+        made.push(text);
+        await Bun.write(join(this.dir, text), read.text);
+        info = { ...read.info, ...(seen.encoding === "utf-8" && plain ? { plain: true } : {}) };
+        parts.push({ ...row, id: newId(), size: info.textSize!, file: text, name: null, parent_id: id, part: "text" });
+      } else if (read && !plain) info = read.info;
+      else {
+        info = { way: "text", label, how: `Text in ${ENCODINGS[seen.encoding!]}` };
+        let text = file;
+        if (seen.index && !seen.oldMac) info.index = seen.index;
+        else {
+          text = `${newId()}.bin`;
+          made.push(text);
+          Object.assign(info, { apart: true, ...(await this.toUtf8(file, text, seen.encoding!)) });
+          parts.push({ ...row, id: newId(), size: info.textSize!, file: text, name: null, parent_id: id, part: "text" });
+        }
+        const head = await this.bytes(text).read(0, HEAD + 4);
+        info.head = decode(head.subarray(0, head.length <= HEAD ? head.length : letterEnd(head, HEAD))).replace(/^\uFEFF/, "");
+        const separator = separatorOf(name, info.head);
+        if (separator) info.columns = tableRows(info.head, separator, 1)[0]?.length;
+      }
+      row.info = JSON.stringify(info);
+      me.check();
+      this.checkRoom(me.user.id, size);
+      this.store.db.transaction(() => {
+        for (const r of [row, ...parts]) this.store.insertAttachment(r);
+      })();
+      return { row, upload: uploadOf(row), secret: info.way === "text" && looksSecret(name, info.head, ["Settings", "YAML", "TOML", "JSON"].includes(info.label)) };
+    } catch (err) {
+      this.remove(made);
+      throw err;
+    }
+  }
+
+  /** What a file that isn't text says. What comes back is checked like anything from outside. */
+  private async document(file: string, name: string, label: string, signal: AbortSignal): Promise<{ info: UploadInfo; text?: string }> {
+    let read: DocumentText | null;
+    try {
+      read = await this.documents.read({ bytes: Bun.file(join(this.dir, file)), name, label }, AbortSignal.any([signal, AbortSignal.timeout(60_000)]));
+    } catch (err) {
+      if (signal.aborted) throw err;
+      if (!(err instanceof Unreadable)) console.error("uploads: reading a document failed:", err instanceof Error ? err.message.slice(0, 200) : "unknown");
+      return { info: { way: "binary", label, problem: err instanceof Unreadable ? words(err.message, 300) : "It couldn't be read, only kept." } };
+    }
+    if (!read) return { info: { way: "binary", label } };
+    try {
+      return checkDocument(read, label, this.limits);
+    } catch (err) {
+      return { info: { way: "binary", label, problem: err instanceof Unreadable ? err.message : "It couldn't be read, only kept." } };
+    }
+  }
+
+  /** The text of a file in another encoding, as one of its own. */
+  private async toUtf8(from: string, to: string, encoding: Encoding): Promise<Pick<UploadInfo, "index" | "textSize">> {
+    const lines = new LineCounter();
+    const decoder = new TextDecoder(encoding);
+    const source = this.bytes(from);
+    const out = Bun.file(join(this.dir, to)).writer();
+    let [size, held] = [0, ""];
+    try {
+      for (let at = 0; at < source.size; at += MIB) {
+        const last = at + MIB >= source.size;
+        let s = held + decoder.decode(await source.read(at, at + MIB), { stream: !last });
+        held = !last && s.endsWith("\r") ? "\r" : ""; // its "\n" may come with the next piece
+        s = s.slice(0, s.length - held.length).replace(/\r\n?/g, "\n").replace(/\u0000/g, "\uFFFD");
+        const p = Buffer.from(s, "utf-8");
+        lines.add(p);
+        size += p.length;
+        out.write(p);
+        await out.flush();
+      }
+    } finally {
+      await out.end();
+    }
+    return { index: lines.index, textSize: size };
+  }
+
+  remove(files: readonly string[]) {
+    for (const f of files) {
+      try {
+        unlinkSync(join(this.dir, f));
+      } catch {
+        // already gone
+      }
+    }
+  }
+}

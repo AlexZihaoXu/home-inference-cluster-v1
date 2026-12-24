@@ -6,7 +6,9 @@ import { Feed } from "../src/feed.ts";
 import { Link, type Socket } from "../src/link.ts";
 import { plainText, type Block } from "../src/look.ts";
 import { Computer } from "../src/computer.ts";
+import { Programs } from "../src/programs.ts";
 import { Share, type Host } from "../src/share.ts";
+import { Watch } from "../src/watch.ts";
 import { Standin } from "./standin.ts";
 
 const KEY = "sk-inf-0123456789abcdef";
@@ -20,15 +22,16 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
   const computer = new Computer(join(dir, "hic", "state.json"));
   let s!: Share;
   const feed = new Feed({ say: (m) => s.say(m), branch: () => [{ type: "message", id: "1", parentId: null, timestamp: "", message: { role: "user", timestamp: 1, content: "hi" } }], secrets: () => [KEY] });
+  const programs = new Programs(), watch = new Watch({ programs, say: (m) => s.say(m), open: () => feed.open, secrets: () => [KEY], stop: (p) => programs.stop(p, "stopped") });
   const host: Host = {
     session: { id: "s1", name: () => "A name", folder: "/work/shop" }, now: () => ({ state: "idle", since: 5, ended: "done" }),
     facts: () => ({ model: "M", level: "high", context: { used: 1, size: 2 }, name: "A name" }),
     send: (t) => { did.push(`send ${t}`); return undefined; }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, rename: (n) => { did.push(`name ${n}`); },
     show: (b: Block | undefined) => { seen.push(b ? plainText(b) : "-"); }, changed: () => {}, ended: (b) => { did.push("ended"); seen.push(plainText(b)); void s.close("off"); },
   };
-  s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, host, ...more });
+  s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, watch, host, ...more });
   open.push(s);
-  return { s, did, seen, computer, feed, answer: async (m: Record<string, unknown>) => { const a = server.until((x) => x.t === "ack"); server.say(m); return a; } };
+  return { s, did, seen, computer, feed, programs, answer: async (m: Record<string, unknown>) => { const a = server.until((x) => x.t === "ack"); server.say(m); return a; } };
 }
 
 test("shared for the person whose key it is, and what they do from HIC gets into pi", async () => {
@@ -52,7 +55,7 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   expect(did.at(-1)).toBe("send a bred[2J2J\tc\nde");
   expect(await answer({ t: "answer", id: "6z", item: "q", text: "\u001b[2Jorders\u0007" })).toMatchObject({ ok: true });
   expect(did.at(-1)).toBe('answer q {"text":"orders"}');
-  expect(hello.can).toEqual(["name"]);
+  expect([hello.can, hello.running]).toEqual([["name", "programs"], 0]);
   expect(await answer({ t: "name", id: "7", text: " Fix\u001b[2J the\nlogin " })).toMatchObject({ ok: true });
   expect(did.at(-1)).toBe("name Fix the login");
   for (const [k, text] of ["", " \u202e", 5].entries()) expect(await answer({ t: "name", id: `7${k}`, text })).toMatchObject({ ok: false, why: "empty" });
@@ -216,3 +219,44 @@ test("how far the server is, and that it doesn't answer", async () => {
   expect(beats.at(-1)).toBeNull();
   await link.stop();
 });
+
+const shell = { shell: "/bin/bash", args: ["-c"] };
+test("commands in the background: how many is always told, which only to a page, and one is ended from there by its own name", async () => {
+  const { s, programs, answer } = share();
+  programs.on = { changed: () => s.sayPrograms() };
+  while (!s.up) await sleep(5);
+  const p = programs.start({ command: `API_KEY=${KEY} serve`, run: "echo up; sleep 30", cwd: tmpdir(), env: process.env, shell });
+  const told = server.until((m) => m.t === "state");
+  programs.background(p, "asked");
+  expect(await told).toEqual({ t: "state", state: "idle", since: 5, ended: "done", running: 1 });
+  expect(server.heard.some((m) => m.t === "programs")).toBe(false);
+  const list = server.until((m) => m.t === "programs");
+  server.say({ t: "open", viewer: "v" });
+  expect(await list).toEqual({ t: "programs", list: [{ id: "bg-1", command: "API_KEY=[hidden] serve", state: "running", ms: expect.any(Number) }] });
+  // Nothing that only looks like it: no process number, no part of a name, no object.
+  for (const [i, program] of [String(p.child.pid), p.child.pid, "1", "bg-01", "x bg-1", "bg-2", { id: "bg-1" }, undefined].entries()) expect(await answer({ t: "end", id: `n${i}`, program })).toMatchObject({ ok: false, why: "unknown" });
+  expect(p.ended).toBeUndefined();
+  const over = server.until((m) => m.t === "programs" && m.list[0].state === "stopped");
+  expect(await answer({ t: "end", id: "y", program: "bg-1" })).toEqual({ t: "ack", id: "y", ok: true });
+  await over;
+  expect([p.why, server.heard.filter((m) => m.t === "state").at(-1)!.running]).toEqual(["stopped", 0]);
+  expect(await answer({ t: "end", id: "z", program: "bg-1" })).toMatchObject({ ok: true }); // it has ended already
+});
+
+test("after a break the server hears again what runs, and what a page looked at isn't sent on", async () => {
+  const { s, programs } = share();
+  programs.on = { changed: () => s.sayPrograms() };
+  while (!s.up) await sleep(5);
+  const p = programs.start({ command: "x", run: "while true; do echo tick; sleep 0.05; done", cwd: tmpdir(), env: process.env, shell });
+  programs.background(p, "asked");
+  server.say({ t: "look", id: "l1", program: "bg-1" });
+  await server.until((m) => m.t === "out" && m.text.includes("tick"));
+  const hello = server.until((m) => m.t === "hello", 5000);
+  server.drop();
+  expect(await hello).toMatchObject({ running: 1 });
+  while (!s.up) await sleep(5);
+  const n = server.heard.filter((m) => m.t === "out").length;
+  await sleep(700);
+  expect(server.heard.filter((m) => m.t === "out").length).toBe(n);
+  await programs.stopAll("closed");
+}, 10_000);

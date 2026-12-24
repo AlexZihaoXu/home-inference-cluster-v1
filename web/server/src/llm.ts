@@ -20,12 +20,12 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { FILES_PROMPT } from "./files/prompt.ts";
 import { cleanTitle as fileTitle } from "./files/tools.ts";
 import type { NodePool, Reply } from "./nodes/pool.ts";
-import type { Pictures } from "./nodes/threads.ts";
+import { pictureRef, type Pictures } from "./nodes/threads.ts";
 import type { Caller } from "./node-queue.ts";
 import { PHOTOS_PROMPT } from "./photos/prompt.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
-import { TOOL_LIMIT_TEXT, type StepView, type StoredSteps } from "./steps.ts";
+import { type Picture, TOOL_LIMIT_TEXT, type StepView, type StoredSteps } from "./steps.ts";
 import { TOOLS_PROMPT } from "./web/tools.ts";
 import { widgetsPrompt } from "./widgets.ts";
 
@@ -157,7 +157,7 @@ export function toPiMessages(items: HistoryItem[], model: Model<"openai-completi
         const r = t.results.find((x) => x.id === c.id);
         const result: ToolResultMessage = {
           role: "toolResult", toolCallId: c.id, toolName: c.name, isError: r ? r.isError : true, timestamp: m.timestamp,
-          content: [{ type: "text", text: r ? r.content : "Not run: the reply was stopped." }],
+          content: [{ type: "text", text: r ? r.content : "Not run: the reply was stopped." }, ...(r?.pictures ?? []).map((p) => ({ type: "image", data: pictureRef(p.id), mimeType: p.mime }))],
         } as ToolResultMessage;
         out.push(result);
       }
@@ -350,11 +350,11 @@ export class NodeClient {
       } else if (ev.type === "tool_execution_start") {
         opts.sink.toolStart(ev.toolCallId);
       } else if (ev.type === "tool_execution_end") {
-        const r = ev.result as { content?: Array<{ type: string; text?: string }>; details?: { view?: StepView } } | undefined;
+        const r = ev.result as { content?: Array<{ type: string; text?: string }>; details?: { view?: StepView; pictures?: Picture[] } } | undefined;
         const content = (r?.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
         opts.sink.toolEnd({
           id: ev.toolCallId, name: ev.toolName, isError: ev.isError, content,
-          view: r?.details?.view ?? null, ms: typeof ev.durationMs === "number" ? Math.round(ev.durationMs) : null,
+          view: r?.details?.view ?? null, ...(r?.details?.pictures ? { pictures: r.details.pictures } : {}), ms: typeof ev.durationMs === "number" ? Math.round(ev.durationMs) : null,
         });
       }
     });

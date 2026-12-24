@@ -1,7 +1,7 @@
 // The files of a chat on the browser's side (INF-6): what kind they are, what a card says, and the state while a
 // reply is still running. No React here, so it can be tested with bun test.
 
-import type { FileCardInfo, FileDraft, FileInfo, Step } from "@/lib/api";
+import type { FileCardInfo, FileDraft, FileInfo, FileStepView, Step } from "@/lib/api";
 
 export type Kind = "page" | "document" | "drawing" | "table" | "code" | "text";
 
@@ -37,16 +37,34 @@ export function fileSize(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
+/** What an uploaded file is, in short: "Table, 151 kB, 3,000 lines". */
+export const aboutUpload = (f: Pick<FileInfo, "size" | "lines" | "upload">, lines = true): string =>
+  [f.upload!.label, fileSize(f.size), !lines ? "" : f.upload!.unit && f.upload!.unit !== "document" ? `${f.upload!.count!.toLocaleString("en-US")} ${f.upload!.unit}${f.upload!.count === 1 ? "" : "s"}` : f.lines ? linesLabel(f.lines) : ""].filter(Boolean).join(", ");
+
 /** A file step that changed something. */
 function changeOf(s: Step) {
   const v = s.view;
-  return s.status === "done" && v?.kind === "file" && !v.error && (v.op === "write" || v.op === "edit") && v.id ? { ...v, id: v.id } : null;
+  return s.status === "done" && v?.kind === "file" && !v.error && (v.op === "write" || v.op === "edit" || v.op === "copy") && v.id ? { ...v, id: v.id, path: v.op === "copy" && v.to ? v.to : v.path } : null;
+}
+
+/** A step that moved a file or a folder: takes what was under the old names to the new ones. */
+function moved<T extends { path: string }>(s: Step, all: Map<string, T>): boolean {
+  const m = s.view;
+  if (s.status !== "done" || m?.kind !== "file" || m.op !== "move" || !m.to || m.error) return false;
+  for (const [path, x] of [...all]) {
+    if (path !== m.path && !path.startsWith(`${m.path}/`)) continue;
+    all.delete(path);
+    const to = m.to + path.slice(m.path.length);
+    all.set(to, { ...x, path: to });
+  }
+  return true;
 }
 
 /** The chat's files with what the running reply has done so far on top. */
 export function withSteps(files: readonly FileInfo[], steps: readonly Step[]): FileInfo[] {
   const out = new Map(files.map((f) => [f.path, f]));
   for (const s of steps) {
+    if (moved(s, out)) continue;
     const v = changeOf(s);
     if (!v) continue;
     const old = out.get(v.path);
@@ -57,6 +75,8 @@ export function withSteps(files: readonly FileInfo[], steps: readonly Step[]): F
     out.set(v.path, {
       path: v.path, title: v.title ?? old?.title ?? null, id: v.id, size: v.size ?? 0, lines: v.lines ?? 0, versions, v: at, ask: null, deleted: false, at: 0,
       history: versions ? [...history, { id: v.id, at: 0, ...(v.added !== undefined ? { added: v.added, removed: v.removed } : {}) }] : [],
+      // A copy of something that isn't text to work on.
+      ...(v.op === "copy" && v.label ? { upload: out.get((s.view as FileStepView).path)?.upload } : {}),
     });
   }
   return [...out.values()];
@@ -66,10 +86,11 @@ export function withSteps(files: readonly FileInfo[], steps: readonly Step[]): F
 export function cardsOf(steps: readonly Step[]): FileCardInfo[] {
   const out = new Map<string, FileCardInfo>();
   for (const s of steps) {
+    if (moved(s, out)) continue;
     const v = changeOf(s);
     if (!v) continue;
     const old = out.get(v.path);
-    const created = v.created === true || old?.action === "created";
+    const created = v.created === true || v.op === "copy" || old?.action === "created";
     const counts = created || (v.added === undefined && old?.added === undefined) ? {} : { added: (old?.added ?? 0) + (v.added ?? 0), removed: (old?.removed ?? 0) + (v.removed ?? 0) };
     out.set(v.path, { path: v.path, action: created ? "created" : "edited", id: v.id, v: v.v ?? 1, ...counts });
   }
@@ -115,8 +136,8 @@ export const under = (path: string, title: string | null | undefined) => (title 
 
 /** The line under a card's title. */
 export function cardLine(card: FileCardInfo, file: FileInfo | undefined): string {
-  const parts = [under(card.path, file?.title), card.action];
+  const parts = [file?.upload?.label ?? under(card.path, file?.title), card.action];
   if (file?.versions && card.v > 1) parts.push(`version ${card.v}`);
   if (file?.deleted) parts.push("deleted since");
-  return parts.join(" · ");
+  return parts.join(", ");
 }

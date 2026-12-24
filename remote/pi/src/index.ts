@@ -17,6 +17,7 @@ import { Questions } from "./questions.ts";
 import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from "./remove.ts";
 import { Share, type Now } from "./share.ts";
 import { Waiting } from "./waiting.ts";
+import { Watch } from "./watch.ts";
 import { blockView, dialogView, draw, type Theme } from "./view.ts";
 
 /** What /reload would lose: the module is loaded again, the process stays. */
@@ -90,7 +91,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     });
     questions.wrap(c.ui as never);
     share = new Share({
-      setup, key, computer, feed: f, quiet: over !== undefined, again,
+      setup, key, computer, feed: f, watch, quiet: over !== undefined, again,
       host: {
         session: { id: c.sessionManager.getSessionId(), name: () => pi.getSessionName() ?? "", folder: c.cwd },
         now,
@@ -228,7 +229,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   const background = new Background(pi, {
     after: () => computer.background(), guide: join(folder, "skills", "background-commands", "SKILL.md").replaceAll("\\", "/"), ready: () => !compacting,
+    changed: () => share?.sayPrograms(),
   });
+  const watch = new Watch({ programs: background.programs, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, stop: (p) => background.stopByUser(p) });
   pi.registerMessageRenderer(NEWS, (m, options, theme) => {
     const said = (m.details as Said | undefined)?.said ?? [], more = options.expanded && typeof m.content === "string" ? m.content.split("\n") : [];
     return blockView([...look.newsBlock(said), ...(more.length > 0 ? [null, ...more.map((l) => (l ? { parts: [{ text: l, role: "dim" as const }] } : null))] : [])], theme as unknown as Theme) as never;
