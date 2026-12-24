@@ -8,6 +8,7 @@ here="$(cd "$(dirname "$0")/.." && pwd)"; name=inference-v1-python-test
 clean() { docker rm -f "$name" >/dev/null 2>&1 || true; docker network rm "$name" >/dev/null 2>&1 || true; }
 trap clean EXIT; clean
 docker build -q -t "$name" "$here" </dev/null
+docker run --rm --network none -e DENO_DIR=/tmp -e NO_COLOR=1 -v "$here:/src:ro" "$name" sh -c 'deno check -q --no-config --import-map=/src/imports.json /src/*.ts /src/test/*.ts' </dev/null
 docker network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated "$name" >/dev/null
 closed=(--read-only --cap-drop ALL --security-opt no-new-privileges:true --memory 2560m --memory-swap 2560m --cpus 2 --pids-limit 256)
 docker run -d --name "$name" --network "$name" --network-alias runner "${closed[@]}" "$name" </dev/null >/dev/null
