@@ -56,6 +56,9 @@ describe("what a file is", () => {
     }
     expect(["a.md", "b.CSV", "c.ipynb", "d.py", "e", "Dockerfile", "f.srt", "g.ics", "h.eml", "i.pdf"].map(textLabel)).toEqual(["Markdown", "Table", "Notebook", "Code", "Text", "Code", "Subtitles", "Calendar", "Mail", "Text"]);
   });
+  test("a name that ends like something every object has", () => {
+    for (const e of ["__proto__", "constructor", "toString"]) expect([textLabel(`a.${e}`), binaryLabel(Buffer.from("PK\x03\x04"), `a.${e}`)]).toEqual(["Text", "Zip archive"]);
+  });
   test("tables: the separator and the cells", () => {
     expect(separatorOf("a.csv", "a;b;c\n1,5;2;3")).toBe(";");
     expect(separatorOf("a.tsv", "a,b")).toBe("\t");

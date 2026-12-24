@@ -16,7 +16,7 @@ const LANGS: Record<string, string> = {
 };
 const extOf = (path: string) => /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
 export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-export const langOf = (path: string) => (nameOf(path).toLowerCase() === "dockerfile" ? "docker" : (LANGS[extOf(path)] ?? ""));
+export const langOf = (path: string) => (nameOf(path).toLowerCase() === "dockerfile" ? "docker" : (Object.hasOwn(LANGS, extOf(path)) ? LANGS[extOf(path)]! : ""));
 
 export function kindOf(path: string): Kind {
   const e = extOf(path);

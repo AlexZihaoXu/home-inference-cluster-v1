@@ -25,9 +25,11 @@ export function binaryLabel(b: Uint8Array, name: string): string {
   if (at(b, 0, "RIFF")) return at(b, 8, "WEBP") ? "WebP picture" : at(b, 8, "WAVE") ? "Audio" : at(b, 8, "AVI ") ? "Video" : "Binary file";
   if (at(b, 4, "ftyp")) return at(b, 8, "hei") || at(b, 8, "mif1") ? "HEIC picture" : at(b, 8, "avif") ? "AVIF picture" : at(b, 8, "M4A") ? "Audio" : "Video";
   if (at(b, 0, "MZ")) return "Windows program";
-  if (at(b, 0, "PK\x03\x04") || at(b, 0, "PK\x05\x06")) return ZIPS[extOf(name)] ?? "Zip archive";
+  if (at(b, 0, "PK\x03\x04") || at(b, 0, "PK\x05\x06")) return of(ZIPS, extOf(name)) ?? "Zip archive";
   return MAGIC.find(([, place, magic]) => at(b, place, magic))?.[0] ?? "Binary file";
 }
+/** Only what is on the list: every object also has a "constructor", and a file can be named like that. */
+const of = (list: Record<string, string>, key: string) => (Object.hasOwn(list, key) ? list[key] : undefined);
 /** Formats that are a zip inside: the name tells them apart until the converter has looked. */
 const ZIPS: Record<string, string> = {
   docx: "Word document", xlsx: "Excel workbook", xlsm: "Excel workbook", pptx: "PowerPoint slides", odt: "Text document", ods: "Spreadsheet", odp: "Slides", epub: "E-book",
@@ -44,7 +46,7 @@ export const extOf = (name: string) => /\.([^./]+)$/.exec(name)?.[1]?.toLowerCas
 
 export function textLabel(name: string): string {
   const e = extOf(name);
-  return TEXTS[e] ?? (CODE.has(e) || /(^|\/)(dockerfile|makefile)$/i.test(name) ? "Code" : "Text");
+  return of(TEXTS, e) ?? (CODE.has(e) || /(^|\/)(dockerfile|makefile)$/i.test(name) ? "Code" : "Text");
 }
 /** What stands between the columns of a table; null: it isn't one. */
 export const separatorOf = (name: string, beginning: string): string | null => {
