@@ -3,6 +3,7 @@
 // pasted becomes a file.
 
 import { FileChip } from "@/files/FileChip";
+import { FileMenu } from "@/files/FileMenu";
 import { api, type UploadView } from "@/lib/api";
 import { useFileDrop } from "@/lib/file-drop";
 import { dropDraft, keepDraft, keptDraft } from "@/lib/draft";
@@ -167,6 +168,12 @@ export const Composer = memo(function Composer({
     setImages((list) => list.filter((x) => x.key !== i.key));
   };
 
+  const canRetry = (i: PendingFile) => !!i.error && !!i.file && i.file.size <= MAX_BYTES;
+  const again = (i: PendingFile) => {
+    const s = sent.current.get(i.key);
+    if (s) sendFile(i.key, s.file);
+  };
+
   const dragged = useFileDrop(area, addFiles);
 
   const uploading = images.some((i) => i.id === null && !i.error);
@@ -249,13 +256,13 @@ export const Composer = memo(function Composer({
         <div className="flex flex-wrap gap-2 px-3 pt-3">
           <ImagePreview images={pictures.map((i) => ({ src: i.preview, alt: "Image to send" }))} at={preview} onAt={setPreview} />
           {images.map((img) => img.file ? (
-            <FileChip
-              key={img.key} path={img.file.name} size={img.file.size} upload={img.file.upload} progress={img.file.progress} error={img.error}
-              onOpen={img.error && img.file.size <= MAX_BYTES ? () => { const s = sent.current.get(img.key); if (s) sendFile(img.key, s.file); } : undefined}
+            <FileMenu key={img.key} about={{ kind: "waiting", failed: canRetry(img) }} onRetry={() => again(img)} onRemove={() => remove(img)}><FileChip
+              path={img.file.name} size={img.file.size} upload={img.file.upload} progress={img.file.progress} error={img.error}
+              onOpen={canRetry(img) ? () => again(img) : undefined}
               onRemove={() => remove(img)}
-            />
+            /></FileMenu>
           ) : (
-            <div key={img.key} className="relative size-16 overflow-hidden rounded-xl border bg-muted">
+            <FileMenu key={img.key} about={{ kind: "waiting", failed: false }} onRemove={() => remove(img)}><div className="has-menu relative size-16 overflow-hidden rounded-xl border bg-muted data-[state=open]:ring-[3px] data-[state=open]:ring-ring/50">
               {img.preview ? (
                 <button type="button" aria-label="Show the image large" onClick={() => setPreview(pictures.indexOf(img))} className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
                   <img src={img.preview} alt="" className={cn("size-full object-cover", !img.id && "opacity-50")} />
@@ -272,7 +279,7 @@ export const Composer = memo(function Composer({
               >
                 <XIcon className="size-3" />
               </button>
-            </div>
+            </div></FileMenu>
           ))}
         </div>
       )}

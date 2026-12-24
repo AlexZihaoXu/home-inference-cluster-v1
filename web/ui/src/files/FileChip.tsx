@@ -4,11 +4,12 @@
 import type { UploadView } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { XIcon } from "lucide-react";
+import type { ComponentProps } from "react";
 import { FileTile } from "./FileIcon";
 import { fileSize, nameOf } from "./model";
 import "./files.css";
 
-export function FileChip({ path, size, upload, progress, error, open, onOpen, onRemove }: {
+export function FileChip({ path, size, upload, progress, error, open, onOpen, onRemove, ...more }: {
   path: string;
   size: number;
   upload?: UploadView;
@@ -20,12 +21,12 @@ export function FileChip({ path, size, upload, progress, error, open, onOpen, on
   /** With an error: tries again. */
   onOpen?: () => void;
   onRemove?: () => void;
-}) {
+} & Omit<ComponentProps<"div">, "children">) {
   const name = nameOf(path);
   const sending = progress !== undefined && progress !== null && !error;
   const line = error ? error : sending ? (progress < 1 ? `${Math.round(progress * 100)}% of ${fileSize(size)}` : "Reading…") : `${upload ? `${upload.label}, ` : ""}${fileSize(size)}`;
   return (
-    <div className="file-chip" data-open={open || undefined} data-error={error ? true : undefined}>
+    <div {...more} className="file-chip" data-open={open || undefined} data-error={error ? true : undefined}>
       <button type="button" className="file-card-button" disabled={!onOpen || sending} aria-pressed={open} aria-label={error ? `Try ${name} again` : open ? `Close ${name}` : `Open ${name}`} onClick={onOpen} />
       <FileTile path={path} upload={upload} small />
       <span className="file-chip-text">

@@ -14,7 +14,7 @@ export interface Sharing {
 }
 
 /** `file`: the version on screen, `old` if there's a newer one. Null for an incognito chat: its files can't be shared. */
-export function useSharing({ chatId, path, name, file, old, deleted, incognito }: { chatId: string; path: string; name: string; file: string | null; old: boolean; deleted: boolean; incognito: boolean }): Sharing | null {
+export function useSharing({ chatId, path, name, file, old, deleted, incognito, onClosed }: { /** The window was closed, and has faded. */ onClosed?: () => void; chatId: string; path: string; name: string; file: string | null; old: boolean; deleted: boolean; incognito: boolean }): Sharing | null {
   const [state, setState] = useState<{ share: Share | null; publicLinks: boolean } | null>(null);
   const [open, setOpen] = useState(false);
   const turn = useRef(0);
@@ -42,7 +42,10 @@ export function useSharing({ chatId, path, name, file, old, deleted, incognito }
     window: (
       <ShareWindow
         open={open && !!state}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          setOpen(false);
+          if (onClosed) setTimeout(onClosed, 250);
+        }}
         chatId={chatId}
         name={name}
         file={file}

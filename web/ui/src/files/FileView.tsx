@@ -35,9 +35,13 @@ export interface FileViewProps {
   onTarget: (t: Target) => void;
   onRestore: (path: string, version: string) => Promise<boolean>;
   onClose: () => void;
+  /** Back to the list of all files. (On a phone the arrow does that.) */
+  onList?: () => void;
 }
 
-export function FileView({ chatId, incognito, target, file, draft, compact, busy, onTarget, onRestore, onClose }: FileViewProps) {
+export const ToList = ({ onList }: { onList?: () => void }) => (onList ? <Tool label="All files" onClick={onList}><ArrowLeftIcon className="size-4" /></Tool> : null);
+
+export function FileView({ chatId, incognito, target, file, draft, compact, busy, onTarget, onRestore, onClose, onList }: FileViewProps) {
   const { path } = target;
   const preview = hasPreview(path);
   const [code, setCode] = useState(!preview);
@@ -71,7 +75,7 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
   return (
     <div className="file-view" data-compact={compact || undefined}>
       <header className="file-head">
-        {compact ? <Tool label="Back" big onClick={onClose}><ArrowLeftIcon className="size-5" /></Tool> : viewSwitch}
+        {compact ? <Tool label="Back" big onClick={onClose}><ArrowLeftIcon className="size-5" /></Tool> : <><ToList onList={onList} />{viewSwitch}</>}
         <div className="file-name">
           <span className="file-name-title" title={path}>{title || name}</span>
           {title && !compact && <Fits>{name}</Fits>}
