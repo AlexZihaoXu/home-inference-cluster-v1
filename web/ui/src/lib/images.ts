@@ -89,7 +89,7 @@ export async function prepareImage(file: File): Promise<File> {
     }
   }
   if (type && !type.startsWith("image/") && type !== "application/octet-stream") {
-    throw new ImageError(`${file.name || "That file"} isn't an image. Only images can be attached.`);
+    throw new ImageError(`${file.name || "That file"} isn't an image.`);
   }
   const bmp = await decode(file, file.name);
   try {

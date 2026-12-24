@@ -6,14 +6,12 @@ import type { FileStepView, Source, Step } from "@/lib/api";
 import { Changes } from "@/files/Changes";
 import { fileSize } from "@/files/model";
 import { hostOf } from "@/lib/steps";
-import type { SummaryPart } from "@/lib/timeline";
+import { stepKind, type SummaryPart } from "@/lib/timeline";
 import { BrainIcon } from "./icons/BrainIcon";
-import { FolderTreeIcon } from "./icons/FolderTreeIcon";
-import { ScanTextIcon } from "./icons/ScanTextIcon";
-import { WritingIcon } from "./icons/WritingIcon";
 import { SiteIcon } from "./SourceChip";
+import { StepIcon, wordsOf } from "./step-looks";
 import { cn } from "@/lib/utils";
-import { ChevronRightIcon, CircleSlashIcon, FilePenIcon, FileTextIcon, FolderIcon, GlobeIcon, ListIcon, LoaderCircleIcon, SearchIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { ChevronRightIcon, FilePenIcon, GlobeIcon, ListIcon, SearchIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 const int = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -50,44 +48,22 @@ function ExternalLink({ href, className, children }: { href: string; className?:
   );
 }
 
-function label(step: Step): { verb: string; what: string } {
-  const v = step.view;
-  if (step.name === "web_search") {
-    const q = v?.kind === "search" ? v.query : String(step.args.query ?? "");
-    const verb = step.skipped ? "Skipped" : step.status === "running" ? "Searching" : step.status === "error" ? "Search failed" : "Searched";
-    return { verb, what: q };
-  }
-  if (step.name === "open_page") {
-    const url = v?.kind === "page" ? (v.finalUrl ?? v.url) : String(step.args.url ?? "");
-    const verb = step.skipped ? "Skipped" : step.status === "running" ? "Reading" : step.status === "error" ? "Couldn't read" : "Read";
-    return { verb, what: hostOf(url) };
-  }
-  const file = fileVerbs(step);
-  if (file) {
-    const verb = step.skipped ? "Skipped" : step.status === "running" ? file[0] : step.status === "error" ? (v ? file[2] : "Not finished") : file[1];
-    return { verb, what: v?.kind === "file" ? v.path : String(step.args.path ?? "") };
-  }
-  return { verb: step.skipped ? "Skipped" : step.status === "running" ? "Running" : "Ran", what: step.name };
-}
-
-/** A file step: while it runs, done, and when it didn't work. */
-function fileVerbs(step: Step): [string, string, string] | null {
-  switch (step.name) {
-    case "write": return ["Writing", step.view?.kind === "file" && step.view.created === false ? "Rewrote" : "Created", "Couldn't write"];
-    case "edit": return ["Editing", "Edited", "Couldn't edit"];
-    case "read": return ["Reading", "Read", "Couldn't read"];
-    case "ls": return ["Listing files", "Listed files", "Couldn't list files"];
-    case "delete": return ["Asking to delete", "Asked to delete", "Couldn't ask to delete"];
-    default: return null;
-  }
-}
-const FILE_ICONS: Record<FileStepView["op"], typeof GlobeIcon> = { write: FilePenIcon, edit: FilePenIcon, read: FileTextIcon, ls: FolderIcon, delete: Trash2Icon };
 const some = (n: number, one: string, many: string) => `${int(n)} ${n === 1 ? one : many}`;
 
 function FileDetails({ v }: { v: FileStepView }) {
   if (v.error) return <p className="break-words">{v.error}</p>;
-  const parts = [v.edits ? some(v.edits, "change", "changes") : null, v.lines !== undefined ? some(v.lines, "line", "lines") : null, v.size !== undefined ? fileSize(v.size) : null].filter(Boolean);
-  return <p>{v.op === "delete" ? "It stays until you say so." : parts.join(" · ") || "Done."}</p>;
+  const parts = [v.edits ? some(v.edits, "change", "changes") : null, v.lines !== undefined && !v.note ? some(v.lines, "line", "lines") : null, v.size !== undefined ? fileSize(v.size) : null].filter(Boolean);
+  if (v.op === "delete") return <p>{v.folder ? `With ${some(v.folder, "file", "files")} in it. ` : ""}It stays until you say so.</p>;
+  return (
+    <>
+      <p>{v.note ?? (parts.join(", ") || "Done.")}</p>
+      {!!v.pictures?.length && (
+        <div className="flex flex-wrap gap-2 pt-1.5 pb-0.5">
+          {v.pictures.map((id) => <img key={id} src={`/api/attachments/${id}`} alt="What the model saw" loading="lazy" className="h-32 max-w-full rounded-lg border bg-white object-contain" />)}
+        </div>
+      )}
+    </>
+  );
 }
 
 /** A page that couldn't be read, in plain words. */
@@ -103,7 +79,7 @@ export function pageProblem(error: string): string {
 function StepDetails({ step }: { step: Step }) {
   const v = step.view;
   if (step.skipped) return <p>Not run: this reply had used all its steps.</p>;
-  if (!v) return <p>{step.status === "running" ? "Working…" : fileVerbs(step) ? "Stopped before it was finished, so nothing was changed." : "No details."}</p>;
+  if (!v) return <p>{step.status === "running" ? "Working…" : stepKind(step) === "file" ? "Stopped before it was finished, so nothing was changed." : "No details."}</p>;
   if (v.kind === "file") return <FileDetails v={v} />;
   if (v.error) {
     if (v.kind === "search") return <p className="break-words">{`The search didn't work: ${v.error}.`}</p>;
@@ -125,7 +101,7 @@ function StepDetails({ step }: { step: Step }) {
             </ExternalLink>
             <span className="block truncate text-[12px]">
               {hostOf(r.url)}
-              {r.published ? ` · ${r.published}` : ""}
+              {r.published ? `, ${r.published}` : ""}
             </span>
           </li>
         ))}
@@ -151,28 +127,14 @@ function StepDetails({ step }: { step: Step }) {
 /** `live`: its reply is being written right now. */
 export function StepLine({ step, live }: { step: Step; live?: boolean }) {
   const [appears] = useState(!!live);
-  const lists = step.name === "ls" && !step.skipped && step.status !== "error";
-  const { verb, what } = label(step);
+  const { verb, what } = wordsOf(step);
   const running = step.status === "running";
-  // What it does right now, as a moving icon.
-  const searching = running && step.name === "web_search";
-  const reading = running && (step.name === "open_page" || step.name === "read");
-  const writing = running && (step.name === "write" || step.name === "edit");
-  const Icon = step.name === "web_search" && (searching || (!step.skipped && step.status !== "error"))
-    ? SearchIcon
-    : running
-      ? LoaderCircleIcon
-      : step.skipped
-        ? CircleSlashIcon
-        : step.status === "error"
-          ? TriangleAlertIcon
-          : (FILE_ICONS[step.name as FileStepView["op"]] ?? GlobeIcon);
   return (
     <Collapsible className="not-prose min-w-0">
       <CollapsibleTrigger disabled={running} className={cn(ROW, "disabled:hover:text-muted-foreground")}>
-        {writing ? <WritingIcon on className="size-3.5 shrink-0" /> : reading ? <ScanTextIcon on className="size-3.5 shrink-0" /> : lists ? <FolderTreeIcon draws={appears} className="size-3.5 shrink-0" /> : <Icon className={cn("size-3.5 shrink-0", searching ? "searching" : running && "animate-spin")} aria-hidden />}
-        <span className={cn("shrink-0", running && "shimmer-text")}>{what ? `${verb}:` : verb}</span>
-        <span className="min-w-0 truncate">{what}</span>
+        <StepIcon step={step} live={appears} />
+        <span className={cn("shrink-0", running && "shimmer-text")}>{verb}</span>
+        {what && <span className="min-w-0 truncate">{what}</span>}
         {step.view?.kind === "file" && <Changes added={step.view.added} removed={step.view.removed} className="shrink-0" />}
         {!running && <RowChevron />}
       </CollapsibleTrigger>

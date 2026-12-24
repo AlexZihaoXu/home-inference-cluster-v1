@@ -62,7 +62,7 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
   const bar = old || !!file?.deleted;
   const name = nameOf(path);
   const title = draft?.title ?? file?.title;
-  const state = draft && target.id === null ? `${draft.name === "edit" ? "Editing" : "Writing"}${draft.lines ? ` · ${linesLabel(draft.lines)}` : draft.added || draft.removed ? "" : "…"}` : null;
+  const state = draft && target.id === null ? `${draft.name === "edit" ? "Editing" : "Writing"}${draft.lines ? `, ${linesLabel(draft.lines)}` : draft.added || draft.removed ? "" : "…"}` : null;
   const canReload = kindOf(path) === "page" && !asCode;
   const versions = !!file && file.versions && file.history.length > 1 && !state;
   const share = useSharing({ chatId, path, name: title || name, file: state ? null : id, old, deleted: !!file?.deleted, incognito });
@@ -74,7 +74,7 @@ export function FileView({ chatId, incognito, target, file, draft, compact, busy
         {compact ? <Tool label="Back" big onClick={onClose}><ArrowLeftIcon className="size-5" /></Tool> : viewSwitch}
         <div className="file-name">
           <span className="file-name-title" title={path}>{title || name}</span>
-          {title && !compact && <span className="file-name-path">{name}</span>}
+          {title && !compact && <Fits>{name}</Fits>}
           {state ? <><span className="file-name-line shimmer-text" role="status">{state}</span><Changes added={draft?.added} removed={draft?.removed} className="file-name-line" /></>
             : versions ? <VersionMenu file={file} at={at} compact={compact} onPick={(v) => onTarget({ path, id: v === file.id ? null : v })} />
             : compact && <span className="file-name-line">{under(path, title)}</span>}
@@ -141,6 +141,9 @@ function OldBar({ file, at, deleted, busy, onLatest, onRestore }: { file: FileIn
     </div>
   );
 }
+
+/** Small print beside the name in the bar: whole, or not at all. */
+export const Fits = ({ title, children }: { title?: string; children: ReactNode }) => <span className="file-name-fits"><span className="file-name-path" title={title}>{children}</span></span>;
 
 export function Tool({ label, onClick, disabled, big, children }: { label: string; onClick: () => void; disabled?: boolean; big?: boolean; children: ReactNode }) {
   const button = (
@@ -240,8 +243,8 @@ function VersionMenu({ file, at, compact, onPick }: { file: FileInfo; at: number
               return (
                 <DropdownMenuItem key={h.id} className={cn("cursor-pointer gap-2 rounded-[10px] px-2.5", compact ? "min-h-[48px]" : "py-1.5")} onSelect={() => onPick(h.id)}>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] leading-5">Version {n}{h.id === file.id && !file.deleted ? <span className="text-muted-foreground"> · current</span> : null}</span>
-                    <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">{h.at ? separatorLabel(h.at) : "Just now"}{h.restored ? ` · from version ${h.restored}` : ""}</span>
+                    <span className="block text-[14px] leading-5">Version {n}{h.id === file.id && !file.deleted ? <span className="text-muted-foreground">, current</span> : null}</span>
+                    <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">{h.at ? separatorLabel(h.at) : "Just now"}{h.restored ? `, from version ${h.restored}` : ""}</span>
                   </span>
                   <Changes bars added={h.added} removed={h.removed} />
                   {n === at && <CheckIcon className="size-4" />}

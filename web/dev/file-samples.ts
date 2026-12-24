@@ -207,5 +207,12 @@ export const FILE_PLANS: FilePlan[] = [
   { key: "/longfile", about: "a long document, then reads it back in parts", rounds: [{ calls: [write("long.md", LONG)] }, { calls: [{ name: "read", args: { path: "long.md" } }] }, { calls: [{ name: "read", args: { path: "long.md", offset: 700, limit: 20 } }, { name: "ls", args: {} }] }], answer: "The document is there, and I checked it." },
   { key: "/deletefile", about: "asks to delete snake.html", rounds: [{ calls: [{ name: "delete", args: { path: "snake.html" } }] }], answer: "I can delete snake.html. Please confirm below." },
   { key: "/badfiles", about: "file calls that go wrong, then one that works", rounds: [{ calls: [write("../etc/passwd", "x"), edit("missing.md", ["a", "b"]), write("report.pdf", "x")] }, { calls: [write("report.md", "# Report\n\nIt worked in the end.\n")] }], answer: "Two names didn't work, so it's in report.md." },
+  // For uploads/notes.md, uploads/server.log and uploads/photo.png (INF-19): every tool once, one that goes wrong, and folders.
+  { key: "/tour", about: "every file tool on notes.md, server.log and photo.png (add them first)", rounds: [
+    { say: "I'll look through your files first.", calls: [{ name: "ls", args: {} }, { name: "read", args: { path: "uploads/server.log", offset: 1200, limit: 40 } }, { name: "search", args: { query: "error", path: "*.log" } }, { name: "view", args: { path: "uploads/photo.png" } }] },
+    { calls: [edit("uploads/notes.md", ["a", "b"])] },
+    { calls: [{ name: "copy", args: { path: "uploads/notes.md", to: "work/notes.md" } }, write("work/draft/summary.md", "# Summary\n\nThree errors, all in the evening.\n"), { name: "move", args: { path: "work/notes.md", to: "work/plan.md" } }] },
+    { calls: [{ name: "delete", args: { path: "work/draft" } }] },
+  ], answer: "Your log has a few errors, all in the evening. I put a copy of your notes in work/plan.md, and I'd delete the drafts folder." },
   { key: "/silentfile", about: "makes a file and says nothing", rounds: [{ calls: [write("quiet.md", "# Quiet\n\nNo words with it.\n")] }], answer: "" },
 ];

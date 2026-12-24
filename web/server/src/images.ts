@@ -6,12 +6,29 @@ import type { AttachmentRow } from "./db.ts";
 import { HttpError } from "./http.ts";
 
 const MIB = 1024 * 1024;
+
+const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.slice(from, to));
+const IMAGE_TYPES: Array<{ mime: string; ext: string; test: (b: Uint8Array) => boolean }> = [
+  { mime: "image/png", ext: "png", test: (b) => b[0] === 0x89 && ascii(b, 1, 4) === "PNG" },
+  { mime: "image/jpeg", ext: "jpg", test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  // PNG and JPEG only: the node and engine refuse WebP and others. The browser converts them first.
+];
+
+/** The image type from the file's first bytes (the browser's claim isn't trusted). */
+export function sniffImage(bytes: Uint8Array): { mime: string; ext: string } | null {
+  if (bytes.length < 12) return null;
+  const t = IMAGE_TYPES.find((t) => t.test(bytes));
+  return t ? { mime: t.mime, ext: t.ext } : null;
+}
 /** One message's images. As base64 that is 27 MiB of the 32 that a node takes (docs/node-api.md, max_body_mib). */
 export const MESSAGE_IMAGES = 20 * MIB;
 /** All images of a chat that are sent to the model: the newest ones that fit. */
 export const CHAT_IMAGES = 20 * MIB;
 /** Images on their way to the nodes at the same time; the others wait. The server has 1 GiB. */
 const ALL_IMAGES = 24 * MIB;
+
+/** What a request can hold of them, with those that tools showed in this reply. */
+export const REQUEST_IMAGES = 23 * MIB;
 
 type Image = Pick<AttachmentRow, "id" | "size">;
 const total = (images: readonly Image[]) => images.reduce((n, a) => n + a.size, 0);

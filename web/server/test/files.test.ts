@@ -10,8 +10,11 @@ import { createApp, type App } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
 import { MIGRATIONS, Store } from "../src/db.ts";
 import { applyEdits, prepareEditArguments } from "../src/files/edit-diff.ts";
-import { countLines, readLines } from "../src/files/lines.ts";
+import { bytesOf, lineIndexOf } from "../src/files/bytes.ts";
+import { countLines } from "../src/files/lines.ts";
+import { Finder } from "../src/files/find.ts";
 import { cleanPath } from "../src/files/paths.ts";
+import { readText, said } from "../src/files/reading.ts";
 import { fileNote, Files, type FileRow } from "../src/files/state.ts";
 import { cleanTitle, FileSpace, LIMITS, listFolder, makeFileTools, shortArgs, type FileLog, type Limits } from "../src/files/tools.ts";
 import { systemPrompt, type HistoryItem, type NodeClient } from "../src/llm.ts";
@@ -93,30 +96,55 @@ describe("edits (pi's rules)", () => {
 
 describe("reading", () => {
   const text = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join("\n");
-  test("offset and limit", () => {
-    expect(readLines(text)).toBe(text);
-    expect(readLines(text, 9)).toBe("line 9\nline 10");
-    expect(readLines(text, 2, 2)).toBe("line 2\nline 3\n\n[7 more lines in file. Use offset=4 to continue.]");
-    expect(readLines(text, 9, 50)).toBe("line 9\nline 10");
-    expect(() => readLines(text, 11)).toThrow("Offset 11 is beyond end of file (10 lines total)");
-    expect(readLines("")).toBe("");
+  const readLines = async (t: string, offset?: number, limit?: number, position?: number) => said(await readText(bytesOf(t), lineIndexOf(t), { offset, limit, position }));
+  test("offset and limit", async () => {
+    expect(await readLines(text)).toBe(text);
+    expect(await readLines(text, 9)).toBe("line 9\nline 10");
+    expect(await readLines(text, 2, 2)).toBe("line 2\nline 3\n\n[7 more lines in file. Use offset=4 to continue.]");
+    expect(await readLines(text, 9, 50)).toBe("line 9\nline 10");
+    expect(await readLines(`${text}\n`, 9, 2)).toBe("line 9\nline 10\n");
+    expect(readLines(text, 11)).rejects.toThrow("Offset 11 is beyond end of file (10 lines total)");
+    expect(await readLines("")).toBe("");
   });
-  test("long ones are cut at whole lines and say how to go on", () => {
+  test("long ones are cut at whole lines and say how to go on", async () => {
     const many = Array.from({ length: 2500 }, (_, i) => `l${i + 1}`).join("\n");
-    expect(readLines(many)).toEndWith("l2000\n\n[Showing lines 1-2000 of 2500. Use offset=2001 to continue.]");
-    expect(readLines(many, 2001)).toEndWith("l2500");
+    expect(await readLines(many)).toEndWith("l2000\n\n[Showing lines 1-2000 of 2500. Use offset=2001 to continue.]");
+    expect(await readLines(many, 2001)).toEndWith("l2500");
     const wide = Array.from({ length: 100 }, () => "é".repeat(500)).join("\n");
-    expect(readLines(wide)).toMatch(/\[Showing lines 1-51 of 100 \(50\.0KB limit\)\. Use offset=52 to continue\.\]$/);
-    expect(readLines("x".repeat(60_000) + "\nnext")).toMatch(/\[Line 1 is 58\.6KB, over the 50\.0KB limit; only its start is shown\. Use offset=2 to continue\.\]$/);
-    expect(readLines(Array.from({ length: 2000 }, () => "a").join("\n") + "\n")).not.toContain("Showing");
+    expect(await readLines(wide)).toMatch(/\[Showing lines 1-51 of 100 \(50\.0KB limit\)\. Use offset=52 to continue\.\]$/);
+    expect(await readLines(Array.from({ length: 2000 }, () => "a").join("\n") + "\n")).not.toContain("Showing");
+  });
+  test("a very long line is read by place, never in the middle of a letter", async () => {
+    const t = `first\n${"é€😀".repeat(20_000)}\nnext`;
+    const all: string[] = [];
+    for (let position = 0; ; ) {
+      const p = await readText(bytesOf(t), lineIndexOf(t), { offset: 2, position });
+      expect(p.text).not.toContain("\ufffd");
+      expect(p.text.length).toBeGreaterThan(0);
+      all.push(p.text);
+      if (p.next?.position === undefined) {
+        expect(p.next).toEqual({ offset: 3 });
+        expect(p.notice).toContain("That is its end. Use offset=3 for the next line.");
+        break;
+      }
+      expect(p.notice).toContain(`Use offset=2 and position=${p.next.position} to continue in it.`);
+      position = p.next.position;
+    }
+    expect(all.join("")).toBe("é€😀".repeat(20_000));
+    // Lines before it come whole, and then it's named.
+    expect(await readLines(t, 1)).toBe("first\n\n[Showing lines 1-1 of 3 (50.0KB limit). Use offset=2 to continue.]");
+    expect(readLines(t, 2, undefined, 999_999)).rejects.toThrow("beyond the end of line 2");
   });
   test("lines are counted like an editor does", () => {
     expect(["", "a", "a\n", "a\nb", "\n", "\n\n"].map(countLines)).toEqual([0, 1, 1, 2, 1, 2]);
   });
-  test("folders", () => {
-    const p = ["b.md", "site/index.html", "site/css/a.css", "A.md"];
-    expect(listFolder(p, "")).toEqual(["A.md", "b.md", "site/"]);
-    expect(listFolder(p, "site")).toEqual(["css/", "index.html"]);
+  test("ls: everything below a folder, with what it is", async () => {
+    const m = memory();
+    const s = m.space(["a1"]);
+    for (const path of ["b.md", "site/index.html", "site/css/a.css", "A.md"]) await call(s, "write", { path, content: "one\ntwo" });
+    s.makeFolder("later");
+    expect(listFolder(s.files, "")).toEqual(["A.md (Markdown, 7B, 2 lines)", "b.md (Markdown, 7B, 2 lines)", "site/css/a.css (Code, 7B, 2 lines)", "site/index.html (Page, 7B, 2 lines)", "later/ (empty folder)"]);
+    expect(listFolder(s.files, "site")).toEqual(["site/css/a.css (Code, 7B, 2 lines)", "site/index.html (Page, 7B, 2 lines)"]);
   });
 });
 
@@ -125,12 +153,20 @@ function memory() {
   const rows: Array<FileRow & { content: string | null }> = [];
   const log = (message: string): FileLog => ({
     add: (c) => {
-      const row = { id: `r${rows.length + 1}`, message_id: message, seq: rows.length + 1, path: c.path, op: c.op, size: c.size, lines: c.lines, versions: c.versions === null ? null : +c.versions, title: c.title ?? null, ref: c.ref, created_at: rows.length + 1, content: c.content };
+      const row = { id: `r${rows.length + 1}`, message_id: message, seq: rows.length + 1, path: c.path, op: c.op, size: c.size, lines: c.lines, versions: c.versions == null ? null : +c.versions, title: c.title ?? null, ref: c.ref ?? null, to_path: c.to_path ?? null, blob_id: c.blob_id ?? null, by_user: +(c.by_user ?? false), created_at: rows.length + 1, content: c.content };
       rows.push(row);
       return row;
     },
     content: (id) => rows.find((r) => r.id === id)?.content ?? null,
     stored: () => rows.reduce((n, r) => n + r.size, 0),
+    original: () => { throw new Error("no uploads here"); },
+    text: () => { throw new Error("no uploads here"); },
+    looks: () => { throw new Error("no uploads here"); },
+    search: async (files, q) => {
+      const f = new Finder(q);
+      for (const x of files) f.text(x.path, x.content!);
+      return f.found;
+    },
   });
   const at = (...path: string[]) => new Files(rows, path);
   const space = (path: string[], limits?: Limits) => new FileSpace(at(...path), log(path[path.length - 1]!), limits);
@@ -238,7 +274,7 @@ test("restoring adds a version on top, and the model is told to read it", async 
 });
 
 test("limits and refusals, in words the model can act on", async () => {
-  const limits = { file: 100, files: 2, stored: 250 };
+  const limits = { file: 100, edited: 100, files: 2, stored: 250 };
   const m = memory();
   const s = m.space(["a1"], limits);
   const err = async (name: string, args: Record<string, unknown>) => {
@@ -262,7 +298,7 @@ test("limits and refusals, in words the model can act on", async () => {
   const t = m.space(["z1"]);
   expect((await call(t, "write", { path: "x.pdf", content: "x" })).text).toContain("Only text files can be written, not .pdf");
   expect((await call(t, "write", { path: "d", content: "x" })).error).toBe(false);
-  expect((await call(t, "ls", {})).text).toBe("d");
+  expect((await call(t, "ls", {})).text).toBe("d (Text, 1B, 1 line)");
   expect((await call(m.space(["y1"]), "ls", {})).text).toBe("(empty directory)");
   // The same text again is no change.
   const before = m.rows.length;
@@ -325,7 +361,7 @@ test("the prompt has the file part only with the tools, and the widget rule fits
   expect(both).toContain("not a widget but a file");
   expect(both).not.toContain("play or watch");
   // It goes with every request. (With the sentence to write before working.)
-  expect(files.length - none.length).toBeLessThan(1_600);
+  expect(files.length - none.length).toBeLessThan(2_100);
 });
 
 test("a database at version 4 is upgraded to 5 and keeps its messages", () => {

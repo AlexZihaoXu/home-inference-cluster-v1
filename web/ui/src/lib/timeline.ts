@@ -101,7 +101,7 @@ export const worked = (s: Step) => s.status === "done" && !s.skipped && !s.view?
 /** The kind of row a step makes: searches, page reads ("Read" and "Couldn't read" alike), others. */
 export const stepKind = (s: Step): "search" | "page" | "file" | "other" =>
   s.name === "web_search" ? "search" : s.name === "open_page" ? "page" : FILE_TOOLS.has(s.name) ? "file" : "other";
-const FILE_TOOLS = new Set(["read", "write", "edit", "ls", "delete"]);
+const FILE_TOOLS = new Set(["read", "ls", "view", "search", "write", "edit", "move", "copy", "delete"]);
 
 export type Row =
   | { type: "thinking"; item: Extract<TimelineItem, { kind: "thinking" }> }
@@ -149,7 +149,7 @@ export function foldSummary(p: { thought: boolean; thinkingMs: number | null; st
   const searches = ok.filter((s) => s.name === "web_search").length;
   const pages = ok.filter((s) => s.name === "open_page").length;
   // Files by name: writing one and changing it twice is one file.
-  const onFiles = ok.filter((s) => s.view?.kind === "file" && s.view.path);
+  const onFiles = ok.filter((s) => s.view?.kind === "file" && s.view.path && s.view.op !== "ls" && s.view.op !== "search");
   const files = new Set(onFiles.map((s) => (s.view as FileStepView).path)).size;
   add("search", searches, "search", "searches");
   add("page", pages, "page", "pages");

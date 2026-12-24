@@ -85,6 +85,11 @@
 .file-name:first-child { padding-left: 6px; } /* over the text below it */
 .file-name-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 21px; font-weight: 500; }
 .file-name-path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
+/* What is beside the name is there whole or not at all: where it doesn't fit, it wraps out of sight. The name is what gets shorter. */
+.file-name > .file-name-title:has(~ .file-name-fits) { flex: 1 1 140px; max-width: max-content; }
+.file-name-fits { display: flex; flex: 0 1000 auto; flex-wrap: wrap; min-width: 0; height: 20px; overflow: hidden; }
+.file-name-fits::before { content: ""; width: 0; height: 20px; }
+.file-name-fits > .file-name-path { flex-shrink: 0; max-width: none; }
 .file-name-line { flex-shrink: 0; font-size: 13px; line-height: 18px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .file-name-line.shimmer-text { color: transparent; }
 .file-view[data-compact] .file-name { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding-inline: 4px; }
@@ -171,3 +176,61 @@
   .file-in, .file-undo, .file-wait, .file-cover[data-state] { animation: none; }
   .file-ask, .file-bar, .file-switch-knob { transition: none; }
 }
+
+/* ---- a file of the user, in the message box and in the message ---- */
+.file-chip {
+  position: relative; display: flex; align-items: center; gap: 10px; width: 232px; max-width: 100%; height: 4rem; padding: 0 12px 0 10px; overflow: hidden;
+  border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); text-align: left; transition: border-color 150ms, background-color 150ms;
+}
+.file-chip:has(> .file-chip-remove) { padding-right: 30px; }
+.file-chip:has(> .file-card-button:enabled:hover) { background: color-mix(in srgb, var(--foreground) 3%, var(--card)); }
+.file-chip[data-open] { border-color: var(--ring); }
+.file-chip > .file-card-button:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+.file-chip > :is(.file-tile, .file-chip-text) { position: relative; pointer-events: none; }
+.file-chip-text { flex: 1 1 0; min-width: 0; }
+.file-chip-name, .file-chip-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-chip-name { font-size: 14px; line-height: 20px; }
+.file-chip-line { font-size: 13px; line-height: 18px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.file-chip-line.text-destructive { color: var(--destructive); }
+.file-chip-remove { position: absolute; top: 4px; right: 4px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 80%, transparent); color: var(--background); outline: none; }
+.file-chip-remove:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+.file-chip-bar { position: absolute; inset: auto 0 0; height: 2px; background: var(--primary); transform-origin: left; transition: transform 200ms ease-out; }
+
+/* ---- an uploaded file in the panel ---- */
+.upload-view { display: flex; flex-direction: column; min-height: 100%; }
+.upload-more { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 32px calc(24px + env(safe-area-inset-bottom)); font-size: 13px; line-height: 18px; color: var(--muted-foreground); text-align: center; }
+.file-view[data-compact] .upload-more { padding-inline: 18px; }
+.upload-view > .file-doc { width: 100%; padding-bottom: 14px; }
+.upload-code .file-plain { padding-bottom: 14px; }
+.upload-view:has(> .upload-code) { background: var(--code); }
+.upload-code { position: relative; flex: 1; }
+.upload-code > .file-scroll { position: static; overflow: visible; }
+/* A table is set like one in an answer (index.css, .markdown table), with the panel's own space around it. */
+.upload-table { width: max-content; min-width: 100%; padding: 28px 32px 0; }
+.file-view[data-compact] .upload-table { padding: 20px 18px 0; }
+.markdown.upload-table table { border-collapse: separate; border-spacing: 0; }
+.markdown.upload-table :is(th, td) { max-width: 360px; overflow-wrap: anywhere; }
+/* The heading stays in sight, and its line goes along: as one piece, since cells leave hairlines between them. */
+.markdown.upload-table thead { position: sticky; top: 0; z-index: 1; background: var(--card); box-shadow: inset 0 -1px var(--table-rule); }
+.markdown.upload-table th { border-bottom-color: transparent; }
+.markdown.upload-table tbody tr:last-child td { border-bottom: 1px solid var(--table-line); }
+/* Letters and numbers that only say where a cell is. */
+.markdown.upload-table[data-places] :is(th, td:first-child) { color: var(--muted-foreground); font-weight: 400; }
+.markdown.upload-table[data-places] :is(th, td):first-child { text-align: left; }
+.upload-empty { padding-top: 28px; }
+/* The sheets of a workbook, under the bar. */
+.upload-sheets { display: flex; flex-shrink: 0; gap: 4px; padding: 6px 12px; overflow-x: auto; border-bottom: 1px solid var(--border); }
+.upload-sheets button { flex-shrink: 0; height: 28px; padding: 0 10px; border-radius: 8px; color: var(--muted-foreground); font-size: 13px; white-space: nowrap; outline: none; transition: background-color 150ms, color 150ms; }
+.upload-sheets button:hover { color: var(--foreground); }
+.upload-sheets button[aria-pressed="true"] { background: var(--accent); color: var(--foreground); }
+.upload-sheets button:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
+.file-view[data-compact] .upload-sheets button { height: 40px; padding: 0 14px; }
+/* Pages as pictures: always on white, like paper. */
+.upload-looks { background: var(--muted); }
+.upload-looks > div { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px; }
+.upload-look { display: flex; align-items: center; justify-content: center; width: 100%; max-width: 900px; min-height: 80px; aspect-ratio: 1 / 1.414; border-radius: 4px; overflow: hidden; background: #fff; color: #777; font-size: 14px; text-align: center; box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); }
+.upload-look[data-wide] { aspect-ratio: 16 / 9; }
+.upload-look[data-there] { aspect-ratio: auto; }
+.upload-look > img { width: 100%; opacity: 0; transition: opacity 200ms ease-out; }
+.upload-look[data-there] > img { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .file-chip-bar, .upload-look > img { transition: none; } }

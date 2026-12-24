@@ -1,4 +1,4 @@
-// "Artifacts · 3" above the message box: the chat's files. One file opens at once; several show a list, as a menu
+// "Files 3" above the message box: the chat's files. One file opens at once; several show a list, as a menu
 // on a desktop and a sheet from the bottom on a phone.
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -10,14 +10,14 @@ import { cn } from "@/lib/utils";
 import { LayersIcon } from "lucide-react";
 import { useState } from "react";
 import { FileTile } from "./FileIcon";
-import { linesLabel, type Target, under } from "./model";
+import { aboutUpload, linesLabel, type Target, under } from "./model";
 
 export function FilesPill({ files, shown, toggle, list, onList }: { files: readonly FileInfo[]; shown: Target | null; toggle: (t: Target) => void; /** The phone's sheet is open. */ list: boolean; onList: (open: boolean) => void }) {
   const mobile = useIsMobile();
   // Fades in when the chat gets its first file, not when a chat with files opens.
   const [appears, setAppears] = useState(files.length === 0);
-  if (!files.length) return null;
-  const label = <><LayersIcon className="size-4" aria-hidden /><span>Artifacts · {files.length}</span></>;
+  if (!files.some((f) => f.upload?.way !== "picture")) return null; // pictures alone are in the messages
+  const label = <><LayersIcon className="size-4" aria-hidden /><span>Files <span className="text-muted-foreground">{files.length}</span></span></>;
   const pill = { type: "button" as const, className: cn("file-pill", appears && "file-in"), onAnimationEnd: () => setAppears(false) };
   const one = files.length === 1 ? files[0]! : null;
   if (one) {
@@ -55,7 +55,7 @@ export function FilesPill({ files, shown, toggle, list, onList }: { files: reado
           }}
         >
           <span className="mx-auto mt-2.5 h-1 w-9 rounded-full bg-border" aria-hidden />
-          <SheetTitle className="px-5 pt-3 pb-1.5 text-[17px]">Artifacts</SheetTitle>
+          <SheetTitle className="px-5 pt-3 pb-1.5 text-[17px]">Files</SheetTitle>
           <SheetDescription className="sr-only">The files of this chat.</SheetDescription>
           <ScrollFade from="from-popover" className="max-h-[60dvh] px-2.5 py-1">
             <ul>
@@ -77,11 +77,11 @@ export function FilesPill({ files, shown, toggle, list, onList }: { files: reado
 function Row({ f, on, big }: { f: FileInfo; on: boolean; big?: boolean }) {
   return (
     <>
-      <FileTile path={f.path} small={!big} />
+      <FileTile path={f.path} upload={f.upload} small={!big} />
       <span className="min-w-0 flex-1">
         <span className={cn("block truncate", big ? "text-[15px]" : "text-[14px]", "leading-5", on && "font-medium")}>{f.title || f.path}</span>
         <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">
-          {under(f.path, f.title)} · {linesLabel(f.lines)}{f.versions && f.v > 1 ? ` · version ${f.v}` : ""}
+          {f.upload ? aboutUpload(f) : `${under(f.path, f.title)}, ${linesLabel(f.lines)}${f.versions && f.v > 1 ? `, version ${f.v}` : ""}`}
         </span>
       </span>
       {on && <span className="mr-1 size-1.5 shrink-0 rounded-full bg-primary" aria-label="Open" />}

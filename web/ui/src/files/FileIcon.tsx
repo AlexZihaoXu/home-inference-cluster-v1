@@ -1,14 +1,20 @@
 import { cn } from "@/lib/utils";
-import { FileCodeIcon, FileTextIcon, PanelsTopLeftIcon, ShapesIcon, StickyNoteIcon, TableIcon, Trash2Icon } from "lucide-react";
+import type { UploadView } from "@/lib/api";
+import { BinaryIcon, BoxesIcon, FileArchiveIcon, FileCodeIcon, FileTextIcon, FolderIcon, ImageIcon, PanelsTopLeftIcon, ShapesIcon, StickyNoteIcon, TableIcon, Trash2Icon } from "lucide-react";
 import { useRef } from "react";
 import { kindOf, type Kind } from "./model";
 import { WritingIcon } from "@/components/icons/WritingIcon";
 
 const ICONS: Record<Kind, typeof FileTextIcon> = { page: PanelsTopLeftIcon, document: FileTextIcon, drawing: ShapesIcon, table: TableIcon, code: FileCodeIcon, text: StickyNoteIcon };
 
+/** Of an uploaded file that isn't text, by what its bytes say. */
+const byLabel = (u: UploadView) =>
+  u.way === "picture" || /picture|icon/i.test(u.label) ? ImageIcon : /archive|gzip|xz|bzip|zstandard/i.test(u.label) ? FileArchiveIcon : /pdf|document|slides|book/i.test(u.label) ? FileTextIcon
+    : /workbook|spreadsheet|table/i.test(u.label) ? TableIcon : /program|app|package/i.test(u.label) ? BoxesIcon : BinaryIcon;
+
 /** A file's icon on its tile. `busy`: it's being written; then a pen writes in its place. */
-export function FileTile({ path, busy, trash, small }: { path: string; busy?: boolean; trash?: boolean; small?: boolean }) {
-  const Icon = trash ? Trash2Icon : ICONS[kindOf(path)];
+export function FileTile({ path, upload, folder, busy, trash, small }: { path: string; upload?: UploadView; folder?: boolean; busy?: boolean; trash?: boolean; small?: boolean }) {
+  const Icon = trash ? Trash2Icon : folder ? FolderIcon : upload && upload.way !== "text" ? byLabel(upload) : ICONS[kindOf(path)];
   const wrote = useRef(false); // the pen stays to fade out
   if (busy) wrote.current = true;
   const size = small ? "size-4" : "size-[18px]";

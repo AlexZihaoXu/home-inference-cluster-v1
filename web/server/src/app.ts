@@ -1,6 +1,6 @@
 // HTTP API, SSE and static files for the web UI.
 
-import { copyFileSync, mkdirSync, unlinkSync } from "node:fs";
+import { copyFileSync, linkSync, mkdirSync, unlinkSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import type { Server, WebSocketHandler } from "bun";
 import { AllowedPeople } from "./accounts/allowed.ts";
@@ -10,12 +10,17 @@ import { Accounts } from "./accounts/store.ts";
 import type { Config } from "./config.ts";
 import { addressOf, connectScript } from "./connect/scripts.ts";
 import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from "./db.ts";
-import { fileNote, Files } from "./files/state.ts";
+import { about, filesIntro } from "./files/intro.ts";
+import { extOf } from "./files/kind.ts";
+import { freePath, UPLOADS, uploadName } from "./files/paths.ts";
+import { partText, readCells, readParts } from "./files/parts.ts";
+import { readHex, readText } from "./files/reading.ts";
+import { fileNote, Files, type Upload } from "./files/state.ts";
 import { type Delta, delta, sum } from "./files/delta.ts";
-import { FileSpace, makeFileTools } from "./files/tools.ts";
+import { FileSpace, LIMITS, makeFileTools } from "./files/tools.ts";
 import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
 import { cameOverHttp, toHttps } from "./https.ts";
-import { checkImages, ImageRoom, leftOutNote, newestThatFit } from "./images.ts";
+import { checkImages, ImageRoom, leftOutNote, newestThatFit, REQUEST_IMAGES, sniffImage } from "./images.ts";
 import { keyRoutes } from "./keys/routes.ts";
 import { Keys } from "./keys/store.ts";
 import { NodeClient, type HistoryItem, type NodeLevel } from "./llm.ts";
@@ -41,6 +46,8 @@ import { Settings } from "./settings.ts";
 import { isShared, shareRoutes, unlisted, withoutToken } from "./shares/routes.ts";
 import { Shares } from "./shares/store.ts";
 import { deriveStats, parseStats } from "./stats.ts";
+import { type Documents, noDocuments } from "./uploads/documents.ts";
+import { pictureInfo, UPLOAD_LIMITS, uploadOf, Uploads } from "./uploads/uploads.ts";
 import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type UiSource } from "./steps.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
 import { Ledger } from "./usage/ledger.ts";
@@ -76,13 +83,6 @@ export interface App {
   routes: readonly Route[];
 }
 
-const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.slice(from, to));
-const IMAGE_TYPES: Array<{ mime: string; ext: string; test: (b: Uint8Array) => boolean }> = [
-  { mime: "image/png", ext: "png", test: (b) => b[0] === 0x89 && ascii(b, 1, 4) === "PNG" },
-  { mime: "image/jpeg", ext: "jpg", test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
-  // PNG and JPEG only: the node and engine refuse WebP and others. The browser converts them first.
-];
-
 /** Replies being written for one person at the same time, over all their chats. */
 export const REPLIES_AT_ONCE = 5;
 /** Streams that one person has open, over all tabs and devices. A page has one while a reply is written. */
@@ -97,13 +97,6 @@ function stopReasonOf(usage: string | null): string | null {
   } catch {
     return null;
   }
-}
-
-/** The image type from the file's first bytes (the browser's claim isn't trusted). */
-export function sniffImage(bytes: Uint8Array): { mime: string; ext: string } | null {
-  if (bytes.length < 12) return null;
-  const t = IMAGE_TYPES.find((t) => t.test(bytes));
-  return t ? { mime: t.mime, ext: t.ext } : null;
 }
 
 /** `google`: what the page with Google's button needs on top (signInCsp). */
@@ -172,6 +165,8 @@ export function createApp(
     nodeTimes?: NodeTimes;
     /** When a long /v1 answer in one piece begins to show that it's alive. */
     quiet?: Quiet;
+    /** Reads files that aren't text (uploads/documents.ts). */
+    documents?: Documents;
     /** How long remote sessions wait for things. */
     remoteTimes?: Partial<Times>;
   } = {},
@@ -182,6 +177,7 @@ export function createApp(
   const store = new Store(join(config.dataDir, "web.sqlite"));
   const interrupted = store.markInterrupted();
   if (interrupted > 0) console.log(`marked ${interrupted} unfinished repl${interrupted === 1 ? "y" : "ies"} as interrupted`);
+  const uploads = new Uploads(store, filesDir, opts.documents ?? noDocuments);
   const accounts = new Accounts(store.db, opts.now);
   const clock = opts.clock ?? (() => performance.now());
   const setup = config.google ? null : new Setup(accounts, config.adminSetupWindowS, clock);
@@ -274,7 +270,7 @@ export function createApp(
       const parent = msg?.parent_id ? store.getMessage(msg.parent_id) : null;
       if (!msg || !parent) return;
       try {
-        const title = await node.title(parent.content || "(an image)", msg.content, { chat: run.chatId, person: chat.user_id }, signal);
+        const title = await node.title(parent.content || `(${store.attachmentsOfMessage(parent.id).map((a) => a.name?.split("/").pop() ?? "an image").join(", ") || "nothing"})`, msg.content, { chat: run.chatId, person: chat.user_id }, signal);
         if (title && store.chatOfAnyone(run.chatId)) {
           store.setTitle(run.chatId, title);
           run.emit("title", { title });
@@ -287,7 +283,16 @@ export function createApp(
 
   // ---- helpers ----
 
-  const attachmentUrl = (a: AttachmentRow) => `/api/attachments/${a.id}`;
+  const attachmentUrl = (a: Pick<AttachmentRow, "id">) => `/api/attachments/${a.id}`;
+  /** The files that came with the messages of a chat, on all its branches. */
+  const uploadsIn = (chatId: string): Upload[] => store.attachmentsOf(chatId).filter((a) => a.name !== null && a.message_id !== null).map(uploadOf);
+  const filesAt = (chatId: string, path: readonly MessageRow[]) => new Files(store.fileRows(chatId), path.map((m) => m.id), uploadsIn(chatId));
+  /** An uploaded file, for the page. */
+  const uploadView = (u: Upload) => ({
+    id: u.id, way: u.info.way, label: u.info.label, about: about({ path: u.path, size: u.size, lines: u.info.index?.lines ?? 0, upload: u }), mime: u.mime,
+    ...(u.info.columns ? { columns: u.info.columns } : {}), ...(u.info.how ? { how: u.info.how } : {}), ...(u.info.problem ? { problem: u.info.problem } : {}), ...(u.info.notes?.length ? { notes: u.info.notes } : {}),
+    ...(u.info.way === "document" ? { unit: u.info.unit, count: u.info.parts!.length, ...(u.info.unit === "sheet" ? { sheets: u.info.parts!.slice(0, 200).map((p) => p.name) } : {}), ...(u.info.looks ? { looks: u.info.looks } : {}) } : {}),
+  });
 
   function chatSummary(c: ChatRow) {
     return {
@@ -324,7 +329,7 @@ export function createApp(
     }
     const run = runs.get(c.id);
     const pictures = photos.ofChat(c.id);
-    const files = new Files(store.fileRows(c.id), path.map((m) => m.id));
+    const files = filesAt(c.id, path);
     /** Sources by number from the replies so far on the path: a later reply may cite them again. */
     let numbered = new Map<string, UiSource>();
     return {
@@ -345,36 +350,48 @@ export function createApp(
           sources: m.role === "assistant" ? sourcesOf(steps, m.content, before) : [],
           widgetValues: parseWidgetValues(m.widget_values),
           versions: { index: sib.findIndex((s) => s.id === m.id), ids: sib.map((s) => s.id) },
-          attachments: (atts.get(m.id) ?? []).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime })),
-          files: (files.cards.get(m.id) ?? []).map((k) => (k.action === "edited" ? { ...k, ...sum(files.changesOf(m.id, k.path).map((id) => ({ added: 0, removed: 0, ...deltaOf(c.id, files.was.get(id), id) }))) } : k)),
+          attachments: (atts.get(m.id) ?? []).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime, ...(a.name ? { path: a.name, size: a.size, upload: uploadView(uploadOf(a)) } : {}) })),
+          files: (files.cards.get(m.id) ?? []).map((k) => (k.action === "edited" ? { ...k, ...sum(files.changesOf(k).map((id) => ({ added: 0, removed: 0, ...deltaOf(c.id, files.was.get(id), id) }))) } : k)),
           photos: pictures.get(m.id) ?? [],
         };
       }),
       files: [...files.all.values()].map((f) => ({
         path: f.path, title: f.title, id: f.id, size: f.size, lines: f.lines, versions: f.versions, v: f.history.length, ask: f.ask, deleted: f.deleted,
-        at: f.history[f.history.length - 1]!.at,
+        at: f.history[f.history.length - 1]!.at, ...(f.upload ? { upload: uploadView(f.upload) } : {}),
         history: f.versions ? f.history.map((h, i) => ({ id: h.id, at: h.at, ...deltaOf(c.id, f.history[i - 1]?.id, h.id), ...(h.restored ? { restored: h.restored } : {}) })) : [],
       })),
+      folders: files.folders(),
       run: run && !run.closed ? run.snapshot() : null,
     };
   }
 
   const imageRoom = new ImageRoom();
-  const imagesOf = (path: readonly MessageRow[]) => newestThatFit(path.flatMap((m) => (m.role === "user" ? store.attachmentsOfMessage(m.id) : [])));
+  const isImage = (a: Pick<AttachmentRow, "mime">) => a.mime.startsWith("image/");
+  /** Those that people sent, and those that tools showed. */
+  const imagesOf = (path: readonly MessageRow[]) => newestThatFit(path.flatMap((m) =>
+    m.role === "user" ? store.attachmentsOfMessage(m.id).filter(isImage) : (parseSteps(m.steps)?.turns ?? []).flatMap((t) => t.results.flatMap((r) => r.pictures ?? []))));
 
   /** `sent`: the images to send along. */
   async function historyFor(path: MessageRow[], files: Files, sent: ReadonlySet<string>): Promise<HistoryItem[]> {
     const items: HistoryItem[] = [];
     for (const m of path) {
-      const notes = m.role === "user" ? widgetNote(parseWidgetValues(m.widget_values)) + fileNote(files, m.parent_id) : "";
+      const atts = m.role === "user" ? store.attachmentsOfMessage(m.id) : [];
+      const notes = m.role === "user" ? filesIntro(atts.filter((a) => a.name !== null).map(uploadOf)) + widgetNote(parseWidgetValues(m.widget_values)) + fileNote(files, m.parent_id) : "";
       const item: HistoryItem = { role: m.role, text: m.content + notes, timestamp: m.created_at };
-      if (m.role === "assistant") item.steps = parseSteps(m.steps);
+      if (m.role === "assistant") {
+        item.steps = parseSteps(m.steps);
+        for (const r of item.steps?.turns.flatMap((t) => t.results) ?? []) {
+          if (!r.pictures?.some((p) => !sent.has(p.id))) continue;
+          r.pictures = r.pictures.filter((p) => sent.has(p.id));
+          r.content += "\n[Pictures left out: there are too many in this chat by now. Use view to see them again.]";
+        }
+      }
       if (m.role === "user") {
-        const atts = store.attachmentsOfMessage(m.id);
-        if (atts.length) {
+        const images = atts.filter(isImage);
+        if (images.length) {
           item.images = [];
-          item.text += leftOutNote(atts.filter((a) => !sent.has(a.id)).length, atts.length);
-          for (const a of atts) {
+          item.text += leftOutNote(images.filter((a) => !sent.has(a.id)).length, images.length);
+          for (const a of images) {
             if (!sent.has(a.id)) continue;
             if (await Bun.file(join(filesDir, a.file)).exists()) item.images.push({ data: pictureRef(a.id), mimeType: a.mime });
           }
@@ -386,9 +403,16 @@ export function createApp(
   }
 
   /** The chat's files as they stand at the end of a path, and how to change them there (the change belongs to `messageId`). */
-  function fileSpace(chatId: string, path: readonly MessageRow[], messageId: string): FileSpace {
-    return new FileSpace(new Files(store.fileRows(chatId), path.map((m) => m.id)), {
-      add: (c) => store.addFileRow(chatId, messageId, c),
+  function fileSpace(chat: ChatRow, path: readonly MessageRow[], messageId: string): FileSpace {
+    const chatId = chat.id;
+    return new FileSpace(filesAt(chatId, path), {
+      ...uploads.forUser(chat.user_id),
+      add: (c) => {
+        const row = store.addFileRow(chatId, messageId, c);
+        if (row.op === "delete") shares.endFiles(chatId, row.path);
+        if (row.op === "move") shares.moveFiles(chatId, row.path, row.to_path!);
+        return row;
+      },
       content: (id) => store.fileText(chatId, id)?.content ?? null,
       stored: () => store.fileBytes(chatId),
     });
@@ -404,7 +428,7 @@ export function createApp(
   function beginRun(chat: ChatRow, a: MessageRow, effort: NodeLevel, widgets: boolean): Run {
     const path = new Tree(store.messagesOf(chat.id)).pathTo(a.parent_id);
     const generate: Generate = async (signal, sink) => {
-      return write(signal, sink, performance.now(), imagesOf(path).sent);
+      return write(signal, sink, performance.now(), imagesOf(path));
     };
     /** The images a node doesn't have yet. There is only room for so many at the same time, while they are sent. */
     const picturesFor = (sink: GenerateSink): Pictures => async (ids, signal) => {
@@ -419,12 +443,13 @@ export function createApp(
         throw err;
       }
     };
-    const write = async (signal: AbortSignal, sink: GenerateSink, since: number, images: ReadonlySet<string>) => {
-      const space = fileSpace(chat.id, path, a.id);
-      const history = await historyFor(path, space.files, images);
+    const write = async (signal: AbortSignal, sink: GenerateSink, since: number, images: ReturnType<typeof imagesOf>) => {
+      const space = fileSpace(chat, path, a.id);
+      const history = await historyFor(path, space.files, images.sent);
       // open_page may only open links from the user's messages and the search results on this path
       // (and from this reply's own searches, added as they come in).
-      const tools = makeFileTools(space);
+      const tools = makeFileTools(space, { pictures: node.status().images, room: REQUEST_IMAGES - images.size });
+      // (The place for a tool that runs code, INF-20: it gets the files someone chose through `space.open`.)
       if (web) {
         const allowed = new AllowedLinks();
         const ids = new SourceIds();
@@ -451,15 +476,7 @@ export function createApp(
     return run;
   }
 
-  function removeFiles(files: string[]) {
-    for (const f of files) {
-      try {
-        unlinkSync(join(filesDir, f));
-      } catch {
-        // already gone
-      }
-    }
-  }
+  const removeFiles = (files: readonly string[]) => uploads.remove(files);
 
   function deleteChat(id: string) {
     removeFiles(store.deleteChat(id));
@@ -511,14 +528,32 @@ export function createApp(
   // A session can also end by itself, or by the reset command, which is another process.
   const streamCheck = setInterval(() => (streams.size > 0 || outside.busy || remote.busy) && sessionsEnded(), 2000);
 
-  /** Copy a message's images (files too) to another message. Returns the new file names. */
-  function copyAttachments(fromMessageId: string, toChatId: string, toMessageId: string): string[] {
+  /** Copies what came with a message, and what was made from it, to another message. `ids`: old id → new one; `nameOf`: a
+   * file's path there. Nothing changes a file, so the copy on the disk is the same one under another name. */
+  function copyAttachments(fromMessageId: string, toChatId: string, toMessageId: string, ids = new Map<string, string>(), nameOf = (name: string) => name): string[] {
     const files: string[] = [];
-    for (const a of store.attachmentsOfMessage(fromMessageId)) {
+    const copy = (a: AttachmentRow, parent: string | null) => {
+      const id = newId();
       const file = `${newId()}.${a.file.split(".").pop()}`;
-      copyFileSync(join(filesDir, a.file), join(filesDir, file));
+      const [from, to] = [join(filesDir, a.file), join(filesDir, file)];
+      try {
+        linkSync(from, to);
+      } catch {
+        copyFileSync(from, to);
+      }
       files.push(file);
-      store.insertAttachment({ ...a, id: newId(), chat_id: toChatId, message_id: toMessageId, file, created_at: Date.now() });
+      ids.set(a.id, id);
+      store.insertAttachment({ ...a, id, chat_id: toChatId, message_id: toMessageId, file, created_at: Date.now(), parent_id: parent, name: a.name && nameOf(a.name) });
+      return id;
+    };
+    try {
+      for (const a of store.attachmentsOfMessage(fromMessageId)) {
+        const id = copy(a, null);
+        for (const p of store.partsOf(a.id)) copy(p, id);
+      }
+    } catch (err) {
+      removeFiles(files);
+      throw err;
     }
     return files;
   }
@@ -537,7 +572,7 @@ export function createApp(
     assertIdle(chat.id);
     assertRoomForReply(chat.user_id);
     const text = typeof body.text === "string" ? body.text : "";
-    const attIds = Array.isArray(body.attachments) ? body.attachments.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
+    const attIds = Array.isArray(body.attachments) ? body.attachments.filter((x): x is string => typeof x === "string").slice(0, UPLOAD_LIMITS.message) : [];
     if (!text.trim() && attIds.length === 0) throw new HttpError(400, "empty message");
     if (text.length > 400_000) throw new HttpError(413, "message too long");
     const parentId = typeof body.parentId === "string" ? body.parentId : null;
@@ -548,22 +583,32 @@ export function createApp(
     } else if (store.messagesOf(chat.id).length > 0 && body.edit !== true) {
       throw new HttpError(400, "parentId is required in a chat with messages");
     }
-    const images = attIds.map((id) => {
+    const added = [...new Set(attIds)].map((id) => {
       const a = store.getAttachment(id, chat.user_id);
-      if (!a || a.message_id) throw new HttpError(400, "unknown attachment");
+      if (!a || a.message_id || a.parent_id) throw new HttpError(400, "A file isn't here any more: files that weren't sent are removed after an hour. Add it again.");
       return a;
     });
-    checkImages(images);
+    checkImages(added.filter(isImage));
+    // Their names among the chat's files at this point.
+    const before = filesAt(chat.id, new Tree(store.messagesOf(chat.id)).pathTo(parentId));
+    const taken = new Set<string>();
+    const place = (path: string) => {
+      const free = freePath(path, (p) => taken.has(p) || before.get(p) !== undefined || before.isFolder(p));
+      taken.add(free);
+      return free;
+    };
+    const names = added.map((a) => a.name && place(`${UPLOADS}/${a.name}`));
+    if (before.list().length + added.length > LIMITS.files) throw new HttpError(413, `This chat would have more than ${LIMITS.files} files. Delete some, or start a new chat.`);
     const effort = node.pickEffort(body.effort);
     const values = readWidgetValues(body.widgetValues);
     const u = store.insertMessage({
       chat_id: chat.id, parent_id: parentId, role: "user", content: text, thinking: "", thinking_ms: null,
       status: "done", error: null, effort: null, usage: null, widget_values: values && JSON.stringify(values),
     });
-    if (attIds.length) store.attachToMessage(attIds, chat.user_id, chat.id, u.id);
-    // Editing a message keeps its images.
+    if (added.length) store.attachToMessage(added.map((a) => a.id), chat.user_id, chat.id, u.id, names);
+    // Editing a message keeps its images and files.
     const from = typeof body.copyAttachmentsFrom === "string" ? store.getMessage(body.copyAttachmentsFrom) : null;
-    if (from && from.chat_id === chat.id && from.role === "user") copyAttachments(from.id, chat.id, u.id);
+    if (from && from.chat_id === chat.id && from.role === "user") copyAttachments(from.id, chat.id, u.id, undefined, place);
     const a = store.insertMessage({
       chat_id: chat.id, parent_id: u.id, role: "assistant", content: "", thinking: "", thinking_ms: null,
       status: "streaming", error: null, effort, usage: null,
@@ -614,17 +659,20 @@ export function createApp(
       store.db.transaction(() => {
         let parent: string | null = null;
         const messages = new Map<string, string>();
+        const ids = new Map<string, string>();
+        // The pictures that tools showed are known by their ids.
+        const stepsOf = (steps: string | null) => (steps?.includes('"pictures"') ? [...ids].reduce((s, [from, to]) => s.replaceAll(from, to), steps) : steps);
         for (const src of path) {
           const row: MessageRow = store.insertMessage({
             chat_id: copy.id, parent_id: parent, role: src.role, content: src.content, thinking: src.thinking,
             thinking_ms: src.thinking_ms, status: src.status, error: src.error, effort: src.effort, usage: src.usage,
-            stats: src.stats, steps: src.steps, widget_values: src.widget_values,
+            stats: src.stats, steps: stepsOf(src.steps), widget_values: src.widget_values,
           });
-          copied.push(...copyAttachments(src.id, copy.id, row.id));
+          copied.push(...copyAttachments(src.id, copy.id, row.id, ids));
           parent = row.id;
           messages.set(src.id, row.id);
         }
-        store.copyFileRows(chat.id, copy.id, messages);
+        store.copyFileRows(chat.id, copy.id, messages, ids);
         photos.copy(chat.id, copy.id, messages);
         if (parent) showLeaf(copy.id, parent);
         if (chat.title) store.setTitle(copy.id, chat.title);
@@ -647,7 +695,7 @@ export function createApp(
     return json({ id, path: f.path, content: f.content });
   }
 
-  /** What the user does with a file: answer "Delete …?", or bring a version back. It belongs to the reply on
+  /** What the user does with a file or folder: answer "Delete …?", bring a version back, move, delete, make a folder. It belongs to the reply on
    * screen, and the next message tells the model (fileNote). */
   function fileAction(chat: ChatRow, body: Record<string, unknown>) {
     if (runs.active(chat.id)) throw new HttpError(409, "a reply is still being written");
@@ -655,13 +703,15 @@ export function createApp(
     const path = tree.pathTo(tree.resolveLeaf(chat.current_leaf_id));
     const leaf = path[path.length - 1];
     if (!leaf || leaf.role !== "assistant" || leaf.id !== body.messageId) throw new HttpError(409, "the chat has changed; reload the page");
-    const space = fileSpace(chat.id, path, leaf.id);
+    const space = fileSpace(chat, path, leaf.id);
     const [name, id] = [String(body.path ?? ""), String(body.id ?? "")];
     try {
       if (body.action === "delete" || body.action === "keep") {
         space.answer(name, id, body.action);
-        if (body.action === "delete") shares.endFile(chat.id, name);
       } else if (body.action === "restore") space.restore(name, id);
+      else if (body.action === "move") space.move(name, body.to, true);
+      else if (body.action === "remove") space.remove(name);
+      else if (body.action === "folder") space.makeFolder(body.path);
       else throw new HttpError(400, "unknown action");
     } catch (err) {
       if (err instanceof HttpError) throw err;
@@ -686,10 +736,16 @@ export function createApp(
     const bytes = new Uint8Array(await file.arrayBuffer());
     const kind = sniffImage(bytes);
     if (!kind) throw new HttpError(415, "only PNG and JPEG images (the page converts other formats before upload)");
+    uploads.checkRoom(me.user.id, bytes.length);
     const id = newId();
     const name = `${id}.${kind.ext}`;
     me.check();
-    const row: AttachmentRow = { id, user_id: me.user.id, chat_id: null, message_id: null, mime: kind.mime, size: bytes.length, file: name, created_at: Date.now(), position: 0 };
+    // The page may have made it a PNG or JPEG: its name says so then, too.
+    const given = uploadName((file as Blob & { name?: string }).name || "picture");
+    const row: AttachmentRow = {
+      id, user_id: me.user.id, chat_id: null, message_id: null, mime: kind.mime, size: bytes.length, file: name, created_at: Date.now(), position: 0,
+      name: ["png", "jpg", "jpeg"].includes(extOf(given)) ? given : `${given}.${kind.ext}`, info: JSON.stringify(pictureInfo(kind.mime)), parent_id: null, part: null,
+    };
     await Bun.write(join(filesDir, name), bytes); // not writeFileSync: a busy disk would hold up everyone
     try {
       me.check();
@@ -699,6 +755,59 @@ export function createApp(
       throw err;
     }
     return json({ id, url: attachmentUrl(row), mime: kind.mime, size: bytes.length }, 201);
+  }
+
+  /** Any other file. Its bytes are the request's body, so that nothing has to hold them all. */
+  async function uploadFile(req: Request, name: string, me: Me) {
+    const { row, upload: u, secret } = await uploads.receive(req, name.slice(0, 1000) || "file", me);
+    return json({ id: row.id, url: attachmentUrl(row), name: row.name, size: row.size, upload: uploadView(u), secret }, 201);
+  }
+
+  /** A part of what the model sees in an uploaded file: lines of its text, or bytes. */
+  async function uploadPart(id: string, q: URLSearchParams, me: Me) {
+    const a = store.getAttachment(id, me.user.id);
+    if (!a || a.parent_id || !a.info) throw new HttpError(404, "not found");
+    const u = uploadOf(a);
+    const from = uploads.forUser(me.user.id);
+    const n = (k: string) => (q.has(k) ? Number(q.get(k)) : undefined);
+    try {
+      if (u.info.way === "document" && u.info.unit !== "document") {
+        const d = { unit: u.info.unit!, parts: u.info.parts! };
+        const part = Math.min(d.parts.length, Math.max(1, Math.floor(n("part") || 1)));
+        if (d.unit === "sheet") {
+          const fromRow = Math.max(1, Math.floor(n("offset") || 1));
+          const p = await readCells(from.text(u), u.info.index!, d, { sheet: part - 1, fromRow, toRow: Math.max(fromRow, partText(from.text(u), u.info.index!, d, part - 1).index.lines), fromColumn: 0, toColumn: Infinity });
+          return json({ text: p.text, note: p.note, next: p.next && { part, ...p.next } });
+        }
+        const p = await readParts(from.text(u), u.info.index!, d, part, d.parts.length, n("offset"));
+        return json({ text: p.text, note: p.note, next: p.nextPart });
+      }
+      if (u.info.index) {
+        const p = await readText(from.text(u), u.info.index, { offset: n("offset"), position: n("position") });
+        return json({ text: p.text, note: p.note, next: p.next });
+      }
+      const p = await readHex(from.original(u), "0-1023");
+      return json({ text: p.text, note: p.note, next: null });
+    } catch (err) {
+      throw new HttpError(400, errorText(err));
+    }
+  }
+
+  /** A page of an uploaded document as a picture, for the panel: the same one that the model gets. */
+  async function uploadLook(id: string, number: string, me: Me): Promise<Response> {
+    const a = store.getAttachment(id, me.user.id);
+    const u = a && !a.parent_id && a.info ? uploadOf(a) : null;
+    const n = Number(number);
+    if (u?.info.way === "picture") return json({ url: attachmentUrl(u) });
+    if (!u?.info.looks || !(n >= 1 && n <= u.info.looks.count)) throw new HttpError(404, "not found");
+    try {
+      const [p] = await uploads.looks(u, [n], null, me.user.id);
+      me.check();
+      return json({ url: attachmentUrl(p!) });
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw new HttpError(409, errorText(err));
+    }
   }
 
   /** A site's icon, for a host found in the user's own replies' steps; 204 when there's none (the chip shows a letter). */
@@ -733,7 +842,8 @@ export function createApp(
     return new Response(null, { status: 204, headers: { "Cache-Control": cache, Vary: "Cookie" } });
   }
 
-  function attachment(req: Request, id: string, me: Me): Response {
+  /** An image, to be shown; anything else only to be saved: a file that someone uploaded never opens as a page of ours. */
+  function attachment(req: Request, id: string, me: Me, save: boolean): Response {
     const a = store.getAttachment(id, me.user.id);
     if (!a) return fail(404, "not found");
     // An image never changes, but the browser has to ask each time: whoever is signed in then may not see it.
@@ -743,7 +853,7 @@ export function createApp(
       headers: {
         "Content-Type": a.mime,
         ...cache,
-        "Content-Disposition": "inline",
+        "Content-Disposition": isImage(a) && !save ? "inline" : `attachment; filename*=UTF-8''${encodeURIComponent((a.name ?? a.file).split("/").pop()!).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
         "Content-Security-Policy": "default-src 'none'; sandbox",
       },
     });
@@ -963,7 +1073,17 @@ export function createApp(
     signedIn("POST", "/api/chats", (c, me) => json({ chat: chatSummary(store.createChat(me.user.id, c.body.incognito === true, ttl)) }, 201)),
     signedIn("GET", "/api/site-icon", (c, me) => siteIcon(c.url.searchParams.get("host") ?? "", me)),
     signedIn("POST", "/api/attachments", (c, me) => upload(c.req, me), true),
-    signedIn("GET", "/api/attachments/:id", (c, me) => attachment(c.req, c.params.id!, me)),
+    signedIn("POST", "/api/uploads", (c, me) => uploadFile(c.req, c.url.searchParams.get("name") ?? "", me), true),
+    signedIn("GET", "/api/attachments/:id", (c, me) => attachment(c.req, c.params.id!, me, c.url.searchParams.has("save"))),
+    signedIn("GET", "/api/attachments/:id/part", (c, me) => uploadPart(c.params.id!, c.url.searchParams, me)),
+    signedIn("GET", "/api/attachments/:id/looks/:n", (c, me) => uploadLook(c.params.id!, c.params.n!, me)),
+    // One that isn't sent yet.
+    signedIn("DELETE", "/api/attachments/:id", (c, me) => {
+      const files = store.deleteWaiting(c.params.id!, me.user.id);
+      if (!files.length) throw new HttpError(404, "not found");
+      removeFiles(files);
+      return json({ ok: true });
+    }),
     signedIn("GET", "/api/photos/:id/:n", (c, me) => photo(c.req, c.params.id!, c.params.n!, me)),
 
     ownChat("GET", "/api/chats/:chat", (_c, chat) => {
