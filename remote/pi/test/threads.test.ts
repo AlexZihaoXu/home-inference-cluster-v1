@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
-import { namesOf, newMemory, split, Threads } from "../src/threads.ts";
+import { lighter, namesOf, newMemory, split, Threads } from "../src/threads.ts";
 
 const cases = JSON.parse(readFileSync(join(import.meta.dir, "../../../web/server/test/thread-cases.json"), "utf8")) as { cases: { about: string; messages: string; names: string[] }[] };
 
@@ -23,6 +23,26 @@ test("8 MB with pictures are taken apart and named in no time", () => {
   expect(p.messages.length).toBe(8);
   namesOf(p.messages);
   expect(performance.now() - t).toBeLessThan(150);
+});
+
+const MiB = 1024 * 1024;
+const photo = (n: number, mib = 3) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${String(n % 10).repeat(Math.round(mib * MiB))}` } });
+const album = (n: number, mib = 3) => Array.from({ length: n }, (_, i) => ({ role: "user", content: [{ type: "text", text: `photo ${i}` }, photo(i, mib)] }));
+const shown = (body: string) => (JSON.parse(body).messages as { content: { type: string }[] }[]).map((m) => m.content[1]!.type === "image_url");
+
+test("too many pictures: the oldest are left out, with a word, and the same ones the next time", () => {
+  const few = JSON.stringify({ model: "m", messages: album(7) });
+  expect(lighter(few)).toBe(few);
+  const nine = lighter(JSON.stringify({ model: "m", messages: album(9), tools: [1] }));
+  expect(nine.length).toBeLessThan(24 * MiB);
+  expect(shown(nine)).toEqual([false, false, false, false, false, true, true, true, true]);
+  expect(JSON.parse(nine)).toMatchObject({ model: "m", tools: [1], messages: [{ content: [{ text: "photo 0" }, { type: "text", text: expect.stringContaining("left out") }] }, {}, {}, {}, {}, {}, {}, {}, {}] });
+  // More of them: what stands before stays as it is, so the server goes on with what it has.
+  for (const n of [10, 11, 12]) expect(split(lighter(JSON.stringify({ model: "m", messages: album(n) })))!.messages.slice(0, 9)).toEqual(split(nine)!.messages);
+  expect(shown(lighter(JSON.stringify({ model: "m", messages: album(40) }))).filter(Boolean).length).toBeLessThan(9);
+  // One alone that is too large is for the server to refuse, and text is never touched.
+  const one = JSON.stringify({ model: "m", messages: album(1, 30) }), text = JSON.stringify({ model: "m", messages: [{ role: "user", content: "x".repeat(30 * MiB) }] });
+  expect([lighter(one) === one, lighter(text) === text]).toEqual([true, true]);
 });
 
 /** A server that does what docs/api.md section 10 says, and can be broken in the ways servers and lines are. */
@@ -198,4 +218,14 @@ test("several at once don't mix, and only names are kept", async () => {
   expect(got.slice(4).every((g) => g.base)).toBe(true);
   expect([...memory.names].every((n) => /^[0-9a-f]{64}$/.test(n))).toBe(true);
   expect(JSON.stringify(memory)).not.toContain("words");
+});
+
+test("a conversation with too many pictures arrives, also when nothing else is changed", async () => {
+  const { t, ask } = setup();
+  expect((await ask(album(12))).status).toBe(200);
+  expect(got.at(-1)!.whole.join("").length).toBeLessThan(24 * MiB);
+  t.off = true;
+  expect((await ask(album(12))).status).toBe(200);
+  expect(got.at(-1)).toMatchObject({ thread: false });
+  expect(got.at(-1)!.whole.join("").length).toBeLessThan(24 * MiB);
 });

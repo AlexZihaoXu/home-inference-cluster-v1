@@ -79,6 +79,39 @@ export function split(body: string): { head: string; messages: string[]; tail: s
   } catch { return undefined; }
 }
 
+/** All pictures of a request together, in base64: the server takes 32 MiB with everything else. Over MOST the oldest go until FEW are left. */
+const MOST = 24 * 1024 * 1024, FEW = 12 * 1024 * 1024;
+const LEFT_OUT = "[A picture that was here is left out: there are too many in this conversation by now. Read the file again if you need it.]";
+type Part = { type?: unknown; image_url?: { url?: unknown } };
+
+/**
+ * The request without its oldest pictures when they are too large together, which the server could only refuse. Counted from the
+ * beginning, so that the same ones are missing in the next request: what the server has of the conversation stays right.
+ */
+export function lighter(body: string): string {
+  if (body.length <= MOST) return body;
+  const all = JSON.parse(body) as { messages?: Array<{ content?: unknown }> };
+  const kept: Array<{ parts: Part[]; at: number; size: number }> = [];
+  let sum = 0, out = 0;
+  for (const m of Array.isArray(all.messages) ? all.messages : []) {
+    if (!Array.isArray(m?.content)) continue;
+    const parts = m.content as Part[];
+    parts.forEach((p, at) => {
+      const url = p?.type === "image_url" ? p.image_url?.url : undefined;
+      if (typeof url !== "string" || !url.startsWith("data:")) return;
+      kept.push({ parts, at, size: url.length });
+      if ((sum += url.length) <= MOST) return;
+      while (sum > FEW && kept.length > 1) {
+        const old = kept.shift()!;
+        sum -= old.size;
+        old.parts[old.at] = { type: "text", text: LEFT_OUT } as Part;
+        out++;
+      }
+    });
+  }
+  return out ? JSON.stringify(all) : body;
+}
+
 const pack = (how: "zstd" | "gzip", body: string): Promise<Uint8Array> => new Promise((done, no) => {
   const then = (e: Error | null, out: Uint8Array) => (e ? no(e) : done(out));
   if (how === "zstd") zlib.zstdCompress(body, then);
@@ -118,6 +151,7 @@ export class Threads {
   over(fetch: Fetch): Fetch {
     return async (url, init) => {
       let parts: ReturnType<typeof split>, names: string[] = [];
+      try { if (typeof init?.body === "string" && init.body.length > MOST && this.ours(url)) init = { ...init, body: lighter(init.body) }; } catch { /* as it was */ }
       try {
         if (!this.off && !this.plain && this.on() && typeof init?.body === "string" && this.ours(url) && !new Headers(init.headers).has("content-encoding")) {
           parts = split(init.body);

@@ -46,7 +46,8 @@ const server = Bun.serve({
   hostname: config.listen.host,
   port: config.listen.port,
   // The largest of what the app and the API for other programs take; each has its own, smaller limit.
-  maxRequestBodySize: Math.max(config.maxUploadBytes, UPLOAD_LIMITS.file, MAX_BODY) + 1024 * 1024,
+  // Far above that, Bun hangs up without a word; below, each part says itself what is too large, before it reads any of it.
+  maxRequestBodySize: 2 * Math.max(config.maxUploadBytes, UPLOAD_LIMITS.file, MAX_BODY),
   // A tunnel or proxy in front keeps connections for its next requests (cloudflared: 90 s) and must not find one closed. What
   // may be silent for longer sets its own limit (server.timeout).
   idleTimeout: 120,
