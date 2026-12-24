@@ -40,7 +40,7 @@ describe("a look into one's other chats in words", () => {
     expect(look("open_chat", { status: "running", stage: "asking", ask })).toBe("Asking to read the chat Garden");
     expect(look("open_chat", { status: "running", stage: "running", ask })).toBe("Reading the chat Garden");
     expect(look("open_chat", {}, { chats: [{ id: "c", title: "Garden", at: 1 }], count: 1 })).toBe("Read the chat Garden");
-    expect(look("open_chat", {}, { chats: [], count: 1 })).toBe("Read the chat that you deleted since");
+    expect(look("open_chat", {}, { chats: [], count: 1 })).toBe("Read the chat you've since deleted");
     expect(look("open_chat", { status: "error" }, { ended: "failed" })).toBe("Couldn't read a chat");
   });
 });

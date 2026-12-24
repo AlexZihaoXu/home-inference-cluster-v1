@@ -61,7 +61,7 @@ const refused = (s: Step) => ["denied", "unanswered", "stopped"].includes(looked
 const chatWords = (asking: string, didnt: string, what: (s: Step) => string) => (s: Step) =>
   s.status === "running" && s.stage === "asking" ? { verb: asking, what: what(s) } : s.status === "error" && !s.skipped && (!s.view || refused(s)) ? { verb: didnt, what: what(s) } : null;
 const words = (s: Step) => looked(s)?.query ?? String(s.args.query ?? "");
-const chatTitle = (s: Step) => looked(s)?.chats?.[0]?.title ?? s.ask?.title ?? (looked(s)?.ended === "found" ? "that you deleted since" : "");
+const chatTitle = (s: Step) => looked(s)?.chats?.[0]?.title ?? s.ask?.title ?? (looked(s)?.ended === "found" ? "you've since deleted" : "");
 const asks = (Icon: LucideIcon, motion: string) => (p: { className: string }, s: Step) => (s.stage === "asking" ? <MessageCircleQuestionMarkIcon className={cn(p.className, "step-asks")} /> : <Icon className={cn(p.className, motion)} />);
 
 const LOOKS: Record<string, Look> = {
