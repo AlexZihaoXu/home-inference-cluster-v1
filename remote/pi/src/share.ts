@@ -2,6 +2,7 @@
 
 import { hostname, homedir } from "node:os";
 import { Feed } from "./feed.ts";
+import { dropFiles, fetchFiles, offers, type Saved } from "./files.ts";
 import { Link, type Heard, type Socket } from "./link.ts";
 import * as look from "./look.ts";
 import type { Computer } from "./computer.ts";
@@ -17,7 +18,7 @@ export interface Host {
   now: () => Now;
   facts: () => Facts;
   /** What the owner does from HIC. The result is why not. */
-  send: (text: string) => string | undefined;
+  send: (text: string, files?: Saved[]) => string | undefined;
   /** A slash command. Undefined: it's none, but a message. */
   run: (text: string) => Promise<{ why?: string }> | undefined;
   commands: () => Command[];
@@ -84,7 +85,7 @@ export class Share {
         return {
           t: "hello", v: 1, key: o.key, device: { id: device, name: oneLine(hostname(), 100), os: OS[process.platform] ?? process.platform },
           session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()), ...(o.after ? { after: o.after } : {}) },
-          ...state, facts, replies: true, can: ["name", "programs", "commands"],
+          ...state, facts, replies: true, can: ["name", "programs", "commands", "files"],
         };
       },
       hear: (m) => this.hear(m),
@@ -192,6 +193,11 @@ export class Share {
       void this.o.watch.end(m.program).catch(() => "stays").then((why) => this.ack(m, why));
       return;
     }
+    if (m.t === "send" && m.files !== undefined) {
+      this.done(m.id);
+      void this.withFiles(m).catch(() => "failed").then((why) => this.ack(m, why));
+      return;
+    }
     let why: string | undefined;
     if (m.t === "stop") host.stop();
     else if (m.t === "name") { const name = oneLine(m.text, 100); if (name) host.rename(name); else why = "empty"; }
@@ -210,6 +216,18 @@ export class Share {
     }
     if (why === undefined) this.done(m.id);
     this.ack(m, why);
+  }
+  /** A message with files: they're fetched first. */
+  private async withFiles(m: Heard): Promise<string | undefined> {
+    const all = offers(m.files);
+    if (!all) return "files";
+    if (typeof m.text !== "string" || m.text.length > MESSAGE) return "long";
+    let files: Saved[];
+    try { files = await fetchFiles(all, { address: this.o.setup.address, key: this.o.key }); } catch (e) { return (e as { disk?: boolean }).disk ? "disk" : "files"; }
+    // It was stopped meanwhile, or the page has heard that it didn't arrive.
+    const why = this.up ? this.o.host.send(plain(m.text), files) : "failed";
+    if (why !== undefined) dropFiles(files);
+    return why;
   }
   private done(id: string): void { this.seen.push(id); if (this.seen.length > 200) this.seen.shift(); }
 

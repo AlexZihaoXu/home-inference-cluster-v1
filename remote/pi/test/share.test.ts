@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Feed } from "../src/feed.ts";
 import { Link, type Socket } from "../src/link.ts";
 import { plainText, type Block } from "../src/look.ts";
@@ -18,7 +18,7 @@ beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "hic-")); server = new Stand
 afterEach(async () => { for (const s of open) await s.close(); server.stop(); rmSync(dir, { recursive: true, force: true }); });
 
 function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
-  const did: string[] = [], seen: string[] = [];
+  const did: string[] = [], seen: string[] = [], folders: string[] = [];
   const computer = new Computer(join(dir, "hic", "state.json"));
   let s!: Share;
   const feed = new Feed({ say: (m) => s.say(m), branch: () => [{ type: "message", id: "1", parentId: null, timestamp: "", message: { role: "user", timestamp: 1, content: "hi" } }], secrets: () => [KEY] });
@@ -26,13 +26,13 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
   const host: Host = {
     session: { id: "s1", name: () => "A name", folder: "/work/shop" }, now: () => ({ state: "idle", since: 5, ended: "done" }),
     facts: () => ({ model: "M", level: "high", context: { used: 1, size: 2 }, name: "A name" }),
-    send: (t) => { did.push(`send ${t}`); return undefined; }, commands: () => [{ name: "compact", kind: "pi", about: "" }],
+    send: (t, f) => { did.push(`send ${t}${f ? ` + ${f.map((x) => `${x.name} ${x.type} ${readFileSync(x.path, "utf8")}`).join(", ")}` : ""}`); if (f) folders.push(dirname(f[0]!.path)); return t === "no" ? "plain" : undefined; }, commands: () => [{ name: "compact", kind: "pi", about: "" }],
     run: (t) => { if (!t.startsWith("/")) return undefined; did.push(`run ${t}`); return t === "/bad" ? Promise.reject(new Error("x")) : Promise.resolve(t === "/settings" ? { why: "inpi" } : {}); }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, rename: (n) => { did.push(`name ${n}`); },
     show: (b: Block | undefined) => { seen.push(b ? plainText(b) : "-"); }, changed: () => {}, ended: (b) => { did.push("ended"); seen.push(plainText(b)); void s.close("off"); },
   };
   s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, watch, host, ...more });
   open.push(s);
-  return { s, did, seen, computer, feed, programs, answer: async (m: Record<string, unknown>) => { const a = server.until((x) => x.t === "ack"); server.say(m); return a; } };
+  return { s, did, seen, folders, computer, feed, programs, answer: async (m: Record<string, unknown>) => { const a = server.until((x) => x.t === "ack"); server.say(m); return a; } };
 }
 
 test("shared for the person whose key it is, and what they do from HIC gets into pi", async () => {
@@ -56,7 +56,7 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   expect(did.at(-1)).toBe("send a bred[2J2J\tc\nde");
   expect(await answer({ t: "answer", id: "6z", item: "q", text: "\u001b[2Jorders\u0007" })).toMatchObject({ ok: true });
   expect(did.at(-1)).toBe('answer q {"text":"orders"}');
-  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands"], 0]);
+  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands", "files"], 0]);
   expect(await answer({ t: "send", id: "c1", text: "/compact\u001b[2J" })).toEqual({ t: "ack", id: "c1", ok: true, ran: true });
   expect(did.at(-1)).toBe("run /compact");
   expect(await answer({ t: "send", id: "c2", text: "/settings" })).toMatchObject({ ok: false, why: "inpi" });
@@ -73,6 +73,22 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   server.say({ t: "off", id: "8" });
   expect(await bye).toEqual({ t: "bye", why: "off" });
   expect(did.at(-1)).toBe("ended");
+});
+
+test("a message with files: they're fetched with the key and saved, or nothing arrives", async () => {
+  const { s, did, folders, answer } = share();
+  while (!s.up) await sleep(5);
+  server.files.set("f1", "one").set("f2", "two");
+  const f = (id: string, more: object = {}) => ({ id, name: "a.txt", type: "text/plain", size: 3, ...more });
+  expect(await answer({ t: "send", id: "1", text: "look", files: [f("f1"), f("f2", { type: "x" })] })).toEqual({ t: "ack", id: "1", ok: true });
+  expect(did).toEqual(["send look + a.txt text/plain one, a (2).txt application/octet-stream two"]);
+  if (process.platform !== "win32") expect([statSync(folders[0]!).mode & 0o777, statSync(join(folders[0]!, "a.txt")).mode & 0o777]).toEqual([0o700, 0o600]);
+  // pi doesn't take it: the files go again.
+  expect(await answer({ t: "send", id: "2", text: "no", files: [f("f1")] })).toMatchObject({ ok: false, why: "plain" });
+  expect(existsSync(folders[1]!)).toBe(false);
+  for (const [k, files] of [[f("gone")], [f("f1", { size: 2 })], [f("f1", { size: 4 })], [f("../x")], [], "x", [f("f1", { size: 31 << 20 })]].entries()) expect(await answer({ t: "send", id: `3${k}`, text: "x", files })).toMatchObject({ ok: false, why: "files" });
+  expect(did).toHaveLength(2);
+  rmSync(folders[0]!, { recursive: true });
 });
 
 test("a refused key ends it and says what to do; a server that's busy is asked again", async () => {

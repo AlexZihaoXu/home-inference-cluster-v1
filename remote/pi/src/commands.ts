@@ -1,6 +1,7 @@
 // Slash commands from HIC, as if they were typed in pi: which there are, and what each does. pi's own commands aren't there for
 // extensions, so those that make sense from afar are done here by the same means; the others are said to be only in pi.
 
+import { upToNote } from "./files.ts";
 import { hideSecrets } from "./secrets.ts";
 import { oneLine, sizeOf, type Command } from "./protocol.ts";
 
@@ -78,16 +79,23 @@ export class Commands<M extends Model = Model> {
 
   /** Does it, if it's a command. Undefined: it's a message, also "/home/me/x is broken", as in pi. */
   run(text: string): Promise<Ran> | undefined {
-    const c = text.startsWith("/") ? parse(text) : undefined;
-    if (!c) return undefined;
-    if (OURS.has(c.name) || (Object.hasOwn(THERE, c.name) && (!c.rest || THERE[c.name]))) return Promise.resolve({ why: "inpi" });
-    // Nothing can come after this one, in pi either.
-    if (c.name === "new" && c.rest) return undefined;
-    if (DONE.includes(c.name)) return this.own(c.name, c.rest).then((why) => (why ? { why } : {}), () => ({ why: "failed" }));
-    if (this.other(c.name)?.source !== "extension") return undefined;
-    this.pi.run(`/${c.name}${c.rest ? ` ${c.rest}` : ""}`);
+    const { name = "", rest = "", what } = this.sort(text);
+    if (what === "message") return undefined;
+    if (what === "inpi") return Promise.resolve({ why: "inpi" });
+    if (what === "own") return this.own(name, rest).then((why) => (why ? { why } : {}), () => ({ why: "failed" }));
+    this.pi.run(`/${name}${rest ? ` ${rest}` : ""}`);
     return Promise.resolve({});
   }
+  private sort(text: string): { what: "message" | "inpi" | "own" | "extension"; name?: string; rest?: string } {
+    const c = text.startsWith("/") ? parse(text) : undefined;
+    if (!c) return { what: "message" };
+    if (OURS.has(c.name) || (Object.hasOwn(THERE, c.name) && (!c.rest || THERE[c.name]))) return { what: "inpi" };
+    // Nothing can come after this one, in pi either.
+    if (c.name === "new" && c.rest) return { what: "message" };
+    return { ...c, what: DONE.includes(c.name) ? "own" : this.other(c.name)?.source === "extension" ? "extension" : "message" };
+  }
+  /** Whether files can go along: with a message, also one with a skill. A prompt template may leave out what stands after it, where they're named. */
+  takesFiles(text: string): boolean { const w = this.written(text); return w ? w.skill !== undefined : this.sort(text).what === "message"; }
 
   /** A skill or a prompt template: a message that pi writes out. */
   written(text: string): { text: string; skill?: string } | undefined {
@@ -118,18 +126,20 @@ export class Commands<M extends Model = Model> {
   }
 }
 
+/** `files`: names of those that came along (Mark in items.ts). */
+interface Sent { text: string; typed?: string; skill?: string; files?: string[] }
 /** Messages from HIC that pi has, until it begins with them: only the text tells which one it is. */
 export class Coming {
-  private readonly all: { text: string; typed?: string; skill?: string }[] = [];
-  add(m: { text: string; typed?: string; skill?: string }): void { this.all.push(m); if (this.all.length > 50) this.all.shift(); }
+  private readonly all: Sent[] = [];
+  add(m: Sent): void { this.all.push(m); if (this.all.length > 50) this.all.shift(); }
   clear(): void { this.all.length = 0; }
   /** pi begins with a message. The one from HIC that it is; of a prompt template nobody knows what pi made of it. */
-  take(said: string): { typed?: string } | undefined {
-    const text = said.trim();
+  take(said: string): Pick<Sent, "typed" | "files"> | undefined {
+    const text = upToNote(said).trim();
     let i = this.all.findIndex((m) => m.typed === undefined && m.text === text);
     if (i < 0) i = this.all.findIndex((m) => m.skill !== undefined && text.startsWith(`<skill name="${m.skill}"`));
     if (i < 0) i = this.all.findIndex((m) => m.typed !== undefined && m.skill === undefined);
     const [m] = i < 0 ? [] : this.all.splice(i, 1);
-    return m && (m.typed === undefined ? {} : { typed: m.typed });
+    return m && { ...(m.typed === undefined ? {} : { typed: m.typed }), ...(m.files ? { files: m.files } : {}) };
   }
 }

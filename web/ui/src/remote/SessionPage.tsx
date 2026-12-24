@@ -5,6 +5,7 @@ import { Message, MessageActions } from "@/components/ai-elements/message";
 import { SourcesContext } from "@/components/SourceChip";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { fileSize } from "@/files/model";
 import { PanelHost } from "@/files/panel-host";
 import { useStable } from "@/lib/use-stable";
 import { useApp } from "@/state";
@@ -16,7 +17,7 @@ import { closePanel, tellPanel, usePanelOpen } from "./panel";
 import { ProgramsPanel } from "./Programs";
 import { type Answering, AnsweringContext } from "./Question";
 import { ReplyBox } from "./ReplyBox";
-import { type Live, type Sent, type Turn, turnsOf } from "./session";
+import { type Attached, type Live, type Sent, type Turn, turnsOf } from "./session";
 import { StateLine } from "./StateLine";
 import { Bubble, Turns } from "./Turns";
 import type { Item, Row } from "./types";
@@ -84,7 +85,8 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
   }, [there]);
 
   /** Commands aren't messages: what they do is seen in pi's state, or said here. */
-  const submit = useStable(async (text: string) => {
+  const submit = useStable(async (text: string, files: readonly Attached[]) => {
+    if (files.length) return send(text, files);
     const c = commandOf(text, live.commands);
     if (!c) return send(text);
     const renews = c.kind === "pi" && c.name === "new";
@@ -127,7 +129,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
               </AnsweringContext.Provider>
             </SourcesContext.Provider>
             {sent.map((m) => (
-              <SentMessage key={m.key} m={m} working={live.state !== "idle"} again={open ? () => (drop(m.key), send(m.text)) : null} onDrop={() => drop(m.key)} />
+              <SentMessage key={m.key} m={m} working={live.state !== "idle"} again={open ? () => (drop(m.key, true), send(m.text, m.files)) : null} onDrop={() => drop(m.key)} />
             ))}
             <Thinks live={live} on={!offline && !broken} />
           </ConversationContent>
@@ -152,7 +154,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                   To reply from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /remote-control in pi.
                 </p>
               ) : live.replies ? (
-                <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={live.commands} onSend={submit} onStop={stop} />
+                <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={live.commands} files={live.files} onSend={submit} onStop={stop} />
               ) : null}
             </div>
           )
@@ -202,7 +204,10 @@ function Waiting({ where, trouble }: { where: string; trouble: string | null }) 
 function SentMessage({ m, working, again, onDrop }: { m: Sent; working: boolean; again: (() => void) | null; onDrop: () => void }) {
   return (
     <Message from="user" className="remote-in pt-2 pb-0">
-      <Bubble text={m.text} className={cn("transition-opacity duration-300", m.state === "sending" && "opacity-60", m.state === "failed" && "opacity-60")} />
+      <Bubble
+        text={m.text} pictures={m.files?.filter((f) => f.picture)} files={m.files?.filter((f) => !f.picture).map((f) => ({ name: f.name, line: fileSize(f.size) }))}
+        className={cn("transition-opacity duration-300", (m.state === "sending" || m.state === "failed") && "opacity-60")}
+      />
       {/* As high as the row under a message that arrived. */}
       <MessageActions className="min-h-7 max-w-full justify-end px-1 text-[13px] leading-5 text-muted-foreground">
         {m.state === "failed" ? (
@@ -218,6 +223,8 @@ function SentMessage({ m, working, again, onDrop }: { m: Sent; working: boolean;
               <XIcon className="!size-3.5" aria-hidden />
             </Button>
           </>
+        ) : m.state === "sending" && m.files ? (
+          <span className="remote-late tabular-nums" role="status">{(m.part ?? 0) < 1 ? `Sending, ${Math.floor((m.part ?? 0) * 100)}%` : "pi is fetching the files"}</span>
         ) : (
           m.state === "there" && working && <span className="remote-in">Waiting for this step to end</span>
         )}

@@ -1,4 +1,4 @@
-// Dropping files anywhere in the chat area adds them to the message, not only on the message box itself.
+// Files for a message: dropped anywhere in the chat area, not only on the message box itself, or pasted.
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 
@@ -6,6 +6,16 @@ const OPEN_DIALOG = '[role="dialog"][data-state="open"], [role="alertdialog"][da
 
 /** Files only, not text, links or parts of the page. */
 export const draggedFiles = (dt: Pick<DataTransfer, "types"> | null): boolean => !!dt && Array.from(dt.types).includes("Files");
+
+/** A pasted text from this length on is a file: it would only be in the way in the message box. */
+const LONG_PASTE = 10_000;
+/** The files in what is pasted; [] if it's a text for the box. `long`: a very long text may become a file. */
+export function pastedFiles(from: DataTransfer, long: boolean): File[] {
+  const files = Array.from(from.files);
+  if (files.length || !long) return files;
+  const text = from.getData("text/plain");
+  return text.length >= LONG_PASTE ? [new File([text], "Pasted text.txt", { type: "text/plain" })] : [];
+}
 
 /**
  * Watches the whole window. Over `within`'s <main> the files can be dropped; elsewhere (the sidebar, an open

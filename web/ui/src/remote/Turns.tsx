@@ -3,14 +3,18 @@
 import { Message, MessageActions, MessageContent, MessageResponse } from "@/components/ai-elements/message";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { CopyMessageButton } from "@/components/CopyCode";
+import { ImagePreview } from "@/components/ImagePreview";
 import { Later } from "@/components/Later";
+import { FileChip } from "@/files/FileChip";
+import { FileMenu } from "@/files/FileMenu";
 import { hidePartialFence } from "@/lib/partial-fence";
 import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useSmoothText } from "@/lib/use-smooth-text";
 import { cn } from "@/lib/utils";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { Question } from "./Question";
-import { blocksOf, type Turn } from "./session";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { picturesOf } from "./pictures";
+import { AnsweringContext, Question } from "./Question";
+import { type Attached, blocksOf, type Turn } from "./session";
 import { ToolLine } from "./Steps";
 import type { NoteItem, TextItem, ThinkingItem, UserItem } from "./types";
 
@@ -97,10 +101,37 @@ function Appears({ on, children }: { on: boolean; children: (fresh: boolean) => 
 
 const Cut = ({ className }: { className?: string }) => <p className={cn("text-[13px] leading-5 text-muted-foreground", className)}>Too long to show all of it here. The rest is in pi.</p>;
 
-export function Bubble({ text, images = 0, cut, className }: { text: string; images?: number; cut?: boolean; className?: string }) {
+/** `images`: how many pi has; those that were sent from here are shown. `files`: the names of others, with what stands below. */
+export function Bubble({ text, images = 0, pictures = [], files = [], cut, className }: {
+  text: string;
+  images?: number;
+  pictures?: readonly Attached[];
+  files?: ReadonlyArray<{ name: string; line: string }>;
+  cut?: boolean;
+  className?: string;
+}) {
+  const [at, setAt] = useState<number | null>(null);
   return (
     <>
-      {images > 0 && <p className="px-1 text-[13px] text-muted-foreground">{images === 1 ? "1 image, only seen in pi" : `${images} images, only seen in pi`}</p>}
+      {pictures.length > 0 ? (
+        <div className={cn("flex flex-wrap justify-end gap-2", className)}>
+          {pictures.map((p, i) => (
+            <FileMenu key={p.key} about={{ kind: "picture", src: p.picture! }} open={false} onOpen={() => setAt(i)}>
+              <button type="button" aria-label="Show the image large" onClick={() => setAt(i)} className="has-menu rounded-2xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:ring-[3px] data-[state=open]:ring-ring/50">
+                <img src={p.picture} alt={p.name} className="max-h-56 max-w-[min(18rem,70vw)] rounded-2xl border object-cover" />
+              </button>
+            </FileMenu>
+          ))}
+          <ImagePreview images={pictures.map((p) => ({ src: p.picture!, alt: p.name }))} at={at} onAt={setAt} />
+        </div>
+      ) : (
+        images > 0 && <p className="px-1 text-[13px] text-muted-foreground">{images === 1 ? "1 image, only seen in pi" : `${images} images, only seen in pi`}</p>
+      )}
+      {files.length > 0 && (
+        <div className={cn("flex flex-wrap justify-end gap-2", className)}>
+          {files.map((f, i) => <FileChip key={i} path={f.name} size={0} line={f.line} />)}
+        </div>
+      )}
       {text && (
         <MessageContent className={className}>
           <div className="break-words whitespace-pre-wrap">{text}</div>
@@ -112,9 +143,13 @@ export function Bubble({ text, images = 0, cut, className }: { text: string; ima
 }
 
 const UserMessage = memo(function UserMessage({ item }: { item: UserItem }) {
+  const { where } = useContext(AnsweringContext);
+  const pictures = picturesOf(item);
+  // One that the model can't see is with the files, and shown all the same.
+  const files = item.files?.filter((name) => !pictures.some((p) => p.name === name)).map((name) => ({ name, line: `Saved on ${where}` }));
   return (
     <Message from="user" className="pt-2 pb-0">
-      <Bubble text={item.text} images={item.images} cut={item.cut} />
+      <Bubble text={item.text} images={item.images} pictures={pictures} files={files} cut={item.cut} />
       <MessageActions className="min-h-7">{item.text && <CopyMessageButton text={item.text} side="bottom" iconClassName="size-3.5" className={COPY} />}</MessageActions>
     </Message>
   );

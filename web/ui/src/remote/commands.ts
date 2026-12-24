@@ -53,6 +53,10 @@ export function choicesFor(text: string, commands: readonly Command[] | null): C
   }));
 }
 
+/** Files can't go along with a command, nor with a prompt template, which may leave out where they're named. */
+export const refusesFiles = (text: string, commands: readonly Command[] | null): boolean =>
+  commandOf(text, commands) !== null || commands?.some((c) => c.kind === "prompt" && c.name === parse(text.trim())?.[1]) === true;
+
 /** The command that pi does itself; null: a message, which skills and prompt templates are too. */
 export function commandOf(text: string, commands: readonly Command[] | null): Command | null {
   const m = parse(text.trim());

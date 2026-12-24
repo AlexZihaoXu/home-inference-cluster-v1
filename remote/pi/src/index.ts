@@ -1,12 +1,13 @@
 // The extension: pi's events and commands on one side, a shared session (share.ts) on the other. pi waits for what these handlers
 // do, so none of them waits for anything, and no error gets out.
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Background, NEWS, type Said } from "./background.ts";
 import { Feed, isWhole } from "./feed.ts";
+import { isImage, note, type Saved } from "./files.ts";
 import { MARK, textOf, type Entry, type Mark, type Message, type Result } from "./items.ts";
 import * as look from "./look.ts";
 import { Coming, Commands } from "./commands.ts";
@@ -116,12 +117,19 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   const run = (text: string) => {
     try { return commands.run(text)?.then((r) => { if (!r.why && text.trim() !== "/new") mark({ what: "command", command: text.trim().slice(0, 500) }); return r; }); } catch { return Promise.resolve({ why: "failed" }); }
   };
-  const deliver = (text: string) => {
-    const w = commands.written(text);
-    coming.add(w ? { ...w, typed: text.trim() } : { text: text.trim() });
-    pi.sendUserMessage(w?.text ?? text, { deliverAs: "steer", ...(w ? { expandPromptTemplates: true } : {}) });
+  const deliver = ({ text, files = [] }: { text: string; files?: Saved[] }) => {
+    const w = commands.written(text), sees = ctx?.model?.input.includes("image") ?? false;
+    // Images are in the message itself, if the model can see them; what is named at its end is on the disk.
+    const images = files.filter((f) => sees && isImage(f)).flatMap((f) => { try { return [{ f, part: { type: "image" as const, mimeType: f.type, data: readFileSync(f.path).toString("base64") } }]; } catch { return []; } });
+    // (The space is for pi, which reads the name of a skill up to one.)
+    const said = files.length === 0 ? (w?.text ?? text) : `${w ? `${w.text} ` : text.trimEnd()}${text.trim() ? "\n\n" : ""}${note(files)}`;
+    coming.add({
+      ...(w ? { ...w, typed: text.trim() } : { text: said.trim() }),
+      ...(files.length > 0 ? { files: files.filter((f) => !images.some((i) => i.f === f)).map((f) => f.name) } : {}),
+    });
+    pi.sendUserMessage(images.length > 0 ? [{ type: "text", text: said }, ...images.map((i) => i.part)] : said, { deliverAs: "steer", ...(w ? { expandPromptTemplates: true } : {}) });
   };
-  const held = new Waiting(deliver, () => share !== undefined);
+  const held = new Waiting<{ text: string; files?: Saved[] }>(deliver, () => share !== undefined);
 
   function begin(c: ExtensionContext, setup: Setup, key: string, over?: Handover, again = false): void {
     const f = feed;
@@ -144,11 +152,13 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           const u = ctx?.getContextUsage(), m = ctx?.model;
           return { model: m?.name || m?.id || "", level: ctx?.thinkingLevel ?? "", context: u && u.contextWindow > 0 ? { used: u.tokens ?? 0, size: u.contextWindow } : null, name: pi.getSessionName() ?? "" };
         },
-        send: (text) => {
+        send: (text, files) => {
           if (!ctx?.model) return "model";
+          if (files && !commands.takesFiles(text)) return "plain";
+          const m = { text, ...(files ? { files } : {}) };
           // pi takes nothing while it makes room; it gets it right after.
-          if (compacting) return held.add(text) ? undefined : "busy";
-          deliver(text);
+          if (compacting) return held.add(m) ? undefined : "busy";
+          deliver(m);
           return undefined;
         },
         run, commands: () => commands.list(hidden),
@@ -385,7 +395,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     const m = known(e.message);
     const from = m.role === "user" ? coming.take(textOf(m.content)) : undefined;
     if (from) mark({ what: "message", ...from });
-    feed?.begin(m, from !== undefined, from?.typed);
+    feed?.begin(m, from);
   }));
   pi.on("message_update", safe((e) => feed?.update(known(e.message), e.assistantMessageEvent as never)));
   pi.on("message_end", (e) => {

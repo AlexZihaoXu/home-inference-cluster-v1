@@ -20,6 +20,9 @@ export const MAX_LOOKS = 8;
 export const MAX_COMMANDS = 20;
 /** Characters of a message for pi, or of a written answer. */
 export const MAX_SEND = 64_000;
+/** Files that go along with a message for pi: how many, all of one message together, and on their way at once for one person and for
+ * all. (The server has 1 GiB, and while a message comes in there are two of each byte.) */
+export const FILES = { count: 20, message: 30 * MB, person: 64 * MB, all: 128 * MB };
 
 const RATE = { bytes: MB, messages: 100 };
 const BURST = { bytes: 4 * MB, messages: 500 };

@@ -5,8 +5,9 @@ import { type Call, HttpError, json, type Me, readJson, type Route, signedIn, wi
 import { ApiError } from "../outside/errors.ts";
 import { RateLimit } from "../shares/limit.ts";
 import { id as idOf, sessionName } from "./check.ts";
+import type { Attached, Carry } from "./carry.ts";
 import type { Hub, Outcome } from "./hub.ts";
-import { MAX_LIVE, MAX_SEND } from "./limits.ts";
+import { FILES, MAX_LIVE, MAX_SEND } from "./limits.ts";
 import type { Outbox } from "./outbox.ts";
 import { deviceId, type RemoteRow, type RemoteRows } from "./rows.ts";
 
@@ -33,12 +34,16 @@ const WHY: Record<string, string> = {
   nokey: "pi has no key for this model.",
   noname: "Write the new name after /name.",
   failed: "pi couldn't do this. Look at it on the computer.",
+  files: "The computer couldn't fetch the files. Try again.",
+  disk: "The files couldn't be saved on the computer.",
+  plain: "Files can't go along with this command. Send them with a message.",
   stays: "It couldn't be stopped. Look at it on the computer.",
 };
 const BROKE_OFF = "The connection to the computer broke off. This may not have arrived.";
 
 export interface RemoteDeps {
   hub: Hub;
+  carry: Carry;
   rows: RemoteRows;
   /** ms, never set back. */
   clock: () => number;
@@ -47,7 +52,7 @@ export interface RemoteDeps {
   follow(me: Me, close: () => void): () => void;
 }
 
-export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] {
+export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): Route[] {
   const opens = new RateLimit(60, 1, clock);
 
   /** The person's own session from the path, else 404. */
@@ -79,9 +84,9 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
   }
 
   /** What was sent, and the session it's for, both looked at once the body is here: until then anything can have changed. */
-  async function sent(c: Call, me: Me, replies = true): Promise<{ row: RemoteRow; body: Record<string, unknown> }> {
+  async function sent<B = Record<string, unknown>>(c: Call, me: Me, replies = true, read = () => readJson(c.req, MAX_BODY) as Promise<B>): Promise<{ row: RemoteRow; body: B }> {
     own(c, me);
-    const body = await readJson(c.req, MAX_BODY);
+    const body = await read();
     me.check();
     const row = own(c, me);
     if (!hub.isLive(row)) throw new HttpError(409, OFFLINE);
@@ -106,6 +111,36 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
     return raw;
   };
 
+  const most = `${FILES.message / 1024 / 1024} MB`;
+  /** A message with files: a form with `text` and each `file`. They are kept until pi has them, and no longer. */
+  async function withFiles(c: Call, me: Me): Promise<Response> {
+    const row = own(c, me);
+    if (!hub.isLive(row)) throw new HttpError(409, OFFLINE);
+    if (!hub.can(row, "files")) throw new HttpError(409, `To send files from here, update HIC on ${row.device_name}: run the command in Settings > API keys there again, then type /reload in pi.`);
+    const size = Number(c.req.headers.get("content-length") ?? "0");
+    if (!size) throw new HttpError(411, "say how long it is");
+    if (size > FILES.message + MAX_BODY) throw new HttpError(413, `The files are too large: a message can have ${most}.`);
+    const leave = carry.room(me.user.id, size);
+    if (!leave) throw new HttpError(429, "Too many files are on their way already. Try again in a moment.", undefined, { "Retry-After": "5" });
+    let held: Awaited<ReturnType<Carry["hold"]>> = [];
+    try {
+      const { row, body } = await sent(c, me, true, () => c.req.formData().catch(() => { throw new HttpError(400, "This didn't arrive whole. Try again."); }));
+      const files = body.getAll("file").flatMap((f) => (typeof f === "string" ? [] : [f as Attached]));
+      const text = body.get("text") ?? "";
+      if (typeof text !== "string" || !files.length) throw new HttpError(400, "send a form with a text and files");
+      if (text.length > MAX_SEND) throw new HttpError(413, "message too long");
+      if (files.length > FILES.count) throw new HttpError(413, `A message can have ${FILES.count} files.`);
+      if (files.some((f) => !f.size)) throw new HttpError(400, "One of the files is empty.");
+      if (files.reduce((n, f) => n + f.size, 0) > FILES.message) throw new HttpError(413, `The files are too large: a message can have ${most}.`);
+      held = await carry.hold(me.user.id, files);
+      me.check();
+      return answer(await hub.command(row, { t: "send", text, files: held }));
+    } finally {
+      carry.drop(held);
+      leave();
+    }
+  }
+
   const post = (path: string, run: (c: Call, me: Me) => Promise<Response>) => signedIn("POST", `/api/remote/:id/${path}`, run, true);
   return [
     signedIn("GET", "/api/remote", (_c, me) => json({ ...hub.list(me.user.id), max: MAX_LIVE })),
@@ -127,6 +162,7 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
     }),
 
     post("send", async (c, me) => {
+      if (c.req.headers.get("content-type")?.startsWith("multipart/form-data")) return withFiles(c, me);
       const { row, body } = await sent(c, me);
       return answer(await hub.command(row, { t: "send", text: words(body.text, "message") }));
     }),
@@ -174,8 +210,14 @@ export function remoteRoutes({ hub, rows, clock, follow }: RemoteDeps): Route[] 
   ];
 }
 
-/** HIC is removed from a computer: its sessions end and its rows go. The same answer when there were none. */
-export const remoteKeyRoutes = ({ hub, rows }: Pick<RemoteDeps, "hub" | "rows">): Route[] => [
+export const remoteKeyRoutes = ({ hub, carry, rows }: Pick<RemoteDeps, "hub" | "carry" | "rows">): Route[] => [
+  // pi fetches what a message brought along: it was told the ids.
+  withKey("GET", `${REMOTE_PATH}/files/:id`, (c, key) => {
+    const bytes = carry.get(key.user_id, c.params.id!);
+    if (!bytes) throw new ApiError(404, "not_found", "This file isn't here any more.");
+    return new Response(bytes, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+  }),
+  // HIC is removed from a computer: its sessions end and its rows go. The same answer when there were none.
   withKey("DELETE", `${REMOTE_PATH}/device`, (c, key) => {
     const id = idOf(c.url.searchParams.get("id"));
     if (id === undefined) throw new ApiError(400, "missing_required_parameter", "Say which computer with ?id=.", "id");

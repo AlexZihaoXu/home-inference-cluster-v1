@@ -2,6 +2,7 @@
 // now, so that both give the same items with the same ids. No secrets are hidden here, and nothing is shortened much: seal() in
 // feed.ts does that to every item on its way out.
 
+import { withoutNote } from "./files.ts";
 import { oneLine, plain, webAddress, type Item, type ItemOf, type Source, type ToolKind } from "./protocol.ts";
 
 // Loose on purpose: pi may add to these, and other extensions bring tools of their own.
@@ -18,7 +19,7 @@ interface Call { id: string; at: number; name: string; args: Record<string, unkn
 
 /** Our own entries in a session: what is done from HIC is marked in it. The model doesn't get them. */
 export const MARK = "hic";
-export interface Mark { from: "hic"; what: "message" | "answer" | "stop" | "command"; answer?: string; /** The message as it was typed, if pi made more of it. */ typed?: string; command?: string }
+export interface Mark { from: "hic"; what: "message" | "answer" | "stop" | "command"; answer?: string; /** The message as it was typed, if pi made more of it. */ typed?: string; /** Names of the files that came along, but for images that are in the message; [] if there are only those. */ files?: string[]; command?: string }
 
 const TOOLS: Record<string, ToolKind> = {
   bash: "run", powershell: "run", read: "read", edit: "edit", write: "write", ls: "list", grep: "find", find: "find",
@@ -35,6 +36,10 @@ const skillAsTyped = (s: string): string => {
   const m = /^<skill name="([^"\n]{1,200})" location="[^\n]*">\n[\s\S]*?\n<\/skill>(?:\n\n([\s\S]*))?$/.exec(s);
   return m ? `/skill:${m[1]}${m[2] ? ` ${m[2]}` : ""}` : s;
 };
+/** A message that pi begins with, as the one from HIC that it is. */
+export const asSent = (item: ItemOf<"user">, m: Pick<Mark, "typed" | "files">): ItemOf<"user"> => ({
+  ...item, from: "hic", ...(m.typed ? { typed: m.typed } : {}), ...(m.files ? { text: withoutNote(item.text) } : {}), ...(m.files?.length ? { files: m.files } : {}),
+});
 const imagesOf = (content: unknown): number => blocks(content).filter((b) => b.type === "image").length;
 const linesIn = (s: string): number => (s === "" ? 0 : s.split("\n").length - (s.endsWith("\n") ? 1 : 0));
 
@@ -79,8 +84,8 @@ export class Mapping {
   private readonly calls = new Map<string, Call>();
   /** What pi-web-access kept of its searches: it has a few words of each page. */
   private readonly searches = new Map<string, Source[]>();
-  private fromHic = false;
-  private typed = "";
+  /** The next message is this one from HIC. */
+  private sent: Pick<Mark, "typed" | "files"> | undefined;
   private talked = false;
   constructor(ms = new Map<string, number>()) { this.ms = ms; }
 
@@ -94,7 +99,7 @@ export class Mapping {
       case "custom_message": return e.display ? this.message({ role: "custom", customType: e.customType, content: e.content, details: e.details, display: true, timestamp: at }) : [];
       case "custom": {
         const d = record(e.data);
-        if (e.customType === MARK && d.what !== "command") { this.fromHic = d.what === "message"; this.typed = this.fromHic ? string(d.typed) : ""; }
+        if (e.customType === MARK && d.what !== "command") this.sent = d.what === "message" ? { typed: string(d.typed), ...(Array.isArray(d.files) ? { files: strings(d.files) } : {}) } : undefined;
         if (e.customType === "web-search-results" && typeof d.id === "string") {
           const found = (Array.isArray(d.queries) ? d.queries : []).flatMap((q) => { const r = record(q).results; return Array.isArray(r) ? r.map(record) : []; });
           this.searches.set(d.id, found.map((r) => ({ title: oneLine(r.title), url: webAddress(r.url), text: oneLine(r.snippet, 300) })).filter((r) => r.url));
@@ -113,11 +118,10 @@ export class Mapping {
     const at = m.timestamp ?? 0;
     switch (m.role) {
       case "user": {
-        const from = this.fromHic ? "hic" : "pi", typed = this.typed;
-        this.fromHic = false;
-        this.typed = "";
+        const sent = this.sent, item: ItemOf<"user"> = { kind: "user", id: `u${at}`, at, text: skillAsTyped(textOf(m.content)), images: imagesOf(m.content), from: "pi" };
+        this.sent = undefined;
         this.talked = true;
-        return [{ kind: "user", id: `u${at}`, at, text: skillAsTyped(textOf(m.content)), images: imagesOf(m.content), from, ...(typed ? { typed } : {}) }];
+        return [sent ? asSent(item, sent) : item];
       }
       case "assistant": return this.assistant(m, at);
       case "toolResult": {

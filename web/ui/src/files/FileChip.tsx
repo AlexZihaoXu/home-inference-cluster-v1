@@ -9,13 +9,15 @@ import { FileTile } from "./FileIcon";
 import { fileSize, nameOf } from "./model";
 import "./files.css";
 
-export function FileChip({ path, size, upload, progress, error, open, onOpen, onRemove, ...more }: {
+export function FileChip({ path, size, upload, progress, error, line: said, open, onOpen, onRemove, ...more }: {
   path: string;
   size: number;
   upload?: UploadView;
   /** 0 to 1 while it's being sent; null when it's there. */
   progress?: number | null;
   error?: string;
+  /** What stands below its name, if not its size. */
+  line?: string;
   /** The panel shows it. */
   open?: boolean;
   /** With an error: tries again. */
@@ -24,7 +26,7 @@ export function FileChip({ path, size, upload, progress, error, open, onOpen, on
 } & Omit<ComponentProps<"div">, "children">) {
   const name = nameOf(path);
   const sending = progress !== undefined && progress !== null && !error;
-  const line = error ? error : sending ? (progress < 1 ? `${Math.round(progress * 100)}% of ${fileSize(size)}` : "Reading…") : `${upload ? `${upload.label}, ` : ""}${fileSize(size)}`;
+  const line = error ? error : said ? said : sending ? (progress < 1 ? `${Math.round(progress * 100)}% of ${fileSize(size)}` : "Reading…") : `${upload ? `${upload.label}, ` : ""}${fileSize(size)}`;
   return (
     <div {...more} className="file-chip" data-open={open || undefined} data-error={error ? true : undefined}>
       <button type="button" className="file-card-button" disabled={!onOpen || sending} aria-pressed={open} aria-label={error ? `Try ${name} again` : open ? `Close ${name}` : `Open ${name}`} onClick={onOpen} />

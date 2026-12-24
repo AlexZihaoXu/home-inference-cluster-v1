@@ -7,6 +7,7 @@ import { createBashToolDefinition, getShellConfig, type ExtensionAPI, type Exten
 import type { Entry } from "./items.ts";
 import * as look from "./look.ts";
 import { Monitors, type Monitor } from "./monitor.ts";
+import { clearFiles } from "./files.ts";
 import { clearLogs, finder, Programs, sleep, tooClever, type Handed, type How, type Program, type Shell } from "./programs.ts";
 import * as tell from "./tell.ts";
 import { blockView, type Theme } from "./view.ts";
@@ -128,7 +129,7 @@ export class Background {
     this.on = true;
     this.after = after;
     this.register();
-    setTimeout(() => clearLogs(OLD_LOGS), 5000).unref?.();
+    setTimeout(() => { clearLogs(OLD_LOGS); clearFiles(OLD_LOGS); }, 5000).unref?.();
     if (!mine) this.again(c);
     this.status();
     this.soon();

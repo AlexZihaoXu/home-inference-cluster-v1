@@ -5,6 +5,9 @@
 
 export class ImageError extends Error {}
 
+/** Images that browsers show. A drawing (svg) is a text, for the model too; other formats are tried, HEIC can come without a type. */
+export const maybeImage = (f: File) => (f.type.startsWith("image/") && f.type !== "image/svg+xml") || (f.type === "" && /\.(heic|heif|avif|jxl)$/i.test(f.name));
+
 const MAX_PNG_BYTES = 8 * 1024 * 1024; // above this, a converted image goes out as JPEG instead
 
 /** "image/png", "image/jpeg" or the browser's claim, from the first bytes when the claim is missing. */

@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { member, parse, say, take, type Node } from "./json.ts";
 import { Computer } from "./computer.ts";
+import { clearFiles } from "./files.ts";
 import { clearLogs } from "./programs.ts";
 
 /** Beside package.json, from the setup script: which provider in pi's settings is HIC, and where it is. */
@@ -42,7 +43,7 @@ export type What = "all" | "plugin";
 /** What this package consists of; anything else in its folder isn't ours to delete. */
 const OURS = [
   "package.json", "hic.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", "skills/background-commands/SKILL.md", "state.json",
-  ...["background", "commands", "computer", "feed", "index", "items", "json", "link", "look", "monitor", "permission", "programs", "protocol", "provider", "ps", "questions", "remove", "secrets", "share", "tell", "threads", "view", "waiting", "watch"].map((n) => `src/${n}.ts`),
+  ...["background", "commands", "computer", "feed", "files", "index", "items", "json", "link", "look", "monitor", "permission", "programs", "protocol", "provider", "ps", "questions", "remove", "secrets", "share", "tell", "threads", "view", "waiting", "watch"].map((n) => `src/${n}.ts`),
 ];
 
 const real = (p: string): string => { try { return realpathSync(p); } catch { return resolve(p); } };
@@ -180,6 +181,7 @@ export function carryOut(plan: Plan, what: What, copies: boolean): string[] {
   // The package stays if something went wrong, to try again.
   if (problems.length > 0) return problems;
   clearLogs(-1);
+  clearFiles(-1);
   try {
     const state = stateFile(plan.agentDir), own = dirname(state);
     if (!plan.folder.stays) removeFolder(plan.folder.path);

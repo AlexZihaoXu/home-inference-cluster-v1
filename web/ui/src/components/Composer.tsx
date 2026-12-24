@@ -5,16 +5,16 @@
 import { FileChip } from "@/files/FileChip";
 import { FileMenu } from "@/files/FileMenu";
 import { api, type UploadView } from "@/lib/api";
-import { useFileDrop } from "@/lib/file-drop";
+import { pastedFiles, useFileDrop } from "@/lib/file-drop";
 import { dropDraft, keepDraft, keptDraft } from "@/lib/draft";
-import { ImageError, prepareImage } from "@/lib/images";
+import { ImageError, maybeImage, prepareImage } from "@/lib/images";
 import { sessionEnded } from "@/lib/session";
 import { typeToFocus } from "@/lib/type-to-focus";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
-import { ArrowUpIcon, FilePlusIcon, LoaderIcon, Maximize2Icon, Minimize2Icon, PlusIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, LoaderIcon, Maximize2Icon, Minimize2Icon, PlusIcon, SquareIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { DropHint, ImageTile } from "./Attached";
 import { EffortPicker } from "./EffortPicker";
 import { ImagePreview } from "./ImagePreview";
 
@@ -30,11 +30,6 @@ export interface PendingFile {
 /** Files of one message, and the size of one: as the server takes them (UPLOAD_LIMITS in web/server/src/uploads/uploads.ts). */
 const MAX_FILES = 20;
 const MAX_BYTES = 30 * 1024 * 1024;
-/** A pasted text from this length on is a file: it would only be in the way in the message box. */
-const LONG_PASTE = 10_000;
-
-/** Images that browsers show. A drawing (svg) is a text, for the model too; other formats are tried, HEIC can come without a type. */
-const maybeImage = (f: File) => (f.type.startsWith("image/") && f.type !== "image/svg+xml") || (f.type === "" && /\.(heic|heif|avif|jxl)$/i.test(f.name));
 
 export const Composer = memo(function Composer({
   onSend, onStop, running, autoFocus, className, placeholder = "Ask anything",
@@ -262,24 +257,9 @@ export const Composer = memo(function Composer({
               onRemove={() => remove(img)}
             /></FileMenu>
           ) : (
-            <FileMenu key={img.key} about={{ kind: "waiting", failed: false }} onRemove={() => remove(img)}><div className="has-menu relative size-16 overflow-hidden rounded-xl border bg-muted data-[state=open]:ring-[3px] data-[state=open]:ring-ring/50">
-              {img.preview ? (
-                <button type="button" aria-label="Show the image large" onClick={() => setPreview(pictures.indexOf(img))} className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-                  <img src={img.preview} alt="" className={cn("size-full object-cover", !img.id && "opacity-50")} />
-                </button>
-              ) : (
-                <div className="size-full animate-pulse bg-muted" aria-label="Preparing image" />
-              )}
-              {!img.id && <LoaderIcon className="absolute inset-0 m-auto size-4 animate-spin" />}
-              <button
-                type="button"
-                aria-label="Remove image"
-                onClick={() => remove(img)}
-                className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-foreground/80 text-background"
-              >
-                <XIcon className="size-3" />
-              </button>
-            </div></FileMenu>
+            <FileMenu key={img.key} about={{ kind: "waiting", failed: false }} onRemove={() => remove(img)}><ImageTile
+              src={img.preview} waits={!img.id} onShow={() => setPreview(pictures.indexOf(img))} onRemove={() => remove(img)}
+            /></FileMenu>
           ))}
         </div>
       )}
@@ -300,17 +280,10 @@ export const Composer = memo(function Composer({
             aria-label="Message"
             onChange={(e) => setText(e.target.value)}
             onPaste={(e) => {
-              const files = Array.from(e.clipboardData.files);
-              if (files.length) {
-                e.preventDefault();
-                addFiles(files);
-                return;
-              }
-              const pasted = e.clipboardData.getData("text/plain");
-              if (pasted.length >= LONG_PASTE && images.length < MAX_FILES) {
-                e.preventDefault();
-                addFiles([new File([pasted], "Pasted text.txt", { type: "text/plain" })]);
-              }
+              const files = pastedFiles(e.clipboardData, images.length < MAX_FILES);
+              if (!files.length) return;
+              e.preventDefault();
+              addFiles(files);
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
@@ -352,21 +325,3 @@ export const Composer = memo(function Composer({
     </div>
   );
 });
-
-/** Covers the chat area while files are dragged over it. */
-function DropHint({ main }: { main: HTMLElement | null }) {
-  if (!main) return null;
-  return createPortal(
-    <div
-      aria-hidden
-      style={{ left: main.offsetLeft, top: main.offsetTop, width: main.offsetWidth, height: main.offsetHeight }}
-      className="pointer-events-none fixed z-40 flex animate-in items-center justify-center bg-background/92 p-3 duration-150 fade-in-0 motion-reduce:animate-none"
-    >
-      <div className="flex size-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-primary">
-        <FilePlusIcon className="size-8 text-primary" strokeWidth={1.5} />
-        <p className="text-[15px] font-medium">Drop files to add them to your message</p>
-      </div>
-    </div>,
-    document.body,
-  );
-}

@@ -2,6 +2,7 @@
 // lying: only fields that are known go on, each with its type and length, and only http(s) addresses. All texts stay texts: the
 // page never takes one for HTML.
 
+import { FILES } from "./limits.ts";
 import type { Device, Session } from "./rows.ts";
 
 type Json = Record<string, unknown>;
@@ -41,6 +42,8 @@ export function address(v: unknown): string | undefined {
 
 const TOOLS = ["run", "read", "edit", "write", "list", "find", "search", "page", "other"] as const;
 
+const names = (v: unknown) => (Array.isArray(v) && v.length ? v.slice(0, FILES.count).flatMap((n) => line(n, 200) || []) : undefined);
+
 /** An item with its known fields; null when it isn't one. */
 export function item(v: unknown): Json | null {
   if (!isObject(v)) return null;
@@ -48,7 +51,7 @@ export function item(v: unknown): Json | null {
   if (common.id === undefined || common.at === undefined) return null;
   switch (v.kind) {
     case "user":
-      return { ...common, text: text(v.text) ?? "", images: number(v.images) ?? 0, from: oneOf(v.from, ["pi", "hic"]) ?? "pi", typed: text(v.typed, 8 * 1024) };
+      return { ...common, text: text(v.text) ?? "", images: number(v.images) ?? 0, from: oneOf(v.from, ["pi", "hic"]) ?? "pi", typed: text(v.typed, 8 * 1024), files: names(v.files) };
     case "text":
       return { ...common, text: text(v.text) ?? "", open: v.open === true };
     case "thinking":

@@ -617,6 +617,26 @@ export const onSignedOut = (f: () => void) => {
   signedOut = f;
 };
 
+/** Sends files, and says how far it is (0 to 1), which fetch can't. `type`: of a file; a form has its own. */
+export function sendBody<T>(url: string, body: Blob | FormData, onProgress: (part: number) => void, signal?: AbortSignal, type?: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", url);
+    x.responseType = "json";
+    if (type) x.setRequestHeader("Content-Type", type);
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => {
+      const error = (x.response as { error?: { message?: string } } | null)?.error;
+      if (x.status === 401) signedOut();
+      if (x.status >= 200 && x.status < 300 && x.response) resolve(x.response as T);
+      else reject(new ApiError(x.status, error?.message ?? (x.status === 413 ? "This file is too large." : `HTTP ${x.status}`)));
+    };
+    x.onerror = () => reject(new Error("It couldn't be sent. Is it a folder, or is the connection gone?"));
+    signal?.addEventListener("abort", () => x.abort(), { once: true });
+    x.send(body);
+  });
+}
+
 /** One request to the API. Throws an ApiError when it's refused. */
 export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, headers: {} };
@@ -731,22 +751,7 @@ export const api = {
   },
   /** Any file that isn't an image. `fetch` doesn't tell how far it is. */
   uploadFile: (file: File, onProgress: (part: number) => void, signal: AbortSignal) =>
-    new Promise<Uploaded>((resolve, reject) => {
-      const x = new XMLHttpRequest();
-      x.open("POST", `/api/uploads?name=${encodeURIComponent(file.name)}`);
-      x.responseType = "json";
-      x.setRequestHeader("Content-Type", "application/octet-stream");
-      x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-      x.onload = () => {
-        const error = (x.response as { error?: { message?: string } } | null)?.error;
-        if (x.status === 401) signedOut();
-        if (x.status >= 200 && x.status < 300 && x.response) resolve(x.response as Uploaded);
-        else reject(new ApiError(x.status, error?.message ?? (x.status === 413 ? "This file is too large." : `HTTP ${x.status}`)));
-      };
-      x.onerror = () => reject(new Error("It couldn't be sent. Is it a folder, or is the connection gone?"));
-      signal.addEventListener("abort", () => x.abort(), { once: true });
-      x.send(file);
-    }),
+    sendBody<Uploaded>(`/api/uploads?name=${encodeURIComponent(file.name)}`, file, onProgress, signal, "application/octet-stream"),
   /** Takes back one that isn't sent yet. */
   dropUpload: (id: string) => call<{ ok: true }>("DELETE", `/api/attachments/${id}`),
   uploadPart: (id: string, next: UploadPart["next"]) =>

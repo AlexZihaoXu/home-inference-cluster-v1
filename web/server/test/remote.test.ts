@@ -105,9 +105,13 @@ class Site {
       const r = await f(this.base + path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
       return { status: r.status, body: (await r.json()) as Json, headers: r.headers };
     };
+    const form = async (path: string, body: FormData) => {
+      const r = await f(this.base + path, { method: "POST", body });
+      return { status: r.status, body: (await r.json()) as Json };
+    };
     const { row, key } = this.app.outside["d"].keys.create(id, "Laptop");
     return {
-      id, ask, key, keyId: row.id,
+      id, ask, form, key, keyId: row.id,
       rows: async () => (await ask("GET", "/api/remote")).body.rows as Json[],
       page: (row: string) => Page.open(f, `${this.base}/api/remote/${row}/stream`),
       output: (row: string, program: string) => Page.open(f, `${this.base}/api/remote/${row}/output?program=${program}`),
@@ -923,5 +927,72 @@ describe("what the server keeps", () => {
     fast.close();
     await until(() => p.watching === 0);
     expect(s.app.remote.unread).toBe(0);
+  });
+});
+
+describe("files for pi", () => {
+  const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 1, 2, 3]);
+  const form = (text: string, ...files: File[]) => {
+    const f = new FormData();
+    f.set("text", text);
+    for (const x of files) f.append("file", x);
+    return f;
+  };
+  const setup = async (o: Partial<FakeOptions> = {}, times: Partial<Times> = {}) => {
+    const s = new Site(times);
+    const ada = s.person("Ada");
+    const pi = await ada.pi("one", { allowed: true, ...o });
+    return { s, ada, pi, send: (me: Person, body: FormData) => me.form(`/api/remote/${rowOf(pi)}/send`, body) };
+  };
+
+  test("go along with a message, are only for its sender's pi, and are gone after it", async () => {
+    const { s, ada, pi, send } = await setup();
+    const bob = s.person("Bob");
+    const page = await ada.page(rowOf(pi));
+    await until(() => page.of("replies").length);
+    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true });
+    const r = await send(ada, form("look", new File([PNG], "a.png", { type: "image/png" }), new File(["hello"], "../n\u202eotes.md", { type: "text/markdown" }), new File(["x"], "fake.png", { type: "image/png" })));
+    expect([r.status, r.body]).toEqual([200, { ok: true }]);
+    expect(pi.files.map((f) => [f.name, f.type, f.size])).toEqual([["a.png", "image/png", 15], ["notes.md", "text/markdown", 5], ["fake.png", "application/octet-stream", 1]]);
+    expect(new Uint8Array(pi.files[0]!.data)).toEqual(PNG);
+    await until(() => page.items.length);
+    expect(page.items[0]).toMatchObject({ kind: "user", text: "look", images: 1, files: ["notes.md", "fake.png"] });
+    expect(s.app.carry.now).toEqual({ bytes: 0, files: 0 });
+    expect((await s.key(ada.key, `/v1/remote/files/${pi.files[0]!.id}`, "GET")).status).toBe(404);
+    // Without a word is fine, too; to someone else the session isn't there.
+    expect((await send(ada, form("", new File(["x"], "x")))).status).toBe(200);
+    expect((await send(bob, form("", new File(["x"], "x")))).status).toBe(404);
+  });
+
+  test("nobody else's key gets them while they wait, and they don't stay if pi doesn't come", async () => {
+    const { s, ada, pi } = await setup({}, { filesMs: 300 });
+    const bob = s.person("Bob");
+    const [f] = await s.app.carry.hold(ada.id, [new File(["secret"], "x")]);
+    expect((await s.key(bob.key, `/v1/remote/files/${f!.id}`, "GET")).status).toBe(404);
+    const mine = await s.key(ada.key, `/v1/remote/files/${f!.id}`, "GET");
+    expect([await mine.text(), mine.headers.get("cache-control")]).toEqual(["secret", "no-store"]);
+    s.app.carry.drop([f!]);
+    pi.deaf = true;
+    expect((await ada.form(`/api/remote/${rowOf(pi)}/send`, form("a", new File(["x"], "x")))).status).toBe(504);
+    expect(s.app.carry.now).toEqual({ bytes: 0, files: 0 });
+  });
+
+  test("not too many, not too large, not empty, and not for an older package", async () => {
+    const { s, ada, pi, send } = await setup();
+    const x = new File(["x"], "x");
+    expect((await send(ada, form("a"))).status).toBe(400);
+    expect((await send(ada, form("a", new File([], "x")))).status).toBe(400);
+    expect((await send(ada, form("a", ...Array(21).fill(x)))).status).toBe(413);
+    expect((await send(ada, form("a".repeat(64_001), x))).status).toBe(413);
+    expect((await send(ada, form("a", new File([new Uint8Array(31 << 20)], "x")))).status).toBe(413);
+    const leave = s.app.carry.room(ada.id, 64 << 20)!;
+    expect((await send(ada, form("a", x))).status).toBe(429);
+    leave();
+    leave();
+    expect(s.app.carry.now).toEqual({ bytes: 0, files: 0 });
+    expect(pi.files).toEqual([]);
+    const old = await ada.pi("old", { can: ["name", "programs", "commands"] });
+    const r = await ada.form(`/api/remote/${rowOf(old)}/send`, form("a", x));
+    expect([r.status, r.body.error.message]).toEqual([409, expect.stringContaining("update HIC on Fake PC")]);
   });
 });

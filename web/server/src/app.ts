@@ -39,6 +39,7 @@ import { Photos, type PictureFetch } from "./photos/photos.ts";
 import { type ImageSearch, ParallelImageSearch } from "./photos/search.ts";
 import { StubImageSearch, stubPicture } from "./photos/stub.ts";
 import { errorText, parseEventId, RunManager, type Generate, type GenerateSink, type Run, type WireEvent } from "./runs.ts";
+import { Carry } from "./remote/carry.ts";
 import { Hub, type Times } from "./remote/hub.ts";
 import { REMOTE_PATH, remoteKeyRoutes, remoteRoutes } from "./remote/routes.ts";
 import { RemoteRows } from "./remote/rows.ts";
@@ -82,6 +83,8 @@ export interface App {
   outside: Outside;
   /** pi sessions on people's computers. */
   remote: Hub;
+  /** Files on their way to pi. */
+  carry: Carry;
   /** Every route of the API, with who may use it. */
   routes: readonly Route[];
 }
@@ -212,13 +215,14 @@ export function createApp(
   const node = opts.node ?? new NodeClient(nodes, config.maxOutputTokens);
   const keys = new Keys(store.db, opts.now);
   const remoteRows = new RemoteRows(store.db, opts.now);
+  const carry = new Carry();
   const remote = new Hub({
     rows: remoteRows, keys, clock, times: opts.remoteTimes,
     person: (id) => ({ id, name: accounts.user(id)?.name ?? "" }),
     keyOf: (given, address) => outside.keyFor(given, address),
     refused: (id) => { const k = keys.stillWorks(id); return typeof k === "string" ? REFUSED[k] : null; },
   });
-  const outside: Outside = new Outside({ config, keys, pool: nodes, models, clock, quiet: opts.quiet, more: remoteKeyRoutes({ hub: remote, rows: remoteRows }) });
+  const outside: Outside = new Outside({ config, keys, pool: nodes, models, clock, quiet: opts.quiet, more: remoteKeyRoutes({ hub: remote, carry, rows: remoteRows }) });
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
   // The web tools send their requests through the nodes that have web access switched on and working, else from here.
@@ -1064,7 +1068,7 @@ export function createApp(
     }),
     ...shareRoutes({ config, store, shares, accounts, cookie, settings, clock }),
     ...remoteRoutes({
-      hub: remote, rows: remoteRows, clock,
+      hub: remote, carry, rows: remoteRows, clock,
       follow: (me, close) => {
         assertRoomForStream(me.user.id);
         streams.set(close, { session: me.session, user: me.user.id });
@@ -1170,6 +1174,7 @@ export function createApp(
   return {
     store,
     outside,
+    carry,
     remote,
     websocket: remote.socket,
     accounts,

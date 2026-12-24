@@ -21,6 +21,8 @@ export interface Times {
   quietMs: number; deadMs: number;
   /** For pi's answer to a command. */
   answerMs: number;
+  /** The same if it has to fetch files first. (Cloudflare waits for 100 s.) */
+  filesMs: number;
   /** After "end the sharing": for pi to leave by itself. */
   leaveMs: number;
   /** Changed rows go out together. */
@@ -28,7 +30,7 @@ export interface Times {
   /** Before a page that couldn't keep up gets a new snapshot; each time twice as long, up to 30 s. */
   againMs: number;
 }
-const TIMES: Times = { helloMs: 5000, quietMs: 25_000, deadMs: 90_000, answerMs: 15_000, leaveMs: 1500, rowsMs: 200, againMs: 2000 };
+const TIMES: Times = { helloMs: 5000, quietMs: 25_000, deadMs: 90_000, answerMs: 15_000, filesMs: 90_000, leaveMs: 1500, rowsMs: 200, againMs: 2000 };
 /** Live rows are written this often: after a crash "last seen" is off by no more. */
 const KEEP_MS = 60_000;
 
@@ -297,6 +299,9 @@ export class Hub {
     if (!room.conn && !room.viewers.size && this.rooms.get(room.id) === room) this.rooms.delete(room.id);
   }
 
+  /** What can be sent to it. */
+  private replies = (room: Room) => ({ allowed: room.allowed, files: room.can.includes("files") });
+
   // ---- what pi says ----
 
   private fromPi(room: Room, c: Conn, m: Record<string, unknown>, size: number) {
@@ -318,7 +323,7 @@ export class Hub {
       }
       case "replies":
         room.allowed = m.allowed === true;
-        this.toViewers(room, "replies", { allowed: room.allowed });
+        this.toViewers(room, "replies", this.replies(room));
         return this.touch(room);
       case "programs":
         return this.toViewers(room, "programs", { list: check.programs(m.list) });
@@ -454,7 +459,7 @@ export class Hub {
     Object.assign(v, { id: null, phase: "asked", part: 0, bytes: 0 });
     v.out.drop();
     if (!room.conn) return;
-    const first = [sse("state", room.state), sse("facts", { ...room.facts, name: room.name }), sse("replies", { allowed: room.allowed })];
+    const first = [sse("state", room.state), sse("facts", { ...room.facts, name: room.name }), sse("replies", this.replies(room))];
     if (!first.every((e) => v.out.push(e))) return this.fellBehind(room, v);
     v.id = newId();
     room.conn.meter.allowSnapshot();
@@ -573,7 +578,7 @@ export class Hub {
   onlyThere = (row: RemoteRow, item: string) => this.rooms.get(row.id)?.there.has(item) === true;
   allows = (row: RemoteRow) => this.rooms.get(row.id)?.allowed === true;
 
-  can = (row: RemoteRow, what: "name" | "programs") => this.rooms.get(row.id)?.can.includes(what) === true;
+  can = (row: RemoteRow, what: "name" | "programs" | "files") => this.rooms.get(row.id)?.can.includes(what) === true;
 
   /** Removes rows of one person, live or not. */
   remove(user: string, rows: readonly RemoteRow[]) {
@@ -602,7 +607,7 @@ export class Hub {
         room.commands.delete(id);
         resolve(o);
       };
-      const timer = setTimeout(() => done("late"), this.times.answerMs);
+      const timer = setTimeout(() => done("late"), m.files ? this.times.filesMs : this.times.answerMs);
       room.commands.set(id, done);
       conn.say({ ...m, id });
     });

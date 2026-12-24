@@ -38,6 +38,10 @@ export class FakePi {
   readonly viewers = new Set<string>();
   /** Everything the server said. */
   readonly got: Json[] = [];
+  /** The files that came with messages, with their `data`. */
+  readonly files: Json[] = [];
+  /** Doesn't come for files. */
+  deaf = false;
   welcome: Json | null = null;
   refused: Json | null = null;
   allowed: boolean;
@@ -66,7 +70,7 @@ export class FakePi {
       const ws = (this.ws = new WebSocket(`${this.o.url.replace(/^http/, "ws").replace(/\/$/, "")}/v1/remote`));
       ws.onopen = () => {
         const { device = { id: "fake-pi-device", name: "Fake PC", os: "linux" }, session, key } = this.o;
-        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, ...this.count(), facts: this.facts, replies: this.allowed, can: this.o.can ?? ["name", "programs", "commands"] });
+        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, ...this.count(), facts: this.facts, replies: this.allowed, can: this.o.can ?? ["name", "programs", "commands", "files"] });
         this.quiet = setInterval(() => this.say({ t: "ping" }), 25_000);
       };
       ws.onmessage = (e) => {
@@ -154,6 +158,17 @@ export class FakePi {
     if (m.t === "stop") {
       ack(true);
       return this.stopped?.abort();
+    }
+    if (m.t === "send" && m.files) {
+      if (this.deaf) return;
+      return void Promise.all(m.files.map(async (f: Json) => ({ ...f, data: new Uint8Array(await (await fetch(`${this.o.url.replace(/\/$/, "")}/v1/remote/files/${f.id}`, { headers: { authorization: `Bearer ${this.o.key}` } })).arrayBuffer()) }))).then((files: Json[]) => {
+        this.files.push(...files);
+        if (files.some((f) => f.data.length !== f.size)) return ack(false, "files");
+        ack(true);
+        const image = (f: Json) => /^image\/(png|jpeg)$/.test(f.type);
+        this.item({ kind: "user", text: m.text, images: files.filter(image).length, from: "hic", files: files.filter((f) => !image(f)).map((f) => f.name) });
+        return this.onSend(m.text);
+      });
     }
     if (m.t === "send") {
       const [, name, rest = ""] = /^\/(\S+)\s*(.*)$/.exec(m.text) ?? [];

@@ -40,7 +40,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0).
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0.
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -57,7 +57,7 @@ pi says:
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
-| `ack` | `id`, `ok`, `ran` (it was a slash command), `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays"` | what became of a command; the server has the words for people |
+| `ack` | `id`, `ok`, `ran` (it was a slash command), `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays" \| "files" \| "disk" \| "plain"` | what became of a command; the server has the words for people |
 | `bye` | `why: "off" \| "closed"` | before leaving |
 
 The server says:
@@ -69,7 +69,7 @@ The server says:
 | `open` / `close` | `viewer` | a page opened or left the session; pi sends that viewer a `snap` |
 | `watching` | `n` | pages that have it open |
 | `pong` | `n` | the answer to a `ping` with `n` |
-| `send` | `id`, `text` | a message for pi |
+| `send` | `id`, `text`, `files [{id, name, type, size}]` | a message for pi. With [files](#files) only if `can` has `files` |
 | `answer` | `id`, `item`, `choice` (which of `options`, from 0) or `text` | the answer to a `question` item |
 | `stop` | `id` | like Escape |
 | `name` | `id`, `text` | a new name for the session; pi's own name changes. Only if `can` has `name` |
@@ -81,7 +81,7 @@ Items, in order, each with `id` and `at`, and `cut` when something of it was lef
 
 | `kind` | Fields |
 |---|---|
-| `user` | `text`, `images` (a number), `from: "pi" \| "hic"`, `typed` when pi made more of what was sent |
+| `user` | `text`, `images` (a number), `from: "pi" \| "hic"`, `typed` when pi made more of what was sent, `files` (names of those that came along, but for the images in `images`) |
 | `text` | `text`, `open` while it's written |
 | `thinking` | `text`, `open`, `ms` |
 | `tool` | `tool: "run" \| "read" \| "edit" \| "write" \| "list" \| "find" \| "search" \| "page" \| "other"`, `name`, `what` (command, path, query, address), `state: "running" \| "ok" \| "error"`, `ms`, `add`, `del`, `lines`, `out` (its end, at most 8 KB), `cut`, `results [{title, url, text, date}]` for `search`, `page {url, title}` |
@@ -102,6 +102,16 @@ may be the part that counts. Characters that aren't seen or turn the direction o
 **What the owner writes** reaches pi without control sequences and direction characters: it's shown in a terminal. Tabs and line breaks stay.
 While pi makes room in its context, messages wait in the package; if the sharing ends meanwhile, they're dropped. A message
 that is already in pi's own queue, because it was working, can't be called back.
+
+<a id="files"></a>
+**Images and other files** go along with a message: pasted, dropped or picked on the page, at most 20 and 30 MB together. The page sends text and files as one form to
+`POST /api/remote/:id/send`. The server keeps them in memory only (`carry.ts`), at most 64 MB on their way for one person and 128 MB for all, and tells pi their ids; pi fetches each with
+`GET /v1/remote/files/ID` and its key, which works only for the person who sent them. They're gone from the server when pi has answered, or after 90 s: no file, no row, no log.
+On the computer the package saves them in a new folder that only the user can read (`hic-files-…` in the system's folder for temporary files), all of them or none, under names that are safe on every
+system. The message ends with where they are: `[Files sent from HIC, saved on this computer: …]`, which the page doesn't show. PNG and JPEG are in the message itself too, if the model
+can see images; the page makes those two out of other formats. The folders go after 3 days, and with `/hic remove`.
+Files can go along with a skill, but not with a command or a prompt template (`plain`): a template may leave out what stands after it. pi only tells pages how many images there are, so
+they're seen on the page that sent them, until it's loaded again.
 
 <a id="slash-commands"></a>
 **Slash commands** come as `send`, like any message: the package looks whether it's one, as pi does with what is typed there. If so, the `ack` has `ran: true`,

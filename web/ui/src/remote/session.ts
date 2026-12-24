@@ -1,7 +1,7 @@
 // A followed session: what its stream says, put together. No React here, so it can be tested with bun test.
 
 import { place } from "./running";
-import type { Command, Context, Ended, Gone, Item, Placed, SessionEvent, SessionState } from "./types";
+import type { Command, Context, Ended, Gone, Item, Placed, SessionEvent, SessionState, UserItem } from "./types";
 
 export interface Live {
   /** Null until the first snapshot is complete. */
@@ -18,6 +18,8 @@ export interface Live {
   context: Context | null;
   /** pi takes messages from here; null: not known yet. */
   replies: boolean | null;
+  /** It takes files, too. */
+  files: boolean;
   /** The commands in the background; null: not known. */
   programs: Placed[] | null;
   /** The slash commands; null: pi's package doesn't take any. */
@@ -30,7 +32,7 @@ export interface Live {
 }
 
 export const EMPTY: Live = {
-  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, replies: null, programs: null, commands: null, gone: null, snaps: 0, coming: null,
+  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, replies: null, files: false, programs: null, commands: null, gone: null, snaps: 0, coming: null,
 };
 
 /** The newest are asked for most. */
@@ -128,7 +130,7 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
         s = { ...s, model: e.model === undefined ? s.model : e.model, level: e.level === undefined ? s.level : e.level, context: e.context === undefined ? s.context : e.context };
         return;
       case "replies":
-        s = { ...s, replies: e.allowed };
+        s = { ...s, replies: e.allowed, files: e.files === true };
         return;
       case "gone":
         s = { ...s, gone: e.why ?? "lost", coming: null };
@@ -185,6 +187,9 @@ export function blocksOf(rest: readonly Item[]): Block[] {
 export interface Sent {
   key: string;
   text: string;
+  files?: readonly Attached[];
+  /** How much of the files has left this computer, 0 to 1. */
+  part?: number;
   /** `there`: pi has it, and reads it when it can. */
   state: "sending" | "there" | "failed";
   why?: string;
@@ -192,9 +197,12 @@ export interface Sent {
   after: string | null;
 }
 
+/** A file for a message, or a picture with the address to show it. `file`: null while it's being prepared. */
+export interface Attached { key: string; name: string; size: number; file: File | null; picture?: string }
+
 /** Takes away what has arrived in the conversation: for each one, the first message with its text that came after it was sent. One
  * that failed can still have arrived: only the answer was lost. */
-export function settle(sent: readonly Sent[], items: readonly Item[]): readonly Sent[] {
+export function settle(sent: readonly Sent[], items: readonly Item[], arrived?: (m: Sent, item: UserItem) => void): readonly Sent[] {
   if (!sent.length) return sent;
   const used = new Set<string>();
   const left = sent.filter((m) => {
@@ -203,6 +211,7 @@ export function settle(sent: readonly Sent[], items: readonly Item[]): readonly 
       const it = items[i]!;
       if (it.kind !== "user" || it.from !== "hic" || used.has(it.id) || (it.typed ?? it.text).trim() !== m.text.trim()) continue;
       used.add(it.id);
+      arrived?.(m, it);
       return false;
     }
     return true;

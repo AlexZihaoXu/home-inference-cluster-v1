@@ -1,12 +1,18 @@
 // Requests about remote sessions. What is asked of pi is answered once pi has it; an error's message is for people.
 
-import { call } from "@/lib/api";
+import { call, sendBody } from "@/lib/api";
 import type { Row } from "./types";
 
 const at = (id: string) => `/api/remote/${encodeURIComponent(id)}`;
 export const remote = {
   rows: () => call<{ rows: Row[] }>("GET", "/api/remote"),
   send: (id: string, text: string) => call<{ ok: true; /** It was a slash command: no message comes of it. */ ran?: true }>("POST", `${at(id)}/send`, { text }),
+  sendFiles: (id: string, text: string, files: readonly File[], onProgress: (part: number) => void) => {
+    const form = new FormData();
+    form.set("text", text);
+    for (const f of files) form.append("file", f);
+    return sendBody<{ ok: true; ran?: true }>(`${at(id)}/send`, form, onProgress);
+  },
   answer: (id: string, item: string, a: { choice: number } | { text: string }) => call<{ ok: true }>("POST", `${at(id)}/answer`, { item, ...a }),
   stop: (id: string) => call<{ ok: true }>("POST", `${at(id)}/stop`, {}),
   end: (id: string, program: string) => call<{ ok: true }>("POST", `${at(id)}/end`, { program }),

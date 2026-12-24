@@ -51,7 +51,7 @@ interface Of<K extends string> {
   /** Something of it was left out: of a command's output the beginning. */
   cut?: boolean;
 }
-export interface UserItem extends Of<"user"> { text: string; images?: number; from?: "pi" | "hic"; /** What was typed here, if pi made more of it. */ typed?: string }
+export interface UserItem extends Of<"user"> { text: string; images?: number; from?: "pi" | "hic"; /** What was typed here, if pi made more of it. */ typed?: string; /** Names of the files that came along, besides the images. */ files?: string[] }
 export interface TextItem extends Of<"text"> { text: string; open?: boolean }
 export interface ThinkingItem extends Of<"thinking"> { text: string; open?: boolean; ms?: number | null }
 export type Tool = "run" | "read" | "edit" | "write" | "list" | "find" | "search" | "page" | "other";
@@ -96,5 +96,5 @@ export type SessionEvent =
   | { t: "commands"; list: Command[] }
   | { t: "programs"; list: Program[] }
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string }
-  | { t: "replies"; allowed: boolean }
+  | { t: "replies"; allowed: boolean; files?: boolean }
   | { t: "gone"; why?: Gone };
