@@ -659,10 +659,10 @@
   function DropPackage {
     if (-not (Test-Path -LiteralPath $HicFolder)) { return }
     if (IsLink $HicFolder) { [IO.Directory]::Delete($HicFolder); return }
-    foreach ($name in 'package.json', 'hic.json', 'state.json', 'remove.mjs', 'README.md', 'skills/hic/SKILL.md', 'skills/background-commands/SKILL.md') { $file = Join-Path $HicFolder $name; if (Test-Path -LiteralPath $file) { [IO.File]::Delete($file) } }
+    foreach ($name in 'package.json', 'hic.json', 'state.json', 'remove.mjs', 'README.md', 'skills/hic/SKILL.md', 'skills/background-commands/SKILL.md', 'skills/artifacts/SKILL.md') { $file = Join-Path $HicFolder $name; if (Test-Path -LiteralPath $file) { [IO.File]::Delete($file) } }
     $src = Join-Path $HicFolder 'src'
     if (Test-Path -LiteralPath $src) { foreach ($file in [IO.Directory]::GetFiles($src, '*.ts')) { [IO.File]::Delete($file) } }
-    foreach ($name in 'src', 'skills/hic', 'skills/background-commands', 'skills', '.') { $part = [IO.Path]::GetFullPath((Join-Path $HicFolder $name)); if ((Test-Path -LiteralPath $part) -and -not [IO.Directory]::GetFileSystemEntries($part).Count) { [IO.Directory]::Delete($part) } }
+    foreach ($name in 'src', 'skills/hic', 'skills/background-commands', 'skills/artifacts', 'skills', '.') { $part = [IO.Path]::GetFullPath((Join-Path $HicFolder $name)); if ((Test-Path -LiteralPath $part) -and -not [IO.Directory]::GetFileSystemEntries($part).Count) { [IO.Directory]::Delete($part) } }
   }
 
   # The version of a program, or nothing.
