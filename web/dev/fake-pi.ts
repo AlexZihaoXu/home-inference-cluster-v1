@@ -521,7 +521,17 @@ export function answers(p: FakePi) {
   });
 }
 
+/** A project as one has it when coding: many files, folders in folders, long names. */
+const code = (name: string, lines: number) => Array.from({ length: lines }, (_, i) => (i % 9 === 0 ? `/** Part ${i / 9 + 1} of ${name}. */` : i % 9 === 8 ? "" : `export const ${name.replace(/\W+/g, "_")}_${i} = (n: number) => n * ${i} + ${lines};`)).join("\n") + "\n";
+const PROJECT: Record<string, string> = Object.fromEntries([
+  ["src", "main.tsx app.tsx router.ts index.css env.d.ts"], ["src/components", "Button.tsx Dialog.tsx Menu.tsx Table.tsx TableHeaderWithSortAndFilter.tsx Tooltip.tsx index.ts"],
+  ["src/components/chart", "Axis.tsx Bars.tsx Legend.tsx Line.tsx scale.ts scale.test.ts"], ["src/hooks", "use-media.ts use-now.ts use-storage.ts"],
+  ["src/pages", "Basket.tsx Checkout.tsx Home.tsx Product.tsx SignIn.tsx"], ["src/pages/admin", "Orders.tsx Stock.tsx Users.tsx"], ["src/pages/admin/reports/monthly", "Report.tsx export-to-csv.ts report.test.ts"],
+  ["src/lib", "api.ts format.ts format.test.ts money.ts session.ts"], ["server", "index.ts db.ts mail.ts routes.ts"], ["server/migrations", "001-users.sql 002-orders.sql 003-stock.sql 010-reports.sql"],
+  ["tests", "basket.spec.ts checkout.spec.ts sign-in.spec.ts"], ["docs", "api.md deploy.md how-the-checkout-works.md"], [".github/workflows", "check.yml deploy.yml"], ["scripts", "build.sh seed.ts"],
+].flatMap(([dir, names]) => names!.split(" ").map((n, i) => [`${dir}/${n}`, n.endsWith(".md") ? `# ${n}\n\nWhat is good to know about **${n}**.\n\n- One\n- Two\n` : code(n, 20 + ((n.length * 37 + i * 53) % 400))])));
 const FOLDER: Record<string, string> = {
+  ...PROJECT, "tsconfig.json": "{}\n", "vite.config.ts": code("vite.config", 24), "bun.lock": code("lock", 3000), ".gitignore": "node_modules\ndist\n",
   "README.md": "# The site\n\nBuilt with **Vite**. To begin:\n\n```sh\nbun install\nbun run dev\n```\n\n| Folder | What |\n|---|---|\n| `src` | the pages |\n| `public` | pictures |\n",
   "src/main.ts": Array.from({ length: 90 }, (_, i) => `export const part${i} = (n: number) => n + ${i}; // part ${i}`).join("\n") + "\n",
   "src/pages/index.html": "<!doctype html>\n<title>The site</title>\n<h1>Hello</h1>\n",
@@ -560,6 +570,7 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
       files.forEach((f, i) => p.pictures.set(`${f.id} 0`, picture(w, h - i * 200, 100 * i + n * 40)));
       p.item({ kind: "text", text: n === 1 ? "The page is there, but its header is too high." : "On a phone all three look right.", open: false });
     }
+    for (const [tool, what, add, del] of [["edit", "src/pages/Checkout.tsx", 12, 4], ["write", "src/components/chart/Legend.tsx", 48, 0], ["edit", "src/lib/money.ts", 3, 3], ["edit", "server/routes.ts", 9, 1]] as const) p.item({ kind: "tool", tool, name: tool, what, state: "ok", ms: 40, add, del, out: "" });
     p.item({ kind: "question", title: "Delete the old build folder?", text: "", options: ["Yes", "No"], input: false, answer: "Yes", by: "pi" });
     for (const what of ["list build", "get https://hic.example/artifacts/artAbCdEf0123456789", "get notes/build-plan.md", "publish docs/build.md"]) p.item({ kind: "tool", tool: "other", name: "artifact", what, state: "ok", ms: 90 });
     p.item({ kind: "tool", tool: "other", name: "artifact", what: "publish .env", state: "error", ms: 4, out: ".env is a file for passwords or keys, so it can't be published" });
