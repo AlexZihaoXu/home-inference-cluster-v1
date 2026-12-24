@@ -10,7 +10,7 @@ import { createApp, type App } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
 import { address, item, line } from "../src/remote/check.ts";
 import type { Times } from "../src/remote/hub.ts";
-import { MAX_FRAME, MAX_LIVE, MAX_MESSAGE, MAX_NEW, Meter } from "../src/remote/limits.ts";
+import { MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, Meter } from "../src/remote/limits.ts";
 import { MAX_ROWS, NEW_MS } from "../src/remote/rows.ts";
 import { fetchAs } from "./helpers.ts";
 
@@ -110,6 +110,7 @@ class Site {
       id, ask, key, keyId: row.id,
       rows: async () => (await ask("GET", "/api/remote")).body.rows as Json[],
       page: (row: string) => Page.open(f, `${this.base}/api/remote/${row}/stream`),
+      output: (row: string, program: string) => Page.open(f, `${this.base}/api/remote/${row}/output?program=${program}`),
       list: () => Page.open(f, `${this.base}/api/remote/stream`),
       pi: async (session = "one", o: Partial<FakeOptions> = {}) => {
         const p = new FakePi({ url: this.base, key, pace: 0, session: { id: session, name: `Session ${session}`, folder: "~/x" }, ...o });
@@ -138,7 +139,7 @@ describe("a session", () => {
     const [row] = await ada.rows();
     expect(row).toEqual({
       id: rowOf(p), name: "Session one", folder: "~/x", device: { id: expect.stringMatching(/^[0-9a-f]{32}$/), name: "Fake PC", os: "linux", new: true }, live: true, seenAt: expect.any(Number),
-      state: "idle", since: expect.any(Number), ended: "done", model: "nemochonk-nano-95b", level: "medium", context: { used: 41_200, size: 300_000 }, replies: false,
+      state: "idle", since: expect.any(Number), ended: "done", model: "nemochonk-nano-95b", level: "medium", context: { used: 41_200, size: 300_000 }, replies: false, running: 0,
     });
     p.is("working");
     p.know({ name: "  Another\u202e name\n", level: "high" });
@@ -146,7 +147,7 @@ describe("a session", () => {
     expect(list.of("row").at(-1)!.row).toMatchObject({ state: "working", ended: null, level: "high", model: "nemochonk-nano-95b" });
     p.leave();
     await until(() => list.of("row").at(-1)!.row.live === false);
-    expect(await ada.rows()).toEqual([{ ...row, name: "Another name", live: false, seenAt: expect.any(Number), state: null, since: null, ended: null, model: null, level: null, context: null, replies: null }]);
+    expect(await ada.rows()).toEqual([{ ...row, name: "Another name", live: false, seenAt: expect.any(Number), state: null, since: null, ended: null, model: null, level: null, context: null, replies: null, running: null }]);
     expect((await ada.ask("GET", `/api/remote/${row!.id}/stream`)).status).toBe(409);
     for (const what of ["send", "answer", "stop", "off"]) expect((await post(ada, row!.id, what, { text: "x" })).status).toBe(409);
     expect((await ada.ask("DELETE", `/api/remote/${row!.id}`)).status).toBe(200);
@@ -285,6 +286,106 @@ describe("replies", () => {
     await until(async () => !(await ada.rows()).find((x) => x.id === rowOf(p))!.live);
     expect((await ada.rows()).find((x) => x.id === rowOf(p))!.name).toBe("Fix the login");
   });
+
+  const dev = { command: "npm run\tdev\u202e", state: "running" as const, started: Date.now() - 5000, out: "ready\n" };
+  test("commands in the background: how many is in the row, which are told to an open page, what one writes only to who looks", async () => {
+    const s = new Site();
+    const ada = s.person("Ada");
+    const [p, old] = [await ada.pi("one", { allowed: true }), await ada.pi("two", { allowed: true, can: ["name"] })];
+    const id = rowOf(p);
+    const running = async (row: string) => (await ada.rows()).find((r) => r.id === row)!.running;
+    expect([await running(id), await running(rowOf(old))]).toEqual([0, null]);
+    const one = p.program({ ...dev });
+    await until(async () => (await running(id)) === 1);
+    const page = await ada.page(id);
+    await until(() => page.of("programs").length);
+    expect(page.of("programs")).toEqual([{ list: [{ id: "bg-1", command: "npm run\tdev", state: "running", ms: expect.any(Number) }] }]);
+    p.program({ ...dev, state: "failed", code: 3 });
+    await until(() => page.of("programs").at(-1)!.list.length === 2);
+    expect(page.of("programs").at(-1)!.list[1]).toMatchObject({ id: "bg-2", state: "failed", code: 3 });
+    // Wrong ones are left out.
+    p.say({ t: "programs", list: [null, 5, { id: "x" }, { id: "a\u0000", state: "running" }, { id: "y", state: "<b>" }, { id: "ok", state: "done", ms: -1, code: "1", pid: 7, command: 5 }] });
+    await until(() => page.of("programs").length === 3);
+    expect(page.of("programs").at(-1)).toEqual({ list: [{ id: "ok", command: "", state: "done", ms: 0 }] });
+
+    const look = await ada.output(id, "bg-1");
+    await until(() => look.of("out").length);
+    p.writes(one, "GET /<b>\n");
+    await until(() => look.of("out").length === 2);
+    expect(look.of("out")).toEqual([{ text: "ready\n", fresh: true }, { text: "GET /<b>\n" }]);
+    expect(page.events.some((e) => e.event === "out")).toBe(false);
+    look.close();
+    await until(() => p.looks.size === 0);
+    const none = await ada.output(id, "bg-9");
+    await until(() => none.ended);
+    expect(none.events).toEqual([{ event: "gone", data: {} }]);
+    // The connection breaks off: the stream ends, and nobody looks any more until the page asks again.
+    const cut = await ada.output(id, "bg-1");
+    await until(() => cut.of("out").length);
+    p.drop();
+    await until(() => cut.ended);
+    expect(await running(id)).toBe(null);
+    await until(() => ada.output(id, "bg-1").then(() => false, (e: Error) => e.message === "409"));
+    await p.connect();
+    expect(await running(id)).toBe(1);
+    const again = await ada.output(id, "bg-1");
+    await until(() => again.of("out").length);
+    expect(again.of("out")[0]!.text).toBe("ready\nGET /<b>\n");
+    expect(JSON.stringify(s.rows())).not.toMatch(/npm|ready/);
+  });
+
+  test("only the owner sees and ends them, by the name that pi gave, and an old package isn't asked", async () => {
+    const s = new Site();
+    const [ada, eve] = [s.person("Ada"), s.person("Eve", "admin")];
+    const [p, old] = [await ada.pi("one", { allowed: true }), await ada.pi("two", { allowed: true, can: ["name"] })];
+    const id = rowOf(p);
+    p.program({ ...dev });
+    p.program({ ...dev, stays: true });
+    expect((await post(eve, id, "end", { program: "bg-1" })).status).toBe(404);
+    expect((await eve.ask("GET", `/api/remote/${id}/output?program=bg-1`)).status).toBe(404);
+    expect(p.got.some((m) => m.t === "end" || m.t === "look")).toBe(false);
+    for (const program of [undefined, "", 12, "a\nb", "x".repeat(41), { id: "bg-1" }]) expect((await post(ada, id, "end", { program })).status).toBe(400);
+    expect((await ada.ask("GET", `/api/remote/${id}/output`)).status).toBe(400);
+    const said = async (row: string, program: string) => { const r = await post(ada, row, "end", { program }); return [r.status, r.body.error?.message]; };
+    expect(await said(id, "bg-7")).toEqual([409, "This command isn't there any more."]);
+    expect(await said(id, "bg-2")).toEqual([409, "It couldn't be stopped. Look at it on the computer."]);
+    expect(await said(rowOf(old), "bg-1")).toEqual([409, "This command isn't there any more."]);
+    expect((await ada.ask("GET", `/api/remote/${rowOf(old)}/output?program=bg-1`)).status).toBe(409);
+    expect(await said(id, "bg-1")).toEqual([200, undefined]);
+    expect([p.programs[0]!.state, old.got.some((m) => m.t === "end" || m.t === "look")]).toEqual(["stopped", false]);
+  });
+
+  test("at most 8 look at one session's commands; a page that doesn't read begins again with the end", async () => {
+    const s = new Site();
+    const ada = s.person("Ada");
+    const p = await ada.pi("one", { allowed: true });
+    const id = rowOf(p);
+    const one = p.program({ ...dev });
+    const looks = await Promise.all(Array.from({ length: MAX_LOOKS }, () => ada.output(id, "bg-1")));
+    await until(() => looks.every((l) => l.of("out").length));
+    expect((await ada.ask("GET", `/api/remote/${id}/output?program=bg-1`)).status).toBe(429);
+    for (const l of looks) l.close();
+    await until(() => p.looks.size === 0);
+    let clock = 0;
+    for (const { conn } of s.app.remote["rooms"].values()) (conn as any).meter = new Meter(() => (clock += 1000)); // as if it took minutes
+    const { hostname, port } = new URL(s.base);
+    let text = "";
+    const slow = await Bun.connect({ hostname, port: Number(port), socket: { data: (_s, d) => void (text += d.toString("latin1")) } });
+    slow.pause();
+    slow.write(`GET /api/remote/${id}/output?program=bg-1 HTTP/1.1\r\nHost: ${hostname}:${port}\r\nCookie: chat-session=${s.app.accounts.startSession(ada.id)}\r\n\r\n`);
+    await until(() => p.looks.size === 1);
+    const [first] = p.looks.keys();
+    for (let i = 0; i < 200 && p.looks.has(first!); i++) { p.writes(one, "x".repeat(100_000)); await Bun.sleep(1); }
+    expect(p.looks.has(first!)).toBe(false);
+    expect(s.app.remote.unread).toBeLessThan(1024);
+    slow.resume();
+    await until(() => p.looks.size === 1);
+    p.writes(one, "the end");
+    await until(() => text.includes("the end"));
+    slow.end();
+    await until(() => p.looks.size === 0);
+    expect(s.app.remote.unread).toBe(0);
+  }, 20_000);
 
   test("a question is answered by choice or in words, and what runs can be stopped", async () => {
     const s = new Site();
