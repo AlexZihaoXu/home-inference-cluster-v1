@@ -497,7 +497,11 @@ function chat(req: Request, body: Record<string, unknown>): Response {
       let promptMs = 0;
       /** Before each token: pause here when this response has its tokens. False: the client is gone. */
       const mayWrite = async () => {
-        if (engine.run.signal.aborted || (dieAfter >= 0 && n >= dieAfter)) throw controller.error(new Error("the node died"));
+        if (engine.run.signal.aborted || (dieAfter >= 0 && n >= dieAfter)) {
+          // What was written arrives first: a connection that is reset at the same moment can take it along.
+          if (n > part.n) await sleep(100);
+          throw controller.error(new Error("the node died"));
+        }
         if (deleted?.aborted) {
           controller.enqueue(line({ error: DELETED }));
           controller.close();

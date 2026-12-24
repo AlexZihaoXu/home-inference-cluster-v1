@@ -292,7 +292,9 @@ export class ComputeNode {
       this.info = info;
     }
     const ready = this.models.some((m) => m.status === undefined || m.status === "ready");
-    this.setEngine(load.state, ready ? "ready" : "stopped");
+    // The three answers aren't from the same moment: an engine that just got ready may have a model that says it isn't yet.
+    const almost = load.state === "ready" && this.models.length > 0 && !ready;
+    this.setEngine(almost ? "starting" : load.state, ready ? "ready" : "stopped");
     const slots = num(load.slots) ?? this.models.find((m) => m.slots)?.slots ?? null;
     this.slots = slots && slots > 0 ? slots : null;
     this.queue.turns.setSlots(this.slots ?? Infinity);

@@ -619,6 +619,28 @@ describe("pausing, stopping and removing", () => {
     await until(async () => (await boss.get(`/api/admin/nodes/${id}`)).body.node.state === "watchdog");
     await until(async () => ((await boss.get(`/api/admin/nodes/${id}`)).body.node.why ?? "").includes("hotspot"));
   }, 30_000);
+
+  test("an engine that is ready while its model isn't yet is still starting, not offline", async () => {
+    const m = await Mock.start("one");
+    let behind = true;
+    const front = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 0, fetch: async (r) => {
+      const { pathname, search } = new URL(r.url);
+      const got = await fetch(`${m.url}${pathname}${search}`, { method: r.method, headers: r.headers, body: r.body });
+      if (pathname !== "/v1/models" || !behind) return got;
+      const list = (await got.json()) as { data: object[] };
+      return Response.json({ ...list, data: list.data.map((x) => ({ ...x, status: "unavailable" })) });
+    } });
+    servers.push(front);
+    const s = new Site();
+    const boss = s.as();
+    const id = await boss.add({ url: `http://127.0.0.1:${front.port}` } as Mock);
+    await until(() => !s.app.nodes.get(id)!.unknown);
+    expect([s.app.nodes.get(id)!.engine, s.app.nodes.get(id)!.usable]).toEqual(["starting", false]);
+    expect((await boss.reply(await boss.say("hello /short"))).error).toBe(NODE_LOADING);
+    behind = false;
+    await until(() => s.app.nodes.get(id)!.usable);
+    expect((await boss.reply(await boss.say("hello /short"))).status).toBe("done");
+  }, 30_000);
 });
 
 describe("models", () => {
