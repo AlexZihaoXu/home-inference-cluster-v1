@@ -13,6 +13,7 @@ Docs: [`docs/node-api.md`](docs/node-api.md) (the node contract), [`spec/node.op
 (OpenAPI 3.1), [`docs/web-nodes.md`](docs/web-nodes.md) (nodes in the web UI: choosing one, keys, configuring),
 [`docs/web-backups.md`](docs/web-backups.md) (the web app's daily backup, and how to put one back),
 [`docs/python.md`](docs/python.md) (Python for the chat, and how it's closed off),
+[`docs/read-aloud.md`](docs/read-aloud.md) (reading answers aloud),
 [`docs/api.md`](docs/api.md) (using the models from other programs: an OpenAI-compatible API with personal keys).
 
 ## Node quick start
