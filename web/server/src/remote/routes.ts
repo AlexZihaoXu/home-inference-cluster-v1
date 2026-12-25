@@ -45,6 +45,8 @@ const WHY: Record<string, string> = {
   large: "This picture is too large to show here.",
   other: "This isn't a picture.",
   stays: "It couldn't be stopped. Look at it on the computer.",
+  over: "This helper is done already, or is being stopped.",
+  many: "This helper hasn't read your last messages yet. Try again in a moment.",
 };
 const NO_HELPER = "This helper isn't there any more.";
 const BROKE_OFF = "The connection to the computer broke off. This may not have arrived.";
@@ -145,6 +147,10 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
       throw new HttpError(o.why === "permission" ? 403 : 409, why);
     }
     return json({ ok: true, ran: o.ran || undefined });
+  }
+  function answerOfHelper(o: Outcome): Response {
+    if (typeof o === "object" && !o.ok && o.why === "unknown") throw new HttpError(409, NO_HELPER);
+    return answer(o);
   }
 
   const words = (raw: unknown, what: string): string => {
@@ -289,8 +295,14 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
       const name = helper ? program(body.agent, "helper") : program(body.program);
       if (!hub.can(row, helper ? "agents" : "programs")) throw new HttpError(409, helper ? NO_HELPER : WHY.unknown!);
       const o = await hub.command(row, { t: "end", program: name }); // once it has ended
-      if (helper && typeof o === "object" && !o.ok && o.why === "unknown") throw new HttpError(409, NO_HELPER);
-      return answer(o);
+      return helper ? answerOfHelper(o) : answer(o);
+    }),
+    // A message for a helper at work. It reads it after the step it's at.
+    post("tell", async (c, me) => {
+      const { row, body } = await sent(c, me);
+      const [agent, text] = [program(body.agent, "helper"), words(body.text, "message")];
+      if (!hub.can(row, "steer")) throw new HttpError(409, `To write to a helper from here, update HIC on ${row.device_name}: run the command in Settings > API keys there again, then type /reload in pi.`);
+      return answerOfHelper(await hub.command(row, { t: "tell", program: agent, text }));
     }),
     post("name", async (c, me) => {
       const { row, body } = await sent(c, me);

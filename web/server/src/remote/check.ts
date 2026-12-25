@@ -160,7 +160,8 @@ export function agent(m: Json): Json | null {
     const i = isObject(v) && v.kind !== "question" ? item(v) : null;
     if (!i || seen.has(i.id)) return [];
     seen.add(i.id);
-    return [i];
+    // (A message that it hasn't read yet. Those of the conversation itself are told apart from its items.)
+    return [i.kind === "user" && (v as Json).waits === true ? { ...i, waits: true } : i];
   });
   const branches = tree(m.tree);
   return { items, cut: m.cut === true || m.items.length > HELPERS.items || undefined, ...branches, ...(branches && m.treeCut === true ? { treeCut: true } : {}) };

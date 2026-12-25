@@ -17,10 +17,11 @@
 //   workflow  a script that has helpers work in steps: phases, a pipeline whose items ask several at once, one that fails, one that is stopped; again and again
 //   many      the same with 200 helpers, of which most are done
 // --no-replies: like the package before 1.1.0, which took none without a code. --no-tree: like the one before 1.14.0, which could only
-// look at one folder at a time. --no-helpers: like the one before helpers.
+// look at one folder at a time. --no-helpers: like the one before helpers. --no-steer: like the one before they could be written to.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "files" (it writes
 // files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
 // error), "bye" (leaves), "start" (one more in the background), "helper" (one), "help" (two), "workflow" (a short one), anything else a normal answer. Stop works while it writes.
+// A helper at work can be written to, too: it reads it after its step.
 
 import { deflateSync } from "node:zlib";
 
@@ -63,7 +64,7 @@ const works = (h: Helper) => h.state === "waiting" || h.state === "running" || h
 const AT_ONCE = 3;
 
 /** What this package can do. */
-const CAN = ["name", "programs", "commands", "files", "browse", "tree", "interrupt", "agents"];
+const CAN = ["name", "programs", "commands", "files", "browse", "tree", "interrupt", "agents", "steer"];
 const SNAP_BYTES = 200 * 1024;
 const SNAPSHOT_BYTES = 3 * 1024 * 1024;
 
@@ -217,7 +218,7 @@ export class FakePi {
         ack(true);
         return this.leave("off");
     }
-    if (m.t !== "send" && m.t !== "answer" && m.t !== "stop" && m.t !== "interrupt" && m.t !== "name" && m.t !== "end") return;
+    if (m.t !== "send" && m.t !== "answer" && m.t !== "stop" && m.t !== "interrupt" && m.t !== "name" && m.t !== "end" && m.t !== "tell") return;
     if (!this.allowed) return ack(false, "permission");
     if (m.t === "name") {
       this.know({ name: m.text });
@@ -248,6 +249,15 @@ export class FakePi {
       if (p.stays) return ack(false, "stays");
       this.program(p, { state: "stopping" });
       return void setTimeout(() => (this.program(p, { state: "stopped" }), ack(true)), 700 * (this.o.pace ?? 1));
+    }
+    if (m.t === "tell") {
+      const h = this.helpers.find((h) => h.id === m.program), unread = this.told.get(m.program) ?? [];
+      if (!h) return ack(false, "unknown");
+      if (!works(h) || h.state === "stopping") return ack(false, "over");
+      if (unread.length >= 10) return ack(false, "many");
+      ack(true);
+      this.told.set(h.id, [...unread, { kind: "user", id: `${h.id}-told-${++this.n}`, at: Date.now(), text: m.text, images: 0, from: "hic", waits: true }]);
+      return this.steps(h);
     }
     if (m.t === "interrupt") {
       ack(true);
@@ -465,9 +475,18 @@ export class FakePi {
     this.tellHelpers();
     return now;
   }
+  /** Messages that helpers haven't read yet, by helper. */
+  private readonly told = new Map<string, Json[]>();
+  /** It reads them, which it does between two steps. False: there were none. */
+  readsTold(h: Helper): boolean {
+    const unread = this.told.get(h.id) ?? [];
+    this.told.delete(h.id);
+    for (const { id: _, waits: __, ...i } of unread) this.does(h, i);
+    return unread.length > 0;
+  }
   /** To those who look at it. */
   private steps(h: Helper) {
-    for (const [to, id] of this.looks) if (id === h.id) this.say({ t: "agent", to, id, items: h.items.slice(-100), cut: h.cut || h.items.length > 100 || undefined });
+    for (const [to, id] of this.looks) if (id === h.id) this.say({ t: "agent", to, id, items: [...h.items, ...(this.told.get(id) ?? [])].slice(-100), cut: h.cut || h.items.length > 100 || undefined });
   }
   /** Something it said or did, or a new state of that. */
   does(h: Helper, i: Json): Json {
@@ -549,8 +568,10 @@ export class FakePi {
     if (over()) return;
     this.helper(h, { state: "running" });
     this.does(h, { kind: "user", text: task, images: 0, from: "pi" });
-    for (const p of play) {
+    for (const p of [...play, null]) {
       if (over()) return;
+      if (this.readsTold(h)) this.does(h, { kind: "text", text: "All right, I'll see to that too.", open: false });
+      if (p === null) break;
       if (typeof p === "string") {
         const words = p.split(/(?<=\s)/), i = this.does(h, { kind: "text", text: "", open: true });
         for (let n = 0; n < words.length && !over(); n += 12) { await sleep(400); this.does(h, { ...i, text: words.slice(0, n + 12).join("") }); }
@@ -1012,14 +1033,14 @@ if (import.meta.main) {
   const key = (process.env.HIC_KEY_FILE ? await Bun.file(process.env.HIC_KEY_FILE).text() : (process.env.HIC_KEY ?? "")).trim();
   const names = flag("only")?.split(",") ?? Object.keys(SESSIONS);
   if (!url || !/^https?:\/\//.test(url) || !key || names.some((n) => !SESSIONS[n])) {
-    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--no-replies] [--no-tree] [--no-helpers] [--device NAME]`);
+    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--no-replies] [--no-tree] [--no-helpers] [--no-steer] [--device NAME]`);
     process.exit(2);
   }
   const device = flag("device") ?? "Fake PC";
   const all = names.map((n) => {
     const s = SESSIONS[n]!;
     const p = new FakePi({
-      url, key, allowed: !rest.includes("--no-replies"), can: CAN.filter((c) => !(c === "tree" && rest.includes("--no-tree")) && !(c === "agents" && rest.includes("--no-helpers"))), again: n === "drops" ? 5 : 2, log: console.log,
+      url, key, allowed: !rest.includes("--no-replies"), can: CAN.filter((c) => !(c === "tree" && rest.includes("--no-tree")) && !(c === "agents" && rest.includes("--no-helpers")) && !(c === "steer" && rest.includes("--no-steer"))), again: n === "drops" ? 5 : 2, log: console.log,
       device: { id: `fake-${device}`, name: device, os: "linux" }, session: { id: `fake-${n}`, name: s.name, folder: s.folder },
     });
     answers(p);
