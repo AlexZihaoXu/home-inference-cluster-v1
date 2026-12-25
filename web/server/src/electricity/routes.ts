@@ -1,0 +1,60 @@
+// The admins' pages about electricity (INF-30): how much was used, what it cost, and the prices.
+
+import type { Accounts } from "../accounts/store.ts";
+import { admin, type Call, HttpError, json, type Me, type Route } from "../http.ts";
+import { resolve } from "../usage/calendar.ts";
+import { REMOVED, type Reports } from "../usage/report.ts";
+import { periodOf, zoneOf } from "../usage/routes.ts";
+import { type Energy, IDLE, OTHER, type Used } from "./energy.ts";
+import type { Meter } from "./meter.ts";
+import { planOf, type Plans } from "./plan.ts";
+import { PriceBook } from "./price.ts";
+
+export interface ElectricityDeps {
+  accounts: Accounts;
+  energy: Energy;
+  meter: Meter;
+  plans: Plans;
+  reports: Reports;
+  now: () => number;
+}
+
+export function electricityRoutes(d: ElectricityDeps): Route[] {
+  const plan = () => {
+    const p = d.plans.get();
+    return json({ plan: p, now: { watts: d.meter.watts, cents: p.price && new PriceBook(p.price).at(d.now()) } });
+  };
+
+  /** `who`: only that person's, or that of the accounts that were removed. */
+  async function report(c: Call, me: Me, who?: string) {
+    const [zone, asked] = [zoneOf(c.url.searchParams), periodOf(c.url.searchParams)];
+    d.meter.save(); // up to now
+    const since = d.energy.since();
+    const { from, to, days, unit, spans } = resolve(asked, zone, d.now(), since);
+    const { price } = d.plans.get();
+    const { total, unpricedWh, by, series } = await d.energy.report(spans, price, who);
+    // Of the same time, for what a token costs.
+    const measured = since === null ? [] : spans.filter((s) => s.end > since).map((s) => ({ start: Math.max(s.start, since), end: s.end }));
+    const output = await d.reports.output(who === undefined ? "everyone" : who === REMOVED ? "removed" : { person: who }, measured);
+    me.check(); // the session can have ended meanwhile
+    const none: Used = { wh: 0, cost: price && 0 };
+    const page = { from, to, days, unit, tz: zone.name, since, currency: price?.currency ?? null, total, unpricedWh, output };
+    if (who !== undefined) return json({ ...page, idle: null, other: null, people: [], removed: null, series: series.map((s) => ({ ...s, parts: {} })) });
+    const people = d.accounts.people().flatMap((u) => (by.has(u.id) ? [{ id: u.id, name: u.name, ...by.get(u.id)! }] : []));
+    return json({ ...page, idle: by.get(IDLE) ?? none, other: by.get(OTHER) ?? none, people: people.sort((a, b) => b.wh - a.wh), removed: by.get(REMOVED) ?? null, series });
+  }
+
+  return [
+    admin("GET", "/api/admin/electricity/plan", plan),
+    admin("PUT", "/api/admin/electricity/plan", (c) => {
+      d.plans.set(planOf(c.body));
+      return plan();
+    }),
+    admin("GET", "/api/admin/electricity", (c, me) => report(c, me)),
+    admin("GET", "/api/admin/electricity/:id", (c, me) => {
+      const id = c.params.id!;
+      if (id !== REMOVED && !d.accounts.user(id)) throw new HttpError(404, "This account doesn't exist any more.");
+      return report(c, me, id);
+    }),
+  ];
+}

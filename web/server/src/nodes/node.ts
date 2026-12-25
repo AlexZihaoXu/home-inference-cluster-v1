@@ -33,6 +33,9 @@ export interface Machine {
   diskFree: number | null;
 }
 
+/** What the cards of a machine draw now, all together, and whether its engine works on something (null: it doesn't say). */
+export interface Power { card: number; busy: boolean | null }
+
 /** One of the engine's slots: its size, how much of it is filled, whether a reply has it. All in tokens. */
 export interface Slot { size: number; filled: number; busy: boolean }
 
@@ -96,7 +99,7 @@ export class ComputeNode {
   /** Checks in a row that failed. */
   failures = 0;
   private pending: Promise<void> | null = null;
-  private pendingStats: Promise<void> | null = null;
+  private pendingStats: Promise<Json | null> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
 
@@ -146,7 +149,7 @@ export class ComputeNode {
       this.models = [];
       this.unknown = true;
       this.askedAt = -Infinity;
-      this.pending = null; // what is still asked is about the old one
+      this.pending = this.pendingStats = null; // what is still asked is about the old one
     }
     const webKey = row.keys.web ?? row.keys.inference;
     if (!row.web || !webKey) this.proxy = null;
@@ -312,17 +315,35 @@ export class ComputeNode {
     // One that is down isn't asked anew by everyone who looks.
     await this.look(this.problem?.problem === "unreachable" ? 5000 : LIVE_MS);
     if (this.problem || performance.now() - this.statsAt < LIVE_MS) return;
-    this.pendingStats ??= this.stats(this.link).finally(() => (this.pendingStats = null));
-    await this.pendingStats;
-  }
-
-  private async stats(link: NodeLink) {
-    const s = await link.json("/v1/node/stats", { key: this.key, timeoutMs: this.opt.times?.timeoutMs }).catch(() => null);
+    const link = this.link;
+    const s = await this.stats();
     if (!s || this.link !== link) return;
     this.statsAt = performance.now();
     this.machine = machineOf(s);
     if (this.models.length) this.setEngine(s.engine?.state);
     this.lastError = str(s.engine?.last_error, 500);
+  }
+
+  /** The machine's figures as the node says them, or null. Whoever asks meanwhile gets the same answer. */
+  private stats(): Promise<Json | null> {
+    if (this.pendingStats) return this.pendingStats;
+    const p: Promise<Json | null> = this.link.json("/v1/node/stats", { key: this.key, timeoutMs: this.opt.times?.timeoutMs }).catch(() => null).finally(() => {
+      if (this.pendingStats === p) this.pendingStats = null;
+    });
+    return (this.pendingStats = p);
+  }
+
+  /** As far as anyone knows, it answers. */
+  get reachable(): boolean {
+    return !this.closed && !this.unknown && !this.problem;
+  }
+
+  /** What it draws now; null: it doesn't say. For the electricity meter alone: nothing else here changes with it. */
+  async power(): Promise<Power | null> {
+    const s = await this.stats();
+    const cards = ((Array.isArray(s?.gpus) ? s.gpus : []) as Json[]).map((g) => num(g?.power_w)).filter((w) => w !== null && w >= 0) as number[];
+    const busy = num(s?.engine?.slots_busy);
+    return cards.length ? { card: cards.reduce((a, b) => a + b, 0), busy: busy === null ? null : busy > 0 } : null;
   }
 
   /** The next time it's asked by itself. */

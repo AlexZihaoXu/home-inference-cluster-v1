@@ -29,7 +29,7 @@ export interface UsageDeps {
   now: () => number;
 }
 
-function zoneOf(q: URLSearchParams): Zone {
+export function zoneOf(q: URLSearchParams): Zone {
   const name = q.get("tz") ?? "UTC";
   try {
     if (name.length <= 64) return new Zone(name);
@@ -39,7 +39,7 @@ function zoneOf(q: URLSearchParams): Zone {
   throw new HttpError(400, "unknown time zone", "tz");
 }
 
-function periodOf(q: URLSearchParams): Period {
+export function periodOf(q: URLSearchParams): Period {
   const kind = q.get("period") ?? "30d";
   const named = PERIODS.find((p) => p === kind);
   if (named) return { kind: named };

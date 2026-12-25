@@ -5,6 +5,7 @@ import { migrateAccounts, migrateAllowed, migrateEvenApi, migrateTemporaryPasswo
 import { migrateArtifacts } from "./artifacts/migration.ts";
 import { migrateChatFinds } from "./chat-search/migration.ts";
 import { migrateForgotten } from "./forget/migration.ts";
+import { migrateElectricity } from "./electricity/migration.ts";
 import { migrateUploads } from "./uploads/migration.ts";
 import type { FileRow } from "./files/state.ts";
 import type { NewChange } from "./files/tools.ts";
@@ -291,6 +292,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateArtifactShares,
   // 25: notifications (notifications/store.ts).
   migrateNotifications,
+  // 26: how much electricity was used (electricity/energy.ts).
+  migrateElectricity,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */

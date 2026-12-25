@@ -4,7 +4,8 @@
 // MOCK_LOAD_S (default 6): how long loading takes. A start with `ctx` over MOCK_MAX_CTX (default 400000) fails, as when the
 // card has too little memory. MOCK_ENGINE_STATE: the state to begin with ("ready", "starting", "stopped", "tripped").
 // MOCK_SLOT_CTX="196608,196608,393216": slots of different sizes. MOCK_SIZED=0: an older node that knows neither these nor
-// how full its slots are.
+// how full its slots are. MOCK_POWER="12,280": what the card draws at rest and while it writes, exactly and at once; without
+// it, it goes up and down like a real one's.
 
 type Json = Record<string, any>;
 type State = "stopped" | "starting" | "ready" | "draining" | "stopping" | "failed" | "tripped" | "none";
@@ -36,6 +37,7 @@ const PROPERTIES: Record<string, Json> = {
 };
 const MIN_DISK_GIB = 15;
 const sized = process.env.MOCK_SIZED !== "0";
+const steady = process.env.MOCK_POWER?.split(",").map(Number);
 if (!sized) delete PROPERTIES.slot_ctx;
 
 /** The size of each slot. */
@@ -211,6 +213,16 @@ export class MockEngine {
     const busy = this.o.busy();
     return this.sizes.map((ctx, i) => ({ ctx, tokens: Math.round(ctx * ([0.62, 0.24, 0, 0.41][i % 4]!)), busy: i < busy }));
   }
+  private power = { w: 14, at: performance.now() };
+  /** What the card draws: it takes a second or two to get where it's going. The first reply needs the most, each more adds a little. */
+  private watts(): number {
+    const busy = this.o.busy();
+    if (steady) return steady[busy > 0 ? 1 : 0]!;
+    const goal = busy > 0 ? 250 + 15 * Math.min(4, busy) : 14;
+    const now = performance.now();
+    this.power = { w: goal + (this.power.w - goal) * Math.exp((this.power.at - now) / 700), at: now };
+    return this.power.w;
+  }
   /** Figures that move a little, as a machine's do. */
   stats() {
     const wave = (mid: number, by: number, s: number) => Math.round((mid + by * Math.sin(Date.now() / 1000 / s)) * 10) / 10;
@@ -220,7 +232,7 @@ export class MockEngine {
       object: "node.stats", time: new Date().toISOString(),
       cpu: { usage_pct: wave(works ? 62 : 6, 4, 3), cores: 12, temp_c: wave(works ? 71 : 48, 2, 7), load: [1, 1, 1] },
       memory: { total_bytes: 64 * GIB, used_bytes: Math.round((loaded ? 51.3 : 6.2) * GIB + wave(0, 0.2, 5) * GIB), available_bytes: Math.round(5.8 * GIB), swap_total_bytes: 8 * GIB, swap_used_bytes: 0 },
-      gpus: this.o.proxyOnly ? [] : [{ pci: "0000:03:00.0", vram_used_bytes: Math.round((loaded ? 22.6 : 0.4) * GIB), vram_total_bytes: 24 * GIB, busy_pct: works ? 97 : 0, temp_edge_c: wave(works ? 64 : 41, 1, 5), temp_hotspot_c: wave(works ? 83 : 46, 2, 5), temp_mem_c: wave(works ? 78 : 52, 1, 6), power_w: wave(works ? 268 : 21, 6, 2), power_limit_w: 339, fan_rpm: null, fan_pct: null }],
+      gpus: this.o.proxyOnly ? [] : [{ pci: "0000:03:00.0", vram_used_bytes: Math.round((loaded ? 22.6 : 0.4) * GIB), vram_total_bytes: 24 * GIB, busy_pct: works ? 97 : 0, temp_edge_c: wave(works ? 64 : 41, 1, 5), temp_hotspot_c: wave(works ? 83 : 46, 2, 5), temp_mem_c: wave(works ? 78 : 52, 1, 6), power_w: steady ? this.watts() : wave(this.watts(), works ? 6 : 1, 2), power_limit_w: 339, fan_rpm: null, fan_pct: null }],
       disks: [{ role: "root", free_bytes: 212 * GIB, total_bytes: 930 * GIB }, { role: "checkpoints", free_bytes: 212 * GIB, total_bytes: 930 * GIB }],
       engine: { state: this.state, since: this.since, slots_busy: this.o.busy(), queued: 0, last_error: this.lastError, last_exit: this.lastExit },
       watchdog: { active: !this.o.proxyOnly, limits: { enabled: true, min_ram_gib: 2.5 }, events: [] }, web: { enabled: this.o.proxyOnly },

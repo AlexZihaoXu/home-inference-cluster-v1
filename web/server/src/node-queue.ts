@@ -60,7 +60,10 @@ export interface Failed {
 
 interface Ticket {
   chat: string;
+  /** Who it counts as in the queue. */
   person: string;
+  /** The account; null: nobody said. */
+  who: string | null;
   short: boolean;
   /** Its turn isn't used up: a reply that comes back from running a tool. */
   goesOn: boolean;
@@ -73,18 +76,23 @@ interface Ticket {
   leave: (why: Error) => void;
 }
 
+/** Someone who has a turn. `who`: the account, if it was said. */
+type Holder = Pick<Ticket, "chat" | "person" | "who">;
+
 /** Sent away while waiting. */
 class Moved extends Error {}
 
 /** Whose turn it is. */
 export class Turns {
   private busy = 0;
-  private writing: Array<Pick<Ticket, "chat" | "person">> = [];
+  private writing: Holder[] = [];
   /** Those who have a turn, but wait inside the node for a slot that is large enough for them. */
-  private apart: Array<Pick<Ticket, "chat" | "person">> = [];
+  private apart: Holder[] = [];
   private waiting: Ticket[] = [];
   /** The people who were let in, with how many of their replies aren't over. */
   private readonly inside = new Map<string, number>();
+  /** Told at once when others hold the slots than before (electricity/meter.ts). */
+  onHeld: (() => void) | null = null;
 
   /** `people`: how many may be let in at the same time. */
   constructor(private slots = Infinity, private readonly people: () => number = () => Infinity) {}
@@ -141,6 +149,11 @@ export class Turns {
     return { writing: this.busy, waiting: this.waiting.length };
   }
 
+  /** Whose requests hold a slot now, each once for every slot; null: nobody said whose. */
+  get holders(): Array<string | null> {
+    return this.writing.map((w) => w.who);
+  }
+
   /** How many wait inside the node for a large slot. */
   get aside(): number {
     return this.apart.length;
@@ -155,6 +168,7 @@ export class Turns {
   stepAside(chat: string) {
     this.busy--;
     this.apart.push(...this.writing.splice(this.writing.findIndex((w) => w.chat === chat), 1));
+    this.onHeld?.();
     this.next();
   }
 
@@ -162,6 +176,7 @@ export class Turns {
   stepBack(chat: string) {
     this.busy++;
     this.writing.push(...this.apart.splice(this.apart.findIndex((w) => w.chat === chat), 1));
+    this.onHeld?.();
   }
 
   /** Sends away those who wait and haven't begun. */
@@ -172,7 +187,7 @@ export class Turns {
   /** Resolves when it may write; `give` ends the turn. Rejects when the signal aborts first. */
   take(asked: Pick<Ticket, "chat" | "short" | "goesOn"> & { person?: string; fresh?: boolean; seated?: boolean }, signal: AbortSignal, onWait: (ahead: number | null) => void): Promise<void> {
     if (signal.aborted) return Promise.reject(aborted());
-    const t = { ...asked, person: asked.person ?? asked.chat, fresh: asked.fresh === true, seated: asked.seated === true };
+    const t = { ...asked, person: asked.person ?? asked.chat, who: asked.person ?? null, fresh: asked.fresh === true, seated: asked.seated === true };
     if (this.busy < this.slots && this.may(t)) {
       this.begin(t);
       return Promise.resolve();
@@ -202,17 +217,19 @@ export class Turns {
 
   give(chat: string) {
     this.busy--;
-    const [{ person }] = this.writing.splice(this.writing.findIndex((w) => w.chat === chat), 1) as [Pick<Ticket, "person">];
+    const [{ person }] = this.writing.splice(this.writing.findIndex((w) => w.chat === chat), 1) as [Holder];
+    this.onHeld?.();
     // What else this person asked for goes to the back, this chat's last: they just had a turn.
     const place = (t: Ticket) => (t.chat === chat ? 2 : t.person === person ? 1 : 0);
     this.waiting.sort((a, b) => place(a) - place(b));
     this.next();
   }
 
-  private begin({ chat, person, short, seated }: Pick<Ticket, "chat" | "person" | "short" | "seated">) {
+  private begin({ chat, person, who, short, seated }: Holder & Pick<Ticket, "short" | "seated">) {
     this.busy++;
     if (!short && !seated) this.inside.set(person, (this.inside.get(person) ?? 0) + 1);
-    this.writing.push({ chat, person });
+    this.writing.push({ chat, person, who });
+    this.onHeld?.();
   }
 
   /**

@@ -70,7 +70,8 @@ class Adding {
 /** The ids of the API keys there are. What a deleted one has used stays under its name. */
 export const existingKeys = (db: Database) => new Set(db.query<{ id: string }, []>("SELECT id FROM api_keys").all().map((k) => k.id));
 
-const breath = () => new Promise<void>((r) => setImmediate(r));
+/** Lets other requests through. */
+export const breath = () => new Promise<void>((r) => setImmediate(r));
 
 export class Reports {
   constructor(private readonly db: Database, private readonly prices: (model: string) => Prices | null) {}
@@ -89,6 +90,16 @@ export class Reports {
         iif(l.category = 'title', 0, COUNT(u.first)) AS timed, iif(l.category = 'title', 0, ifnull(SUM(u.first), 0)) AS firstMs
       FROM usage_lines l CROSS JOIN usage u ON u.line = l.id AND u.at >= ?2 AND u.at < ?3
       WHERE ${where} GROUP BY l.id`).all(who, span.start, span.end);
+  }
+
+  /** All tokens written in these stretches. */
+  async output(s: Scope, spans: Span[]): Promise<number> {
+    let n = 0;
+    for (const span of spans) {
+      for (const l of this.sums(s, span)) n += l.output;
+      await breath();
+    }
+    return n;
   }
 
   /** When something was used first, or null. */

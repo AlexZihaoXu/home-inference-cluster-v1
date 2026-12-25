@@ -2,11 +2,12 @@
 // into the file (the API can't back-date use); the server may be running. Only for throwaway and mock setups: it refuses a
 // database that already has some use, unless it is told to add to it.
 //
-//   bun web/dev/seed-usage.ts <path to web.sqlite> [--people 12] [--months 14] [--rows <about how many>] [--keys] [--nodes] [--add]
+//   bun web/dev/seed-usage.ts <path to web.sqlite> [--people 12] [--months 14] [--rows <about how many>] [--keys] [--nodes] [--electricity <days>] [--add]
 //
 // The accounts have no password, so nobody can sign in with them. The first account that is there already (the admin) gets
 // use too. --keys: also some API keys (nobody has them, so they can't be used), one of them deleted since. --nodes: on two
-// nodes, the first one that is there already and one that was removed.
+// nodes, the first one that is there already and one that was removed. Electricity is there for the last 100 days (0: none), with
+// made-up prices for the last 90 unless there are some already.
 
 import { Database } from "bun:sqlite";
 
@@ -17,7 +18,7 @@ const option = (name: string, otherwise: number) => {
 };
 const path = args[0];
 if (!path || path.startsWith("--")) {
-  console.error("usage: bun seed-usage.ts <path to web.sqlite> [--people n] [--months n] [--rows n] [--keys] [--nodes] [--add]");
+  console.error("usage: bun seed-usage.ts <path to web.sqlite> [--people n] [--months n] [--rows n] [--keys] [--nodes] [--electricity days] [--add]");
   process.exit(2);
 }
 const db = new Database(path, { strict: true, create: false });
@@ -132,5 +133,43 @@ for (const h of habits) {
 }
 rows.sort((a, b) => Number(a[1]) - Number(b[1]));
 db.transaction(() => rows.forEach((r) => insert.run(...r)))();
+
+// What all that needed, by quarter of an hour (server/src/electricity).
+const QUARTER = 15 * 60_000;
+const measured = Math.floor((now - option("electricity", 100) * DAY) / QUARTER) * QUARTER;
+const energy = new Map<string, { at: number; who: string; wh: number }>();
+const used = (at: number, who: string, wh: number) => {
+  at = Math.floor(at / QUARTER) * QUARTER;
+  const e = energy.get(`${at} ${who}`);
+  if (e) e.wh += wh;
+  else energy.set(`${at} ${who}`, { at, who, wh });
+};
+if (measured < now - QUARTER) {
+  const users = new Map([...lines].map(([what, line]) => [line, (JSON.parse(what) as [string])[0]]));
+  for (const r of rows) {
+    const [line, at, input, cached, , , output] = r as number[];
+    // Above idle, in Wh: 260 W while it reads and writes, a third less because others often write at the same time.
+    if (at! >= measured) used(at!, users.get(line!)!, (((input! - cached!) / 1450 + output! / 45) * 260 * 0.67) / 3600);
+  }
+  for (let at = measured; at < now; at += QUARTER) {
+    if (at > now - 41 * DAY && at < now - 40 * DAY) continue; // it was off
+    used(at, "idle", between(11.4, 12.2) * Math.min(1, (now - at) / QUARTER));
+    if (random() < 0.03) used(at, "other", between(1, 40));
+    if (at < now - 60 * DAY && random() < 0.05) used(at, "removed", between(1, 20));
+  }
+  const node = nodes[0] ?? db.query<{ id: string }, []>("SELECT id FROM nodes ORDER BY rowid LIMIT 1").get()?.id ?? "seed";
+  const put = db.query("INSERT INTO energy (at, node_id, who, wh) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET wh = wh + excluded.wh");
+  db.transaction(() => energy.forEach((e) => put.run(e.at, node, e.who, e.wh)))();
+  const day = (ago: number) => new Date(now - ago * DAY).toISOString().slice(0, 10);
+  const more = { added: 2.4, losses: 4, tax: 8, rebate: 0 };
+  const night = (cheap: number, dear: number, middle: number) => [{ from: "00:00", price: cheap }, { from: "07:00", price: dear }, { from: "11:00", price: middle }, { from: "17:00", price: dear }, { from: "19:00", price: cheap }];
+  db.query("INSERT OR IGNORE INTO settings (id, value) VALUES ('electricity', ?)").run(JSON.stringify({
+    machine: { idleW: 30, workingW: 75, efficiency: 90 },
+    price: {
+      tz: "America/New_York", currency: "USD", holidays: [day(20)],
+      sheets: [{ from: day(90), weekday: night(9, 19, 14), weekend: [{ from: "00:00", price: 9 }], ...more }, { from: day(35), weekday: night(10, 24, 16), weekend: [{ from: "00:00", price: 10 }], ...more }],
+    },
+  }));
+}
 console.log(`seed-usage: ${rows.length} requests of ${habits.length} people over ${months} months`);
 db.close();

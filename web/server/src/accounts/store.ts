@@ -6,6 +6,7 @@
 
 import type { Database } from "bun:sqlite";
 import { newId } from "../db.ts";
+import { detachEnergy } from "../electricity/energy.ts";
 import { normalized } from "../files/unicode.ts";
 import { forgetSharePerson } from "../shares/store.ts";
 import { detachUsage } from "../usage/ledger.ts";
@@ -218,6 +219,7 @@ export class Accounts {
     this.db.query("DELETE FROM allowed_people WHERE email = (SELECT email_key FROM users WHERE id = ?)").run(id);
     this.db.query("INSERT OR IGNORE INTO files_to_remove (file) SELECT file FROM attachments WHERE user_id = ?").run(id);
     detachUsage(this.db, id);
+    detachEnergy(this.db, id);
     forgetSharePerson(this.db, id);
     this.db.query("DELETE FROM users WHERE id = ?").run(id); // the rest hangs on it (ON DELETE CASCADE)
   }
