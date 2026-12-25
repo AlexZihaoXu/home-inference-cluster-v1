@@ -637,7 +637,10 @@ export class Hub {
     const [oldest] = room.finds;
     if (oldest && room.finds.size >= MAX_FINDS) oldest();
     const off = new AbortController();
-    const stop = () => off.abort();
+    const stop = () => {
+      room.finds.delete(stop);
+      off.abort();
+    };
     room.finds.add(stop);
     signal.addEventListener("abort", stop, { once: true });
     try {
