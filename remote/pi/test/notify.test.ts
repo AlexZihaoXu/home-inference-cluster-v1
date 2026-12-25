@@ -111,4 +111,5 @@ test("pi's system prompt says when to use it, and that settings change", () => {
   for (const rule of NOTIFY.promptGuidelines) expect(rule).toContain("notify");
   expect(NOTIFY.promptGuidelines[0]).toContain("When you want the user's attention");
   expect(SETTINGS.description).toContain("change this whenever they like");
+  expect(SETTINGS.promptGuidelines[0]).toContain("call it again each time");
 });

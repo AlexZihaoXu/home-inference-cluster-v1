@@ -32,6 +32,7 @@ export const SETTINGS = {
   description: "Which notifications the user gets from HIC, and on how many devices, as it is at this moment. They change this whenever they like, so an earlier answer may no longer be true: call it again each time before you rely on it or say something about it. "
     + "You don't need it before notify, which says itself if nothing was sent. It only reads: the user changes it in HIC, under Settings, Notifications.",
   promptSnippet: "See which notifications the user gets from HIC right now",
+  promptGuidelines: ["Call notification_settings before you say anything about whether or when the user will be notified. They can change it at any time, so call it again each time instead of relying on what it said earlier."],
   parameters: { type: "object", properties: {} },
 } as const;
 
