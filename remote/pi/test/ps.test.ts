@@ -33,6 +33,7 @@ test("/ps has both, the newest that is at work first; opened it shows the steps,
   const view = psView({
     theme: { fg: (_: string, t: string) => t, bold: (t: string) => t } as never, rows: () => 40, list: () => [program, h, done], redraw: () => {}, done: () => { closed = true; }, stop: async (x) => { stopped.push(x.id); return true; },
     read: (x) => { read.push(x.id); return look.stepsText([{ kind: "user", id: "u", at: 1, text: "The task", images: 0, from: "pi" }, { kind: "tool", id: "t", at: 2, name: "read", tool: "read", what: "a.ts", state: "ok" }, { kind: "text", id: "x", at: 3, text: "Found" }]); },
+    tree: () => [], steps: () => undefined, stopPart: async () => true,
     keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) },
   });
   const shown = () => view.render(100).join("\n");

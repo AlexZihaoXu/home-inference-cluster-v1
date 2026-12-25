@@ -3,7 +3,7 @@
 
 import type { Monitor, Told } from "./monitor.ts";
 import type { Program } from "./programs.ts";
-import { countOf, flowTokens, type Flow } from "./flows.ts";
+import { countOf, flowTokens, type Flow, type FlowCopy } from "./flows.ts";
 import { tokensOf, workedFor, type Helper } from "./helpers.ts";
 import { oneLine, type FlowNow } from "./protocol.ts";
 
@@ -226,7 +226,7 @@ export const HELPER = `You are a helper. Another agent gave you one task and wai
 - Your last message is the answer. Put in all that was asked for: what you found with file paths and line numbers, what you changed, and what you couldn't do or aren't sure of. No introduction.`;
 
 const ANSWER = 16_000;
-const tokens = (n: number) => (n < 1000 ? `${n}` : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
+export const tokens = (n: number) => (n < 1000 ? `${n}` : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
 /** "14 steps, 2 min, 45k tokens" */
 export const effort = (h: Helper, now = Date.now()) => [`${h.steps} ${h.steps === 1 ? "step" : "steps"}`, span(workedFor(h, now)), ...(tokensOf(h) > 0 ? [`${tokens(tokensOf(h))} tokens`] : [])].join(", ");
 const cut = (h: Helper) => (h.answer!.length > ANSWER ? `${h.answer!.slice(0, ANSWER)}\n[Cut here: ${number(h.answer!.length - ANSWER)} more characters. Ask ${h.id} for the part that you need.]` : h.answer!);
@@ -302,10 +302,11 @@ export const USE_ANSWER = "When you're done, give your result by calling the too
 export const NO_ANSWER = "You ended without calling the tool `answer`, so your result didn't arrive. Call it now with the result.";
 
 /** "12 helpers, 3 min, 450k tokens" */
-export const flowEffort = (f: Flow, now = Date.now()) => [`${f.parts.length} ${f.parts.length === 1 ? "helper" : "helpers"}`, span((f.ended ?? now) - f.started), ...(flowTokens(f) > 0 ? [`${tokens(flowTokens(f))} tokens`] : [])].join(", ");
+export const flowEffort = (f: Flow, now = Date.now()) => [`${countOf(f).total} ${countOf(f).total === 1 ? "helper" : "helpers"}`, span((f.ended ?? now) - f.started), ...(flowTokens(f) > 0 ? [`${tokens(flowTokens(f))} tokens`] : [])].join(", ");
 /** "4 done, 1 failed, 3 running, 2 waiting" */
 export const flowCount = (n: FlowNow) => [n.done && `${n.done} done`, n.failed && `${n.failed} failed`, n.running && `${n.running} running`, n.waiting && `${n.waiting} waiting`].filter(Boolean).join(", ") || "no helper yet";
 
+export const PART_STOPPED = "the user stopped this helper";
 export const STOPPED = {
   user: "it was stopped",
   computes: "the script computed for 30 seconds without waiting for a helper, so it was ended. Look for a loop that never ends",
@@ -329,7 +330,6 @@ export const flowStopped = (f: Flow) => `Stopped workflow ${f.id} and all its he
 export const flowIsOver = (f: Flow) => `Workflow ${f.id} doesn't run any more: it ${f.state === "done" ? "is done" : f.state === "failed" ? "failed" : "was stopped"}.`;
 export const flowByUser = (f: Flow) => `[The user stopped workflow ${f.id} and all its helpers. Its task is not done: ${f.title}]`;
 export const noFlow = (id: string, now: Flow | undefined) => `There is no workflow "${id.slice(0, 40)}".${now ? ` ${now.id} runs: ${now.title}` : " None is running."}`;
-export interface ClosedFlow { id: string; title: string; done: number; total: number }
-export const flowsClosed = (all: readonly ClosedFlow[]) => `[When pi was closed, this workflow was stopped]\n${all.map((f) => `- ${f.id}: ${f.title} (${f.done} of ${f.total} helpers were done)`).join("\n")}\nIts answers are gone. Run it again if the work is still needed.`;
+export const flowClosed = (f: FlowCopy) => `[When pi was closed, this workflow was stopped]\n- ${f.id}: ${f.title} (${f.count.done} of ${f.count.total} helpers were done)\nIts answers are gone. Run it again if the work is still needed.`;
 export const flowStuck = (f: Flow) => `[The script of workflow ${f.id} is over for pi, but one long calculation in it can't be interrupted and goes on until it's finished. There can't be another workflow until then.]`;
 export const stuckFlow = (f: Flow) => `The script of workflow ${f.id} still computes, and nothing can interrupt that in this pi. There can be another workflow when it's finished, or when the user has closed and opened pi. Use agent instead.`;

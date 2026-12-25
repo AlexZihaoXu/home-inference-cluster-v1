@@ -11,7 +11,7 @@ const { Background, NEWS } = await import("../src/background.ts");
 const { AgentTool } = await import("../src/agent.ts");
 const { Follow } = await import("../src/follow.ts");
 const { psView } = await import("../src/ps.ts");
-const { WorkflowTool } = await import("../src/workflow.ts"), { isFlow } = await import("../src/flows.ts");
+const { WorkflowTool } = await import("../src/workflow.ts"), { isFlow, treeOf } = await import("../src/flows.ts"), { shortTree, wholeTree } = await import("../src/treeview.ts");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
@@ -37,7 +37,7 @@ function make(o: { dir?: string; branch?: Json[]; reason?: string; other?: boole
   const agents = new AgentTool(pi as never, { computer, agentDir: dir, post: (p) => b.post(p), there: () => b.registerStop(), changed: (h, s) => { follow.changed(h, s); if (h.workflow) flows.helperChanged(h, s); } });
   flows = new WorkflowTool(pi as never, { computer, agents, post: (p) => b.post(p), changed: (f, s) => { if (s) states.push(look.flowNow(f).replace(/, [^,]*$/, "")); follow.changed(f, s); } });
   b = new Background(pi as never, { after: () => 60_000, guide: "g", ready: () => true, helpers: { count: () => 0, stop: (id) => flows.stopById(id) ?? agents.stopById(id) } });
-  follow = new Follow({ helpers: agents.helpers, say: (m) => said.push(m), open: () => true, secrets: () => [], itemOf: (c) => `t.${c}`, stop: (h) => agents.stopByUser(h), flows: () => flows.list(), stopFlow: (f) => flows.stopByUser(f) });
+  follow = new Follow({ helpers: agents.helpers, say: (m) => said.push(m), open: () => true, secrets: () => [], itemOf: (c) => `t.${c}`, stop: (h) => agents.stopByUser(h), flows: () => flows.list(), stopFlow: (f) => flows.stopByUser(f), kept: (id) => flows.steps(id) });
   for (const x of [b, agents, flows]) x.begin(ctx as never, o.reason ?? "startup");
   agents.prompted({});
   const close = async (reason: string) => { await flows.close(reason); await agents.close(reason); await b.close(reason); follow.close(); };
@@ -145,10 +145,17 @@ test("it ends with the session, and the next one says so; after /reload it's sai
   await until(() => free.length === 2);
   await t.close("new");
   expect(t.agents.helpers.running()).toEqual([]);
-  expect(t.entries).toEqual([{ type: "custom", customType: "hic-workflow-closed", data: { workflows: [{ id: "w1", title: "Long work", total: 2, done: 0, failed: 0, running: 2, waiting: 0 }] } }]);
+  expect(t.entries).toEqual([{ type: "custom", customType: "hic-workflow", data: { id: "w1", title: "Long work", call: "call-1", state: "running", at: expect.any(Number), ms: expect.any(Number), tokens: expect.any(Number), closed: true, count: { total: 2, done: 0, failed: 0, running: 2, waiting: 0 }, tree: expect.any(Array) } }]);
+  expect(t.entries[0]!.data.tree.map((n: Json) => n.id)).toEqual(["g1", "g1.1", "h1", "g1.2", "h2"]);
   const again = make({ dir: t.dir, branch: t.entries, reason: "resume" });
   expect(again.flows.on).toBe(true); // this pi is known by now
   expect(again.sent.map((s) => [s.m.content.split("\n")[1], s.m.details.said, s.o.triggerTurn])).toEqual([["- w1: Long work (0 of 2 helpers were done)", ["○ w1, Long work: stopped when pi closed, 0 of 2 helpers were done"], false]]);
+  // What is left of it is in the list again, with its tree.
+  expect(again.flows.list().map((f) => [f.id, f.state])).toEqual([["w1", "stopped"]]);
+  again.follow.tell();
+  expect(again.said.at(-1)!.list).toEqual([{ id: "w1", task: "Long work", state: "stopped", ms: expect.any(Number), steps: 2, tokens: expect.any(Number), background: true, call: "t.call-1", flow: { total: 2, done: 0, failed: 2, running: 0, waiting: 0 } }]);
+  again.follow.look("L", "w1");
+  expect(again.said.at(-1)).toMatchObject({ id: "w1", tree: [{ kind: "parallel", state: "stopped" }, { kind: "item", state: "stopped" }, { kind: "helper", title: "n1", state: "stopped", helper: "a1" }, { kind: "item" }, { kind: "helper" }] });
   expect(make({ dir: t.dir, branch: [...t.entries, { type: "custom_message", customType: NEWS, details: { workflows: true } }] }).sent).toEqual([]);
   await again.call({ script: 'await agent("n")' });
   await until(() => free.length === 3);
@@ -156,7 +163,7 @@ test("it ends with the session, and the next one says so; after /reload it's sai
   await again.close("reload");
   const after = make({ dir: t.dir, reason: "reload" });
   expect((await after.news()).m.content).toContain("Workflow w2 was stopped after 1 helper, 0 s, 1k tokens, as pi loaded its packages again (/reload). 0 of 1 helpers were done, and their answers are gone.");
-  expect(after.flows.list().map((f) => [f.id, f.state])).toEqual([["w2", "stopped"]]);
+  expect(after.flows.list().map((f) => [f.id, f.state])).toEqual([["w1", "stopped"], ["w2", "stopped"]]);
 });
 
 test("not there: with a pi in which scripts don't work, beside another package's, without helpers, or turned off", async () => {
@@ -189,13 +196,13 @@ test("on the page: an entry with its phase, its helpers under it, its steps; in 
   const list = t.said.filter((m) => m.t === "agents").at(-1)!.list;
   expect(list[0]).toEqual({ id: "w1", task: "Try it", state: "running", ms: expect.any(Number), steps: 1, tokens: 1000, background: true, call: "t.call-1", flow: { phase: "Check", total: 5, done: 1, failed: 0, running: 3, waiting: 1 } });
   expect(list.slice(1).map((h: Json) => [h.id, h.task, h.workflow])).toEqual([["a1", "first", "w1"], ["a2", "n1", "w1"], ["a3", "n2", "w1"], ["a4", "n3", "w1"]]);
-  expect(t.follow.running).toBe(3);
+  expect(t.follow.running).toBe(1);
   t.follow.look("L", "w1");
   expect(t.said.at(-1)).toMatchObject({ t: "agent", to: "L", id: "w1", items: [{ kind: "user", text: "Try it" }, { kind: "note", text: "Find" }, { kind: "note", text: "a line" }, { kind: "tool", name: "agent", what: "first", state: "ok" }, { kind: "note", text: "Check" }, { kind: "tool", state: "running" }, { kind: "tool" }, { kind: "tool" }] });
   const f = t.flows.running!, text = look.flowText(f);
   expect(isFlow(f)).toBe(true);
   expect(text).toBe("Find\n- a line\n✓ first: 0 steps, 0 s\n\nCheck\n● n1: thinking (0 steps, 0 s)\n● n2: thinking (0 steps, 0 s)\n● n3: thinking (0 steps, 0 s)\n○ n4");
-  const view = psView({ theme: { fg: (_: string, x: string) => x, bold: (x: string) => x } as never, rows: () => 40, list: () => [f], redraw: () => {}, done: () => {}, stop: async () => true, read: () => text, keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) } });
+  const view = psView({ theme: { fg: (_: string, x: string) => x, bold: (x: string) => x } as never, rows: () => 40, list: () => [f], redraw: () => {}, done: () => {}, stop: async () => true, read: () => text, tree: () => [], steps: () => undefined, stopPart: async () => true, keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) } });
   expect(view.render(100).join("\n")).toMatch(/→ ● w1 {4}Try it\n {11}Check: 1 done, 3 running, 1 waiting, 0 s/);
   expect(look.flowStatus(f).map((p) => p.text).join("")).toBe("workflow Check: 1 done, 3 running, 1 waiting, 0 s (/ps)");
   for (const x of free) x();
@@ -204,4 +211,119 @@ test("on the page: an entry with its phase, its helpers under it, its steps; in 
   await t.news();
   expect(look.flowText(f)).toEndWith('\n\nResult:\n["did: n1","did: n2","did: n3","did: n4"]');
   expect(JSON.stringify([text, look.flowSaid(f), look.flowStatus(f)])).not.toMatch(/[·!]/);
+});
+
+/** Each node as "kind title" under its parent's, with where in a pipeline it is. */
+const drawnTree = (t: ReturnType<typeof make>): string[] => { const { tree } = treeOf(t.flows.list().at(-1)!), at = new Map<string, number>(); return tree.map((n) => { const d = n.parent === undefined ? 0 : at.get(n.parent)! + 1; at.set(n.id, d); return `${"  ".repeat(d)}${n.kind} ${n.title}${n.step ? ` @${n.step}` : ""} ${n.state}`.replace("  ", "  "); }); };
+
+test("the tree: groups inside of steps, two pipelines at once, and a call after an await, which is never in a wrong place", async () => {
+  const t = make();
+  await t.ready();
+  await t.call({ script: `phase("Look");
+    const one = pipeline(["a", "b"], (x) => agent("read " + x), (r, x) => parallel([() => agent("p " + x), () => agent("q " + x)]));
+    const two = pipeline([{ file: "c.ts" }], (x) => agent("other"), async (r) => { await null; return agent("late"); });
+    await Promise.all([one, two]);
+    phase("End"); await agent("last");
+    return await parallel([async () => { const r = await agent("in part"); return agent("after"); }, () => 5])` });
+  await t.news();
+  expect(drawnTree(t)).toEqual([
+    "phase Look done",
+    "  pipeline  done",
+    "    item a @2 done", "      helper read a @1 done", "      parallel  @2 done", "        item p a done", "          helper p a done", "        item q a done", "          helper q a done",
+    "    item b @2 done", "      helper read b @1 done", "      parallel  @2 done", "        item p b done", "          helper p b done", "        item q b done", "          helper q b done",
+    "  pipeline  done",
+    "    item c.ts @1 done", "      helper other @1 done",
+    // Nobody can know whose these are: they're in their phase.
+    "  helper late done",
+    "phase End done", "  helper last done", "  parallel  done", "    item in part done", "      helper in part done", "  helper after done",
+  ].map((l) => l));
+  const { tree } = treeOf(t.flows.list()[0]!);
+  expect(tree.find((n) => n.kind === "pipeline")).toMatchObject({ n: 2, steps: 2, count: { total: 6, done: 6 } });
+  expect(new Set(tree.map((n) => n.id)).size).toBe(tree.length);
+  expect(wholeTree(tree).map((l) => l.parts.map((p) => p.text).join("")).slice(0, 7).map((l) => l.replace(/ \d+ s$/, " 0 s"))).toEqual(["├ ✓ Look: 8 helpers", "│ ├ ✓ pipeline, 2 items, 2 steps: 6 helpers", "│ │ ├ ✓ a: 3 helpers", "│ │ │ ├ ✓ read a: 0 steps, 0 s", "│ │ │ └ ✓ parallel, 2 parts: 2 helpers", "│ │ │   ├ ✓ p a: 0 steps, 0 s", "│ │ │   └ ✓ q a: 0 steps, 0 s"]);
+});
+
+test("ending one helper of it, at work or waiting: null in its place, and the rest goes on; its steps can be opened later", async () => {
+  const t = make(), free = slow();
+  await t.ready();
+  await t.call({ script: 'return await parallel([1, 2, 3, 4, 5].map((n) => () => agent("n" + n)))' });
+  await until(() => free.length === 3);
+  const f = t.flows.running!;
+  expect(await t.flows.stopPart(f, "h5")).toBe(true);
+  expect(await t.flows.stopPart(f, "h1")).toBe(true);
+  await until(() => free.length === 4);
+  expect(treeOf(f).tree.filter((n) => n.kind !== "helper").map((n) => n.state)).toEqual(["running", "failed", "running", "running", "running", "failed"]);
+  expect(treeOf(f).tree.find((n) => n.id === "g1.5")!.error).toBe("the user stopped this helper");
+  for (const x of free) x();
+  const { content } = (await t.news()).m;
+  expect(content).toEndWith('\n[null,"did: n2","did: n3","did: n4",null]');
+  expect(content).toContain("- parallel, 5: the user stopped this helper");
+  expect(t.flows.steps("a2")!.items).toMatchObject([{ kind: "user" }, { kind: "text", text: "did: n2" }]);
+  // Also on the page, when the list no longer has it.
+  (t.agents.helpers as Json).list = () => [];
+  t.follow.look("L", "a2");
+  expect(t.said.at(-1)).toMatchObject({ t: "agent", to: "L", id: "a2", items: [{ kind: "user" }, { kind: "text" }] });
+  t.follow.look("M", "a99");
+  expect(t.said.at(-1)).toEqual({ t: "agent", to: "M", gone: true });
+});
+
+test("200 helpers: a few lines in short, all of them opened, and what a page gets fits in one message", async () => {
+  const t = make();
+  await t.ready();
+  Pretend.model = async (s) => s.says("x".repeat(3000));
+  await t.call({ script: 'phase("Many"); const r = await parallel(Array.from({ length: 199 }, (_, i) => () => agent("n".repeat(300) + i, { label: "name " + i + "é".repeat(70) }))); phase("Then"); await agent("one"); return r.length' });
+  await until(() => t.sent.length > 0, 20_000);
+  const f = t.flows.list()[0]!, { tree } = treeOf(f), text = (ls: Json[]) => ls.map((l) => l.parts.map((p: Json) => p.text).join(""));
+  expect(tree).toHaveLength(402);
+  expect(text(shortTree(tree))).toEqual(["├ ✓ Many: 199 helpers", "└ ✓ Then: 1 helper"]);
+  expect(wholeTree(tree)).toHaveLength(203);
+  // As it was in the middle: two phases of the past, a hundred parts, three at work.
+  const mid = tree.map((n) => (["h100", "h101", "h102", "g1.100", "g1.101", "g1.102", "g1", "p1"].includes(n.id) ? { ...n, state: "running" as const } : n));
+  expect(text(shortTree(mid)).length).toBeLessThanOrEqual(11);
+  expect(text(shortTree(mid)).filter((l) => l.includes("name 10") || l.includes("name 99"))).toHaveLength(3);
+  t.follow.look("L", "w1");
+  const m = t.said.at(-1)!;
+  expect(Buffer.byteLength(JSON.stringify(m))).toBeLessThan(240_000);
+  expect(m.treeCut).toBeUndefined();
+  expect(m.tree).toHaveLength(402);
+  const cut = treeOf(f, (s) => s, 300, 40_000);
+  expect(cut.cut).toBe(true);
+  expect(cut.tree.length).toBeLessThanOrEqual(300);
+  expect(cut.tree.every((n) => n.parent === undefined || cut.tree.some((x) => x.id === n.parent))).toBe(true);
+  // (All of the last phase is still there.)
+  expect(cut.tree.map((n) => n.id)).toContain("h200");
+  expect(Buffer.byteLength(JSON.stringify(t.entries.at(-1)))).toBeLessThan(60_000);
+}, 30_000);
+
+test("/ps: the tree, a helper of it with its steps, back again, and x for the one that is marked", async () => {
+  const t = make(), free = slow();
+  await t.ready();
+  await t.call({ script: '// Try it\nphase("Find"); return await parallel([1, 2, 3, 4].map((n) => () => agent("n" + n)))' });
+  await until(() => free.length === 3);
+  const f = t.flows.running!, stopped: string[] = [];
+  for (const width of [60, 100]) {
+    const view = psView({ theme: { fg: (_: string, x: string) => x, bold: (x: string) => x } as never, rows: () => 24, list: () => [f], redraw: () => {}, done: () => {}, stop: async (x) => { stopped.push(x.id); return true; }, read: () => look.flowText(f), tree: (x) => treeOf(x).tree,
+      steps: (id) => { const h = t.agents.helpers.list().find((x) => x.id === id); return h && look.stepsText(t.agents.helpers.items(h)); }, stopPart: async (_, n) => { stopped.push(n); return true; }, keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) } });
+    const shown = () => { const all = view.render(width); expect(all.length).toBeLessThanOrEqual(24); expect(all.every((l) => Bun.stringWidth(l) <= width)).toBe(true); return all.join("\n"); };
+    expect(shown()).toContain("confirm tree");
+    view.handleInput("confirm");
+    expect(shown()).toMatch(/→ ● w1 {4}Try it\n.*Find: 3 running, 1 waiting[^]*└ ● Find: 3 running, 1 waiting\n {5}└ ● parallel, 4 parts[^]*├ ● n1: thinking[^]*└ ○ n4\n/);
+    for (let i = 0; i < 2; i++) view.handleInput("down");
+    expect(shown()).toMatch(/→ {5}├ ● n2/);
+    view.handleInput("confirm");
+    expect(shown()).toMatch(/● a2 {2}n2\n {3}Works: 0 steps[^]*Task: n2/);
+    view.handleInput("cancel");
+    view.handleInput("x"); view.handleInput("x");
+    for (let i = 0; i < 9; i++) view.handleInput("down");
+    view.handleInput("confirm");
+    expect(shown()).toMatch(/Waits for its turn[^]*It has done nothing yet/);
+    view.handleInput("cancel");
+    for (let i = 0; i < 9; i++) view.handleInput("up");
+    view.handleInput("x"); view.handleInput("x");
+    expect(stopped.splice(0)).toEqual(["h2", "w1"]);
+    view.handleInput("confirm");
+    expect(shown()).toContain("● n3: thinking");
+    view.handleInput("cancel"); view.handleInput("cancel");
+    expect(shown()).toContain("Helpers and commands in the background");
+  }
 });

@@ -2,13 +2,15 @@
 // Steps are sent whole each time: there are few of them, and they change in the middle.
 
 import { seal } from "./feed.ts";
-import { countOf, flowOver, flowTokens, isFlow, partNow, type Flow } from "./flows.ts";
+import { countOf, flowOver, flowTokens, isFlow, partNow, treeOf, type Flow } from "./flows.ts";
 import { isOver, tokensOf, workedFor, type Helper, type Helpers } from "./helpers.ts";
 import { oneLine, PART_BYTES, sizeOf, type Helper as Listed, type Item, type Said } from "./protocol.ts";
 import { hideSecrets } from "./secrets.ts";
 
 /** Pages are told so often at most; that one began or is over, at once. */
 const EVERY = 1000;
+/** Of a tree and the steps beside it in one message, which may have 256 KB; and how large a tree goes out less often. */
+const BOTH = 238_000, LARGE = 60_000, SLOWER = 3000, RESULT = 16_000;
 /** `FLOWS`: of the list, the newest workflows. */
 const LIST = 50, ITEMS = 100, FLOWS = 5;
 
@@ -23,13 +25,17 @@ export interface FollowOptions {
   stop: (h: Helper) => Promise<boolean>;
   flows?: () => Flow[];
   stopFlow?: (f: Flow) => Promise<boolean>;
+  /** What a helper of a workflow did, when it's no longer in the list. */
+  kept?: (id: unknown) => Past | undefined;
 }
-type One = Helper | Flow;
+interface Past { id: string; items: Item[] }
+type One = Helper | Flow | Past;
+const isPast = (x: One): x is Past => "items" in x;
 
 export class Follow {
   private readonly o: FollowOptions;
   /** Who looks at which, and what it was told last. */
-  private readonly looks = new Map<string, { h: One; told: string }>();
+  private readonly looks = new Map<string, { h: One; told: string; /** Not before: a large tree goes out less often. */ next?: number }>();
   /** Steps that are over don't change, and hiding secrets in them costs the most. */
   private readonly sealed = new WeakMap<One, Map<string, Item>>();
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -64,14 +70,14 @@ export class Follow {
   }
 
   private get flows(): Flow[] { return this.o.flows?.() ?? []; }
-  /** A workflow is one of them only between two helpers: else those are counted. */
-  get running(): number { const all = this.o.helpers.running(); return all.length + this.flows.filter((f) => !flowOver(f) && !all.some((h) => h.workflow === f.id)).length; }
+  /** A workflow is one of them, and its helpers aren't counted beside it. */
+  get running(): number { return this.o.helpers.running().filter((h) => !h.workflow).length + this.flows.filter((f) => !flowOver(f)).length; }
   /** Only one of ours, by the whole name that it has here. */
-  private find(id: unknown): One | undefined { return this.o.helpers.list().find((h) => h.id === id) ?? this.flows.find((f) => f.id === id); }
+  private find(id: unknown): One | undefined { return this.o.helpers.list().find((h) => h.id === id) ?? this.flows.find((f) => f.id === id) ?? this.o.kept?.(id); }
   static is(id: unknown): boolean { return typeof id === "string" && /^[aw]\d+$/.test(id); }
   async end(id: unknown): Promise<string | undefined> {
     const h = this.find(id);
-    return !h ? "unknown" : (await (isFlow(h) ? this.o.stopFlow?.(h) : this.o.stop(h))) ? undefined : "stays";
+    return !h ? "unknown" : isPast(h) ? undefined : (await (isFlow(h) ? this.o.stopFlow?.(h) : this.o.stop(h))) ? undefined : "stays";
   }
 
   // ---- what one does ----
@@ -88,8 +94,8 @@ export class Follow {
   close(): void { this.looks.clear(); this.dirty.clear(); clearTimeout(this.timer); this.timer = undefined; }
 
   /** As many of the newest as go in. */
-  private items(h: One): { items: Item[]; cut: boolean } {
-    const all = isFlow(h) ? flowItems(h) : this.o.helpers.items(h), kept = this.sealed.get(h) ?? new Map<string, Item>(), out: Item[] = [];
+  private items(h: One, most = PART_BYTES): { items: Item[]; cut: boolean } {
+    const all = isPast(h) ? h.items : isFlow(h) ? flowItems(h) : this.o.helpers.items(h), kept = this.sealed.get(h) ?? new Map<string, Item>(), out: Item[] = [];
     this.sealed.set(h, kept);
     let bytes = 0;
     for (let i = all.length - 1; i >= 0 && out.length < ITEMS; i--) {
@@ -97,7 +103,7 @@ export class Follow {
       let s = settled ? kept.get(key) : undefined;
       if (!s) { s = seal(item, this.o.secrets()); if (settled) kept.set(key, s); }
       bytes += sizeOf(s) + 1;
-      if (bytes > PART_BYTES && out.length > 0) break;
+      if (bytes > most && (out.length > 0 || most < PART_BYTES)) break;
       out.push(s);
     }
     return { items: out.reverse(), cut: out.length < all.length };
@@ -105,10 +111,12 @@ export class Follow {
   private steps(to: string): void {
     const l = this.looks.get(to);
     if (!l) return;
-    const { items, cut } = this.items(l.h), now = JSON.stringify(items);
+    const flow = isFlow(l.h) ? treeOf(l.h, (s) => this.line(s)) : undefined, size = flow ? sizeOf(flow.tree) : 0;
+    const { items, cut } = this.items(l.h, Math.min(PART_BYTES, BOTH - size)), now = JSON.stringify([items, flow]);
     if (now === l.told) return;
     l.told = now;
-    this.o.say({ t: "agent", to, id: l.h.id, items, ...(cut ? { cut } : {}) });
+    l.next = size > LARGE ? Date.now() + SLOWER : 0;
+    this.o.say({ t: "agent", to, id: l.h.id, items, ...(cut ? { cut } : {}), ...(flow ? { tree: flow.tree, ...(flow.cut ? { treeCut: true } : {}) } : {}) });
   }
   private later(): void {
     this.timer ??= setTimeout(() => {
@@ -116,7 +124,7 @@ export class Follow {
       try {
         const all = new Set(this.dirty);
         this.dirty.clear();
-        for (const [to, l] of this.looks) if (all.has(l.h)) this.steps(to);
+        for (const [to, l] of this.looks) if (all.has(l.h)) { if (Date.now() < (l.next ?? 0) && !(isFlow(l.h) && flowOver(l.h))) { this.dirty.add(l.h); this.later(); } else this.steps(to); }
         if (this.list) this.tell();
       } catch { this.close(); }
     }, EVERY);
@@ -136,6 +144,6 @@ export function flowItems(f: Flow): Item[] {
   });
   f.failures.forEach((text, i) => out.push({ kind: "note", id: `${f.id}.f${i}`, at: f.ended ?? f.started, sort: "error", text }));
   if (f.error) out.push({ kind: "note", id: `${f.id}.error`, at: f.ended ?? f.started, sort: "error", text: f.error });
-  if (f.result) out.push({ kind: "text", id: `${f.id}.result`, at: f.ended ?? f.started, text: f.result });
+  if (f.result) out.push({ kind: "text", id: `${f.id}.result`, at: f.ended ?? f.started, text: f.result.length > RESULT ? `${f.result.slice(0, RESULT)}\n…` : f.result });
   return out;
 }

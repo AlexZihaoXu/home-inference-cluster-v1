@@ -25,6 +25,15 @@ export interface Helper { id: string; name?: string; task: string; state: "waiti
 /** How far a workflow is: its phase, and its helpers so far. `failed`: also those that were stopped. */
 export interface FlowNow { phase?: string; total: number; done: number; failed: number; running: number; waiting: number }
 
+/** A part of a workflow's tree: parents come before their children. `helper`: its id, once it has one. `count`: of a branch, how its helpers are. `n`: how many
+ * parts a `parallel` or `pipeline` was given. `steps`: what a helper did, or how many steps a pipeline has; `step`: the one that an item is at, or that something
+ * below it belongs to, from 1. */
+export interface TreeNode {
+  id: string; parent?: string; kind: "phase" | "parallel" | "pipeline" | "item" | "helper"; title: string; state: Helper["state"];
+  helper?: string; step?: number; ms?: number; steps?: number; tokens?: number; now?: { tool: ToolKind; what: string }; error?: string; count?: FlowCount; n?: number;
+}
+export type FlowCount = Omit<FlowNow, "phase">;
+
 /** A slash command that can be given from HIC. `takes`: what can come after it, which it `needs`. `options`: what that can be, and which it is `now`. */
 export interface Command { name: string; kind: "pi" | "extension" | "prompt" | "skill"; about: string; takes?: string; needs?: boolean; now?: string; options?: { value: string; label?: string }[] }
 

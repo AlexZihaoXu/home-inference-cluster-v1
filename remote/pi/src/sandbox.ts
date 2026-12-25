@@ -8,9 +8,11 @@ import { oneLine } from "./protocol.ts";
 
 type Json = Record<string, any>;
 /** What a script asks for. */
-export interface Asked { prompt: string; label?: unknown; schema?: unknown; agent?: unknown; model?: unknown }
-/** What it says meanwhile; `failed`: a part that gave null, and why. */
-export interface Note { phase?: unknown; log?: unknown; failed?: unknown; error?: unknown }
+export interface Asked { prompt: string; label?: unknown; schema?: unknown; agent?: unknown; model?: unknown; /** Where in the script. */ at?: unknown }
+/** What it says meanwhile; `failed`: a part that gave null, and why; `group`: the number of a `parallel` or `pipeline` that begins. `at`: where it stands. */
+export interface Note { phase?: unknown; log?: unknown; failed?: unknown; error?: unknown; group?: unknown; kind?: unknown; n?: unknown; steps?: unknown; at?: unknown }
+/** A place in a script: in group `g` the item `i`, and which step of a pipeline. */
+export interface Place { g: number; i: number; step?: number; title?: string }
 export type Outcome = { /** Helpers that nobody waited for. */ lost: number; /** So many more than there may be were asked for. */ refused: number } & (
   | { ok: true; value: unknown }
   | { ok: false; error: string; /** In the script. */ line?: number; /** Ended from outside. */ stopped?: "user" | "computes" | "logs" | "agents" });
@@ -81,16 +83,22 @@ export function morePlaces(): () => void {
 
 // ---- the script ----
 
-/** Before the script, in the sandbox. It's compiled there from a text: so an error in it comes back like any other, and its names can't clash with these. */
+/** Before the script, in the sandbox. It's compiled there from a text: so an error in it comes back like any other, and its names can't clash with these.
+ * `at` is the place of what runs right now. It's only set while a step or a part is called, until that waits for something the first time:
+ * what it calls after that could be anybody's, so it has no place rather than a wrong one. */
 const PRELUDE = `const give = tools.done, note = tools.note, ask = tools.agent; note({ started: true });
 const G = (name, value) => Object.defineProperty(globalThis, name, { value });
 const why = (e) => String(e && e.message || e).slice(0, 600);
-const settle = async (f, what) => { try { return await f(); } catch (e) { note({ failed: what, error: why(e) }); return null; } };
+let at, groups = 0;
+const inside = (place, f) => { const was = at; at = place; try { return f(); } finally { at = was; } };
+const group = (kind, n, steps) => { note({ group: ++groups, kind, n, steps, at }); return groups; };
+const named = (x) => { try { return String(x && typeof x === "object" ? x.title ?? x.name ?? x.label ?? x.file ?? x.path ?? x.id ?? JSON.stringify(x) : x).slice(0, 200); } catch { return ""; } };
+const settle = async (f, what, at) => { try { return await f(); } catch (e) { note({ failed: what, error: why(e), at }); return null; } };
 const list = (x, name) => { if (!Array.isArray(x)) throw new TypeError(name + " needs an array first"); return x; };
-G("agent", async (prompt, opts) => { if (prompt && typeof prompt === "object") ({ prompt, ...opts } = prompt); if (typeof prompt !== "string" || !prompt.trim()) throw new TypeError("agent(prompt, opts): prompt must be text"); return (await ask({ ...opts, prompt })).value; });
-G("parallel", (thunks) => Promise.all(list(thunks, "parallel").map((t, i) => settle(() => typeof t === "function" ? t() : t, "parallel, " + (i + 1)))));
-G("pipeline", (items, ...steps) => Promise.all(list(items, "pipeline").map((item, i) => settle(async () => { let v = item; for (const s of steps) v = await s(v, item, i); return v; }, "pipeline, item " + (i + 1)))));
-G("phase", (title) => { note({ phase: String(title).slice(0, 200) }); });
+G("agent", async (prompt, opts) => { if (prompt && typeof prompt === "object") ({ prompt, ...opts } = prompt); if (typeof prompt !== "string" || !prompt.trim()) throw new TypeError("agent(prompt, opts): prompt must be text"); return (await ask({ ...opts, prompt, at })).value; });
+G("parallel", async (thunks) => { const g = group("parallel", list(thunks, "parallel").length); return Promise.all(thunks.map((t, i) => settle(() => typeof t === "function" ? inside({ g, i }, t) : t, "parallel, " + (i + 1), { g, i }))); });
+G("pipeline", async (items, ...steps) => { const g = group("pipeline", list(items, "pipeline").length, steps.length); return Promise.all(items.map((item, i) => { const title = named(item); return settle(async () => { let v = item, step = 0; for (const s of steps) { const last = v; v = await inside({ g, i, step: ++step, title }, () => s(last, item, i)); } return v; }, "pipeline, item " + (i + 1), { g, i, title }); })); });
+G("phase", (title) => { note({ phase: String(title).slice(0, 200), at }); });
 G("log", (...x) => { note({ log: x.map((v) => typeof v === "string" ? v : JSON.stringify(v)).join(" ").slice(0, 2000) }); });
 G("args", ARGS);
 try { const F = (async () => {}).constructor; await give({ ok: true, value: await new F(SOURCE)() }); }

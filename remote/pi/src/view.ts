@@ -1,7 +1,7 @@
 // look.ts in pi's colors: the only file that draws. Everything is laid out again for each width, and colored again when the
 // theme changes.
 
-import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Block, Dialog, Part } from "./look.ts";
 
 export interface Theme { fg(color: string, text: string): string; bold(text: string): string }
@@ -15,7 +15,7 @@ const MARK = 2;
 /** As much room a table's second column needs, or it goes under the first. */
 const VALUE = 20;
 
-const paint = (theme: Theme, parts: readonly Part[]) => parts.map((p) => theme.fg(p.role, p.bold ? theme.bold(p.text) : p.text)).join("");
+export const paint = (theme: Theme, parts: readonly Part[]) => parts.map((p) => theme.fg(p.role, p.bold ? theme.bold(p.text) : p.text)).join("");
 
 /** `pad` is the free column on the left that everything in pi has; without `marks` there's no room for them. */
 export function draw(block: Block, width: number, theme: Theme, pad = 1, marks = true): string[] {
@@ -45,6 +45,22 @@ export function blockView(block: Block, theme: Theme, pad = 1, marks = true): Co
     invalidate() { lines = undefined; },
   };
 }
+
+/** Lines that are different each time, one row each however narrow it is. */
+export function linesView(make: () => readonly Part[][], theme: Theme, pad = 0): Component {
+  let last: string[] = [];
+  return {
+    render(width) {
+      const now = make().map((l) => (l.length > 0 ? " ".repeat(pad) + truncateToWidth(paint(theme, l), Math.max(8, width - 2 * pad), "…") : ""));
+      // The same lines are the same list, so that pi doesn't draw what is around them again.
+      return now.length === last.length && now.every((l, i) => l === last[i]) ? last : (last = now);
+    },
+    invalidate() { last = []; },
+  };
+}
+
+/** The same, as they are the first time. */
+export function stillView(make: () => readonly Part[][], theme: Theme, pad = 0): Component { let made: readonly Part[][] | undefined; return linesView(() => (made ??= make()), theme, pad); }
 
 /** A dialog as pi's own ones: a line above and below, the choices with an arrow, and at the end the keys. */
 export function dialogView<T extends string>(d: Dialog<T>, theme: Theme, keys: Keys, redraw: () => void, done: (v: T | undefined) => void): Component {

@@ -15,7 +15,7 @@ import * as look from "./look.ts";
 import { Coming, Commands } from "./commands.ts";
 import { Browse } from "./browse.ts";
 import { Finder } from "./find.ts";
-import { flowOver, isFlow, type Flow } from "./flows.ts";
+import { flowOver, isFlow, treeOf, type Flow } from "./flows.ts";
 import { Follow } from "./follow.ts";
 import { Trees } from "./tree.ts";
 import { Computer } from "./computer.ts";
@@ -27,8 +27,9 @@ import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from
 import { Share, type Now } from "./share.ts";
 import { Waiting, without } from "./waiting.ts";
 import { Watch } from "./watch.ts";
+import { shortTree } from "./treeview.ts";
 import { WorkflowTool } from "./workflow.ts";
-import { blockView, dialogView, draw, type Theme } from "./view.ts";
+import { blockView, linesView, dialogView, draw, type Theme } from "./view.ts";
 
 /** What /reload would lose: the module is loaded again, the process stays. */
 interface Handover { session: string; at: number; ms: Map<string, number>; questions: ItemOf<"question">[] }
@@ -329,21 +330,32 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   // ---- commands in the background, shared or not ----
 
   const agents = new AgentTool(pi, { computer, agentDir, post: (p) => background.post(p), there: () => background.registerStop(), changed: (h, state) => { if (state) { background.count(); share?.sayHelpers(); } follow.changed(h, state); if (h.workflow) workflows.helperChanged(h, state); } });
-  const workflows = new WorkflowTool(pi, { computer, agents, post: (p) => background.post(p), changed: (f, state) => { if (state) { background.count(); share?.sayHelpers(); } flowStatus(f); follow.changed(f, state); } });
+  /** Without the full screen, a line that changes above what is on the screen makes pi write everything again and clear the terminal's scrollback:
+   * the tree of a workflow is above the editor then. */
+  const regular = (): boolean => { const said = /--tui-mode[ =](\w+)/.exec(process.argv.join(" "))?.[1]; try { return (said ?? (pi as unknown as { getSettings(): { tuiMode?: string } }).getSettings().tuiMode) === "regular"; } catch { return false; } };
+  const workflows = new WorkflowTool(pi, { computer, agents, post: (p) => background.post(p), changed: (f, state) => { if (state) { background.count(); share?.sayHelpers(); } flowStatus(f); follow.changed(f, state); }, secrets: () => hidden, above: regular });
   const background = new Background(pi, {
     after: () => computer.background(), guide: join(folder, "skills", "background-commands", "SKILL.md").replaceAll("\\", "/"), ready: () => !compacting,
     changed: () => share?.sayPrograms(),
     // A workflow has a line of its own.
     helpers: { count: () => agents.helpers.running().filter((h) => !h.workflow).length, stop: (id) => workflows.stopById(id) ?? agents.stopById(id) },
   });
-  const follow = new Follow({ helpers: agents.helpers, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, itemOf: (call) => feed?.itemOf(call), stop: (h) => agents.stopByUser(h), flows: () => workflows.list(), stopFlow: (f) => workflows.stopByUser(f) });
+  const follow = new Follow({ helpers: agents.helpers, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, itemOf: (call) => feed?.itemOf(call), stop: (h) => agents.stopByUser(h), flows: () => workflows.list(), stopFlow: (f) => workflows.stopByUser(f), kept: (id) => workflows.steps(id) });
   const watch = new Watch({ programs: background.programs, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, stop: (p) => background.stopByUser(p), follow, helpers: () => agents.on });
   const browse = new Browse({ root: () => ctx!.cwd, say: (m) => share?.say(m), secrets: () => hidden });
   const tree = new Trees({ root: () => ctx!.cwd, say: (m) => share?.say(m) }), finder = new Finder({ root: () => ctx!.cwd });
-  let flowTick: ReturnType<typeof setInterval> | undefined, flowSaid = "";
+  let flowTick: ReturnType<typeof setInterval> | undefined, flowSaid = "", flowWidget: (() => void) | undefined;
   /** How far it is, while one runs. */
   const flowStatus = safe((f: Flow) => {
     const draw = safe(() => {
+      const above = flowWidget !== undefined || (!flowOver(f) && regular());
+      if (above && ctx) {
+        if (flowOver(f)) { clearInterval(flowTick); flowTick = undefined; flowWidget = undefined; ctx.ui.setWidget("hic-workflow", undefined); return; }
+        if (flowWidget) { flowWidget(); return; }
+        flowWidget = () => {};
+        ctx.ui.setWidget("hic-workflow", ((tui: { requestRender(): void }, theme: unknown) => { flowWidget = () => tui.requestRender(); return linesView(() => [look.flowHead(f), ...shortTree(treeOf(f).tree).map((l) => l.parts)], theme as Theme, 1); }) as never);
+        return;
+      }
       const parts = flowOver(f) ? [] : look.flowStatus(f), now = parts.map((p) => p.text).join("");
       if (parts.length === 0) { clearInterval(flowTick); flowTick = undefined; }
       if (now === flowSaid || !ctx) return;
@@ -352,7 +364,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       ctx.ui.setStatus("hic-workflow", now ? parts.map((p) => theme.fg(p.role, p.text)).join("") : undefined);
     });
     if (!flowTick && !flowOver(f)) { flowTick = setInterval(draw, 1000); flowTick.unref?.(); }
-    if (flowOver(f) || flowSaid === "") draw();
+    if (flowOver(f) || (flowSaid === "" && !flowWidget)) draw();
   });
   pi.registerMessageRenderer(NEWS, (m, options, theme) => {
     const said = (m.details as Said | undefined)?.said ?? [], more = options.expanded && typeof m.content === "string" ? m.content.split("\n") : [];
@@ -363,18 +375,20 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     handler: async (_args: string, c: ExtensionCommandContext) => {
       ctx = c;
       const began = (x: Shown) => (!isFlow(x) && isHelper(x) ? x.asked : x.started);
-      const list = (): Shown[] => [...background.programs.list(), ...agents.helpers.list(), ...workflows.list()].sort((a, b) => began(a) - began(b)), stop = (x: Shown) => (isFlow(x) ? workflows.stopByUser(x) : isHelper(x) ? agents.stopByUser(x) : background.stopByUser(x));
+      const list = (): Shown[] => [...background.programs.list(), ...agents.helpers.list().filter((h) => !h.workflow), ...workflows.list()].sort((a, b) => began(a) - began(b)), stop = (x: Shown) => (isFlow(x) ? workflows.stopByUser(x) : isHelper(x) ? agents.stopByUser(x) : background.stopByUser(x));
       if (c.mode === "tui") {
         let tick: ReturnType<typeof setInterval> | undefined;
         await c.ui.custom<void>((tui, theme, keys, done) => {
           const redraw = () => tui.requestRender();
           tick = setInterval(redraw, 1000);
           background.redraw = redraw;
-          return psView({ theme: theme as unknown as Theme, keys: keys as never, rows: () => tui.terminal.rows, list, read: (x) => (isFlow(x) ? look.flowText(x) : isHelper(x) ? look.stepsText(agents.helpers.items(x)) : background.programs.read(x)), stop, redraw, done: () => done() }) as never;
+          return psView({ theme: theme as unknown as Theme, keys: keys as never, rows: () => tui.terminal.rows, list, read: (x) => (isFlow(x) ? look.flowText(x) : isHelper(x) ? look.stepsText(agents.helpers.items(x)) : background.programs.read(x)), stop, redraw, done: () => done(),
+            tree: (f) => treeOf(f, undefined, 5000, 10_000_000).tree, stopPart: (f, node) => workflows.stopPart(f, node),
+            steps: (id) => { const h = agents.helpers.list().find((x) => x.id === id), items = h ? agents.helpers.items(h) : workflows.steps(id)?.items; return items && look.stepsText(items); } }) as never;
         }).finally(() => { clearInterval(tick); background.redraw = undefined; });
         return;
       }
-      const all: Shown[] = [...background.programs.running(), ...agents.helpers.running(), ...(workflows.running ? [workflows.running] : [])];
+      const all: Shown[] = [...background.programs.running(), ...agents.helpers.running().filter((h) => !h.workflow), ...(workflows.running ? [workflows.running] : [])];
       if (all.length === 0) { c.ui.notify(look.plainText(look.nothingRuns()), "info"); return; }
       const labels = all.map((x) => (isFlow(x) ? `${x.id}, ${x.title}: ${look.flowNow(x)}` : isHelper(x) ? look.helperSaid(x) : look.newsLine("ended", x))), at = labels.indexOf((await c.ui.select(`Stop one of the ${all.some((x) => isFlow(x) || isHelper(x)) ? "helpers and commands" : "commands in the background"}?`, labels)) ?? "");
       if (at >= 0 && !(await stop(all[at]!))) c.ui.notify(`${all[at]!.id} couldn't be stopped`, "error");
