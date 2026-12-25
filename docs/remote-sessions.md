@@ -177,7 +177,11 @@ has at most 100 paths of files, relative to the session's folder. pi walks throu
 second after nobody waits any more. It doesn't go into `.git`, `node_modules`, `dist`, `build`, `target`, `.gradle`, `venv` and the like, nor into folders for keys, nor over links, and leaves out what the `.gitignore` files in the session's folder say
 (`remote/pi/src/ignore.ts`, as git reads them; those above it and git's own settings aren't asked). Each path that is told was looked at just before: a file, and in the folder. At most 3 at a time in a session: another one calls off the oldest.
 
-**A package before 1.14.0** has neither. The server answers 501, and the page looks at 4 folders at a time instead, which take turns; there's no search.
+**A package before 1.14.0** has neither. The server answers 501, and the page looks at 2 folders at a time instead, which take turns; there's no search.
+
+**The panel beside a session** (`web/ui/src/remote/Files.tsx`, `Tree.tsx`) has the tree in a column and the open file next to it. Under 560 px, and on a phone, the two take turns: Back and Escape go from the file to the tree, and on a
+phone the next one closes the panel. On top is what pi changed in this session, worked out from its steps, with the lines added and removed. The page also follows the folders of those files, 20 at most, whether they're open or not: a file that isn't
+in the list of its folder any more is marked "Deleted" and can't be opened. (One that was renamed too, as pi's steps don't tell that.) Of more than 300 rows only those in sight are drawn. What is open is remembered while the app is open, not longer.
 
 **Pictures** (PNG, JPEG, GIF, WebP, AVIF, at most 20 MB) of the folder, and those of the conversation: what was sent in a message or what a tool gave the model, exactly as the model got it, wherever it was from. The page asks
 for one, the server tells pi a place, pi brings it with its key, and the page has it: in memory only, checked by its first bytes on both sides, and gone at once.

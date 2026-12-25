@@ -14,8 +14,9 @@ export interface ToldFolder { path: string; fresh?: boolean; list?: readonly Lis
 
 /** So many are followed, and so long may their paths be together: what the server takes. */
 const MOST = 200, CHARS = 100_000;
-/** One look for each folder: at so many at once (the server allows 8, with the file and the output that are open), and the next one's turn. */
-const LOOKS = 4, TURN_MS = 3000;
+/** One look for each folder: at so many at once, and the next one's turn. Without HTTP/2 a browser has only 6 connections, and with
+ * those of the page and of an open file there has to be one left, or no message could be sent. */
+const LOOKS = 2, TURN_MS = 1500;
 /** Without the tree: pi's package may be a newer one after so long. */
 const OLD_MS = 10_000;
 const AGAIN_MS = 2000;
