@@ -1,6 +1,6 @@
 // The words of the Code page. No React here, so it can be tested with bun test.
 
-import type { Placed, PlacedHelper, Row } from "./types";
+import type { Placed, PlacedHelper, Row, ToolItem } from "./types";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const startOfDay = (ts: number) => {
@@ -106,6 +106,15 @@ export function artifactWords(what: string): { words: [string, string, string]; 
     case "get": { const id = !about || /(^|\/)art[\w-]{16}$/.test(about); return { words: ["Opening", "Opened", "Couldn't open"], about: id ? "an artifact" : about, path: !id }; }
     default: return { words: ["Using artifacts", "Used artifacts", "Couldn't use artifacts"], about: "", path: false };
   }
+}
+
+/** The package's `notify` went well as a step, but nothing went out: turned off, no device, or the session is open here. */
+export const wasNotSent = (i: Pick<ToolItem, "state" | "out">) => i.state === "ok" && /^\s*Not sent\b/.test(i.out ?? "");
+/** The package's tools for notifications: `notify`, and `notification_settings`. The words for running, done and failed. */
+export function notifyWords(i: Pick<ToolItem, "name" | "state" | "out">): [string, string, string] {
+  if (i.name !== "notify") return ["Checking your notification settings", "Checked your notification settings", "Couldn't check your notification settings"];
+  const not = "Didn't notify you";
+  return ["Notifying you", wasNotSent(i) ? not : "Notified you", not];
 }
 
 /** A path in the part that may be cut and the name that may not. */

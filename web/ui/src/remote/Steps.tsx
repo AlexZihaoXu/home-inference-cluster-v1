@@ -1,5 +1,6 @@
 // One step of pi, in the look of the web chat's steps (WebSteps.tsx). Web searches and pages are drawn by those themselves.
 
+import { BellIcon } from "@/components/icons/BellIcon";
 import { FlowIcon } from "@/components/icons/FlowIcon";
 import { FolderTreeIcon } from "@/components/icons/FolderTreeIcon";
 import { HelperIcon } from "@/components/icons/HelperIcon";
@@ -11,20 +12,23 @@ import { Changes } from "@/files/Changes";
 import "@/files/files.css";
 import { seconds } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
-import { EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, GlobeIcon, LibraryIcon, LoaderCircleIcon, SearchIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
+import { BellOffIcon, EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, GlobeIcon, LibraryIcon, LoaderCircleIcon, SearchIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { flowVerb } from "./flow";
 import { askedWords, VERBS } from "./helpers";
 import { Draft, Output } from "./Output";
 import type { Tool, ToolItem } from "./types";
 import { webStep } from "./web-items";
-import { artifactWords, pathParts } from "./words";
+import { artifactWords, notifyWords, pathParts, wasNotSent } from "./words";
 
 /** Our own tool that tells pi what a command in the background writes. */
 const MONITOR: [string, string, string] = ["Beginning to watch", "Watching", "Couldn't watch"];
 const isMonitor = (item: ToolItem) => item.tool === "other" && item.name === "monitor";
 /** And the one for the artifacts in HIC. */
 const isArtifact = (item: ToolItem) => item.tool === "other" && item.name === "artifact";
+/** And the two for notifications. */
+const isNotify = (item: ToolItem) => item.tool === "other" && item.name === "notify";
+const isNotifySettings = (item: ToolItem) => item.tool === "other" && item.name === "notification_settings";
 const ASKS: Record<Asks, [string, string, string]> = { agent: [askedWords("running"), askedWords("done"), askedWords("failed")], workflow: [flowVerb("running"), flowVerb("done"), flowVerb("failed")] };
 const PATHS: ReadonlySet<Tool> = new Set(["read", "edit", "write", "list"]);
 
@@ -68,6 +72,8 @@ function Icon({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
   if (asks) return asks === "workflow" ? <FlowIcon on={on} className={cls} /> : <HelperIcon on={on} className={cls} />;
   if (isMonitor(item)) return <EyeIcon className={cls} aria-hidden />;
   if (isArtifact(item)) return <LibraryIcon className={cn(cls, on && "searching")} aria-hidden />;
+  if (isNotify(item)) return wasNotSent(item) ? <BellOffIcon className={cls} aria-hidden /> : <BellIcon on={on} className={cls} />;
+  if (isNotifySettings(item)) return <BellIcon className={cls} />;
   return <ToolIcon tool={item.tool} on={on} fresh={fresh} className={cls} />;
 }
 
@@ -85,7 +91,7 @@ export function What({ item, asks }: { item: ToolItem; asks?: Asks }): ReactNode
       </span>
     );
   }
-  return <span className="min-w-0 truncate">{item.tool === "other" && !artifact && !asks ? [item.name, what].filter(Boolean).join(" ") : what}</span>;
+  return <span className="min-w-0 truncate">{item.tool === "other" && !artifact && !asks && !isNotify(item) ? [item.name, what].filter(Boolean).join(" ") : what}</span>;
 }
 
 /** What the model wrote stays for as long as its box takes to close: then the step is as it always was. A file or a change waits with
@@ -107,9 +113,10 @@ function Line({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
   const running = item.state === "running";
   const tool = item.tool as keyof typeof VERBS;
   const artifact = isArtifact(item) ? artifactWords(item.what ?? "") : null;
+  const notice = isNotify(item) || isNotifySettings(item) ? notifyWords(item) : null;
   // A command that is still being written doesn't run yet.
-  const verb = item.writing && tool === "run" ? (item.what ? "Writing" : "Writing a command") : item.writing && asks === "workflow" ? "Writing a workflow" : (artifact ? artifact.words : isMonitor(item) ? MONITOR : asks ? ASKS[asks] : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
-  const what = artifact ? artifact.about : item.what || (tool === "other" && !asks ? item.name : "");
+  const verb = item.writing && tool === "run" ? (item.what ? "Writing" : "Writing a command") : item.writing && asks === "workflow" ? "Writing a workflow" : (artifact ? artifact.words : isMonitor(item) ? MONITOR : notice ? notice : asks ? ASKS[asks] : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
+  const what = artifact ? artifact.about : item.what || (tool === "other" && !asks && !notice ? item.name : "");
   const { out, cut, draft } = useWritten(item);
   const long = !!item.what && (item.what.length > LONG || item.what.includes("\n"));
   // The line says a path already: it opens for what is in there.

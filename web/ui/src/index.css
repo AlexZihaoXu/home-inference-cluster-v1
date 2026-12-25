@@ -500,6 +500,12 @@
   .glare[data-on] rect { animation: none; stroke-dasharray: none; stroke-opacity: 0.04; }
 }
 
+/* A bell that rings twice and rests; its clapper follows (BellIcon.tsx). */
+.bell-body, .bell-clapper { transform-box: view-box; transform-origin: 12px 3px; }
+[data-rings] .bell-body { animation: bell 2.2s ease-in-out infinite; }
+[data-rings] .bell-clapper { animation: bell 2.2s ease-in-out 60ms infinite; }
+@keyframes bell { 0%, 50%, 100% { transform: none; } 7%, 28% { transform: rotate(9deg); } 17%, 38% { transform: rotate(-9deg); } 45% { transform: rotate(3deg); } }
+@media (prefers-reduced-motion: reduce) { [data-rings] * { animation: none !important; } }
 /* An hourglass that turns over, rests and turns on (HourglassIcon.tsx). The dot makes room for it. */
 .hourglass { transform-origin: 12px 12px; animation: hourglass 4s cubic-bezier(0.34, 1.25, 0.64, 1) infinite; }
 @keyframes hourglass { 0%, 10% { transform: rotate(0); } 35%, 60% { transform: rotate(180deg); } 85%, 100% { transform: rotate(360deg); } }

@@ -918,6 +918,9 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
     p.item({ kind: "question", title: "Delete the old build folder?", text: "", options: ["Yes", "No"], input: false, answer: "Yes", by: "pi" });
     for (const what of ["list build", "get https://hic.example/artifacts/artAbCdEf0123456789", "get notes/build-plan.md", "publish docs/build.md"]) p.item({ kind: "tool", tool: "other", name: "artifact", what, state: "ok", ms: 90 });
     p.item({ kind: "tool", tool: "other", name: "artifact", what: "publish .env", state: "error", ms: 4, out: ".env is a file for passwords or keys, so it can't be published" });
+    p.item({ kind: "tool", tool: "other", name: "notification_settings", what: "", state: "ok", ms: 60, out: "Right now (the user can change it at any time, in HIC, under Settings, Notifications):\n- Devices that get notifications: 2\nA message with notify would be sent." });
+    p.item({ kind: "tool", tool: "other", name: "notify", what: "The build fails: 2 tests in login", state: "ok", ms: 240, out: "Sent to 2 devices." });
+    p.item({ kind: "tool", tool: "other", name: "notify", what: "The build is done", state: "ok", ms: 90, out: "Not sent: the user has this session open in HIC right now, so they see what you write." });
     p.item({ kind: "text", text: "The old folder is gone. Shall I write the new config?", open: false });
     p.is("idle", "done");
   } },

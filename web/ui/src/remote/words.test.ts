@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { byComputer, change } from "./list.ts";
 import type { Row } from "./types.ts";
 import { sourcesOf, webStep } from "./web-items.ts";
-import { ago, artifactWords, offline, pathParts, plain, size, stateOf, lastingExact } from "./words.ts";
+import { ago, artifactWords, notifyWords, offline, pathParts, plain, size, stateOf, lastingExact } from "./words.ts";
 
 const now = new Date(2026, 11, 23, 15, 0).getTime();
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -79,6 +79,13 @@ test("what pi did with the artifacts in HIC", () => {
   expect(done("get https://hic.test/artifacts/artAbCdEf0123456789")).toEqual(["Opened", "an artifact", false]);
   expect(done("get notes/old plan.md")).toEqual(["Opened", "notes/old plan.md", true]);
   expect(done("")).toEqual(["Used artifacts", "", false]);
+});
+
+test("notifications that pi sends", () => {
+  const says = (state: "running" | "ok" | "error", out?: string, name = "notify") => notifyWords({ name, state, out })[state === "running" ? 0 : state === "ok" ? 1 : 2];
+  expect([says("running"), says("ok", "Sent to 2 devices."), says("ok")]).toEqual(["Notifying you", "Notified you", "Notified you"]);
+  expect([says("ok", "Not sent: the user has turned off messages from pi."), says("error", "Too many notifications.")]).toEqual(["Didn't notify you", "Didn't notify you"]);
+  expect((["running", "ok", "error"] as const).map((s) => says(s, undefined, "notification_settings"))).toEqual(["Checking your notification settings", "Checked your notification settings", "Couldn't check your notification settings"]);
 });
 
 test("how long one waits, with the seconds", () => {
