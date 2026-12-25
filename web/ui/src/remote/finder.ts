@@ -1,11 +1,9 @@
-// The files beside a session, worked out: the rows of the tree, where a key goes, what a search finds, what pi changed, and what was
-// opened. No React here, so it can be tested with bun test.
+// The files beside a session, worked out: the rows of the tree, where a key goes, what pi changed, and what was opened. No React here, so it can be tested with bun test.
 
 import { nameOf } from "@/files/model";
-import { inside, type Listed, parentOf } from "./browse";
+import { inside, parentOf, type Why } from "./browse";
+import type { Folders } from "./tree";
 import type { Item } from "./types";
-
-export type Folders = ReadonlyMap<string, { list: readonly Listed[]; more: boolean }>;
 
 // ---- the tree ----
 
@@ -14,12 +12,17 @@ export type Row =
   /** Nothing to choose: what is said in place of rows. */
   | { kind: "note"; path: string; depth: number; text: string };
 
+/** In place of what is in a folder. */
+const NOTHING: Record<Why, string> = {
+  missing: "Not there any more", outside: "Leads out of this folder", secret: "Not shown here", denied: "pi may not read this", large: "Too large", other: "Not a folder any more", failed: "Couldn't be read",
+};
+
 /** What is in the open folders, from top to bottom. */
 export function rowsOf(folders: Folders, open: ReadonlySet<string>): Row[] {
   const out: Row[] = [];
   const into = (folder: string, depth: number) => {
-    const { list, more } = folders.get(folder)!;
-    if (!list.length) out.push({ kind: "note", path: folder, depth, text: "Empty" });
+    const { list, more, why } = folders.get(folder)!;
+    if (!list.length) out.push({ kind: "note", path: folder, depth, text: why ? (NOTHING[why] ?? NOTHING.failed) : "Empty" });
     list.forEach((f, i) => {
       const path = inside(folder, f.name);
       const row = { path, name: f.name, depth, at: i + 1, of: list.length };
@@ -109,45 +112,23 @@ export function left(widths: readonly number[], room: number, sign: number): num
 
 // ---- searching ----
 
-/** What nobody looks for by name, and what is large: never opened just to search in it. */
-const LEFT_OUT = new Set(["node_modules", ".git", "dist", "build", "target", "vendor", ".next", ".cache", ".venv", "venv", "__pycache__", "coverage", ".gradle", ".idea"]);
-/** So many folders are opened to search in them. */
-export const SEARCHED = 80;
-/** The folders a search looks into: all that are known, but for some. */
-export function searchIn(folders: Folders): { paths: string[]; all: boolean } {
-  const paths: string[] = [];
-  for (const [folder, { list }] of folders) for (const f of list) if (f.dir && !LEFT_OUT.has(f.name)) paths.push(inside(folder, f.name));
-  // Those near the top first, so that the same ones stay as more is known.
-  paths.sort((a, b) => a.split("/").length - b.split("/").length || (a < b ? -1 : 1));
-  return { paths: paths.slice(0, SEARCHED), all: paths.length <= SEARCHED };
-}
-
-export interface Found { path: string; name: string; dir: string; folder: boolean; /** Where in the name it was found: from and to. */ hit: [number, number] | null }
-export const FOUND_MOST = 100;
-/** The files and folders with every word of `query` in their path and the last one in their name; after those, what is in a folder of
- * such a name. The best come first. */
-export function find(folders: Folders, query: string): { list: Found[]; more: boolean } {
-  const words = query.toLowerCase().split(/[\s/\\]+/).filter(Boolean);
-  const last = words.at(-1);
-  if (!last) return { list: [], more: false };
-  const out: Array<Found & { rank: number }> = [];
-  for (const [dir, { list }] of folders) {
-    const within = nameOf(dir).toLowerCase().includes(last);
-    for (const f of list) {
-      const path = inside(dir, f.name);
-      const at = f.name.toLowerCase().indexOf(last);
-      const low = path.toLowerCase();
-      if ((at < 0 && !within) || !words.every((w) => low.includes(w))) continue;
-      if (at < 0) {
-        out.push({ path, name: f.name, dir, folder: !!f.dir, hit: null, rank: 3 });
-        continue;
-      }
-      const begins = at === 0 || /[^a-z0-9]/i.test(f.name[at - 1]!) || (/[A-Z]/.test(f.name[at]!) && /[a-z0-9]/.test(f.name[at - 1]!));
-      out.push({ path, name: f.name, dir, folder: !!f.dir, hit: [at, at + last.length], rank: at === 0 ? 0 : begins ? 1 : 2 });
-    }
+/** A name in pieces: those that one of the words is in, and the rest. */
+export function pieces(name: string, words: string): Array<{ text: string; hit: boolean }> {
+  const low = name.toLowerCase();
+  const hits = new Array<boolean>(name.length).fill(false);
+  // (A letter that gets longer when it's made small would shift them.)
+  if (low.length === name.length) for (const word of words.toLowerCase().split(/\s+/)) {
+    const w = word.slice(word.lastIndexOf("/") + 1);
+    const at = w ? low.indexOf(w) : -1;
+    if (at >= 0) hits.fill(true, at, at + w.length);
   }
-  out.sort((a, b) => a.rank - b.rank || Number(a.folder) - Number(b.folder) || a.name.length - b.name.length || (a.path < b.path ? -1 : 1));
-  return { list: out.slice(0, FOUND_MOST).map(({ rank: _, ...f }) => f), more: out.length > FOUND_MOST };
+  const out: Array<{ text: string; hit: boolean }> = [];
+  for (let i = 0; i < name.length; i++) {
+    const last = out.at(-1);
+    if (last && last.hit === hits[i]) last.text += name[i];
+    else out.push({ text: name[i]!, hit: hits[i]! });
+  }
+  return out;
 }
 
 // ---- what pi changed ----
@@ -192,6 +173,21 @@ export function changedBy(items: readonly Item[], folder: string): Changed[] {
 /** The old list where nothing in it changed, so that nothing is drawn again. */
 export const sameChanged = (a: readonly Changed[], b: readonly Changed[]) =>
   a.length === b.length && a.every((x, i) => { const y = b[i]!; return x.path === y.path && x.add === y.add && x.del === y.del && x.busy === y.busy; });
+
+/** Those of them that aren't there any more, as far as the lists of their folders are known. */
+export function deletedOf(changed: readonly Changed[], folders: Folders): ReadonlySet<string> {
+  // Large and small letters are the same on many computers.
+  const plain = (name: string) => name.normalize("NFC").toLowerCase();
+  const names = new Map<string, ReadonlySet<string>>();
+  return new Set(changed.filter(({ path, busy }) => {
+    const dir = parentOf(path);
+    const f = folders.get(dir);
+    if (!f || f.more || busy) return false;
+    if (f.why) return f.why === "missing";
+    if (!names.has(dir)) names.set(dir, new Set(f.list.map((e) => plain(e.name))));
+    return !names.get(dir)!.has(plain(nameOf(path)));
+  }).map((c) => c.path));
+}
 
 /** The changed files and all folders they're in. */
 export function marked(changed: readonly Changed[]): { files: ReadonlySet<string>; folders: ReadonlySet<string> } {

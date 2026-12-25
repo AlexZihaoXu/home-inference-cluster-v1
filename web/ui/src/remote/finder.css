@@ -87,6 +87,11 @@
 @container (max-width: 299px) { .finder-size, .finder-dir-all { display: none; } .finder-dir-last { display: flex; } }
 .finder-none { padding-left: calc(24px + var(--depth, 0) * var(--finder-in)); color: var(--muted-foreground); cursor: default; }
 .finder-none:hover { background: none !important; }
+/* It isn't there any more. */
+.finder-line[data-gone] { color: var(--muted-foreground); cursor: default; }
+.finder-line[data-gone]:not([data-on]) { background: none; }
+.finder-line[data-gone] .finder-name { text-decoration: line-through; }
+.finder-gone { flex-shrink: 0; }
 .finder-more { padding-left: 32px; color: var(--muted-foreground); }
 .finder-more:hover { color: var(--foreground); }
 .finder-waits { display: flex; }
@@ -102,7 +107,7 @@
 .finder[data-compact] .finder-line { gap: 10px; }
 .finder[data-compact] .finder-more { padding-left: 36px; }
 .finder[data-compact] .finder-glyph { width: 18px; height: 18px; }
-.finder[data-compact] :is(.finder-size, .finder-line .changes) { font-size: 13px; }
+.finder[data-compact] :is(.finder-size, .finder-line .changes, .finder-gone) { font-size: 13px; }
 .finder[data-compact] .finder-title { padding-right: 8px; }
 /* A finger needs more room, and there is some: the folder below the name. */
 .finder[data-compact] .finder-line { height: 52px; }

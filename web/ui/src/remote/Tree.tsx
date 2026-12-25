@@ -19,10 +19,13 @@ import { still, useGlide } from "@/files/use-glide";
 import { useStable } from "@/lib/use-stable";
 import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, ChevronsDownUpIcon, CopyIcon, SearchIcon, XIcon } from "lucide-react";
-import { type CSSProperties, type KeyboardEvent, memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, memo, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { isPicture, parentOf } from "./browse";
 import { Name } from "./Name";
-import { type Changed, find, type Folders, FOUND_MOST, type Found, marked, moveOf, type Row, rowsOf, typedTo } from "./finder";
+import { type Changed, marked, moveOf, pieces, type Row, rowsOf, typedTo } from "./finder";
+import type { Folders } from "./tree";
+import { asWords, type Finding } from "./use-tree";
 
 /** Somewhere in the tree to go to, once it's there. */
 export interface Seek { path: string; focus: boolean }
@@ -35,10 +38,13 @@ export interface SideProps {
   /** The file that's shown, or was last. */
   file: string | null;
   changed: readonly Changed[];
+  /** Those of them that aren't there any more, and the others. */
+  deleted: ReadonlySet<string>;
+  there: readonly Changed[];
   query: string;
-  /** Folders are still being opened to search in them; not all of them could be. */
-  looking: boolean;
-  notAll: boolean;
+  found: Finding;
+  /** Nothing can be asked of pi just now. */
+  off: boolean;
   seek: Seek | null;
   compact: boolean;
   onQuery: (q: string) => void;
@@ -60,7 +66,7 @@ const FEW = 8, FEW_COMPACT = 5;
 const rowIn = (area: HTMLElement | null, path: string) => area?.querySelector<HTMLElement>(`[role=treeitem][data-path="${CSS.escape(path)}"]`) ?? null;
 
 export function Side(p: SideProps) {
-  const { compact, query, onClose } = p;
+  const { compact, query, found, onOpen, onClose } = p;
   const field = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<string | null>(null);
@@ -71,8 +77,17 @@ export function Side(p: SideProps) {
     meant.current = row;
     if (row) row.dataset.menu = "";
   };
-  const found = useMemo(() => find(p.folders, query), [p.folders, query]);
-  const searches = query.trim() !== "";
+  const words = asWords(query);
+  /** Enter was pressed for these before there was an answer. */
+  const entered = useRef("");
+  const enter = useStable(() => {
+    entered.current = found.words === words ? "" : words;
+    const first = found.hits?.[0];
+    if (first && !entered.current) onOpen(first);
+  });
+  useEffect(() => {
+    if (entered.current && entered.current === found.words) enter();
+  }, [found, enter]);
 
   // The arrows go through all rows, whatever part they're in, and from the first one back to the search.
   const step = (e: KeyboardEvent, from: Element | null) => {
@@ -95,8 +110,7 @@ export function Side(p: SideProps) {
             onChange={(e) => p.onQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
-              const first = found.list[0];
-              if (e.key === "Enter" && first) (first.folder ? p.onReveal : p.onOpen)(first.path);
+              if (e.key === "Enter" && words) enter();
               else if (e.key === "Escape" && query) {
                 e.stopPropagation();
                 e.nativeEvent.stopImmediatePropagation();
@@ -119,7 +133,7 @@ export function Side(p: SideProps) {
             mean(row);
           }}
         >
-          {searches ? <Results {...p} found={found} /> : <Whole {...p} />}
+          {words ? <Results {...p} /> : <Whole {...p} />}
         </div>
       </PathMenu>
     </div>
@@ -129,13 +143,14 @@ export function Side(p: SideProps) {
 /** The menu of a row: nothing can be changed from here, but its path is good to have. */
 function PathMenu({ path, onClosed, children }: { path: string | null; onClosed: () => void; children: ReactNode }) {
   const [state, copy] = useCopy();
+  const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (state !== "ok") return;
+    if (state !== "ok" || !open) return;
     const t = setTimeout(closeMenu, 600);
     return () => clearTimeout(t);
-  }, [state]);
+  }, [state, open]);
   return (
-    <ContextMenu onOpenChange={(open) => !open && onClosed()}>
+    <ContextMenu onOpenChange={(o) => { setOpen(o); if (!o) onClosed(); }}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem className={MENU_ITEM} onSelect={(e) => { e.preventDefault(); if (path !== null) copy(path); }}>
@@ -148,31 +163,34 @@ function PathMenu({ path, onClosed, children }: { path: string | null; onClosed:
 
 // ---- what a search finds ----
 
-function Results({ found, file, looking, notAll, trouble, onOpen, onReveal }: SideProps & { found: { list: Found[]; more: boolean } }) {
-  const { list, more } = found;
+/** pi tells no more than these (remote/pi/src/find.ts). */
+const SHOWN = 100;
+
+function Results({ found: { hits, words, more, trouble }, off, file, onOpen }: SideProps) {
+  const none = trouble ?? (off ? "pi can be searched once it's connected again." : hits && !hits.length ? "No file has this in its name. What git ignores isn't searched." : null);
   return (
     <div className="thin-scroll finder-scroll">
-      <p className="sr-only" role="status">{list.length ? `${list.length} found` : looking ? "" : "Nothing found"}</p>
+      <p className="sr-only" role="status">{none ?? (hits ? `${hits.length} found` : "")}</p>
       <ul>
-        {list.map((f) => (
-          <li key={f.path}>
-            <Line path={f.path} dir={f.dir} folder={f.folder} on={f.path === file} onClick={() => (f.folder ? onReveal : onOpen)(f.path)} name={f.hit ? <>{f.name.slice(0, f.hit[0])}<b>{f.name.slice(...f.hit)}</b>{f.name.slice(f.hit[1])}</> : f.name} />
+        {hits?.map((path) => (
+          <li key={path}>
+            <Line path={path} on={path === file} onClick={() => onOpen(path)} name={pieces(nameOf(path), words).map((p, i) => (p.hit ? <b key={i}>{p.text}</b> : p.text))} />
           </li>
         ))}
       </ul>
-      {looking && !list.length ? <p className="finder-said remote-late"><span className="pending-dot" aria-hidden /></p>
-        : !list.length ? <p className="finder-said remote-in" aria-hidden>{trouble ?? "No file has this in its name."}</p>
-        : more ? <p className="finder-said">Only the first {FOUND_MOST} are shown.</p> : null}
-      {notAll && !looking && <p className="finder-said">This folder is large, so not all of it was searched.</p>}
+      {hits?.length ? more && <p className="finder-said">{hits.length < SHOWN ? "This folder is large, so not all of it was searched." : `Only the first ${SHOWN} are shown.`}</p>
+        : none ? <p className="finder-said remote-in" aria-hidden>{none}</p>
+        : <p className="finder-said remote-late"><span className="pending-dot" aria-hidden /></p>}
     </div>
   );
 }
 
-/** A file outside of the tree: its name, and the folder it's in as far as there's room. */
-function Line({ path, dir, folder, on, name, busy, onClick, children }: { path: string; dir: string; folder?: boolean; on: boolean; name?: ReactNode; busy?: boolean; onClick: () => void; children?: ReactNode }) {
+/** A file outside of the tree: its name, and the folder it's in as far as there's room. `gone`: it can't be opened any more. */
+function Line({ path, on, name, busy, gone, onClick, children }: { path: string; on: boolean; name?: ReactNode; busy?: boolean; gone?: boolean; onClick: () => void; children?: ReactNode }) {
+  const dir = parentOf(path);
   return (
-    <button type="button" className="finder-row finder-line" data-row data-path={path} data-on={on || undefined} aria-current={on || undefined} title={path} onClick={onClick}>
-      {busy ? <WritingIcon on className="finder-glyph" /> : <FileGlyph path={path} folder={folder} picture={isPicture(path)} className={cn("finder-glyph", folder && "finder-folder")} />}
+    <button type="button" className="finder-row finder-line" data-row data-path={path} data-on={on || undefined} data-gone={gone || undefined} aria-current={on || undefined} aria-disabled={gone || undefined} title={path} onClick={gone ? undefined : onClick}>
+      {busy ? <WritingIcon on className="finder-glyph" /> : <FileGlyph path={path} picture={isPicture(path)} className="finder-glyph" />}
       <span className="finder-words">
         {name ? <span className="finder-name">{name}</span> : <Name name={nameOf(path)} />}
         {dir && <span className="finder-dir finder-dir-all"><bdi>{dir}</bdi></span>}
@@ -187,7 +205,7 @@ function Line({ path, dir, folder, on, name, busy, onClick, children }: { path: 
 // ---- what pi changed, and the tree ----
 
 function Whole(p: SideProps) {
-  const { id, folder, folders, trouble, changed, open, file, compact, onOpen, onCloseAll } = p;
+  const { id, folder, folders, trouble, changed, deleted, open, file, compact, onOpen, onCloseAll } = p;
   const area = useRef<HTMLDivElement>(null);
   const [hides, setHides] = useState(folded.has(id));
   const [all, setAll] = useState(false);
@@ -215,7 +233,9 @@ function Whole(p: SideProps) {
                 {shown.map((c) => (
                   <li key={c.path} className="remote-fold" data-fresh={!first.current.has(c.path) || undefined}>
                     <div>
-                      <Line path={c.path} dir={parentOf(c.path)} on={c.path === file} busy={c.busy} onClick={() => onOpen(c.path)}><Changes added={c.add} removed={c.del} /></Line>
+                      <Line path={c.path} on={c.path === file} busy={c.busy} gone={deleted.has(c.path)} onClick={() => onOpen(c.path)}>
+                        {deleted.has(c.path) ? <span className="finder-gone">Deleted</span> : <Changes added={c.add} removed={c.del} />}
+                      </Line>
                     </div>
                   </li>
                 ))}
@@ -246,27 +266,39 @@ function Whole(p: SideProps) {
 /** So long letters belong together. */
 const TYPED_MS = 700;
 
-function Tree({ folder, folders, open, file, changed, seek, onOpen, onToggle, onSought }: SideProps) {
+function Tree({ folder, folders, open, file, there: changed, seek, compact, onOpen, onToggle, onSought }: SideProps) {
   const rows = useMemo(() => rowsOf(folders, open), [folders, open]);
   const marks = useMemo(() => marked(changed), [changed]);
-  const area = useGlide(rows.map((r) => `${r.kind === "note" ? "/" : ""}${r.path}`).join("\n"));
-  const [last, setLast] = useState<string | null>(null);
+  // As in finder.css.
+  const height = compact ? 44 : 28;
+  const order = useMemo(() => rows.map((r) => `${r.kind === "note" ? "/" : ""}${r.path}`).join("\n"), [rows]);
+  const area = useGlide(order, height);
+  const [from, to] = useInSight(area, rows.length, height);
+  /** Where one was last. `goes`: the focus is still on its way there. */
+  const last = useRef<{ path: string; goes: boolean } | null>(null);
+  const [, draw] = useState(0);
+  const setLast = (path: string, goes: boolean) => {
+    last.current = { path, goes };
+    draw((n) => n + 1);
+  };
   // The one that Tab goes to: where one was, else the open file, else the first.
-  const there = (path: string | null) => path !== null && rows.some((r) => r.path === path && r.kind !== "note");
-  const at = there(last) ? last : there(file) ? file : (rows[0]?.path ?? null);
+  const there = (path: string | undefined | null) => path != null && rows.some((r) => r.path === path && r.kind !== "note");
+  const at = [seek?.path, last.current?.path, file].find(there) ?? rows[0]?.path ?? null;
   const typed = useRef({ text: "", at: 0 });
-  const go = (path: string) => {
-    setLast(path);
-    const el = rowIn(area.current, path);
+
+  useLayoutEffect(() => {
+    if (!last.current?.goes) return;
+    last.current.goes = false;
+    const el = rowIn(area.current, last.current.path);
     el?.focus({ preventScroll: true });
     el?.scrollIntoView({ block: "nearest" });
-  };
+  });
 
   useEffect(() => {
     const el = seek && rowIn(area.current, seek.path);
     if (!seek || !el) return;
     onSought();
-    setLast(seek.path);
+    setLast(seek.path, false);
     const box = el.closest(".finder-scroll")!.getBoundingClientRect();
     const mine = el.getBoundingClientRect();
     if (mine.top < box.top || mine.bottom > box.bottom) el.scrollIntoView({ block: "center" });
@@ -277,7 +309,7 @@ function Tree({ folder, folders, open, file, changed, seek, onOpen, onToggle, on
   }, [seek, rows, onSought, area]);
 
   const choose = useStable((path: string, folder: boolean) => {
-    setLast(path);
+    setLast(path, false);
     (folder ? onToggle : onOpen)(path);
   });
 
@@ -294,17 +326,62 @@ function Tree({ folder, folders, open, file, changed, seek, onOpen, onToggle, on
     const to = m && "to" in m ? m.to : letter ? typedTo(rows, at, typed.current.text) : null;
     if (m || letter || ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) e.preventDefault();
     if (m && "toggle" in m) onToggle(m.toggle);
-    else if (to) go(to);
+    else if (to) setLast(to, true);
   };
 
+  // The one with the focus stays, also out of sight.
+  const focus = rows.findIndex((r) => r.path === at && r.kind !== "note");
+  const drawn = [...(focus >= 0 && focus < from ? [focus] : []), ...Array.from({ length: to - from }, (_, i) => from + i), ...(focus >= to ? [focus] : [])];
+  let next = 0;
+  const gap = (until: number) => {
+    const n = until - next;
+    next = until + 1;
+    return n > 0 && <div key={`gap ${until}`} role="none" style={{ height: n * height }} />;
+  };
   return (
     <div ref={area} role="tree" aria-label={`Files of ${folder || "the session"}`} className="finder-tree" onKeyDown={press}>
-      {rows.map((r) => r.kind === "note"
-        ? <div key={`/${r.path}${r.text}`} role="none" data-key={`/${r.path}`} className="finder-row finder-none" style={{ "--depth": r.depth } as CSSProperties}><Guides depth={r.depth} />{r.text}</div>
-        : <TreeRow key={r.path} row={r} on={r.path === file} tab={r.path === at} mark={(r.kind === "file" ? marks.files : r.open ? NONE : marks.folders).has(r.path)}
-            onPress={choose} />)}
+      {drawn.flatMap((i) => {
+        const r = rows[i]!;
+        const before = gap(i);
+        const row = r.kind === "note"
+          ? <div key={`/${r.path}`} role="none" data-key={`/${r.path}`} className="finder-row finder-none" style={{ "--depth": r.depth } as CSSProperties}><Guides depth={r.depth} />{r.text}</div>
+          : <TreeRow key={r.path} row={r} on={r.path === file} tab={i === focus} mark={(r.kind === "file" ? marks.files : r.open ? NONE : marks.folders).has(r.path)} onPress={choose} />;
+        return before ? [before, row] : [row];
+      })}
+      {gap(rows.length)}
     </div>
   );
+}
+
+/** With more rows than this only those in sight are drawn, and these around them; the part that's drawn moves in steps. */
+const DRAWN = 300, AROUND = 60, STEP = 30;
+/** From which row to which one they're drawn. */
+function useInSight(area: RefObject<HTMLElement | null>, count: number, height: number): readonly [number, number] {
+  const many = count > DRAWN;
+  const [part, setPart] = useState<readonly [number, number]>([0, 2 * AROUND]);
+  const read = useStable(() => {
+    const box = area.current!.closest(".finder-scroll")!;
+    const top = (box.getBoundingClientRect().top - area.current!.getBoundingClientRect().top) / height;
+    const from = Math.max(0, Math.floor(top / STEP) * STEP - AROUND);
+    const to = Math.ceil((top + box.clientHeight / height) / STEP) * STEP + AROUND;
+    if (from !== part[0] || to !== part[1]) setPart([from, to]);
+  });
+  useLayoutEffect(() => {
+    if (!many) return;
+    read();
+    const box = area.current!.closest(".finder-scroll")!;
+    // At once, or a long way would show nothing for a moment.
+    const now = () => flushSync(read);
+    box.addEventListener("scroll", now);
+    const size = new ResizeObserver(read);
+    // What is above it can change its height too.
+    for (const el of [box, ...box.children]) size.observe(el);
+    return () => {
+      box.removeEventListener("scroll", now);
+      size.disconnect();
+    };
+  }, [many, count, height, read, area]);
+  return many ? [Math.min(part[0], count), Math.min(part[1], count)] : [0, count];
 }
 const NONE: ReadonlySet<string> = new Set();
 

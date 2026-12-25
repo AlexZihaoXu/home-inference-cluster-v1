@@ -68,6 +68,19 @@ export function useBackCloses(active: boolean, close: () => void, level = 0) {
   }, [active, level]);
 }
 
+/** What Escape does before it closes a panel that covers everything: true when there was something. */
+const before: Array<() => boolean> = [];
+export function useBeforeEscape(active: boolean, act: () => boolean) {
+  const cb = useRef(act);
+  cb.current = act;
+  useEffect(() => {
+    if (!active) return;
+    const mine = () => cb.current();
+    before.push(mine);
+    return () => void before.splice(before.indexOf(mine), 1);
+  }, [active]);
+}
+
 /** Whatever a chat puts at the right end of the top bar. */
 const Top = createContext<HTMLElement | null>(null);
 export const TopPlace = Top.Provider;
@@ -114,6 +127,7 @@ export function PanelHost({ open, label, onClose, children }: { open: boolean; l
           <Dialog.Content
             aria-describedby={undefined}
             className="file-cover"
+            onEscapeKeyDown={(e) => before.at(-1)?.() && e.preventDefault()}
             onOpenAutoFocus={(e) => {
               // The panel itself, not its first button, whose tooltip would pop up.
               e.preventDefault();

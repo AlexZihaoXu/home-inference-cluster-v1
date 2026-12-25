@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Listed } from "./browse";
-import { above, beside, changedBy, closeTab, find, fitting, type Folders, left, marked, moveOf, onlyFolder, openFile, pathIn, rowsOf, searchIn, shorten, START, TABS, tabNames, toggleFolder, typedTo, unfold } from "./finder";
+import { above, beside, changedBy, closeTab, deletedOf, fitting, left, marked, moveOf, onlyFolder, openFile, pathIn, pieces, rowsOf, shorten, START, TABS, tabNames, toggleFolder, typedTo, unfold } from "./finder";
+import type { Folders } from "./tree";
 import type { Item } from "./types";
 
 const folder = (names: string, more = false) => ({ list: names.split(" ").filter(Boolean).map((n): Listed => (n.endsWith("/") ? { name: n.slice(0, -1), dir: true } : { name: n, size: 10 })), more });
@@ -44,16 +45,26 @@ test("a folder with only one folder in it goes on to that one", () => {
   expect(["a", "c", "e", "g"].map((p) => onlyFolder(f, p))).toEqual(["a/b", null, null, null]);
 });
 
-test("a search: every word somewhere in the path, the last one in the name or in its folder's", () => {
-  const names = (q: string) => find(FOLDERS, q).list.map((f) => f.path);
-  expect(names("ch")).toEqual(["src/pages/Checkout.tsx"]);
-  expect(names("pages in")).toEqual(["src/pages/index.ts"]);
-  expect(names("src/")).toEqual(["src", "src/main.ts", "src/lib", "src/pages"]);
-  expect(names("pages")).toEqual(["src/pages", "src/pages/index.ts", "src/pages/Checkout.tsx"]);
-  expect(names("ma")).toEqual(["src/main.ts"]);
-  expect(names("  ")).toEqual([]);
-  expect(find(FOLDERS, "out").list[0]).toMatchObject({ name: "Checkout.tsx", dir: "src/pages", hit: [5, 8], folder: false });
-  expect(searchIn(FOLDERS)).toEqual({ paths: ["src", "src/lib", "src/pages"], all: true });
+test("what was searched for is marked in a name", () => {
+  const at = (name: string, words: string) => pieces(name, words).map((p) => (p.hit ? `[${p.text}]` : p.text)).join("");
+  expect(at("Checkout.tsx", "out")).toBe("Check[out].tsx");
+  expect(at("CheckoutForm.test.tsx", "form check")).toBe("[Check]out[Form].test.tsx");
+  expect(at("index.ts", "pages/in src")).toBe("[in]dex.ts");
+  expect(at("aab.ts", "a ab")).toBe("[aab].ts");
+  expect(at("İstanbul.txt", "stan")).toBe("İstanbul.txt");
+  expect(at("a.ts", "  ")).toBe("a.ts");
+});
+
+test("a folder that can't be listed says why", () => {
+  const f: Folders = new Map([["", folder("a/ b/ c/")], ["a", { list: [], more: false, why: "outside" }], ["b", { list: [], more: false, why: "failed" }], ["c", { list: [], more: false, why: "new" as "other" }]]);
+  expect(rowsOf(f, new Set(["a", "b", "c"])).flatMap((r) => (r.kind === "note" ? [r.text] : []))).toEqual(["Leads out of this folder", "Couldn't be read", "Couldn't be read"]);
+});
+
+test("changed files that aren't there any more: only where the list of the folder says so", () => {
+  const changed = ["src/main.ts", "src/pages/checkout.TSX", "src/pages/old.ts", "src/lib/x.ts", "src/lib/y.ts", "new/a.ts", "far/b.ts", "README.md", "gone.md"].map((path) => ({ path, add: 1, del: 0, busy: path === "src/lib/y.ts" }));
+  const f: Folders = new Map([...FOLDERS, ["new", { list: [], more: false, why: "missing" }]]);
+  // Of "src" not all is listed, of "far" nothing is known, and pi is still writing y.ts.
+  expect([...deletedOf(changed, f)]).toEqual(["src/pages/old.ts", "src/lib/x.ts", "new/a.ts", "gone.md"]);
 });
 
 test("paths of steps, as people and pi write them", () => {

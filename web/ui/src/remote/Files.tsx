@@ -9,19 +9,20 @@ import { CodeText, CopyTool, Drawing, Fits, More, Tool, ViewSwitch } from "@/fil
 import { FileMenu } from "@/files/FileMenu";
 import "@/files/files.css";
 import { fileSize, kindOf, nameOf } from "@/files/model";
-import { Handle, useBackCloses } from "@/files/panel-host";
+import { Handle, useBackCloses, useBeforeEscape } from "@/files/panel-host";
 import { saveFile } from "@/files/text";
 import { useStable } from "@/lib/use-stable";
 import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon, PanelLeftIcon, XIcon } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isPicture, parentOf, type Shown, type Why } from "./browse";
-import { above, beside, type Changed, closeTab, fitting, type Folders, left, onlyFolder, openFile, type Place, searchIn, START, tabNames, toggleFolder, unfold } from "./finder";
+import { above, beside, type Changed, closeTab, deletedOf, fitting, left, onlyFolder, openFile, type Place, START, tabNames, toggleFolder, unfold } from "./finder";
 import "./finder.css";
 import { Name } from "./Name";
 import { type Seek, Side } from "./Tree";
 import { useFile } from "./use-file";
-import { type Tree, useTree } from "./use-tree";
+import { useFind, useTree } from "./use-tree";
+import type { Folders } from "./tree";
 
 /** What was open, by session, while the app is open; and how far each file was scrolled. */
 const places = new Map<string, Place>();
@@ -57,12 +58,21 @@ function savePicture(src: string, name: string) {
   a.remove();
 }
 
-/** The same map as long as nothing in it changed. */
-function useSteady({ folders }: Tree): Folders {
-  const last = useRef<Folders>(folders);
-  const was = last.current;
-  if (was !== folders && (was.size !== folders.size || [...folders].some(([path, f]) => was.get(path) !== f))) last.current = folders;
-  return last.current;
+/** So many folders of changed files are followed as well, to know which of those files are still there. */
+const CHANGED_IN = 20;
+/** The list of a folder is up to a second behind a file that pi has just made. */
+const SURE_MS = 1500;
+function useDeleted(changed: readonly Changed[], folders: Folders): ReadonlySet<string> {
+  const now = useMemo(() => [...deletedOf(changed, folders)].join("\n"), [changed, folders]);
+  const [sure, setSure] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setSure(now), SURE_MS);
+    return () => clearTimeout(t);
+  }, [now]);
+  return useMemo(() => {
+    const there = new Set(sure.split("\n"));
+    return new Set(now ? now.split("\n").filter((p) => there.has(p)) : []);
+  }, [now, sure]);
 }
 
 interface PanelProps { id: string; /** The session's, as people write it. */ folder: string; /** By pi, in this session. */ changed: readonly Changed[]; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
@@ -73,16 +83,13 @@ export function FilesPanel({ id, folder, changed, off, compact, onClose }: Panel
 
   // ---- the folders ----
   const [query, setQuery] = useState("");
-  const [searched, setSearched] = useState<readonly string[]>([]);
-  // Only those one can see, and for a search the others as well.
-  const wanted = new Set([...[...open].filter((p) => above(p).every((x) => open.has(x))), ...searched]);
-  const tree = useTree(id, wanted, !off);
-  const folders = useSteady(tree);
   const searches = query.trim() !== "";
-  const { paths, all } = searches ? searchIn(folders) : { paths: [], all: true };
-  const next = paths.join("\n");
-  useEffect(() => setSearched((was) => (was.join("\n") === next ? was : next ? next.split("\n") : [])), [next]);
-  const looking = searches && !tree.trouble && (!folders.has("") || paths.some((p) => !folders.has(p)));
+  const found = useFind(id, query, !off);
+  // Of the open ones only those one can see.
+  const wanted = new Set([...[...open].filter((p) => above(p).every((x) => open.has(x))), ...[...new Set(changed.map((c) => parentOf(c.path)))].slice(0, CHANGED_IN)]);
+  const { folders, trouble } = useTree(id, wanted, !off);
+  const deleted = useDeleted(changed, folders);
+  const there = useMemo(() => (deleted.size ? changed.filter((c) => !deleted.has(c.path)) : changed), [changed, deleted]);
 
   /** Opened by hand: with nothing in it but another folder, that one opens as well. */
   const follows = useRef<string | null>(null);
@@ -152,6 +159,14 @@ export function FilesPanel({ id, folder, changed, off, compact, onClose }: Panel
   const hidden = isHidden && file !== null;
   const front = !both && place.front && file !== null;
   useBackCloses(compact && front, back, 1);
+  /** One step back: from the file to the list, and from what was found to all files. */
+  const less = () => {
+    if (front) back();
+    else if (query) setQuery("");
+    else return false;
+    return true;
+  };
+  useBeforeEscape(compact, less);
   // What went out of sight has no focus.
   const pane = useRef<HTMLElement>(null), side = useRef<HTMLElement>(null);
   const was = useRef(front);
@@ -165,12 +180,17 @@ export function FilesPanel({ id, folder, changed, off, compact, onClose }: Panel
 
   const inSight = both ? !hidden : !front;
   return (
-    <div ref={root} className="file-view finder" data-compact={compact || undefined} data-both={both || undefined} data-front={front || undefined}>
+    <div ref={root} className="file-view finder" data-compact={compact || undefined} data-both={both || undefined} data-front={front || undefined}
+      onKeyDown={(e) => {
+        // (On a phone it doesn't come here: panel-host.tsx.) A menu or a picture that it closed was above this.
+        if (!both && e.key === "Escape" && !e.defaultPrevented && less()) e.preventDefault();
+      }}
+    >
       <section ref={side} aria-label="All files" className={cn("finder-side", slides && "slide-width")} style={both ? { width: hidden ? 0 : width } : undefined} inert={!inSight}>
         <div className="h-full" style={both ? { width } : undefined}>
           {room > 0 && (
             <Side
-              id={id} folder={folder} folders={folders} trouble={tree.trouble} open={open} file={file} changed={changed} query={query} looking={looking} notAll={!all} seek={seek} compact={compact}
+              id={id} folder={folder} folders={folders} trouble={trouble} open={open} file={file} changed={changed} deleted={deleted} there={there} query={query} found={found} off={off} seek={seek} compact={compact}
               onQuery={setQuery} onOpen={show} onToggle={toggle} onReveal={reveal} onCloseAll={() => setPlace((p) => ({ ...p, open: new Set() }))} onSought={sought} onClose={both ? null : onClose}
             />
           )}
@@ -180,7 +200,7 @@ export function FilesPanel({ id, folder, changed, off, compact, onClose }: Panel
         {both && !hidden && <Handle label="Resize the list" before width={width} min={COLUMN_MIN} max={room - FILE_MIN} onWidth={resize} />}
         {(both || file) && (
           <File
-            id={id} folder={folder} path={file} tabs={place.tabs} used={place.used} changed={changed} off={off} compact={compact} both={both} hidden={hidden} inSight={inSight}
+            id={id} folder={folder} path={file} tabs={place.tabs} used={place.used} changed={there} off={off} compact={compact} both={both} hidden={hidden} inSight={inSight}
             onOpen={(path) => setPlace((p) => openFile(p, path))} onShut={(path) => setPlace((p) => closeTab(p, path))} onReveal={reveal} onHide={() => setHidden(!isHidden)} onBack={back} onClose={onClose}
           />
         )}

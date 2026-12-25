@@ -77,17 +77,22 @@ const TYPED_MS = 120;
 const AGAIN_MS = 1500;
 const WORDS = 200;
 export interface Finding {
+  /** What this is the answer to. */
+  words: string;
   /** Paths in the session's folder, the best first; null: nothing is asked for, or the first answer isn't here yet. */
   hits: readonly string[] | null;
   /** There are more than these. */
   more: boolean;
   trouble: string | null;
 }
-const NOTHING: Finding = { hits: null, more: false, trouble: null };
+const NOTHING: Finding = { words: "", hits: null, more: false, trouble: null };
+
+/** What pi is asked for when somebody types this. */
+export const asWords = (typed: string) => typed.trim().replace(/\s+/g, " ").slice(0, WORDS);
 
 /** Files by a part of their name, or several words. The last answer stays until the next one is here, so nothing flickers. */
 export function useFind(session: string, words: string, on: boolean): Finding {
-  const asked = on ? words.trim().replace(/\s+/g, " ").slice(0, WORDS) : "";
+  const asked = on ? asWords(words) : "";
   const [now, setNow] = useState({ session, finding: NOTHING });
   useEffect(() => {
     const set = (finding: Finding) => setNow({ session, finding });
@@ -96,11 +101,11 @@ export function useFind(session: string, words: string, on: boolean): Finding {
     let timer: ReturnType<typeof setTimeout>;
     const ask = () => {
       call<{ hits: string[]; more: boolean }>("POST", `/api/remote/${encodeURIComponent(session)}/find`, { words: asked }, off.signal).then(
-        ({ hits, more }) => !off.signal.aborted && set({ hits, more, trouble: null }),
+        ({ hits, more }) => !off.signal.aborted && set({ words: asked, hits, more, trouble: null }),
         (e) => {
           if (off.signal.aborted) return;
           if (e instanceof ApiError && e.status === 429) timer = setTimeout(ask, AGAIN_MS);
-          else set({ ...NOTHING, trouble: e instanceof ApiError ? e.message : "This couldn't be searched. Check the connection." });
+          else set({ ...NOTHING, words: asked, trouble: e instanceof ApiError ? e.message : "This couldn't be searched. Check the connection." });
         },
       );
     };

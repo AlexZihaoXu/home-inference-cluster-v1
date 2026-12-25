@@ -4,8 +4,9 @@ import { useLayoutEffect, useRef } from "react";
 
 export const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Rows glide to their new places, and new ones ease in, when `order` changes. Not when the list opens. */
-export function useGlide(order: string) {
+/** Rows glide to their new places, and new ones ease in, when `order` changes, which has their keys, one in a line. Not when the list
+ * opens. `height`: all are as high as this, and maybe not all are drawn. */
+export function useGlide(order: string, height?: number) {
   const ref = useRef<HTMLDivElement>(null);
   const was = useRef<Map<string, number> | null>(null);
   useLayoutEffect(() => {
@@ -13,7 +14,7 @@ export function useGlide(order: string) {
     if (!area) return;
     const rows = [...area.querySelectorAll<HTMLElement>("[data-key]")];
     const from = area.getBoundingClientRect().top - area.scrollTop;
-    const now = new Map(rows.map((el) => [el.dataset.key!, el.getBoundingClientRect().top - from]));
+    const now = new Map(height ? order.split("\n").map((key, i) => [key, i * height]) : rows.map((el) => [el.dataset.key!, el.getBoundingClientRect().top - from]));
     const inSight = (y: number) => y + from > -50 && y + from < window.innerHeight;
     const before = was.current;
     was.current = now;
@@ -22,11 +23,12 @@ export function useGlide(order: string) {
     for (const el of rows) {
       const top = before.get(el.dataset.key!);
       const to = now.get(el.dataset.key!)!;
-      const by = top === undefined ? 0 : top - to;
+      // From far away it comes in at the edge.
+      const by = top === undefined ? 0 : Math.max(-window.innerHeight, Math.min(window.innerHeight, top - to));
       if (!inSight(to) && (top === undefined || !inSight(top))) continue;
       if (top === undefined) el.animate([{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing });
       else if (by) el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 240, easing });
     }
-  }, [order]);
+  }, [order, height]);
   return ref;
 }
