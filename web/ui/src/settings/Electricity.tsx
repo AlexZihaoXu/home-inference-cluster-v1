@@ -8,7 +8,7 @@ import { api, ApiError, type ElectricitySettings } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Choice } from "@/nodes/EngineOptions";
 import "@/nodes/nodes.css";
-import { timeZone, zones } from "@/lib/time-zone";
+import { timeZone } from "@/lib/time-zone";
 import { dayOf as dayOfDate, noon } from "@/usage/period";
 import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react";
 import { RadioGroup, Switch } from "radix-ui";
@@ -16,6 +16,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type For
 import { DayPrice } from "./DayPrice";
 import { addPiece, addSheet, centsText, dayOf, draftOf, type Extra, fieldOf, flat, MACHINE, type PieceDraft, planOf, type PlanDraft, type PriceDraft, setApart, type SheetDraft, sheetOn, sorted, type Step } from "./electricity-plan";
 import { Part, PILL, Row } from "./Row";
+import { TimeZonePicker } from "./TimeZonePicker";
 import "@/usage/usage.css";
 
 /** How often the power now is asked for. */
@@ -166,8 +167,7 @@ function Editor({ all, onSaved }: { all: ElectricitySettings; onSaved: (all: Ele
             />
             {(price.holidays.length > 0 || price.sheets.some((s) => s.apart)) && <Holidays days={price.holidays} onChange={(holidays) => setPrice({ ...price, holidays })} />}
             <Row id={`${id}-tz`} title="Time zone" description={<>Whose clock the times are on<At field="price.tz" /></>} below>
-              <Field field="price.tz" value={price.tz} onChange={(tz) => setPrice({ ...price, tz })} labelledBy={`${id}-tz`} list={`${id}-zones`} className="w-[210px] max-sm:w-full" />
-              <datalist id={`${id}-zones`}>{zones().map((z) => <option key={z} value={z} />)}</datalist>
+              <TimeZonePicker value={price.tz} onChange={(tz) => tz && setPrice({ ...price, tz })} labelledBy={`${id}-tz`} field="price.tz" wrong={wrong?.field === "price.tz"} className="w-[210px] max-sm:w-full" />
             </Row>
             <Row id={`${id}-currency`} title="Currency" description={<>{currencyName(price.currency) ?? "Three letters, such as USD"}<At field="price.currency" /></>} below>
               <Field field="price.currency" value={price.currency} onChange={(c) => setPrice({ ...price, currency: c.toUpperCase() })} labelledBy={`${id}-currency`} className="w-[210px] max-sm:w-full" />
@@ -205,8 +205,8 @@ function At({ field }: { field: string }) {
   return wrong?.field === field ? <span id={id} role="alert" className="block text-[13px] leading-[18px] text-destructive">{wrong.text}</span> : null;
 }
 
-function Field({ field, value, onChange, unit, type, label, labelledBy, list, className, disabled }: {
-  field: string; value: string; onChange: (v: string) => void; unit?: string; type?: "time" | "date"; label?: string; labelledBy?: string; list?: string; className?: string; disabled?: boolean;
+function Field({ field, value, onChange, unit, type, label, labelledBy, className, disabled }: {
+  field: string; value: string; onChange: (v: string) => void; unit?: string; type?: "time" | "date"; label?: string; labelledBy?: string; className?: string; disabled?: boolean;
 }) {
   const { wrong, id } = useContext(WrongContext);
   const isWrong = wrong?.field === field;
@@ -216,7 +216,6 @@ function Field({ field, value, onChange, unit, type, label, labelledBy, list, cl
         value={value}
         type={type ?? "text"}
         step={type === "time" ? 900 : undefined}
-        list={list}
         inputMode={unit ? "decimal" : undefined}
         autoComplete="off"
         autoCapitalize="none"

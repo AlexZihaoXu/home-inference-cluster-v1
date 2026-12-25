@@ -5,12 +5,12 @@ import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { entered, googleSignIn, leave } from "@/lib/session";
-import { timeZone, zones } from "@/lib/time-zone";
 import { withDevice } from "@/notifications/new-login";
 import { useApp } from "@/state";
 import { useId, useState } from "react";
 import { FormError, PasswordField, useForm, UsernameHint } from "@/components/fields";
 import { PILL, Row } from "./Row";
+import { TimeZonePicker } from "./TimeZonePicker";
 
 export function AccountSettings() {
   const { user } = useApp();
@@ -73,39 +73,18 @@ function NameRow() {
 function TimeZoneRow() {
   const { user } = useApp();
   const id = useId();
-  const [value, setValue] = useState(user.timeZone ?? "");
   const [error, setError] = useState<string | null>(null);
-  const save = async () => {
-    if (value.trim() === (user.timeZone ?? "")) return setValue(user.timeZone ?? "");
+  const save = async (zone: string | null) => {
+    setError(null);
     try {
-      const { user: u } = await api.setTimeZone(value.trim() || null);
-      entered(u);
-      setValue(u.timeZone ?? "");
+      entered((await api.setTimeZone(zone)).user);
     } catch (err) {
       setError((err as Error).message);
     }
   };
   return (
-    <Row id={`${id}-zone`} title="Time zone" description={error ? <span className="text-destructive" role="alert">{error}</span> : "So the model knows your date and time in chats. Empty: the same as your device."}>
-      <Input
-        value={value}
-        maxLength={64}
-        list={`${id}-zones`}
-        placeholder={timeZone()}
-        aria-labelledby={`${id}-zone`}
-        aria-invalid={!!error}
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        onChange={(e) => {
-          setValue(e.target.value);
-          setError(null);
-        }}
-        onBlur={() => void save()}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        className="h-9 w-[220px] shrink-0 rounded-xl px-3 text-[16px] shadow-none max-sm:w-[180px] md:text-sm"
-      />
-      <datalist id={`${id}-zones`}>{zones().map((z) => <option key={z} value={z} />)}</datalist>
+    <Row id={`${id}-zone`} title="Time zone" description={error ? <span className="text-destructive" role="alert">{error}</span> : "So the model knows your date and time in chats"}>
+      <TimeZonePicker value={user.timeZone} onChange={(zone) => void save(zone)} device labelledBy={`${id}-zone`} />
     </Row>
   );
 }
