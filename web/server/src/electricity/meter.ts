@@ -210,6 +210,12 @@ export class Meter {
     return all.length ? all.reduce((a, b) => a + b, 0) : null;
   }
 
+  /** What one of them draws now; null: it doesn't say. */
+  wattsOf(id: string): number | null {
+    for (const [n, m] of this.on) if (n.id === id) return m.split.watts(this.clock());
+    return null;
+  }
+
   private tick() {
     const nodes = this.d.nodes();
     for (const n of [...this.on.keys()]) if (!nodes.includes(n)) this.leave(n);

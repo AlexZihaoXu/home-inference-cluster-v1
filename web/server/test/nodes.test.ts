@@ -611,6 +611,7 @@ describe("pausing, stopping and removing", () => {
     expect((await boss.reply(d)).error).toBe(CUT_OFF_BY_ADMIN);
     await until(async () => (await boss.get(`/api/admin/nodes/${id}`)).body.node.state === "stopped");
     expect((await boss.reply(await boss.say("hello /short"))).error).toBe(NODE_OFFLINE);
+    expect([s.app.nodes.nodeOf("someone"), s.app.nodes.trouble]).toEqual([null, "offline"]);
     expect((await boss.post(`/api/admin/nodes/${id}/engine`, { action: "stop" })).body.error.message).toContain("not running");
     await boss.post(`/api/admin/nodes/${id}/engine`, { action: "start" });
     await until(() => s.app.nodes.get(id)!.usable);
@@ -636,9 +637,11 @@ describe("pausing, stopping and removing", () => {
     const id = await boss.add({ url: `http://127.0.0.1:${front.port}` } as Mock);
     await until(() => !s.app.nodes.get(id)!.unknown);
     expect([s.app.nodes.get(id)!.engine, s.app.nodes.get(id)!.usable]).toEqual(["starting", false]);
+    expect([s.app.nodes.nodeOf("someone"), s.app.nodes.trouble]).toEqual([null, "starting"]);
     expect((await boss.reply(await boss.say("hello /short"))).error).toBe(NODE_LOADING);
     behind = false;
     await until(() => s.app.nodes.get(id)!.usable);
+    expect(s.app.nodes.nodeOf("someone")?.id).toBe(id);
     expect((await boss.reply(await boss.say("hello /short"))).status).toBe("done");
   }, 30_000);
 });

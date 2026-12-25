@@ -144,6 +144,11 @@ export class Turns {
     return n > this.slots ? this.slots / n : 1;
   }
 
+  /** How many requests one person has here, running or waiting. */
+  of(who: string): number {
+    return [...this.writing, ...this.apart, ...this.waiting].filter((x) => x.who === who).length;
+  }
+
   /** How many write now, and how many wait. */
   get count(): { writing: number; waiting: number } {
     return { writing: this.busy, waiting: this.waiting.length };

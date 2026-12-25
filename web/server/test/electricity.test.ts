@@ -386,9 +386,10 @@ describe("the meter", () => {
     console.error = said;
     expect(lines).toEqual(["electricity: not measured: database is locked"]);
     expect(rows()).toEqual([]);
+    expect([meter.wattsOf("n1"), meter.wattsOf("n2")]).toEqual([meter.watts, null]);
     nodes.length = 0; // removed
     for (let i = 0; i < 100 && turns.onHeld; i++) await Bun.sleep(2);
-    expect(meter.watts).toBeNull();
+    expect([meter.watts, meter.wattsOf("n1")]).toEqual([null, null]);
     meter.stop();
     expect(Object.keys(Object.fromEntries(rows()))).toContain("idle");
     turns.give("c");

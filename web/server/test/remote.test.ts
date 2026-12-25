@@ -11,6 +11,7 @@ import { parseConfig } from "../src/config.ts";
 import { address, agent, agents, folders, found, isPath, item, line, tree } from "../src/remote/check.ts";
 import type { Times } from "../src/remote/hub.ts";
 import { HELPERS, MAX_FINDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_TREES, Meter, TREE } from "../src/remote/limits.ts";
+import { type Load, loads, steady } from "../src/remote/load.ts";
 import { MAX_ROWS, NEW_MS } from "../src/remote/rows.ts";
 import { fetchAs } from "./helpers.ts";
 
@@ -1462,5 +1463,57 @@ describe("what pi says of helpers", () => {
     const all = clean(agent({ items: Array.from({ length: 130 }, (_, i) => text(i)) }));
     expect([all.items.length, all.items[0].id, all.cut]).toEqual([HELPERS.items, "t30", true]);
     for (const items of [undefined, null, "x", {}]) expect(agent({ items })).toBeNull();
+  });
+});
+
+describe("how the node is doing", () => {
+  const load = (o: Partial<Load> = {}): Load => ({ state: "ready", slots: 4, requests: 1, watts: 310, ...o });
+  const heard = (p: FakePi) => p.got.filter((m) => m.t === "server");
+
+  test("goes to a pi that shows it, when it changes or after a while; worked out once a round for each person", async () => {
+    const s = new Site({ loadMs: 20, loadQuietMs: 300 });
+    let [now, rounds, asked] = [load(), 0, 0];
+    s.app.remote["d"].load = () => (rounds++, () => (asked++, now));
+    const [ada, bob] = [s.person("Ada"), s.person("Bob")];
+    const old = await ada.pi("old");
+    await Bun.sleep(60);
+    expect([rounds, heard(old)]).toEqual([0, []]); // nobody wants to know
+    const [one, two, his] = [await ada.pi("one", { can: ["server"] }), await ada.pi("two", { can: ["server"] }), await bob.pi("his", { can: ["server"] })];
+    await until(() => heard(one).length && heard(two).length && heard(his).length);
+    expect(heard(one)).toEqual([{ t: "server", state: "ready", slots: 4, requests: 1, watts: 310 }]);
+    const [r, a] = [rounds, asked];
+    await until(() => rounds >= r + 3);
+    expect(asked - a).toBe((rounds - r) * 2);
+    expect(heard(one)).toHaveLength(1);
+    now = load({ requests: 6 });
+    await until(() => heard(one).length === 2 && heard(his).length === 2);
+    expect(heard(one)[1]).toMatchObject({ requests: 6 });
+    await until(() => heard(one).length === 3); // the same again, so that it knows
+    expect(heard(old)).toEqual([]);
+    for (const p of [one, two, his]) p.leave();
+    await until(() => !s.app.remote["loads"]);
+    const over = rounds;
+    await Bun.sleep(60);
+    expect(rounds).toBe(over);
+  });
+
+  test("numbers of the node that this person's requests are at, without a word about whose they are", () => {
+    const node = (id: string, slots: number | null, running: number, waiting: number) => ({ id, slots, busy: { running, waiting }, name: `Secret ${id}` });
+    const [a, b] = [node("a", 4, 4, 2), node("b", null, 0, 0)];
+    let watts: number | null = 313;
+    let looked = 0;
+    const pool = { nodeOf: (u: string) => (u === "ada" ? a : u === "bob" ? b : null) as never, trouble: null as "starting" | "offline" | null };
+    const round = loads(pool, { wattsOf: (id) => (looked++, id === "a" ? watts : null) });
+    let of = round();
+    expect([of("ada"), of("ada"), of("bob"), of("eve")]).toEqual([load({ requests: 6 }), load({ requests: 6 }), load({ slots: null, requests: 0, watts: null }), { state: null, slots: null, requests: null, watts: null }]);
+    pool.trouble = "starting";
+    expect(round()("eve")).toEqual({ state: "starting", slots: null, requests: null, watts: null });
+    expect(looked).toBe(2);
+    watts = 317; // not clearly another
+    of = round();
+    expect(of("ada").watts).toBe(310);
+    watts = 319;
+    expect(round()("ada").watts).toBe(320);
+    expect([steady(44, null), steady(52, 40), steady(47, 40)]).toEqual([40, 50, 40]);
   });
 });

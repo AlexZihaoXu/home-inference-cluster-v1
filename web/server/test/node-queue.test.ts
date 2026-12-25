@@ -17,6 +17,20 @@ describe("turns", () => {
     return { turns, order, take };
   };
 
+  test("how many requests one person has, whatever they do", async () => {
+    const turns = new Turns(2);
+    const take = (chat: string, person?: string) => void turns.take({ chat, person, short: false, goesOn: false }, never, () => {});
+    take("a", "ada");
+    take("b", "bob");
+    take("c", "ada");
+    take("d");
+    turns.stepAside("a");
+    expect([turns.of("ada"), turns.of("bob"), turns.of("d")]).toEqual([2, 1, 0]);
+    turns.stepBack("a");
+    turns.give("a");
+    expect([turns.of("ada"), turns.of("bob")]).toEqual([1, 1]);
+  });
+
   test("no more at once than slots, then in the order they came", async () => {
     const { turns, order, take } = setup(2);
     for (const n of ["a", "b", "c", "d"]) void take(n);

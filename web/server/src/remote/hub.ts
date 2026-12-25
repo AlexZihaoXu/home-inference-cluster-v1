@@ -11,6 +11,7 @@ import { ApiError } from "../outside/errors.ts";
 import { RateLimit } from "../shares/limit.ts";
 import * as check from "./check.ts";
 import { MAX_COMMANDS, MAX_FINDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_SNAPSHOT, MAX_TREES, Meter, Waiting } from "./limits.ts";
+import type { Load } from "./load.ts";
 import { Outbox, sse } from "./outbox.ts";
 import { deviceId, type RemoteRow, type RemoteRows } from "./rows.ts";
 
@@ -29,8 +30,10 @@ export interface Times {
   rowsMs: number;
   /** Before a page that couldn't keep up gets a new snapshot; each time twice as long, up to 30 s. */
   againMs: number;
+  /** pi hears this often how the node is doing, if that changed; else after so much. */
+  loadMs: number; loadQuietMs: number;
 }
-const TIMES: Times = { helloMs: 5000, quietMs: 25_000, deadMs: 90_000, answerMs: 15_000, filesMs: 90_000, leaveMs: 1500, rowsMs: 200, againMs: 2000 };
+const TIMES: Times = { helloMs: 5000, quietMs: 25_000, deadMs: 90_000, answerMs: 15_000, filesMs: 90_000, leaveMs: 1500, rowsMs: 200, againMs: 2000, loadMs: 2000, loadQuietMs: 20_000 };
 /** Live rows are written this often: after a crash "last seen" is off by no more. */
 const KEEP_MS = 60_000;
 
@@ -53,6 +56,8 @@ export interface HubDeps {
    * of it (notifications/). */
   heard?(user: string, row: string, state: check.State): void;
   over?(row: string): void;
+  /** How the node of someone's requests is doing, for pi's status line (load.ts): called once for each round, and what it gives once for each person in it. */
+  load?(): (user: string) => Load;
   /** ms, never set back. */
   clock: () => number;
   times?: Partial<Times>;
@@ -67,6 +72,8 @@ class Conn {
   over = false;
   heard: number;
   said: number;
+  /** What it was told last of how the node is doing, and when. */
+  load = { text: "", at: 0 };
   readonly meter: Meter;
   hello?: ReturnType<typeof setTimeout>;
   constructor(readonly address: string, readonly page: string, private readonly clock: () => number) {
@@ -139,6 +146,8 @@ export class Hub {
   private readonly times: Times;
   private readonly ticker: ReturnType<typeof setInterval>;
   private flushing?: ReturnType<typeof setTimeout>;
+  /** Only while a pi wants to know how the node is doing. */
+  private loads?: ReturnType<typeof setInterval>;
   private kept: number;
   private stopped = false;
 
@@ -260,6 +269,33 @@ export class Hub {
     for (const v of room.viewers) if (v.phase !== "behind") this.begin(room, v);
     this.touch(room);
     this.d.heard?.(user, row.id, room.state);
+    if (!this.d.load || !room.can.includes("server")) return;
+    this.sayLoad([room]);
+    this.loads ??= setInterval(() => this.guarded(() => this.sayLoad()), this.times.loadMs);
+  }
+
+  /** Tells each pi that shows it how the node is doing. */
+  private sayLoad(rooms: Iterable<Room> = this.rooms.values()) {
+    const all = [...rooms].filter((r) => r.conn && r.can.includes("server"));
+    if (all.length === 0) {
+      clearInterval(this.loads);
+      this.loads = undefined;
+      return;
+    }
+    const of = this.d.load!();
+    const texts = new Map<string, { load: Load; text: string }>();
+    const now = this.d.clock();
+    for (const { user, conn } of all) {
+      const c = conn!;
+      let mine = texts.get(user);
+      if (!mine) {
+        const load = of(user);
+        texts.set(user, (mine = { load, text: JSON.stringify(load) }));
+      }
+      if (c.full || (mine.text === c.load.text && now - c.load.at < this.times.loadQuietMs)) continue;
+      c.load = { text: mine.text, at: now };
+      c.say({ t: "server", ...mine.load });
+    }
   }
 
   /** Ends a connection and says why. Without `retry` pi doesn't come back. */
@@ -763,6 +799,7 @@ export class Hub {
     this.stopped = true;
     clearInterval(this.ticker);
     clearTimeout(this.flushing);
+    clearInterval(this.loads);
     for (const c of this.fresh) clearTimeout(c.hello);
     for (const room of this.rooms.values()) {
       const conn = room.conn;

@@ -58,6 +58,7 @@ import { StubImageSearch, stubPicture } from "./photos/stub.ts";
 import { errorText, parseEventId, RunManager, type Generate, type GenerateSink, type Run, type Snapshot, type WireEvent } from "./runs.ts";
 import { Carry } from "./remote/carry.ts";
 import { Hub, type Times } from "./remote/hub.ts";
+import { loads } from "./remote/load.ts";
 import { REMOTE_PATH, remoteKeyRoutes, remoteRoutes } from "./remote/routes.ts";
 import { RemoteRows } from "./remote/rows.ts";
 import type { Python } from "./python/client.ts";
@@ -262,6 +263,7 @@ export function createApp(
     refused,
     heard: (user, row, state) => notifications.heard(user, row, state),
     over: (row) => notifications.over(row),
+    load: loads(nodes, meter),
   });
   const notificationStore = new NotificationStore(store.db, opts.now);
   const notifications: Notifications = new Notifications({

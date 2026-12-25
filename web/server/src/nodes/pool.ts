@@ -203,6 +203,20 @@ export class NodePool {
     }
   }
 
+  /** What there is to say when no node can write: null while nothing is known yet. */
+  get trouble(): "starting" | "offline" | null {
+    if (this.why(this.current()?.id ?? null) === NODE_LOADING) return "starting";
+    return this.all().some((n) => n.unknown) ? null : "offline";
+  }
+
+  /** The node that a person's requests are at, or that the next one would go to. */
+  nodeOf(person: string): ComputeNode | null {
+    const at = this.all().map((n) => ({ n, has: n.queue.turns.of(person) })).reduce((a, b) => (b.has > a.has ? b : a), { n: null as ComputeNode | null, has: 0 }).n;
+    if (at) return at;
+    const model = this.current();
+    return model && this.choose(model.id, { person });
+  }
+
   // ---- replies ----
 
   /** How much of a person's conversation has this name, if a node that can be used now still has it. */
