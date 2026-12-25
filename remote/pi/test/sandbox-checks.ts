@@ -10,7 +10,7 @@ type Pretend = { now: number; most: number; notes: Note[] };
 /** A script with helpers that only say what they were asked. */
 async function go(tool: Codemode, script: string, o: Partial<RunOptions> & { ms?: number } = {}): Promise<Outcome & Pretend> {
   const p: Pretend = { now: 0, most: 0, notes: [] };
-  const r = await run(script, { tool, note: (n) => p.notes.length < 5 && p.notes.push(n), ...o, ask: o.ask ?? (async (a: Asked, s) => {
+  const r = await run(script, { tool, note: (n) => p.notes.length < 8 && p.notes.push(n), ...o, ask: o.ask ?? (async (a: Asked, s) => {
     p.most = Math.max(p.most, ++p.now);
     try { await sleep(o.ms ?? 20, s); if (/^bad/.test(a.prompt)) throw new Error(`the helper failed: ${a.prompt}`); return a.schema ? { got: a.prompt } : `did ${a.prompt}`; } finally { p.now--; }
   }) });
@@ -24,14 +24,21 @@ export const checks: [string, (tool: Codemode) => Promise<unknown>][] = [
   ["the check that decides whether there is a tool at all", (t) => check(t)],
   ["steps, answers in order, args, a schema, and what it says", async (t) => {
     const r = await go(t, 'phase("Find"); log("for", args.who, { n: 1 }); const a = await agent("one", { label: "x" }), s = await agent({ prompt: "two", schema: { type: "object" } }); return [a, s.got, await parallel([() => agent("p"), agent("q")]), await pipeline(["i", "j"], (x) => agent("find " + x), (r, x, n) => r + x + n)];', { args: { who: "me" } });
-    same([r.ok && r.value, r.notes, r.lost], [["did one", "two", ["did p", "did q"], ["did find ii0", "did find jj1"]], [{ phase: "Find" }, { log: 'for me {"n":1}' }], 0]);
+    same([r.ok && r.value, r.notes.filter((n) => n.group === undefined), r.lost], [["did one", "two", ["did p", "did q"], ["did find ii0", "did find jj1"]], [{ phase: "Find" }, { log: 'for me {"n":1}' }], 0]);
   }],
   ["one that fails is null among others and an error alone, and what wasn't awaited is counted", async (t) => {
     const r = await go(t, 'agent("lost"); return parallel([() => agent("a"), () => agent("bad"), () => null.x])');
-    same([r.ok && r.value, r.notes.map((n) => n.failed)], [["did a", null, null], ["parallel, 3", "parallel, 2"]]);
+    same([r.ok && r.value, r.notes.filter((n) => n.group === undefined).map((n) => n.failed)], [["did a", null, null], ["parallel, 3", "parallel, 2"]]);
     const alone = await go(t, "const a = 1;\nawait agent('bad');\nreturn a");
     same([alone.ok, !alone.ok && alone.error], [false, "Error: the helper failed: bad"]);
     same((await go(t, 'agent("lost"); return "done"', { ms: 3000 } as never)).lost, 1);
+  }],
+  ["where each call stands, and none after an await", async (t) => {
+    const asked: [string, unknown][] = [];
+    const r = await go(t, 'await Promise.all([pipeline(["a", "b"], (x) => agent("1" + x), async (_, x) => { await null; return agent("late " + x); }), pipeline([{ file: "c" }], () => parallel([() => agent("in"), async () => { await agent("first"); return agent("after"); }]))]); return agent("end")', { ask: async (a) => { asked.push([a.prompt, a.at]); await sleep(20); return "x"; } });
+    holds(r.ok, r);
+    same(asked.sort((a, b) => (a[0] < b[0] ? -1 : 1)), [["1a", { g: 1, i: 0, step: 1, title: "a" }], ["1b", { g: 1, i: 1, step: 1, title: "b" }], ["after", undefined], ["end", undefined], ["first", { g: 3, i: 1 }], ["in", { g: 3, i: 0 }], ["late a", undefined], ["late b", undefined]]);
+    same(r.notes.map((n) => [n.group, n.kind, n.n, n.steps, n.at]), [[1, "pipeline", 2, 2, undefined], [2, "pipeline", 1, 1, undefined], [3, "parallel", 2, undefined, { g: 2, i: 0, step: 1, title: "c" }]]);
   }],
   ["mistakes in it come back with their line", async (t) => {
     const a = await go(t, "const a = 1;\nconst b = null;\nreturn b.x;"), b = await go(t, "const a = 1;\nconst = 5;"), c = await go(t, "await new Promise(() => {})");
