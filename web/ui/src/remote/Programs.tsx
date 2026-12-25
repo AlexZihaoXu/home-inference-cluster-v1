@@ -9,18 +9,23 @@ import { useBackCloses, useBeforeEscape } from "@/files/panel-host";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, CircleStopIcon, ClockAlertIcon, TriangleAlertIcon, XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
+import { findIn, flowWords, helperOf, isFlow, type PlacedFlow } from "./flow";
+import { FlowStateIcon } from "./FlowParts";
+import { FlowTree } from "./FlowTree";
 import { panelTitle } from "./helpers";
 import { HelperStateIcon } from "./HelperStateIcon";
 import { HelperView } from "./HelperView";
 import { Output } from "./Output";
-import { showOne } from "./panel";
+import { showHelper, showOne } from "./panel";
 import { ended, isHelper, runs } from "./running";
-import type { Entry, Placed } from "./types";
+import type { Entry, Placed, PlacedHelper } from "./types";
+import { useFlow } from "./use-flow";
+import { useLeaving } from "./use-leaving";
 import { useNow } from "./use-now";
 import { useOutput } from "./use-output";
-import { type Detail, helperWords, programWords } from "./words";
+import { type Detail, helperWords, lasting, programWords, size } from "./words";
 
 /** A terminal, whose cursor blinks while something runs in it (the drawing is Lucide's). */
 export function RunsIcon({ on, className }: { on?: boolean; className?: string }) {
@@ -34,6 +39,7 @@ export function RunsIcon({ on, className }: { on?: boolean; className?: string }
 
 export function StateIcon({ p, still, className }: { p: Entry; still: boolean; className?: string }) {
   const cls = cn("size-4", className);
+  if (isHelper(p) && isFlow(p)) return <FlowStateIcon state={p.state} still={still} className={cls} />;
   if (isHelper(p)) return <HelperStateIcon h={p} still={still} className={cls} />;
   const icon = runs(p) ? <RunsIcon on={p.state === "running" && !still} className={cls} />
     : p.state === "done" ? <CheckIcon className={cls} aria-hidden />
@@ -45,59 +51,50 @@ export function StateIcon({ p, still, className }: { p: Entry; still: boolean; c
 
 /** A command's first line, or what a helper was asked. */
 export const firstLine = (p: Entry) => (isHelper(p) ? `${p.name ? `${p.name}: ` : ""}${p.task}` : p.command.trimStart().split("\n")[0]!);
-export const wordsOf = (p: Entry, now: number, detail?: Detail) => (isHelper(p) ? helperWords(p, now, detail) : programWords(p, now));
+export const wordsOf = (p: Entry, now: number, detail?: Detail) => {
+  if (!isHelper(p)) return programWords(p, now);
+  // (In the strip a line has little room.)
+  if (isFlow(p) && detail === "state") return runs(p) ? lasting(now - p.began) : helperWords(p, now, detail);
+  return isFlow(p) ? flowWords(p, now, detail === "all" ? size : undefined) : helperWords(p, now, detail);
+};
 const whole = (p: Entry) => (isHelper(p) ? p.task : p.command);
 
-interface PanelProps { id: string; list: readonly Entry[]; /** The one that is open. */ shown: string | null; /** It was opened from the conversation: there is no list to go back to on a phone. */ direct: boolean; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
-export function ProgramsPanel({ id, list, shown, direct, off, compact, onClose }: PanelProps) {
+interface PanelProps { id: string; list: readonly Entry[]; /** All of them, also those of workflows. */ helpers: readonly PlacedHelper[] | null; /** The helper of the open workflow whose steps are open. */ inside: string | null; /** The one that is open. */ shown: string | null; /** It was opened from the conversation: there is no list to go back to on a phone. */ direct: boolean; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
+export function ProgramsPanel({ id, list, helpers, shown, inside, direct, off, compact, onClose }: PanelProps) {
   /** Whether those that have ended are unfolded; null: nobody chose yet. Kept here, for the way back from one of them. */
   const [over, setOver] = useState<boolean | null>(null);
   const now = useNow(list.some(runs) ? 1000 : 20_000);
   // One that isn't in the list any more has nothing to show.
   const one = list.find((p) => p.id === shown);
+  const flow = one && isHelper(one) && isFlow(one) ? one : null;
+  const grown = useFlow(id, flow?.id ?? null, !off);
+  // The list only has the newest helpers, and the tree all of them.
+  const within = useMemo(() => {
+    if (!flow || !inside) return null;
+    const n = grown.tree && findIn(grown.tree, inside)?.twig.n;
+    return n ? helperOf(n) : (helpers?.find((h) => h.id === inside) ?? null);
+  }, [flow, inside, grown.tree, helpers]);
+  const title = within ?? one;
   const back = compact || one;
   const toList = !!one && !(compact && direct);
   useBackCloses(compact && toList, () => showOne(null), 1);
-  useBeforeEscape(compact, () => toList && (showOne(null), true));
+  useBackCloses(compact && !!within, () => showHelper(null), 2);
+  useBeforeEscape(compact, () => (within ? (showHelper(null), true) : toList && (showOne(null), true)));
   return (
     <div className="file-view" data-compact={compact || undefined}>
       <header className="file-head">
-        {back && <Tool label="Back" big={compact} onClick={toList ? () => showOne(null) : onClose}><ArrowLeftIcon className={compact ? "size-5" : "size-[18px]"} /></Tool>}
-        <div className={cn("file-name", one && "remote-in")} key={one?.id ?? ""}>
-          <h2 className={cn("file-name-title", one && !isHelper(one) && "font-mono !text-[13px] !font-normal")} title={one && whole(one)}>{one ? firstLine(one) : panelTitle(list.some(isHelper), list.some((p) => !isHelper(p)))}</h2>
+        {back && <Tool label="Back" big={compact} onClick={within ? () => showHelper(null) : toList ? () => showOne(null) : onClose}><ArrowLeftIcon className={compact ? "size-5" : "size-[18px]"} /></Tool>}
+        <div className={cn("file-name", title && "remote-in")} key={title?.id ?? ""}>
+          <h2 className={cn("file-name-title", title && !isHelper(title) && "font-mono !text-[13px] !font-normal")} title={title && whole(title)}>{title ? firstLine(title) : panelTitle(list.some(isHelper), list.some((p) => !isHelper(p)))}</h2>
         </div>
         {!compact && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
       </header>
-      {one ? <One key={one.id} id={id} p={one} now={now} off={off} /> : <List id={id} list={list} now={now} off={off} unfolded={over} onUnfold={setOver} onOpen={showOne} />}
+      {flow ? <FlowOne key={flow.id} id={id} f={flow} grown={grown} within={within} now={now} off={off} compact={compact} /> : one ? <One key={one.id} id={id} p={one} now={now} off={off} /> : <List id={id} list={list} now={now} off={off} unfolded={over} onUnfold={setOver} onOpen={showOne} />}
     </div>
   );
 }
 
 // ---- the list ----
-
-/** One that ends stays where it is for a moment, to see how it went, and then goes to the others that have ended. */
-const STAYS_MS = 2000, FOLDS_MS = 220;
-export function useLeaving(list: readonly Entry[]) {
-  const ran = useRef(new Set(list.filter(runs).map((p) => p.id)));
-  const [left, setLeft] = useState<Record<string, "stays" | "folds">>({});
-  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  useEffect(() => {
-    const later = (ms: number, f: () => void) => void timers.current.add(setTimeout(f, ms));
-    for (const p of list) {
-      if (runs(p)) ran.current.add(p.id);
-      else if (ran.current.delete(p.id)) {
-        setLeft((l) => ({ ...l, [p.id]: "stays" }));
-        later(STAYS_MS, () => setLeft((l) => ({ ...l, [p.id]: "folds" })));
-        later(STAYS_MS + FOLDS_MS, () => setLeft(({ [p.id]: _, ...l }) => l));
-      }
-    }
-  }, [list]);
-  useEffect(() => {
-    const all = timers.current;
-    return () => all.forEach(clearTimeout);
-  }, []);
-  return { above: (p: Entry) => runs(p) || ran.current.has(p.id) || p.id in left, folds: (p: Entry) => left[p.id] === "folds" };
-}
 
 function List({ id, list, now, off, unfolded, onUnfold, onOpen }: { id: string; list: readonly Entry[]; now: number; off: boolean; unfolded: boolean | null; onUnfold: (open: boolean) => void; onOpen: (program: string) => void }) {
   const { above, folds } = useLeaving(list);
@@ -151,14 +148,52 @@ function Row({ id, p, now, off, onOpen }: { id: string; p: Entry; now: number; o
 
 // ---- one of them ----
 
+/** `short`: without what it read and wrote. */
+const Bar = ({ id, p, now, off, short }: { id: string; p: Entry; now: number; off: boolean; short?: boolean }) => (
+  <div className="flex h-11 shrink-0 items-center gap-2.5 border-b pr-2 pl-[18px] text-[13px] text-muted-foreground tabular-nums">
+    <StateIcon p={p} still={off} />
+    <span role="status" className="min-w-0 flex-1 truncate">{wordsOf(p, now, short ? undefined : "all")}</span>
+    {runs(p) && <Stop id={id} p={p} off={off} />}
+  </div>
+);
+
+/** So long a helper slides away. */
+const LEAVES_MS = 240;
+/** A workflow: its tree, and one of its helpers in front of it. The tree stays as it is meanwhile. */
+function FlowOne({ id, f, grown, within, now, off, compact }: { id: string; f: PlacedFlow; grown: ReturnType<typeof useFlow>; within: PlacedHelper | null; now: number; off: boolean; compact: boolean }) {
+  const [kept, setKept] = useState(within);
+  if (within && within !== kept) setKept(within);
+  const there = !!within;
+  useEffect(() => {
+    if (there) return;
+    const t = setTimeout(() => setKept(null), LEAVES_MS);
+    return () => clearTimeout(t);
+  }, [there]);
+  const h = within ?? kept;
+  // One from before there were trees: its steps are all there is.
+  const plain = grown.came && !grown.nodes && !grown.trouble;
+  return (
+    <div className="flow-panes remote-in" data-front={there || undefined} data-compact={compact || undefined}>
+      <div className="flow-pane" inert={there}>
+        <Bar id={id} p={f} now={now} off={off} short={compact} />
+        <div className="min-h-0 flex-1">{plain ? <HelperView id={id} h={f} off={off} /> : <FlowTree f={f} grown={grown} off={off} compact={compact} inside={within?.id ?? null} onOpen={showHelper} />}</div>
+      </div>
+      <div className="flow-pane flow-front" inert={!there}>
+        {h && (
+          <>
+            <Bar key={h.id} id={id} p={h} now={now} off={off} />
+            <div className="min-h-0 flex-1"><HelperView key={h.id} id={id} h={h} off={off} /></div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function One({ id, p, now, off }: { id: string; p: Entry; now: number; off: boolean }) {
   return (
     <div className="remote-in flex min-h-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-2.5 border-b pr-2 pl-[18px] text-[13px] text-muted-foreground tabular-nums">
-        <StateIcon p={p} still={off} />
-        <span role="status" className="min-w-0 flex-1 truncate">{wordsOf(p, now, "all")}</span>
-        {runs(p) && <Stop id={id} p={p} off={off} />}
-      </div>
+      <Bar id={id} p={p} now={now} off={off} />
       <div className="min-h-0 flex-1">{isHelper(p) ? <HelperView id={id} h={p} off={off} /> : <Writes id={id} p={p} off={off} />}</div>
     </div>
   );

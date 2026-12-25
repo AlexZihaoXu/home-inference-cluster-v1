@@ -16,6 +16,7 @@ import { remote } from "./calls";
 import { commandOf, OFF, withOff } from "./commands";
 import { FilesPanel } from "./Files";
 import { type Changed, changedBy, sameChanged } from "./finder";
+import { topLevel } from "./flow";
 import { byCall, panelTitle } from "./helpers";
 import { HasHelpersContext, HelpersContext, type Helping } from "./HelperSteps";
 import { closePanel, endPanel, openOne, tellPanel, usePanel, type View } from "./panel";
@@ -80,8 +81,8 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
   // The buttons for the panel are in the top bar (SessionHead).
   const { programs, helpers } = live;
   /** What is at work beside the conversation. The lists show the last one first, so the helpers are above the commands. */
-  const beside = useMemo<readonly Entry[] | null>(() => (programs || helpers ? [...(programs ?? []), ...(helpers ?? [])] : null), [programs, helpers]);
-  const { open: panel, one, direct, ...some } = usePanel(id);
+  const beside = useMemo<readonly Entry[] | null>(() => (programs || helpers ? [...(programs ?? []), ...topLevel(helpers ?? [])] : null), [programs, helpers]);
+  const { open: panel, one, helper, direct, ...some } = usePanel(id);
   /** What it shows, also while it slides closed. */
   const view = useRef<View>("files");
   if (panel) view.current = panel;
@@ -131,8 +132,8 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
     }),
   );
   const answering = useMemo<Answering>(() => ({ answer: open ? answerIt : null, where }), [open, answerIt, where]);
-  const showHelper = useStable((helper: string) => openOne(id, helper));
-  const helping = useMemo<Helping>(() => ({ byCall: byCall(helpers), still: offline || broken, open: offline ? null : showHelper }), [helpers, offline, broken, showHelper]);
+  const showHelper = useStable((one: string, helper?: string) => void openOne(id, one, helper));
+  const helping = useMemo<Helping>(() => ({ session: id, byCall: byCall(helpers), still: offline || broken, open: offline ? null : showHelper }), [id, helpers, offline, broken, showHelper]);
   const interrupt = useStable(() => remote.interrupt(id).then(() => {}, (err: Error) => {
     notify(err.message);
     throw err;
@@ -192,7 +193,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                 </p>
               ) : live.replies ? (
                 <div>
-                  <Strip id={id} list={beside ?? []} off={broken} />
+                  <Strip id={id} list={beside ?? []} off={broken} onOpen={showHelper} />
                   <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={commands} files={live.files} onSend={submit} onStop={stop} />
                 </div>
               ) : null}
@@ -204,7 +205,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
       <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : panelTitle(some.helpers, some.commands)} onClose={closePanel}>
         {(compact) => view.current === "files"
           ? <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
-          : <ProgramsPanel id={id} list={beside ?? []} shown={one} direct={direct} off={broken || offline} compact={compact} onClose={closePanel} />}
+          : <ProgramsPanel id={id} list={beside ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} off={broken || offline} compact={compact} onClose={closePanel} />}
       </PanelHost>
     </div>
   );

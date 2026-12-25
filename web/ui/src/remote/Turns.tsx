@@ -18,7 +18,8 @@ import { picturesOf } from "./pictures";
 import { Pictures, PicturesContext, placesOf } from "./SeenPictures";
 import { AnsweringContext, Question } from "./Question";
 import { apart, type Attached, blocksOf, type Turn } from "./session";
-import { partsOf } from "./helpers";
+import { FlowStep } from "./FlowSteps";
+import { isFlowStep, partsOf } from "./helpers";
 import { HasHelpersContext, HelperSteps } from "./HelperSteps";
 import { ToolLine } from "./Steps";
 import type { NoteItem, TextItem, ThinkingItem, ToolItem, UserItem } from "./types";
@@ -72,7 +73,7 @@ const TurnView = memo(function TurnView({ turn, sep, far, landed, done, rests }:
     <Appears key={s.id} on={landed}>
       {(fresh) => (
         <>
-          <ToolLine item={s} fresh={fresh} />
+          {helpers && isFlowStep(s) ? <FlowStep item={s} fresh={fresh} /> : <ToolLine item={s} fresh={fresh} />}
           {/* What pi looked at, small and under the step that did. */}
           {!!s.images && <Pictures places={placesOf([s])} small />}
         </>

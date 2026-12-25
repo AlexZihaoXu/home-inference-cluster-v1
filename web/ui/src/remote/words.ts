@@ -88,8 +88,8 @@ export function helperWords(h: PlacedHelper, now = Date.now(), detail: Detail = 
     default: return `Failed after ${lasting(h.ms)}${more}`;
   }
 }
-/** Beside its step in the conversation: "4 steps, 32 s". */
-export const helperCount = (h: Pick<PlacedHelper, "steps">, ms: number): string => [h.steps ? stepsOf(h.steps) : "", lastingExact(ms)].filter(Boolean).join(", ");
+/** Beside its step in the conversation: "4 steps, 32 s". `ms`: null when that stands elsewhere. */
+export const helperCount = (h: Pick<PlacedHelper, "steps">, ms: number | null): string => [h.steps ? stepsOf(h.steps) : "", ms === null ? "" : lastingExact(ms)].filter(Boolean).join(", ");
 
 /** Tokens: "840", "3.4k", "34k", "1.2M". */
 export function size(n: number): string {

@@ -5,8 +5,8 @@ import { useLayoutEffect, useRef } from "react";
 export const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Rows glide to their new places, and new ones ease in, when `order` changes, which has their keys, one in a line. Not when the list
- * opens. `height`: all are as high as this, and maybe not all are drawn. */
-export function useGlide(order: string, height?: number) {
+ * opens. `height`: all are as high as this, or each begins there, and maybe not all are drawn. */
+export function useGlide(order: string, height?: number | readonly number[]) {
   const ref = useRef<HTMLDivElement>(null);
   const was = useRef<Map<string, number> | null>(null);
   useLayoutEffect(() => {
@@ -14,7 +14,7 @@ export function useGlide(order: string, height?: number) {
     if (!area) return;
     const rows = [...area.querySelectorAll<HTMLElement>("[data-key]")];
     const from = area.getBoundingClientRect().top - area.scrollTop;
-    const now = new Map(height ? order.split("\n").map((key, i) => [key, i * height]) : rows.map((el) => [el.dataset.key!, el.getBoundingClientRect().top - from]));
+    const now = new Map(height ? order.split("\n").map((key, i) => [key, typeof height === "number" ? i * height : height[i]!]) : rows.map((el) => [el.dataset.key!, el.getBoundingClientRect().top - from]));
     const inSight = (y: number) => y + from > -50 && y + from < window.innerHeight;
     const before = was.current;
     was.current = now;

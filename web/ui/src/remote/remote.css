@@ -45,7 +45,7 @@
 .remote-out-cut { padding-bottom: 6px; font-family: var(--font-sans); color: var(--muted-foreground); }
 
 /* pi doesn't work, or can't be seen: what looks as if it were going on stands still. A helper in the background can still be at it. */
-[data-still] :is(.animate-spin, .searching, .shimmer-text, [data-writes] *, [data-scans] *, [data-helps] *, .hourglass, [data-thinks], [data-thinks] *):not([data-lives] *) { animation: none; }
+[data-still] :is(.animate-spin, .searching, .shimmer-text, [data-writes] *, [data-scans] *, [data-helps] *, [data-flows] *, .hourglass, [data-thinks], [data-thinks] *):not([data-lives] *) { animation: none; }
 [data-still] .shimmer-text:not([data-lives] *) { color: inherit; background: none; }
 
 /* ---- a question ---- */
@@ -144,3 +144,72 @@ li:not(:last-child) .remote-strip-out { border-bottom: 1px solid var(--border); 
 .remote-pictures-small .remote-picture-wait { width: 168px; height: 104px; border-radius: 10px; }
 /* What is clear in a picture is seen as such, in both modes. */
 .remote-picture { border: 1px solid var(--border); }
+
+/* ---- workflows ---- */
+/* Its parts light up one after the other. */
+[data-flows] > * { animation: flow-lights 2.4s ease-in-out infinite; }
+[data-flows] > :nth-child(2) { animation-delay: 0.3s; }
+[data-flows] > :nth-child(3) { animation-delay: 0.6s; }
+[data-flows] > :nth-child(4) { animation-delay: 0.9s; }
+[data-flows] > :nth-child(5) { animation-delay: 1.2s; }
+@keyframes flow-lights { 0%, 55%, 100% { opacity: 1; } 25% { opacity: 0.35; } }
+/* A branch where something happens. As large as the icons, with the dot in its middle. */
+.flow-dot { display: grid; place-items: center; }
+.flow-dot::before { content: ""; width: 8px; height: 8px; border-radius: 999px; background: var(--ring); }
+.flow-dot[data-on]::before { animation: remote-pulse 1.8s ease-in-out infinite; }
+/* How far an item is on its way through the steps. */
+.flow-pips { display: flex; gap: 3px; }
+.flow-pips > i { width: 9px; height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 15%, transparent); transition: background-color 300ms; }
+.flow-pips > [data-is="over"] { background: var(--muted-foreground); }
+.flow-pips > [data-is="now"] { background: var(--ring); }
+.flow-pips > [data-is="failed"] { background: var(--destructive); }
+.flow-pips > [data-is="stopped"] { background: color-mix(in srgb, var(--muted-foreground) 60%, transparent); }
+.flow-line > .flow-number { margin-right: -2px; }
+.flow-number { flex-shrink: 0; min-width: 1ch; font-size: 13px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+
+/* In the conversation and in the strip. */
+.flow-sketch > ul { margin-left: 6px; padding-left: 10px; border-left: 2px solid var(--border); }
+.remote-strip-out .flow-sketch > ul { margin-left: 0; padding-left: 0; border-left: 0; }
+.flow-below { margin-left: 12px; padding-left: 8px; border-left: 2px solid var(--border); }
+@media (max-width: 639px) { .flow-below { padding-left: 1px; } }
+.flow-line {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 4px 6px; border-radius: 8px;
+  font-size: 14px; line-height: 20px; text-align: left; color: var(--muted-foreground); outline: none; transition: background-color 150ms, color 150ms;
+}
+button.flow-line:focus-visible, .flow-beside:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ring) 50%, transparent); }
+@media (hover: hover) { button.flow-line:enabled:hover { background: color-mix(in srgb, var(--muted) 60%, transparent); color: var(--foreground); } }
+.flow-beside { display: grid; flex-shrink: 0; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--muted-foreground); outline: none; transition: background-color 150ms, color 150ms; }
+.flow-beside:hover { background: var(--accent); color: var(--foreground); }
+@media (hover: none) { .flow-beside { position: relative; } .flow-beside::after { content: ""; position: absolute; inset: -8px; } }
+
+/* In the panel: the tree, and a helper in front of it (as a file in front of its folders, finder.css). */
+.flow-panes { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.flow-pane { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--card); }
+.flow-front { visibility: hidden; opacity: 0; transition: opacity 120ms ease-out, visibility 0s 120ms; }
+.flow-panes[data-compact] .flow-front { opacity: 1; transform: translateX(100%); transition: transform 200ms ease-in, visibility 0s 200ms; }
+.flow-panes[data-front] .flow-front { visibility: visible; opacity: 1; transition: opacity 120ms ease-out; }
+.flow-panes[data-compact][data-front] .flow-front { transform: none; transition: transform 240ms cubic-bezier(0.33, 1, 0.68, 1); }
+.flow-scroll { height: 100%; overflow: hidden auto; overscroll-behavior: contain; padding: 6px 0 calc(24px + env(safe-area-inset-bottom)) 10px; scrollbar-gutter: stable; container-type: inline-size; }
+.flow-scroll[data-compact] { padding-inline: 8px; scrollbar-gutter: auto; }
+.flow-tree { --in: 15px; }
+.flow-row {
+  position: relative; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 calc(4px + var(--depth) * var(--in)); border-radius: 8px;
+  font-size: 14px; line-height: 20px; color: var(--muted-foreground); outline: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.flow-row[data-opens] { cursor: pointer; }
+@media (hover: hover) { .flow-row[data-opens]:hover { background: var(--accent); } }
+.flow-row:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+.flow-row[data-kind="phase"] { font-weight: 500; color: var(--foreground); }
+.flow-row[data-kind="phase"] .tabular-nums { font-weight: 400; color: var(--muted-foreground); }
+.flow-chevron { flex-shrink: 0; width: 14px; height: 14px; color: var(--muted-foreground); }
+.flow-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Which branch a row is on: a line for each, below its chevron. */
+.flow-guides {
+  position: absolute; inset-block: 0; left: 4px; width: calc(var(--depth) * var(--in)); pointer-events: none;
+  background: repeating-linear-gradient(to right, transparent 0 6px, color-mix(in srgb, var(--foreground) 14%, transparent) 6px 7px, transparent 7px var(--in));
+}
+@container (max-width: 359px) { .flow-tokens { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-flows] > *, .flow-dot::before { animation: none !important; }
+  .flow-pips > i, .flow-panes .flow-front { transition: none !important; }
+}

@@ -61,7 +61,7 @@ test("several, with commands: how many work, wait, and how they went", () => {
 
 test("its own word counts, and its step's when the list doesn't have it", () => {
   expect([stateOfAsked(asks("1", { state: "ok" }), h("a", "running")), stateOfAsked(asks("1"), undefined), stateOfAsked(asks("1", { state: "ok" }), undefined), stateOfAsked(asks("1", { state: "error" }), undefined)]).toEqual(["running", "running", "done", "failed"]);
-  expect([...byCall([h("a", "done", { call: "1" }), h("b")]).keys()]).toEqual(["1"]);
+  expect([...byCall([h("a", "done", { call: "1" }), h("b"), h("c", "done", { call: "2", workflow: "w1" })]).keys()]).toEqual(["1"]);
 });
 
 test("steps come whole each time: the same ones stay the same, and what pi leaves out since stays here", () => {
@@ -79,7 +79,7 @@ test("steps come whole each time: the same ones stay the same, and what pi leave
 });
 
 const html = (items: ToolItem[], helpers: PlacedHelper[] | null, open = true) => renderToStaticMarkup(
-  <HasHelpersContext.Provider value><HelpersContext.Provider value={{ byCall: byCall(helpers), still: false, open: open ? () => {} : null }}><HelperSteps items={items} fresh={false} /></HelpersContext.Provider></HasHelpersContext.Provider>,
+  <HasHelpersContext.Provider value><HelpersContext.Provider value={{ session: "s", byCall: byCall(helpers), still: false, open: open ? () => {} : null }}><HelperSteps items={items} fresh={false} /></HelpersContext.Provider></HasHelpersContext.Provider>,
 );
 test("in the conversation: what it was asked, what it does now, and nothing of what pi sent as HTML", () => {
   const one = html([asks("1")], [h("a", "running", { call: "1", task: "Look <b>there</b>", steps: 4, now: { tool: "read", what: "src/auth.ts" }, began: Date.now() })]);

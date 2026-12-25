@@ -1,5 +1,6 @@
 // One step of pi, in the look of the web chat's steps (WebSteps.tsx). Web searches and pages are drawn by those themselves.
 
+import { FlowIcon } from "@/components/icons/FlowIcon";
 import { FolderTreeIcon } from "@/components/icons/FolderTreeIcon";
 import { HelperIcon } from "@/components/icons/HelperIcon";
 import { ScanTextIcon } from "@/components/icons/ScanTextIcon";
@@ -12,6 +13,7 @@ import { seconds } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 import { EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, GlobeIcon, LibraryIcon, LoaderCircleIcon, SearchIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { flowVerb } from "./flow";
 import { askedWords, VERBS } from "./helpers";
 import { Draft, Output } from "./Output";
 import type { Tool, ToolItem } from "./types";
@@ -23,7 +25,7 @@ const MONITOR: [string, string, string] = ["Beginning to watch", "Watching", "Co
 const isMonitor = (item: ToolItem) => item.tool === "other" && item.name === "monitor";
 /** And the one for the artifacts in HIC. */
 const isArtifact = (item: ToolItem) => item.tool === "other" && item.name === "artifact";
-const ASKS: [string, string, string] = [askedWords("running"), askedWords("done"), askedWords("failed")];
+const ASKS: Record<Asks, [string, string, string]> = { agent: [askedWords("running"), askedWords("done"), askedWords("failed")], workflow: [flowVerb("running"), flowVerb("done"), flowVerb("failed")] };
 const PATHS: ReadonlySet<Tool> = new Set(["read", "edit", "write", "list"]);
 
 /** A command that runs this long shows what it writes; one that is done goes on showing it this long. */
@@ -33,8 +35,9 @@ const CLOSES_MS = 900;
 const LONG = 48;
 const int = (n: number) => n.toLocaleString("en-US");
 
-/** `asks`: it gives a task to a helper, of which nothing more is known (HelperSteps.tsx). */
-export const ToolLine = memo(function ToolLine({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: boolean }) {
+/** It gives a task to a helper, or several to a workflow, of which nothing more is known (HelperSteps.tsx, FlowSteps.tsx). */
+type Asks = "agent" | "workflow";
+export const ToolLine = memo(function ToolLine({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: Asks }) {
   return item.tool === "search" || item.tool === "page" ? <WebLine item={item} fresh={fresh} /> : <Line item={item} fresh={fresh} asks={asks} />;
 });
 
@@ -57,18 +60,18 @@ export function ToolIcon({ tool, on, fresh, className: cls }: { tool: Tool; on: 
   }
 }
 
-function Icon({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: boolean }) {
+function Icon({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: Asks }) {
   const cls = "size-3.5 shrink-0";
   if (item.state === "error") return <TriangleAlertIcon className={cls} aria-hidden />;
   const on = item.state === "running";
   if (item.writing && item.tool !== "other") return <WritingIcon on className={cls} />;
-  if (asks) return <HelperIcon on={on} className={cls} />;
+  if (asks) return asks === "workflow" ? <FlowIcon on={on} className={cls} /> : <HelperIcon on={on} className={cls} />;
   if (isMonitor(item)) return <EyeIcon className={cls} aria-hidden />;
   if (isArtifact(item)) return <LibraryIcon className={cn(cls, on && "searching")} aria-hidden />;
   return <ToolIcon tool={item.tool} on={on} fresh={fresh} className={cls} />;
 }
 
-export function What({ item, asks }: { item: ToolItem; asks?: boolean }): ReactNode {
+export function What({ item, asks }: { item: ToolItem; asks?: Asks }): ReactNode {
   const artifact = isArtifact(item) ? artifactWords(item.what ?? "") : null;
   const what = artifact?.about ?? item.what ?? "";
   if (item.tool === "run" || isMonitor(item)) return <span className="min-w-0 truncate font-mono text-[13px]">{what.trimStart().split("\n")[0]}</span>;
@@ -100,12 +103,12 @@ function useWritten(item: ToolItem): { out: string; cut?: boolean; draft: boolea
   return { ...kept, draft: true };
 }
 
-function Line({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: boolean }) {
+function Line({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: Asks }) {
   const running = item.state === "running";
   const tool = item.tool as keyof typeof VERBS;
   const artifact = isArtifact(item) ? artifactWords(item.what ?? "") : null;
   // A command that is still being written doesn't run yet.
-  const verb = item.writing && tool === "run" ? (item.what ? "Writing" : "Writing a command") : (artifact ? artifact.words : isMonitor(item) ? MONITOR : asks ? ASKS : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
+  const verb = item.writing && tool === "run" ? (item.what ? "Writing" : "Writing a command") : item.writing && asks === "workflow" ? "Writing a workflow" : (artifact ? artifact.words : isMonitor(item) ? MONITOR : asks ? ASKS[asks] : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
   const what = artifact ? artifact.about : item.what || (tool === "other" && !asks ? item.name : "");
   const { out, cut, draft } = useWritten(item);
   const long = !!item.what && (item.what.length > LONG || item.what.includes("\n"));

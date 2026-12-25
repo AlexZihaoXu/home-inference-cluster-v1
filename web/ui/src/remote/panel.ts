@@ -16,10 +16,12 @@ export interface Panel {
   running: number | null;
   /** The command or helper that is open in it. */
   one: string | null;
+  /** Of a workflow: its helper that is open in front of the tree. */
+  helper: string | null;
   /** It was opened from the conversation, and not from the list. */
   direct: boolean;
 }
-const NONE: Panel = { session: null, open: null, commands: false, helpers: false, running: null, one: null, direct: false };
+const NONE: Panel = { session: null, open: null, commands: false, helpers: false, running: null, one: null, helper: null, direct: false };
 let now = NONE;
 const listeners = new Set<() => void>();
 function set(next: Panel) {
@@ -43,11 +45,13 @@ export function tellPanel(session: string, list: readonly Entry[] | null) {
 /** The page of a session is gone, or it's offline. */
 export const endPanel = (session: string) => now.session === session && set(NONE);
 /** The other one takes its place. */
-export const togglePanel = (session: string, view: View) => now.session === session && set(now.open === view ? { ...now, open: null } : { ...now, open: view, one: null, direct: false });
+export const togglePanel = (session: string, view: View) => now.session === session && set(now.open === view ? { ...now, open: null } : { ...now, open: view, one: null, helper: null, direct: false });
 /** One of the list; null: the list itself. */
-export const showOne = (one: string | null) => set({ ...now, one, direct: false });
-/** One of them, from where the conversation tells of it. */
-export const openOne = (session: string, one: string) => now.session === session && set({ ...now, open: "commands", one, direct: true });
+export const showOne = (one: string | null) => set({ ...now, one, helper: null, direct: false });
+/** One of the helpers of the workflow that is open; null: its tree. */
+export const showHelper = (helper: string | null) => set({ ...now, helper });
+/** One of them, or a helper of a workflow, from where the conversation tells of it. */
+export const openOne = (session: string, one: string, helper: string | null = null) => now.session === session && set({ ...now, open: "commands", one, helper, direct: true });
 /** What it showed stays, for as long as it slides away. */
 export const closePanel = () => set({ ...now, open: null });
 

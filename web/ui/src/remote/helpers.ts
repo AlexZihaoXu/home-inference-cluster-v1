@@ -18,6 +18,9 @@ export const VERBS: Record<Exclude<Tool, "search" | "page">, [string, string, st
 /** The step that gives a task to a helper. Only asked where pi's package has them: another tool could have this name. */
 export const isAsking = (i: Item): i is ToolItem => i.kind === "tool" && i.tool === "other" && i.name === "agent";
 
+/** The step that begins a workflow. */
+export const isFlowStep = (i: Item): i is ToolItem => i.kind === "tool" && i.tool === "other" && i.name === "workflow";
+
 /** Steps, where helpers that were asked one after the other are one. */
 export type Part<T extends Item> = { key: string; asked: ToolItem[] } | { key: string; step: T };
 export function partsOf<T extends Item>(steps: readonly T[], helpers: boolean): Part<T>[] {
@@ -31,8 +34,8 @@ export function partsOf<T extends Item>(steps: readonly T[], helpers: boolean): 
   return out;
 }
 
-/** By the step that started each. */
-export const byCall = (list: readonly PlacedHelper[] | null): ReadonlyMap<string, PlacedHelper> => new Map((list ?? []).flatMap((h) => (h.call === undefined ? [] : [[h.call, h] as const])));
+/** By the step that started each. (Those of a workflow were started by the script.) */
+export const byCall = (list: readonly PlacedHelper[] | null): ReadonlyMap<string, PlacedHelper> => new Map((list ?? []).flatMap((h) => (h.call === undefined || h.workflow ? [] : [[h.call, h] as const])));
 
 /** How a helper is: by its own word, or, when pi's list doesn't have it (any more), by its step. */
 export const stateOfAsked = (item: ToolItem, h: Helper | undefined): Helper["state"] => h?.state ?? (item.state === "running" ? "running" : item.state === "error" ? "failed" : "done");

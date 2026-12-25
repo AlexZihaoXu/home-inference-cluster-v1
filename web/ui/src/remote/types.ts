@@ -32,8 +32,15 @@ export interface Program { id: string; command: string; state: "running" | "stop
 export interface Placed extends Program { began: number }
 /** A helper: another agent that pi gave a task of its own. `name`: which kind. `waiting`: for its turn, as only a few work at once. `now`: its
  * step at the moment. `ms`: how long it works, or worked. `call`: the step in the conversation that started it. */
-export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; now?: { tool: Tool; what: string }; background?: boolean; call?: string }
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; now?: { tool: Tool; what: string }; background?: boolean; call?: string; /** The workflow that it belongs to. */ workflow?: string; /** It's a workflow itself: a script that has helpers work in steps. `task` is what it's about. */ flow?: FlowCount }
+/** The phase it's in, and how many of its helpers are how far. `failed`: also those that were stopped. */
+export interface FlowCount { phase?: string; total: number; done: number; failed: number; running: number; waiting: number }
 export interface PlacedHelper extends Helper { began: number }
+/** A piece of a workflow's tree. `parallel`: all of its items at once. `pipeline`: each item goes through the steps on its own; `steps` is how many
+ * there are, and `step` which one something belongs to, or an item is at. `helper`: its id, once it has begun.
+ * `count`: the helpers below a branch, also those that were left out; `n`: how many parts a group was given, also those that needed no helper. */
+export interface FlowNode { id: string; parent?: string; kind: "phase" | "parallel" | "pipeline" | "item" | "helper"; title: string; state: Helper["state"]; helper?: string; step?: number; ms?: number; steps?: number; tokens?: number; now?: Helper["now"]; error?: string; count?: Omit<FlowCount, "phase">; n?: number }
+export interface PlacedNode extends FlowNode { ms: number; began: number }
 /** Whatever is at work beside the conversation. */
 export type Entry = Placed | PlacedHelper;
 

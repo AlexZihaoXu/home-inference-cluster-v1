@@ -16,21 +16,21 @@ import type { PlacedHelper, ToolItem } from "./types";
 import { useNow } from "./use-now";
 import { helperCount } from "./words";
 
-/** `still`: nothing is heard of pi just now. `open`: shows what one did; null: that can't be asked. */
-export interface Helping { byCall: ReadonlyMap<string, PlacedHelper>; still: boolean; open: ((id: string) => void) | null }
+/** `still`: nothing is heard of pi just now. `open`: shows what one did, also one of a workflow; null: that can't be asked. */
+export interface Helping { session: string; byCall: ReadonlyMap<string, PlacedHelper>; still: boolean; open: ((id: string, helper?: string) => void) | null }
 export const HelpersContext = createContext<Helping | null>(null);
 /** Whether pi's package has helpers. Apart from the others, as this one never changes. */
 export const HasHelpersContext = createContext(false);
 
 /** What was open stays for a moment once all are done, as a command's output does. */
-const CLOSES_MS = 1500;
+export const CLOSES_MS = 1500;
 
 export function HelperSteps({ items, fresh }: { items: readonly ToolItem[]; fresh: boolean }) {
   const helping = useContext(HelpersContext);
   const all = items.map((item) => ({ item, h: helping?.byCall.get(item.id) }));
   if (all.length > 1) return <Group all={all} helping={helping} />;
   const { item, h } = all[0]!;
-  return h && helping ? <div data-lives={(runs(h) && !helping.still) || undefined}><Single h={h} helping={helping} /></div> : <ToolLine item={item} fresh={fresh} asks />;
+  return h && helping ? <div data-lives={(runs(h) && !helping.still) || undefined}><Single h={h} helping={helping} /></div> : <ToolLine item={item} fresh={fresh} asks="agent" />;
 }
 
 /** How far it is. It counts on by itself between two messages. */
@@ -114,15 +114,20 @@ function Group({ all, helping }: { all: readonly Asked[]; helping: Helping | nul
 
 /** One of several: its task, and below what it does while it works. */
 function One({ item, h, helping }: Asked & { helping: Helping | null }) {
-  const still = helping?.still ?? true;
-  const live = h ? runs(h) : item.state === "running";
   const open = h && helping?.open;
+  return <HelperLine h={h} state={stateOfAsked(item, h)} task={item.what} still={helping?.still ?? true} onOpen={open ? () => open(h.id) : null} />;
+}
+
+/** `state`, `task`: of one that isn't known (any more). `error`: why it failed. */
+export function HelperLine({ h, state = h?.state ?? "done", task, error, before, still, onOpen }: { h: PlacedHelper | undefined; state?: PlacedHelper["state"]; task?: string; error?: string; before?: React.ReactNode; still: boolean; onOpen: (() => void) | null }) {
+  const live = runs({ state });
   return (
-    <button type="button" disabled={!open} onClick={() => open && open(h.id)} title={h?.task ?? item.what} className="group/row flex w-full min-w-0 items-start gap-2 rounded-lg px-1.5 py-1 text-left text-[14px] leading-5 text-muted-foreground transition-colors outline-none enabled:hover:bg-muted/60 enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">
-      <HelperStateIcon h={h ?? { state: stateOfAsked(item, h) }} className="mt-[3px] size-3.5" />
+    <button type="button" disabled={!onOpen} onClick={onOpen ?? undefined} title={h?.task ?? task} className="group/row flex w-full min-w-0 items-start gap-2 rounded-lg px-1.5 py-1 text-left text-[14px] leading-5 text-muted-foreground transition-colors outline-none enabled:hover:bg-muted/60 enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">
+      <HelperStateIcon h={h ?? { state }} still={still} className="mt-[3px] size-3.5" />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-baseline gap-1.5">
-          <span className={cn("min-w-0 truncate", live && "text-foreground")}>{h?.name && `${h.name}: `}{h?.task ?? item.what}</span>
+          {before}
+          <span className={cn("min-w-0 truncate", live && "text-foreground")}>{h?.name && `${h.name}: `}{h?.task ?? task}</span>
           {h && !live && <Count h={h} still={still} className="remote-in pl-1" />}
         </span>
         {h && live && (
@@ -131,6 +136,7 @@ function One({ item, h, helping }: Asked & { helping: Helping | null }) {
             {h.state === "running" && <Count h={h} still={still} className="pl-1" />}
           </span>
         )}
+        {state === "failed" && error && <span className="block truncate text-[13px] leading-[18px]">{error}</span>}
       </span>
     </button>
   );
