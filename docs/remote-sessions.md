@@ -48,17 +48,17 @@ pi says:
 | `t` | Fields | When |
 |---|---|---|
 | `hello` | `v: 1`, `key`, `device {id, name, os}`, `session {id, name, folder, after}`, `state`, `facts`, `replies`, `can` | first; again after a reconnect |
-| `state` | `state: "working" \| "question" \| "idle"`, `since` | `question`: a dialog waits. `idle`: your turn or finished, `ended: "done" \| "stopped" \| "error"`. `running`: how many commands run in the background, since 1.4.0, and helpers that aren't done. `room: true`: pi summarizes the conversation |
+| `state` | `state: "working" \| "question" \| "idle"`, `since` | `question`: a dialog waits. `idle`: your turn or finished, `ended: "done" \| "stopped" \| "error"`. `running`: how many commands run in the background, since 1.4.0, and helpers that aren't done (a workflow counts as one, and its helpers not beside it). `room: true`: pi summarizes the conversation |
 | `facts` | `model`, `level`, `context {used, size}`, `name` | when one changes |
 | `snap` | `to` (viewer), `n`, `items[]`, `more`, `last` | the answer to `open`, in parts of at most 200 KB |
 | `item` | `item` | a new item, or a whole new state of one with the same `id` |
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
 | `programs` | `list [{id, command, state, ms, code, left, watched}]` | the commands in the background, all of them: when a page opens, and when one begins, ends or is over |
-| `agents` | `list [{id, name, task, state, ms, steps, tokens, now {tool, what}, background, call}]` | pi's [helpers](#helpers), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
+| `agents` | `list [{id, name, task, state, ms, steps, tokens, now {tool, what}, background, call, workflow, flow}]` | pi's [helpers](#helpers) and [workflows](#workflows), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
 | `waits` | `list [{text, cut, files}]` | the messages from HIC that pi hasn't begun with, the last 20, `files` as names, since 1.14.0: when a page opens, and when one is added or read. So a page that is loaded anew still shows them |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
-| `agent` | `to`, `id`, `items[]`, `cut`, `gone` | what a helper did, the answer to `look`: all of it each time |
+| `agent` | `to`, `id`, `items[]`, `cut`, `gone`, `tree[]`, `treeCut` | what a helper did, the answer to `look`: all of it each time. `tree` only of a [workflow](#workflows) |
 | `file` | `to`, and `folder`, `text`, `picture` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
 | `tree` | `to`, `folders [{path, fresh, list, gone, more, none}]` | what is in the open folders of a tree, then what changes ([below](#tree)) |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
@@ -79,12 +79,12 @@ The server says:
 | `stop` | `id` | like Escape |
 | `interrupt` | `id` | stops it too, and gives it at once the messages from HIC that waited, in their order. pi would put them into the input on its screen; the package takes them out of there. Without one that waits, or while pi makes room, it does nothing. Only if `can` has `interrupt` |
 | `name` | `id`, `text` | a new name for the session; pi's own name changes. Only if `can` has `name` |
-| `look` / `unlook` | `id`, and `program` with `look` | a page opened or closed the output of a command in the background, or the steps of a helper, by its id. Only if `can` has `programs`, or `agents` |
+| `look` / `unlook` | `id`, and `program` with `look` | a page opened or closed the output of a command in the background, or the steps of a helper or the tree of a workflow, by its id. Only if `can` has `programs`, or `agents` |
 | `look` | `id`, `path` | a page opened a file or folder ("" is the session's own); `unlook` ends it. Only if `can` has `browse`, as `give` |
 | `tree` | `id`, `open [path]` | these folders are open in a page's tree now, besides the session's own; again with the same `id` when others are. `unlook` ends it. Only if `can` has `tree`, as `find` |
 | `find` | `id`, `words` | files by a part of their name; `unlook` calls it off, and then there is no `ack` |
 | `give` | `id`, `to`, and `path` or `item` and `n` | bring a picture of the folder, or the nth of an item, to `POST /v1/remote/files/TO` |
-| `end` | `id`, `program` | stop that command or helper. The `ack` comes when it has ended |
+| `end` | `id`, `program` | stop that command, helper, or workflow with all its helpers. The `ack` comes when it has ended |
 | `off` | `id` | end the sharing. |
 
 Items, in order, each with `id` and `at`, and `cut` when something of it was left out:
@@ -171,6 +171,19 @@ Helpers are also in the strip and the panel, with the commands, and are stopped 
 Ids are never the same as those of commands. `agent` has the newest 100 items, at most 180 KB, and comes again when something changed, about once a second at most. `cut`: there were earlier ones; those that the page
 has already stay there. The server takes only the fields it knows, and leaves out questions. It keeps no list and no steps. What it gets from a package without `agents` in `can` it doesn't pass on.
 
+<a id="workflows"></a>
+**A workflow** is a script of pi's that has helpers work in steps. It's an entry of `agents` itself, `task` is what it's about, with `flow {phase, total, done, failed, running, waiting}`: how many of its helpers are how far (`failed`: also those
+that were stopped). Its helpers have its id as `workflow`; the strip and the list show the workflow in place of them. The step in the conversation (a `tool` item with the name `workflow`) finds it by `call`. It shows a small tree while it runs:
+of more than 6 beside each other only those at work, the others are counted. The panel has all of it, and a click on a helper opens its steps in front of the tree. The workflow can be stopped there, and each helper alone once it has begun.
+
+`tree` is a list of `{id, parent, kind, title, state, helper, step, steps, ms, tokens, now, error, count, n}` in the order of the script, parents before their children. `kind` is `phase`, `parallel` (all of its items at once), `pipeline` (each
+item goes through the steps on its own), `item` or `helper`. `helper` is the id to look at or stop, once it has begun. `steps` of a `pipeline` is how many steps it has; `step` of its `item` the one it's at, and of what hangs on that item the one
+it belongs to. `count` are the helpers below a branch, also those that were left out, and `n` how many parts a group was given, also those that needed no helper. `error` of an `item`: the script went wrong there. An `item` with a single helper is
+shown as that helper, except in a pipeline of several steps. `items` has what the script said (`note`), its error and its result (`text`), which stand below the tree. An `id` stays the same, so nothing moves while states change.
+
+The server lets through at most 600 pieces, 20 levels and 180 KB, with titles of at most 200 characters. It leaves out what has an unknown kind or state, an id that was there already, or a parent that didn't come before, with all that hangs on it;
+so there are no circles. `treeCut`: something was left out for its size.
+
 **Files of the session's folder** can be looked at, never changed. A path is relative to that folder; whatever leads out of it, also over a link, is `none` with `outside`. What is open follows the disk, which is asked once a
 second. `folder {list [{name, dir, size}], more}`: folders first, at most 1,000 entries. `text {from, del, add, size, fresh, whole, cut}` is a change to what the page has: at `from` take out `del` characters and put in `add`;
 `fresh` begins with nothing, `whole` says that it's all there now. Texts come in pieces of 64 KB up to 1 MB (`cut`: the file goes on). `picture {size, v}`: the page fetches it, again when `v` is another one.
@@ -227,7 +240,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
   `off`, `closed`, `removed` (the stream ends).
 - **The output of a command** is a stream of its own, so it ends with whoever looks: closing the page or the panel is enough. It also ends when pi's connection breaks
   off; the page asks again. Nothing of it or of the list is kept here: the server only knows how many run, while the session is live.
-- **The steps of a helper** are such a stream too, where each `agent {items, cut}` replaces what was there.
+- **The steps of a helper** are such a stream too, where each `agent {items, cut}` replaces what was there. That of a workflow has `tree` and `treeCut` too.
 - **A tree's stream** begins with `tree {id}` and the session's own folder; then come `folders {folders}`, as from pi. `tree {tree: ID, open}` says which others are open, all of them each time, and is answered at once. After a break
   there's a new id. `find {words}` gives `{hits, more}`, and is called off when the page ends the request. It's a POST so that no name stands in an address, which others on the way may write down.
 - **The other POSTs** answer once pi has: `send {text}`, `answer {item, choice}` or
