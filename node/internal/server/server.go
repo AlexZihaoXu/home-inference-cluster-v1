@@ -32,6 +32,7 @@ type Server struct {
 	WeightFP map[string]string // model id -> weights fingerprint
 	Engine   *engine.Manager
 	Stats    *stats.Collector
+	Live     *stats.Live
 	Watchdog *watchdog.Watchdog
 	Logs     *logbuf.Buffer
 	Audit    *Audit
@@ -67,6 +68,7 @@ func (s *Server) Handler() http.Handler {
 	route("GET /v1/node/load", inf, s.load)
 	route("GET /v1/node/stats", inf, s.stats)
 	route("GET /v1/node/stats/stream", inf, s.statsStream)
+	route("GET /v1/node/live", inf, s.live)
 	route("GET /v1/admin/engine", adm, s.engineStatus)
 	route("POST /v1/admin/engine/{action}", adm, s.engineAction)
 	route("GET /v1/admin/settings", adm, s.getSettings)
@@ -76,7 +78,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/web/fetch", s.requireWeb(s.webFetch))
 	// Same paths with any other method: JSON 405 instead of the default text.
 	for _, p := range []string{"/healthz", "/v1/chat/completions", "/v1/chat/completions/{resume_id}", "/v1/conversations/{id}", "/v1/models", "/v1/models/{id}", "/v1/node/info",
-		"/v1/node/load", "/v1/node/stats", "/v1/node/stats/stream", "/v1/admin/engine", "/v1/admin/engine/{action}",
+		"/v1/node/load", "/v1/node/stats", "/v1/node/stats/stream", "/v1/node/live", "/v1/admin/engine", "/v1/admin/engine/{action}",
 		"/v1/admin/settings", "/v1/admin/logs", "/v1/admin/audit", "/v1/web/fetch"} {
 		mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, apiErr(405, "method_not_allowed", r.Method+" is not allowed here"))

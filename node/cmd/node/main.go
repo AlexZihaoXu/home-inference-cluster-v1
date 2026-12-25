@@ -361,9 +361,10 @@ func buildRest(cfg *config.Config, logs *logbuf.Buffer, log *slog.Logger, ad eng
 		MaxQueue:     cfg.Limits.MaxQueue, QueueTimeout: time.Duration(cfg.Limits.QueueTimeoutS) * time.Second,
 	}
 	wd := &watchdog.Watchdog{Limits: cfg.Watchdog, FS: col.FS, Disks: col.Disks, Engine: mgr, Log: log}
-	mgr.Preflight, mgr.OnLaunch = wd.Preflight, wd.ResetBaseline
+	live := stats.NewLive(col.FS, func() int { return mgr.Status().SlotsBusy })
+	mgr.Preflight, mgr.OnLaunch, mgr.OnSlots = wd.Preflight, wd.ResetBaseline, live.Changed
 	mgr.Init()
-	srv := &server.Server{Cfg: cfg, Auth: au, Models: ms, WeightFP: weightFP, Engine: mgr, Stats: col,
+	srv := &server.Server{Cfg: cfg, Auth: au, Models: ms, WeightFP: weightFP, Engine: mgr, Stats: col, Live: live,
 		Watchdog: wd, Logs: logs, Audit: audit, Log: log, Version: Version,
 		Threads: &threads.Store{Max: int64(cfg.Threads.MaxMiB) << 20, TTL: time.Duration(cfg.Threads.TTLS) * time.Second, Short: wd.NearLimit}}
 	if cfg.Web.Enabled {

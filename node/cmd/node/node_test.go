@@ -124,6 +124,7 @@ func newHarness(t *testing.T, o opts) *harness {
 	}
 	fx := stats.NewFixture(filepath.Join(dir, "fx"))
 	n.Watchdog.FS, n.Stats.FS = stats.FS{Root: fx.Root}, stats.FS{Root: fx.Root}
+	n.Server.Live.FS = stats.FS{Root: fx.Root}
 	okDisk := func() []stats.Disk { return []stats.Disk{{Role: "root", FreeBytes: 500 << 30, TotalBytes: 1 << 40}} }
 	n.Watchdog.Disks = okDisk
 	n.Stats.Disk = func(string) (uint64, uint64, bool) { return 500 << 30, 1 << 40, true }
@@ -1086,6 +1087,52 @@ func TestStatsStream(t *testing.T) {
 	}
 	if events != 2 {
 		t.Fatal("want two stats events")
+	}
+}
+
+func TestLiveStream(t *testing.T) {
+	h := newHarness(t, opts{})
+	if resp, _ := h.do("GET", "/v1/node/live", "", nil); resp.StatusCode != 401 {
+		t.Fatal("needs a key")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", h.srv.URL+"/v1/node/live", nil)
+	req.Header.Set("Authorization", "Bearer "+h.inf)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	sc := bufio.NewScanner(resp.Body)
+	next := func() (r stats.Reading) {
+		t.Helper()
+		for sc.Scan() {
+			if l, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+				if err := json.Unmarshal([]byte(l), &r); err != nil {
+					t.Fatalf("bad event: %s", l)
+				}
+				return
+			}
+		}
+		t.Fatal("the stream ended")
+		return
+	}
+	if r := next(); r.GPUW == nil || *r.GPUW != 250 || r.SoCW != nil || *r.TempMemC != 80 || r.SlotsBusy != 0 {
+		t.Fatalf("first reading: %+v", r)
+	}
+	place, err := h.node.Engine.Acquire(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	for next().SlotsBusy != 1 {
+	}
+	place.Release()
+	for next().SlotsBusy != 0 {
+	}
+	if d := time.Since(began); d > 700*time.Millisecond {
+		t.Fatalf("a request that begins or ends must show at once, took %v", d)
 	}
 }
 

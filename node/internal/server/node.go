@@ -66,7 +66,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		"object": "node.info", "name": s.Cfg.Node.Name, "version": s.Version, "api_version": APIVersion,
 		"go_version": goVersion(), "started_at": s.started, "uptime_s": int64(time.Since(s.started).Seconds()),
 		"adapter": st.Adapter, "engine": map[string]any{"name": st.Engine.Name, "version": st.Engine.Version, "state": st.State},
-		"capabilities": map[string]bool{"chat": !s.Cfg.ProxyOnly(), "web_fetch": s.webEnabled(), "threads": s.Threads.Max > 0 && !s.Cfg.ProxyOnly(), "forget": s.canForget()},
+		"capabilities": map[string]bool{"chat": !s.Cfg.ProxyOnly(), "web_fetch": s.webEnabled(), "threads": s.Threads.Max > 0 && !s.Cfg.ProxyOnly(), "forget": s.canForget(), "live": true},
 		"threads":      map[string]any{"ttl_s": int(s.Threads.TTL.Seconds()), "max_bytes": s.Threads.Max}, "request_encodings": []string{"gzip"},
 		"web": s.webJSON(false),
 	})
@@ -131,6 +131,24 @@ func (s *Server) statsStream(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-t.C:
+		}
+	}
+}
+
+// live sends a live event with power, temperatures and slots in use: 10 a second while they change, else fewer.
+func (s *Server) live(w http.ResponseWriter, r *http.Request) {
+	sse := startSSE(w, time.Duration(s.Cfg.Limits.KeepAliveS)*time.Second, nil)
+	defer sse.close()
+	readings, stop := s.Live.Follow()
+	defer stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case v := <-readings:
+			if !sse.event("live", v) {
+				return
+			}
 		}
 	}
 }

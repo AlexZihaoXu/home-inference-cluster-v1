@@ -226,6 +226,18 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /v1/node/live:
+    get:
+      tags: [node]
+      summary: 'NodeLive as SSE ("event: live"): 10 a second while it changes, else one every 1 to 4 s, and at once when a request begins or ends.'
+      responses:
+        "200":
+          description: 'SSE stream of "event: live" with NodeLive data. Nodes that have it say capabilities.live.'
+          content:
+            text/event-stream:
+              schema: { $ref: "#/components/schemas/NodeLive" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /v1/admin/engine:
     get:
       tags: [admin]
@@ -834,6 +846,7 @@ components:
             web_fetch: { type: boolean, description: the web proxy is on }
             threads: { type: boolean, description: requests can bring only what's new (missing on older nodes) }
             forget: { type: boolean, description: "a conversation can be forgotten (missing on older nodes; false until the engine has been ready once)" }
+            live: { type: boolean, description: "GET /v1/node/live is there (missing on older nodes)" }
         threads:
           type: object
           properties:
@@ -881,6 +894,7 @@ components:
       description: Values a card does not report are null. Power limit and fan are read-only.
       properties:
         pci: { type: string }
+        integrated: { type: boolean, description: "a chip in the processor, without a power limit of its own: its power is the whole processor's (missing on older nodes)" }
         vram_used_bytes: { type: [integer, "null"] }
         vram_total_bytes: { type: [integer, "null"] }
         busy_pct: { type: [integer, "null"] }
@@ -901,6 +915,18 @@ components:
         level: { enum: [warning, trip] }
         reason: { type: string }
         hard: { type: boolean }
+
+    NodeLive:
+      type: object
+      description: What changes from moment to moment. Null when nothing reports it.
+      required: [gpu_w, soc_w, temp_edge_c, temp_hotspot_c, temp_mem_c, slots_busy]
+      properties:
+        gpu_w: { type: [number, "null"], description: the graphics cards' power added up }
+        soc_w: { type: [number, "null"], description: "the power a chip in the processor reports: on AMD's the whole processor's" }
+        temp_edge_c: { type: [number, "null"], description: the highest of all chips }
+        temp_hotspot_c: { type: [number, "null"] }
+        temp_mem_c: { type: [number, "null"] }
+        slots_busy: { type: integer }
 
     NodeStats:
       type: object

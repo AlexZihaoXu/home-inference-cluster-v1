@@ -112,6 +112,7 @@ an address not in `allowed_sources` → `403 source_not_allowed`.
 | `GET /v1/node/load` | inference | slots busy, queue, recent prompt and write speed |
 | `GET /v1/node/stats` | inference | machine stats, engine state, watchdog limits and events |
 | `GET /v1/node/stats/stream?interval=2` | inference | the same as SSE, every 1–10 s |
+| `GET /v1/node/live` | inference | only power, temperatures and slots in use, as SSE: 10 a second while they change |
 | `GET /v1/admin/engine` | admin | engine state |
 | `POST /v1/admin/engine/{start,stop,restart}` | admin | `?drain_timeout_s=` (0–3600); answers 202 |
 | `GET /v1/admin/settings` | admin | active, pending, last good and last failed settings, schema; `ETag` |
@@ -465,8 +466,8 @@ out while thinking has `truncated_in_thinking: true` (see above).
 ## 7. Node info, load and stats
 
 **`GET /v1/node/info`**: `name`, `version`, `api_version`, `go_version`, `started_at`, `uptime_s`, `adapter`,
-`engine: {name, version, state}`, `capabilities: {chat, web_fetch, threads, forget}`, `threads: {ttl_s, max_bytes}`,
-`request_encodings` (`["gzip"]`) and `web: {enabled, methods}`. Older nodes have neither `threads`, `forget` nor `request_encodings`. The web UI finds
+`engine: {name, version, state}`, `capabilities: {chat, web_fetch, threads, forget, live}`, `threads: {ttl_s, max_bytes}`,
+`request_encodings` (`["gzip"]`) and `web: {enabled, methods}`. Older nodes have neither `threads`, `forget`, `live` nor `request_encodings`. The web UI finds
 proxy nodes by `capabilities.web_fetch`. A proxy-only node has `adapter: "none"`, engine state `none` and
 `capabilities.chat: false`.
 
@@ -484,7 +485,7 @@ many tokens it holds, and whether a request has it. At most a second old. A slot
 conversation, so that it goes on quickly. Nothing says whose it is.
 
 **`GET /v1/node/stats`**: `cpu` (`usage_pct`, `per_core_pct`, `cores`, `temp_c`, `load`), `memory` (bytes: total,
-available, used, swap total, swap used), `gpus` (per AMD GPU: `pci`, `vram_used_bytes`, `vram_total_bytes`,
+available, used, swap total, swap used), `gpus` (per AMD GPU: `pci`, `integrated`, `vram_used_bytes`, `vram_total_bytes`,
 `busy_pct`, `temp_edge_c`, `temp_hotspot_c`, `temp_mem_c`, `power_w`, `power_limit_w`, `fan_rpm`, `fan_pct`,
 `sclk_mhz`, `mclk_mhz`; `null` when a card does not report a value), `disks` (by role: `root`, `state`,
 `checkpoints`; free and total bytes, no paths), `checkpoints` (`enabled`, `bytes`, `files`), `engine` (state,
@@ -496,6 +497,28 @@ proxy-only node), `threads` (`enabled`, `bytes`, `max_bytes`, `ttl_s`, `conversa
 Power limit and fan are **read-only**. No endpoint or setting changes them.
 
 **`GET /v1/node/stats/stream?interval=2`**: the same object as `event: stats` every `interval` seconds (1–10).
+
+**`GET /v1/node/live`**: what changes from moment to moment, as `event: live` (`capabilities.live` says that a node has it):
+
+```json
+{"gpu_w": 287, "soc_w": 42.6, "temp_edge_c": 43, "temp_hotspot_c": 64, "temp_mem_c": 72, "slots_busy": 1}
+```
+
+`gpu_w` is the graphics cards' power added up. `soc_w` is the power that a chip in the processor reports (`integrated` in
+`gpus`: it has no power limit of its own); on AMD's that is **the whole processor**, not only its graphics. Each temperature is
+the highest of all chips. `null` when nothing reports it.
+
+How often one comes:
+
+| When | Readings |
+|---|---|
+| it changes fast: the power moves by 20 W and a fifth, the heat by 3 °C, or a request began or ended, and for 2 s after | 10 a second |
+| otherwise, and always while a request has a slot | 1 a second |
+| after 5 minutes without a request or a change | one every 2 s |
+| after 10 minutes | one every 4 s |
+
+A request that takes or leaves a slot brings a reading at once. The power swings by about a twentieth while the model
+writes; that is no change. All who listen share the same readings, and with nobody there nothing is read.
 
 ## 8. Admin
 

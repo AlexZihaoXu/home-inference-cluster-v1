@@ -181,6 +181,7 @@ func (f FS) ReadCPUTemp() *float64 {
 // GPU is one AMD GPU. Values a card does not report are null.
 type GPU struct {
 	PCI            string   `json:"pci"`
+	Integrated     bool     `json:"integrated"` // part of the processor: it has no power limit of its own
 	VRAMUsedBytes  *int64   `json:"vram_used_bytes"`
 	VRAMTotalBytes *int64   `json:"vram_total_bytes"`
 	BusyPct        *int64   `json:"busy_pct"`
@@ -245,6 +246,7 @@ func (f FS) readGPU(pci string, total int64) GPU {
 	g.BusyPct = ip(base + "/gpu_busy_percent")
 	hws, _ := filepath.Glob(f.path(base + "/hwmon/hwmon*"))
 	if len(hws) == 0 {
+		g.Integrated = true
 		return g
 	}
 	hw := base + "/hwmon/" + filepath.Base(hws[0])
@@ -267,6 +269,7 @@ func (f FS) readGPU(pci string, total int64) GPU {
 		g.PowerW = scaled(hw+"/power1_input", 1e6)
 	}
 	g.PowerLimitW = scaled(hw+"/power1_cap", 1e6)
+	g.Integrated = g.PowerLimitW == nil
 	g.FanRPM = ip(hw + "/fan1_input")
 	if pwm, ok := f.readInt(hw + "/pwm1"); ok {
 		max := int64(255)

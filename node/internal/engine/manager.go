@@ -85,6 +85,8 @@ type Manager struct {
 	Preflight func() string
 	// OnLaunch runs right after the process starts (the watchdog resets its swap baseline).
 	OnLaunch func()
+	// OnSlots runs when a request takes a slot or leaves it. The manager is locked meanwhile: it may not wait or call back.
+	OnSlots func()
 
 	mu        sync.Mutex
 	state     State
@@ -205,6 +207,7 @@ func (m *Manager) Acquire(ctx context.Context, onQueue func()) (*Place, error) {
 	}
 	if m.busy < m.slots && m.away < maxAway && len(m.waiters) == 0 {
 		m.busy++
+		m.slotsChanged()
 		return m.grant(ctx), nil
 	}
 	if len(m.waiters)+m.away >= m.MaxQueue {
@@ -296,6 +299,13 @@ func (m *Manager) count(busy, away int) {
 		m.waiters = m.waiters[1:]
 		m.busy++
 		w.ch <- nil
+	}
+	m.slotsChanged()
+}
+
+func (m *Manager) slotsChanged() {
+	if m.OnSlots != nil {
+		m.OnSlots()
 	}
 }
 
