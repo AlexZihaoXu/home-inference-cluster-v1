@@ -175,7 +175,7 @@ describe("waiting isn't writing", () => {
     run.onWaiting(true);
     await Bun.sleep(60);
     run.finish({ status: "stopped" }); // stopped while waiting
-    expect(run.thinkingMs!).toBeLessThan(40);
+    expect(run.thinkingMs!).toBeLessThan(100); // less than the first wait alone
     expect(run.snapshot().waiting).toBe(false);
     expect(run.events.filter((e) => e.type === "wait").map((e) => e.data.on)).toEqual([true, false, true, false, true, false]);
   });

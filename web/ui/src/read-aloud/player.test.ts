@@ -127,7 +127,7 @@ test("a failure is said in the server's words, after what is there has been hear
   read("a", pieces("one", "two"), "v", (m) => (said = m));
   await until(() => said);
   expect(said).toBe("Not now.");
-  expect(ctx.currentTime).toBeGreaterThanOrEqual(ctx.played[n]!.at + 2);
+  expect(ctx.currentTime).toBeGreaterThan(ctx.played[n]!.at + 1.9); // a timer can end a moment early
   // And what can't be read at all.
   read("a", () => { throw new Error("Only English."); }, "v", (m) => (said = m));
   await until(() => said === "Only English.");
