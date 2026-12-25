@@ -44,7 +44,7 @@ export const ENTRIES: Entry[] = [
   { section: "keys", title: "Set up a coding agent", words: "api pi opencode script command terminal install connect harness cli mac macos linux windows powershell" },
   { section: "usage", words: "my tokens cost price statistics cache requests chart" },
   { section: "shared", words: "sharing artifacts files public private people access open turn off stop" },
-  { section: "all-usage", words: "everyone all people tokens cost price statistics cache requests ranking chart" },
+  { section: "all-usage", words: "everyone all people tokens cost price statistics cache requests ranking chart electricity power energy kwh watts" },
   { section: "requests", words: "all every log history calls api keys tokens cache hot cold prefill first token time speed failed running" },
   { section: "people", words: "users accounts admin members api keys" },
   { section: "people", title: "Add person", words: "new user create account invite temporary password", way: "password" },
@@ -57,6 +57,14 @@ export const ENTRIES: Entry[] = [
   { section: "server", title: "Slice length", words: "tokens turns queue waiting fair" },
   { section: "server", title: "People at the same time", words: "users maximum concurrent active queue line waiting limit" },
   { section: "server", title: "Public links", words: "share sharing shared artifacts anyone turn off" },
+  { section: "server", title: "Electricity", words: "power energy kwh watts cost" },
+  { section: "server", title: "Power now", words: "electricity watts energy draws consumption" },
+  { section: "server", title: "Price of a kWh", words: "electricity energy cost cents tariff" },
+  { section: "server", title: "Prices", words: "electricity kwh cost cents tariff time weekend weekday losses tax rebate" },
+  { section: "server", title: "Holidays", words: "electricity prices kwh weekend days" },
+  { section: "server", title: "Time zone", words: "electricity prices kwh clock" },
+  { section: "server", title: "Currency", words: "electricity prices kwh money dollars euro" },
+  { section: "server", title: "The machine", words: "electricity power watts idle working supply efficiency" },
 ];
 
 const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");

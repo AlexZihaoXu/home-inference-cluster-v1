@@ -97,6 +97,34 @@
   .set-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .set-price-fields { gap: 8px; }
 }
+/* Prices of electricity from one day on */
+.set-sheet { margin-bottom: 14px; }
+.set-sheet-days { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.set-sheet-day { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px 28px; margin-top: 12px; }
+.set-pieces > li { display: grid; grid-template-columns: 116px minmax(0, 1fr) 32px; align-items: center; gap: 0 8px; }
+.set-pieces > li + li { margin-top: 8px; }
+.set-pieces > li > [role="alert"] { grid-column: 1 / -1; margin-top: 4px; }
+.set-pieces .set-field:has(input:disabled) { border-color: transparent; }
+.set-pieces input:disabled { opacity: 1; color: var(--muted-foreground); -webkit-text-fill-color: var(--muted-foreground); }
+.set-pieces input:disabled::-webkit-calendar-picker-indicator { visibility: hidden; }
+.set-sheet-extras { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.set-day .set-day-area { fill: color-mix(in srgb, var(--wg-s1) 12%, transparent); }
+.set-day .set-day-line { fill: none; stroke: var(--wg-s1); stroke-width: 2; stroke-linejoin: round; }
+.set-day .set-day-price { fill: var(--foreground); }
+.set-holidays { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 14px; }
+.set-holidays > li { display: flex; align-items: center; gap: 4px; height: 28px; border-radius: 999px; background: var(--muted); padding: 0 4px 0 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.set-holidays button { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; color: var(--muted-foreground); outline: none; transition: color 120ms; }
+.set-holidays button:hover { color: var(--foreground); }
+.set-holidays button:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.set-holidays svg { width: 13px; height: 13px; }
+@media (max-width: 767px) {
+  .set-sheet-days { flex-direction: column-reverse; flex-wrap: nowrap; align-items: stretch; }
+  .set-sheet-days > .node-tabs { align-self: flex-start; }
+  .set-pieces > li { grid-template-columns: 144px minmax(0, 1fr) 32px; }
+  .set-sheet-day { grid-template-columns: minmax(0, 1fr); }
+  .set-sheet-extras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 .set-field.set-search { width: 180px; height: 32px; gap: 7px; border-radius: 999px; }
 .set-search > svg { flex-shrink: 0; width: 15px; height: 15px; color: var(--muted-foreground); }
 .set-search > input::-webkit-search-cancel-button { display: none; }

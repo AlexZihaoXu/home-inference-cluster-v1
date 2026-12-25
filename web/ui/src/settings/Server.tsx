@@ -5,6 +5,7 @@ import { api, type NumberSetting, type ServerSettings as All } from "@/lib/api";
 import { Switch } from "radix-ui";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FormError } from "@/components/fields";
+import { ElectricityPart } from "./Electricity";
 import { Row } from "./Row";
 
 export function ServerSettings() {
@@ -42,6 +43,7 @@ export function ServerSettings() {
         )}
       />
       <PublicLinks on={all.settings.publicLinks.value === 1} onChange={(on) => change({ publicLinks: on ? 1 : 0 })} />
+      <ElectricityPart />
     </div>
   );
 }
