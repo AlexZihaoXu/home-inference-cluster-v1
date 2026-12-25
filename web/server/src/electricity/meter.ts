@@ -157,6 +157,8 @@ export class Splitter {
       for (const w of [...this.worked.keys(), ...this.wattHours.map((x) => x.work), ...this.holders.map((h) => h.work)]) if (w) w.missed = true;
       this.worked.clear();
       this.wattHours = [];
+      // A node may never say what it draws: nothing of its requests is kept.
+      for (const w of this.works) if (w.over) this.works.delete(w);
       return;
     }
     const toWall = wall - t;

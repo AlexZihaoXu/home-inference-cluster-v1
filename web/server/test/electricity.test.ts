@@ -351,9 +351,22 @@ describe("what a token needs", () => {
         sample: (sec: number, card: number) => s.sample({ card, busy: null }, sec * 1000, sec * 1000),
         turn: (sec: number, ...works: Work[]) => s.turn(works.map((work) => ({ who: "a", work, writing: work.writing })), sec * 1000, sec * 1000),
         end: (sec: number) => s.end(sec * 1000, sec * 1000),
+        kept: () => (s as unknown as { works: Set<Work> }).works.size,
       };
     };
     const over = (w: Work) => ((w.over = true), (w.tokens = { fresh: 1, cached: 0, output: 1 }));
+
+    test("nothing is kept of the requests of a node that never says what it draws", () => {
+      const { done, turn, kept } = setup();
+      for (let i = 0; i < 100; i++) {
+        const w = new Work("m");
+        turn(1000 + i * 10, w);
+        turn(1005 + i * 10);
+        over(w);
+      }
+      turn(3000);
+      expect([done.length, kept()]).toEqual([0, 0]);
+    });
 
     test("until its first token it's reading, then writing, also after a pause; shared with who else is there", () => {
       const { done, sample, turn } = setup();
