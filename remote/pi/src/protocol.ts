@@ -20,6 +20,9 @@ export type ItemOf<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 /** A command in the background. `ms`: how long it runs, or ran. `time`: its time was up. `left`: another command left it behind. `watched`: pi has a monitor on it. */
 export interface Listed { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean; watched?: boolean }
 
+/** A helper: another agent with a context of its own, at work on one task. `name`: which kind, from an agent file. `waiting`: for its turn, as only a few run at once. `now`: its step at the moment. `ms`: how long it works, or worked. `tokens`: all it read and wrote. `call`: the item of the step that started it. */
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; now?: { tool: ToolKind; what: string }; background?: true; call?: string }
+
 /** A slash command that can be given from HIC. `takes`: what can come after it, which it `needs`. `options`: what that can be, and which it is `now`. */
 export interface Command { name: string; kind: "pi" | "extension" | "prompt" | "skill"; about: string; takes?: string; needs?: boolean; now?: string; options?: { value: string; label?: string }[] }
 
