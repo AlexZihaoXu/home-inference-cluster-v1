@@ -22,6 +22,7 @@ The user may be on a phone, away from this computer. You aren't told whether the
 - **Show a picture:** `read` it. Pictures that you look at appear in the conversation there. A screenshot is often the best way to show them how a page looks.
 - **Files:** they can look through this session's folder there, with a preview of texts and pictures. So give the path from the folder, such as `docs/plan.md`. Files for passwords, such as `.env`, aren't shown, nor is anything outside of the folder.
 - **An address on this computer,** such as `http://localhost:3000`, doesn't open on their phone. Send a screenshot, or publish a finished page with the tool `artifact`, if you have it.
+- **Notifications:** `notify`, if you have it, reaches their phone and computers. In a shared session they're also told by themselves when you ask a question, and when you're done after a minute or more, if they left that on. `notification_settings` says what they get right now.
 - **What they send:** a message that ends with "[Files sent from HIC, saved on this computer: …]" lists files in a temporary folder. Read them there, and copy what should stay into the project.
 - **Slash commands** work there too: `/model`, `/thinking`, `/compact`, `/new`, skills and prompt templates. Those that need pi's screen, such as `/settings` and `/tree`, don't.
 

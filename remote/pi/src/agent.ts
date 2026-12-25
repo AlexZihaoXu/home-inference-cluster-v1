@@ -20,7 +20,7 @@ import { blockView, type Theme } from "./view.ts";
 
 const NAME = "agent";
 /** What a helper doesn't get: ours for the main session, those that begin other agents or run other tools, and those that ask the user. */
-const NOT = new Set([NAME, "workflow", "task_stop", "monitor", "artifact", "codemode", "tool_search", "task", "contact_supervisor"]), NEITHER = /subagent|^ask(?:_|$)|question/i;
+const NOT = new Set([NAME, "workflow", "task_stop", "monitor", "artifact", "notify", "notification_settings", "codemode", "tool_search", "task", "contact_supervisor"]), NEITHER = /subagent|^ask(?:_|$)|question/i;
 /** It makes room in its context before that: more would take one of the engine's few large places. */
 const CONTEXT = 190_000;
 /** Seconds: nobody sees a command hang in a helper. */

@@ -13,6 +13,7 @@ import { isImage, note, type Saved } from "./files.ts";
 import { MARK, textOf, type Entry, type Mark, type Message, type Result } from "./items.ts";
 import * as look from "./look.ts";
 import { Coming, Commands } from "./commands.ts";
+import { NotifyTools } from "./notify.ts";
 import { Browse } from "./browse.ts";
 import { Finder } from "./find.ts";
 import { flowOver, isFlow, treeOf, type Flow } from "./flows.ts";
@@ -395,11 +396,11 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     },
   });
 
-  // ---- the user's artifacts in HIC, shared or not ----
+  // ---- the user's artifacts in HIC and their notifications, shared or not ----
 
-  const artifacts = new ArtifactTool(pi, { computer, access: async (c) => { const a = await access(c); return Array.isArray(a) ? undefined : a; } });
+  const own = { computer, access: async (c: ExtensionContext) => { const a = await access(c); return Array.isArray(a) ? undefined : a; } }, artifacts = new ArtifactTool(pi, own), notify = new NotifyTools(pi, own);
   // Before anything is asked of the model, also with `pi -p`.
-  pi.on("session_start", async (_e, c) => { try { await artifacts.begin(c); } catch { /* pi goes on without it */ } });
+  pi.on("session_start", async (_e, c) => { try { await artifacts.begin(c); await notify.begin(c); } catch { /* pi goes on without them */ } });
 
   // ---- requests to HIC's models, shared or not ----
 

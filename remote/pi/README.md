@@ -32,6 +32,7 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/tree.ts` | the open folders of the page's tree: many at once, and only what changes is told |
 | `src/find.ts`, `ignore.ts` | finding files of that folder by a part of their name; and what `.gitignore` leaves out |
 | `src/artifacts.ts` | the tool for the user's artifacts in HIC (`docs/artifacts.md`): publish a file of the folder, list, get |
+| `src/notify.ts` | the tools `notify` and `notification_settings` (`docs/notifications.md`) |
 | `src/secrets.ts` | hides passwords and keys, also in a text that is still written |
 | `src/questions.ts` | dialogs of extensions, answered in pi or in HIC |
 | `src/computer.ts` | what is kept on the computer: its id, which sessions are shared, and a switch for `threads.ts` |

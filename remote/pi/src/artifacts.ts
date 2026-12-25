@@ -58,7 +58,28 @@ function from(s: Json | undefined): string {
 }
 const about = (a: Json) => `"${oneLine(a.title)}" (${oneLine(a.name)}), artifact ${oneLine(a.id)}, version ${Number(a.version)} of ${day(a.updated_at)} from ${from(a.source)}${a.note ? `: ${oneLine(a.note)}` : ""}`;
 
-export interface ArtifactOptions { computer: Computer; access: (c: ExtensionContext) => Promise<{ setup: Setup; key: string } | undefined>; fetch?: typeof fetch }
+export interface Access { setup: Setup; key: string }
+
+/** One request to HIC with the user's key. What went wrong is thrown, in words for the model; `old`: the server doesn't know this address yet. */
+export async function askHic({ setup, key }: Access, method: string, path: string, body: Json | undefined, o: { fetch?: typeof fetch | undefined; signal?: AbortSignal | undefined; stopped: string; old: string }): Promise<{ status: number; body: Json }> {
+  const late = AbortSignal.timeout(ASK_MS);
+  let r: Response, said: Json;
+  try {
+    r = await (o.fetch ?? fetch)(`${setup.address}${path}`, {
+      method, headers: { authorization: `Bearer ${key}`, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), redirect: "error", signal: o.signal ? AbortSignal.any([o.signal, late]) : late,
+    });
+    const v: unknown = await r.json();
+    said = v !== null && typeof v === "object" ? (v as Json) : {};
+  } catch {
+    if (o.signal?.aborted) throw new Error(o.stopped);
+    throw new Error(`HIC (${setup.address}) couldn't be reached. Try again later.`);
+  }
+  if (r.status === 404 && said.error?.code === "unknown_url") throw new Error(o.old);
+  if (!r.ok && r.status !== 409) throw new Error(oneLine(said.error?.message, 500) || `HIC answered with ${r.status}.`);
+  return { status: r.status, body: said };
+}
+
+export interface ArtifactOptions { computer: Computer; access: (c: ExtensionContext) => Promise<Access | undefined>; fetch?: typeof fetch }
 
 export class ArtifactTool {
   private there = false;
@@ -76,32 +97,14 @@ export class ArtifactTool {
   private async run(a: Asked, c: ExtensionContext, signal?: AbortSignal): Promise<Json> {
     const to = await this.o.access(c);
     if (!to) throw new Error("There is no key for HIC any more, so its artifacts can't be reached.");
-    const ask = (method: string, path: string, body?: Json) => this.ask(to, method, path, body, signal);
+    const words = { fetch: this.o.fetch, signal, stopped: "Stopped. It may have been published all the same: list shows it.", old: "This HIC server has no artifacts yet. It has to be updated first." };
+    const ask = (method: string, path: string, body?: Json) => askHic(to, method, `/v1/artifacts${path}`, body, words);
     switch (a.action) {
       case "list": return this.list(a, ask);
       case "get": return this.get(a, c, ask);
       case "publish": return this.publish(a, c, to, ask);
       default: throw new Error('action has to be "publish", "list" or "get".');
     }
-  }
-
-  private async ask({ setup, key }: { setup: Setup; key: string }, method: string, path: string, body: Json | undefined, signal?: AbortSignal): Promise<{ status: number; body: Json }> {
-    const late = AbortSignal.timeout(ASK_MS);
-    let r: Response, said: Json;
-    try {
-      r = await (this.o.fetch ?? fetch)(`${setup.address}/v1/artifacts${path}`, {
-        method, headers: { authorization: `Bearer ${key}`, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), redirect: "error", signal: signal ? AbortSignal.any([signal, late]) : late,
-      });
-      const v: unknown = await r.json();
-      said = v !== null && typeof v === "object" ? (v as Json) : {};
-    } catch {
-      if (signal?.aborted) throw new Error("Stopped. It may have been published all the same: list shows it.");
-      throw new Error(`HIC (${setup.address}) couldn't be reached. Try again later.`);
-    }
-    // An older server doesn't have this address.
-    if (r.status === 404 && said.error?.code === "unknown_url") throw new Error("This HIC server has no artifacts yet. It has to be updated first.");
-    if (!r.ok && r.status !== 409) throw new Error(oneLine(said.error?.message, 500) || `HIC answered with ${r.status}.`);
-    return { status: r.status, body: said };
   }
 
   private async list(a: Asked, ask: (method: string, path: string) => Promise<{ body: Json }>): Promise<Json> {
@@ -143,7 +146,7 @@ export class ArtifactTool {
     }
   }
 
-  private async publish(a: Asked, c: ExtensionContext, to: { setup: Setup; key: string }, ask: (method: string, path: string, body?: Json) => Promise<{ status: number; body: Json }>): Promise<Json> {
+  private async publish(a: Asked, c: ExtensionContext, to: Access, ask: (method: string, path: string, body?: Json) => Promise<{ status: number; body: Json }>): Promise<Json> {
     if (!a.path) throw new Error("path is needed: the file to publish.");
     const at = await placeIn(c.cwd, a.path);
     const no = (why: Why) => new Error(`${a.path} ${NOT[why]}.`);
