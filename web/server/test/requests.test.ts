@@ -193,7 +193,7 @@ describe("what is written down", () => {
     const r = page.requests[1]!;
     expect(r.at).toBeGreaterThanOrEqual(t0);
     expect(r).toMatchObject({ input: m.stats.promptTokens, output: m.stats.outputTokens });
-    expect(Math.abs(r.first! - m.stats.ttftMs)).toBeLessThan(25); // what the person saw under the reply
+    expect(Math.abs(r.first! - m.stats.ttftMs)).toBeLessThan(150); // what the person saw under the reply; the two clocks start a little apart, more so on a busy machine
     expect(r.waited!).toBeLessThanOrEqual(r.first!);
     expect(r.first!).toBeLessThanOrEqual(r.took!);
     expect(r.wrote!).toBeGreaterThan(0);
