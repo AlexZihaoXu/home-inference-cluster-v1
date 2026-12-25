@@ -45,8 +45,8 @@ export interface Helper {
   trail: { name: string; what: string; failed?: true }[];
   /** Nobody waits for it: pi is told when it's over. */
   background?: true;
-  /** pi's id of the call that asked it. */
-  call: string;
+  /** pi's id of the call that asked it, and the workflow that did (workflow.ts). */
+  call: string; workflow?: string;
   by?: By;
   /** Its last message, or what it wrote last if it didn't get that far. */
   answer?: string; error?: string;
@@ -55,7 +55,13 @@ export interface Helper {
   memory?: Memory;
 }
 
-export interface Order { prompt: string; call: string; name?: string | undefined; label?: string | undefined; background?: boolean; make: (h: Helper) => Promise<Session> }
+export interface Order {
+  prompt: string; call: string; name?: string | undefined; label?: string | undefined; workflow?: string | undefined; background?: boolean; make: (h: Helper) => Promise<Session>;
+  /** Each time it has said all that it wanted to: what it's told then, without a new turn in the queue. Undefined: it's over. */
+  more?: (() => string | undefined) | undefined;
+  /** What it gave in another way than with its last words: that is its answer then. */
+  given?: (() => string | undefined) | undefined;
+}
 export interface HelperEvents {
   /** One that nobody waits for is over. */
   ended?: (h: Helper) => void;
@@ -66,7 +72,7 @@ export interface HelperEvents {
 export interface HandedHelpers { v: 1; helpers: Helper[]; count: number }
 
 interface Run {
-  make: Order["make"]; session?: Session | undefined; done: () => void; over: Promise<void>;
+  make: Order["make"]; more?: Order["more"]; given?: Order["given"]; session?: Session | undefined; done: () => void; over: Promise<void>;
   /** The answer that is being written, and the calls that run. */
   current?: Message | undefined; calls: Map<string, Helper["now"] & object>;
   /** Of its memory, the entries from before. */
@@ -101,7 +107,7 @@ export class Helpers {
   get full(): boolean { return this.running().length >= MOST; }
 
   start(o: Order): Helper {
-    const h: Helper = { id: `a${++this.count}`, ...(o.name ? { name: o.name } : {}), ...(o.label ? { label: o.label } : {}), prompt: o.prompt, state: "waiting", asked: Date.now(), before: 0, steps: 0, read: { before: 0, now: 0 }, trail: [], call: o.call, ...(o.background ? { background: true as const } : {}) };
+    const h: Helper = { id: `a${++this.count}`, ...(o.name ? { name: o.name } : {}), ...(o.label ? { label: o.label } : {}), ...(o.workflow ? { workflow: o.workflow } : {}), prompt: o.prompt, state: "waiting", asked: Date.now(), before: 0, steps: 0, read: { before: 0, now: 0 }, trail: [], call: o.call, ...(o.background ? { background: true as const } : {}) };
     this.order(h, o);
     return h;
   }
@@ -116,7 +122,7 @@ export class Helpers {
   private order(h: Helper, o: Order): void {
     let done!: () => void;
     const over = new Promise<void>((r) => { done = r; });
-    this.all.set(h, { make: o.make, done, over, calls: new Map(), from: h.memory?.getEntries().length ?? 0 });
+    this.all.set(h, { make: o.make, more: o.more, given: o.given, done, over, calls: new Map(), from: h.memory?.getEntries().length ?? 0 });
     this.next();
     if (h.state === "waiting") this.changed(h, true);
   }
@@ -136,17 +142,23 @@ export class Helpers {
       run.session = await run.make(h);
       if (h.state === "running") {
         off = run.session.subscribe(((e: Event) => { try { this.hear(h, run, e); } catch { /* it works on; only what is seen of it is less */ } }) as never);
-        await run.session.prompt(h.prompt);
+        for (let say: string | undefined = h.prompt; say !== undefined; say = h.state === "running" && this.well(h) ? run.more?.() : undefined) await run.session.prompt(say);
       }
     } catch (e) { error = why(e); }
     try { off?.(); } catch { /* it's over anyway */ }
     this.over(h, run, error);
   }
 
+  /** Its model has just answered, and not with an error. */
+  private well(h: Helper): boolean {
+    const last = (h.memory?.getEntries() as Entry[] | undefined)?.findLast((e) => e.type === "message" && e.message?.role === "assistant")?.message;
+    return last !== undefined && last.stopReason !== "error" && last.stopReason !== "aborted";
+  }
+
   private over(h: Helper, run: Run, error?: string): void {
     if (isOver(h) || this.all.get(h) !== run) return;
     try { run.session?.dispose(); } catch { /* nothing runs in it any more */ }
-    const { last, words } = this.sum(h, run), text = last && textOf(last.content).trim();
+    const sum = this.sum(h, run), { last } = sum, given = run.given?.(), words = given ?? sum.words, text = given ?? (last && textOf(last.content).trim());
     if (last?.stopReason === "error") error ??= oneLine(last.errorMessage, 600) || "the model's answer failed";
     h.ended = Date.now();
     delete h.now;
@@ -155,7 +167,8 @@ export class Helpers {
     else if (error === undefined && text && last?.stopReason !== "aborted") h.state = "done";
     else { h.state = "failed"; h.error = error ?? (last?.stopReason === "aborted" ? "it was interrupted" : "it ended without an answer"); }
     this.all.set(h, undefined);
-    const old = this.list().filter(isOver);
+    // Those of a workflow are many, and nobody is told their ids: they mustn't take the place of the others.
+    const old = this.list().filter((x) => isOver(x) && !x.workflow === !h.workflow);
     for (const x of old.slice(0, -OVER)) this.all.delete(x);
     run.done();
     this.changed(h, true);

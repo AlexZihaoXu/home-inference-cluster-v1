@@ -1,14 +1,16 @@
-// The helpers as HIC's pages see them: which there are and how far each is, and what one does while somebody has it open. Steps are
-// sent whole each time: there are few of them, and they change in the middle.
+// The helpers and workflows as HIC's pages see them: which there are and how far each is, and what one does while somebody has it open.
+// Steps are sent whole each time: there are few of them, and they change in the middle.
 
 import { seal } from "./feed.ts";
+import { countOf, flowOver, flowTokens, isFlow, partNow, type Flow } from "./flows.ts";
 import { isOver, tokensOf, workedFor, type Helper, type Helpers } from "./helpers.ts";
 import { oneLine, PART_BYTES, sizeOf, type Helper as Listed, type Item, type Said } from "./protocol.ts";
 import { hideSecrets } from "./secrets.ts";
 
 /** Pages are told so often at most; that one began or is over, at once. */
 const EVERY = 1000;
-const LIST = 50, ITEMS = 100;
+/** `FLOWS`: of the list, the newest workflows. */
+const LIST = 50, ITEMS = 100, FLOWS = 5;
 
 export interface FollowOptions {
   helpers: Helpers;
@@ -19,17 +21,20 @@ export interface FollowOptions {
   /** The item of a step in the conversation, by pi's id of the call. */
   itemOf: (call: string) => string | undefined;
   stop: (h: Helper) => Promise<boolean>;
+  flows?: () => Flow[];
+  stopFlow?: (f: Flow) => Promise<boolean>;
 }
+type One = Helper | Flow;
 
 export class Follow {
   private readonly o: FollowOptions;
   /** Who looks at which, and what it was told last. */
-  private readonly looks = new Map<string, { h: Helper; told: string }>();
+  private readonly looks = new Map<string, { h: One; told: string }>();
   /** Steps that are over don't change, and hiding secrets in them costs the most. */
-  private readonly sealed = new WeakMap<Helper, Map<string, Item>>();
+  private readonly sealed = new WeakMap<One, Map<string, Item>>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private list = false;
-  private readonly dirty = new Set<Helper>();
+  private readonly dirty = new Set<One>();
   constructor(o: FollowOptions) { this.o = o; }
 
   private line(s: string): string { return oneLine(hideSecrets(s.slice(0, 4000), this.o.secrets()), 200); }
@@ -37,29 +42,36 @@ export class Follow {
     const call = this.o.itemOf(h.call);
     return {
       id: h.id, ...(h.name ? { name: this.line(h.name) } : {}), task: this.line(h.label ?? h.prompt), state: h.state, ms: Math.max(0, workedFor(h)), steps: h.steps, tokens: tokensOf(h),
-      ...(h.now ? { now: { tool: h.now.tool, what: this.line(h.now.what || h.now.name) } } : {}), ...(h.background ? { background: true } : {}), ...(call ? { call } : {}),
+      ...(h.now ? { now: { tool: h.now.tool, what: this.line(h.now.what || h.now.name) } } : {}), ...(h.background || h.workflow ? { background: true } : {}), ...(call ? { call } : {}), ...(h.workflow ? { workflow: h.workflow } : {}),
     };
+  }
+  private listedFlow(f: Flow): Listed {
+    const call = this.o.itemOf(f.call), n = countOf(f);
+    return { id: f.id, task: this.line(f.title), state: f.state, ms: Math.max(0, (f.ended ?? Date.now()) - f.started), steps: n.done + n.failed, tokens: flowTokens(f), background: true, ...(call ? { call } : {}), flow: { ...(f.phase ? { phase: this.line(f.phase) } : {}), ...n } };
   }
   /** Which there are, to every page. */
   tell(): void {
     this.list = false;
     if (!this.o.open()) return;
-    const all = this.o.helpers.list(), works = all.filter((h) => !isOver(h)), over = all.filter(isOver).slice(-Math.max(0, LIST - works.length) || all.length);
-    this.o.say({ t: "agents", list: all.filter((h) => works.includes(h) || over.includes(h)).slice(-LIST).map((h) => this.listed(h)) });
+    const flows = this.flows.slice(-FLOWS), most = LIST - flows.length;
+    const all = this.o.helpers.list(), works = all.filter((h) => !isOver(h)), over = all.filter(isOver).slice(-Math.max(0, most - works.length) || all.length);
+    this.o.say({ t: "agents", list: [...flows.map((f) => this.listedFlow(f)), ...all.filter((h) => works.includes(h) || over.includes(h)).slice(-most).map((h) => this.listed(h))] });
   }
-  changed(h: Helper, state: boolean): void {
+  changed(h: One, state: boolean): void {
     if (state) this.tell(); else this.list = true;
     if ([...this.looks.values()].some((l) => l.h === h)) this.dirty.add(h);
     if (this.o.open() || this.dirty.size > 0) this.later();
   }
 
-  get running(): number { return this.o.helpers.running().length; }
+  private get flows(): Flow[] { return this.o.flows?.() ?? []; }
+  /** A workflow is one of them only between two helpers: else those are counted. */
+  get running(): number { const all = this.o.helpers.running(); return all.length + this.flows.filter((f) => !flowOver(f) && !all.some((h) => h.workflow === f.id)).length; }
   /** Only one of ours, by the whole name that it has here. */
-  private find(id: unknown): Helper | undefined { return this.o.helpers.list().find((h) => h.id === id); }
-  static is(id: unknown): boolean { return typeof id === "string" && /^a\d+$/.test(id); }
+  private find(id: unknown): One | undefined { return this.o.helpers.list().find((h) => h.id === id) ?? this.flows.find((f) => f.id === id); }
+  static is(id: unknown): boolean { return typeof id === "string" && /^[aw]\d+$/.test(id); }
   async end(id: unknown): Promise<string | undefined> {
     const h = this.find(id);
-    return !h ? "unknown" : (await this.o.stop(h)) ? undefined : "stays";
+    return !h ? "unknown" : (await (isFlow(h) ? this.o.stopFlow?.(h) : this.o.stop(h))) ? undefined : "stays";
   }
 
   // ---- what one does ----
@@ -76,8 +88,8 @@ export class Follow {
   close(): void { this.looks.clear(); this.dirty.clear(); clearTimeout(this.timer); this.timer = undefined; }
 
   /** As many of the newest as go in. */
-  private items(h: Helper): { items: Item[]; cut: boolean } {
-    const all = this.o.helpers.items(h), kept = this.sealed.get(h) ?? new Map<string, Item>(), out: Item[] = [];
+  private items(h: One): { items: Item[]; cut: boolean } {
+    const all = isFlow(h) ? flowItems(h) : this.o.helpers.items(h), kept = this.sealed.get(h) ?? new Map<string, Item>(), out: Item[] = [];
     this.sealed.set(h, kept);
     let bytes = 0;
     for (let i = all.length - 1; i >= 0 && out.length < ITEMS; i--) {
@@ -110,4 +122,20 @@ export class Follow {
     }, EVERY);
     this.timer.unref?.();
   }
+}
+
+/** What happened in a workflow, as steps: its phases and lines, a step for each helper that has begun, and its result. */
+export function flowItems(f: Flow): Item[] {
+  const out: Item[] = [{ kind: "user", id: `${f.id}.task`, at: f.started, text: f.title, images: 0, from: "pi" }];
+  f.events.forEach((e, i) => {
+    const id = `${f.id}.${i}`;
+    if (!("part" in e)) { out.push({ kind: "note", id, at: e.at, sort: "other", text: "phase" in e ? e.phase : e.log }); return; }
+    const p = partNow(e.part);
+    if (p.state === "waiting") return;
+    out.push({ kind: "tool", id, at: e.at, tool: "other", name: "agent", what: p.label, state: p.state === "done" ? "ok" : p.state === "running" || p.state === "stopping" ? "running" : "error", ms: p.ms, ...(p.error ? { out: p.error } : {}) });
+  });
+  f.failures.forEach((text, i) => out.push({ kind: "note", id: `${f.id}.f${i}`, at: f.ended ?? f.started, sort: "error", text }));
+  if (f.error) out.push({ kind: "note", id: `${f.id}.error`, at: f.ended ?? f.started, sort: "error", text: f.error });
+  if (f.result) out.push({ kind: "text", id: `${f.id}.result`, at: f.ended ?? f.started, text: f.result });
+  return out;
 }

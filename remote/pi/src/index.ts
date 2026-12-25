@@ -15,6 +15,7 @@ import * as look from "./look.ts";
 import { Coming, Commands } from "./commands.ts";
 import { Browse } from "./browse.ts";
 import { Finder } from "./find.ts";
+import { flowOver, isFlow, type Flow } from "./flows.ts";
 import { Follow } from "./follow.ts";
 import { Trees } from "./tree.ts";
 import { Computer } from "./computer.ts";
@@ -26,6 +27,7 @@ import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from
 import { Share, type Now } from "./share.ts";
 import { Waiting, without } from "./waiting.ts";
 import { Watch } from "./watch.ts";
+import { WorkflowTool } from "./workflow.ts";
 import { blockView, dialogView, draw, type Theme } from "./view.ts";
 
 /** What /reload would lose: the module is loaded again, the process stays. */
@@ -282,6 +284,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (!pick || pick === "no") return;
     show(undefined);
     await end("off");
+    await workflows.stopAll();
     await agents.helpers.stopAll("closed");
     await background.programs.stopAll("stopped");
     await tellServer(plan);
@@ -325,39 +328,55 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   // ---- commands in the background, shared or not ----
 
-  const agents = new AgentTool(pi, { computer, agentDir, post: (p) => background.post(p), there: () => background.registerStop(), changed: (h, state) => { if (state) { background.count(); share?.sayHelpers(); } follow.changed(h, state); } });
+  const agents = new AgentTool(pi, { computer, agentDir, post: (p) => background.post(p), there: () => background.registerStop(), changed: (h, state) => { if (state) { background.count(); share?.sayHelpers(); } follow.changed(h, state); if (h.workflow) workflows.helperChanged(h, state); } });
+  const workflows = new WorkflowTool(pi, { computer, agents, post: (p) => background.post(p), changed: (f, state) => { if (state) { background.count(); share?.sayHelpers(); } flowStatus(f); follow.changed(f, state); } });
   const background = new Background(pi, {
     after: () => computer.background(), guide: join(folder, "skills", "background-commands", "SKILL.md").replaceAll("\\", "/"), ready: () => !compacting,
     changed: () => share?.sayPrograms(),
-    helpers: { count: () => agents.helpers.running().length, stop: (id) => agents.stopById(id) },
+    // A workflow has a line of its own.
+    helpers: { count: () => agents.helpers.running().filter((h) => !h.workflow).length, stop: (id) => workflows.stopById(id) ?? agents.stopById(id) },
   });
-  const follow = new Follow({ helpers: agents.helpers, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, itemOf: (call) => feed?.itemOf(call), stop: (h) => agents.stopByUser(h) });
+  const follow = new Follow({ helpers: agents.helpers, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, itemOf: (call) => feed?.itemOf(call), stop: (h) => agents.stopByUser(h), flows: () => workflows.list(), stopFlow: (f) => workflows.stopByUser(f) });
   const watch = new Watch({ programs: background.programs, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, stop: (p) => background.stopByUser(p), follow, helpers: () => agents.on });
   const browse = new Browse({ root: () => ctx!.cwd, say: (m) => share?.say(m), secrets: () => hidden });
   const tree = new Trees({ root: () => ctx!.cwd, say: (m) => share?.say(m) }), finder = new Finder({ root: () => ctx!.cwd });
+  let flowTick: ReturnType<typeof setInterval> | undefined, flowSaid = "";
+  /** How far it is, while one runs. */
+  const flowStatus = safe((f: Flow) => {
+    const draw = safe(() => {
+      const parts = flowOver(f) ? [] : look.flowStatus(f), now = parts.map((p) => p.text).join("");
+      if (parts.length === 0) { clearInterval(flowTick); flowTick = undefined; }
+      if (now === flowSaid || !ctx) return;
+      flowSaid = now;
+      const theme = ctx.ui.theme as unknown as Theme;
+      ctx.ui.setStatus("hic-workflow", now ? parts.map((p) => theme.fg(p.role, p.text)).join("") : undefined);
+    });
+    if (!flowTick && !flowOver(f)) { flowTick = setInterval(draw, 1000); flowTick.unref?.(); }
+    if (flowOver(f) || flowSaid === "") draw();
+  });
   pi.registerMessageRenderer(NEWS, (m, options, theme) => {
     const said = (m.details as Said | undefined)?.said ?? [], more = options.expanded && typeof m.content === "string" ? m.content.split("\n") : [];
     return blockView([...look.newsBlock(said), ...(more.length > 0 ? [null, ...more.map((l) => (l ? { parts: [{ text: l, role: "dim" as const }] } : null))] : [])], theme as unknown as Theme) as never;
   });
   pi.registerCommand("ps", {
-    description: "Commands in the background and helpers: see what they do, stop them",
+    description: "Commands in the background, helpers and workflows: see what they do, stop them",
     handler: async (_args: string, c: ExtensionCommandContext) => {
       ctx = c;
-      const began = (x: Shown) => (isHelper(x) ? x.asked : x.started);
-      const list = (): Shown[] => [...background.programs.list(), ...agents.helpers.list()].sort((a, b) => began(a) - began(b)), stop = (x: Shown) => (isHelper(x) ? agents.stopByUser(x) : background.stopByUser(x));
+      const began = (x: Shown) => (!isFlow(x) && isHelper(x) ? x.asked : x.started);
+      const list = (): Shown[] => [...background.programs.list(), ...agents.helpers.list(), ...workflows.list()].sort((a, b) => began(a) - began(b)), stop = (x: Shown) => (isFlow(x) ? workflows.stopByUser(x) : isHelper(x) ? agents.stopByUser(x) : background.stopByUser(x));
       if (c.mode === "tui") {
         let tick: ReturnType<typeof setInterval> | undefined;
         await c.ui.custom<void>((tui, theme, keys, done) => {
           const redraw = () => tui.requestRender();
           tick = setInterval(redraw, 1000);
           background.redraw = redraw;
-          return psView({ theme: theme as unknown as Theme, keys: keys as never, rows: () => tui.terminal.rows, list, read: (x) => (isHelper(x) ? look.stepsText(agents.helpers.items(x)) : background.programs.read(x)), stop, redraw, done: () => done() }) as never;
+          return psView({ theme: theme as unknown as Theme, keys: keys as never, rows: () => tui.terminal.rows, list, read: (x) => (isFlow(x) ? look.flowText(x) : isHelper(x) ? look.stepsText(agents.helpers.items(x)) : background.programs.read(x)), stop, redraw, done: () => done() }) as never;
         }).finally(() => { clearInterval(tick); background.redraw = undefined; });
         return;
       }
-      const all = [...background.programs.running(), ...agents.helpers.running()];
+      const all: Shown[] = [...background.programs.running(), ...agents.helpers.running(), ...(workflows.running ? [workflows.running] : [])];
       if (all.length === 0) { c.ui.notify(look.plainText(look.nothingRuns()), "info"); return; }
-      const labels = all.map((x) => (isHelper(x) ? look.helperSaid(x) : look.newsLine("ended", x))), at = labels.indexOf((await c.ui.select(`Stop one of the ${all.some(isHelper) ? "helpers and commands" : "commands in the background"}?`, labels)) ?? "");
+      const labels = all.map((x) => (isFlow(x) ? `${x.id}, ${x.title}: ${look.flowNow(x)}` : isHelper(x) ? look.helperSaid(x) : look.newsLine("ended", x))), at = labels.indexOf((await c.ui.select(`Stop one of the ${all.some((x) => isFlow(x) || isHelper(x)) ? "helpers and commands" : "commands in the background"}?`, labels)) ?? "");
       if (at >= 0 && !(await stop(all[at]!))) c.ui.notify(`${all[at]!.id} couldn't be stopped`, "error");
     },
   });
@@ -384,6 +403,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     ctx = c;
     try { background.begin(c, e.reason); } catch { /* pi's own bash stays */ }
     try { agents.begin(c, e.reason); } catch { /* pi works without helpers */ }
+    try { workflows.begin(c, e.reason); } catch { /* and without workflows */ }
     const over = box[HANDOVER];
     box[HANDOVER] = undefined;
     const mine = e.reason === "reload" && over && over.session === c.sessionManager.getSessionId() && Date.now() - over.at < 120_000 ? over : undefined;
@@ -413,6 +433,8 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("session_shutdown", async (e) => {
     // The page hears that it's done before the connection ends.
     if (renewing) { renewing(); await new Promise((r) => setTimeout(r, 0)); }
+    clearInterval(flowTick);
+    try { await workflows.close(e.reason); } catch { /* its thread ends with the process */ }
     try { await agents.close(e.reason); } catch { /* they end with the process */ }
     try { await background.close(e.reason); } catch { /* what still runs ends with the process */ }
     try {

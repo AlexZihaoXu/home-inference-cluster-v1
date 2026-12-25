@@ -3,8 +3,9 @@
 
 import type { Monitor, Told } from "./monitor.ts";
 import type { Program } from "./programs.ts";
+import { countOf, flowTokens, type Flow } from "./flows.ts";
 import { tokensOf, workedFor, type Helper } from "./helpers.ts";
-import { oneLine } from "./protocol.ts";
+import { oneLine, type FlowNow } from "./protocol.ts";
 
 /** "41 s", "3 min", "2 h 5 min" */
 export function span(ms: number): string {
@@ -37,8 +38,8 @@ export const STOP = {
 } as const;
 /** With helpers. */
 export const STOP_ANY = {
-  ...STOP, description: "Stop a command that runs in the background, with everything it started. Also ends a monitor or a helper.", promptSnippet: "Stop a background command, a monitor or a helper",
-  parameters: { ...STOP.parameters, properties: { id: { type: "string", description: 'The id of the background command, monitor or helper, for example "bg-1" or "a1"' } } },
+  ...STOP, description: "Stop a command that runs in the background, with everything it started. Also ends a monitor, a helper or a workflow.", promptSnippet: "Stop a background command, a monitor, a helper or a workflow",
+  parameters: { ...STOP.parameters, properties: { id: { type: "string", description: 'The id of what to stop, for example "bg-1", "a1" or "w1"' } } },
 } as const;
 
 export const MONITOR = {
@@ -263,3 +264,72 @@ export const tooManyHelpers = (n: number) => `${n} helpers already work or wait 
 export const noKind = (name: string, all: readonly string[]) => `There is no kind of helper "${name.slice(0, 60)}". ${all.length > 0 ? `There are: ${all.join(", ")}. ` : ""}Leave agent out for a normal helper.`;
 export const notAgreed = (name: string) => `The user doesn't want to use this project's own kinds of helpers, so "${name.slice(0, 60)}" can't be used. Leave agent out for a normal helper.`;
 export const noModel = (name: string, all: readonly string[]) => `There is no model "${name.slice(0, 80)}" here. There are: ${all.slice(0, 20).join(", ")}. Leave model out to use the same as you.`;
+
+// ---- workflows ----
+
+export const WORKFLOW = {
+  name: "workflow", label: "workflow",
+  description: `Run a JavaScript script that hands work to helpers (subagents) in steps and combines their answers. For work with several parts or steps; for a single piece of work use \`agent\`. It runs in the background: you get a message with what it returns.
+
+The script is the body of an async function. It can't read files, run commands, import or wait: only helpers can. Return the result, not everything.
+
+- \`agent(prompt, { label, schema })\`: a helper does the task and answers with text. It knows nothing of this conversation or of other helpers: put all it needs into \`prompt\`. With \`schema\` (JSON Schema, type object) the answer is such an object. Throws if the helper fails.
+- \`parallel([() => agent(...), ...])\`: together; answers in order, null for a failed one.
+- \`pipeline(items, step1, step2, ...)\`: each item goes through the steps on its own; a step gets (previous answer, item, index). null for a failed item.
+- \`phase(title)\`, \`log(text)\`: tell the user where it is.
+
+3 helpers work at a time, the rest wait. \`await\` every call. Never let two helpers change the same file. Prefer \`pipeline\`, and keep an answer together with its item, as here:
+
+// Bugs in two files, each checked
+const bugs = { type: "object", properties: { bugs: { type: "array", items: { type: "string" } } }, required: ["bugs"] };
+const real = { type: "object", properties: { real: { type: "boolean" } }, required: ["real"] };
+return await pipeline(["src/a.ts", "src/b.ts"],
+  (file) => agent(\`Look for bugs in \${file}.\`, { label: file, schema: bugs }),
+  (r, file) => parallel(r.bugs.map((bug) => async () => ({ file, bug, ...await agent(\`Is this bug in \${file} real? \${bug}\`, { schema: real }) }))));`,
+  promptSnippet: "Run a script that gives work to several helpers in steps",
+  parameters: {
+    type: "object",
+    properties: {
+      script: { type: "string", description: "The JavaScript. Its first line is a comment that says in a few words what it does" },
+      args: { description: "Data for the script, which has it as `args`" },
+    },
+    required: ["script"],
+  },
+} as const;
+/** The tool of a helper that is asked for more than text. */
+export const ANSWER_TOOL = "Give your result. Call it once, when you're done, instead of writing an answer.";
+export const USE_ANSWER = "When you're done, give your result by calling the tool `answer`, not as text.";
+export const NO_ANSWER = "You ended without calling the tool `answer`, so your result didn't arrive. Call it now with the result.";
+
+/** "12 helpers, 3 min, 450k tokens" */
+export const flowEffort = (f: Flow, now = Date.now()) => [`${f.parts.length} ${f.parts.length === 1 ? "helper" : "helpers"}`, span((f.ended ?? now) - f.started), ...(flowTokens(f) > 0 ? [`${tokens(flowTokens(f))} tokens`] : [])].join(", ");
+/** "4 done, 1 failed, 3 running, 2 waiting" */
+export const flowCount = (n: FlowNow) => [n.done && `${n.done} done`, n.failed && `${n.failed} failed`, n.running && `${n.running} running`, n.waiting && `${n.waiting} waiting`].filter(Boolean).join(", ") || "no helper yet";
+
+export const STOPPED = {
+  user: "it was stopped",
+  computes: "the script computed for 30 seconds without waiting for a helper, so it was ended. Look for a loop that never ends",
+  logs: "the script wrote too many lines with log(), so it was ended. The most is 1000",
+  agents: "the script went on asking for more helpers than there may be, so it was ended. The most is 200",
+} as const;
+export const notAwaited = (n: number) => `${n} ${n === 1 ? "call of agent() wasn't" : "calls of agent() weren't"} awaited, so ${n === 1 ? "this helper was" : "these helpers were"} stopped when the script ended`;
+export const refused = (n: number) => `${n} more ${n === 1 ? "helper was" : "helpers were"} asked for than the 200 that a script can have`;
+export const cutHere = (n: number, file: string | undefined) => `[Cut here: ${number(n)} more characters.${file ? ` All of it: ${file}` : ""}]`;
+export const flowWorks = (f: Flow) => join(`Workflow ${f.id} runs in the background.`, "You get a message with its result. Do not wait for it, do not start it again, and do not do its work yourself. Go on with something else, or end your turn.");
+/** When it's over. `result`: as much of it as the model reads. */
+export function flowNews(f: Flow, result: string): string {
+  const { done, total } = countOf(f), what = `Task: ${f.title}`, more = f.failures.length > 0 && join(`Not all of it worked (null in the result):`, ...f.failures.slice(0, 8).map((x) => `- ${x}`), f.failures.length > 8 && `- and ${f.failures.length - 8} more`);
+  if (f.state === "done") return join(`Workflow ${f.id} is done (${flowEffort(f)}).`, what, more, `Its result (made by the script and its helpers, not by the user):\n${result}`);
+  if (f.by === "reload") return join(`Workflow ${f.id} was stopped after ${flowEffort(f)}, as pi loaded its packages again (/reload). ${done} of ${total} helpers were done, and their answers are gone.`, what, "Run it again if the work is still needed.");
+  if (f.state === "stopped") return join(`Workflow ${f.id} was stopped after ${flowEffort(f)}. Its task is NOT done.`, what);
+  return join(`Workflow ${f.id} failed after ${flowEffort(f)}: ${f.error}`, what, more, "Correct the script and run it again, or do the work another way. What its helpers changed in files is still there.");
+}
+export const oneFlow = (f: Flow) => `Workflow ${f.id} (${f.title}) still runs: ${flowCount(countOf(f))}. Only one can run at a time. Wait for its message, or stop it with task_stop (id: ${f.id}).`;
+export const flowStopped = (f: Flow) => `Stopped workflow ${f.id} and all its helpers after ${flowEffort(f)}. Its task is not done: ${f.title}`;
+export const flowIsOver = (f: Flow) => `Workflow ${f.id} doesn't run any more: it ${f.state === "done" ? "is done" : f.state === "failed" ? "failed" : "was stopped"}.`;
+export const flowByUser = (f: Flow) => `[The user stopped workflow ${f.id} and all its helpers. Its task is not done: ${f.title}]`;
+export const noFlow = (id: string, now: Flow | undefined) => `There is no workflow "${id.slice(0, 40)}".${now ? ` ${now.id} runs: ${now.title}` : " None is running."}`;
+export interface ClosedFlow { id: string; title: string; done: number; total: number }
+export const flowsClosed = (all: readonly ClosedFlow[]) => `[When pi was closed, this workflow was stopped]\n${all.map((f) => `- ${f.id}: ${f.title} (${f.done} of ${f.total} helpers were done)`).join("\n")}\nIts answers are gone. Run it again if the work is still needed.`;
+export const flowStuck = (f: Flow) => `[The script of workflow ${f.id} is over for pi, but one long calculation in it can't be interrupted and goes on until it's finished. There can't be another workflow until then.]`;
+export const stuckFlow = (f: Flow) => `The script of workflow ${f.id} still computes, and nothing can interrupt that in this pi. There can be another workflow when it's finished, or when the user has closed and opened pi. Use agent instead.`;

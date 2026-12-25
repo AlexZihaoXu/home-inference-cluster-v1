@@ -203,8 +203,9 @@ test("asked by our own code: in the same queue, with a tool of its own, a label 
   let free!: () => void;
   const gate = new Promise<void>((r) => { free = r; });
   Pretend.model = async (s, p) => { if (p === "wait") { await s.waits(); return; } if (p === "slow") await gate; if (p === "structured") await s.calls("answer", { n: 1 }); s.says("said"); };
-  const slow = [1, 2, 3].map(() => t.agents.ask({ prompt: "slow", call: "w" }, t.caller as never));
-  const one = t.agents.ask({ prompt: "structured", label: "step 1", call: "w", extra }, t.caller as never);
+  const ask = (w: Json) => t.agents.start(w as never, t.caller as never).then(async (h) => { await t.agents.helpers.wait(h); return h; });
+  const slow = [1, 2, 3].map(() => ask({ prompt: "slow", call: "w" }));
+  const one = ask({ prompt: "structured", label: "step 1", call: "w", extra });
   await sleep(20);
   expect(t.agents.helpers.list().map((h) => h.state)).toEqual(["running", "running", "running", "waiting"]);
   free();
@@ -212,11 +213,11 @@ test("asked by our own code: in the same queue, with a tool of its own, a label 
   await Promise.all(slow);
   expect(got).toEqual([{ n: 1 }]);
   expect(Pretend.all.at(-1)!.o.tools).toContain("answer");
-  const stop = new AbortController(), gone = t.agents.ask({ prompt: "wait", call: "w", signal: stop.signal }, t.caller as never);
+  const stop = new AbortController(), gone = ask({ prompt: "wait", call: "w", signal: stop.signal });
   await sleep(20);
   stop.abort();
   expect(await gone).toMatchObject({ state: "stopped" });
-  expect(t.agents.ask({ prompt: "x", call: "w", signal: stop.signal }, t.caller as never)).rejects.toThrow("Aborted");
+  expect(ask({ prompt: "x", call: "w", signal: stop.signal })).rejects.toThrow("Aborted");
   expect(t.sent).toEqual([]); // whoever asked says what came of it
   expect(t.used).toHaveLength(5);
 });

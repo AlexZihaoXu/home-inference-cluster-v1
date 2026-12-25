@@ -10,7 +10,7 @@ import {
 import { Kinds, type Kind } from "./agents.ts";
 import { NEWS, type Post, type Said } from "./background.ts";
 import type { Computer } from "./computer.ts";
-import { Helpers, isOver, type HandedHelpers, type Helper, type Session } from "./helpers.ts";
+import { Helpers, isOver, type HandedHelpers, type Helper, type Order, type Session } from "./helpers.ts";
 import type { Entry } from "./items.ts";
 import * as look from "./look.ts";
 import * as tell from "./tell.ts";
@@ -20,7 +20,7 @@ import { blockView, type Theme } from "./view.ts";
 
 const NAME = "agent";
 /** What a helper doesn't get: ours for the main session, those that begin other agents or run other tools, and those that ask the user. */
-const NOT = new Set([NAME, "task_stop", "monitor", "artifact", "codemode", "tool_search", "task", "contact_supervisor"]), NEITHER = /subagent|^ask(?:_|$)|question/i;
+const NOT = new Set([NAME, "workflow", "task_stop", "monitor", "artifact", "codemode", "tool_search", "task", "contact_supervisor"]), NEITHER = /subagent|^ask(?:_|$)|question/i;
 /** It makes room in its context before that: more would take one of the engine's few large places. */
 const CONTEXT = 190_000;
 /** Seconds: nobody sees a command hang in a helper. */
@@ -45,8 +45,8 @@ export type Caller = ExtensionContext & { tools: readonly Json[]; executeTool: (
 interface Prompt { customPrompt?: string; appendSystemPrompt?: string; toolSnippets?: Record<string, string>; toolGuidelines?: Record<string, string[]>; contextFiles?: { path: string; content: string }[]; skills?: { name: string }[] }
 const record = (v: unknown): Json => (v !== null && typeof v === "object" ? (v as Json) : {});
 
-/** One that our own code asks for, such as a workflow. `label`: what the user reads instead of the task. `extra`: tools that only this one has; they run as they are, not through the main session. */
-export interface Wanted { prompt: string; label?: string; agent?: string; model?: string; call: string; signal?: AbortSignal | undefined; extra?: readonly Json[] }
+/** One that our own code asks for, such as a workflow. `label`: what the user reads instead of the task. `extra`: tools that only this one has; they run as they are, not through the main session. `more`, `given`: helpers.ts. */
+export interface Wanted extends Pick<Order, "prompt" | "call" | "label" | "workflow" | "more" | "given"> { agent?: string | undefined; model?: string | undefined; signal?: AbortSignal | undefined; extra?: readonly Json[] }
 
 export interface AgentOptions {
   computer: Computer; agentDir: string;
@@ -209,15 +209,15 @@ export class AgentTool {
   }
   private say(h: Helper, text: string, line?: string): Result { return { content: [{ type: "text", text }], details: { agent: look.drawn(h, line) } }; }
 
-  /** For our own code: it waits for its turn among all others, and this for its end. How it went is in `state`, `answer` and `error`; only what is
-   * wrong with the order itself is thrown. `c` is what a tool gets as it's called. There is no limit here to how many may wait. */
-  async ask(w: Wanted, c: Caller): Promise<Helper> {
+  /** For our own code: it waits for its turn among all others. `helpers.wait` tells its end, and how it went is in `state`, `answer` and `error`; only
+   * what is wrong with the order itself is thrown. `c` is what a tool gets as it's called. There is no limit here to how many may wait. */
+  async start(w: Wanted, c: Caller): Promise<Helper> {
     if (!this.on) throw new Error("Helpers are off.");
     const make = await this.recipe({ prompt: w.prompt, ...(w.agent ? { agent: w.agent } : {}), ...(w.model ? { model: w.model } : {}) }, undefined, c, w.extra);
     if (w.signal?.aborted || !this.on) throw new Error("Aborted");
-    const h = this.helpers.start({ prompt: w.prompt, label: w.label, call: w.call, name: make.kind?.name, make: make.session }), stop = () => { void this.helpers.stop(h, "user"); };
+    const h = this.helpers.start({ prompt: w.prompt, label: w.label, workflow: w.workflow, call: w.call, name: make.kind?.name, make: make.session, more: w.more, given: w.given }), stop = () => { void this.helpers.stop(h, "user"); };
     w.signal?.addEventListener("abort", stop, { once: true });
-    try { await this.helpers.wait(h); } finally { w.signal?.removeEventListener("abort", stop); }
+    void this.helpers.wait(h).then(() => w.signal?.removeEventListener("abort", stop));
     return h;
   }
 
@@ -275,7 +275,7 @@ export class AgentTool {
       appendSystemPromptOverride: () => [p.appendSystemPrompt, tell.HELPER, kind?.text].filter((s): s is string => !!s),
     });
     await loader.reload();
-    const memory = (h.memory as SessionManager | undefined) ?? SessionManager.inMemory(cwd), tools = [...this.tools(kind, c), ...extra];
+    const memory = (h.memory as SessionManager | undefined) ?? SessionManager.inMemory(cwd), tools = [...this.tools(kind, c).filter((t) => !extra.some((x) => x.name === t.name)), ...extra];
     h.memory = memory as never;
     h.model = { provider: model.provider, id: model.id };
     const { session } = await createAgentSession({

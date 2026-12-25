@@ -3,8 +3,9 @@
 
 import type { Program } from "./programs.ts";
 import type { Plan } from "./remove.ts";
-import { effort, short, span, taskOf, type MonitorNews, type News } from "./tell.ts";
+import { effort, flowCount, flowEffort, short, span, taskOf, type ClosedFlow, type MonitorNews, type News } from "./tell.ts";
 import { isOver, type Helper, type HelperState } from "./helpers.ts";
+import { countOf, flowOver, partNow, type Flow, type Part as FlowPart } from "./flows.ts";
 import type { Monitor, Told } from "./monitor.ts";
 import { oneLine, type Item } from "./protocol.ts";
 
@@ -144,6 +145,36 @@ export const askKinds = (folder: string, names: readonly string[]): { title: str
   title: "Use this project's own kinds of helpers?",
   text: `The files in ${folder} say what these helpers are told and which tools they have: ${names.map((n) => oneLine(n, 40)).slice(0, 12).join(", ")}${names.length > 12 ? `, and ${names.length - 12} more` : ""}. Whoever wrote the project wrote them. You're asked again when one of them changes.`,
 });
+
+// ---- workflows ----
+
+const flowEnd = (f: Flow) => (f.state === "done" ? `Done: ${flowEffort(f)}${f.failures.length > 0 ? `, ${f.failures.length} without a result` : ""}` : f.state === "failed" ? `Failed: ${short(f.error ?? "", 200)} (${flowEffort(f)})` : `Stopped: ${flowEffort(f)}`);
+/** "Check: 4 done, 3 running, 2 waiting, 2 min" */
+export const flowNow = (f: Flow, now = Date.now()): string => (f.state === "stopping" ? "Stopping…" : `${f.phase ? `${short(f.phase, 40)}: ` : ""}${flowCount(countOf(f))}, ${span(now - f.started)}`);
+/** The status line, while one runs. */
+export const flowStatus = (f: Flow): Part[] => [part("muted", `workflow ${flowNow(f)}`), part("dim", " (/ps)")];
+export const flowCall = (name: string, script: string, open: boolean): Block => [row(part("text", "workflow", true), part("text", ` ${name}`)), ...(open ? script.trim().split("\n").map((l) => (l.trim() ? dim(l) : null)) : [])];
+export const flowLine = (f: Flow): string => `● Works in the background as ${f.id} (/ps)`;
+export const flowSaid = (f: Flow): string => `${helperMark(f.state).text} ${f.id}, ${short(f.title, 60)}: ${flowEnd(f).replace(/^./, (l) => l.toLowerCase())}`;
+export const flowClosed = (f: ClosedFlow): string => `○ ${f.id}, ${oneLine(f.title, 60)}: stopped when pi closed, ${f.done} of ${f.total} helpers were done`;
+export const flowStuck = (f: Flow): string => `○ The script of ${f.id} is still computing and can't be interrupted. It uses one processor core until it's finished, or until you close pi`;
+export const flowRow = (f: Flow, chosen: boolean, room: number): Part[][] => [
+  [part("accent", chosen ? "→ " : "  "), helperMark(f.state), part("muted", ` ${f.id.padEnd(5)} `), part(chosen ? "accent" : "text", short(f.title, room))],
+  [part("muted", `${" ".repeat(10)}${short(flowOver(f) ? flowEnd(f) : flowNow(f), room)}`)],
+];
+export const oneFlow = (f: Flow, up: number, room = 60): Block => [{ mark: helperMark(f.state), parts: [part("muted", `${f.id}  `), part("text", short(f.title, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : flowOver(f) ? flowEnd(f) : flowNow(f))];
+/** One of its helpers in a line. */
+export function partLine(x: FlowPart): string {
+  const p = partNow(x), now = p.helper?.now, much = `${many(p.steps, "step")}, ${span(p.ms)}`;
+  return `${helperMark(p.state).text} ${p.label}${p.state === "waiting" ? "" : p.state === "running" ? `: ${now ? stepLine(now) : "thinking"} (${much})` : p.error ? `: ${short(p.error, 200)}` : `: ${much}`}`;
+}
+/** All that happened in it, as text: for /ps. */
+export const flowText = (f: Flow): string => [
+  ...f.events.flatMap((e, i) => ("phase" in e ? [...(i > 0 ? [""] : []), e.phase] : "log" in e ? [`- ${e.log}`] : [partLine(e.part)])),
+  ...(f.failures.length > 0 ? ["", "Without a result:", ...f.failures.map((x) => `✗ ${x}`)] : []), ...(f.result !== undefined ? ["", "Result:", f.result] : f.error ? ["", f.error] : []),
+].join("\n");
+export const otherWorkflow = (): Block => [notNow("Workflows of HIC are off"), muted("Another package has its own tool named workflow, which stays as it is")];
+export const noWorkflow = (): Block => [notNow("Workflows are off: they don't work with this version of pi. All else of HIC does")];
 
 // ---- above the editor, until the next message ----
 

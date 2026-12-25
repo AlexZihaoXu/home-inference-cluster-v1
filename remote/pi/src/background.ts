@@ -61,7 +61,7 @@ export interface BackgroundOptions {
   ready: () => boolean;
   /** One began, ends or is over. */
   changed?: () => void;
-  /** The helpers: how many there are at work, and ending one by its id. Undefined: it's none of them. */
+  /** The helpers and workflows: how many there are at work, and ending one by its id. Undefined: it's none of them. */
   helpers?: { count: () => number; stop: (id: string) => Promise<string> | undefined };
 }
 

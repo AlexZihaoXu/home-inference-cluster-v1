@@ -2,6 +2,7 @@
 // model is a function of the test. The real pi is tried in containers.
 
 import { mock } from "bun:test";
+import { createContext, runInContext } from "node:vm";
 
 export type Json = Record<string, any>;
 let last = 0;
@@ -40,9 +41,28 @@ export class Pretend {
   async waits() { await new Promise<void>((r) => this.over.signal.addEventListener("abort", () => r(), { once: true })); this.says("half of it", { stopReason: "aborted" }); }
 }
 
+/** Codemode without its sandbox: the script runs here, with names of its own. What the real one keeps from it is tried in sandbox-checks.ts. */
+export const codemode = {
+  broken: false,
+  async execute(_id: string, { code }: { code: string }, signal: AbortSignal, _update: undefined, ctx: Json) {
+    if (codemode.broken) throw new Error("codemode now needs something else");
+    const over = new AbortController(), text = (t: string) => ({ content: [{ type: "text", text: t }] });
+    const tools = new Proxy({}, { get: (_, name: string) => async (a: Json) => {
+      if (!ctx.tools.some((t: Json) => t.name === name)) throw new Error(`no tool ${name}`);
+      const r = await ctx.executeTool(name, structuredClone(a), { signal: over.signal });
+      if (r.isError) throw new Error(r.result.content[0].text);
+      return r.result.structuredContent;
+    } });
+    const gone = new Promise<never>((_, no) => { const f = () => no(new Error("Script aborted")); if (signal.aborted) f(); else signal.addEventListener("abort", f, { once: true }); });
+    // The two lines that stand before a body there are those of `Function` here too.
+    const world = createContext({ tools });
+    try { await Promise.race([gone, runInContext(`(async () => {${code}\n})()`, world, { filename: "<input>" })]); return text("Script completed"); } catch (e) { return text(`Script error:\n${(e as Error).message}`); } finally { over.abort(); }
+  },
+};
 mock.module("@earendil-works/pi-tui", () => ({ visibleWidth: (s: string) => s.length, wrapTextWithAnsi: (s: string) => [s], truncateToWidth: (s: string, n: number) => s.slice(0, n) }));
 mock.module("@earendil-works/pi-coding-agent", () => ({
-  CONFIG_DIR_NAME: ".pi",
+  CONFIG_DIR_NAME: ".pi", VERSION: "1.0.0-test",
+  createCodemodeExtension: () => (pi: Json) => { pi.on("session_start", () => {}); pi.registerTool({ name: "codemode", execute: codemode.execute }); },
   parseFrontmatter: (t: string) => { const [, head, body] = /^---\n([^]*?)\n---\n?([^]*)$/.exec(t) ?? [, "", t]; return { frontmatter: (head ? Bun.YAML.parse(head!) : {}) ?? {}, body }; },
   SettingsManager: { inMemory: (s: Json) => s },
   SessionManager: { inMemory: () => new Memory() },

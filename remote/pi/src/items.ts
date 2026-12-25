@@ -78,10 +78,17 @@ function whatOf(tool: ToolKind, name: string, a: Record<string, unknown>): strin
     case "other": if (name === "monitor" && (a.command || a.pattern)) return string(a.command) || `${string(a.pattern)} (${string(a.task)})`;
       // Its task.
       if (name === "agent") return oneLine(string(a.prompt), 200);
+      if (name === "workflow") return titleOf(a.script);
       // What it does comes first: the page has words for each.
       if (name === "artifact" && string(a.action)) return `${string(a.action)} ${a.action === "list" ? string(a.query) : string(a.path) || string(a.artifact)}`.trim();
       return Object.entries(a).slice(0, 12).map(([k, v]) => `${k}: ${typeof v === "string" ? v.slice(0, 400) : (JSON.stringify(v) ?? "").slice(0, 400)}`).join("\n");
   }
+}
+
+/** What a workflow's script is about, in a few words: the comment that it begins with, or the names of its phases. */
+export function titleOf(script: unknown): string {
+  const s = string(script).slice(0, 100_000), said = /^\s*\/\/+[ \t]*(\S[^\n]*)/.exec(s)?.[1];
+  return oneLine(said, 80) || oneLine([...new Set([...s.matchAll(/\bphase\(\s*(["'`])([^"'`$\n]{1,80})\1/g)].map((m) => m[2]!))].join(", "), 80) || "Several helpers";
 }
 
 /** A step in one line: what a tool is asked, and which kind it is. */

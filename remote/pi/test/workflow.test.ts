@@ -1,0 +1,207 @@
+// The tool `workflow` in a pretend pi: its helpers, what the model and the user are told, and how it ends. Its sandbox: sandbox.test.ts.
+
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { codemode, Pretend, type Json } from "./pi.ts";
+import { Computer } from "../src/computer.ts";
+import * as look from "../src/look.ts";
+const { Background, NEWS } = await import("../src/background.ts");
+const { AgentTool } = await import("../src/agent.ts");
+const { Follow } = await import("../src/follow.ts");
+const { psView } = await import("../src/ps.ts");
+const { WorkflowTool } = await import("../src/workflow.ts"), { isFlow } = await import("../src/flows.ts");
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
+const all: { close: (reason: string) => Promise<void> }[] = [];
+afterEach(async () => { for (const x of all.splice(0)) await x.close("quit"); Pretend.model = async (s, t) => s.says(`did: ${t}`); Pretend.all = []; codemode.broken = false; delete (globalThis as Json)[Symbol.for("hic.workflow.told")]; });
+const MODEL = { provider: "hic", id: "ours", name: "Ours", contextWindow: 300_000 };
+
+function make(o: { dir?: string; branch?: Json[]; reason?: string; other?: boolean; mode?: string } = {}) {
+  const dir = o.dir ?? mkdtempSync(join(tmpdir(), "hic-flow-")), tools = new Map<string, Json>(), sent: { m: Json; o: Json }[] = [], entries: Json[] = [], notes: string[] = [], said: Json[] = [], states: string[] = [];
+  const active = ["read", "bash"];
+  tools.set("read", { name: "read", description: "r", parameters: { type: "object", properties: {} }, execute: async () => ({ content: [{ type: "text", text: "file" }] }) });
+  if (o.other) tools.set("workflow", { name: "workflow", description: "theirs", theirs: true });
+  const pi: Json = {
+    registerTool: (t: Json) => { tools.set(t.name, t); if (!active.includes(t.name)) active.push(t.name); }, getActiveTools: () => active, getAllTools: () => [{ name: "bash", sourceInfo: { source: "builtin" } }, ...[...tools.values()].filter((t) => t.name !== "bash")], getSettings: () => ({}),
+    sendMessage: (m: Json, how: Json) => sent.push({ m, o: how }), appendEntry: (customType: string, data: Json) => entries.push({ type: "custom", customType, data }), appendUsage: () => {},
+  };
+  const ctx: Json = {
+    mode: o.mode ?? "tui", hasUI: true, cwd: dir, isIdle: () => true, isProjectTrusted: () => true, model: MODEL, thinkingLevel: "low", modelRegistry: { runtime: { streamSimple: () => {} }, find: () => MODEL, getAvailable: () => [MODEL] },
+    sessionManager: { getSessionId: () => "s1", getBranch: () => o.branch ?? [] }, ui: { theme: { fg: (_: string, t: string) => t }, setStatus: () => {}, notify: (t: string) => notes.push(t) },
+  };
+  const computer = new Computer(join(dir, "hic", "state.json"));
+  let b!: InstanceType<typeof Background>, flows!: InstanceType<typeof WorkflowTool>, follow!: InstanceType<typeof Follow>;
+  const agents = new AgentTool(pi as never, { computer, agentDir: dir, post: (p) => b.post(p), there: () => b.registerStop(), changed: (h, s) => { follow.changed(h, s); if (h.workflow) flows.helperChanged(h, s); } });
+  flows = new WorkflowTool(pi as never, { computer, agents, post: (p) => b.post(p), changed: (f, s) => { if (s) states.push(look.flowNow(f).replace(/, [^,]*$/, "")); follow.changed(f, s); } });
+  b = new Background(pi as never, { after: () => 60_000, guide: "g", ready: () => true, helpers: { count: () => 0, stop: (id) => flows.stopById(id) ?? agents.stopById(id) } });
+  follow = new Follow({ helpers: agents.helpers, say: (m) => said.push(m), open: () => true, secrets: () => [], itemOf: (c) => `t.${c}`, stop: (h) => agents.stopByUser(h), flows: () => flows.list(), stopFlow: (f) => flows.stopByUser(f) });
+  for (const x of [b, agents, flows]) x.begin(ctx as never, o.reason ?? "startup");
+  agents.prompted({});
+  const close = async (reason: string) => { await flows.close(reason); await agents.close(reason); await b.close(reason); follow.close(); };
+  all.push({ close });
+  const caller = { ...ctx, tools: [tools.get("read")!], executeTool: async (name: string, a: Json) => ({ isError: false, result: await tools.get(name)!.execute("x", a) }) };
+  let n = 0;
+  const call = async (a: Json, name = "workflow"): Promise<Json> => { const r = await tools.get(name)!.execute(`call-${++n}`, a, undefined, undefined, caller); return { ...r, text: r.content[0].text }; };
+  return { dir, tools, sent, entries, notes, said, states, agents, flows, follow, computer, close, call, ready: () => until(() => flows.on), news: async (i = 0) => { await until(() => sent.length > i); return sent[i]!; } };
+}
+/** A helper that ends when the test says so, or when it's stopped. */
+const slow = () => { const free: (() => void)[] = []; Pretend.model = async (s, t) => { await new Promise<void>((r) => { free.push(r); s.over.signal.addEventListener("abort", () => r(), { once: true }); }); s.says(s.over.signal.aborted ? "half" : `did: ${t}`, s.over.signal.aborted ? { stopReason: "aborted" } : {}); }; return free; };
+
+test("steps in the background: 3 at a time, an object back, one message at the end that wakes pi", async () => {
+  const t = make();
+  await t.ready();
+  let now = 0, most = 0;
+  Pretend.model = async (s, p) => { most = Math.max(most, ++now); await sleep(30); if (p.startsWith("Check")) await s.calls("answer", { real: !p.includes("a2") }); else s.says(`found ${p}`); now--; };
+  const r = await t.call({ args: ["a1", "a2", "a3", "a4", "a5"], script: '// Look for bugs\nphase("Find"); log("begins");\nreturn await pipeline(args, (f) => agent("Find " + f, { label: f }), async (r, f) => { phase("Check"); return { f, r, ...await agent("Check " + f, { schema: { type: "object", properties: { real: { type: "boolean" } } } }) }; });' });
+  expect(r.text).toStartWith("Workflow w1 runs in the background.\nYou get a message with its result.");
+  expect(r.details.workflow).toEqual({ id: "w1", title: "Look for bugs", line: "● Works in the background as w1 (/ps)" });
+  const { m, o } = await t.news();
+  expect(o).toEqual({ triggerTurn: true, deliverAs: "steer" });
+  expect(m.customType).toBe(NEWS);
+  expect(m.content).toStartWith("[This comes from your helpers, not from the user]\n\nWorkflow w1 is done (10 helpers, ");
+  expect(JSON.parse(m.content.split("\n").at(-1)!)).toEqual(["a1", "a2", "a3", "a4", "a5"].map((f) => ({ f, r: `found Find ${f}`, real: f !== "a2" })));
+  expect(m.details.said[0]).toMatch(/^✓ w1, Look for bugs: done: 10 helpers, \d+ s, \d+k tokens$/);
+  expect(most).toBe(3);
+  expect(t.states).toContain("Find: 3 running, 2 waiting");
+  expect(t.sent).toHaveLength(1);
+  // A helper has neither `workflow` nor `agent`; the one that is asked for an object has a tool for it.
+  expect(Pretend.all.map((p) => p.o.tools.join())).toEqual(expect.arrayContaining(["read", "read,answer"]));
+  expect(Pretend.all.every((p) => !p.o.tools.includes("workflow") && !p.o.tools.includes("agent"))).toBe(true);
+  // Those of a workflow don't push out what the user can still ask.
+  expect(t.agents.helpers.list().every((h) => h.workflow === "w1")).toBe(true);
+});
+
+test("an answer in a form: asked three times, checked for its size, and any form of schema", async () => {
+  const t = make(), S = '{ schema: { type: "object", properties: { n: { type: "number" } } } }';
+  await t.ready();
+  Pretend.model = async (s, p) => { if (/without calling/.test(p) && Pretend.all.at(-1)!.o.sessionManager.entries.length > 3) await s.calls("answer", { n: 7 }); else s.says("seven"); };
+  expect((await t.call({ script: `return (await agent("late", ${S})).n` })).text).toContain("runs in the background");
+  expect((await t.news()).m.content).toEndWith("not by the user):\n7");
+  expect(Pretend.all[0]!.o.sessionManager.entries.filter((e: Json) => e.message.role === "user").map((e: Json) => e.message.content[0].text.slice(0, 40))).toEqual(["late\n\nWhen you're done, give your result by", "You ended without calling the tool `answe", "You ended without calling the tool `answe"].map((x) => x.slice(0, 40)));
+  Pretend.model = async (s) => s.says("never");
+  await t.call({ script: `return await agent("never", ${S})` });
+  expect((await t.news(1)).m.content).toContain("Workflow w2 failed after 1 helper, 0 s, 1k tokens: Error: it gave no answer in the form of the schema");
+  expect(Pretend.all).toHaveLength(2);
+  Pretend.model = async (s) => { const r = await s.calls("answer", { answer: ["x".repeat(70_000)] }); expect(r.content[0].text).toStartWith("That is too long: 70"); await s.calls("answer", { answer: ["x"] }); };
+  await t.call({ script: 'return await agent("list", { schema: { type: "array", items: { type: "string" } } })' });
+  expect((await t.news(2)).m.content).toEndWith('\n["x"]');
+  expect(t.agents.helpers.list().at(-1)).toMatchObject({ state: "done", answer: '["x"]' });
+  await t.call({ script: 'return await agent("odd", { schema: "text" })' });
+  expect((await t.news(3)).m.content).toContain("schema must be a JSON Schema");
+});
+
+test("what went wrong is said: mistakes at once, null with its reason, calls that nobody waited for, a long result in a file", async () => {
+  const t = make();
+  await t.ready();
+  const bad = await t.call({ script: "const a = 1;\nreturn a.b.c;" });
+  expect([bad.isError, bad.text.split("\n")[0]]).toEqual([true, expect.stringMatching(/^Workflow w1 failed after 0 helpers, 0 s: TypeError: .* \(line \d+ of the script\)$/)]);
+  expect((await t.call({ script: "return 1" })).text).toEndWith("not by the user):\n1");
+  expect(t.call({ script: " " })).rejects.toThrow("script is empty");
+  expect(t.call({ script: "return 1", args: "x".repeat(300_000) })).rejects.toThrow("too long");
+  Pretend.model = async (s, p) => { if (p === "bad") throw new Error("no model"); s.says("x".repeat(p === "long" ? 20_000 : 3)); };
+  await t.call({ script: 'agent("lost"); await agent("first"); return parallel([() => agent("bad"), () => agent("long"), () => null.x])' });
+  const { content, details } = (await t.news()).m;
+  expect(content).toContain("Not all of it worked (null in the result):\n- parallel, 3: ");
+  expect(content).toContain("- parallel, 1: no model");
+  const file = /\[Cut here: [\d,]+ more characters\. All of it: (.+)\]$/.exec(content)![1]!;
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual([null, "x".repeat(20_000), null]);
+  expect(details.said[0]).toContain("2 without a result");
+  expect(t.sent).toHaveLength(1);
+});
+
+test("one at a time, and ended by the model, by the user, or a single helper of it", async () => {
+  const t = make(), free = slow();
+  await t.ready();
+  const script = 'phase("All"); return await parallel([1, 2, 3, 4, 5].map((n) => () => agent("n" + n)))';
+  await t.call({ script });
+  await until(() => free.length === 3);
+  expect(t.call({ script })).rejects.toThrow(/^Workflow w1 \(All\) still runs: 3 running, 2 waiting\. Only one can run at a time\./);
+  expect((await t.call({ id: "w1" }, "task_stop")).text).toStartWith("Stopped workflow w1 and all its helpers after 5 helpers, ");
+  expect(t.agents.helpers.running()).toEqual([]);
+  expect(Pretend.all).toHaveLength(3);
+  expect((await t.call({ id: "w1" }, "task_stop")).text).toBe("Workflow w1 doesn't run any more: it was stopped.");
+  expect(t.call({ id: "w9" }, "task_stop")).rejects.toThrow('There is no workflow "w9"');
+  await t.call({ script });
+  await until(() => free.length === 6);
+  // Only this one is null then.
+  await t.agents.stopByUser(t.agents.helpers.running()[0]!);
+  await until(() => free.length === 7);
+  expect(look.flowNow(t.flows.running!)).toStartWith("All: 1 failed, 3 running, 1 waiting");
+  expect(await t.follow.end("w2")).toBeUndefined();
+  await sleep(400);
+  expect(t.sent.map((s) => [s.m.content, s.o.triggerTurn])).toEqual([["[The user stopped workflow w2 and all its helpers. Its task is not done: All]", false]]);
+  expect(t.flows.running).toBeUndefined();
+  // Another one can begin at once.
+  expect((await t.call({ script: "return 2" })).text).toEndWith("\n2");
+});
+
+test("it ends with the session, and the next one says so; after /reload it's said as news", async () => {
+  const t = make(), free = slow();
+  await t.ready();
+  await t.call({ script: '// Long work\nawait parallel([1, 2].map((n) => () => agent("n" + n)))' });
+  await until(() => free.length === 2);
+  await t.close("new");
+  expect(t.agents.helpers.running()).toEqual([]);
+  expect(t.entries).toEqual([{ type: "custom", customType: "hic-workflow-closed", data: { workflows: [{ id: "w1", title: "Long work", total: 2, done: 0, failed: 0, running: 2, waiting: 0 }] } }]);
+  const again = make({ dir: t.dir, branch: t.entries, reason: "resume" });
+  expect(again.flows.on).toBe(true); // this pi is known by now
+  expect(again.sent.map((s) => [s.m.content.split("\n")[1], s.m.details.said, s.o.triggerTurn])).toEqual([["- w1: Long work (0 of 2 helpers were done)", ["○ w1, Long work: stopped when pi closed, 0 of 2 helpers were done"], false]]);
+  expect(make({ dir: t.dir, branch: [...t.entries, { type: "custom_message", customType: NEWS, details: { workflows: true } }] }).sent).toEqual([]);
+  await again.call({ script: 'await agent("n")' });
+  await until(() => free.length === 3);
+  expect(again.flows.running!.id).toBe("w2");
+  await again.close("reload");
+  const after = make({ dir: t.dir, reason: "reload" });
+  expect((await after.news()).m.content).toContain("Workflow w2 was stopped after 1 helper, 0 s, 1k tokens, as pi loaded its packages again (/reload). 0 of 1 helpers were done, and their answers are gone.");
+  expect(after.flows.list().map((f) => [f.id, f.state])).toEqual([["w2", "stopped"]]);
+});
+
+test("not there: with a pi in which scripts don't work, beside another package's, without helpers, or turned off", async () => {
+  codemode.broken = true;
+  const t = make();
+  await until(() => t.notes.length > 0);
+  expect([t.flows.on, t.tools.has("workflow"), t.notes]).toEqual([false, false, ["○ Workflows are off: they don't work with this version of pi. All else of HIC does"]]);
+  expect(t.computer.tried("1.0.0-test")).toBe(false);
+  codemode.broken = false;
+  const other = make({ other: true });
+  await sleep(50);
+  expect([other.flows.on, other.tools.get("workflow")!.theirs]).toEqual([false, true]);
+  for (const off of ["helpers", "workflows"]) {
+    const dir = mkdtempSync(join(tmpdir(), "hic-flow-"));
+    await Bun.write(join(dir, "hic", "state.json"), JSON.stringify({ [off]: false }));
+    const x = make({ dir });
+    await sleep(50);
+    expect([x.flows.on, x.tools.has("workflow")]).toEqual([false, false]);
+  }
+  expect(make({ mode: "print" }).tools.has("workflow")).toBe(false);
+});
+
+test("on the page: an entry with its phase, its helpers under it, its steps; in /ps two rows", async () => {
+  const t = make(), free = slow();
+  await t.ready();
+  await t.call({ script: '// Try it\nphase("Find"); log("a line"); await agent("one", { label: "first" }); phase("Check"); return await parallel([1, 2, 3, 4].map((n) => () => agent("n" + n)))' });
+  await until(() => free.length === 1);
+  free[0]!();
+  await until(() => free.length === 4);
+  const list = t.said.filter((m) => m.t === "agents").at(-1)!.list;
+  expect(list[0]).toEqual({ id: "w1", task: "Try it", state: "running", ms: expect.any(Number), steps: 1, tokens: 1000, background: true, call: "t.call-1", flow: { phase: "Check", total: 5, done: 1, failed: 0, running: 3, waiting: 1 } });
+  expect(list.slice(1).map((h: Json) => [h.id, h.task, h.workflow])).toEqual([["a1", "first", "w1"], ["a2", "n1", "w1"], ["a3", "n2", "w1"], ["a4", "n3", "w1"]]);
+  expect(t.follow.running).toBe(3);
+  t.follow.look("L", "w1");
+  expect(t.said.at(-1)).toMatchObject({ t: "agent", to: "L", id: "w1", items: [{ kind: "user", text: "Try it" }, { kind: "note", text: "Find" }, { kind: "note", text: "a line" }, { kind: "tool", name: "agent", what: "first", state: "ok" }, { kind: "note", text: "Check" }, { kind: "tool", state: "running" }, { kind: "tool" }, { kind: "tool" }] });
+  const f = t.flows.running!, text = look.flowText(f);
+  expect(isFlow(f)).toBe(true);
+  expect(text).toBe("Find\n- a line\n✓ first: 0 steps, 0 s\n\nCheck\n● n1: thinking (0 steps, 0 s)\n● n2: thinking (0 steps, 0 s)\n● n3: thinking (0 steps, 0 s)\n○ n4");
+  const view = psView({ theme: { fg: (_: string, x: string) => x, bold: (x: string) => x } as never, rows: () => 40, list: () => [f], redraw: () => {}, done: () => {}, stop: async () => true, read: () => text, keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) } });
+  expect(view.render(100).join("\n")).toMatch(/→ ● w1 {4}Try it\n {11}Check: 1 done, 3 running, 1 waiting, 0 s/);
+  expect(look.flowStatus(f).map((p) => p.text).join("")).toBe("workflow Check: 1 done, 3 running, 1 waiting, 0 s (/ps)");
+  for (const x of free) x();
+  await until(() => free.length === 5);
+  free[4]!();
+  await t.news();
+  expect(look.flowText(f)).toEndWith('\n\nResult:\n["did: n1","did: n2","did: n3","did: n4"]');
+  expect(JSON.stringify([text, look.flowSaid(f), look.flowStatus(f)])).not.toMatch(/[·!]/);
+});

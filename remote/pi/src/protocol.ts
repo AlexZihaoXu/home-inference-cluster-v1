@@ -21,7 +21,9 @@ export type ItemOf<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 export interface Listed { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean; watched?: boolean }
 
 /** A helper: another agent with a context of its own, at work on one task. `name`: which kind, from an agent file. `waiting`: for its turn, as only a few run at once. `now`: its step at the moment. `ms`: how long it works, or worked. `tokens`: all it read and wrote. `call`: the item of the step that started it. */
-export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; now?: { tool: ToolKind; what: string }; background?: true; call?: string }
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; now?: { tool: ToolKind; what: string }; background?: true; call?: string; /** The workflow that it belongs to. */ workflow?: string; /** This is a workflow itself, "w1", in the same list: `task` is what it's about, `steps` how many of its helpers are over. */ flow?: FlowNow }
+/** How far a workflow is: its phase, and its helpers so far. `failed`: also those that were stopped. */
+export interface FlowNow { phase?: string; total: number; done: number; failed: number; running: number; waiting: number }
 
 /** A slash command that can be given from HIC. `takes`: what can come after it, which it `needs`. `options`: what that can be, and which it is `now`. */
 export interface Command { name: string; kind: "pi" | "extension" | "prompt" | "skill"; about: string; takes?: string; needs?: boolean; now?: string; options?: { value: string; label?: string }[] }
