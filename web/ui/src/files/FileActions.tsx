@@ -15,6 +15,7 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, 
 import type { FilesApi } from "./FileCards";
 import { nameOf } from "./model";
 import { allFolders, canMove, folderOf, movedTo, UPLOADS } from "./tree";
+import { still } from "./use-glide";
 
 /** A file or a folder. */
 export interface Thing { kind: "file" | "folder"; path: string; name: string; /** In a folder. */ files: number }
@@ -23,8 +24,6 @@ export type Doing = { what: "rename" | "delete" | "move"; row: Thing } | { what:
 interface Actions { chatId: string; incognito: boolean; busy: boolean; api: FilesApi; start: (d: Doing) => void }
 const Context = createContext<Actions | null>(null);
 export const useFileActions = () => useContext(Context);
-
-export const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** `busy`: a reply is being written, and nothing can be changed now. */
 export function FileActions({ chatId, incognito, api, folders, busy, children }: { chatId: string; incognito: boolean; api: FilesApi; folders: readonly string[]; busy: boolean; children: ReactNode }) {

@@ -1,0 +1,313 @@
+// The column beside an open file: a search, what pi changed in this session, and the session's folder as a tree. With little room it
+// has the whole panel, in turns with the file.
+
+import { MENU_ITEM } from "@/components/ChatMenu";
+import { useCopy } from "@/components/CopyCode";
+import { WritingIcon } from "@/components/icons/WritingIcon";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { Input } from "@/components/ui/input";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { FOLD, RowChevron } from "@/components/WebSteps";
+import { Changes } from "@/files/Changes";
+import { FileGlyph } from "@/files/FileIcon";
+import { closeMenu } from "@/files/FileMenu";
+import { Tool } from "@/files/FileView";
+import { fileSize, nameOf } from "@/files/model";
+import { still, useGlide } from "@/files/use-glide";
+import { cn } from "@/lib/utils";
+import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, ChevronsDownUpIcon, CopyIcon, SearchIcon, XIcon } from "lucide-react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { isPicture, parentOf } from "./browse";
+import { type Changed, find, type Folders, FOUND_MOST, type Found, marked, moveOf, type Row, rowsOf, typedTo } from "./finder";
+
+/** Somewhere in the tree to go to, once it's there. */
+export interface Seek { path: string; focus: boolean }
+export interface SideProps {
+  id: string;
+  folder: string;
+  folders: Folders;
+  trouble: string | null;
+  open: ReadonlySet<string>;
+  /** The file that's shown, or was last. */
+  file: string | null;
+  changed: readonly Changed[];
+  query: string;
+  /** Folders are still being opened to search in them; not all of them could be. */
+  looking: boolean;
+  notAll: boolean;
+  seek: Seek | null;
+  compact: boolean;
+  onQuery: (q: string) => void;
+  onOpen: (path: string) => void;
+  onToggle: (path: string) => void;
+  onReveal: (path: string) => void;
+  onCloseAll: () => void;
+  onSought: () => void;
+  /** Leaves the panel; null: that's beside the file. */
+  onClose: (() => void) | null;
+}
+
+/** By session, while the app is open: how far it was scrolled, and whether what pi changed is folded away. */
+const scrolled = new Map<string, number>();
+const folded = new Set<string>();
+/** More than these are shown when they're asked for. */
+const FEW = 8;
+
+const rowIn = (area: HTMLElement | null, path: string) => area?.querySelector<HTMLElement>(`[role=treeitem][data-path="${CSS.escape(path)}"]`) ?? null;
+
+export function Side(p: SideProps) {
+  const { compact, query, onClose } = p;
+  const field = useRef<HTMLInputElement>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<string | null>(null);
+  const found = useMemo(() => find(p.folders, query), [p.folders, query]);
+  const searches = query.trim() !== "";
+
+  // The arrows go through all rows, whatever part they're in, and from the first one back to the search.
+  const step = (e: KeyboardEvent, from: Element | null) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const all = [...area.current!.querySelectorAll<HTMLElement>("[data-row]")].filter((el) => el.offsetParent);
+    const to = from ? all.indexOf(from as HTMLElement) + (e.key === "ArrowDown" ? 1 : -1) : e.key === "ArrowDown" ? 0 : -2;
+    e.preventDefault();
+    if (to === -1) field.current?.focus();
+    else all[to]?.focus();
+  };
+
+  return (
+    <div className="finder-column">
+      <header className="file-head finder-head">
+        {compact && onClose && <Tool label="Back" big onClick={onClose}><ArrowLeftIcon className="size-5" /></Tool>}
+        <div className="finder-search">
+          <SearchIcon aria-hidden />
+          <Input
+            ref={field} value={query} maxLength={200} placeholder="Find a file" aria-label="Find a file" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="go"
+            onChange={(e) => p.onQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              const first = found.list[0];
+              if (e.key === "Enter" && first) (first.folder ? p.onReveal : p.onOpen)(first.path);
+              else if (e.key === "Escape" && query) {
+                e.stopPropagation();
+                e.nativeEvent.stopImmediatePropagation();
+                p.onQuery("");
+              } else step(e, null);
+            }}
+          />
+          {query && <button type="button" aria-label="Clear" onClick={() => { p.onQuery(""); field.current?.focus(); }}><XIcon aria-hidden /></button>}
+        </div>
+        {!compact && onClose && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
+      </header>
+      <PathMenu path={menu}>
+        <div
+          className="min-h-0 flex-1" ref={area}
+          onKeyDown={(e) => !e.defaultPrevented && step(e, (e.target as Element).closest("[data-row]"))}
+          onContextMenuCapture={(e) => {
+            const row = (e.target as Element).closest<HTMLElement>("[data-path]");
+            if (row) setMenu(row.dataset.path!);
+            else e.stopPropagation();
+          }}
+        >
+          {searches ? <Results {...p} found={found} /> : <Whole {...p} />}
+        </div>
+      </PathMenu>
+    </div>
+  );
+}
+
+/** The menu of a row: nothing can be changed from here, but its path is good to have. */
+function PathMenu({ path, children }: { path: string | null; children: ReactNode }) {
+  const [state, copy] = useCopy();
+  useEffect(() => {
+    if (state !== "ok") return;
+    const t = setTimeout(closeMenu, 600);
+    return () => clearTimeout(t);
+  }, [state]);
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuItem className={MENU_ITEM} onSelect={(e) => { e.preventDefault(); if (path !== null) copy(path); }}>
+          {state === "ok" ? <CheckIcon /> : <CopyIcon />}{state === "ok" ? "Copied" : state === "fail" ? "Couldn't copy" : "Copy path"}
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+// ---- what a search finds ----
+
+function Results({ found, file, looking, notAll, trouble, onOpen, onReveal }: SideProps & { found: { list: Found[]; more: boolean } }) {
+  const { list, more } = found;
+  return (
+    <div className="thin-scroll finder-scroll">
+      <p className="sr-only" role="status">{list.length ? `${list.length} found` : looking ? "" : "Nothing found"}</p>
+      <ul>
+        {list.map((f) => (
+          <li key={f.path}>
+            <Line path={f.path} dir={f.dir} folder={f.folder} on={f.path === file} onClick={() => (f.folder ? onReveal : onOpen)(f.path)} name={f.hit ? <>{f.name.slice(0, f.hit[0])}<b>{f.name.slice(...f.hit)}</b>{f.name.slice(f.hit[1])}</> : f.name} />
+          </li>
+        ))}
+      </ul>
+      {looking && !list.length ? <p className="finder-said remote-late"><span className="pending-dot" aria-hidden /></p>
+        : !list.length ? <p className="finder-said remote-in" aria-hidden>{trouble ?? "No file has this in its name."}</p>
+        : more ? <p className="finder-said">Only the first {FOUND_MOST} are shown.</p> : null}
+      {notAll && !looking && <p className="finder-said">This folder is large, so not all of it was searched.</p>}
+    </div>
+  );
+}
+
+/** A file outside of the tree: its name, and the folder it's in as far as there's room. */
+function Line({ path, dir, folder, on, name, busy, onClick, children }: { path: string; dir: string; folder?: boolean; on: boolean; name?: ReactNode; busy?: boolean; onClick: () => void; children?: ReactNode }) {
+  return (
+    <button type="button" className="finder-row finder-line" data-row data-path={path} data-on={on || undefined} aria-current={on || undefined} title={path} onClick={onClick}>
+      {busy ? <WritingIcon on className="finder-glyph" /> : <FileGlyph path={path} folder={folder} picture={isPicture(path)} className={cn("finder-glyph", folder && "finder-folder")} />}
+      <span className="finder-words">
+        <span className="finder-name">{name ?? nameOf(path)}</span>
+        {dir && <span className="finder-dir finder-dir-all"><bdi>{dir}</bdi></span>}
+        {/* In a narrow column the last folder says enough, and it's there whole or not at all. */}
+        {dir && <span className="finder-dir-last"><span>{nameOf(dir)}</span></span>}
+      </span>
+      {children}
+    </button>
+  );
+}
+
+// ---- what pi changed, and the tree ----
+
+function Whole(p: SideProps) {
+  const { id, folder, folders, trouble, changed, open, file, compact, onOpen, onCloseAll } = p;
+  const area = useRef<HTMLDivElement>(null);
+  const [hides, setHides] = useState(folded.has(id));
+  const [all, setAll] = useState(false);
+  /** Those that were there from the beginning just stand there. */
+  const first = useRef(new Set(changed.map((c) => c.path)));
+  const shown = all || changed.length <= FEW + 1 ? changed : changed.slice(0, FEW);
+  useLayoutEffect(() => {
+    area.current!.scrollTop = scrolled.get(id) ?? 0;
+  }, [id]);
+  const fold = (hide: boolean) => {
+    if (hide) folded.add(id); else folded.delete(id);
+    setHides(hide);
+  };
+  return (
+    <div ref={area} className="thin-scroll finder-scroll" onScroll={(e) => scrolled.set(id, e.currentTarget.scrollTop)}>
+      {changed.length > 0 && (
+        <Collapsible open={!hides} onOpenChange={(o) => fold(!o)} className="finder-part" asChild>
+          <section aria-label="Changed by pi">
+            <h3 className="finder-title">
+              <CollapsibleTrigger className="group/row">Changed by pi<span className="tabular-nums">{changed.length}</span><RowChevron /></CollapsibleTrigger>
+            </h3>
+            <CollapsibleContent className={FOLD}>
+              <ul>
+                {shown.map((c) => (
+                  <li key={c.path} className="remote-fold" data-fresh={!first.current.has(c.path) || undefined}>
+                    <div>
+                      <Line path={c.path} dir={parentOf(c.path)} on={c.path === file} busy={c.busy} onClick={() => onOpen(c.path)}><Changes added={c.add} removed={c.del} /></Line>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {shown.length < changed.length && <button type="button" data-row className="finder-row finder-more" onClick={() => setAll(true)}>Show {changed.length - shown.length} more</button>}
+            </CollapsibleContent>
+          </section>
+        </Collapsible>
+      )}
+      <section aria-label="Files" className="finder-part">
+        <h3 className="finder-title">
+          <span className="min-w-0 truncate" title={folder}>{nameOf(folder.replace(/[/\\]+$/, "").replaceAll("\\", "/")) || "Files"}</span>
+          {open.size > 0 && (
+            <Tooltip>
+              <TooltipTrigger asChild><Button variant="ghost" size="icon-sm" className={cn("remote-in ml-auto shrink-0 text-muted-foreground hover:text-foreground", compact ? "-mr-[14px] size-10" : "-mr-[5px] size-6 rounded-md")} aria-label="Close all folders" onClick={onCloseAll}><ChevronsDownUpIcon className={compact ? "size-4" : "!size-3.5"} /></Button></TooltipTrigger>
+              <TooltipContent side="bottom">Close all folders</TooltipContent>
+            </Tooltip>
+          )}
+        </h3>
+        {trouble && !folders.has("") ? <p className="finder-said">{trouble}</p>
+          : !folders.has("") ? <p className="finder-said remote-late" role="status" aria-label="Loading"><span className="pending-dot" aria-hidden /></p>
+          : <Tree {...p} />}
+      </section>
+    </div>
+  );
+}
+
+/** So long letters belong together. */
+const TYPED_MS = 700;
+
+function Tree({ folder, folders, open, file, changed, seek, onOpen, onToggle, onSought }: SideProps) {
+  const rows = useMemo(() => rowsOf(folders, open), [folders, open]);
+  const marks = useMemo(() => marked(changed), [changed]);
+  const area = useGlide(rows.map((r) => `${r.kind === "note" ? "/" : ""}${r.path}`).join("\n"));
+  const [last, setLast] = useState<string | null>(null);
+  // The one that Tab goes to: where one was, else the open file, else the first.
+  const there = (path: string | null) => path !== null && rows.some((r) => r.path === path && r.kind !== "note");
+  const at = there(last) ? last : there(file) ? file : (rows[0]?.path ?? null);
+  const typed = useRef({ text: "", at: 0 });
+  const go = (path: string) => {
+    setLast(path);
+    const el = rowIn(area.current, path);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: "nearest" });
+  };
+
+  useEffect(() => {
+    const el = seek && rowIn(area.current, seek.path);
+    if (!seek || !el) return;
+    onSought();
+    setLast(seek.path);
+    const box = el.closest(".finder-scroll")!.getBoundingClientRect();
+    const mine = el.getBoundingClientRect();
+    if (mine.top < box.top || mine.bottom > box.bottom) el.scrollIntoView({ block: "center" });
+    if (!seek.focus) return;
+    el.focus({ preventScroll: true });
+    // This is the one that was meant.
+    if (!still()) el.animate([{ backgroundColor: "color-mix(in srgb, var(--ring) 26%, transparent)" }, {}], { duration: 900, easing: "ease-out" });
+  }, [seek, rows, onSought, area]);
+
+  const press = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || at === null) return;
+    const row = rows.find((r) => r.path === at);
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      return row?.kind === "folder" ? onToggle(at) : onOpen(at);
+    }
+    const m = moveOf(rows, at, e.key);
+    const letter = e.key.length === 1 ? e.key : "";
+    if (letter) typed.current = { text: e.timeStamp - typed.current.at < TYPED_MS ? typed.current.text + letter : letter, at: e.timeStamp };
+    const to = m && "to" in m ? m.to : letter ? typedTo(rows, at, typed.current.text) : null;
+    if (m || letter || ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) e.preventDefault();
+    if (m && "toggle" in m) onToggle(m.toggle);
+    else if (to) go(to);
+  };
+
+  return (
+    <div ref={area} role="tree" aria-label={`Files of ${folder || "the session"}`} className="finder-tree" onKeyDown={press}>
+      {rows.map((r) => r.kind === "note"
+        ? <div key={`/${r.path}${r.text}`} role="none" data-key={`/${r.path}`} className="finder-row finder-none" style={{ "--depth": r.depth } as CSSProperties}><Guides depth={r.depth} />{r.text}</div>
+        : <TreeRow key={r.path} row={r} on={r.path === file} tab={r.path === at} mark={(r.kind === "file" ? marks.files : r.open ? NONE : marks.folders).has(r.path)}
+            onPress={() => { setLast(r.path); (r.kind === "folder" ? onToggle : onOpen)(r.path); }} />)}
+    </div>
+  );
+}
+const NONE: ReadonlySet<string> = new Set();
+
+const Guides = ({ depth }: { depth: number }) => (depth > 0 ? <span className="finder-guides" aria-hidden /> : null);
+
+function TreeRow({ row: r, on, tab, mark, onPress }: { row: Exclude<Row, { kind: "note" }>; on: boolean; tab: boolean; mark: boolean; onPress: () => void }) {
+  const isFolder = r.kind === "folder";
+  return (
+    <div
+      role="treeitem" aria-level={r.depth + 1} aria-setsize={r.of} aria-posinset={r.at} aria-expanded={isFolder ? !!r.open : undefined} aria-selected={on} aria-label={`${r.name}${mark ? (isFolder ? ", with files pi changed" : ", changed by pi") : ""}`}
+      tabIndex={tab ? 0 : -1} data-row data-key={r.path} data-path={r.path} data-on={on || undefined} title={r.path} className="finder-row" style={{ "--depth": r.depth } as CSSProperties} onClick={onPress}
+    >
+      <Guides depth={r.depth} />
+      {isFolder ? <ChevronRightIcon className={cn("finder-chevron fold-chevron", r.open && "rotate-90")} aria-hidden /> : <span className="finder-chevron" />}
+      <FileGlyph path={r.path} folder={isFolder} open={r.open} picture={!isFolder && isPicture(r.name)} className={cn("finder-glyph", isFolder && "finder-folder")} />
+      <span className="finder-name">{r.name}</span>
+      {r.waits && <span className="remote-late finder-waits"><span className="pending-dot" /></span>}
+      {mark && <span className="finder-dot" />}
+      {r.size !== undefined && <span className="finder-size">{fileSize(r.size)}</span>}
+    </div>
+  );
+}

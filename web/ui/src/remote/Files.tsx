@@ -1,25 +1,41 @@
-// The files of the session's folder, in the panel beside it: go through its folders and look into files. Nothing is changed from
-// here, and what is open follows the disk.
+// The files of the session's folder, in the panel beside it: the tree in a column and the open file next to it, or, with little room,
+// the two in turns. Nothing is changed from here, and what is open follows the disk.
 
+import { useCopy } from "@/components/CopyCode";
 import { ImagePreview } from "@/components/ImagePreview";
 import { MessageResponse } from "@/components/ai-elements/message";
-import { FileTile } from "@/files/FileIcon";
+import { Changes } from "@/files/Changes";
+import { FileGlyph } from "@/files/FileIcon";
 import { CodeText, CopyTool, Drawing, Fits, More, Tool, ViewSwitch } from "@/files/FileView";
 import { FileMenu } from "@/files/FileMenu";
 import "@/files/files.css";
-import { fileSize, kindOf, labelOf, nameOf } from "@/files/model";
+import { fileSize, kindOf, nameOf } from "@/files/model";
+import { Handle, useBackCloses } from "@/files/panel-host";
 import { saveFile } from "@/files/text";
-import type { UploadView } from "@/lib/api";
-import { ArrowLeftIcon, ChevronRightIcon, DownloadIcon, XIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
-import { inside, isPicture, type Listed, parentOf, type Shown, type Why } from "./browse";
+import { useStable } from "@/lib/use-stable";
+import { cn } from "@/lib/utils";
+import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, CopyIcon, DownloadIcon, PanelLeftIcon, XIcon } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { isPicture, parentOf, type Shown, type Why } from "./browse";
+import { above, beside, type Changed, closeTab, fitting, type Folders, onlyFolder, openFile, type Place, searchIn, START, tabNames, toggleFolder, unfold } from "./finder";
+import "./finder.css";
+import { type Seek, Side } from "./Tree";
 import { useFile } from "./use-file";
+import { type Tree, useTree } from "./use-tree";
 
-/** Where one was, by session, while the app is open; and how far a folder was scrolled. */
-const places = new Map<string, string>();
-const scrolled = new Map<string, number>();
+/** What was open, by session, while the app is open; and how far each file was scrolled. */
+const places = new Map<string, Place>();
+const scrolled = new Map<string, { top: number; left: number }>();
 
-const PICTURE = { way: "picture", label: "Picture" } as UploadView;
+/** The column's width, and whether it's hidden, on this computer. */
+const WIDTH_KEY = "files-tree-width", HIDDEN_KEY = "files-tree-hidden";
+const COLUMN = 240, COLUMN_MIN = 180;
+/** What stays for the file; and from this width on there's room for both. */
+const FILE_MIN = 320, BOTH = 560;
+const SLIDES_MS = 240;
+/** Between two tabs, as in finder.css. */
+const TAB_GAP = 2;
+
 const WHY: Record<Why, string> = {
   missing: "This isn't there any more.",
   outside: "It leads out of the session's folder, and only what is in there can be shown.",
@@ -39,62 +55,332 @@ function savePicture(src: string, name: string) {
   a.remove();
 }
 
-interface PanelProps { id: string; /** The session's, as people write it. */ folder: string; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
-export function FilesPanel({ id, folder, off, compact, onClose }: PanelProps) {
-  const [path, setPath] = useState(() => places.get(id) ?? "");
-  const [code, setCode] = useState(false);
-  const go = (to: string) => {
-    places.set(id, to);
-    setPath(to);
-    setCode(false);
+/** The same map as long as nothing in it changed. */
+function useSteady({ folders }: Tree): Folders {
+  const last = useRef<Folders>(folders);
+  const was = last.current;
+  if (was !== folders && (was.size !== folders.size || [...folders].some(([path, f]) => was.get(path) !== f))) last.current = folders;
+  return last.current;
+}
+
+interface PanelProps { id: string; /** The session's, as people write it. */ folder: string; /** By pi, in this session. */ changed: readonly Changed[]; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
+export function FilesPanel({ id, folder, changed, off, compact, onClose }: PanelProps) {
+  const [place, setPlace] = useState(() => places.get(id) ?? START);
+  useEffect(() => void places.set(id, place), [id, place]);
+  const { file, open } = place;
+
+  // ---- the folders ----
+  const [query, setQuery] = useState("");
+  const [searched, setSearched] = useState<readonly string[]>([]);
+  // Only those one can see, and for a search the others as well.
+  const wanted = new Set([...[...open].filter((p) => above(p).every((x) => open.has(x))), ...searched]);
+  const tree = useTree(id, wanted, !off);
+  const folders = useSteady(tree);
+  const searches = query.trim() !== "";
+  const { paths, all } = searches ? searchIn(folders) : { paths: [], all: true };
+  const next = paths.join("\n");
+  useEffect(() => setSearched((was) => (was.join("\n") === next ? was : next ? next.split("\n") : [])), [next]);
+  const looking = searches && !tree.trouble && (!folders.has("") || paths.some((p) => !folders.has(p)));
+
+  /** Opened by hand: with nothing in it but another folder, that one opens as well. */
+  const follows = useRef<string | null>(null);
+  useEffect(() => {
+    const path = follows.current;
+    if (path === null || !folders.has(path)) return;
+    const next = open.has(path) ? onlyFolder(folders, path) : null;
+    follows.current = next;
+    if (next) setPlace((p) => unfold(p, next, true));
+  }, [folders, open]);
+  const toggle = useStable((path: string) => {
+    follows.current = open.has(path) ? null : path;
+    setPlace((p) => toggleFolder(p, path));
+  });
+
+  // ---- going somewhere ----
+  const [seek, setSeek] = useState<Seek | null>(null);
+  const show = useStable((path: string) => {
+    setPlace((p) => openFile(searches ? unfold(p, path) : p, path));
+    // Where it is will be in sight when the search is over.
+    if (searches) setSeek({ path, focus: false });
+  });
+  /** Shows where something is in the tree. */
+  const reveal = useStable((path: string) => {
+    setQuery("");
+    setHidden(false);
+    setPlace((p) => ({ ...unfold(p, path, path !== file), front: false }));
+    setSeek({ path, focus: true });
+  });
+  const back = useStable(() => setPlace((p) => ({ ...p, front: false })));
+  const sought = useStable(() => setSeek(null));
+
+  // ---- the room ----
+  const root = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const el = root.current!;
+    const read = () => setRoom(el.clientWidth);
+    read();
+    const size = new ResizeObserver(read);
+    size.observe(el);
+    return () => size.disconnect();
+  }, []);
+  const both = !compact && room >= BOTH;
+  const [saved, setSaved] = useState(() => Number(localStorage.getItem(WIDTH_KEY)) || COLUMN);
+  const clamp = (w: number) => Math.round(Math.min(room - FILE_MIN, Math.max(COLUMN_MIN, w)));
+  const width = clamp(saved);
+  const resize = (w: number) => {
+    setSaved(clamp(w));
+    localStorage.setItem(WIDTH_KEY, String(clamp(w)));
   };
-  const { shown, trouble } = useFile(id, path, !off);
+  const [isHidden, setIsHidden] = useState(() => localStorage.getItem(HIDDEN_KEY) === "1");
+  const [slides, setSlides] = useState(false);
+  const setHidden = (h: boolean) => {
+    if (h === isHidden) return;
+    setSlides(true);
+    setIsHidden(h);
+    if (h) localStorage.setItem(HIDDEN_KEY, "1");
+    else localStorage.removeItem(HIDDEN_KEY);
+  };
+  useEffect(() => {
+    if (!slides) return;
+    const t = setTimeout(() => setSlides(false), SLIDES_MS);
+    return () => clearTimeout(t);
+  }, [slides, isHidden]);
+  // With nothing open there is only the tree.
+  const hidden = isHidden && file !== null;
+  const front = !both && place.front && file !== null;
+  useBackCloses(compact && front, back, 1);
+  // What went out of sight has no focus.
+  const pane = useRef<HTMLElement>(null), side = useRef<HTMLElement>(null);
+  const was = useRef(front);
+  useEffect(() => {
+    if (was.current === front) return;
+    was.current = front;
+    if (both) return;
+    if (front) pane.current?.focus({ preventScroll: true });
+    else (side.current?.querySelector<HTMLElement>("[data-row][data-on]") ?? side.current?.querySelector<HTMLElement>("[role=treeitem][tabindex='0']"))?.focus({ preventScroll: true });
+  }, [front, both]);
+
+  const inSight = both ? !hidden : !front;
+  return (
+    <div ref={root} className="file-view finder" data-compact={compact || undefined} data-both={both || undefined} data-front={front || undefined}>
+      <section ref={side} aria-label="All files" className={cn("finder-side", slides && "slide-width")} style={both ? { width: hidden ? 0 : width } : undefined} inert={!inSight}>
+        <div className="h-full" style={both ? { width } : undefined}>
+          {room > 0 && (
+            <Side
+              id={id} folder={folder} folders={folders} trouble={tree.trouble} open={open} file={file} changed={changed} query={query} looking={looking} notAll={!all} seek={seek} compact={compact}
+              onQuery={setQuery} onOpen={show} onToggle={toggle} onReveal={reveal} onCloseAll={() => setPlace((p) => ({ ...p, open: new Set() }))} onSought={sought} onClose={both ? null : onClose}
+            />
+          )}
+        </div>
+      </section>
+      <section ref={pane} tabIndex={-1} aria-label={file ? nameOf(file) : "File"} className="finder-file" inert={!both && !front}>
+        {both && !hidden && <Handle label="Resize the list" before width={width} min={COLUMN_MIN} max={room - FILE_MIN} onWidth={resize} />}
+        {(both || file) && (
+          <File
+            id={id} folder={folder} path={file} tabs={place.tabs} used={place.used} changed={changed} off={off} compact={compact} both={both} hidden={hidden} inSight={inSight}
+            onOpen={(path) => setPlace((p) => openFile(p, path))} onShut={(path) => setPlace((p) => closeTab(p, path))} onReveal={reveal} onHide={() => setHidden(!isHidden)} onBack={back} onClose={onClose}
+          />
+        )}
+      </section>
+    </div>
+  );
+}
+
+// ---- the file ----
+
+interface FileProps {
+  id: string; folder: string; path: string | null; tabs: readonly string[]; used: readonly string[]; changed: readonly Changed[]; off: boolean; compact: boolean;
+  both: boolean; hidden: boolean; /** The tree is. */ inSight: boolean;
+  onOpen: (path: string) => void; onShut: (path: string) => void; onReveal: (path: string) => void; onHide: () => void; onBack: () => void; onClose: () => void;
+}
+function File({ id, folder, path: at, tabs, used, changed, off, compact, both, hidden, inSight, onOpen, onShut, onReveal, onHide, onBack, onClose }: FileProps) {
+  const path = at ?? "";
+  /** Those of which one wants to see the text and not the preview. */
+  const [texts, setTexts] = useState<ReadonlySet<string>>(new Set());
+  const code = texts.has(path);
+  const setCode = (on: boolean) => setTexts((t) => new Set([...[...t].filter((x) => x !== path), ...(on ? [path] : [])]));
+  const [, copyPath] = useCopy();
+  const { shown, trouble } = useFile(id, path, !off && at !== null);
   const text = shown?.kind === "text" ? shown.text : null;
   const picture = shown?.kind === "picture" ? `/api/remote/${encodeURIComponent(id)}/picture?path=${encodeURIComponent(path)}&v=${encodeURIComponent(shown.v)}` : null;
-  const name = path ? nameOf(path) : "Files";
-  const under = path ? parentOf(path) || folder : folder;
+  const name = nameOf(path);
   const complete = shown?.kind === "text" && shown.whole && !shown.cut;
   const save = picture ? () => savePicture(picture, name) : complete ? () => void saveFile(name, shown.text) : null;
   const viewSwitch = text !== null && previews(path) && <ViewSwitch code={code} disabled={false} compact={compact} onCode={setCode} />;
+  const mine = changed.find((c) => c.path === path);
+  const counts = mine && <Changes added={mine.add} removed={mine.del} className="finder-counts" />;
+  const next = inSight || at === null ? null : beside(changed, at);
+  const close = <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>;
+  const tools = (
+    <>
+      {text !== null && <CopyTool text={text} />}
+      {(text !== null || picture) && <Tool label={shown?.kind === "text" && shown.cut ? "Too long to download here" : "Download"} disabled={!save} onClick={() => save?.()}><DownloadIcon className="size-4" /></Tool>}
+    </>
+  );
   return (
-    <div className="file-view" data-compact={compact || undefined}>
-      <header className="file-head">
-        {(compact || path) && <Tool label="Back" big={compact} onClick={() => (path ? go(parentOf(path)) : onClose())}><ArrowLeftIcon className={compact ? "size-5" : "size-[18px]"} /></Tool>}
-        {!compact && viewSwitch}
-        <div className="file-name" key={path}>
-          <h2 className="file-name-title" title={path || folder}>{name}</h2>
-          {compact ? <span className="file-name-line truncate">{under}</span> : <Fits title={under}>{under}</Fits>}
-        </div>
-        {compact ? (
-          <>
-            {viewSwitch}
-            {(text !== null || picture) && <More text={text} name={name} reload={null} save={save ?? undefined} />}
-          </>
-        ) : (
-          <>
-            {text !== null && <CopyTool text={text} />}
-            {(text !== null || picture) && <Tool label={shown?.kind === "text" && shown.cut ? "Too long to download here" : "Download"} disabled={!save} onClick={() => save?.()}><DownloadIcon className="size-4" /></Tool>}
-            <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>
-          </>
+    <>
+      {both ? (
+        <>
+          <header className="file-head">
+            {at !== null && <Tool label={hidden ? "Show the list" : "Hide the list"} onClick={onHide}><PanelLeftIcon className="size-4" /></Tool>}
+            <Tabs tabs={tabs} used={used} path={at} onOpen={onOpen} onShut={onShut} />
+            {close}
+          </header>
+          {at !== null && (
+            <div className="finder-bar">
+              <Crumbs folder={folder} path={at} onReveal={onReveal} />
+              {counts}
+              <span className="flex-1" />
+              {viewSwitch}
+              {tools}
+            </div>
+          )}
+        </>
+      ) : (
+        <header className="file-head">
+          <Tool label="Back" big={compact} onClick={onBack}><ArrowLeftIcon className={compact ? "size-5" : "size-[18px]"} /></Tool>
+          {!compact && viewSwitch}
+          <div className="file-name" key={path}>
+            <h2 className="file-name-title" title={path}>{name}</h2>
+            {compact
+              ? <span className="file-name-line flex gap-2.5"><span className="finder-dir"><bdi>{parentOf(path) || folder}</bdi></span>{counts}</span>
+              : <><Fits title={path}>{parentOf(path) || folder}</Fits>{counts}</>}
+          </div>
+          {compact ? (
+            <>
+              {viewSwitch}
+              <More text={text} name={name} reload={null} save={save ?? undefined} items={[{ label: "Copy path", Icon: CopyIcon, onSelect: () => copyPath(path) }]} />
+            </>
+          ) : <>{tools}{close}</>}
+        </header>
+      )}
+      <div className="file-body" data-bar={both || undefined}>
+        {at === null ? <Note>Choose a file to see it here.</Note> : (
+          <Kept key={path} place={`${id}\n${path}\n${code}`} ready={shown?.kind === "text"}>
+            {trouble ? <Note>{trouble}</Note>
+              : !shown ? <p className="remote-late flex px-[18px] py-4" role="status" aria-label="Loading"><span className="pending-dot" aria-hidden /></p>
+              : <Content key={shown.kind} path={path} shown={shown} picture={picture} code={code} />}
+          </Kept>
         )}
-      </header>
-      <div className="file-body">
-        <div key={path} className="remote-in absolute inset-0">
-          {trouble ? <Note>{trouble}</Note>
-            : !shown ? <p className="remote-late flex px-[18px] py-4" role="status" aria-label="Loading"><span className="pending-dot" aria-hidden /></p>
-            : <Content key={shown.kind} id={id} path={path} shown={shown} picture={picture} code={code} compact={compact} onOpen={go} />}
-        </div>
       </div>
+      {next && (next.before || next.after) && (
+        <nav aria-label="Changed by pi" className="finder-beside">
+          <Beside file={next.before} label="Before" onOpen={onOpen}><ChevronLeftIcon aria-hidden /></Beside>
+          <span className="tabular-nums">{next.at} of {changed.length} changed</span>
+          <Beside file={next.after} label="Next" onOpen={onOpen} />
+        </nav>
+      )}
+    </>
+  );
+}
+
+/** Scrolled as far as it was when one looked at it last. */
+function Kept({ place, ready, children }: { place: string; ready: boolean; children: ReactNode }) {
+  const area = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = area.current?.querySelector(".file-scroll");
+    const at = scrolled.get(place);
+    if (ready && el && at) el.scrollTo(at);
+  }, [place, ready]);
+  return (
+    <div ref={area} className="remote-in absolute inset-0" onScrollCapture={(e) => {
+      const el = e.target as HTMLElement;
+      if (el.classList.contains("file-scroll")) scrolled.set(place, { top: el.scrollTop, left: el.scrollLeft });
+    }}>{children}</div>
+  );
+}
+
+function Beside({ file, label, onOpen, children }: { file: Changed | null; label: string; onOpen: (path: string) => void; children?: ReactNode }) {
+  if (!file) return <span />;
+  return (
+    <button type="button" aria-label={`${label}: ${nameOf(file.path)}`} title={file.path} onClick={() => onOpen(file.path)}>
+      {children}
+      <span key={file.path} className="remote-in min-w-0 truncate">{nameOf(file.path)}</span>
+      {!children && <ChevronRightIcon aria-hidden />}
+    </button>
+  );
+}
+
+/** The files opened last, as many as there's room for. */
+function Tabs({ tabs: all, used, path, onOpen, onShut }: { tabs: readonly string[]; used: readonly string[]; path: string | null; onOpen: (path: string) => void; onShut: (path: string) => void }) {
+  const area = useRef<HTMLDivElement>(null);
+  const focus = useRef(false);
+  const widths = useRef(new Map<string, number>());
+  const [room, setRoom] = useState(Infinity);
+  const [, measured] = useState(0);
+  const names = tabNames(all);
+  const key = (path: string) => { const t = names.find((n) => n.path === path)!; return `${t.dir}/${t.name}`; };
+  const tabs = fitting(all, used, new Map(all.flatMap((p) => { const w = widths.current.get(key(p)); return w === undefined ? [] : [[p, w] as const]; })), room);
+  useLayoutEffect(() => {
+    let news = false;
+    for (const el of area.current!.querySelectorAll<HTMLElement>("[data-width]")) {
+      const name = el.dataset.width!;
+      if (widths.current.has(name)) continue;
+      widths.current.set(name, el.offsetWidth + TAB_GAP);
+      news = true;
+    }
+    if (news) measured((n) => n + 1);
+  });
+  useLayoutEffect(() => {
+    const el = area.current!;
+    const read = () => setRoom(el.clientWidth + TAB_GAP);
+    read();
+    const size = new ResizeObserver(read);
+    size.observe(el);
+    return () => size.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    if (focus.current) area.current?.querySelector<HTMLElement>("[data-on] > [role=tab]")?.focus();
+    focus.current = false;
+  }, [path]);
+  const press = (e: KeyboardEvent) => {
+    const i = tabs.indexOf(path ?? "");
+    const to = e.key === "ArrowRight" ? tabs[i + 1] : e.key === "ArrowLeft" ? tabs[i - 1] : e.key === "Home" ? tabs[0] : e.key === "End" ? tabs.at(-1) : undefined;
+    if (e.key === "Delete" && path) onShut(path);
+    else if (to) onOpen(to);
+    else return;
+    e.preventDefault();
+    focus.current = true;
+  };
+  return (
+    <div ref={area} role="tablist" aria-label="Files opened last" className="finder-tabs" onKeyDown={press}>
+      {names.filter((t) => tabs.includes(t.path)).map((t) => (
+        <div key={t.path} role="none" data-width={key(t.path)} className="finder-tab remote-in" data-on={t.path === path || undefined} onAuxClick={(e) => e.button === 1 && onShut(t.path)}>
+          <button type="button" role="tab" aria-selected={t.path === path} tabIndex={t.path === path ? 0 : -1} title={t.path} onClick={() => onOpen(t.path)}>
+            <FileGlyph path={t.path} picture={isPicture(t.path)} className="finder-glyph" />
+            <span className="truncate">{t.name}</span>
+            {t.dir && <span className="finder-tab-dir">{t.dir}</span>}
+          </button>
+          <button type="button" tabIndex={-1} aria-label={`Close ${t.name}`} className="finder-tab-x" onClick={() => onShut(t.path)}><XIcon aria-hidden /></button>
+        </div>
+      ))}
     </div>
+  );
+}
+
+/** The folders the file is in. Each shows where it is in the tree. */
+function Crumbs({ folder, path, onReveal }: { folder: string; path: string; onReveal: (path: string) => void }) {
+  const root = nameOf(folder.replace(/[/\\]+$/, "").replaceAll("\\", "/")) || "Files";
+  return (
+    <nav aria-label="Folders" className="finder-crumbs">
+      <button type="button" title={`Show it in ${folder}`} onClick={() => onReveal(path)}>{root}</button>
+      {above(path).map((p) => (
+        <span key={p}>
+          <ChevronRightIcon aria-hidden />
+          <button type="button" title={`Show ${p}`} onClick={() => onReveal(p)}>{nameOf(p)}</button>
+        </span>
+      ))}
+    </nav>
   );
 }
 
 const Note = ({ children }: { children: string }) => <div className="file-note text-muted-foreground"><p className="max-w-sm text-pretty">{children}</p></div>;
 
-function Content({ id, path, shown, picture, code, compact, onOpen }: { id: string; path: string; shown: Shown; picture: string | null; code: boolean; compact: boolean; onOpen: (path: string) => void }) {
+function Content({ path, shown, picture, code }: { path: string; shown: Shown; picture: string | null; code: boolean }) {
   switch (shown.kind) {
     case "none": return <Note>{WHY[shown.why] ?? WHY.failed}</Note>;
-    case "folder": return <Folder key={path} place={`${id}\n${path}`} path={path} list={shown.list} more={shown.more} compact={compact} onOpen={onOpen} />;
+    case "folder": return <Note>This is a folder now.</Note>;
     case "picture": return <Picture src={picture!} name={nameOf(path)} />;
     case "text":
       if (!shown.text) return <Note>{shown.whole ? "This file is empty." : ""}</Note>;
@@ -108,33 +394,6 @@ function Content({ id, path, shown, picture, code, compact, onOpen }: { id: stri
         </div>
       );
   }
-}
-
-function Folder({ place, path, list, more, compact, onOpen }: { place: string; path: string; list: readonly Listed[]; more: boolean; compact: boolean; onOpen: (path: string) => void }) {
-  const area = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (area.current) area.current.scrollTop = scrolled.get(place) ?? 0;
-  }, [place]);
-  if (!list.length) return <Note>This folder is empty.</Note>;
-  return (
-    <div ref={area} className="thin-scroll file-scroll tree" onScroll={(e) => scrolled.set(place, e.currentTarget.scrollTop)}>
-      <ul>
-        {list.map((f) => (
-          <li key={f.name} className="tree-row">
-            <button type="button" className="tree-button" title={f.name} onClick={() => onOpen(inside(path, f.name))}>
-              <FileTile path={f.name} folder={f.dir} upload={!f.dir && isPicture(f.name) ? PICTURE : undefined} small={!compact} />
-              <span className="min-w-0 flex-1">
-                <span className="tree-name">{f.name}</span>
-                <span className="tree-line">{f.dir ? "Folder" : [isPicture(f.name) ? "Picture" : labelOf(f.name), f.size === undefined ? "" : fileSize(f.size)].filter(Boolean).join(", ")}</span>
-              </span>
-              {f.dir && <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {more && <p className="px-2 pt-3 text-[13px] text-muted-foreground">Only the first {list.length.toLocaleString("en-US")} are shown.</p>}
-    </div>
-  );
 }
 
 function Picture({ src, name }: { src: string; name: string }) {

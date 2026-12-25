@@ -1,0 +1,109 @@
+import { expect, test } from "bun:test";
+import type { Listed } from "./browse";
+import { above, beside, changedBy, closeTab, find, fitting, type Folders, marked, moveOf, onlyFolder, openFile, pathIn, rowsOf, searchIn, START, TABS, tabNames, toggleFolder, typedTo, unfold } from "./finder";
+import type { Item } from "./types";
+
+const folder = (names: string, more = false) => ({ list: names.split(" ").filter(Boolean).map((n): Listed => (n.endsWith("/") ? { name: n.slice(0, -1), dir: true } : { name: n, size: 10 })), more });
+const FOLDERS: Folders = new Map([["", folder("src/ node_modules/ README.md")], ["src", folder("pages/ lib/ main.ts", true)], ["src/pages", folder("Checkout.tsx index.ts")], ["src/lib", folder("")]]);
+const paths = (open: string[]) => rowsOf(FOLDERS, new Set(open)).map((r) => (r.kind === "note" ? `(${r.text})` : r.path));
+const step = (tool: "edit" | "write" | "read", what: string, o: object = {}): Item => ({ kind: "tool", id: `${tool} ${what}`, at: 0, tool, what, state: "ok", ...o });
+
+test("the rows of the tree: only what is in open folders, with a word where there is nothing", () => {
+  expect(paths([])).toEqual(["src", "node_modules", "README.md"]);
+  expect(paths(["src", "src/lib"])).toEqual(["src", "src/pages", "src/lib", "(Empty)", "src/main.ts", "(Only the first 3 are shown)", "node_modules", "README.md"]);
+  // Open below a closed one: kept for later.
+  expect(paths(["src/pages"])).toEqual(["src", "node_modules", "README.md"]);
+  const rows = rowsOf(FOLDERS, new Set(["src", "node_modules"]));
+  expect(rows[1]).toMatchObject({ kind: "folder", name: "pages", depth: 1, open: false, at: 1, of: 3 });
+  expect(rows.find((r) => r.path === "node_modules")).toMatchObject({ open: true, waits: true });
+  expect(rowsOf(new Map(), new Set())).toEqual([]);
+});
+
+test("keys: up and down, into a folder and out of it, and letters", () => {
+  const rows = rowsOf(FOLDERS, new Set(["src", "src/lib"]));
+  expect(moveOf(rows, "src", "ArrowDown")).toEqual({ to: "src/pages" });
+  expect(moveOf(rows, "src/lib", "ArrowDown")).toEqual({ to: "src/main.ts" });
+  expect(moveOf(rows, "src", "ArrowUp")).toBeNull();
+  expect(moveOf(rows, "src/pages", "ArrowRight")).toEqual({ toggle: "src/pages" });
+  expect(moveOf(rows, "src", "ArrowRight")).toEqual({ to: "src/pages" });
+  expect(moveOf(rows, "src/lib", "ArrowRight")).toBeNull();
+  expect(moveOf(rows, "README.md", "ArrowRight")).toBeNull();
+  expect(moveOf(rows, "src/main.ts", "ArrowLeft")).toEqual({ to: "src" });
+  expect(moveOf(rows, "src", "ArrowLeft")).toEqual({ toggle: "src" });
+  expect(moveOf(rows, "README.md", "ArrowLeft")).toBeNull();
+  expect(moveOf(rows, "src", "End")).toEqual({ to: "README.md" });
+  expect(moveOf(rows, "README.md", "Home")).toEqual({ to: "src" });
+  expect(typedTo(rows, "src", "r")).toBe("README.md");
+  expect(typedTo(rows, "README.md", "s")).toBe("src");
+  expect(typedTo(rows, "src/main.ts", "ma")).toBe("src/main.ts");
+  expect(typedTo(rows, "src", "zz")).toBeNull();
+});
+
+test("a folder with only one folder in it goes on to that one", () => {
+  const f: Folders = new Map([["a", folder("b/")], ["c", folder("b/ d")], ["e", folder("f")]]);
+  expect(["a", "c", "e", "g"].map((p) => onlyFolder(f, p))).toEqual(["a/b", null, null, null]);
+});
+
+test("a search: every word somewhere in the path, the last one in the name or in its folder's", () => {
+  const names = (q: string) => find(FOLDERS, q).list.map((f) => f.path);
+  expect(names("ch")).toEqual(["src/pages/Checkout.tsx"]);
+  expect(names("pages in")).toEqual(["src/pages/index.ts"]);
+  expect(names("src/")).toEqual(["src", "src/main.ts", "src/lib", "src/pages"]);
+  expect(names("pages")).toEqual(["src/pages", "src/pages/index.ts", "src/pages/Checkout.tsx"]);
+  expect(names("ma")).toEqual(["src/main.ts"]);
+  expect(names("  ")).toEqual([]);
+  expect(find(FOLDERS, "out").list[0]).toMatchObject({ name: "Checkout.tsx", dir: "src/pages", hit: [5, 8], folder: false });
+  expect(searchIn(FOLDERS)).toEqual({ paths: ["src", "src/lib", "src/pages"], all: true });
+});
+
+test("paths of steps, as people and pi write them", () => {
+  const at = (what: string) => pathIn("~/projects/site", what);
+  expect(at("src/a.ts")).toBe("src/a.ts");
+  expect(at("./src//b/../a.ts")).toBe("src/a.ts");
+  expect(at("/home/ada/projects/site/src/a.ts")).toBe("src/a.ts");
+  expect(at("/Users/ada/projects/site/a.ts")).toBe("a.ts");
+  expect(at("~/projects/site/a.ts")).toBe("a.ts");
+  expect(pathIn("~/projects/site", "C:\\Users\\ada\\projects\\site\\src\\a.ts")).toBe("src/a.ts");
+  expect(pathIn("/srv/site", "/srv/site/a.ts")).toBe("a.ts");
+  for (const out of ["/tmp/a.ts", "../other/a.ts", "/home/ada/projects/site2/a.ts", "~/notes.md", "/home/ada/projects/site"]) expect(at(out)).toBeNull();
+});
+
+test("what pi changed: added up, the newest first, and not what failed", () => {
+  const items = [step("edit", "a.ts", { add: 2, del: 1 }), step("read", "x.ts"), step("write", "src/b.ts", { add: 9 }), step("edit", "/home/ada/site/a.ts", { add: 3 }), step("edit", "c.ts", { state: "error" }), step("edit", "src/b.ts", { state: "running", add: 5 })];
+  const changed = changedBy(items, "~/site");
+  expect(changed).toEqual([{ path: "src/b.ts", add: 9, del: 0, busy: true }, { path: "a.ts", add: 5, del: 1, busy: false }]);
+  expect([...marked(changed).folders]).toEqual(["src"]);
+  expect(beside(changed, "a.ts")).toMatchObject({ at: 2, before: { path: "src/b.ts" }, after: null });
+  expect(beside(changed, "x.ts")).toBeNull();
+});
+
+test("what is open: a few tabs, and the neighbour when one is closed", () => {
+  let p = START;
+  for (const x of ["a", "b", "c"]) p = openFile(p, x);
+  expect(p).toMatchObject({ file: "c", front: true, tabs: ["a", "b", "c"] });
+  p = openFile(p, "a");
+  expect(p.tabs).toEqual(["a", "b", "c"]);
+  for (let i = 0; i < TABS - 2; i++) p = openFile(p, `n${i}`);
+  // The one that wasn't looked at for longest is gone.
+  expect(p.tabs).toEqual(["a", "c", "n0", "n1", "n2"]);
+  p = closeTab(openFile(p, "c"), "c");
+  expect(p).toMatchObject({ file: "n0", tabs: ["a", "n0", "n1", "n2"] });
+  expect(closeTab(p, "a").file).toBe("n0");
+  for (const x of p.tabs) p = closeTab(p, x);
+  expect(p).toMatchObject({ file: null, front: false, tabs: [], used: [] });
+});
+
+test("folders open and close, and all around a file at once", () => {
+  expect(above("a/b/c.ts")).toEqual(["a", "a/b"]);
+  expect([...unfold(START, "a/b/c.ts").open]).toEqual(["a", "a/b"]);
+  expect([...unfold(START, "a/b", true).open]).toEqual(["a", "a/b"]);
+  expect(toggleFolder(toggleFolder(START, "a"), "a").open.size).toBe(0);
+  expect(tabNames(["a/index.ts", "b/c/index.ts", "x.ts"])).toEqual([{ path: "a/index.ts", name: "index.ts", dir: "a" }, { path: "b/c/index.ts", name: "index.ts", dir: "c" }, { path: "x.ts", name: "x.ts", dir: "" }]);
+});
+
+test("the tabs that fit: in their order, and the one that's shown in any case", () => {
+  const widths = new Map([["a", 100], ["b", 100], ["c", 100]]);
+  const fit = (room: number) => fitting(["a", "b", "c"], ["b", "c", "a"], widths, room);
+  expect([300, 299, 100, 20].map(fit)).toEqual([["a", "b", "c"], ["a", "c"], ["a"], ["a"]]);
+  expect(fitting(["a", "n"], ["a", "n"], widths, 100)).toEqual(["a", "n"]);
+});
