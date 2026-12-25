@@ -316,7 +316,7 @@ export const STOPPED = {
 export const notAwaited = (n: number) => `${n} ${n === 1 ? "call of agent() wasn't" : "calls of agent() weren't"} awaited, so ${n === 1 ? "this helper was" : "these helpers were"} stopped when the script ended`;
 export const refused = (n: number) => `${n} more ${n === 1 ? "helper was" : "helpers were"} asked for than the 200 that a script can have`;
 export const cutHere = (n: number, file: string | undefined) => `[Cut here: ${number(n)} more characters.${file ? ` All of it: ${file}` : ""}]`;
-export const flowWorks = (f: Flow) => join(`Workflow ${f.id} runs in the background.`, "You get a message with its result. Do not wait for it, do not start it again, and do not do its work yourself. Go on with something else, or end your turn.");
+export const flowWorks = (f: Flow) => join(`Workflow ${f.id} runs in the background.`, "You get a message with its result. Do not wait for it, do not start it again, and do not do its work yourself. If there is nothing else to do, tell the user in one line that it runs, and end your turn.");
 /** When it's over. `result`: as much of it as the model reads. */
 export function flowNews(f: Flow, result: string): string {
   const { done, total } = countOf(f), what = `Task: ${f.title}`, more = f.failures.length > 0 && join(`Not all of it worked (null in the result):`, ...f.failures.slice(0, 8).map((x) => `- ${x}`), f.failures.length > 8 && `- and ${f.failures.length - 8} more`);
