@@ -761,6 +761,8 @@ describe("a tree of the session's folder", () => {
     return { s, ada, pi, id };
   };
   const treeOf = async (p: Page) => (await until(() => p.of("tree").length), p.of("tree").at(-1)!.id as string);
+  /** (Not with `rejects`: Bun waits for it in the middle of whatever runs, and a pi that has just connected loses its connection.) */
+  const status = async (me: Person, id: string) => (await me.raw(`/api/remote/${id}/tree`)).status;
   const told = (p: Page) => p.of("folders").flatMap((m) => m.folders as Json[]);
 
   test("many folders in one stream, and only what changed; opening and closing goes with a request", async () => {
@@ -842,10 +844,17 @@ describe("a tree of the session's folder", () => {
     expect((await Promise.all(all)).map((r) => r.status).sort()).toEqual([...Array(MAX_FINDS).fill(200), 429]);
   });
 
-  test("is only for the owner, not for an older package, and within limits", async () => {
+  test("an older package is told so with a status of its own, which the page knows", async () => {
+    const old = await setup({ can: ["browse"] });
+    expect(await status(old.ada, old.id)).toBe(501);
+    const refused = await post(old.ada, old.id, "find", { words: "a" });
+    expect(`${refused.status} ${refused.body.error.message}`).toStartWith("501 To find files from here, update HIC on Fake PC");
+  });
+
+  test("is only for the owner, and within limits", async () => {
     const { s, ada, id } = await setup(), bob = s.person("Bob");
     const p = await ada.tree(id), tree = await treeOf(p);
-    await expect(bob.tree(id)).rejects.toThrow("404");
+    expect(await status(bob, id)).toBe(404);
     for (const what of ["tree", "find"]) expect((await post(bob, id, what, { tree, open: [], words: "a" })).status).toBe(404);
     // The id of a tree is good for its own session only.
     const other = rowOf(await ada.pi("two"));
@@ -854,18 +863,13 @@ describe("a tree of the session's folder", () => {
     expect((await post(ada, id, "tree", { tree, open: Array.from({ length: 201 }, (_, i) => `d${i}`) })).status).toBe(413);
     expect((await post(ada, id, "tree", { tree, open: Array.from({ length: 200 }, (_, i) => `${"d/".repeat(300)}${i}`) })).status).toBe(413);
     const more = await Promise.all(Array.from({ length: MAX_TREES - 1 }, () => ada.tree(id)));
-    await expect(ada.tree(id)).rejects.toThrow("429");
+    expect(await status(ada, id)).toBe(429);
     // They don't take the places of files.
     (await ada.file(id, "src")).close();
     for (const x of [p, ...more]) x.close();
-    const old = await setup({ can: ["browse"] });
-    // Not with "rejects": in Bun 1.4 that turns the event loop by itself, and a socket that has just opened breaks off.
-    expect(await old.ada.tree(old.id).then(() => "open", (e: Error) => e.message)).toBe("501");
-    const refused = await post(old.ada, old.id, "find", { words: "a" });
-    expect(`${refused.status} ${refused.body.error.message}`).toStartWith("501 To find files from here, update HIC on Fake PC");
-    let status = 200;
-    for (let i = 0; i < 150 && status !== 429; i++) status = (await post(ada, id, "tree", { tree, open: [] })).status;
-    expect(status).toBe(429);
+    let last = 200;
+    for (let i = 0; i < 150 && last !== 429; i++) last = (await post(ada, id, "tree", { tree, open: [] })).status;
+    expect(last).toBe(429);
   });
 
   test("what pi says is looked at field by field", () => {
