@@ -1,4 +1,4 @@
-/** An hourglass that turns over again and again, for a reply that waits for its turn (index.css). After "hourglass" of
+/** An hourglass that turns over again and again, for a reply that waits for its turn and while pi summarizes (index.css). After "hourglass" of
  * lucide-animated.com (pqoqubbw/icons, MIT, see ./LICENSE; the drawing is Lucide's, ISC), with its movement in CSS instead
  * of an animation library. */
 export function HourglassIcon({ className }: { className?: string }) {

@@ -56,6 +56,11 @@ export function lasting(ms: number): string {
   const min = Math.floor(ms / MIN);
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`;
 }
+/** With its seconds also after a minute: for what one waits for. */
+export function lastingExact(ms: number): string {
+  const s = Math.max(1, Math.floor(ms / 1000));
+  return s < 60 ? `${s} s` : `${lasting(ms)} ${s % 60} s`;
+}
 /** How a command in the background is, or how it went. */
 export function programWords(p: Placed, now = Date.now()): string {
   const after = `after ${lasting(p.ms)}`;

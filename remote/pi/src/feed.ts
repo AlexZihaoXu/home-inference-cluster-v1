@@ -9,6 +9,8 @@ import { Hider, hideSecrets } from "./secrets.ts";
 const EVERY = 100, TOOL_EVERY = 400;
 /** Of what a tool said, as much is looked through for secrets. */
 const LOOK = 64_000;
+/** And of a file or a change, of which only the beginning is shown: there can be hundreds. */
+const LOOK_AHEAD = 2 * OUT_BYTES;
 
 interface Streaming { item: ItemOf<"text"> | ItemOf<"thinking">; hider: Hider; waiting: string[]; bytes: number; full: boolean }
 /** A call that is being written: its place in the message, and the end of its text without secrets. */
@@ -54,7 +56,7 @@ export function seal(item: Item, secrets: readonly string[]): Item {
       if (item.out !== undefined) {
         // The end says how it went; of a patch and of a file the beginning says what it's about.
         const end = (item.tool !== "edit" && item.tool !== "write") || item.state === "error" || item.writing === true;
-        const near = item.out.length > LOOK ? (end ? item.out.slice(-LOOK) : item.out.slice(0, LOOK)) : item.out;
+        const near = end ? item.out.slice(-LOOK) : item.out.slice(0, LOOK_AHEAD);
         const t = fit(hide(headless(near)), OUT_BYTES, end);
         // A whole line to begin with.
         const line = t.cut && end ? t.text.indexOf("\n") + 1 : 0;

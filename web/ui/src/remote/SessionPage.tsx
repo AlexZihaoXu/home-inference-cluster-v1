@@ -2,7 +2,7 @@
 
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { Message, MessageActions } from "@/components/ai-elements/message";
-import { SqueezeIcon } from "@/components/icons/SqueezeIcon";
+import { HourglassIcon } from "@/components/icons/HourglassIcon";
 import { SourcesContext } from "@/components/SourceChip";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -31,7 +31,7 @@ import { useLive } from "./use-live";
 import { useNow } from "./use-now";
 import { useSent } from "./use-sent";
 import { sourcesOf } from "./web-items";
-import { lasting } from "./words";
+import { lastingExact } from "./words";
 
 /** A short break of the connection isn't the end: only one of this length counts as offline. */
 const AWAY_MS = 2000;
@@ -245,12 +245,11 @@ function Thinks({ live, on }: { live: Live; on: boolean }) {
 /** While pi summarizes the conversation, which can take a minute or more: a line like those of its steps. */
 function MakesRoom({ since }: { since: number | null }) {
   const now = useNow(1000);
-  const ms = since === null ? 0 : now - since;
   return (
     <p className="remote-in flex min-w-0 items-center gap-1.5 py-1 text-[14px] leading-5 text-muted-foreground" role="status">
-      <SqueezeIcon on className="size-3.5 shrink-0" />
+      <HourglassIcon className="size-3.5 shrink-0" />
       <span className="shimmer-text min-w-0 truncate">Summarizing the conversation to make room</span>
-      {ms >= 3000 && <span className="shrink-0 pl-1.5 tabular-nums" aria-hidden>{lasting(ms)}</span>}
+      {since !== null && <span className="shrink-0 pl-1.5 tabular-nums" aria-hidden>{lastingExact(now - since)}</span>}
     </p>
   );
 }
