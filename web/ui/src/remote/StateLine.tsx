@@ -22,7 +22,11 @@ export function StateLine({ live, broken }: { live: Live; broken: boolean }) {
 
   const fit = useCallback(() => {
     const el = line.current;
-    if (!el?.querySelector(".remote-server")) return;
+    if (!el) return;
+    if (!el.querySelector(".remote-server")) {
+      delete el.dataset.fit; // else the name could stay hidden
+      return;
+    }
     const name = el.querySelector("[data-model]");
     for (let n = 0; n <= NO_SERVER; n++) {
       el.dataset.fit = String(n);
