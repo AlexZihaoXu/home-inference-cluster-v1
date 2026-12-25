@@ -15,9 +15,8 @@ import { useArtifactSharing } from "@/share/use-share";
 import { useApp } from "@/state";
 import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, DownloadIcon, EllipsisIcon, PencilIcon, RotateCwIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Doing } from "./ArtifactsPanel";
 import { artifacts } from "./calls";
-import { changed, nowSeen, pickVersion } from "./live";
+import { changed, type Doing, nowSeen, pickVersion } from "./live";
 import { sourceAfter, sourceParts } from "./model";
 import type { Artifact, ArtifactVersion } from "./types";
 
@@ -32,7 +31,7 @@ export interface ArtifactViewProps {
   compact: boolean;
   start: (d: Doing) => void;
   onGo: (to: string) => void;
-  onList: () => void;
+  onList?: () => void;
   onClose: () => void;
 }
 

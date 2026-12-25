@@ -22,8 +22,9 @@ import { LinkDialogHost } from "./components/LinkDialog";
 import { Composer } from "./components/Composer";
 import { ChooseOwnPassword, CreateAdmin, SetupClosed, SignIn, Unreachable } from "./components/SignIn";
 import { IncognitoIcon } from "./components/IncognitoIcon";
+import { ArtifactsPage } from "./artifacts/ArtifactsPage";
 import { ArtifactsButton, ArtifactsPanel } from "./artifacts/ArtifactsPanel";
-import { CODE_PATH, type Mode, modeOf } from "./components/ModeSwitch";
+import { CODE_PATH, inArtifacts, type Mode, modeOf } from "./components/ModeSwitch";
 import { setTabTitle } from "./lib/tab-title";
 import { PanelPlace, TopPlace } from "./files/panel-host";
 import { CodePage, SessionHead, sessionOf } from "./remote/CodePage";
@@ -77,13 +78,14 @@ function Shell() {
   const [top, setTop] = useState<HTMLElement | null>(null);
   const chatId = /^\/c\/([A-Za-z0-9]{1,32})$/.exec(path)?.[1] ?? null;
   const mode = modeOf(path);
+  const kept = inArtifacts(path);
   // The tab says where one is. An incognito chat's name stays out of it: the browser's history keeps titles.
   // While a chat loads, the list knows its name; if that doesn't either, the tab stays as it is.
   const listed = chats.find((c) => c.id === chatId);
   const shown = chat && chat.id === chatId ? { ...chat, title: listed?.title ?? chat.title } : listed;
   const sessions = useRows(mode === "code");
   const session = sessions?.find((r) => r.id === sessionOf(path)) ?? null;
-  const here = mode === "code" ? (!sessions ? null : (session?.name ?? "Code")) : !chatId ? "Chat" : !shown ? null : shown.incognito ? "Chat" : (shown.title ?? "New chat");
+  const here = kept ? "Artifacts" : mode === "code" ? (!sessions ? null : (session?.name ?? "Code")) : !chatId ? "Chat" : !shown ? null : shown.incognito ? "Chat" : (shown.title ?? "New chat");
   useEffect(() => {
     if (here !== null) setTabTitle(here);
   }, [here, path]);
@@ -150,6 +152,7 @@ function Shell() {
           chat={(chatId && shown) || null}
           inChat={!!chatId}
           mode={mode}
+          kept={kept}
           showSidebarButton={mobile || !open}
           onSidebar={() => (mobile ? setDrawer(true) : slideTo(true))}
           mobile={mobile}
@@ -159,7 +162,7 @@ function Shell() {
         {bootError && (
           <div className="mx-auto mt-2 rounded-lg bg-destructive/8 px-3 py-2 text-destructive">Can't reach the server: {bootError}</div>
         )}
-        {mode === "code" ? <CodePage path={path} /> : chatId ? <TopPlace value={top}><ChatPage chatId={chatId} onChat={onChat} /></TopPlace> : <HomePage />}
+        {kept ? <ArtifactsPage /> : mode === "code" ? <CodePage path={path} /> : chatId ? <TopPlace value={top}><ChatPage chatId={chatId} onChat={onChat} /></TopPlace> : <HomePage />}
       </main>
       <ArtifactsPanel />
       </PanelPlace>
@@ -178,13 +181,15 @@ function Shell() {
 }
 
 function TopBar({
-  chat, inChat, mode, showSidebarButton, onSidebar, mobile, session, onEnd,
+  chat, inChat, mode, kept, showSidebarButton, onSidebar, mobile, session, onEnd,
 }: {
   /** The place at its right end (files/panel-host.tsx). */
   onEnd: (el: HTMLElement | null) => void;
   chat: ChatSummary | null;
   inChat: boolean;
   mode: Mode;
+  /** The page of the artifacts. */
+  kept: boolean;
   showSidebarButton: boolean;
   onSidebar: () => void;
   mobile: boolean;
@@ -231,7 +236,7 @@ function TopBar({
         </DropdownMenu>
       )}
       {code && session ? <SessionHead key={session.id} row={session} /> : <div className="flex-1" />}
-      {code ? null : inChat ? (
+      {code || kept ? null : inChat ? (
         chat?.incognito && (
           <Tooltip>
             <TooltipTrigger asChild>

@@ -1,4 +1,4 @@
-// The sidebar: collapse, the mode (Chat or Code) and its switch, New chat, Search, Pinned, Recents and the account; in Code
+// The sidebar: collapse, the mode (Chat or Code) and its switch, New chat, Search, Artifacts, Pinned, Recents and the account; in Code
 // the shared sessions. On a desktop it is resizable (drag the right edge); on a phone it opens as a drawer.
 
 import { Button } from "@/components/ui/button";
@@ -8,10 +8,10 @@ import type { ChatSummary } from "@/lib/api";
 import { leave } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { SETTINGS_PATH, useApp } from "@/state";
-import { EllipsisIcon, LogOutIcon, PanelLeftIcon, PinIcon, PinOffIcon, SearchIcon, SettingsIcon, SquarePenIcon } from "lucide-react";
+import { EllipsisIcon, LibraryIcon, LogOutIcon, PanelLeftIcon, PinIcon, PinOffIcon, SearchIcon, SettingsIcon, SquarePenIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { ChatMenuItems, MENU_ITEM } from "./ChatMenu";
-import { modeOf, ModeName, ModeSwitch } from "./ModeSwitch";
+import { ARTIFACTS_PATH, inArtifacts, modeOf, ModeName, ModeSwitch } from "./ModeSwitch";
 import { useSlidingTitle } from "./SlidingTitle";
 import { initialsOf } from "@/lib/initials";
 import { SessionList } from "@/remote/SessionList";
@@ -44,29 +44,15 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
         <ModeSwitch />
       </div>
 
-      {mode === "chat" && (
-        <div className="px-2 pb-2">
-          <button
-            type="button"
-            onClick={() => go("/")}
-            className={cn(
-              "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-sidebar-hover",
-              path === "/" && "bg-sidebar-active",
-            )}
-          >
-            <SquarePenIcon className="size-4" />
-            New chat
-          </button>
-          <button
-            type="button"
-            onClick={() => setDialog({ kind: "search" })}
-            className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-sidebar-hover"
-          >
-            <SearchIcon className="size-4" />
-            Search
-          </button>
-        </div>
-      )}
+      <div className="px-2 pb-2">
+        {mode === "chat" && (
+          <>
+            <Entry icon={<SquarePenIcon />} on={path === "/"} onClick={() => go("/")}>New chat</Entry>
+            <Entry icon={<SearchIcon />} onClick={() => setDialog({ kind: "search" })}>Search</Entry>
+          </>
+        )}
+        <Entry icon={<LibraryIcon />} on={inArtifacts(path)} onClick={() => go(ARTIFACTS_PATH)}>Artifacts</Entry>
+      </div>
 
       {/* A 6 px scrollbar in a space kept for it, plus 1 px: the same 7 px as px-2, so the rows' "..." stay
           under the gear whether the list scrolls or not. */}
@@ -85,6 +71,19 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
     </div>
   );
 }
+
+/** What can be opened besides the list below. */
+const Entry = ({ icon, on, onClick, children }: { icon: React.ReactNode; on?: boolean; onClick: () => void; children: string }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    aria-current={on ? "page" : undefined}
+    className={cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-sidebar-hover [&>svg]:size-4", on && "bg-sidebar-active hover:bg-sidebar-active")}
+  >
+    {icon}
+    {children}
+  </button>
+);
 
 /** Who is signed in: a menu with the settings and signing out; the gear goes straight to the settings. The avatar starts
  * where the chat titles do; the gear lines up with the rows' "..." buttons (26.25px from the sidebar's edge). */
