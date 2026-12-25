@@ -2,7 +2,7 @@
 .python-out { border-top: 1px solid var(--border); }
 
 /* Its pictures: whole, never cut off, on white, as they're drawn. The room is there before they are. */
-.python-pictures { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.python-pictures { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; min-width: 0; }
 .python-picture {
   position: relative; display: block; width: min(calc(var(--w) * 1px), 100%, calc(26rem * var(--w) / var(--h))); aspect-ratio: var(--w) / var(--h);
   overflow: hidden; border-radius: 16px; background: white; outline: none;
@@ -10,6 +10,9 @@
 .python-picture img { display: block; width: 100%; height: 100%; }
 .python-pictures[data-many]:not([data-small]) .python-picture { width: min(calc(var(--w) * 1px), calc(50% - 4px), calc(26rem * var(--w) / var(--h))); }
 .python-pictures[data-small] .python-picture { width: min(100%, calc(8rem * var(--w) / var(--h))); border-radius: 8px; }
+/* Very small ones, enlarged (lib/tiny.ts). */
+.python-pictures .python-picture[data-tiny] { width: min(calc(var(--w) * 1px), 100%); border-radius: 6px; }
+.python-picture[data-tiny] img { image-rendering: pixelated; }
 /* The thin edge of the pictures in answers (photos.css). */
 .python-picture::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent); transition: background-color 150ms; pointer-events: none; }
 .python-picture:hover::after { background: color-mix(in srgb, var(--foreground) 7%, transparent); }

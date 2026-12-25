@@ -121,6 +121,8 @@ li:not(:last-child) .remote-strip-out { border-bottom: 1px solid var(--border); 
 .remote-pictures-small button { display: block; overflow: hidden; border-radius: 10px; outline: none; }
 .remote-pictures-small button:is(:focus-visible, [data-state="open"]) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
 .remote-pictures-small img { max-width: min(16rem, 60vw); height: 104px; object-fit: scale-down; border: 1px solid var(--border); border-radius: 10px; }
+/* Around a very small one, enlarged (lib/tiny.ts). */
+:is(.remote-pictures, .remote-pictures-small) button:has(> img[data-tiny]) { border-radius: 6px; }
 .remote-pictures-small .remote-picture-wait { width: 168px; height: 104px; border-radius: 10px; }
 /* What is clear in a picture is seen as such, in both modes. */
 .remote-picture { border: 1px solid var(--border); }

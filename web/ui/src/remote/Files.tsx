@@ -10,6 +10,7 @@ import "@/files/files.css";
 import { fileSize, kindOf, labelOf, nameOf } from "@/files/model";
 import { saveFile } from "@/files/text";
 import type { UploadView } from "@/lib/api";
+import { sharpen } from "@/lib/tiny";
 import { ArrowLeftIcon, ChevronRightIcon, DownloadIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { inside, isPicture, type Listed, parentOf, type Shown, type Why } from "./browse";
@@ -149,7 +150,7 @@ function Picture({ src, name }: { src: string; name: string }) {
       {there ? (
         <FileMenu about={{ kind: "picture", src: there, save: there }} open={false} onOpen={() => setAt(0)}>
           <button type="button" aria-label="Show the picture large" onClick={() => setAt(0)} className="has-menu remote-in flex max-h-full max-w-full rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-            <img src={there} alt={name} className="remote-picture max-h-full max-w-full rounded-xl object-contain" />
+            <img src={there} alt={name} onLoad={(e) => sharpen(e.currentTarget, 320)} className="remote-picture max-h-full max-w-full rounded-xl object-contain" />
           </button>
         </FileMenu>
       ) : <span className="remote-late pending-dot" role="status" aria-label="Loading" />}
