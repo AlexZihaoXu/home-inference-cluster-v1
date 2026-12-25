@@ -96,11 +96,11 @@ class Viewer {
   constructor(readonly session: string) {}
 }
 
-/** What a page looks at beside the conversation: what one command in the background writes, a file or folder, or the open folders of a
+/** What a page looks at beside the conversation: what one command in the background writes, the steps of a helper, a file or folder, or the open folders of a
  * tree besides the session's own. `tree`: what the page calls it, to open and close more. */
-export type Seen = { program: string } | { path: string } | { tree: string; open: readonly string[] };
+export type Seen = { program: string } | { agent: string } | { path: string } | { tree: string; open: readonly string[] };
 /** The message that pi sends it with. */
-const saidOf = (s: Seen) => ("program" in s ? "out" : "path" in s ? "file" : "tree");
+const saidOf = (s: Seen) => ("program" in s ? "out" : "agent" in s ? "agent" : "path" in s ? "file" : "tree");
 interface Look { /** Of what pi sends it now; a new one each time it begins again. */ id: string; what: Seen; behind: number; timer?: ReturnType<typeof setTimeout>; /** pi will hear of other folders. */ later?: ReturnType<typeof setTimeout>; out: Outbox }
 
 class Room {
@@ -310,7 +310,7 @@ export class Hub {
   }
 
   /** What can be sent to it. */
-  private replies = (room: Room) => ({ allowed: room.allowed, files: room.can.includes("files"), browse: room.can.includes("browse"), interrupt: room.can.includes("interrupt") });
+  private replies = (room: Room) => ({ allowed: room.allowed, files: room.can.includes("files"), browse: room.can.includes("browse"), interrupt: room.can.includes("interrupt"), agents: room.can.includes("agents") || undefined });
 
   // ---- what pi says ----
 
@@ -337,11 +337,14 @@ export class Hub {
         return this.touch(room);
       case "programs":
         return this.toViewers(room, "programs", { list: check.programs(m.list) });
+      case "agents": // (from a package that said it has them: a page takes the rest for older)
+        return room.can.includes("agents") ? this.toViewers(room, "agents", { list: check.agents(m.list) }) : undefined;
       case "waits":
         return this.toViewers(room, "waits", { list: check.waits(m.list) });
       case "commands":
         return this.toViewers(room, "commands", { list: check.commands(m.list) });
       case "out":
+      case "agent":
       case "file":
       case "tree":
         return this.seen(room, m);
@@ -396,7 +399,7 @@ export class Hub {
     v.out.release();
   }
 
-  // ---- what a command in the background writes, and files ----
+  // ---- what a command in the background writes, what a helper does, and files ----
 
   /** A page looks at one. Null: the session is offline. */
   look(row: RemoteRow, what: Seen, closed: () => void): Outbox | "many" | null {
@@ -450,7 +453,9 @@ export class Hub {
     this.tell(room, l);
   }
   private tell(room: Room, l: Look) {
-    room.conn?.say("tree" in l.what ? { t: "tree", id: l.id, open: l.what.open } : { t: "look", id: l.id, ...l.what });
+    const { what, id } = l;
+    // pi finds a helper by its id, which no command has.
+    room.conn?.say("tree" in what ? { t: "tree", id, open: what.open } : { t: "look", id, ...("agent" in what ? { program: what.agent } : what) });
   }
 
   /** Ends a look once the page has read what is there. */
@@ -462,7 +467,9 @@ export class Hub {
 
   private seen(room: Room, m: Record<string, unknown>) {
     const l = [...room.looks].find((l) => l.id !== "" && l.id === m.to);
-    if (!l || saidOf(l.what) !== m.t) return;
+    if (!l) return;
+    // "There is no such thing" may come from where the commands are.
+    if (saidOf(l.what) !== m.t && !("agent" in l.what && m.t === "out" && m.gone === true)) return;
     if (m.gone === true && m.t !== "file") {
       l.out.push(sse("gone", {}));
       return this.unlook(room, l);
@@ -478,6 +485,10 @@ export class Hub {
   /** What a page gets of it; null: nothing that makes sense. */
   private event(what: Seen, m: Record<string, unknown>): Uint8Array | null {
     if ("program" in what) return sse("out", { text: check.output(m.text), fresh: m.fresh === true || undefined, cut: m.cut === true || undefined });
+    if ("agent" in what) {
+      const steps = check.agent(m);
+      return steps && sse("agent", steps);
+    }
     if ("tree" in what) {
       const open = new Set(what.open);
       const folders = check.folders(m.folders, (p) => p === "" || open.has(p));
@@ -629,7 +640,7 @@ export class Hub {
   onlyThere = (row: RemoteRow, item: string) => this.rooms.get(row.id)?.there.has(item) === true;
   allows = (row: RemoteRow) => this.rooms.get(row.id)?.allowed === true;
 
-  can = (row: RemoteRow, what: "name" | "programs" | "files" | "browse" | "tree" | "interrupt") => this.rooms.get(row.id)?.can.includes(what) === true;
+  can = (row: RemoteRow, what: "name" | "programs" | "files" | "browse" | "tree" | "interrupt" | "agents") => this.rooms.get(row.id)?.can.includes(what) === true;
 
   /** Removes rows of one person, live or not. */
   remove(user: string, rows: readonly RemoteRow[]) {

@@ -13,11 +13,12 @@
 //   drops     its connection breaks off every 20 s and is back after 5
 //   gone      leaves after 3 s: a gray row
 //   programs  commands in the background: a server that writes now and then, one that writes without end, one that asks, some that ended
+//   helpers   other agents that pi gave a task: some that ended, then four at once, of which one waits for its turn, and one in the background
 // --no-replies: like the package before 1.1.0, which took none without a code. --no-tree: like the one before 1.14.0, which could only
-// look at one folder at a time.
+// look at one folder at a time. --no-helpers: like the one before helpers.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "files" (it writes
 // files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
-// error), "bye" (leaves), "start" (one more in the background), anything else a normal answer. Stop works while it writes.
+// error), "bye" (leaves), "start" (one more in the background), "help" (two helpers), anything else a normal answer. Stop works while it writes.
 
 import { deflateSync } from "node:zlib";
 
@@ -50,8 +51,14 @@ export interface FakeOptions {
 
 export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; started: number; ended?: number; code?: number; left?: boolean; watched?: boolean; out: string; cut?: boolean; /** Can't be stopped. */ stays?: boolean }
 
+/** Another agent with a task of its own, and what it did. */
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; started?: number; ended?: number; steps: number; tokens: number; now?: { tool: string; what: string }; background?: true; call?: string; items: Json[]; cut?: boolean }
+const works = (h: Helper) => h.state === "waiting" || h.state === "running" || h.state === "stopping";
+/** So many work at once. */
+const AT_ONCE = 3;
+
 /** What this package can do. */
-const CAN = ["name", "programs", "commands", "files", "browse", "tree", "interrupt"];
+const CAN = ["name", "programs", "commands", "files", "browse", "tree", "interrupt", "agents"];
 const SNAP_BYTES = 200 * 1024;
 const SNAPSHOT_BYTES = 3 * 1024 * 1024;
 
@@ -87,6 +94,7 @@ export class FakePi {
   /** The commands in the background, and who looks at their output. */
   readonly programs: Program[] = [];
   readonly looks = new Map<string, string>();
+  readonly helpers: Helper[] = [];
   /** The session's folder: texts and pictures by their path. And who looks at what in it. */
   readonly folder = new Map<string, string | Uint8Array<ArrayBuffer>>();
   readonly watched = new Map<string, string>();
@@ -161,10 +169,13 @@ export class FakePi {
         this.viewers.add(m.viewer);
         this.snapshot(m.viewer);
         this.list();
+        this.tellHelpers();
         this.tellWaits();
         return this.offer();
       case "look": {
         if (m.path !== undefined) return void (this.watched.set(m.id, m.path), this.show(m.id, m.path));
+        const h = this.helpers.find((h) => h.id === m.program);
+        if (h) return void (this.looks.set(m.id, h.id), this.steps(h));
         const p = this.programs.find((p) => p.id === m.program);
         if (!p) return this.say({ t: "out", to: m.id, gone: true });
         this.looks.set(m.id, p.id);
@@ -206,6 +217,13 @@ export class FakePi {
       return ack(true);
     }
     if (m.t === "end") {
+      const h = this.helpers.find((h) => h.id === m.program);
+      if (h) {
+        if (!works(h) || h.state === "stopping") return ack(true);
+        if (h.state === "waiting") return void (this.helper(h, { state: "stopped" }), ack(true));
+        this.helper(h, { state: "stopping" });
+        return void setTimeout(() => (this.helper(h, { state: "stopped" }), ack(true)), 700 * (this.o.pace ?? 1));
+      }
       const p = this.programs.find((p) => p.id === m.program);
       if (!p) return ack(false, "unknown");
       if (p.state !== "running") return ack(true);
@@ -390,7 +408,7 @@ export class FakePi {
     this.is("idle", "done");
   }
   // ---- commands in the background ----
-  private count = () => ((this.o.can ?? ["programs"]).includes("programs") ? { running: this.programs.filter((p) => p.state === "running" || p.state === "stopping").length } : {});
+  private count = () => ((this.o.can ?? ["programs"]).includes("programs") ? { running: this.programs.filter((p) => p.state === "running" || p.state === "stopping").length + this.helpers.filter(works).length } : {});
   private list() {
     if (this.viewers.size && "running" in this.count()) this.say({ t: "programs", list: this.programs.map(({ out: _, started, ended, cut: __, stays: ___, ...p }) => ({ ...p, ms: (ended ?? Date.now()) - started })) });
   }
@@ -406,6 +424,81 @@ export class FakePi {
   writes(p: Program, text: string) {
     p.out = (p.out + text).slice(-64 * 1024);
     for (const [to, id] of this.looks) if (id === p.id) this.say({ t: "out", to, text });
+  }
+  // ---- helpers ----
+  private get helps() { return (this.o.can ?? CAN).includes("agents"); }
+  private tellHelpers() {
+    if (this.viewers.size && this.helps) this.say({ t: "agents", list: this.helpers.slice(-50).map(({ items: _, started, ended, cut: __, ...h }) => ({ ...h, ms: started ? (ended ?? Date.now()) - started : 0 })) });
+  }
+  /** A new one, or something else about one. */
+  helper(h: Helper | (Omit<Helper, "id" | "steps" | "tokens" | "items"> & Partial<Helper>), change: Partial<Helper> = {}): Helper {
+    const now = Object.assign("id" in h && this.helpers.includes(h as Helper) ? h : { id: `a${this.helpers.length + 1}`, steps: 0, tokens: 0, items: [], ...h }, change) as Helper;
+    if (!this.helpers.includes(now)) this.helpers.push(now);
+    if (now.state === "running") now.started ??= Date.now();
+    if (!works(now)) { now.ended ??= Date.now(); now.started ??= now.ended; delete now.now; }
+    if (change.state || !("id" in h)) this.say({ t: "state", ...this.state, ...this.count() });
+    this.tellHelpers();
+    return now;
+  }
+  /** To those who look at it. */
+  private steps(h: Helper) {
+    for (const [to, id] of this.looks) if (id === h.id) this.say({ t: "agent", to, id, items: h.items.slice(-100), cut: h.cut || h.items.length > 100 || undefined });
+  }
+  /** Something it said or did, or a new state of that. */
+  does(h: Helper, i: Json): Json {
+    const full = { id: `${h.id}-${h.items.length + 1}`, at: Date.now(), ...i } as Json;
+    const at = h.items.findIndex((x) => x.id === full.id);
+    if (at < 0) h.items.push(full); else h.items[at] = full;
+    this.steps(h);
+    return full;
+  }
+  /** Gives a task to one and waits for it, or, in the background, until it has begun. `play`: tool, what, ms and how it ended; or a text. */
+  async help(task: string, play: ReadonlyArray<string | [string, string, number, Json?]>, o: { name?: string; background?: true; fails?: string } = {}): Promise<void> {
+    const call = this.item({ kind: "tool", tool: "other", name: "agent", what: task, state: "running" });
+    if (!this.helps) return void this.item({ ...call, state: "ok", ms: 0, out: "It's done." });
+    const h = this.helper({ task, name: o.name, background: o.background, call: call.id, state: "waiting" });
+    const over = () => !works(h) || h.state === "stopping" || (!o.background && !!stop?.aborted);
+    const stop = this.stopped?.signal;
+    const sleep = async (ms: number) => { for (const end = Date.now() + ms * (this.o.pace ?? 1); Date.now() < end && !over(); ) await Bun.sleep(20); };
+    const work = async () => {
+      while (!over() && this.helpers.filter((x) => x.state === "running" || x.state === "stopping").length >= AT_ONCE) await Bun.sleep(20);
+      if (over()) return;
+      this.helper(h, { state: "running" });
+      this.does(h, { kind: "user", text: task, images: 0, from: "pi" });
+      for (const p of play) {
+        if (over()) return;
+        if (typeof p === "string") {
+          const words = p.split(/(?<=\s)/), i = this.does(h, { kind: "text", text: "", open: true });
+          for (let n = 0; n < words.length && !over(); n += 12) { await sleep(400); this.does(h, { ...i, text: words.slice(0, n + 12).join("") }); }
+          this.does(h, { ...i, text: p, open: false });
+          continue;
+        }
+        const [tool, what, ms, end = {}] = p;
+        if (tool === "thinking") {
+          const i = this.does(h, { kind: "thinking", text: what, open: true });
+          this.helper(h, { now: undefined });
+          await sleep(ms);
+          this.does(h, { ...i, open: false, ms });
+          continue;
+        }
+        const i = this.does(h, { kind: "tool", tool, name: NAMES[tool] ?? tool, what, state: "running" });
+        this.helper(h, { now: { tool, what }, steps: h.steps + 1, tokens: h.tokens + 1900 + what.length * 40 });
+        await sleep(ms);
+        this.does(h, { ...i, ms, state: over() ? "error" : "ok", ...(over() ? {} : end) });
+      }
+      if (!over() && o.fails) { this.does(h, { kind: "note", sort: "error", text: o.fails }); this.helper(h, { state: "failed" }); }
+      else if (!over()) this.helper(h, { state: "done" });
+    };
+    if (o.background) {
+      this.item({ ...call, state: "ok", ms: 3, out: `It works in the background as ${h.id}.` });
+      return void work();
+    }
+    await work();
+    while (h.state === "stopping") await Bun.sleep(20);
+    if (stop?.aborted && works(h)) this.helper(h, { state: "stopped" });
+    const last = h.items.findLast((i) => i.kind === "text");
+    this.item({ ...call, state: h.state === "done" ? "ok" : "error", ms: h.ended! - h.started!, out: h.state === "done" ? last?.text : (o.fails ?? "It was stopped.") });
+    if (stop?.aborted) throw new Error("stopped");
   }
   know(f: Json) {
     this.facts = { ...this.facts, ...f };
@@ -549,6 +642,18 @@ const questions = async (p: FakePi) => {
   await p.write("text", `Done: the table is called \`${name}\`.\n`);
 };
 
+type Play = Array<string | [string, string, number, Json?]>;
+const LOOKS_AT_PRICES: Play = [
+  ["thinking", "Prices are in cents in the database, so rounding should only happen where they're shown. I'll look for it.", 1500],
+  ["search", "round half even money javascript", 1800, { results: RESULTS.slice(0, 2) }],
+  ["find", "src/**/*.ts Math.round", 1500, { lines: 4, out: "src/lib/money.ts\nsrc/lib/format.ts\nsrc/pages/Basket.tsx\nserver/routes.ts" }],
+  ["read", "src/lib/money.ts", 2200, { lines: 64 }], ["read", "src/pages/Basket.tsx", 2500, { lines: 212 }],
+  ["run", "bun test src/lib/money.test.ts", 4000, { out: "bun test v1.4.5\n\n 8 pass\n 1 fail\nRan 9 tests across 1 file. [120.00ms]" }],
+  "A price is rounded in `src/lib/money.ts` and again in `src/pages/Basket.tsx`, line 88.\n\n- With one item both give the same\n- From three items on the sum can be **one cent** off\n\nTaking away the second one is enough.",
+];
+const LOOKS_AT_TESTS: Play = [["list", "tests", 900, { lines: 3 }], ["read", "tests/basket.spec.ts", 2600, { lines: 140 }], ["read", "tests/checkout.spec.ts", 2600, { lines: 231 }], "The basket has 14 tests. None of them has more than one item, so the wrong sum was never seen."];
+const again = (n: number, play: Play): Play => Array.from({ length: n }, () => play).flat();
+
 export function answers(p: FakePi) {
   p.onSend = (text) => void p.turn(async () => {
     const t = text.toLowerCase();
@@ -564,6 +669,10 @@ export function answers(p: FakePi) {
     }
     else if (/\bsearch\b/.test(t)) await search(p);
     else if (/\bask\b/.test(t)) await questions(p);
+    else if (/\bhelp\b/.test(t)) {
+      await Promise.all([p.help("Look for places where a price is rounded twice", LOOKS_AT_PRICES), p.help("Read the tests of the basket", LOOKS_AT_TESTS, { name: "reviewer" })]);
+      await p.write("text", "Both are back: prices are rounded twice in one place.");
+    }
     else if (/\bstart\b/.test(t)) {
       const one = p.program({ command: "bun test --watch src/auth", state: "running", started: Date.now(), out: "bun test v1.4.5\n" });
       setTimeout(() => { p.writes(one, "\n 11 pass\n 1 fail\n"); p.program(one, { state: "failed", code: 1 }); }, 12_000);
@@ -679,6 +788,38 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
       if (build.state === "running") p.writes(build, `> Task :${n < tasks.length ? "app" : "data"}:${tasks[n % tasks.length]}\n`);
     }
   } },
+  helpers: { name: "Find the wrong sums", folder: "~/projects/shop", play: async (p) => {
+    const ended = (task: string, state: "done" | "failed" | "stopped", s: number, more: Partial<Helper> = {}) => {
+      const call = p.item({ kind: "tool", tool: "other", name: "agent", what: task, state: state === "done" ? "ok" : "error", ms: s * 1000, out: "" });
+      const h = p.helper({ task, state, started: Date.now() - s * 1000 - 600_000, ended: Date.now() - 600_000, call: call.id, steps: 1 + (s % 9), tokens: s * 420, ...more });
+      p.does(h, { kind: "user", text: task, images: 0, from: "pi" });
+      p.does(h, { kind: "tool", tool: "read", name: "read", what: "docs/how-the-checkout-works.md", state: "ok", ms: 40, lines: 120 });
+      if (state === "failed") p.does(h, { kind: "note", sort: "error", text: "The provider didn't answer: 503 model_unavailable" });
+      if (state === "done") p.does(h, { kind: "text", text: "The sum is made in the browser and once more on the server. Only the one on the server is charged.", open: false });
+    };
+    history(p, "Some sums in the basket are a cent off. Find out why.");
+    ended("Find out how the checkout adds up a basket", "done", 84);
+    p.item({ kind: "text", text: "The server adds up again, so nobody paid too much. I'll have the rest looked at.\n", open: false });
+    ended("Look through the reports of the last month for sums that differ", "done", 131);
+    ended("Ask the payment service for its own sums", "failed", 12);
+    ended("Compare every order since January, one by one", "stopped", 47);
+    p.item({ kind: "text", text: "The reports agree. Now the code itself.\n", open: false });
+    p.program({ command: "npm run dev", state: "running", started: Date.now() - 1_470_000, out: "  VITE v7.3.1  ready in 412 ms\n" });
+    for (;;) {
+      await p.turn(async () => {
+        await p.write("thinking", "Four things can be looked at apart from each other.");
+        await p.help("Watch the log for new wrong sums", again(9, [["run", "tail -n 200 logs/orders.log | grep -c mismatch", 6000, { out: "0" }], ["thinking", "Nothing yet. I'll wait and look again.", 3000]]), { background: true });
+        await Promise.all([
+          p.help("Look for places where a price is rounded twice", again(3, LOOKS_AT_PRICES)),
+          p.help("Read the tests of the basket and say what they don't cover, with the file and the line of each, so that new ones can be written for it", LOOKS_AT_TESTS, { name: "reviewer" }),
+          p.help("Check the currencies without cents", LOOKS_AT_TESTS.slice(1)),
+        ]);
+        await p.write("text", "It's found: the price is rounded once in `money.ts` and once more in the basket.\n");
+      });
+      await Bun.sleep(20_000);
+      history(p, "Look once more, please.");
+    }
+  } },
   gone: { name: "Yesterday's session", folder: "~/projects/old", play: async (p) => { await Bun.sleep(3000); p.leave("closed"); } },
 };
 
@@ -688,14 +829,14 @@ if (import.meta.main) {
   const key = (process.env.HIC_KEY_FILE ? await Bun.file(process.env.HIC_KEY_FILE).text() : (process.env.HIC_KEY ?? "")).trim();
   const names = flag("only")?.split(",") ?? Object.keys(SESSIONS);
   if (!url || !/^https?:\/\//.test(url) || !key || names.some((n) => !SESSIONS[n])) {
-    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--no-replies] [--no-tree] [--device NAME]`);
+    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--no-replies] [--no-tree] [--no-helpers] [--device NAME]`);
     process.exit(2);
   }
   const device = flag("device") ?? "Fake PC";
   const all = names.map((n) => {
     const s = SESSIONS[n]!;
     const p = new FakePi({
-      url, key, allowed: !rest.includes("--no-replies"), ...(rest.includes("--no-tree") ? { can: CAN.filter((c) => c !== "tree") } : {}), again: n === "drops" ? 5 : 2, log: console.log,
+      url, key, allowed: !rest.includes("--no-replies"), can: CAN.filter((c) => !(c === "tree" && rest.includes("--no-tree")) && !(c === "agents" && rest.includes("--no-helpers"))), again: n === "drops" ? 5 : 2, log: console.log,
       device: { id: `fake-${device}`, name: device, os: "linux" }, session: { id: `fake-${n}`, name: s.name, folder: s.folder },
     });
     answers(p);

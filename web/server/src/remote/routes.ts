@@ -46,6 +46,7 @@ const WHY: Record<string, string> = {
   other: "This isn't a picture.",
   stays: "It couldn't be stopped. Look at it on the computer.",
 };
+const NO_HELPER = "This helper isn't there any more.";
 const BROKE_OFF = "The connection to the computer broke off. This may not have arrived.";
 
 export interface RemoteDeps {
@@ -88,10 +89,10 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
     return out.response();
   }
 
-  /** A command in the background, by the name that pi gave it. */
-  function program(v: unknown): string {
+  /** A command in the background or a helper, by the name that pi gave it. */
+  function program(v: unknown, what = "command"): string {
     const name = idOf(v, 40);
-    if (name === undefined) throw new HttpError(400, "unknown command");
+    if (name === undefined) throw new HttpError(400, `unknown ${what}`);
     return name;
   }
 
@@ -111,7 +112,7 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
       const out = hub.look(row, what, closed);
       if (out !== "many") return out;
       closed();
-      throw new HttpError(429, "Too many commands and files of this session are open. Close some of them first.", undefined, { "Retry-After": "5" });
+      throw new HttpError(429, "Too many commands, helpers and files of this session are open. Close some of them first.", undefined, { "Retry-After": "5" });
     });
   }
   const mayBrowse = (row: RemoteRow) => {
@@ -196,6 +197,13 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
       if (hub.isLive(row) && !hub.can(row, "programs")) throw new HttpError(409, WHY.unknown!);
       return look(c, me, row, { program: name });
     }),
+    // What a helper does.
+    signedIn("GET", "/api/remote/:id/agent", (c, me) => {
+      const row = own(c, me);
+      const agent = program(c.url.searchParams.get("agent"), "helper");
+      if (hub.isLive(row) && !hub.can(row, "agents")) throw new HttpError(409, NO_HELPER);
+      return look(c, me, row, { agent });
+    }),
     signedIn("GET", "/api/remote/:id/file", (c, me) => {
       const row = own(c, me);
       const path = pathOf(c);
@@ -277,9 +285,12 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
     }),
     post("end", async (c, me) => {
       const { row, body } = await sent(c, me);
-      const name = program(body.program);
-      if (!hub.can(row, "programs")) throw new HttpError(409, WHY.unknown!);
-      return answer(await hub.command(row, { t: "end", program: name })); // once it has ended
+      const helper = body.agent !== undefined;
+      const name = helper ? program(body.agent, "helper") : program(body.program);
+      if (!hub.can(row, helper ? "agents" : "programs")) throw new HttpError(409, helper ? NO_HELPER : WHY.unknown!);
+      const o = await hub.command(row, { t: "end", program: name }); // once it has ended
+      if (helper && typeof o === "object" && !o.ok && o.why === "unknown") throw new HttpError(409, NO_HELPER);
+      return answer(o);
     }),
     post("name", async (c, me) => {
       const { row, body } = await sent(c, me);

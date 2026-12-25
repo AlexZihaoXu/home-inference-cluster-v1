@@ -14,11 +14,13 @@ export const MAX_LIVE = 10;
 /** Connections that haven't said who they are, from one address and from all. Over the first a new one is refused, over the second
  * the oldest goes: whoever is really a pi says so at once. */
 export const MAX_NEW = { address: 20, all: 200 };
-/** Pages that look at what a command of one session writes, or at a file of it. The package takes 8 of each. */
+/** Pages that look at what a command of one session writes, at the steps of a helper, or at a file of it. The package takes 8 of each. */
 export const MAX_LOOKS = 8;
 /** Pages that follow a tree of folders, of one session; the open folders of each, and their paths together. The package takes as many. */
 export const MAX_TREES = 4;
 export const OPEN = { folders: 200, chars: 100_000 };
+/** Helpers of one session, and of one of them the newest steps and texts. */
+export const HELPERS = { list: 50, items: 100 };
 /** Searches for files that one session does at a time: over it, the oldest is called off. And what one can find. */
 export const MAX_FINDS = 3;
 export const MAX_HITS = 100;

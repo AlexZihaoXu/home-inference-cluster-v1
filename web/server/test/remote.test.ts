@@ -8,9 +8,9 @@ import { join } from "node:path";
 import { FakePi, type FakeOptions, normal } from "../../dev/fake-pi.ts";
 import { createApp, type App } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
-import { address, folders, found, isPath, item, line } from "../src/remote/check.ts";
+import { address, agent, agents, folders, found, isPath, item, line } from "../src/remote/check.ts";
 import type { Times } from "../src/remote/hub.ts";
-import { MAX_FINDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_TREES, Meter } from "../src/remote/limits.ts";
+import { HELPERS, MAX_FINDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_TREES, Meter } from "../src/remote/limits.ts";
 import { MAX_ROWS, NEW_MS } from "../src/remote/rows.ts";
 import { fetchAs } from "./helpers.ts";
 
@@ -115,6 +115,7 @@ class Site {
       rows: async () => (await ask("GET", "/api/remote")).body.rows as Json[],
       page: (row: string) => Page.open(f, `${this.base}/api/remote/${row}/stream`),
       output: (row: string, program: string) => Page.open(f, `${this.base}/api/remote/${row}/output?program=${program}`),
+      agent: (row: string, agent: string) => Page.open(f, `${this.base}/api/remote/${row}/agent?agent=${agent}`),
       file: (row: string, path: string) => Page.open(f, `${this.base}/api/remote/${row}/file?path=${encodeURIComponent(path)}`),
       tree: (row: string) => Page.open(f, `${this.base}/api/remote/${row}/tree`),
       raw: (path: string, init: RequestInit = {}) => f(this.base + path, init),
@@ -425,6 +426,87 @@ describe("replies", () => {
     expect((await ada.ask("GET", `/api/remote/${rowOf(old)}/output?program=bg-1`)).status).toBe(409);
     expect(await said(id, "bg-1")).toEqual([200, undefined]);
     expect([p.programs[0]!.state, old.got.some((m) => m.t === "end" || m.t === "look")]).toEqual(["stopped", false]);
+  });
+
+  test("helpers: an open page is told of them, what one does goes only to who looks, and nothing is kept", async () => {
+    const s = new Site();
+    const ada = s.person("Ada");
+    const p = await ada.pi("one", { allowed: true });
+    const id = rowOf(p);
+    const one = p.helper({ task: "Read the\n secret plan", state: "running", call: "i7", name: "reviewer" });
+    p.does(one, { kind: "user", text: "Read the secret plan", images: 0, from: "pi" });
+    p.helper({ task: "Wait", state: "waiting" });
+    await until(async () => (await ada.rows())[0]!.running === 2);
+    const page = await ada.page(id);
+    await until(() => page.of("agents").length);
+    const [first, second] = page.of("agents")[0]!.list;
+    expect(first).toEqual({ id: "a1", name: "reviewer", task: "Read the secret plan", state: "running", ms: expect.any(Number), steps: 0, tokens: 0, call: "i7" });
+    expect(second).toEqual({ id: "a2", task: "Wait", state: "waiting", ms: 0, steps: 0, tokens: 0 });
+
+    const look = await ada.agent(id, "a1");
+    await until(() => look.of("agent").length);
+    p.does(one, { kind: "tool", tool: "read", name: "read", what: "plan.md", state: "running" });
+    await until(() => look.of("agent").length === 2);
+    expect(look.of("agent").map((e) => e.items.map((i: Json) => i.kind))).toEqual([["user"], ["user", "tool"]]);
+    expect(page.events.some((e) => e.event === "agent")).toBe(false);
+    // What isn't a list of steps, or is for a command, says nothing.
+    const [to] = p.looks.keys();
+    p.say({ t: "agent", to, items: "x" });
+    p.say({ t: "out", to, text: "x" });
+    p.say({ t: "agent", to: "another", items: [] });
+    p.say({ t: "agent", to, items: [], cut: true });
+    await until(() => look.of("agent").length === 3);
+    expect(look.of("agent")[2]).toEqual({ items: [], cut: true });
+    expect(look.events.length).toBe(3);
+    look.close();
+    await until(() => p.looks.size === 0);
+    const none = await ada.agent(id, "a9");
+    await until(() => none.ended);
+    expect(none.events).toEqual([{ event: "gone", data: {} }]);
+    // The connection breaks off: so does the stream.
+    const cut = await ada.agent(id, "a1");
+    await until(() => cut.of("agent").length);
+    p.drop();
+    await until(() => cut.ended);
+    expect(JSON.stringify(s.rows())).not.toMatch(/plan|reviewer/);
+  });
+
+  test("only the owner sees and stops helpers, and a package without them isn't asked or believed", async () => {
+    const s = new Site();
+    const [ada, eve] = [s.person("Ada"), s.person("Eve", "admin")];
+    const [p, old, closed] = [await ada.pi("one", { allowed: true }), await ada.pi("two", { allowed: true, can: ["name", "programs"] }), await ada.pi("three")];
+    const id = rowOf(p);
+    for (const x of [p, closed]) for (const state of ["running", "waiting"] as const) x.helper({ task: "x", state });
+    expect((await post(eve, id, "end", { agent: "a1" })).status).toBe(404);
+    expect((await eve.ask("GET", `/api/remote/${id}/agent?agent=a1`)).status).toBe(404);
+    for (const agent of [null, "", 12, "a\nb", "x".repeat(41), { id: "a1" }]) expect((await post(ada, id, "end", { agent })).status).toBe(400);
+    expect((await ada.ask("GET", `/api/remote/${id}/agent`)).status).toBe(400);
+    expect((await post(ada, rowOf(closed), "end", { agent: "a1" })).status).toBe(403); // replies are off there
+    const said = async (row: string, agent: string) => { const r = await post(ada, row, "end", { agent }); return [r.status, r.body.error?.message]; };
+    expect(await said(id, "a7")).toEqual([409, "This helper isn't there any more."]);
+    expect(await said(rowOf(old), "a1")).toEqual([409, "This helper isn't there any more."]);
+    expect((await ada.ask("GET", `/api/remote/${rowOf(old)}/agent?agent=a1`)).status).toBe(409);
+    expect([await said(id, "a1"), await said(id, "a2")]).toEqual([[200, undefined], [200, undefined]]);
+    expect([p, closed].map((x) => x.helpers.map((h) => h.state))).toEqual([["stopped", "stopped"], ["running", "waiting"]]);
+    const page = await ada.page(rowOf(old));
+    old.say({ t: "agents", list: [{ id: "a1", state: "running" }] });
+    old.say({ t: "waits", list: [] });
+    await until(() => page.of("waits").length >= 2);
+    expect(page.of("agents")).toEqual([]);
+    expect("agents" in page.of("replies")[0]!).toBe(false);
+    expect(old.got.some((m) => m.t === "end" || m.t === "look")).toBe(false);
+  });
+
+  test("looks at helpers count with those at commands", async () => {
+    const s = new Site();
+    const ada = s.person("Ada");
+    const p = await ada.pi("one", { allowed: true });
+    p.program({ ...dev });
+    p.helper({ task: "x", state: "running" });
+    const looks = await Promise.all(Array.from({ length: MAX_LOOKS }, (_, i) => (i % 2 ? ada.output(rowOf(p), "bg-1") : ada.agent(rowOf(p), "a1"))));
+    expect((await ada.ask("GET", `/api/remote/${rowOf(p)}/agent?agent=a1`)).status).toBe(429);
+    for (const l of looks) l.close();
+    await until(() => p.looks.size === 0);
   });
 
   test("at most 8 look at one session's commands; a page that doesn't read begins again with the end", async () => {
@@ -1202,7 +1284,7 @@ describe("files for pi", () => {
     const bob = s.person("Bob");
     const page = await ada.page(rowOf(pi));
     await until(() => page.of("replies").length);
-    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true, browse: true, interrupt: true });
+    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true, browse: true, interrupt: true, agents: true });
     const r = await send(ada, form("look", new File([PNG], "a.png", { type: "image/png" }), new File(["hello"], "../n\u202eotes.md", { type: "text/markdown" }), new File(["x"], "fake.png", { type: "image/png" })));
     expect([r.status, r.body]).toEqual([200, { ok: true }]);
     expect(pi.files.map((f) => [f.name, f.type, f.size])).toEqual([["a.png", "image/png", 15], ["notes.md", "text/markdown", 5], ["fake.png", "application/octet-stream", 1]]);
@@ -1246,5 +1328,29 @@ describe("files for pi", () => {
     const old = await ada.pi("old", { can: ["name", "programs", "commands"] });
     const r = await ada.form(`/api/remote/${rowOf(old)}/send`, form("a", x));
     expect([r.status, r.body.error.message]).toEqual([409, expect.stringContaining("update HIC on Fake PC")]);
+  });
+});
+
+describe("what pi says of helpers", () => {
+  const clean = (x: unknown) => JSON.parse(JSON.stringify(x));
+  test("only known fields, each with its type and length", () => {
+    const ok = { id: "a1", state: "done" };
+    const bare = { task: "", state: "done", ms: 0, steps: 0, tokens: 0 };
+    expect(clean(agents([null, 5, [], {}, { id: "a" }, { id: "a\u0000", state: "done" }, { id: "x".repeat(41), state: "done" }, { id: "a", state: "time" }, ok, { ...ok, state: "failed" }]))).toEqual([{ id: "a1", ...bare }]);
+    expect(clean(agents([{ ...ok, ms: -1, steps: "3", tokens: Infinity, now: { tool: "rm", what: "x" }, background: 1, call: 7, name: 5, task: {}, pid: 9 }]))).toEqual([{ id: "a1", ...bare }]);
+    const [h] = agents([{ ...ok, task: `one\ntwo\u202e ${"x".repeat(900)}`, name: "n".repeat(90), now: { tool: "read", what: `a\nb${"y".repeat(900)}`, more: 1 }, background: true, call: "i1" }]) as [Json];
+    expect([h.task.length, h.task.startsWith("one two x"), h.name.length, h.now.what.length, h.background, h.call, Object.keys(h.now)]).toEqual([200, true, 60, 200, true, "i1", ["tool", "what"]]);
+    for (const v of [undefined, null, "x", { length: 3 }]) expect(agents(v)).toEqual([]);
+    const many = agents(Array.from({ length: 80 }, (_, i) => ({ id: `a${i}`, state: "done" })));
+    expect([many.length, many[0]!.id, many.at(-1)!.id]).toEqual([HELPERS.list, "a30", "a79"]);
+  });
+  test("steps are items as in the conversation, the newest hundred, each once and without questions", () => {
+    const text = (i: number) => ({ kind: "text", id: `t${i}`, at: 1, text: "x", html: "<b>" });
+    expect(clean(agent({ items: [text(1), text(1), null, { kind: "question", id: "q", at: 1, title: "Sure?", options: ["Yes"] }, { kind: "x", id: "y", at: 1 }, { kind: "tool", id: "s", at: 1, tool: "sh", state: "ok" }] }))).toEqual({
+      items: [{ kind: "text", id: "t1", at: 1, text: "x", open: false }, { kind: "tool", id: "s", at: 1, tool: "other", name: "", what: "", state: "ok" }],
+    });
+    const all = clean(agent({ items: Array.from({ length: 130 }, (_, i) => text(i)) }));
+    expect([all.items.length, all.items[0].id, all.cut]).toEqual([HELPERS.items, "t30", true]);
+    for (const items of [undefined, null, "x", {}]) expect(agent({ items })).toBeNull();
   });
 });

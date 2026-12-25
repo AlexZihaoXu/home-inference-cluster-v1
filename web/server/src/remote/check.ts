@@ -2,7 +2,7 @@
 // lying: only fields that are known go on, each with its type and length, and only http(s) addresses. All texts stay texts: the
 // page never takes one for HTML.
 
-import { FILES, MAX_HITS } from "./limits.ts";
+import { FILES, HELPERS, MAX_HITS } from "./limits.ts";
 import type { Device, Session } from "./rows.ts";
 
 type Json = Record<string, unknown>;
@@ -98,6 +98,34 @@ export const programs = (v: unknown): Json[] =>
     const [name, state] = isObject(p) ? [id(p.id, 40), oneOf(p.state, PROGRAM)] : [];
     return name === undefined || !state ? [] : [{ id: name, command: shown((p as Json).command, 4000).text, state, ms: number((p as Json).ms) ?? 0, code: number((p as Json).code), left: (p as Json).left === true || undefined, watched: (p as Json).watched === true || undefined }];
   });
+const HELPER = ["waiting", "running", "stopping", "done", "failed", "stopped"] as const;
+/** The helpers: agents that pi gave a task of its own. The newest are at the end, so those are kept. */
+export const agents = (v: unknown): Json[] => {
+  const seen = new Set<string>();
+  return (Array.isArray(v) ? v.slice(-HELPERS.list) : []).flatMap((h) => {
+    const [name, state] = isObject(h) ? [id(h.id, 40), oneOf(h.state, HELPER)] : [];
+    if (name === undefined || !state || seen.has(name)) return [];
+    seen.add(name);
+    const { name: kind, task, ms, steps, tokens, now, background, call } = h as Json;
+    const tool = isObject(now) ? oneOf(now.tool, TOOLS) : undefined;
+    return [{
+      id: name, name: line(kind, 60) || undefined, task: line(task, 200) ?? "", state, ms: number(ms) ?? 0, steps: number(steps) ?? 0, tokens: number(tokens) ?? 0,
+      now: tool && { tool, what: line((now as Json).what, 200) ?? "" }, background: background === true || undefined, call: id(call),
+    }];
+  });
+};
+/** What one of them did, all of it each time. Nobody answers for a helper from here, so questions are left out. Null: that's no list. */
+export function agent(m: Json): Json | null {
+  if (!Array.isArray(m.items)) return null;
+  const seen = new Set<unknown>();
+  const items = m.items.slice(-HELPERS.items).flatMap((v) => {
+    const i = isObject(v) && v.kind !== "question" ? item(v) : null;
+    if (!i || seen.has(i.id)) return [];
+    seen.add(i.id);
+    return [i];
+  });
+  return { items, cut: m.cut === true || m.items.length > HELPERS.items || undefined };
+}
 /** Messages from here that pi hasn't read yet. */
 export const waits = (v: unknown): Json[] =>
   (Array.isArray(v) ? v.slice(0, 50) : []).flatMap((m) => (isObject(m) && typeof m.text === "string" ? [{ text: text(m.text, 16 * 1024), cut: m.cut === true || undefined, files: names(m.files) }] : []));
