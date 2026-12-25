@@ -1518,7 +1518,10 @@ describe("how the node is doing", () => {
     const second = await ada.page(rowOf(p));
     await until(() => second.of("snap").at(-1)?.last);
     expect(second.of("server")).toEqual([load()]);
+    p.know({ level: "high" }); // it only says what changed
+    await until(() => page.of("facts").at(-1)?.level === "high");
     await Bun.sleep(350);
+    expect(page.of("facts").at(-1)!.own).toBe(true);
     expect(page.of("server")).toHaveLength(1); // only what is new
     node.now = load({ requests: 3, waiting: 1 });
     await until(() => page.of("server").length === 2 && second.of("server").length === 2);

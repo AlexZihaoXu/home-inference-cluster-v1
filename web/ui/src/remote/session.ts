@@ -1,7 +1,7 @@
 // A followed session: what its stream says, put together. No React here, so it can be tested with bun test.
 
 import { place } from "./running";
-import type { Command, Context, Ended, Gone, Item, NoteItem, Placed, PlacedHelper, SessionEvent, SessionState, UserItem, Waiting } from "./types";
+import type { Command, Context, Ended, Gone, Item, NoteItem, Placed, PlacedHelper, ServerLoad, SessionEvent, SessionState, UserItem, Waiting } from "./types";
 
 export interface Live {
   /** Null until the first snapshot is complete. */
@@ -16,6 +16,8 @@ export interface Live {
   model: string | null;
   level: string | null;
   context: Context | null;
+  /** How the server with its model is doing; null: not known, or it's a model from elsewhere. */
+  server: ServerLoad | null;
   /** pi takes messages from here; null: not known yet. */
   replies: boolean | null;
   /** It takes files, too. */
@@ -44,7 +46,7 @@ export interface Live {
 }
 
 export const EMPTY: Live = {
-  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, replies: null, files: false, browse: null, interrupt: false, programs: null, helpers: null, agents: false, steer: false, commands: null, waits: [], gone: null, snaps: 0, coming: null,
+  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, server: null, replies: null, files: false, browse: null, interrupt: false, programs: null, helpers: null, agents: false, steer: false, commands: null, waits: [], gone: null, snaps: 0, coming: null,
 };
 
 /** The newest are asked for most. */
@@ -153,13 +155,18 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
         s = { ...s, waits: e.list ?? [] };
         return;
       case "facts":
-        s = { ...s, model: e.model === undefined ? s.model : e.model, level: e.level === undefined ? s.level : e.level, context: e.context === undefined ? s.context : e.context };
+        s = { ...s, model: e.model === undefined ? s.model : e.model, level: e.level === undefined ? s.level : e.level, context: e.context === undefined ? s.context : e.context, server: e.own === false ? null : s.server };
         return;
+      case "server": {
+        const { t: _, ...server } = e;
+        s = { ...s, server };
+        return;
+      }
       case "replies":
         s = { ...s, replies: e.allowed, files: e.files === true, browse: e.browse === true, interrupt: e.interrupt === true, agents: e.agents === true, steer: e.steer === true, helpers: e.agents === true ? s.helpers : null };
         return;
       case "gone":
-        s = { ...s, gone: e.why ?? "lost", coming: null, waits: [] };
+        s = { ...s, gone: e.why ?? "lost", coming: null, waits: [], server: null };
     }
   };
   events.forEach(one);

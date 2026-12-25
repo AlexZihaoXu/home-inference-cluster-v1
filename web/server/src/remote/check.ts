@@ -241,7 +241,7 @@ export function facts(v: unknown, before: Facts = { model: null, level: null, co
   return {
     model: line(v.model, 100) ?? before.model, level: line(v.level, 20) ?? before.level,
     context: c && c.used !== undefined && c.size !== undefined ? { used: c.used, size: c.size } : before.context,
-    own: v.own === true,
+    own: v.own === undefined ? before.own : v.own === true,
   };
 }
 

@@ -1,0 +1,52 @@
+import { expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { EMPTY, follow, type Live } from "./session.ts";
+import { StateLine } from "./StateLine.tsx";
+import type { ServerLoad, SessionEvent } from "./types.ts";
+import { slotBars, slotWords } from "./words.ts";
+
+const load = (more: Partial<ServerLoad> = {}): SessionEvent => ({ t: "server", state: "ready", slots: 4, requests: 1, waiting: 0, watts: 450, temp: 78, ...more });
+const facts: SessionEvent = { t: "facts", model: "Example Nano", level: "high", context: { used: 18_400, size: 200_000 }, own: true };
+const at = (...events: SessionEvent[]) => follow(EMPTY, [{ t: "state", state: "working" }, facts, ...events]);
+const html = (live: Live, broken = false) => renderToStaticMarkup(<StateLine live={live} broken={broken} />);
+const text = (live: Live, broken = false) => html(live, broken).replace(/<[^>]+>/g, "|").replace(/\|[|\s]*/g, "|");
+const bars = (live: Live) => [...html(live).matchAll(/<i data-tone="(\w+)"/g)].map((m) => m[1]).join(" ");
+
+test("in this order: what pi does, the model, what the server draws, how hot it is, its slots, the context", () => {
+  expect(text(at(load()))).toBe("|Working|Example Nano, high|450 W|78°C|1/4|slots|18k of 200k|");
+  expect(html(at(load()))).toContain('aria-label="1 of 4 slots in use"');
+});
+
+test("a bar for each slot", () => {
+  const of = (requests: number, waiting = 0) => bars(at(load({ requests, waiting })));
+  expect([of(0), of(1), of(4)]).toEqual(["empty empty empty empty", "free empty empty empty", "full full full full"]);
+  expect([of(6, 2), of(9, 5)]).toEqual(["turns turns full full", "turns turns turns turns"]);
+  // Too long for the slots that are free.
+  expect([of(3, 1), of(2, 1)]).toEqual(["turns free free empty", "turns free empty empty"]);
+  expect(slotBars(9, 3, 0)).toEqual([]);
+});
+
+test("that requests take turns is said, too", () => {
+  expect(text(at(load({ requests: 6, waiting: 2 })))).toContain("|6/4|slots|(time slicing)|");
+  expect(text(at(load({ requests: 2, waiting: 1 })))).toContain("|2/4|slots|(time slicing)|");
+  expect(text(at(load({ requests: 6, waiting: 0 })))).not.toContain("time slicing");
+  expect([slotWords(4, 0, 0), slotWords(4, 6, 2), slotWords(4, 3, 1)]).toEqual(["0 of 4 slots in use", "6 requests take turns on 4 slots", "3 requests take turns: long conversations only fit some of the slots"]);
+});
+
+test("offline or starting is said instead, and what isn't known isn't there", () => {
+  const none = { slots: null, requests: null, waiting: null, watts: null, temp: null };
+  expect(text(at(load({ state: "offline", ...none })))).toBe("|Working|Example Nano, high|Model offline|18k of 200k|");
+  expect(text(at(load({ state: "starting", ...none })))).toBe("|Working|Example Nano, high|Model starting|18k of 200k|");
+  expect(text(at(load({ state: null, ...none })))).toBe("|Working|Example Nano, high|18k of 200k|");
+  expect(text(at(load({ watts: null, temp: null })))).toBe("|Working|Example Nano, high|1/4|slots|18k of 200k|");
+  expect(text(at(load({ slots: null, requests: null })))).toBe("|Working|Example Nano, high|450 W|78°C|18k of 200k|");
+});
+
+test("nothing of it with a model from elsewhere, while the page has no connection, and once pi is gone", () => {
+  const live = at(load());
+  expect(text(at())).toBe("|Working|Example Nano, high|18k of 200k|");
+  expect(follow(live, [{ t: "facts", model: "other-model-1", own: false }]).server).toBeNull();
+  expect(follow(live, [{ t: "facts", level: "low" }]).server).toEqual(live.server);
+  expect(text(live, true)).toBe("|Reconnecting…|Example Nano, high|18k of 200k|");
+  expect(follow(live, [{ t: "gone", why: "lost" }]).server).toBeNull();
+});

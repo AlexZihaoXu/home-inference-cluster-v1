@@ -102,6 +102,10 @@ export interface QuestionItem extends Of<"question"> {
 export interface NoteItem extends Of<"note"> { text: string; sort?: "error" | "compacted" | "model" | "thinking" | "command" | "other" }
 export type Item = UserItem | TextItem | ThinkingItem | ToolItem | QuestionItem | NoteItem;
 
+/** How the server does that answers this session's requests, once it's known: `requests` run or wait there, and `waiting` of them take
+ * turns; `watts` it draws, `temp` °C at its hottest. */
+export interface ServerLoad { state: "ready" | "starting" | "offline" | null; slots: number | null; requests: number | null; waiting: number | null; watts: number | null; temp: number | null }
+
 export type Gone = "lost" | "off" | "closed" | "removed";
 
 /** A message from HIC that pi hasn't read yet. `files`: names. */
@@ -117,6 +121,7 @@ export type SessionEvent =
   | { t: "waits"; list: Waiting[] }
   | { t: "programs"; list: Program[] }
   | { t: "agents"; list: Helper[] }
-  | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string }
+  | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string; /** The model is one of HIC's. */ own?: boolean }
+  | ({ t: "server" } & ServerLoad)
   | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; interrupt?: boolean; agents?: boolean; steer?: boolean }
   | { t: "gone"; why?: Gone };

@@ -295,7 +295,7 @@ export class FakePi {
         if (name === "thinking" || name === "model") {
           const o = c.options.find((o: Json) => o.value === rest);
           if (!o) return ran(name === "model" ? "nomodel" : "level");
-          this.know(name === "model" ? { model: o.label } : { level: rest });
+          this.know(name === "model" ? { model: o.label, own: rest.startsWith("hic/") } : { level: rest });
           this.item({ kind: "note", sort: name, text: name === "model" ? `Model set to ${o.label}` : `Thinking set to ${rest}` });
           this.offer();
         }
@@ -1046,6 +1046,7 @@ if (import.meta.main) {
       url, key, allowed: !rest.includes("--no-replies"), can: CAN.filter((c) => !(c === "tree" && rest.includes("--no-tree")) && !(c === "agents" && rest.includes("--no-helpers")) && !(c === "steer" && rest.includes("--no-steer"))), again: n === "drops" ? 5 : 2, log: console.log,
       device: { id: `fake-${device}`, name: device, os: "linux" }, session: { id: `fake-${n}`, name: s.name, folder: s.folder },
     });
+    p.facts.own = true;
     answers(p);
     void p.connect().then(() => s.play(p));
     return p;

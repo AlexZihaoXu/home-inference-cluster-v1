@@ -50,6 +50,18 @@ export function stateOf(s: Pick<Row, "state" | "since" | "ended"> & { room?: boo
   return { tone: "turn", words: "Your turn" };
 }
 
+/** A bar for each slot of the server, from the left: those in use, of them so many red as requests take turns. `full`: none is free. More than eight aren't drawn. */
+export function slotBars(slots: number, requests: number, waiting: number): Array<"turns" | "free" | "full" | "empty"> {
+  const used = Math.min(slots, requests), turns = Math.min(used, waiting);
+  return slots > 8 ? [] : Array.from({ length: slots }, (_, i) => (i < turns ? "turns" : i >= used ? "empty" : requests < slots ? "free" : "full"));
+}
+/** "1 of 4 slots in use", "6 requests take turns on 4 slots". */
+export function slotWords(slots: number, requests: number, waiting: number): string {
+  if (waiting < 1) return `${requests} of ${slots} slots in use`;
+  // Fewer than slots, and yet some wait: they are too long for those that are free.
+  return requests > slots ? `${requests} requests take turns on ${slots} slots` : `${requests} requests take turns: long conversations only fit some of the slots`;
+}
+
 /** "45 s", "12 min", "2 h 5 min". */
 export function lasting(ms: number): string {
   if (ms < MIN) return `${Math.max(1, Math.floor(ms / 1000))} s`;

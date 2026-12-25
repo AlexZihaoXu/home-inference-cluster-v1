@@ -85,7 +85,8 @@ export interface Glide {
   context: number | null;
   tps: number | null;
 }
-const follow = (from: number, to: number, dt: number, ms: number) => to + (from - to) * Math.exp(-dt / ms);
+/** On its way from one number to another, `dt` ms later: `ms` is how long most of it takes. */
+export const follow = (from: number, to: number, dt: number, ms: number) => to + (from - to) * Math.exp(-dt / ms);
 /** One frame later (`dt` ms). `age`: how old the last numbers are; until the next ones come it goes on at their speed. */
 export function glide(shown: Glide, last: Glide, age: number, dt: number, writing: boolean): Glide {
   const ahead = writing && last.tps !== null ? (last.tps * Math.min(age, 400)) / 1000 : 0;

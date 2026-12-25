@@ -61,6 +61,22 @@
 /* ---- the foot ---- */
 .remote-meter { flex-shrink: 0; width: 56px; height: 4px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 12%, transparent); }
 .remote-meter > i { display: block; height: 100%; border-radius: inherit; background: var(--ring); transition: width 400ms ease-out; }
+/* How the server is doing. The numbers have a fixed width, so nothing moves as they change. */
+.remote-server { display: flex; flex-shrink: 0; align-items: center; gap: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.remote-server > [data-part="watts"] { min-width: 5ch; text-align: right; }
+.remote-server > [data-part="temp"] { min-width: 4ch; text-align: right; }
+.remote-slots { display: flex; gap: 2px; }
+.remote-slots > i { width: 4px; height: 11px; border-radius: 1px; background: color-mix(in srgb, var(--foreground) 18%, transparent); }
+.remote-slots > [data-tone="free"] { background: var(--wg-good-fill); }
+.remote-slots > [data-tone="full"] { background: var(--wg-warn-fill); }
+.remote-slots > [data-tone="turns"] { background: var(--wg-bad-fill); }
+/* Where there's little room (StateLine.tsx) the least important goes first. */
+[data-fit]:not([data-fit="0"]) [data-part="slicing"],
+[data-fit]:not([data-fit="0"], [data-fit="1"]) [data-part="slots"],
+:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) [data-part="temp"],
+:is([data-fit="4"], [data-fit="5"]) [data-part="watts"],
+[data-fit="5"] [data-model],
+[data-fit="6"] .remote-server { display: none; }
 .remote-in { animation: remote-in 220ms ease-out; }
 @keyframes remote-in { from { opacity: 0; } }
 
