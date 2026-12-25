@@ -88,7 +88,7 @@ The server says:
 | `end` | `id`, `program` | stop that command, helper, or workflow with all its helpers. The `ack` comes when it has ended |
 | `tell` | `id`, `program`, `text` | a [message for a helper](#tell) at work, also one of a workflow, by its id. The `ack` comes at once. Only if `can` has `steer` |
 | `off` | `id` | end the sharing. |
-| `server` | `state: "ready" \| "starting" \| "offline"`, `slots`, `requests`, `watts` | [how the server is doing](#server); `null` for what isn't known. Only if `can` has `server` |
+| `server` | `state: "ready" \| "starting" \| "offline"`, `slots`, `requests`, `waiting`, `watts`, `temp` | [how the server is doing](#server); `null` for what isn't known. Only if `can` has `server` |
 
 Items, in order, each with `id` and `at`, and `cut` when something of it was left out:
 
@@ -234,23 +234,29 @@ browsers always do.
 page again, and the page replaces what it has: no gap, nothing twice. A command that was on its way fails with a message.
 
 <a id="server"></a>
-**How the server is doing** stands in pi's own two lines below the editor, while the session is shared and connected:
+**How the server is doing** stands in pi's own line below the editor as long as one of HIC's models is chosen, shared or not:
 
-    ~/shop (main) | RC ON: Fix the login (32ms)        ▌▌▌▌ 6/4 slots (time slicing)
-    ↑156k ↓9.8k 18.7%/200k (auto)                       Example Nano • high • 310 W
+    ~/shop (main) | RC ON: Fix the login (32ms)          450 W  78°C  ▌▌▌▌ 1/4 slots
+    ↑156k ↓9.8k 18.7%/200k (auto)                                Example Nano • high
 
-- **Slots:** one mark for each, as so many requests can be written at once. Those in use are green, the others gray; with all in use, all are yellow; with more requests than slots they take turns,
-  and from the left so many are red as there are too many. Then all requests, running or waiting, and the slots. More than 8 slots are only counted.
-- **Power:** what the node draws from the wall ([electricity.md](electricity.md)), behind the model. With no room there it goes behind the slots.
-- **No replies:** instead of the slots it's `model offline` in red or `model starting` in yellow (`state`), without the power.
+- **Slots:** one mark for each, as so many requests can be written at once, then all requests there, running or waiting, and the slots. Those in use are green, the others gray. With none free they are yellow.
+  Requests that have to take turns are red, from the left, and `(time slicing)` stands behind them. That can be so while slots are free, as not every slot is large enough for a long conversation:
+  `3/4 slots (time slicing)`. The queue itself says how many wait (`waiting`: `Turns.slicing` in `node-queue.ts`); it counts once it has lasted a second, and is still said 3 s afterwards. More than 8 slots are only counted.
+- **Power and heat:** what the node draws from the wall ([electricity.md](electricity.md)), and the hottest of what its graphics cards say of themselves: memory, hotspot, edge.
+- **No replies:** instead of all that it's `model offline` in red or `model starting` in yellow (`state`).
 - They are the numbers of the node that this person's requests are at, else of the one that the next would go to. Which one that is isn't said, nor whose the requests are or what they cost.
-  With a model from elsewhere they say nothing about this session, so they aren't shown; that it's shared still is.
-- `server` is sent every 2 s at most and only when something changed, the same again after 20 s. The power is in steps of 10 W and changes only when it's clearly another. After 45 s without one, or
-  without a connection, the package shows nothing. It takes only whole numbers that can be right.
-- **Narrow:** first the power goes, then `(time slicing)`, `slots`, how far HIC is, the end of the title, the beginning of the folder, and the slots. `RC ON` is always there.
-- **HIC's models have their names** in the second line instead of their ids, as in pi's own list, also when the session isn't shared.
+  With a model from elsewhere they say nothing about this session, so they aren't shown.
+- **Shared,** they come as `server` over the same connection. **Not shared,** pi asks for them with its key: `GET /v1/remote/load` (SSE) sends the same as `event: server`, for as long as the key works. It's open
+  only in the terminal, while one of HIC's models is chosen and the session isn't shared and connected, once for each pi. It isn't a request to a model: it takes no slot and stands in no usage list. A person can have 20 of them.
+  When it breaks off, pi tries again after 1, 2, 4 … 60 s; a server that doesn't know it isn't asked again before pi starts anew.
+- Both are told in the same round (`load.ts`), every 2 s at most and only when something changed, and otherwise hear every 20 s that all is as before. The power is in steps of 10 W; it and the temperature change only when
+  they're clearly others. After 45 s without a word, or 5 s without a connection, nothing is shown, and never an error. The package takes only whole numbers that can be right.
+- **Numbers glide** to their new value in about half a second (`remote/pi/src/glide.ts`), drawn at most 30 times a second and only while one moves. So does the time that HIC takes to answer, and in `/ps` the tokens
+  of helpers at work. The first value, and one after a break, is there at once. Slots and requests don't glide: there is no half request.
+- **Narrow:** first `(time slicing)` goes, then `slots`, the temperature, the power, how far HIC is, the end of the title, the beginning of the folder, and the marks. `RC ON` is always there.
+- **HIC's models have their names** in the second line instead of their ids, as in pi's own list.
 - pi has no way for a package to write there. So the package changes what pi's own footer draws, and takes that back when the session ends or the package is loaded again (`remote/pi/src/footer.ts`). A line that
-  isn't as expected stays as pi wrote it. If that is the first one, or another extension has its own footer there, all of it is a status after the others: `● RC ON: Fix the login (32ms)  ▌▌▌▌ 1/4 slots  310 W`.
+  isn't as expected stays as pi wrote it. If that is the first one, or another extension has its own footer there, all of it is a status after the others: `● RC ON: Fix the login (32ms)  450 W  78°C  ▌▌▌▌ 1/4 slots`.
 
 ## The page and the server
 

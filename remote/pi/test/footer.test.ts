@@ -20,6 +20,10 @@ test("the first line: pi's folder and branch, that it's shared, and the slots at
   expect(line("~/漢字 • 名前", "名前")).toBe(right("~/漢字 | RC ON: Desktop Home (20ms)"));
   expect(line("~/shop", "", 90, [])).toBe("~/shop | RC ON: Desktop Home (20ms)");
   expect(firstLine(dim("~ • x"), 40, { name: "x", remote: { ...on, state: { role: "error", text: "RC OFFLINE" }, behind: "" }, forms: [] }, roles)).toBe("<dim:~ | ><error:RC OFFLINE><dim:: Desktop Home>");
+  // Not shared: pi's own, with its name.
+  const own = (text: string, name: string, width: number) => firstLine(dim(text), width, { name, forms: slots }, none);
+  expect([own("~/shop (main) • Desktop Home", "Desktop Home", 90), own("~", "", 60)]).toEqual([right("~/shop (main) • Desktop Home"), right("~", "#### 6/4 slots (time slicing)", 60)]);
+  expect([39, 38, 32, 24, 13].map((w) => own("~/shop (main) • Desktop Home", "Desktop Home", w))).toEqual(["~/shop (main) • Desktop Home   #### 6/4", "~/shop (main) • Desktop Ho…   #### 6/4", "~/shop (main) • Desktop Home", "~/shop (main) • Desktop…", "~/shop (main)"]);
   // Another line than that: pi's stays.
   for (const [text, name] of [["~/shop", "x"], ["~/shop • Desktop Ho...", "Desktop Home"], [" • x", "x"], ["", ""], ["~\x1b]0;x\x07", ""], ["~/a\tb", ""]] as const) expect(line(text, name)).toBeUndefined();
 });
@@ -37,28 +41,26 @@ test("the first line when it gets narrow: words, how far, the title, the folder,
   for (const folder of ["~", "~/projects/shop (main)", `/${"long/".repeat(30)}end (branch)`, "~/漢字漢字漢字漢字漢字漢字漢字"]) for (const forms of [slots, []]) for (let w = 5; w < 130; w++) {
     const l = at(w, folder, forms);
     expect([w, Bun.stringWidth(l) <= w, l.includes("RC ON")]).toEqual([w, true, true]);
+    for (const name of ["", "Desktop Home"]) expect(Bun.stringWidth(firstLine(dim(`${folder}${name ? ` • ${name}` : ""}`), w, { name, forms }, none)!)).toBeLessThanOrEqual(w);
   }
   expect([at(3), at(0)]).toEqual(["RC…", ""]);
 });
 
-const model = { provider: "chat.example.com", id: "example_nano-q4", name: "Example Nano" }, power: Part[] = [{ role: "dim", text: " • 310 W" }];
+const model = { provider: "chat.example.com", id: "example_nano-q4", name: "Example Nano" };
 /** As pi writes it: the context can have a color of its own. */
 const second = (right: string, left = "↑156k R568k ", context = "\x1b[31m92.0%/459k\x1b[39m", width = 2000) => `\x1b[2m${left}${context}\x1b[22;39m\x1b[2m${" ".repeat(Math.max(2, width - Bun.stringWidth(left + context) - Bun.stringWidth(right)))}${right}\x1b[22;39m`;
 
-test("the second line: the model by its name, and the power behind it", () => {
-  const line = (l: string, width = 90, more = {}) => secondLine(l, width, { model, power, ...more }, none);
+test("the second line: the model by its name", () => {
+  const line = (l: string, width = 90, name = "Example Nano") => { const x = secondLine(l, width, { ...model, name }); return x && plain(x); };
   const right = (r: string, width = 90) => "↑156k R568k 92.0%/459k" + r.padStart(width - 22);
-  const full = line(second("(chat.example.com) example_nano-q4 • high"))!;
-  expect([plain(full.line), full.powered]).toEqual([right("(chat.example.com) Example Nano • high • 310 W"), true]);
-  expect(full.line).toContain("\x1b[31m92.0%/459k\x1b[39m\x1b[22;39m\x1b[2m "); // pi's colors stay
-  expect(plain(line(second("example_nano-q4"))!.line)).toBe(right("Example Nano • 310 W"));
-  expect(plain(line(second("example_nano-q4 • high"), 90, { power: [] })!.line)).toBe(right("Example Nano • high"));
-  expect(plain(line(second("example_nano-q4"), 90, { model: { ...model, name: "漢字 Nano" } })!.line)).toBe(right("漢字 Nano • 310 W", 88));
-  // Narrow: the power needs three spaces before it all, then pi's own way: first the provider goes, then the end.
-  const at = (width: number) => { const r = line(second("(chat.example.com) example_nano-q4 • high"), width)!; return [plain(r.line).slice(22), r.powered]; };
-  expect([at(71), at(70), at(62)]).toEqual([["   (chat.example.com) Example Nano • high • 310 W", true], [`${" ".repeat(10)}(chat.example.com) Example Nano • high`, false], ["  (chat.example.com) Example Nano • high", false]]);
-  expect([at(43), at(42), at(40)]).toEqual([["  Example Nano • high", false], ["  Example Nano • hi…", false], ["  Example Nano • …", false]]);
-  for (let w = 32; w < 130; w++) expect(Bun.stringWidth(line(second("(chat.example.com) example_nano-q4 • high"), w)!.line)).toBe(w);
+  expect(line(second("(chat.example.com) example_nano-q4 • high"))).toBe(right("(chat.example.com) Example Nano • high"));
+  expect(secondLine(second("example_nano-q4"), 90, model)).toContain("\x1b[31m92.0%/459k\x1b[39m\x1b[22;39m\x1b[2m "); // pi's colors stay
+  expect(line(second("example_nano-q4"))).toBe(right("Example Nano"));
+  expect(line(second("example_nano-q4 • high"), 90, "漢字 Nano")).toBe(right("漢字 Nano • high", 88));
+  // Narrow, as pi does it: first the provider goes, then the end.
+  const at = (width: number) => line(second("(chat.example.com) example_nano-q4 • high"), width)!.slice(22);
+  expect([62, 61, 43, 42, 40].map(at)).toEqual(["  (chat.example.com) Example Nano • high", `${" ".repeat(20)}Example Nano • high`, "  Example Nano • high", "  Example Nano • hi…", "  Example Nano • …"]);
+  for (let w = 32; w < 130; w++) expect(Bun.stringWidth(line(second("(chat.example.com) example_nano-q4 • high"), w)!)).toBe(w);
   // Another line than that.
   for (const l of [second("other • high"), second("example_nano-q4x"), second("(else) example_nano-q4"), "one  two  three", "short", "", second("example_nano-q4").trimEnd().slice(0, 40)]) expect(line(l)).toBeUndefined();
   expect(line(second("example_nano-q4"), 28)).toBeUndefined();
@@ -81,38 +83,34 @@ function screen() {
   const footer = () => new Footer({ name: () => has.name, model: () => has.model });
   return { ui, tui, status, foot, below, pis, has, known, footer, draw: (width = 70): string[] => { for (const w of below.children) expect(w.render(width)).toEqual([]); return foot.children[0]!.render(width).map(plain); } };
 }
-const shared = { remote: on, status: p("● RC ON: Desktop Home (20ms)"), forms: [p("1/4 slots")], power, both: [p("1/4 slots  310 W"), p("1/4 slots")] };
+const forms = [p("310 W  78°C  1/4 slots"), p("1/4")], shared = { remote: on, status: p("● RC ON: Desktop Home (20ms)"), forms };
 const lines = (a: string, b: string, c: string, d: string, width = 70) => [a + b.padStart(width - a.length), c + d.padStart(width - c.length)];
 
 test("shared or not, with a model of ours or not", () => {
-  const s = screen(), f = s.footer();
+  const s = screen(), f = s.footer(), numbers = "↑1k 2%/9k", ours = "Example Nano • high";
   f.begin(s.ui);
-  expect(s.draw()).toEqual(["~/shop • Desktop Home", "↑1k 2%/9k" + "Example Nano • high".padStart(61)]);
-  f.show(shared);
-  const all = lines("~/shop | RC ON: Desktop Home (20ms)", "1/4 slots", "↑1k 2%/9k", "Example Nano • high • 310 W");
-  expect(s.draw()).toEqual(all);
-  expect([s.tui.asked, s.status.size]).toEqual([1, 0]);
-  f.show({ ...shared });
+  expect(s.draw()).toEqual(lines("~/shop • Desktop Home", "", numbers, ours).map((l) => l.trimEnd()));
+  f.show({ forms });
+  const alone = lines("~/shop • Desktop Home", "310 W  78°C  1/4 slots", numbers, ours);
+  expect([s.draw(), s.tui.asked, s.status.size]).toEqual([alone, 1, 0]);
+  f.show({ forms: [...forms] });
   expect(s.tui.asked).toBe(1); // the same
-  // No room behind the model: the power would go to the first line, if there were room.
-  expect([s.draw(39), s.draw(38), s.draw(30)]).toEqual([
-    ["~/shop | RC ON: Desktop Ho…   1/4 slots", "↑1k 2%/9k   Example Nano • high • 310 W"],
-    ["~/shop | RC ON: Desktop H…   1/4 slots", "↑1k 2%/9k          Example Nano • high"],
-    ["~/shop | RC ON: Desktop Home", "↑1k 2%/9k  Example Nano • high"],
-  ]);
-  s.has.name = "";
-  expect(s.draw(40)).toEqual(["~/shop | RC ON: Desktop Home   1/4 slots", "↑1k 2%/9k    Example Nano • high • 310 W"]);
-  s.has.name = "Desktop Home";
-  s.has.model = { ...model, name: "Example Nano with a long name", ours: true };
-  expect(s.draw(54)).toEqual(lines("~/shop | RC ON: Desktop Home (20ms)", "1/4 slots  310 W", "↑1k 2%/9k", "Example Nano with a long name • high", 54));
-  s.has.model = { provider: "else", id: "gpt", name: "gpt", ours: false };
-  expect(s.draw()).toEqual(["~/shop | RC ON: Desktop Home (20ms)", "↑1k 2%/9k" + "gpt • high".padStart(61)]);
-  s.has.model = undefined;
-  expect(s.draw()[0]).toBe("~/shop | RC ON: Desktop Home (20ms)");
-  s.has.model = { ...model, ours: true };
+  f.show(shared);
+  const all = lines("~/shop | RC ON: Desktop Home (20ms)", "310 W  78°C  1/4 slots", numbers, ours);
   expect(s.draw()).toEqual(all);
-  f.show(undefined);
-  expect(s.draw()[0]).toBe("~/shop • Desktop Home");
+  expect([s.draw(40), s.draw(30)]).toEqual([lines("~/shop | RC ON: Desktop Home", "1/4", numbers, ours, 40), lines("~/shop | RC ON: Desktop…", "1/4", numbers, ours, 30)]);
+  // One from elsewhere: nothing of the server, but that it's shared.
+  const other = { provider: "else", id: "gpt", name: "gpt", ours: false }, theirs = numbers + "gpt • high".padStart(61);
+  s.has.model = other;
+  expect(s.draw()).toEqual(["~/shop | RC ON: Desktop Home (20ms)", theirs]);
+  f.show({ forms });
+  expect(s.draw()).toEqual(["~/shop • Desktop Home", theirs]);
+  s.has.model = { ...model, ours: true };
+  expect(s.draw()).toEqual(alone);
+  s.has.name = "";
+  expect(s.draw()[0]).toBe(lines("~/shop", "310 W  78°C  1/4 slots", "", "")[0]!);
+  f.show({ forms: [] });
+  expect(s.draw()[0]).toBe("~/shop");
 });
 
 test("afterwards the footer is as it was, also when the package was loaded again without a word", () => {
@@ -137,13 +135,20 @@ test("afterwards the footer is as it was, also when the package was loaded again
 });
 
 test("where pi's footer isn't what we know, it's a status as before", () => {
-  const s = screen(), f = s.footer(), own = { render: () => ["mine"] }, status = "● RC ON: Desktop Home (20ms)  1/4 slots  310 W";
+  const s = screen(), f = s.footer(), own = { render: () => ["mine"] }, status = "● RC ON: Desktop Home (20ms)  310 W  78°C  1/4 slots";
   s.foot.children = [own];
   f.begin(s.ui);
   f.show(shared);
   expect([s.draw(), [...s.status], Object.keys(own)]).toEqual([["mine"], [["hic", status]], ["render"]]);
+  f.show({ forms });
+  s.draw();
+  expect([...s.status]).toEqual([["hic", "310 W  78°C  1/4 slots"]]);
+  f.show({ forms: [] });
+  s.draw();
+  expect(s.status.size).toBe(0);
+  f.show(shared);
   s.foot.children = [s.pis]; // pi's own is back
-  expect([s.draw()[0], s.status.size]).toEqual(["~/shop | RC ON: Desktop Home (20ms)" + "1/4 slots".padStart(35), 0]);
+  expect([s.draw()[0], s.status.size]).toEqual(["~/shop | RC ON: Desktop Home (20ms)" + "310 W  78°C  1/4 slots".padStart(35), 0]);
   // Its first line is another one. The model's name is still found.
   s.has.lines = (w) => ["something else", ...s.known(w).slice(1)];
   s.draw();

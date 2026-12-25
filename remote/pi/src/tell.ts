@@ -229,7 +229,7 @@ export const HELPER = `You are a helper. Another agent gave you one task and wai
 const ANSWER = 16_000;
 export const tokens = (n: number) => (n < 1000 ? `${n}` : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
 /** "14 steps, 2 min, 45k tokens" */
-export const effort = (h: Helper, now = Date.now()) => [`${h.steps} ${h.steps === 1 ? "step" : "steps"}`, span(workedFor(h, now)), ...(tokensOf(h) > 0 ? [`${tokens(tokensOf(h))} tokens`] : [])].join(", ");
+export const effort = (h: Helper, now = Date.now(), read = tokensOf(h)) => [`${h.steps} ${h.steps === 1 ? "step" : "steps"}`, span(workedFor(h, now)), ...(read > 0 ? [`${tokens(read)} tokens`] : [])].join(", ");
 const cut = (h: Helper) => (h.answer!.length > ANSWER ? `${h.answer!.slice(0, ANSWER)}\n[Cut here: ${number(h.answer!.length - ANSWER)} more characters. Ask ${h.id} for the part that you need.]` : h.answer!);
 const more = (h: Helper) => `To ask it more, call agent with id "${h.id}".`;
 const words = (h: Helper) => h.answer !== undefined && `The last that it wrote:\n${cut(h)}`;

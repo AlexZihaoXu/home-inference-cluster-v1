@@ -19,6 +19,9 @@ import { Finder } from "./find.ts";
 import { flowOver, isFlow, treeOf, type Flow } from "./flows.ts";
 import { Footer } from "./footer.ts";
 import { Follow } from "./follow.ts";
+import { Glide } from "./glide.ts";
+import { ServerLoad } from "./load.ts";
+import { tokens } from "./tell.ts";
 import { Trees } from "./tree.ts";
 import { Computer } from "./computer.ts";
 import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
@@ -68,14 +71,24 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   // ---- what is seen in pi ----
 
-  /** HIC's models by the names that people know, also in a session that isn't shared. */
-  const footer = new Footer({ name: () => pi.getSessionName() ?? "", model: () => { const m = ctx?.model, ours = m !== undefined && m.provider === here?.provider; return m && { provider: m.provider, id: m.id, name: (ours && oneLine(m.name, 40)) || m.id, ours }; } });
+  /** The model, and whether it's one of HIC's: those have the names that people know. */
+  const chosen = () => { const m = ctx?.model, ours = m !== undefined && m.provider === here?.provider; return m && { provider: m.provider, id: m.id, name: (ours && oneLine(m.name, 40)) || m.id, ours }; };
+  const footer = new Footer({ name: () => pi.getSessionName() ?? "", model: chosen }), glide = new Glide();
+  /** How the server is doing: said over the connection of a shared session, or asked for when it isn't shared. */
+  const server = new ServerLoad({ access: async () => { const a = ctx && (await access(ctx)); return a && !Array.isArray(a) ? { address: a.setup.address, key: a.key } : undefined; }, changed: () => line() });
+  /** Drawn up to 30 times a second while a number moves. */
+  const line = safe(() => {
+    if (!footer.on) return;
+    const { load } = server, show = (name: string, to: number | undefined) => glide.show(name, to, line), ms = show("ms", share?.up ? share.ms : undefined);
+    const shared = share && { up: share.up, gone: share.gone, slow: share.slow, ms: share.ms, title: share.title, shown: ms };
+    footer.show({ forms: load ? look.server({ ...load, watts: show("watts", load.watts), temp: show("temp", load.temp) }) : [], ...(shared ? { remote: look.remote(shared), status: look.status(shared) } : {}) });
+  });
 
   const status = safe(() => {
     if (!ctx) return;
-    if (ctx.mode === "tui") {
-      const load = share?.load ?? {};
-      footer.show(share && { remote: look.remote(share), status: look.status(share), forms: look.server({ ...load, watts: undefined }), power: look.power(load), both: look.server(load) });
+    if (footer.on) {
+      server.update(chosen()?.ours === true, share?.load);
+      line();
       return;
     }
     const theme = ctx.ui.theme as unknown as Theme;
@@ -183,7 +196,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
         now,
         facts: () => {
           const u = ctx?.getContextUsage(), m = ctx?.model;
-          return { model: m?.name || m?.id || "", level: ctx?.thinkingLevel ?? "", context: u && u.contextWindow > 0 ? { used: u.tokens ?? 0, size: u.contextWindow } : null, name: pi.getSessionName() ?? "" };
+          return { model: m?.name || m?.id || "", level: ctx?.thinkingLevel ?? "", own: chosen()?.ours === true, context: u && u.contextWindow > 0 ? { used: u.tokens ?? 0, size: u.contextWindow } : null, name: pi.getSessionName() ?? "" };
         },
         send: (text, files) => {
           if (!ctx?.model) return "model";
@@ -392,7 +405,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           const redraw = () => tui.requestRender();
           tick = setInterval(redraw, 1000);
           background.redraw = redraw;
-          return psView({ theme: theme as unknown as Theme, keys: keys as never, rows: () => tui.terminal.rows, list, read: (x) => (isFlow(x) ? look.flowText(x) : isHelper(x) ? look.stepsText(agents.helpers.items(x)) : background.programs.read(x)), stop, redraw, done: () => done(),
+          return psView({ theme: theme as unknown as Theme, keys: keys as never, rows: () => tui.terminal.rows, list, read: (x) => (isFlow(x) ? look.flowText(x) : isHelper(x) ? look.stepsText(agents.helpers.items(x)) : background.programs.read(x)), stop, redraw, done: () => done(), count: (name, n) => glide.show(`ps ${name}`, n, redraw, { say: tokens, rest: 3000 }) ?? n,
             tree: (f) => treeOf(f, undefined, 5000, 10_000_000).tree, stopPart: (f, node) => workflows.stopPart(f, node), write: (id, text) => { const h = agents.helpers.get(id); return h ? agents.tellByUser(h, text, "pi") : "over"; },
             steps: (id) => { const h = agents.helpers.list().find((x) => x.id === id), items = h ? agents.helpers.items(h) : workflows.steps(id)?.items; return items && look.stepsText(items); } }) as never;
         }).finally(() => { clearInterval(tick); background.redraw = undefined; });
@@ -453,6 +466,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     // One that was shared when it was closed goes on being shared, however it's opened again (pi -r, pi -c, /resume).
     if (mine) void start(c, mine).catch(() => {});
     else if (here && computer.shared(c.sessionManager.getSessionId(), here.address)) void start(c, undefined, true).catch(() => {});
+    status();
   }));
 
   pi.on("session_shutdown", async (e) => {
@@ -467,7 +481,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       clearInterval(bashWatch);
       await end(e.reason === "reload" ? undefined : "closed");
     } catch { /* pi goes on */ }
-    try { footer.end(); } catch { /* the same */ }
+    try { server.end(); glide.end(); footer.end(); } catch { /* the same */ }
     feed = undefined;
     ctx = undefined;
   });
@@ -517,7 +531,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("session_compact", (e) => { if (e.reason === "manual" && !working) ended = "done"; room(); });
   pi.on("session_compact_failed", room);
   pi.on("session_tree", safe(() => feed?.again()));
-  pi.on("model_select", safe((_e, c) => { ctx = c; feed?.sync(); share?.sayFacts(); share?.sayCommands(); }));
+  pi.on("model_select", safe((_e, c) => { ctx = c; status(); feed?.sync(); share?.sayFacts(); share?.sayCommands(); }));
   pi.on("thinking_level_select", safe((_e, c) => { ctx = c; feed?.sync(); share?.sayFacts(); share?.sayCommands(); }));
   pi.on("session_info_changed", safe((_e, c) => { ctx = c; share?.sayFacts(); status(); }));
   pi.on("ui_prompt_start", safe((e) => questions?.began(e.kind, e.title)));

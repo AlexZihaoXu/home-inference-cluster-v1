@@ -39,16 +39,17 @@ export interface Command { name: string; kind: "pi" | "extension" | "prompt" | "
 
 export type State = "working" | "question" | "idle";
 export type Ended = "done" | "stopped" | "error";
-export interface Facts { model: string; level: string; context: { used: number; size: number } | null; name: string }
+export interface Facts { model: string; level: string; context: { used: number; size: number } | null; name: string; /** The model is one of HIC's. */ own?: boolean }
 
-/** How the server is doing, as far as it's known. `state`: its model can't write now. `requests`: all that run or wait there, so more than `slots` when they take turns. */
-export interface Load { state?: "starting" | "offline"; slots?: number; requests?: number; watts?: number | undefined }
+/** How the server is doing, as far as it's known. `state`: its model can't write now. `requests`: all that run or wait there. `waiting`: those of them
+ * that take turns, which can be some while slots are free, as not every slot is large enough for every conversation. `temp`: °C, of the hottest part of its graphics cards. */
+export interface Load { state?: "starting" | "offline"; slots?: number; requests?: number; waiting?: number; watts?: number | undefined; temp?: number | undefined }
 /** From what the server says, only what makes sense. */
 export function loadOf(m: Record<string, unknown>): Load | undefined {
   if (m.state === "starting" || m.state === "offline") return { state: m.state };
   const whole = (v: unknown, from: number, to: number) => (typeof v === "number" && Number.isInteger(v) && v >= from && v <= to ? v : undefined);
-  const slots = whole(m.slots, 1, 999), requests = whole(m.requests, 0, 9999), watts = whole(m.watts, 0, 99_999);
-  const l: Load = { ...(slots !== undefined && requests !== undefined ? { slots, requests } : {}), ...(watts !== undefined ? { watts } : {}) };
+  const slots = whole(m.slots, 1, 999), requests = whole(m.requests, 0, 9999), waiting = whole(m.waiting, 1, 9999), watts = whole(m.watts, 0, 99_999), temp = whole(m.temp, 1, 199);
+  const l: Load = { ...(slots !== undefined && requests !== undefined ? { slots, requests, ...(waiting !== undefined ? { waiting } : {}) } : {}), ...(watts !== undefined ? { watts } : {}), ...(temp !== undefined ? { temp } : {}) };
   return Object.keys(l).length > 0 ? l : undefined;
 }
 

@@ -3,10 +3,11 @@
 
 import { Input, truncateToWidth } from "@earendil-works/pi-tui";
 import { flowOver, isFlow, type Flow } from "./flows.ts";
-import { isOver, type Helper } from "./helpers.ts";
+import { isOver, tokensOf, type Helper } from "./helpers.ts";
 import * as look from "./look.ts";
 import { lines, type Program } from "./programs.ts";
 import type { TreeNode } from "./protocol.ts";
+import { effort } from "./tell.ts";
 import { wholeTree } from "./treeview.ts";
 import { draw, paint, row, type Theme } from "./view.ts";
 
@@ -26,6 +27,8 @@ export interface PsOptions {
   /** Tells a helper at work something more; or why not. */
   write: (id: string, text: string) => string | undefined;
   redraw: () => void; done: () => void;
+  /** A count on its way to `n` (glide.ts), by a name for it. */
+  count?: (name: string, n: number) => number;
 }
 
 export function psView(o: PsOptions) {
@@ -49,6 +52,10 @@ export function psView(o: PsOptions) {
   /** So many of them around the marked one, and how many aren't there. */
   const part = <T,>(all: readonly T[], i: number, fit: number) => { const from = Math.max(0, Math.min(i - Math.floor(fit / 2), all.length - fit)); return { rows: all.slice(from, from + fit), above: from, below: Math.max(0, all.length - from - fit) }; };
 
+  const count = (name: string, n: number) => o.count?.(name, n) ?? n;
+  const much = (h: Helper) => effort(h, undefined, isOver(h) ? undefined : count(h.id, tokensOf(h)));
+  const rowOf = (x: Shown, chosen: boolean, room: number) => (isFlow(x) ? look.flowRow(x, chosen, room) : isHelper(x) ? look.helperRow(x, chosen, room, much(x)) : look.programRow(x, chosen, room));
+
   function treeRows(f: Flow, width: number, end: string[]): string[] {
     const all = wholeTree(o.tree(f)), i = all.findIndex((l) => l.node?.id === node);
     const head = [line(width), "", ...look.flowRow(f, i < 0, Math.max(8, Math.min(width, 100) - 13)).map((r) => ` ${paint(o.theme, row(r, width - 1))}`), ""];
@@ -62,7 +69,7 @@ export function psView(o: PsOptions) {
       if (!p) return [line(width), "", ...draw(look.nothingRuns(), width, o.theme), ...end];
       if (open) {
         const room1 = Math.min(72, width - 4), text = n ? o.steps(n.helper ?? "") : o.read(p);
-        const head = [line(width), "", ...draw(n ? look.oneNode(n, up, room1) : (isFlow(p) ? look.oneFlow : isHelper(p) ? look.oneHelper : look.oneProgram)(p as never, up, room1), width, o.theme), ""], room = left(head.length + end.length);
+        const head = [line(width), "", ...draw(n ? look.oneNode(n.tokens ? { ...n, tokens: count(`${p.id} ${n.id}`, n.tokens) } : n, up, room1) : isFlow(p) ? look.oneFlow(p, up, room1) : isHelper(p) ? look.oneHelper(p, up, room1, much(p)) : look.oneProgram(p, up, room1), width, o.theme), ""], room = left(head.length + end.length);
         if (text === undefined) return [...head, ...draw(n?.state === "waiting" ? look.notBegun() : look.stepsGone(), width, o.theme), ...end];
         const all = lines(text, 5000, 1000), most = Math.max(0, all.length - room);
         up = Math.min(up, most);
@@ -71,7 +78,7 @@ export function psView(o: PsOptions) {
       }
       if (inside && isFlow(p)) return treeRows(p, width, end);
       const all = newest(), { rows, above, below } = part(all, all.indexOf(p), Math.max(1, Math.floor(left(6 + end.length) / 2)));
-      const drawn = rows.flatMap((x) => (isFlow(x) ? look.flowRow : isHelper(x) ? look.helperRow : look.programRow)(x as never, x === p, Math.max(8, Math.min(width, 100) - 13)).map((r) => ` ${paint(o.theme, r)}`));
+      const drawn = rows.flatMap((x) => rowOf(x, x === p, Math.max(8, Math.min(width, 100) - 13)).map((r) => ` ${paint(o.theme, r)}`));
       return [line(width), "", ...draw(look.psTitle(all.some((x) => isFlow(x) || isHelper(x))), width, o.theme), "", ...drawn, ...(above + below > 0 ? draw(look.moreOf(above, below), width, o.theme) : []), ...end];
     },
     invalidate() { /* nothing is kept */ },

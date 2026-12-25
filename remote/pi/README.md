@@ -3,6 +3,10 @@
 A package for [pi](https://pi.dev). `/remote-control [name]` shares the open session with HIC, where its owner sees it live and can reply;
 `/remote-control-off` stops it. `/hic` has the rest, also taking all of HIC out of pi again. The rules, the protocol and how it looks: `docs/remote-sessions.md`.
 
+**A connection that is open without sharing:** while one of HIC's models is chosen, pi's line below the editor shows how busy the server is. For that, pi in the terminal keeps one connection to HIC open
+(`GET /v1/remote/load`, with the key that is in pi for HIC anyway), also when the session isn't shared. It only brings numbers: the power, the temperature, the slots and how many requests there are. pi sends
+nothing over it, neither about the session nor about the computer. It's closed with another provider's model, when the session is shared (then the numbers come with that), and when pi ends.
+
 The setup script (`web/server/src/connect/`) gets these files from the server as one text and puts them into `<pi's agent folder>/hic/`, adds a `hic.json` with `{"provider": "HOST", "address": "https://HOST"}` and
 enters the folder in pi's `settings.json`. An update replaces the files, but not `state.json`: that's this computer's id and which sessions are shared. `test/` stays here.
 
@@ -37,6 +41,8 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/questions.ts` | dialogs of extensions, answered in pi or in HIC |
 | `src/computer.ts` | what is kept on the computer: its id, which sessions are shared, and a switch for `threads.ts` |
 | `src/footer.ts` | what is changed in pi's own lines below the editor: that the session is shared, how the server is doing, the model's name |
+| `src/load.ts` | how the server is doing: over the connection of a shared session, or a stream of its own |
+| `src/glide.ts` | numbers that go to their new value instead of jumping |
 | `src/look.ts`, `view.ts` | every text in the terminal, and its drawing in pi's colors |
 | `src/remove.ts`, `json.ts`, `remove.mjs` | taking it out, from pi and from a command line |
 | `skills/hic/` | so that pi can do it when asked |

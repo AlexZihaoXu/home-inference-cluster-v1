@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import * as look from "../src/look.ts";
 import type { Program } from "../src/programs.ts";
 import type { Plan } from "../src/remove.ts";
+import type { Load } from "../src/protocol.ts";
 
 const host = "chat.example.com", url = `https://${host}/code/dUDzGUggKDViMcoH`;
 const plan: Plan = {
@@ -31,22 +32,23 @@ test("the status line: the mark, whether it's on, the session, how far HIC is", 
     ["success", "● RC ON: Shop (32ms)"], ["success", "● RC ON: Shop"], ["warning", "● RC ON: Shop (480ms)"], ["warning", "● RC ON: Shop (no answer)"], ["warning", "○ RC CONNECTING: Shop"], ["error", "○ RC OFFLINE: Shop"]]);
   const remote = look.remote({ up: false, gone: true, slow: false, ms: 32, title: "Shop" });
   expect([remote.state, remote.title, remote.behind]).toEqual([{ role: "error", text: "RC OFFLINE" }, "Shop", ""]);
+  expect(look.remote({ up: true, gone: false, slow: false, ms: 480, shown: 90, title: "Shop" })).toEqual({ state: { role: "warning", text: "RC ON" }, title: "Shop", behind: " (90ms)" });
   expect(look.plainText(blocks.first!)).toBe(`✓ This session is on HIC now, for Sam\n  ${url}\n  Whoever is signed in to HIC as you can use pi here`);
 });
 
-test("how the server is doing: what is taken is green, all is yellow when nothing is free, and turns are red from the left", () => {
-  const first = (l: Parameters<typeof look.server>[0]) => look.server(l)[0]!.filter((p) => p.text.trim()).map((p) => [p.role, p.text]);
-  const said = (requests: number, slots = 4) => look.server({ slots, requests, watts: 310 })[0]!.map((p) => p.text).join("");
-  const marks = (requests: number, slots = 4) => first({ slots, requests }).filter(([, t]) => t!.startsWith("▌")).map(([role, t]) => `${role} ${t!.length}`).join(", ");
+test("how the server is doing: green what is in use, yellow with none free, and red from the left those that take turns, also with slots free", () => {
+  const text = (f: look.Part[]) => f.map((p) => p.text).join(""), forms = (l: Load) => look.server(l).map(text);
+  const marks = (requests: number, slots = 4, waiting = Math.max(0, requests - slots)) => look.server({ slots, requests, waiting })[0]!.filter((p) => p.text.startsWith("▌")).map((p) => `${p.role} ${p.text.length}`).join(", ");
   expect([0, 1, 3, 4, 5, 6, 8, 11].map((n) => marks(n))).toEqual(["dim 4", "success 1, dim 3", "success 3, dim 1", "warning 4", "error 1, warning 3", "error 2, warning 2", "error 4", "error 4"]);
+  expect([marks(3, 4, 1), marks(2, 4, 1), marks(4, 4, 1), marks(1, 4, 3), marks(6, 4, 0)]).toEqual(["error 1, success 2, dim 1", "error 1, success 1, dim 2", "error 1, warning 3", "error 1, dim 3", "warning 4"]);
   expect([marks(1, 1), marks(2, 1), marks(8, 8), marks(3, 9)]).toEqual(["warning 1", "error 1", "warning 8", ""]);
-  expect([said(0), said(4), said(6), said(12, 9)]).toEqual(["▌▌▌▌ 0/4 slots  310 W", "▌▌▌▌ 4/4 slots  310 W", "▌▌▌▌ 6/4 slots (time slicing)  310 W", "12/9 slots (time slicing)  310 W"]);
+  const said = (requests: number, slots = 4, waiting = 0) => forms({ slots, requests, waiting, watts: 450, temp: 78 })[0];
+  expect([said(0), said(4), said(6, 4, 2), said(3, 4, 1), said(12, 9, 3)]).toEqual([
+    "450 W  78°C  ▌▌▌▌ 0/4 slots", "450 W  78°C  ▌▌▌▌ 4/4 slots", "450 W  78°C  ▌▌▌▌ 6/4 slots (time slicing)", "450 W  78°C  ▌▌▌▌ 3/4 slots (time slicing)", "450 W  78°C  12/9 slots (time slicing)"]);
   // What goes when there's no room, one after the other.
-  const text = (f: look.Part[]) => f.map((p) => p.text).join(""), forms = (l: Parameters<typeof look.server>[0]) => look.server(l).map(text);
-  expect(forms({ slots: 4, requests: 6, watts: 95 })).toEqual(["▌▌▌▌ 6/4 slots (time slicing)   95 W", "▌▌▌▌ 6/4 slots (time slicing)", "▌▌▌▌ 6/4 slots", "▌▌▌▌ 6/4"]);
-  expect([forms({ watts: 50 }), forms({}), forms({ slots: 2, requests: 0 })]).toEqual([[" 50 W"], [], ["▌▌ 0/2 slots", "▌▌ 0/2"]]);
-  expect([text(look.power({ watts: 45 })), text(look.power({ watts: 310 })), look.power({})]).toEqual([" •  45 W", " • 310 W", []]);
-  expect([look.server({ state: "offline" }), look.server({ state: "starting", slots: 4, requests: 1, watts: 50 }), look.power({ state: "starting", watts: 50 })]).toEqual([[[{ role: "error", text: "model offline" }]], [[{ role: "warning", text: "model starting" }]], []]);
+  expect(forms({ slots: 4, requests: 6, waiting: 2, watts: 95, temp: 8 })).toEqual([" 95 W   8°C  ▌▌▌▌ 6/4 slots (time slicing)", " 95 W   8°C  ▌▌▌▌ 6/4 slots", " 95 W   8°C  ▌▌▌▌ 6/4", " 95 W  ▌▌▌▌ 6/4", "▌▌▌▌ 6/4"]);
+  expect([forms({ watts: 50, temp: 40 }), forms({ temp: 40 }), forms({}), forms({ slots: 2, requests: 0 })]).toEqual([[" 50 W  40°C", " 50 W"], ["40°C"], [], ["▌▌ 0/2 slots", "▌▌ 0/2"]]);
+  expect([look.server({ state: "offline" }), look.server({ state: "starting", slots: 4, requests: 1, watts: 50 })]).toEqual([[[{ role: "error", text: "model offline" }]], [[{ role: "warning", text: "model starting" }]]]);
 });
 
 test("the dialog of removing says it all, with the newest copies by name", () => {

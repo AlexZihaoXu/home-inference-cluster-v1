@@ -32,11 +32,11 @@ const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one
 
 /** From here on a reply feels late. */
 const FAR_MS = 300;
-export interface Shared { up: boolean; gone: boolean; slow: boolean; ms: number | undefined; title: string }
+export interface Shared { up: boolean; gone: boolean; slow: boolean; ms: number | undefined; title: string; /** What is written, while it still moves to `ms`. */ shown?: number | undefined }
 /** In pi's first line. Without a mark there, the words have the color. */
 export function remote(s: Shared): { state: Part; title: string; behind: string } {
   const role: Role = s.up ? (s.slow || (s.ms ?? 0) >= FAR_MS ? "warning" : "success") : s.gone ? "error" : "warning";
-  return { state: part(role, s.up ? "RC ON" : s.gone ? "RC OFFLINE" : "RC CONNECTING"), title: s.title, behind: !s.up ? "" : s.slow ? " (no answer)" : s.ms === undefined ? "" : ` (${Math.max(1, Math.round(s.ms))}ms)` };
+  return { state: part(role, s.up ? "RC ON" : s.gone ? "RC OFFLINE" : "RC CONNECTING"), title: s.title, behind: !s.up ? "" : s.slow ? " (no answer)" : s.ms === undefined ? "" : ` (${Math.max(1, Math.round(s.shown ?? s.ms))}ms)` };
 }
 /** As a status like others. */
 export function status(s: Shared): Part[] {
@@ -46,22 +46,19 @@ export function status(s: Shared): Part[] {
 
 /** One for each slot of the server; more than so many are only counted. */
 const SLOT = "▌", SLOTS = 8;
-/** At the right end of pi's first line: how much the server has to do. Green are the slots in use, all are yellow when none is free, and those with more than one
- * request in turns are red. The first of these forms that has room is shown. */
-export function server({ state, slots, requests, watts }: Load): Part[][] {
+/** At the right end of pi's first line: how the server is doing. Of the slots in use so many are red as requests take turns; the others are green, or yellow when no
+ * slot is free. The first of these forms that has room is shown. */
+export function server({ state, slots, requests, waiting = 0, watts, temp }: Load): Part[][] {
   if (state) return [[part(state === "starting" ? "warning" : "error", `model ${state}`)]];
-  const power = watts === undefined ? [] : [part("dim", inWatts(watts))];
-  if (slots === undefined || requests === undefined) return power.length > 0 ? [power] : [];
-  const over = Math.min(slots, Math.max(0, requests - slots)), used = Math.min(slots, requests), count = `${requests}/${slots}`;
-  const row: [Role, number][] = requests < slots ? [["success", used], ["dim", slots - used]] : [["error", over], ["warning", slots - over]];
-  const marks = slots <= SLOTS ? row.filter(([, n]) => n > 0).map(([role, n]) => part(role, SLOT.repeat(n))) : [], line = (words: string) => [...marks, part("muted", `${marks.length > 0 ? " " : ""}${words}`)];
-  const words = [...(requests > slots ? [`${count} slots (time slicing)`] : []), `${count} slots`, count];
-  return [...(power.length > 0 ? [[...line(words[0]!), part("dim", "  "), ...power]] : []), ...words.map(line)];
+  // As wide from 1 to 999, so that nothing beside it moves.
+  const power = watts === undefined ? [] : [`${String(watts).padStart(3)} W`], heat = temp === undefined ? [] : [`${String(temp).padStart(2)}°C`];
+  const line = (facts: string[], marks: Part[] = [], words = ""): Part[] => [...(facts.length > 0 ? [part("dim", facts.join("  "))] : []), ...(facts.length > 0 && words ? [part("dim", "  ")] : []), ...marks, ...(words ? [part("muted", `${marks.length > 0 ? " " : ""}${words}`)] : [])];
+  if (slots === undefined || requests === undefined) return [[...power, ...heat], power].filter((f, i, all) => f.length > (all[i + 1]?.length ?? 0)).map((f) => line(f));
+  const used = Math.min(slots, requests), turns = Math.min(used, waiting), count = `${requests}/${slots}`;
+  const row: [Role, number][] = [["error", turns], [requests < slots ? "success" : "warning", used - turns], ["dim", slots - used]];
+  const marks = slots <= SLOTS ? row.filter(([, n]) => n > 0).map(([role, n]) => part(role, SLOT.repeat(n))) : [];
+  return [...(waiting > 0 ? [line([...power, ...heat], marks, `${count} slots (time slicing)`)] : []), line([...power, ...heat], marks, `${count} slots`), line([...power, ...heat], marks, count), ...(heat.length > 0 ? [line(power, marks, count)] : []), ...(power.length > 0 ? [line([], marks, count)] : [])];
 }
-/** As wide from 1 to 999, so that nothing beside it moves. */
-const inWatts = (watts: number) => `${String(watts).padStart(3)} W`;
-/** Behind the model in pi's second line, which is all in `dim`. */
-export const power = ({ state, watts }: Load): Part[] => (state || watts === undefined ? [] : [part("dim", ` • ${inWatts(watts)}`)]);
 
 // ---- commands in the background ----
 
@@ -151,11 +148,11 @@ export const helpersClosedLines = (all: readonly { id: string; task: string }[])
 export const writeTo = (id: string): Block => [muted(`Message to ${id}. It reads it after the step it's at.`)];
 export const notWritten = (id: string, why: string): string => (why === "many" ? `${id} hasn't read your last messages yet` : `${id} isn't at work any more, so nothing was sent`);
 /** Two rows in /ps, as a command has them. */
-export const helperRow = (h: Helper, chosen: boolean, room: number): Part[][] => [
+export const helperRow = (h: Helper, chosen: boolean, room: number, much = effort(h)): Part[][] => [
   [part("accent", chosen ? "→ " : "  "), helperMark(h.state), part("muted", ` ${h.id.padEnd(5)} `), part(chosen ? "accent" : "text", taskOf(h, room))],
-  [part("muted", `${" ".repeat(10)}${isOver(h) ? short(helperEnd(drawn(h)), room) : h.state === "waiting" ? helperNow(drawn(h)) : short(`${effort(h)}: ${helperNow(drawn(h))}`, room)}`)],
+  [part("muted", `${" ".repeat(10)}${isOver(h) ? short(helperEnd(drawn(h)), room) : h.state === "waiting" ? helperNow(drawn(h)) : short(`${much}: ${helperNow(drawn(h))}`, room)}`)],
 ];
-export const oneHelper = (h: Helper, up: number, room = 60): Block => [{ mark: helperMark(h.state), parts: [part("muted", `${h.id}  `), part("text", taskOf(h, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : isOver(h) ? helperEnd(drawn(h)) : h.state === "waiting" ? helperNow(drawn(h)) : `Works: ${effort(h)}`), ...(h.name ? [dim(h.name)] : [])];
+export const oneHelper = (h: Helper, up: number, room = 60, much = effort(h)): Block => [{ mark: helperMark(h.state), parts: [part("muted", `${h.id}  `), part("text", taskOf(h, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : isOver(h) ? helperEnd(drawn(h)) : h.state === "waiting" ? helperNow(drawn(h)) : `Works: ${much}`), ...(h.name ? [dim(h.name)] : [])];
 /** What it did, as text: for /ps. */
 export function stepsText(items: readonly Item[]): string {
   return items.flatMap((i, n) => {
