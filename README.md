@@ -57,7 +57,7 @@ HIC (Home Inference Cluster) is a small **self-hosted platform for language mode
 ## How it fits together
 
 ```mermaid
-flowchart LR
+flowchart TB
   B["Browser or phone"] --> W
   P["pi, opencode, scripts"] -->|"API key"| W
   subgraph S["A small server"]
