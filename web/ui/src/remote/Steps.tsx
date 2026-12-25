@@ -11,7 +11,7 @@ import { seconds } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 import { EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, LibraryIcon, LoaderCircleIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Output } from "./Output";
+import { Draft, Output } from "./Output";
 import type { Tool, ToolItem } from "./types";
 import { webStep } from "./web-items";
 import { artifactWords, pathParts } from "./words";
@@ -83,7 +83,8 @@ function What({ item }: { item: ToolItem }): ReactNode {
   return <span className="min-w-0 truncate">{item.tool === "other" && !artifact ? [item.name, what].filter(Boolean).join(" ") : what}</span>;
 }
 
-/** What the model wrote stays for as long as its box takes to close: then the step is as it always was. */
+/** What the model wrote stays for as long as its box takes to close: then the step is as it always was. A file or a change waits with
+ * how it ended until then; a command shows at once what it says. */
 function useWritten(item: ToolItem): { out: string; cut?: boolean; draft: boolean } {
   const [kept, setKept] = useState<{ out: string; cut?: boolean } | null>(null);
   const out = item.out ?? "";
@@ -93,7 +94,7 @@ function useWritten(item: ToolItem): { out: string; cut?: boolean; draft: boolea
     const t = setTimeout(() => setKept(null), CLOSES_MS + 400);
     return () => clearTimeout(t);
   }, [item.writing, kept]);
-  if (out || !kept) return { out, cut: item.cut, draft: !!item.writing };
+  if (item.writing || !kept || (out && (item.tool === "run" || item.state === "error"))) return { out, cut: item.cut, draft: !!item.writing };
   return { ...kept, draft: true };
 }
 
@@ -106,7 +107,9 @@ function Line({ item, fresh }: { item: ToolItem; fresh: boolean }) {
   const what = artifact ? artifact.about : item.what || (tool === "other" ? item.name : "");
   const { out, cut, draft } = useWritten(item);
   const long = !!item.what && (item.what.length > LONG || item.what.includes("\n"));
-  const opens = !!out.trim() || long || item.lines !== undefined;
+  // The line says a path already: it opens for what is in there.
+  const path = PATHS.has(tool);
+  const opens = !!out.trim() || (long && !path) || item.lines !== undefined;
   const took = tool === "run" && !running && item.ms != null && item.ms >= 1000 ? seconds(item.ms) : null;
 
   // What a command writes is seen while it runs, and folds away once it's done, unless the reader opened or closed it.
@@ -149,12 +152,13 @@ function Line({ item, fresh }: { item: ToolItem; fresh: boolean }) {
       <CollapsibleContent className={FOLD}>
         {tool === "run" || out.trim() ? (
           <div className="pt-1.5 pb-2">
-            <Output text={out} cut={cut} live={running || draft} command={long && !draft ? item.what : undefined} diff={tool === "edit"} />
+            {draft ? <Draft text={out} cut={cut} diff={tool === "edit"} done={!item.writing} />
+              : <Output text={out} cut={cut} live={running} command={long && !path ? item.what : undefined} diff={tool === "edit" && item.state !== "error"} added={tool === "write" && item.state !== "error"} />}
           </div>
         ) : (
           <div className={cn("pt-1 pb-1", CAP)}>
             <div className="ml-[7px] border-l-2 border-border pl-4 text-[13px] text-muted-foreground">
-              {long && <p className="break-words whitespace-pre-wrap">{item.what}</p>}
+              {long && <p className={cn("break-words whitespace-pre-wrap", path && "sm:hidden")}>{item.what}</p>}
               {item.lines !== undefined && <p>{item.lines === 1 ? "1 line" : `${int(item.lines)} lines`}</p>}
             </div>
           </div>

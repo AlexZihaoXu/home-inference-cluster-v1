@@ -235,7 +235,7 @@ export class Mapping {
     switch (item.tool) {
       // Of a picture the text only says that it is one.
       case "read": if (state === "ok" && images === 0) item.lines = linesIn(text); break;
-      case "write": break;
+      case "write": if (state === "ok" && string(call.args.content).trim()) item.out = string(call.args.content); break;
       case "edit": { const patch = string(d.patch); if (patch) Object.assign(item, countPatch(patch), { out: patch }); break; }
       case "find": case "list": item.out = text; if (state === "ok") item.lines = /^No (?:files|matches)|^\(empty/.test(text) ? 0 : linesIn(text); break;
       case "search": {

@@ -5,12 +5,14 @@
 
 import { behind } from "@/lib/behind";
 import { codePlugin } from "@/lib/code-plugin";
-import { FADE_EASING, SMOOTH } from "@/lib/smooth-config";
+import { FADE_EASING, SMOOTH, type SmoothConfig } from "@/lib/smooth-config";
 import { type RevealState, stepReveal } from "@/lib/smooth";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
 /** Pieces come further apart than a reply's tokens: a softer spring evens them out. */
 const SPRING = { ...SMOOTH, omega: 9 };
+/** And for those that come only about twice a second, as from pi: with the one above it would stop and go. */
+export const FAR_APART: SmoothConfig = { ...SMOOTH, omega: 4, softLagS: 1, hardLagChars: 4000 };
 /** The view's way to the end: this much of it (1/e) in this many ms. */
 const GLIDE_MS = 110;
 /** Lines are kept in parts of this many; those out of sight aren't laid out. */
@@ -147,10 +149,16 @@ class Flow {
   private last = 0;
   private follow = true;
   private top = 0;
+  /** Nothing more comes: the rest appears quickly. */
+  private done = false;
   private readonly calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  constructor(private readonly box: HTMLElement, private readonly pre: HTMLElement, private readonly language: string, text: string) {
+  constructor(private readonly box: HTMLElement, private readonly pre: HTMLElement, private readonly language: string, text: string, private readonly spring: SmoothConfig, private readonly diff: boolean, /** Long lines break. */ private readonly wraps: boolean) {
     this.begin(text);
+  }
+
+  end(done: boolean) {
+    this.done = done;
   }
 
   set(text: string) {
@@ -198,8 +206,9 @@ class Flow {
   private newPart() {
     // The one before is complete: its size is known while it's skipped.
     if (this.part) {
+      const high = this.wraps ? `${this.part.offsetHeight}px` : `${this.inPart}lh`;
       this.part.className = "live-part";
-      this.part.style.containIntrinsicSize = `auto ${this.widest}ch auto ${this.inPart}lh`;
+      this.part.style.containIntrinsicSize = `auto ${this.widest}ch auto ${high}`;
     }
     this.part = document.createElement("div");
     this.pre.append(this.part);
@@ -218,6 +227,7 @@ class Flow {
       }
       const nl = this.text.indexOf("\n", this.cut) + 1;
       const end = nl > 0 && nl <= to ? nl : to;
+      if (this.diff && !this.newest.text) this.newest.el.className = lineClass(this.text[this.cut]);
       this.newest.add(this.text.slice(this.cut, end), born, this.rows[this.newest.index]);
       if (born === null) this.newest.draw(undefined);
       this.widest = Math.max(this.widest, this.newest.text.length);
@@ -265,7 +275,7 @@ class Flow {
     if (s > 0) this.rate += ((this.text.length - this.counted) / s - this.rate) * (1 - Math.exp(-s / SPRING.rateTauS));
     this.counted = this.text.length;
     const atOnce = this.calm || behind();
-    this.at = atOnce ? { x: this.text.length, v: 0 } : stepReveal(this.at, { target: this.text.length, dt: s, rate: this.rate, finishing: false }, SPRING);
+    this.at = atOnce ? { x: this.text.length, v: 0 } : stepReveal(this.at, { target: this.text.length, dt: s, rate: this.rate, finishing: this.done }, this.spring);
     this.show(Math.max(this.cut, wholeCut(this.text, this.at.x)), atOnce ? null : now);
     this.colour();
 
@@ -291,23 +301,42 @@ class Flow {
   };
 }
 
-/** `language`: for the highlighter; "" for none. */
-export function LiveCode({ text, language }: { text: string; language: string }) {
+/** Added and removed lines in their colours, by what they begin with. */
+export const lineClass = (sign: string | undefined) => (sign === "+" ? "changes-added-line" : sign === "-" || sign === "\u2212" ? "changes-removed-line" : "");
+
+interface LiveCodeProps {
+  text: string;
+  /** For the highlighter; "" for none. */
+  language: string;
+  spring?: SmoothConfig;
+  /** Its lines begin with + and -. */
+  diff?: boolean;
+  /** Nothing more comes. */
+  done?: boolean;
+  /** Instead of the look of a file; long lines break. */
+  className?: string;
+  /** Above the text. */
+  children?: ReactNode;
+}
+export function LiveCode({ text, language, spring = SPRING, diff = false, done = false, className, children }: LiveCodeProps) {
+  const wraps = className !== undefined;
   const box = useRef<HTMLDivElement>(null);
   const pre = useRef<HTMLPreElement>(null);
   const flow = useRef<Flow | null>(null);
   const newest = useRef(text);
   useLayoutEffect(() => {
-    const f = (flow.current = new Flow(box.current!, pre.current!, language, newest.current));
+    const f = (flow.current = new Flow(box.current!, pre.current!, language, newest.current, spring, diff, wraps));
     return () => f.stop();
-  }, [language]);
+  }, [language, spring, diff, wraps]);
+  useEffect(() => flow.current?.end(done), [done]);
   useEffect(() => {
     newest.current = text;
     flow.current?.set(text);
   }, [text]);
   return (
-    <div ref={box} className="thin-scroll file-scroll file-code" tabIndex={0} onScroll={() => flow.current?.scrolled()}>
-      <pre ref={pre} className="file-plain" />
+    <div ref={box} className={className ?? "thin-scroll file-scroll file-code"} tabIndex={0} onScroll={() => flow.current?.scrolled()}>
+      {children}
+      <pre ref={pre} className={className ? undefined : "file-plain"} />
     </div>
   );
 }
