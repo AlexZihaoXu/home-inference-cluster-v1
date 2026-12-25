@@ -78,6 +78,11 @@ function Card({ model: m, shareDays, onChange }: { model: ModelCard; shareDays: 
           <div className="mt-0.5 truncate font-mono text-[12px] leading-[18px] text-muted-foreground" title={m.id}>
             {m.id}
           </div>
+          {m.name && (
+            <div className="truncate text-[13px] leading-[18px] text-muted-foreground" title={m.publicId}>
+              Programs use the id <span className="font-mono text-[12px]">{m.publicId}</span>
+            </div>
+          )}
         </div>
         <span className="flex h-7 shrink-0 items-center gap-2 text-[13px] text-muted-foreground">
           <i className="set-dot" data-state={m.state} aria-hidden />

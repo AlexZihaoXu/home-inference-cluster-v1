@@ -246,6 +246,8 @@ export interface Prices { input: number; cached: number; output: number }
 export interface ModelCard {
   id: string;
   name: string | null;
+  /** The id programs see: made from the name. */
+  publicId: string;
   maxContext: number;
   images: boolean;
   tools: boolean;
