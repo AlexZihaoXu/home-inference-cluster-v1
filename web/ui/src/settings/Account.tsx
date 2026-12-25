@@ -5,6 +5,7 @@ import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { entered, googleSignIn, leave } from "@/lib/session";
+import { withDevice } from "@/notifications/new-login";
 import { useApp } from "@/state";
 import { useId, useState } from "react";
 import { FormError, PasswordField, useForm, UsernameHint } from "@/components/fields";
@@ -103,7 +104,7 @@ function PasswordRow() {
 function PasswordForm({ onDone }: { onDone: () => void }) {
   const { user } = useApp();
   const { errors, busy, form } = useForm(async (v) => {
-    entered((await api.changePassword(v.current!, v.password!)).user);
+    entered((await withDevice(() => api.changePassword(v.current!, v.password!))).user);
     onDone();
   });
   return (
