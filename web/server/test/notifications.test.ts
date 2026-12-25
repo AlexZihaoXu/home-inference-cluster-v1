@@ -650,7 +650,7 @@ describe("from shared sessions", () => {
     const [me, laptop] = [ada.login(), ada.login()];
     await me.turnOn(b);
     const { is, row } = await ada.pi();
-    const see = (path: string, visible = true, page = "tab1") => laptop.ask("POST", "/seen", { path, visible, page });
+    const see = (path: string, visible = true, page = "V1StGXR8_Z5jdHi6B-myT") => laptop.ask("POST", "/seen", { path, visible, page });
     expect((await see(`/code/${row}`)).body).toEqual({ ok: true });
     await see("/", true, "tab2"); // another window beside it
     await is("question");

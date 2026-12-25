@@ -68,7 +68,7 @@ export function notificationRoutes({ notifications, store, clock }: Notification
     signedIn("POST", "/api/notifications/seen", (c, me) => {
       slowly(says, me);
       const { path, visible, page = "" } = c.body;
-      if (typeof path !== "string" || !path.startsWith("/") || path.length > 2000 || typeof visible !== "boolean" || typeof page !== "string" || !/^[A-Za-z0-9]{0,40}$/.test(page)) throw new HttpError(400, "unknown page");
+      if (typeof path !== "string" || !path.startsWith("/") || path.length > 2000 || typeof visible !== "boolean" || typeof page !== "string" || !/^[\w-]{0,40}$/.test(page)) throw new HttpError(400, "unknown page");
       // (Only a session's path is ever asked for, and those are short.)
       notifications.seen.says(me.user.id, `${me.session} ${page}`, visible && path.length <= 200 ? path : null);
       return json({ ok: true });
