@@ -58,7 +58,7 @@ function Report({ r, person, measure, onOpen }: { r: ElectricityReport; person: 
     <>
       <dl className="use-figures use-energy-figures">
         <Figure name="Used">{kwh(r.total.wh / 1000)}</Figure>
-        {cost && <Figure name="Cost">{r.total.cost === null ? "–" : cost(r.total.cost)}</Figure>}
+        {cost && <Figure name="Cost">{r.total.cost === null ? "–" : costAlone(r.total.cost, r.currency!)}</Figure>}
         {million && (
           <Figure name="For a million written tokens" title={`${exact(r.output)} tokens were written meanwhile${person === null ? "; idle is in it" : ""}`}>
             {"cost" in million ? costAlone(million.cost, r.currency!) : kwhLike(million.kwh)(million.kwh)}
@@ -75,7 +75,7 @@ function Report({ r, person, measure, onOpen }: { r: ElectricityReport; person: 
         height={150}
         axis={(v, all) => axisLike(all, measure === "cost" ? r.currency! : undefined)(v)}
         exact={say}
-        sum={(v, i) => (measure === "cost" && r.series[i]!.total.cost === null && r.series[i]!.total.wh > 0 ? "No price then" : say(v))}
+        sum={(v, i) => (r.series[i]!.end <= r.since! ? "Not measured then" : measure === "cost" && r.series[i]!.total.cost === null && r.series[i]!.total.wh > 0 ? "No price then" : say(v))}
         empty={measure === "cost" && r.total.wh > 0 ? "No price for this period" : "Nothing used in this period"}
       />
       {users.length > 0 && (
@@ -102,8 +102,10 @@ function Line({ u, inside, ...say }: { u: User; /** Of the others: without a mar
   const name = (label: ReactNode) => (
     <span className="flex min-w-0 items-center gap-2.5">
       <i className="use-mark" style={{ background: inside ? undefined : u.colour }} aria-hidden />
-      {label}
-      {u.about && <span className="min-w-0 truncate text-[13px] text-muted-foreground max-md:hidden">{u.about}</span>}
+      <span className="flex min-w-0 items-baseline gap-2.5">
+        {label}
+        {u.about && <span className="min-w-0 truncate text-[13px] leading-[18px] text-muted-foreground max-md:hidden">{u.about}</span>}
+      </span>
     </span>
   );
   const bar = !inside && <div className="use-bar" aria-hidden><span style={{ width: `${(u.wh / say.all) * 100}%`, background: u.colour }} /></div>;

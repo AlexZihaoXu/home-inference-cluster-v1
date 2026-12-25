@@ -25,9 +25,26 @@ const COLOURS = ["var(--wg-s1)", "var(--wg-s2)", "var(--wg-s3)", "var(--wg-s4)",
 const OTHERS = "var(--wg-quiet)";
 const IDLE = "var(--use-idle)";
 
-/** A person keeps their colour while the page is open, whatever the period shows and whoever used the most. */
-const kept = new Map<string, number>();
+const KEY = "electricity-colours";
+/** What an earlier visit kept: person to number of colour. */
+export function readColours(saved: string | null): Map<string, number> {
+  try {
+    return new Map(Object.entries(JSON.parse(saved ?? "{}") as Record<string, unknown>).filter((e): e is [string, number] => COLOURS[e[1] as number] !== undefined));
+  } catch {
+    return new Map();
+  }
+}
+/** A person keeps their colour in this browser, whatever the period shows and whoever used the most. */
+let kept: Map<string, number> | undefined;
+function earlier(): Map<string, number> {
+  try {
+    return readColours(localStorage.getItem(KEY));
+  } catch {
+    return new Map(); // Storage is blocked: while the page is open, then.
+  }
+}
 export function coloursFor(ids: readonly string[]): Map<string, string> {
+  kept ??= earlier();
   const taken = new Set<number>();
   const mine = new Map<string, number>();
   for (const id of [...ids].sort()) {
@@ -38,7 +55,14 @@ export function coloursFor(ids: readonly string[]): Map<string, string> {
   const had = new Set(kept.values());
   const free = COLOURS.map((_, i) => i).filter((i) => !taken.has(i)).sort((a, b) => Number(had.has(a)) - Number(had.has(b)) || a - b);
   for (const id of [...ids].sort()) if (!mine.has(id)) mine.set(id, free.shift()!);
-  for (const [id, c] of mine) kept.set(id, c);
+  if ([...mine].some(([id, c]) => kept!.get(id) !== c)) {
+    for (const [id, c] of mine) kept.set(id, c);
+    try {
+      localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(kept)));
+    } catch {
+      // Blocked or full.
+    }
+  }
   return new Map([...mine].map(([id, c]) => [id, COLOURS[c]!]));
 }
 

@@ -109,23 +109,25 @@ export function ColumnChart({ title, series, unit, tz, parts, valueOf, height = 
             {labels.map((l, i) => i % every === first && <text key={i} x={anchor(i)} y={height - 5} textAnchor="middle">{l.axis}</text>)}
             {at !== null && <rect x={left + band * at} y={TOP} width={band} height={bottom - TOP} className="use-hover" />}
             {series.map((_, i) => {
-              let sum = 0;
-              const there = parts.filter((p) => valueOf(i, p.id));
-              return there.map((p, k) => {
-                const low = y(sum);
+              let [sum, low] = [0, bottom];
+              const drawn: Array<{ p: Part; high: number; from: number }> = [];
+              for (const p of parts) {
                 const high = y((sum += valueOf(i, p.id)));
-                // Between two parts the page shows through, less for a thin one; the thinnest are only in the numbers.
-                const from = k > 0 ? low - Math.min(GAP, (low - high) / 2) : low;
-                if (from - high < THINNEST) return null;
-                return <path key={p.id} d={shape(middle(i) - column / 2, high, column, from - high, k === there.length - 1 || high - y(sum + valueOf(i, there[k + 1]!.id)) < 2 * THINNEST)} fill={p.colour} />;
-              });
+                // Between two parts the page shows through, less for a thin one; the thinnest are only in the numbers, and
+                // the next one begins where they would.
+                const from = drawn.length ? low - Math.min(GAP, (low - high) / 2) : low;
+                if (from - high < THINNEST) continue;
+                drawn.push({ p, high, from });
+                low = high;
+              }
+              return drawn.map(({ p, high, from }, k) => <path key={p.id} d={shape(middle(i) - column / 2, high, column, from - high, k === drawn.length - 1)} fill={p.colour} />);
             })}
             {over?.({ middle, top: TOP, bottom, width, at })}
             {most === 0 && <text className="use-empty" x={width / 2} y={(TOP + bottom) / 2 + 5} textAnchor="middle">{empty}</text>}
           </svg>
         )}
         {at !== null && series[at] && (
-          <div className="use-tip" style={{ left: middle(at), translate: middle(at) > width / 2 ? `calc(-100% - ${band / 2 + 8}px) 0` : `${band / 2 + 8}px 0` }}>
+          <div className="use-tip" style={{ left: middle(at), translate: middle(at) > width / 2 ? `max(-100% - ${band / 2 + 8}px, ${-middle(at)}px) 0` : `min(${band / 2 + 8}px, ${width - middle(at)}px - 100%) 0` }}>
             <div className="text-muted-foreground">{labels[at]!.full}</div>
             <ul>
               <li>{sum(sums[at]!, at)}</li>

@@ -57,6 +57,8 @@ function Editor({ all, onSaved }: { all: ElectricitySettings; onSaved: (all: Ele
   const [weekend, setWeekend] = useState(false);
   const [machine, setMachine] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  // Once it's there: it can be in the other days, or in the fold.
+  useEffect(() => void (wrong?.field && form.current?.querySelector<HTMLElement>(`[data-field="${wrong.field}"]`)?.focus()), [wrong]);
   const changed = !same(draft, saved);
   const { price } = draft;
 
@@ -76,7 +78,6 @@ function Editor({ all, onSaved }: { all: ElectricitySettings; onSaved: (all: Ele
     if (i) setOpen(d.price!.sheets[Number(i)]!.key);
     if (list === "weekday" || list === "weekend") setWeekend(list === "weekend");
     if (field.startsWith("machine.")) setMachine(true);
-    if (field) window.setTimeout(() => form.current?.querySelector<HTMLElement>(`[data-field="${field}"]`)?.focus(), 0);
   };
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -162,7 +163,7 @@ function Editor({ all, onSaved }: { all: ElectricitySettings; onSaved: (all: Ele
                 setOpen(currentOf({ ...price, sheets }));
               }}
             />
-            <Holidays days={price.holidays} onChange={(holidays) => setPrice({ ...price, holidays })} />
+            {(price.holidays.length > 0 || price.sheets.some((s) => s.apart)) && <Holidays days={price.holidays} onChange={(holidays) => setPrice({ ...price, holidays })} />}
             <Row id={`${id}-tz`} title="Time zone" description={<>Whose clock the times are on<At field="price.tz" /></>} below>
               <Field field="price.tz" value={price.tz} onChange={(tz) => setPrice({ ...price, tz })} labelledBy={`${id}-tz`} list={`${id}-zones`} className="w-[210px] max-sm:w-full" />
               <datalist id={`${id}-zones`}>{zones().map((z) => <option key={z} value={z} />)}</datalist>
@@ -233,7 +234,7 @@ function Field({ field, value, onChange, unit, type, label, labelledBy, list, cl
 }
 
 const EXTRA_FIELDS: ReadonlyArray<{ id: Extra; name: string; unit: string }> = [
-  { id: "added", name: "Added to each kWh", unit: "¢" },
+  { id: "added", name: "Added", unit: "¢" },
   { id: "losses", name: "Losses", unit: "%" },
   { id: "tax", name: "Tax", unit: "%" },
   { id: "rebate", name: "Rebate", unit: "%" },

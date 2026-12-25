@@ -21,7 +21,10 @@ export function DayPrice({ steps }: { steps: Step[] }) {
   const x = (m: number) => left + (m / DAY) * (right - left);
   const y = (c: number) => bottom - (c / top) * (bottom - TOP);
   const line = `M${steps.map((s) => `${x(s.from)},${y(s.cents)}H${x(s.to)}`).join("L")}`;
-  const on = at === null ? undefined : steps.find((s) => at < s.to);
+  const fits = (s: Step) => textWidth(centsText(s.cents), 12) + 12 <= x(s.to) - x(s.from);
+  // Where the price is written over the step, there's nothing more to say.
+  const under = at === null ? undefined : steps.find((s) => at < s.to);
+  const on = under && !fits(under) ? under : undefined;
   const point = (e: PointerEvent<SVGSVGElement>) => {
     const m = ((e.clientX - e.currentTarget.getBoundingClientRect().left - left) / (right - left)) * DAY;
     setAt(m < 0 || m >= DAY ? null : m);
@@ -41,15 +44,11 @@ export function DayPrice({ steps }: { steps: Step[] }) {
           {on && <rect x={x(on.from)} y={TOP} width={x(on.to) - x(on.from)} height={bottom - TOP} className="use-hover" />}
           <path d={`${line}V${bottom}H${left}Z`} className="set-day-area" />
           <path d={line} className="set-day-line" />
-          {steps.map((s) => {
-            const text = centsText(s.cents);
-            // Only where it fits between the steps; the pointer shows the others.
-            return textWidth(text, 12) + 12 <= x(s.to) - x(s.from) && <text key={s.from} x={(x(s.from) + x(s.to)) / 2} y={y(s.cents) - 8} textAnchor="middle" className="set-day-price">{text}</text>;
-          })}
+          {steps.map((s) => fits(s) && <text key={s.from} x={(x(s.from) + x(s.to)) / 2} y={y(s.cents) - 8} textAnchor="middle" className="set-day-price">{centsText(s.cents)}</text>)}
         </svg>
       )}
       {on && (
-        <div className="use-tip" style={{ left: (x(on.from) + x(on.to)) / 2, translate: x(on.from) + x(on.to) > width + left ? "-100% 0" : undefined, top: bottom - 62 }}>
+        <div className="use-tip min-w-0!" style={x(on.from) > width / 2 ? { left: x(on.from) - 8, translate: "-100% 0" } : { left: x(on.to) + 8 }}>
           <div className="text-muted-foreground">{clock(on.from)} – {clock(on.to)}</div>
           <div className="font-semibold tabular-nums">{centsText(on.cents)}</div>
         </div>

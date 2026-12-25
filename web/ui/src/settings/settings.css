@@ -99,7 +99,7 @@
 }
 /* Prices of electricity from one day on */
 .set-sheet { margin-bottom: 14px; }
-.set-sheet-days { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.set-sheet-days { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 47px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 .set-sheet-day { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px 28px; margin-top: 12px; }
 .set-pieces > li { display: grid; grid-template-columns: 116px minmax(0, 1fr) 32px; align-items: center; gap: 0 8px; }
 .set-pieces > li + li { margin-top: 8px; }
@@ -117,11 +117,15 @@
 .set-holidays button:hover { color: var(--foreground); }
 .set-holidays button:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
 .set-holidays svg { width: 13px; height: 13px; }
+@media (max-width: 979px) {
+  .set-sheet-day { grid-template-columns: minmax(0, 1fr); }
+  .set-pieces { max-width: 320px; }
+}
 @media (max-width: 767px) {
   .set-sheet-days { flex-direction: column-reverse; flex-wrap: nowrap; align-items: stretch; }
   .set-sheet-days > .node-tabs { align-self: flex-start; }
   .set-pieces > li { grid-template-columns: 144px minmax(0, 1fr) 32px; }
-  .set-sheet-day { grid-template-columns: minmax(0, 1fr); }
+  .set-pieces { max-width: none; }
   .set-sheet-extras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 

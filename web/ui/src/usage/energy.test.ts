@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { amountOf, axisLike, coloursFor, costAlone, costLike, kwhLike, perMillion, piled, usersOf } from "./energy";
+import { amountOf, axisLike, coloursFor, costAlone, costLike, kwhLike, perMillion, piled, readColours, usersOf } from "./energy";
 
 const person = (id: string, wh: number, cost: number | null = wh / 1000) => ({ id, name: id.toUpperCase(), wh, cost });
 const people = (n: number) => Array.from({ length: n }, (_, i) => person(`p${i}`, 100 - i));
@@ -12,6 +12,11 @@ test("a person keeps their colour, whoever used the most", () => {
   const other = coloursFor(["a", "d", "e", "f", "g"]); // more than there are colours in all
   expect(other.get("a")).toBe(before.get("a")!);
   expect(new Set(other.values()).size).toBe(5);
+});
+
+test("the colours of an earlier visit", () => {
+  expect(readColours('{"a":2,"b":9,"c":"1x"}')).toEqual(new Map([["a", 2]]));
+  for (const broken of [null, "", "{", "null", "[]"]) expect(readColours(broken).size).toBe(0);
 });
 
 test("a few people, then the others, then idle", () => {
