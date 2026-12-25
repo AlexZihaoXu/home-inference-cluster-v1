@@ -118,12 +118,3 @@ export function axisLike(all: readonly number[], currency?: string): (v: number)
   const digits = Math.max(...all.map((v) => (String(v).split(".")[1] ?? "").length));
   return (v) => format(v, currency && digits ? Math.max(2, digits) : digits, currency);
 }
-
-/** For a million written tokens: money where there's a price, else kWh. Null: nothing was written. Energy from before
- * there was a price counts at the average of the rest. */
-export function perMillion(r: Pick<ElectricityReport, "total" | "unpricedWh" | "output" | "currency">): { cost: number } | { kwh: number } | null {
-  if (r.output <= 0 || r.total.wh <= 0) return null;
-  const kwh = (r.total.wh / r.output) * 1000;
-  const priced = r.total.wh - r.unpricedWh;
-  return r.currency && r.total.cost !== null && priced > 0 ? { cost: ((r.total.cost / priced) * r.total.wh * 1e6) / r.output } : { kwh };
-}

@@ -13,9 +13,9 @@ import { RadioGroup } from "radix-ui";
 import type { ReactNode } from "react";
 import { ColumnChart } from "./ColumnChart";
 import type { Loaded } from "./data";
-import { amountOf, axisLike, coloursFor, costAlone, costLike, kwhLike, type Measure, perMillion, piled, type User, usersOf } from "./energy";
+import { amountOf, axisLike, coloursFor, costAlone, costLike, kwhLike, type Measure, piled, type User, usersOf } from "./energy";
 import { Failed } from "./Failed";
-import { exact, percent } from "./format";
+import { exact, percent, short } from "./format";
 import { Figure } from "./UsageView";
 
 /** `person`: whose it is; null: everyone's. `aged`: the page around it steps back already while it loads. */
@@ -53,17 +53,14 @@ function Report({ r, person, measure, onOpen }: { r: ElectricityReport; person: 
   const say = measure === "cost" ? costLike(most, r.currency!) : kwhLike(most);
   const kwh = kwhLike(r.total.wh / 1000);
   const cost = r.currency ? costLike(r.total.cost ?? 0, r.currency) : null;
-  const million = perMillion(r);
+  const meanwhile = `${exact(r.output)} tokens were written meanwhile${person === null ? "; idle is in it" : ""}`;
   return (
     <>
       <dl className="use-figures use-energy-figures">
         <Figure name="Used">{kwh(r.total.wh / 1000)}</Figure>
         {cost && <Figure name="Cost">{r.total.cost === null ? "–" : costAlone(r.total.cost, r.currency!)}</Figure>}
-        {million && (
-          <Figure name="For a million written tokens" title={`${exact(r.output)} tokens were written meanwhile${person === null ? "; idle is in it" : ""}`}>
-            {"cost" in million ? costAlone(million.cost, r.currency!) : kwhLike(million.kwh)(million.kwh)}
-          </Figure>
-        )}
+        {r.tokensPerKwh !== null && <Figure name="Efficiency" title={`Tokens written for each kWh. ${meanwhile}`}>{short(r.tokensPerKwh)} <small>tok/kWh</small></Figure>}
+        {r.perMillion !== null && <Figure name="Token price" title={`What the electricity for a million written tokens cost. ${meanwhile}`}>{costAlone(r.perMillion, r.currency!)} <small>per million</small></Figure>}
       </dl>
       <ColumnChart
         title={measure === "cost" ? "Cost of electricity over time" : "Electricity over time, in kWh"}

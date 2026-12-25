@@ -45,6 +45,14 @@ For example 10 cents, 2 added, 5% losses, 13% tax and 3% back: 12 x 1.05 x 1.10 
 Only the energy is stored. The cost is worked out each time it's shown, so a corrected price also corrects the past. What was used before the first sheet has no
 price, and the page says how much that is.
 
+## Efficiency and the token price
+
+- **Efficiency:** the tokens written for each kWh.
+- **Token price:** what the electricity for a million written tokens cost, by the prices above. Only admins see it.
+
+Everyone's figures have the idle time in them, so they are what the bill says. A person's have only what their replies used, so they look better. Both are for the time
+since measuring began. Reading a prompt uses electricity too: it's in the price of the tokens that were written after it.
+
 ## What is kept
 
 One number for each quarter of an hour, node and person. No chat, and not what was asked. When an account is deleted, its numbers are added to those of all deleted accounts,

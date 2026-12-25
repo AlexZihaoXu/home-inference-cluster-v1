@@ -158,6 +158,9 @@ export interface ElectricityReport extends Pick<UsageReport, "from" | "to" | "da
   removed: Energy | null;
   /** Tokens written since measuring began. */
   output: number;
+  /** How many of them a kWh wrote, and what a million of them cost; null where that isn't known. Idle is in everyone's. */
+  tokensPerKwh: number | null;
+  perMillion: number | null;
   /** `parts`: by account id, "idle", "other" and "removed". */
   series: Array<{ start: number; end: number; total: Energy; parts: Record<string, Energy> }>;
 }

@@ -8,7 +8,7 @@ import type { Subprocess } from "bun";
 import { type App, createApp } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
-import { Energy, type Entry } from "../src/electricity/energy.ts";
+import { Energy, type Entry, perToken } from "../src/electricity/energy.ts";
 import { Meter, type Metered, Splitter } from "../src/electricity/meter.ts";
 import { FIRST_PLAN, type Plan, planOf, Plans, type Price, type Sheet } from "../src/electricity/plan.ts";
 import { PriceBook, QUARTER } from "../src/electricity/price.ts";
@@ -23,6 +23,13 @@ const at = (iso: string) => Date.parse(iso);
 const plain = { added: 0, losses: 0, tax: 0, rebate: 0 };
 const sheet = (o: Partial<Sheet> = {}): Sheet => ({ from: "2026-01-01", weekday: [{ from: "00:00", price: 10 }, { from: "07:00", price: 20 }, { from: "19:00", price: 12 }], weekend: [{ from: "00:00", price: 5 }], ...plain, ...o });
 const price = (o: Partial<Price> = {}): Price => ({ tz: "America/New_York", currency: "USD", sheets: [sheet()], holidays: [], ...o });
+
+test("tokens for a kWh, and what a million of them cost", () => {
+  expect(perToken({ total: { wh: 2000, cost: 0.3 }, unpricedWh: 0 }, 500_000)).toEqual({ tokensPerKwh: 250_000, perMillion: 0.6 });
+  expect(perToken({ total: { wh: 2000, cost: 0.15 }, unpricedWh: 1000 }, 500_000).perMillion).toBeCloseTo(0.6, 12); // half of it from before there was a price
+  expect(perToken({ total: { wh: 2000, cost: null }, unpricedWh: 2000 }, 500_000)).toEqual({ tokensPerKwh: 250_000, perMillion: null });
+  for (const [wh, output] of [[2000, 0], [0, 500], [0, 0]] as const) expect(perToken({ total: { wh, cost: 0 }, unpricedWh: 0 }, output)).toEqual({ tokensPerKwh: null, perMillion: null });
+});
 
 describe("the price at a moment", () => {
   const book = new PriceBook(price({ holidays: ["2026-12-25"], sheets: [sheet(), sheet({ from: "2026-11-01", weekday: [{ from: "00:00", price: 30 }] })] }));
@@ -521,9 +528,11 @@ describe("end to end", () => {
     expect(own.output).toBeGreaterThanOrEqual(body.output);
     expect(own.total.wh).toBeGreaterThanOrEqual(body.people[0].wh);
     expect(own.series.every((s: any) => Object.keys(s.parts).length === 0)).toBe(true);
+    expect(body.tokensPerKwh).toBeCloseTo((body.output / body.total.wh) * 1000, 6);
+    expect(body.perMillion).toBeCloseTo((body.total.cost / body.output) * 1e6, 9);
     // Everyone sees their own kWh; the money, and all that is about others, is for admins.
     const mine = (await call(guest, "GET", `/api/electricity?period=all&tz=UTC`)).body;
-    expect(mine).toMatchObject({ currency: null, idle: null, other: null, people: [], removed: null, unpricedWh: mine.total.wh, total: { wh: own.total.wh, cost: null }, output: own.output });
+    expect(mine).toMatchObject({ currency: null, idle: null, other: null, people: [], removed: null, unpricedWh: mine.total.wh, total: { wh: own.total.wh, cost: null }, output: own.output, tokensPerKwh: own.tokensPerKwh, perMillion: null });
     expect(mine.series.every((s: any) => s.total.cost === null && Object.keys(s.parts).length === 0)).toBe(true);
     expect((await call(boss, "GET", "/api/electricity?period=all&tz=UTC")).body).toMatchObject({ currency: "USD", total: { wh: 0, cost: 0 } });
     await app.shutdown();

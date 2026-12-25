@@ -87,7 +87,9 @@
 .use-electricity[data-stale="true"] { opacity: 0.5; transition-delay: 200ms; }
 .use-electricity[data-empty="true"] { min-height: 320px; } /* about what comes, so that the page moves little */
 .use-electricity .node-tabs { flex-shrink: 0; }
-.use-figures.use-energy-figures { display: flex; flex-wrap: wrap; margin: 10px 0 18px; }
+.use-figures.use-energy-figures { margin: 10px 0 18px; }
+@media (min-width: 768px) { .use-figures.use-energy-figures { display: flex; } }
+.use-energy-figures small { font-size: 13px; font-weight: 400; color: var(--muted-foreground); }
 .use-energy > li { padding-block: var(--use-row); border-top: 1px solid var(--border); }
 .use-energy .use-person { position: relative; isolation: isolate; }
 .use-energy-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px 44px; align-items: center; gap: 12px; width: 100%; font-size: 14px; line-height: 20px; text-align: left; border-radius: 6px; outline: none; }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { amountOf, axisLike, coloursFor, costAlone, costLike, kwhLike, perMillion, piled, readColours, usersOf } from "./energy";
+import { amountOf, axisLike, coloursFor, costAlone, costLike, kwhLike, piled, readColours, usersOf } from "./energy";
 
 const person = (id: string, wh: number, cost: number | null = wh / 1000) => ({ id, name: id.toUpperCase(), wh, cost });
 const people = (n: number) => Array.from({ length: n }, (_, i) => person(`p${i}`, 100 - i));
@@ -44,13 +44,6 @@ test("numbers that belong together have as many decimals", () => {
   expect(axis([0, 0.5, 1], "USD")).toEqual(["$0.00", "$0.50", "$1.00"]);
   expect(axis([0, 0.005, 0.01], "USD")).toEqual(["$0.000", "$0.005", "$0.010"]);
   expect(axis([0, 1, 2], "CAD")).toEqual(["CA$0", "CA$1", "CA$2"]);
-});
-
-test("for a million written tokens", () => {
-  expect(perMillion({ total: { wh: 2000, cost: 0.3 }, unpricedWh: 0, output: 500_000, currency: "USD" })).toEqual({ cost: 0.6 });
-  expect(perMillion({ total: { wh: 2000, cost: 0.15 }, unpricedWh: 1000, output: 500_000, currency: "USD" })).toEqual({ cost: 0.6 }); // half of it from before there was a price
-  expect(perMillion({ total: { wh: 2000, cost: null }, unpricedWh: 2000, output: 500_000, currency: null })).toEqual({ kwh: 4 });
-  expect(perMillion({ total: { wh: 2000, cost: 0.3 }, unpricedWh: 0, output: 0, currency: "USD" })).toBeNull();
 });
 
 test("an amount in kWh or money", () => {

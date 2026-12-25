@@ -54,6 +54,16 @@ class Adding {
   }
 }
 
+/**
+ * How many tokens a kWh writes, and what the electricity for a million of them costs. Null: nothing was written or measured, or
+ * there is no price. Energy from before there was a price counts at the average of the rest.
+ */
+export function perToken({ total, unpricedWh }: Pick<Electricity, "total" | "unpricedWh">, output: number): { tokensPerKwh: number | null; perMillion: number | null } {
+  if (output <= 0 || total.wh <= 0) return { tokensPerKwh: null, perMillion: null };
+  const priced = total.wh - unpricedWh;
+  return { tokensPerKwh: (output / total.wh) * 1000, perMillion: total.cost !== null && priced > 0 ? ((total.cost / priced) * total.wh * 1e6) / output : null };
+}
+
 export class Energy {
   constructor(private readonly db: Database) {}
 
