@@ -20,7 +20,7 @@ import { PicturesContext } from "./SeenPictures";
 import { ProgramsPanel } from "./Programs";
 import { type Answering, AnsweringContext } from "./Question";
 import { ReplyBox } from "./ReplyBox";
-import { type Attached, type Live, type Sent, type Turn, turnsOf } from "./session";
+import { type Attached, type Live, type Sent, type Turn, turnsOf, withWaits } from "./session";
 import { StopSharing } from "./SessionMenu";
 import { Strip } from "./Strip";
 import { StateLine } from "./StateLine";
@@ -81,7 +81,8 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
   if (panel) view.current = panel;
   useEffect(() => (offline ? void endPanel(id) : tellPanel(id, programs)), [id, offline, programs]);
   useEffect(() => () => void endPanel(id), [id]);
-  const { sent, send, drop } = useSent(id, items);
+  const { sent: mine, send, drop } = useSent(id, items);
+  const sent = useMemo(() => withWaits(mine, live.waits), [mine, live.waits]);
   const turns = useTurns(items);
   const sources = useSources(items);
 
@@ -281,7 +282,7 @@ function SentMessage({ m, waits, onInterrupt, again, onDrop }: { m: Sent; waits:
   return (
     <Message from="user" className="remote-in pt-2 pb-0">
       <Bubble
-        text={m.text} pictures={m.files?.filter((f) => f.picture)} files={m.files?.filter((f) => !f.picture).map((f) => ({ name: f.name, line: fileSize(f.size) }))}
+        text={m.text} cut={m.cut} pictures={m.files?.filter((f) => f.picture)} files={m.files?.filter((f) => !f.picture).map((f) => ({ name: f.name, line: f.size ? fileSize(f.size) : "Attached" }))}
         className={cn("transition-opacity duration-300", (m.state === "sending" || m.state === "failed") && "opacity-60")}
       />
       {/* As high as the row under a message that arrived. */}

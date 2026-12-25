@@ -11,6 +11,7 @@ export class Waiting<T = string> {
   /** False: there are too many already. */
   add(m: T): boolean { return this.all.length < this.most && this.all.push(m) > 0; }
   drop(): void { this.all.length = 0; }
+  waits(): T[] { return [...this.all]; }
   /** pi can take them again. Asked before each one, as the first can take a while. */
   release(): void { while (this.all.length > 0) { if (!this.allowed()) { this.drop(); return; } this.deliver(this.all.shift()!); } }
 }

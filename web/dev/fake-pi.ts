@@ -155,6 +155,7 @@ export class FakePi {
         this.viewers.add(m.viewer);
         this.snapshot(m.viewer);
         this.list();
+        this.tellWaits();
         return this.offer();
       case "look": {
         if (m.path !== undefined) return void (this.watched.set(m.id, m.path), this.show(m.id, m.path));
@@ -202,6 +203,7 @@ export class FakePi {
     if (m.t === "stop") {
       ack(true);
       this.waits = [];
+      this.tellWaits();
       return this.stopped?.abort();
     }
     if (m.t === "send" && m.files) {
@@ -239,7 +241,7 @@ export class FakePi {
         return;
       }
       ack(true);
-      if (this.stopped && /\blater\b/i.test(m.text)) return void this.waits.push(m.text);
+      if (this.stopped && /\blater\b/i.test(m.text)) { this.waits.push(m.text); return this.tellWaits(); }
       return this.reads(m.text);
     }
     const q = this.items.find((i) => i.id === m.item && i.kind === "question");
@@ -328,6 +330,8 @@ export class FakePi {
       { name: "skill:pdf", kind: "skill", about: "Read, fill in and make PDF files, also scanned ones, with tables and forms that go over several pages" },
     ];
   }
+  /** What pi hasn't read yet. */
+  private tellWaits() { this.say({ t: "waits", list: this.waits.map((text) => ({ text })) }); }
   private offer() {
     if (this.viewers.size && (this.o.can ?? ["commands"]).includes("commands")) this.say({ t: "commands", list: this.commands() });
   }
@@ -438,7 +442,7 @@ export class FakePi {
     if (this.stopped !== mine) return;
     this.stopped = null;
     const next = this.waits.shift();
-    if (next !== undefined) return this.reads(next);
+    if (next !== undefined) { this.reads(next); return this.tellWaits(); }
     this.is("idle", ended);
   }
 }
@@ -473,7 +477,7 @@ export const normal = async (p: FakePi) => {
   await p.tool("find", "src/**/login*", 300, { lines: 3, out: "src/auth/login.ts\nsrc/auth/login.test.ts\nsrc/ui/LoginForm.tsx" });
   await p.tool("read", "src/auth/login.ts", 200, { lines: 84 });
   await p.tool("edit", "src/auth/login.ts", 400, { add: 1, del: 1, out: DIFF });
-  await p.tool("write", "src/auth/ready.ts", 300, { add: 22, del: 0, lines: 22 });
+  await p.tool("write", "src/auth/ready.ts", 300, { add: 22, out: `${Array.from({ length: 21 }, (_, i) => (i % 7 === 6 ? "" : `export const ready${i} = await token(${i});`)).join("\n")}\n// done\n` });
   await p.tool("run", "bun test src/auth", 2500, { out: "bun test v1.4.5\n\n 12 pass\n 0 fail\nRan 12 tests across 2 files. [310.00ms]" });
   await p.write("text", ANSWER);
   p.know({ context: { used: p.facts.context.used + 3100, size: 300_000 } });
@@ -489,7 +493,7 @@ export const search = async (p: FakePi) => {
 const writes = async (p: FakePi) => {
   const code = Array.from({ length: 140 }, (_, i) => `export const step${i} = (value: number): number => value * ${i} + ${i % 7}; // step ${i}`).join("\n");
   await p.write("text", "The table needs its own file, so I'll write that first.");
-  await p.tool("write", "src/table/steps.ts", 60, { add: 140 }, await p.draft("write", "src/table/steps.ts", code, 8));
+  await p.tool("write", "src/table/steps.ts", 60, { add: 140, out: code.slice(0, 8000), cut: true }, await p.draft("write", "src/table/steps.ts", code, 8));
   await p.tool("edit", "src/table/index.ts", 60, { add: 12, del: 12, out: DIFF }, await p.draft("edit", "src/table/index.ts", Array.from({ length: 12 }, (_, i) => `-const old${i} = ${i};`).concat(Array.from({ length: 12 }, (_, i) => `+const next${i} = step${i}(${i});`)).join("\n"), 4));
   const script = `python3 - <<'E'\n${Array.from({ length: 40 }, (_, i) => `print("check ${i}", ${i} * 2)`).join("\n")}\nE`;
   await p.tool("run", script, 1500, { out: Array.from({ length: 40 }, (_, i) => `check ${i} ${i * 2}`).join("\n") }, await p.draft("run", "python3 - <<'E'", script));

@@ -1,7 +1,7 @@
 // A followed session: what its stream says, put together. No React here, so it can be tested with bun test.
 
 import { place } from "./running";
-import type { Command, Context, Ended, Gone, Item, NoteItem, Placed, SessionEvent, SessionState, UserItem } from "./types";
+import type { Command, Context, Ended, Gone, Item, NoteItem, Placed, SessionEvent, SessionState, UserItem, Waiting } from "./types";
 
 export interface Live {
   /** Null until the first snapshot is complete. */
@@ -28,6 +28,8 @@ export interface Live {
   programs: Placed[] | null;
   /** The slash commands; null: pi's package doesn't take any. */
   commands: Command[] | null;
+  /** The messages from HIC that pi hasn't read yet, by its own word. */
+  waits: readonly Waiting[];
   gone: Gone | null;
   /** Snapshots so far. */
   snaps: number;
@@ -36,7 +38,7 @@ export interface Live {
 }
 
 export const EMPTY: Live = {
-  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, replies: null, files: false, browse: null, interrupt: false, programs: null, commands: null, gone: null, snaps: 0, coming: null,
+  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, replies: null, files: false, browse: null, interrupt: false, programs: null, commands: null, waits: [], gone: null, snaps: 0, coming: null,
 };
 
 /** The newest are asked for most. */
@@ -81,6 +83,12 @@ export function merge(old: readonly Item[] | null, now: Item[], more: boolean): 
   return first > 0 ? { items: [...old.slice(0, first), ...items], more, kept: true } : { items, more, kept: false };
 }
 
+const isOf = (w: Waiting, text: string) => (w.cut ? text.trim().startsWith(w.text.trim()) : w.text.trim() === text.trim());
+const read = (waits: readonly Waiting[], item: Item): readonly Waiting[] => {
+  const i = item.kind === "user" && item.from === "hic" ? waits.findIndex((w) => isOf(w, item.typed ?? item.text)) : -1;
+  return i < 0 ? waits : waits.filter((_, n) => n !== i);
+};
+
 /** All of `events`, in order. */
 export function follow(live: Live, events: readonly SessionEvent[]): Live {
   let s = live;
@@ -111,6 +119,8 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
         const items = change();
         const at = placeOf(items, e.item.id);
         if (at < 0) items.push(e.item);
+        // Now it's in the conversation; that it waits no more is said a moment later.
+        if (at < 0 && s.waits.length) s = { ...s, waits: read(s.waits, e.item) };
         else items[at] = e.item;
         return;
       }
@@ -130,6 +140,9 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
       case "commands":
         s = { ...s, commands: e.list ?? [] };
         return;
+      case "waits":
+        s = { ...s, waits: e.list ?? [] };
+        return;
       case "facts":
         s = { ...s, model: e.model === undefined ? s.model : e.model, level: e.level === undefined ? s.level : e.level, context: e.context === undefined ? s.context : e.context };
         return;
@@ -137,7 +150,7 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
         s = { ...s, replies: e.allowed, files: e.files === true, browse: e.browse === true, interrupt: e.interrupt === true };
         return;
       case "gone":
-        s = { ...s, gone: e.why ?? "lost", coming: null };
+        s = { ...s, gone: e.why ?? "lost", coming: null, waits: [] };
     }
   };
   events.forEach(one);
@@ -202,6 +215,8 @@ export interface Sent {
   key: string;
   text: string;
   files?: readonly Attached[];
+  /** Only its beginning is known here. */
+  cut?: boolean;
   /** How much of the files has left this computer, 0 to 1. */
   part?: number;
   /** `there`: pi has it, and reads it when it can. */
@@ -213,6 +228,20 @@ export interface Sent {
 
 /** A file for a message, or a picture with the address to show it. `file`: null while it's being prepared. */
 export interface Attached { key: string; name: string; size: number; file: File | null; picture?: string }
+
+/** With those that wait in pi and that this page doesn't know: it was loaded anew, or they were sent from another one. They were there first. */
+export function withWaits(sent: readonly Sent[], waits: readonly Waiting[]): readonly Sent[] {
+  if (!waits.length) return sent;
+  const mine = sent.filter((m) => m.state !== "failed");
+  const known = (test: (m: Sent) => boolean) => { const i = mine.findIndex(test); return i >= 0 && mine.splice(i, 1).length > 0; };
+  // What looks like a password is hidden in what pi says, so that one is told by its place.
+  const others = waits.filter((w) => !known((m) => isOf(w, m.text))).filter((w) => !(w.text.includes("[hidden]") && known(() => true)));
+  if (!others.length) return sent;
+  return [
+    ...others.map((w, i): Sent => ({ key: `waits-${i}-${w.text.slice(0, 40)}`, text: w.text, cut: w.cut, state: "there", after: null, ...(w.files ? { files: w.files.map((name) => ({ key: name, name, size: 0, file: null })) } : {}) })),
+    ...sent,
+  ];
+}
 
 /** Takes away what has arrived in the conversation: for each one, the first message with its text that came after it was sent. One
  * that failed can still have arrived: only the answer was lost. */

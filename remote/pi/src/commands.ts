@@ -136,6 +136,8 @@ export class Coming<W = unknown> {
   clear(): void { this.all.length = 0; }
   /** Those that pi hasn't begun with, the oldest first. */
   unread(): { text: string; skill?: string; whole: W }[] { return this.all.flatMap(({ text, skill, whole }) => (whole === undefined ? [] : [{ text, ...(skill === undefined ? {} : { skill }), whole }])); }
+  /** What they were sent as. */
+  waits(): W[] { return this.all.flatMap(({ whole }) => (whole === undefined ? [] : [whole])); }
   /** pi begins with a message. The one from HIC that it is; of a prompt template nobody knows what pi made of it. */
   take(said: string): Pick<Sent, "typed" | "files"> | undefined {
     const text = upToNote(said).trim();

@@ -55,6 +55,7 @@ pi says:
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
 | `programs` | `list [{id, command, state, ms, code, left, watched}]` | the commands in the background, all of them: when a page opens, and when one begins, ends or is over |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
+| `waits` | `list [{text, cut, files}]` | the messages from HIC that pi hasn't begun with, the last 20, `files` as names, since 1.14.0: when a page opens, and when one is added or read. So a page that is loaded anew still shows them |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
 | `file` | `to`, and `folder`, `text`, `picture` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
@@ -95,8 +96,8 @@ Items, in order, each with `id` and `at`, and `cut` when something of it was lef
 `search` and `page` are pi-web-access's `web_search`, `fetch_content` and `get_search_content`; the page draws them, and the sources
 in an answer, with the parts of the web chat.
 
-What pi puts in them: `what` has one query or address a line if there are several. `out` of an edit is its patch, from the beginning; reading
-and writing have only counts, not the content. A typed answer isn't told to anyone (`answer: ""`), as it may be a password. A session's
+What pi puts in them: `what` has one query or address a line if there are several. `out` of an edit is its patch and of a written file
+its text (since 1.14.0), from the beginning; if a session is too long to be sent whole, the files' texts go first. Reading has only counts, not the content. A typed answer isn't told to anyone (`answer: ""`), as it may be a password. A session's
 `name` is only one that was given: the first message would be content. `pi` in `from` is also what other extensions send.
 
 **A call is told while it's written,** two or three times a second, as a file or a script can take a minute: an item with `writing` and, in `out`, about the last 2,500 to 5,000 characters of the

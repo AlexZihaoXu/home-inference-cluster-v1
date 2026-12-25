@@ -343,9 +343,17 @@ describe("replies", () => {
     const work = p.turn(() => p.wait(60_000));
     expect((await post(ada, rowOf(p), "send", { text: "read this later" })).body).toEqual({ ok: true });
     expect([p.items.some((i) => i.text === "read this later"), over]).toEqual([false, ""]);
+    // A page that is opened now knows of it.
+    const page = await ada.page(rowOf(p));
+    await until(() => page.of("waits").length);
+    expect(page.of("waits").at(-1)).toEqual({ list: [{ text: "read this later" }] });
     expect((await post(ada, rowOf(p), "interrupt")).body).toEqual({ ok: true });
     await work;
     expect([p.items.at(-1)!.text, over]).toEqual(["read this later", "read this later"]);
+    await until(() => page.of("waits").at(-1)!.list.length === 0);
+    p.say({ t: "waits", list: [null, { text: 5 }, { text: "a", files: ["b\nc", 5], more: 1 }] });
+    await until(() => page.of("waits").at(-1)!.list.length === 1);
+    expect(page.of("waits").at(-1)).toEqual({ list: [{ text: "a", files: ["b c"] }] });
     const r = await post(ada, rowOf(old), "interrupt");
     expect([r.status, old.got.some((m) => m.t === "interrupt")]).toEqual([409, false]);
     expect(r.body.error.message).toContain("can't be interrupted from here");

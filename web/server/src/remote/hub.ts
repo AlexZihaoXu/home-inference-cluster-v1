@@ -328,6 +328,8 @@ export class Hub {
         return this.touch(room);
       case "programs":
         return this.toViewers(room, "programs", { list: check.programs(m.list) });
+      case "waits":
+        return this.toViewers(room, "waits", { list: check.waits(m.list) });
       case "commands":
         return this.toViewers(room, "commands", { list: check.commands(m.list) });
       case "out":

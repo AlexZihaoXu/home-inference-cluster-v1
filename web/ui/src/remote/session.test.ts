@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { apart, blocksOf, EMPTY, endOf, follow, type Live, merge, type Sent, settle, turnsOf } from "./session.ts";
+import { apart, blocksOf, EMPTY, endOf, follow, type Live, merge, type Sent, settle, turnsOf, withWaits } from "./session.ts";
 import type { Item, SessionEvent } from "./types.ts";
 
 const user = (id: string, text = id, from: "pi" | "hic" = "pi"): Item => ({ kind: "user", id, at: 1, text, from });
@@ -123,5 +123,20 @@ describe("messages from here", () => {
     const list = [sent("1", "go on", null, "failed"), sent("2", "stop", null)];
     expect(settle(list, [user("b", "go on", "pi")])).toBe(list);
     expect(settle(list, [user("b", "go on", "hic")]).map((m) => m.key)).toEqual(["2"]);
+  });
+  test("those that wait in pi are there on a page that doesn't know them, each once", () => {
+    const told = [{ text: "first" }, { text: "go on", files: ["a.png"] }, { text: "go on" }];
+    const texts = (l: readonly Sent[]) => l.map((m) => `${m.text} ${m.key.startsWith("waits") ? "pi" : "here"}`);
+    expect(texts(withWaits([], told))).toEqual(["first pi", "go on pi", "go on pi"]);
+    expect(withWaits([], told)[1]).toMatchObject({ state: "there", files: [{ name: "a.png" }] });
+    expect(texts(withWaits([sent("1", "go on ", null), sent("2", "new", null, "sending")], told))).toEqual(["first pi", "go on pi", "go on  here", "new here"]);
+    const mine = [sent("1", "the password=hunter22 there", null), sent("2", "a long one", null)];
+    expect(withWaits(mine, [{ text: "the password=[hidden] there" }, { text: "a lo", cut: true }])).toBe(mine);
+  });
+  test("one that is read waits no more, also before pi says so", () => {
+    const l = after(snap([user("a")]), { t: "waits", list: [{ text: "go on" }, { text: "go on" }, { text: "/fix it" }] }, { t: "item", item: user("b", "go on", "hic") });
+    expect(l.waits.map((w) => w.text)).toEqual(["go on", "/fix it"]);
+    expect(follow(l, [{ t: "item", item: { ...user("c", "long text", "hic"), typed: "/fix it" } as Item }, { t: "item", item: user("d", "go on") }]).waits.map((w) => w.text)).toEqual(["go on"]);
+    expect(follow(l, [{ t: "gone", why: "lost" }]).waits).toEqual([]);
   });
 });

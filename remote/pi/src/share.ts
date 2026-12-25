@@ -7,7 +7,7 @@ import { Link, type Heard, type Socket } from "./link.ts";
 import * as look from "./look.ts";
 import { isPicture, PICTURE, type Browse, type Why } from "./browse.ts";
 import type { Computer } from "./computer.ts";
-import { oneLine, plain, webAddress, type Command, type Ended, type Facts, type State } from "./protocol.ts";
+import { fit, oneLine, OUT_BYTES, plain, webAddress, type Command, type Ended, type Facts, type State } from "./protocol.ts";
 import type { Setup } from "./remove.ts";
 import { hideSecrets } from "./secrets.ts";
 import type { Watch } from "./watch.ts";
@@ -26,6 +26,8 @@ export interface Host {
   /** A slash command. Undefined: it's none, but a message. */
   run: (text: string) => Promise<{ why?: string }> | undefined;
   commands: () => Command[];
+  /** The messages from HIC that pi hasn't begun with, the oldest first; `files`: their names. */
+  waits: () => { text: string; files: string[] }[];
   answer: (item: string, a: { choice?: number; text?: string }) => string | undefined;
   stop: () => void;
   /** Stops it and gives it at once what waits. Not where pi can't. */
@@ -55,6 +57,8 @@ export interface ShareOptions {
 const OS: Record<string, string> = { darwin: "macos", win32: "windows" };
 /** A message from a page. */
 const MESSAGE = 64_000;
+/** So many of those that wait are told. */
+const WAITS = 20;
 
 export class Share {
   up = false;
@@ -74,6 +78,8 @@ export class Share {
   private stated = "";
   /** The commands that were told last. */
   private offered = "";
+  /** The messages that wait, as they were told last. */
+  private waited = "[]";
   private readonly seen: string[] = [];
   private away: ReturnType<typeof setTimeout> | undefined;
   private readonly first: ReturnType<typeof setTimeout>;
@@ -159,6 +165,17 @@ export class Share {
     this.say({ t: "commands", list });
   }
 
+  /** The messages from HIC that pi hasn't begun with, for a page that doesn't know of them: it was opened anew, or is another one. */
+  sayWaits(all = false): void {
+    if (!this.o.feed.open) return;
+    const hide = (s: string) => fit(hideSecrets(s, [this.o.key]), OUT_BYTES);
+    const list = this.o.host.waits().slice(-WAITS).map((m) => { const t = hide(m.text); return { text: t.text, ...(t.cut ? { cut: true } : {}), ...(m.files.length > 0 ? { files: m.files.map((f) => hide(f).text) } : {}) }; });
+    const now = JSON.stringify(list);
+    if (now === this.waited && !(all && list.length > 0)) return;
+    this.waited = now;
+    this.say({ t: "waits", list });
+  }
+
   // ---- the server ----
 
   private hear(m: Heard): void {
@@ -179,7 +196,7 @@ export class Share {
         break;
       }
       case "no": if (m.code === "off") this.forget(); if (typeof m.retry !== "number") host.ended(look.refused(String(m.code))); break;
-      case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) { feed.view(m.viewer); watch.tell(); this.sayCommands(true); } break;
+      case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) { feed.view(m.viewer); watch.tell(); this.sayCommands(true); this.sayWaits(true); } break;
       case "look": if (typeof m.id === "string" && m.id.length <= 200) { if (m.path !== undefined) browse.look(m.id, m.path); else watch.look(m.id, m.program); } break;
       case "unlook": if (typeof m.id === "string") { watch.unlook(m.id); browse.unlook(m.id); } break;
       case "close": if (typeof m.viewer === "string") feed.unview(m.viewer); break;

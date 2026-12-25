@@ -173,10 +173,12 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           if (files && !commands.takesFiles(text)) return "plain";
           const m = { text, ...(files ? { files } : {}) };
           // pi takes nothing while it makes room; it gets it right after.
-          if (compacting) return held.add(m) ? undefined : "busy";
-          deliver(m);
+          if (compacting && !held.add(m)) return "busy";
+          if (!compacting) deliver(m);
+          share?.sayWaits();
           return undefined;
         },
+        waits: () => [...next, ...coming.waits(), ...held.waits()].map((m) => ({ text: m.text, files: (m.files ?? []).map((f) => f.name) })),
         run, commands: () => commands.list(hidden),
         answer: (item, a) => (questions ? questions.answer(item, a) : "answered"),
         stop: () => {
@@ -422,7 +424,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (e.aborted) ended = "stopped"; else if (ended !== "error") ended = "done";
     at();
     feed?.working(false);
-    if (next.length > 0) goOn(); else share?.sayState();
+    if (next.length > 0) goOn(); else { share?.sayState(); share?.sayWaits(); }
     share?.sayFacts();
     if (share) gone();
     background.working(false, e.aborted === true);
@@ -432,6 +434,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     const from = m.role === "user" ? coming.take(textOf(m.content)) : undefined;
     if (from) mark({ what: "message", ...from });
     feed?.begin(m, from);
+    if (m.role === "user") share?.sayWaits();
   }));
   pi.on("message_update", safe((e) => feed?.update(known(e.message), e.assistantMessageEvent as never)));
   pi.on("message_end", (e) => {
