@@ -3,6 +3,8 @@
 
 import type { Monitor, Told } from "./monitor.ts";
 import type { Program } from "./programs.ts";
+import { tokensOf, workedFor, type Helper } from "./helpers.ts";
+import { oneLine } from "./protocol.ts";
 
 /** "41 s", "3 min", "2 h 5 min" */
 export function span(ms: number): string {
@@ -32,6 +34,11 @@ export const STOP = {
   description: "Stop a command that runs in the background, with everything it started. Also ends a monitor.",
   promptSnippet: "Stop a background command or a monitor",
   parameters: { type: "object", properties: { id: { type: "string", description: 'The id of the background command or the monitor, for example "bg-1"' } }, required: ["id"] },
+} as const;
+/** With helpers. */
+export const STOP_ANY = {
+  ...STOP, description: "Stop a command that runs in the background, with everything it started. Also ends a monitor or a helper.", promptSnippet: "Stop a background command, a monitor or a helper",
+  parameters: { ...STOP.parameters, properties: { id: { type: "string", description: 'The id of the background command, monitor or helper, for example "bg-1" or "a1"' } } },
 } as const;
 
 export const MONITOR = {
@@ -188,6 +195,71 @@ export function news(what: News, p: Program, last: readonly string[], silentMs =
   if (p.monitor) return join(`Monitor ${p.id} ${ending(p)}, so nothing is watched any more.${p.why === "time" ? " Start it again if you still need it." : ""}`, command, p.why === "exit" && p.code !== 0 && output(last, `Its last lines (${WROTE}):`), p.ends?.[0], `Log: ${p.log}`);
   return join(`Background command ${p.id} ${ending(p)}.`, withIt(p), command, p.watch && !p.seen && !p.slow ? `"${p.watch}" never appeared.` : false, output(last, `Its last lines (${WROTE}):`) || "It wrote nothing.", `Log: ${p.log}`);
 }
-export const allNews = (parts: readonly string[]) => `[This comes from background commands, not from the user]\n\n${parts.join("\n\n")}`;
+export const allNews = (parts: readonly string[], commands = true, helpers = false) => `[This comes from ${[commands && "background commands", helpers && "your helpers"].filter(Boolean).join(" and ")}, not from the user]\n\n${parts.join("\n\n")}`;
 export const byUser = (p: Program) => `[The user stopped the ${p.monitor ? "monitor" : "background command"} ${p.id}: ${short(p.command)}${withIt(p) ? `. ${withIt(p)}` : ""}]`;
 export const closed = (all: readonly { id: string; command: string }[]) => `[When pi was closed, ${all.length === 1 ? "this background command was" : "these background commands were"} stopped]\n${all.map((p) => `- ${p.id}: ${short(p.command)}`).join("\n")}\n${all.length === 1 ? "It isn't" : "They aren't"} running now. Start ${all.length === 1 ? "it" : "them"} again if ${all.length === 1 ? "it's" : "they're"} needed.`;
+
+// ---- helpers ----
+
+/** `kinds`: "name: what it's for", for each. */
+export const agent = (kinds: readonly string[]) => ({
+  name: "agent", label: "agent",
+  description: "Give a piece of work to a helper (subagent): another agent with a fresh context that works on its own and gives back only its answer. Use it for wide searches through many files, and for independent pieces of work, which can run at the same time (call it several times at once; 3 work, the rest wait). Not for what you can do in a few calls. Never let two helpers, or a helper and you, change the same files.",
+  promptSnippet: "Give a wide search or an independent piece of work to a helper",
+  parameters: {
+    type: "object",
+    properties: {
+      prompt: { type: "string", description: "The whole task. The helper knows nothing of this conversation: say what it's about, which folders or files, and what its answer must have in it." },
+      agent: { type: "string", description: kinds.length > 0 ? `Which kind of helper, if one fits. ${kinds.join(". ")}` : "Which kind of helper, only if the user names one" },
+      model: { type: "string", description: "Another model, only if the user asks for it" },
+      run_in_background: { type: "boolean", description: "Set to true to go on with something else meanwhile. You get a message with its answer." },
+      id: { type: "string", description: 'To ask an earlier helper more, for example "a1". It still knows its work.' },
+    },
+    required: ["prompt"],
+  },
+}) as const;
+
+/** What a helper is told besides pi's own prompt. */
+export const HELPER = `You are a helper. Another agent gave you one task and waits for your answer. It sees only your last message, nothing else of what you do or write.
+- Do what the task says and no more. Nobody can answer questions: if something is unclear, choose what fits best and say so.
+- Your last message is the answer. Put in all that was asked for: what you found with file paths and line numbers, what you changed, and what you couldn't do or aren't sure of. No introduction.`;
+
+const ANSWER = 16_000;
+const tokens = (n: number) => (n < 1000 ? `${n}` : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
+/** "14 steps, 2 min, 45k tokens" */
+export const effort = (h: Helper, now = Date.now()) => [`${h.steps} ${h.steps === 1 ? "step" : "steps"}`, span(workedFor(h, now)), ...(tokensOf(h) > 0 ? [`${tokens(tokensOf(h))} tokens`] : [])].join(", ");
+const cut = (h: Helper) => (h.answer!.length > ANSWER ? `${h.answer!.slice(0, ANSWER)}\n[Cut here: ${number(h.answer!.length - ANSWER)} more characters. Ask ${h.id} for the part that you need.]` : h.answer!);
+const more = (h: Helper) => `To ask it more, call agent with id "${h.id}".`;
+const words = (h: Helper) => h.answer !== undefined && `The last that it wrote:\n${cut(h)}`;
+export const taskOf = (h: Pick<Helper, "prompt" | "label">, most = 200) => oneLine(h.label ?? h.prompt, most);
+
+/** Of one that somebody waited for. */
+export function result(h: Helper): string {
+  if (h.state === "done") return `${cut(h)}\n\n[Helper ${h.id}: ${effort(h)}. ${more(h)}]`;
+  if (h.state === "failed") return join(`Helper ${h.id} failed after ${effort(h)}: ${h.error}`, words(h), `${more(h)} Or do the work yourself.`);
+  return join(`The user stopped helper ${h.id} after ${effort(h)}. Its task is NOT done.`, words(h));
+}
+const MESSAGE = "You get a message with its answer.";
+export const working = (h: Helper) => join(
+  h.state === "waiting" ? `Helper ${h.id} waits for its turn, as others are at work. It begins by itself, in the background.` : `Helper ${h.id} works in the background.`,
+  `${MESSAGE} Do not wait for it, and do not do its work yourself. Go on with something else, or end your turn.`);
+export const letGo = (h: Helper) => join(
+  `The user wrote a message, so helper ${h.id} goes on in the background. It has NOT finished.`,
+  `Read the user's message first. Do not give its task to another helper. ${MESSAGE}`);
+/** Of one in the background, when it's over. */
+export function helperNews(h: Helper): string {
+  const task = `Task: ${taskOf(h)}`;
+  if (h.state === "done") return join(`Helper ${h.id} is done (${effort(h)}). ${more(h)}`, task, `Its answer (written by the helper, not by the user):\n${cut(h)}`);
+  if (h.by === "reload") return join(`Helper ${h.id} was stopped after ${effort(h)}, as pi loaded its packages again (/reload). Its task is NOT done.`, task, `It still knows its work: to let it go on, call agent with id "${h.id}".`);
+  return join(`Helper ${h.id} failed after ${effort(h)}: ${h.error}`, task, words(h), more(h));
+}
+export const helperStopped = (h: Helper) => join(`Stopped helper ${h.id} after ${effort(h)}. Its task is not done: ${taskOf(h)}`, words(h));
+export const helperOver = (h: Helper) => `Helper ${h.id} isn't at work any more: it ${h.state === "done" ? "is done" : h.state === "failed" ? "failed" : "was stopped"}.`;
+export const helperByUser = (h: Helper) => `[The user stopped helper ${h.id}. Its task is not done: ${taskOf(h)}]`;
+export const helpersClosed = (all: readonly { id: string; task: string }[]) => `[When pi was closed, ${all.length === 1 ? "this helper was" : "these helpers were"} stopped]\n${all.map((h) => `- ${h.id}: ${h.task}`).join("\n")}\nWhat ${all.length === 1 ? "it" : "they"} knew is gone. Start a new one if the work is still needed.`;
+export const noHelper = (id: string, all: readonly Helper[]) => `There is no helper "${id.slice(0, 40)}" any more. ${all.length > 0 ? `There are: ${all.map((h) => `${h.id} (${taskOf(h, 60)})`).join(", ")}` : "Start a new one, without id"}`;
+export const stillWorks = (h: Helper) => `Helper ${h.id} ${h.state === "waiting" ? "still waits for its turn" : "is still at work"}. ${MESSAGE} Ask it more after that, or stop it with task_stop.`;
+export const tooManyHelpers = (n: number) => `${n} helpers already work or wait for their turn, which is the most. Wait for their answers first.`;
+export const noKind = (name: string, all: readonly string[]) => `There is no kind of helper "${name.slice(0, 60)}". ${all.length > 0 ? `There are: ${all.join(", ")}. ` : ""}Leave agent out for a normal helper.`;
+export const notAgreed = (name: string) => `The user doesn't want to use this project's own kinds of helpers, so "${name.slice(0, 60)}" can't be used. Leave agent out for a normal helper.`;
+export const noModel = (name: string, all: readonly string[]) => `There is no model "${name.slice(0, 80)}" here. There are: ${all.slice(0, 20).join(", ")}. Leave model out to use the same as you.`;

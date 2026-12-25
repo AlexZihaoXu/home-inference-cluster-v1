@@ -101,7 +101,7 @@ export class Share {
         return {
           t: "hello", v: 1, key: o.key, device: { id: device, name: oneLine(hostname(), 100), os: OS[process.platform] ?? process.platform },
           session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()), ...(o.after ? { after: o.after } : {}) },
-          ...state, facts, replies: true, can: ["name", "programs", "commands", "files", "browse", "tree", ...(o.host.interrupt ? ["interrupt"] : [])],
+          ...state, facts, replies: true, can: ["name", "programs", "commands", "files", "browse", "tree", ...(this.o.watch.helpers ? ["agents"] : []), ...(o.host.interrupt ? ["interrupt"] : [])],
         };
       },
       hear: (m) => this.hear(m),
@@ -154,6 +154,8 @@ export class Share {
   sayState(): void { const s = this.state(); this.stated = JSON.stringify(s); this.say({ t: "state", ...s }); }
   /** A command in the background began, ends or is over. */
   sayPrograms(): void { if (JSON.stringify(this.state()) !== this.stated) this.sayState(); this.o.watch.changed(); }
+  /** The same of a helper: only that one works or doesn't is in the state. */
+  sayHelpers(): void { if (JSON.stringify(this.state()) !== this.stated) this.sayState(); }
   /** Only when one is different. */
   sayFacts(): void {
     const facts = this.facts(), now = JSON.stringify(facts);
@@ -201,7 +203,7 @@ export class Share {
         break;
       }
       case "no": if (m.code === "off") this.forget(); if (typeof m.retry !== "number") host.ended(look.refused(String(m.code))); break;
-      case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) { feed.view(m.viewer); watch.tell(); this.sayCommands(true); this.sayWaits(true); } break;
+      case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) { feed.view(m.viewer); watch.all(); this.sayCommands(true); this.sayWaits(true); } break;
       case "look": if (typeof m.id === "string" && m.id.length <= 200) { if (m.path !== undefined) browse.look(m.id, m.path); else watch.look(m.id, m.program); } break;
       case "tree": if (typeof m.id === "string" && m.id.length <= 200) tree.look(m.id, m.open); break;
       case "find": if (typeof m.id === "string" && m.id.length <= 200) void this.find(m.id, m.words); break;

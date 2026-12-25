@@ -1,0 +1,249 @@
+// Helpers: other agents, each with a context of its own, at work on one task inside this pi. Which there are, whose turn it is, how far
+// each is, and ending one. What a session is made of is agent.ts' business, what is said about them tell.ts'.
+
+import { Mapping, stepOf, textOf, type Entry, type Message } from "./items.ts";
+import { oneLine, type Item, type ToolKind } from "./protocol.ts";
+
+/** So many work at once: with more, all of them are slower (INF-18). */
+export const AT_ONCE = 3;
+/** Those that work or wait, at most; and those that are over and can still be asked. */
+const MOST = 20, OVER = 20;
+/** The last steps, for the terminal. */
+const TRAIL = 8;
+/** Whoever doesn't hear that it's over is left behind after so long. */
+const PATIENCE = 3000;
+
+export type HelperState = "waiting" | "running" | "stopping" | "done" | "failed" | "stopped";
+/** Who ended it: the user, the model, or pi, as it closed or loaded its packages again. */
+export type By = "user" | "model" | "closed" | "reload";
+export interface Usage { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number; cost: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number } }
+
+/** What this needs of pi's SessionManager. It's kept in memory only. */
+export interface Memory { getEntries(): unknown[] }
+/** And of pi's AgentSession. */
+export interface Session {
+  subscribe(f: (e: never) => void): () => void;
+  prompt(text: string): Promise<void>;
+  abort(): Promise<void>;
+  dispose(): void;
+}
+
+export interface Helper {
+  /** "a1" */
+  id: string;
+  /** Which kind, from an agent file. */
+  name?: string;
+  /** What it was asked last, and in short, if whoever asked said so. */
+  prompt: string; label?: string;
+  state: HelperState;
+  /** When it was asked, when its turn came, when it was over; and how long it worked before that. */
+  asked: number; started?: number; ended?: number; before: number;
+  steps: number;
+  /** All it has read and written: before its context was summarized, and since. */
+  read: { before: number; now: number };
+  now?: { name: string; tool: ToolKind; what: string };
+  trail: { name: string; what: string; failed?: true }[];
+  /** Nobody waits for it: pi is told when it's over. */
+  background?: true;
+  /** pi's id of the call that asked it. */
+  call: string;
+  by?: By;
+  /** Its last message, or what it wrote last if it didn't get that far. */
+  answer?: string; error?: string;
+  /** What its model has used since it was asked last. */
+  usage?: Usage; model?: { provider: string; id: string };
+  memory?: Memory;
+}
+
+export interface Order { prompt: string; call: string; name?: string | undefined; label?: string | undefined; background?: boolean; make: (h: Helper) => Promise<Session> }
+export interface HelperEvents {
+  /** One that nobody waits for is over. */
+  ended?: (h: Helper) => void;
+  /** `state`: one began, or is over; without it only its steps are different. */
+  changed?: (h: Helper, state: boolean) => void;
+}
+/** What goes over /reload: those that are over, as data. */
+export interface HandedHelpers { v: 1; helpers: Helper[]; count: number }
+
+interface Run {
+  make: Order["make"]; session?: Session | undefined; done: () => void; over: Promise<void>;
+  /** The answer that is being written, and the calls that run. */
+  current?: Message | undefined; calls: Map<string, Helper["now"] & object>;
+  /** Of its memory, the entries from before. */
+  from: number;
+}
+
+export const isOver = (h: Pick<Helper, "state">): boolean => h.state === "done" || h.state === "failed" || h.state === "stopped";
+export const workedFor = (h: Helper, now = Date.now()): number => h.before + (h.started === undefined ? 0 : (h.ended ?? now) - h.started);
+export const tokensOf = (h: Helper): number => h.read.before + h.read.now;
+const why = (e: unknown): string => oneLine(e instanceof Error ? e.message : String(e), 600) || "no reason was given";
+
+function add(a: Usage | undefined, b: Usage): Usage {
+  const n = (x: number | undefined) => x ?? 0, c = b.cost;
+  return {
+    input: n(a?.input) + n(b.input), output: n(a?.output) + n(b.output), cacheRead: n(a?.cacheRead) + n(b.cacheRead), cacheWrite: n(a?.cacheWrite) + n(b.cacheWrite), totalTokens: n(a?.totalTokens) + n(b.totalTokens),
+    cost: { input: n(a?.cost.input) + n(c?.input), output: n(a?.cost.output) + n(c?.output), cacheRead: n(a?.cost.cacheRead) + n(c?.cacheRead), cacheWrite: n(a?.cost.cacheWrite) + n(c?.cacheWrite), total: n(a?.cost.total) + n(c?.total) },
+  };
+}
+
+export class Helpers {
+  on: HelperEvents = {};
+  private readonly all = new Map<Helper, Run | undefined>();
+  private count = 0;
+
+  /** The newest last. */
+  list(): Helper[] { return [...this.all.keys()]; }
+  /** Those that work or wait for their turn. */
+  running(): Helper[] { return this.list().filter((h) => !isOver(h)); }
+  get(id: unknown): Helper | undefined { const n = /^\s*a-?(\d+)\s*$/i.exec(String(id))?.[1]; return n ? this.list().find((h) => h.id === `a${Number(n)}`) : undefined; }
+  /** So that a session that is opened again has no number twice. */
+  countFrom(n: number): void { this.count = Math.max(this.count, n); }
+  get full(): boolean { return this.running().length >= MOST; }
+
+  start(o: Order): Helper {
+    const h: Helper = { id: `a${++this.count}`, ...(o.name ? { name: o.name } : {}), ...(o.label ? { label: o.label } : {}), prompt: o.prompt, state: "waiting", asked: Date.now(), before: 0, steps: 0, read: { before: 0, now: 0 }, trail: [], call: o.call, ...(o.background ? { background: true as const } : {}) };
+    this.order(h, o);
+    return h;
+  }
+  /** It still knows what it did, and goes on from there. */
+  again(h: Helper, o: Order): void {
+    h.before = workedFor(h);
+    for (const k of ["started", "ended", "by", "answer", "error", "usage", "now", "background"] as const) delete h[k];
+    Object.assign(h, { prompt: o.prompt, call: o.call, state: "waiting", asked: Date.now(), ...(o.background ? { background: true } : {}) });
+    this.all.delete(h); // the newest is the last
+    this.order(h, o);
+  }
+  private order(h: Helper, o: Order): void {
+    let done!: () => void;
+    const over = new Promise<void>((r) => { done = r; });
+    this.all.set(h, { make: o.make, done, over, calls: new Map(), from: h.memory?.getEntries().length ?? 0 });
+    this.next();
+    if (h.state === "waiting") this.changed(h, true);
+  }
+  /** When it's over. */
+  wait(h: Helper): Promise<void> { return this.all.get(h)?.over ?? Promise.resolve(); }
+
+  private changed(h: Helper, state: boolean): void { try { this.on.changed?.(h, state); } catch { /* only those who watch */ } }
+  private next(): void {
+    let free = AT_ONCE - this.list().filter((h) => h.state === "running" || (h.state === "stopping" && h.started !== undefined)).length;
+    for (const [h, run] of this.all) if (free > 0 && h.state === "waiting" && run) { free--; h.state = "running"; h.started = Date.now(); this.changed(h, true); void this.work(h, run); }
+  }
+
+  /** Never rejects: an error in a helper is its result. */
+  private async work(h: Helper, run: Run): Promise<void> {
+    let error: string | undefined, off: (() => void) | undefined;
+    try {
+      run.session = await run.make(h);
+      if (h.state === "running") {
+        off = run.session.subscribe(((e: Event) => { try { this.hear(h, run, e); } catch { /* it works on; only what is seen of it is less */ } }) as never);
+        await run.session.prompt(h.prompt);
+      }
+    } catch (e) { error = why(e); }
+    try { off?.(); } catch { /* it's over anyway */ }
+    this.over(h, run, error);
+  }
+
+  private over(h: Helper, run: Run, error?: string): void {
+    if (isOver(h) || this.all.get(h) !== run) return;
+    try { run.session?.dispose(); } catch { /* nothing runs in it any more */ }
+    const { last, words } = this.sum(h, run), text = last && textOf(last.content).trim();
+    if (last?.stopReason === "error") error ??= oneLine(last.errorMessage, 600) || "the model's answer failed";
+    h.ended = Date.now();
+    delete h.now;
+    if (words) h.answer = `${words}${last?.stopReason === "length" ? "\n[Its answer ends here, as it was longer than its model can write]" : ""}`;
+    if (h.state === "stopping") h.state = "stopped";
+    else if (error === undefined && text && last?.stopReason !== "aborted") h.state = "done";
+    else { h.state = "failed"; h.error = error ?? (last?.stopReason === "aborted" ? "it was interrupted" : "it ended without an answer"); }
+    this.all.set(h, undefined);
+    const old = this.list().filter(isOver);
+    for (const x of old.slice(0, -OVER)) this.all.delete(x);
+    run.done();
+    this.changed(h, true);
+    try { if (h.background) this.on.ended?.(h); } catch { /* pi closes */ }
+    this.next();
+  }
+  /** What was used, its last message, and the last words it wrote. */
+  private sum(h: Helper, run: Run): { last?: Message | undefined; words: string } {
+    let last: Message | undefined, words = "";
+    for (const e of (h.memory?.getEntries() ?? []).slice(run.from) as (Entry & { usage?: Usage })[]) {
+      const m = e.type === "message" ? (e.message as (Message & { usage?: Usage }) | undefined) : undefined, used = m?.role === "assistant" ? m.usage : e.type === "compaction" ? e.usage : undefined;
+      if (used) h.usage = add(h.usage, used);
+      if (m?.role === "assistant") { last = m; words = textOf(m.content).trim() || words; }
+    }
+    return { last, words };
+  }
+
+  // ---- what it does ----
+
+  private hear(h: Helper, run: Run, e: Event): void {
+    switch (e.type) {
+      case "message_start": case "message_update": if (e.message?.role === "assistant") { run.current = e.message; this.changed(h, false); } break;
+      case "message_end": {
+        if (e.message?.role === "assistant") {
+          run.current = undefined;
+          const all = (e.message as Message & { usage?: Usage }).usage?.totalTokens ?? 0;
+          if (all > 0) { if (all < h.read.now) h.read.before += h.read.now; h.read.now = all; }
+        }
+        this.changed(h, false);
+        break;
+      }
+      case "tool_execution_start": {
+        const step = { name: oneLine(e.toolName, 60), ...stepOf(String(e.toolName), e.args) };
+        run.calls.set(String(e.toolCallId), step);
+        h.steps++;
+        h.now = step;
+        h.trail = [...h.trail, { name: step.name, what: step.what }].slice(-TRAIL);
+        this.changed(h, false);
+        break;
+      }
+      case "tool_execution_end": {
+        const step = run.calls.get(String(e.toolCallId)), seen = e.isError ? h.trail.findLast((t) => t.name === step?.name && t.what === step?.what) : undefined;
+        if (seen) seen.failed = true;
+        run.calls.delete(String(e.toolCallId));
+        const other = [...run.calls.values()].at(-1);
+        if (other) h.now = other; else delete h.now;
+        this.changed(h, false);
+      }
+    }
+  }
+
+  /** All of it as a page or /ps shows it, the oldest first. */
+  items(h: Helper): Item[] {
+    const run = this.all.get(h), map = new Mapping(), place = new Map<string, number>(), out: Item[] = [];
+    const put = (items: Item[]) => { for (const i of items) { const at = place.get(i.id); if (at === undefined) { place.set(i.id, out.length); out.push(i); } else out[at] = i; } };
+    for (const e of (h.memory?.getEntries() ?? []) as Entry[]) put(map.entry(e));
+    if (run?.current) put(map.message(run.current));
+    // It waits, or has only begun.
+    if (!isOver(h) && out.findLast((i) => i.kind === "user")?.text !== h.prompt) put([{ kind: "user", id: `u${h.asked}.new`, at: h.asked, text: h.prompt, images: 0, from: "pi" }]);
+    return run ? out : out.map((i) => (i.kind === "tool" && i.state === "running" ? { ...i, state: "error" as const } : i));
+  }
+
+  // ---- its end ----
+
+  async stop(h: Helper, by: By): Promise<boolean> {
+    const run = this.all.get(h);
+    if (isOver(h) || !run) return true;
+    h.by ??= by;
+    const waits = h.state === "waiting";
+    h.state = "stopping";
+    if (waits) { this.over(h, run); return true; }
+    this.changed(h, true);
+    try { void run.session?.abort().catch(() => {}); } catch { /* it's left behind below */ }
+    let late: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([run.over, new Promise((r) => { late = setTimeout(r, PATIENCE); })]);
+    clearTimeout(late);
+    // A tool that doesn't listen: nothing of what it brings goes anywhere any more.
+    this.over(h, run);
+    return true;
+  }
+  async stopAll(by: By): Promise<void> {
+    // Those that wait go first, or each would get its turn.
+    await Promise.all(this.running().reverse().sort((a, b) => Number(a.state !== "waiting") - Number(b.state !== "waiting")).map((h) => this.stop(h, by)));
+  }
+
+  /** For the package that is loaded next. */
+  hand(): HandedHelpers { const helpers = this.list().filter(isOver); this.on = {}; return { v: 1, helpers, count: this.count }; }
+  take(h: HandedHelpers): void { this.count = h.count; for (const x of h.helpers) this.all.set(x, undefined); }
+}
+
+interface Event { type: string; message?: Message; toolCallId?: unknown; toolName?: unknown; args?: unknown; isError?: boolean }

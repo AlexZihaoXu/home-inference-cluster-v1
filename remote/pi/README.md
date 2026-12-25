@@ -19,9 +19,14 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/background.ts`, `programs.ts` | commands in the background: pi's bash with more options, `task_stop`, waking pi; and running, logging and stopping them |
 | `src/monitor.ts` | monitors: the lines that pi is told of, the file with all of them, and when a message goes out |
 | `src/pattern.ts` | what they look for: regular expressions with a time limit, as pi has one thread |
-| `src/tell.ts` | what the model reads about them |
+| `src/agent.ts`, `helpers.ts` | helpers ([docs](../../docs/subagents.md)): the tool `agent` and the session behind each; and whose turn it is, how far each is, ending one |
+| `src/agents.ts` | the files that say what kinds of helpers there are, and whether a project's may be used |
+| `src/search.ts` | grep, find and ls for helpers, as commands that the main session's bash runs |
+| `src/wake.ts` | who wakes pi, so that two packages don't do it at once |
+| `src/tell.ts` | what the model reads about commands and helpers |
 | `src/ps.ts` | `/ps` |
 | `src/watch.ts` | the same for HIC's page: the list, what one writes while somebody looks, ending one |
+| `src/follow.ts` | the same for helpers: the list, and the steps of one |
 | `src/browse.ts` | the files of the session's folder for HIC's page: lists, texts in pieces, pictures; only to look at |
 | `src/tree.ts` | the open folders of the page's tree: many at once, and only what changes is told |
 | `src/find.ts`, `ignore.ts` | finding files of that folder by a part of their name; and what `.gitignore` leaves out |

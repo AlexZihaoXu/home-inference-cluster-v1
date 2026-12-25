@@ -1,0 +1,79 @@
+# Helpers (subagents)
+
+For pi with the package `hic` (1.15.0 and newer), whether a session is shared with HIC or not. pi can give a piece of work to a helper: another
+agent with a fresh context, which works on its own and gives back only its answer. A search through hundreds of files then costs the main
+conversation a few lines instead of all that was read.
+
+You don't have to do anything: pi uses helpers when they fit, for wide searches and for work that has independent parts. You can also ask for
+it: "use three helpers to look through the logs of these services".
+
+- **In the conversation** a helper has one or two lines: what it's doing now, its steps, time and tokens. `ctrl+o` opens its last steps and its
+  whole answer.
+- **`/ps`** lists the helpers beside the commands in the background. Enter shows what one did, `x` twice stops it. While some work, the status line
+  has `2 running`.
+- **On HIC's Code page,** in a shared session: the same, live ([remote-sessions.md](remote-sessions.md)).
+- **3 work at once,** the rest wait for their turn, in order. Up to 20 can work or wait.
+- **In the background,** if pi wants to go on meanwhile: it's told when a helper is done, as with a command.
+- **Writing a message** while pi waits for a helper lets go of it, so pi reads your message at once. The helper goes on in the background.
+- **Esc** stops the helper that pi waits for. Those in the background go on; stop them in `/ps`, or tell pi.
+- **Asking more:** pi can ask the last 20 helpers again. They still know what they did, also one that was stopped.
+- **`/reload`** stops helpers that work. pi is told, and can let each go on where it was.
+- **When pi closes,** also with `/new` and `/resume`, all are stopped and what they knew is gone. Open the session again and it says which ones.
+- **What they use** is in pi's totals (`/session`, and the line at the bottom).
+
+## What a helper can do
+
+A helper has the tools that the main session has at that moment, those of your other packages too, and calls each of them through the main session.
+
+- **What is blocked for pi is blocked for its helpers.** A package with permission rules sees each call of a helper as it sees pi's own, before it
+  runs, and can refuse it or ask you. The question comes up in pi as always, also for a helper in the background.
+- It can't start helpers, commands in the background or monitors, publish artifacts, or ask you something.
+- Its commands are ended after 10 minutes, unless it gives them another time.
+- It follows the same `AGENTS.md` files and has the same skills as the main session, except those of this package.
+- It uses the main session's model and level of thinking, unless its file or your request says otherwise. Its context is 190,000 tokens at
+  most; before that it's summarized.
+- Other packages only see its tool calls. One that changes prompts or reads along with the conversation doesn't reach a helper.
+
+Two helpers that change the same files would get into each other's way. pi is told not to do that, but nothing prevents it.
+
+## Your own kinds of helpers
+
+A Markdown file in `~/.pi/agent/agents/` makes a kind that pi can choose by its name. Files written for other packages mostly work as they are.
+
+```markdown
+---
+name: scout
+description: Finds where something is in a large code base
+tools: read, grep, find, ls
+model: chat.example.com/some-model
+thinking: low
+---
+You look for things in code. Answer with file paths and line numbers, and no more than ten lines.
+```
+
+- Only `name`, `description`, `tools`, `model` and `thinking` are read. Without `tools` it has all that a helper can have. A tool that the main
+  session doesn't have isn't there for a helper either, whatever the file says.
+- `grep`, `find` and `ls` run as commands in the main session's `bash`, unless they're turned on in pi. So rules for commands hold for them.
+- If the model isn't in this pi, the main session's is used.
+- pi is told of new files at the next start or `/reload`.
+- **Files in a project** (`.pi/agents/`) come from whoever wrote the project. When pi wants to use one, you're asked once for this folder, and again when one of
+  the files has changed. They need a project that pi trusts, and aren't used where nobody can be asked.
+
+## What is kept, and where
+
+- **What a helper read and wrote** is only in pi's memory: about half a megabyte for each. It's gone when pi closes, or when 20 newer ones are over. No file is written for it.
+- **In pi's session file,** as with any tool: the task, the answer (cut at 16,000 characters), and what was used. For a helper that pi waited
+  for, pi itself also notes which tools it called, and with what. The file goes away with the session.
+- **HIC** passes on what a helper is doing only while somebody looks, with passwords and keys hidden, and saves nothing of it. The steps in the
+  conversation are handled as all others.
+- **`~/.pi/agent/hic/state.json`** has the project folders whose kinds you agreed to, as a path and a hash.
+- When a command writes a lot, pi's `bash` puts all of it into a file in the system's temporary folder, as it does for pi itself.
+
+## Good to know
+
+- `pi -p` and JSON mode have no helpers of ours.
+- If another package has a tool named `agent`, that one stays and ours isn't there; pi says so once. Packages whose tool has another name, such as
+  pi-subagents, work beside it. When both want to wake pi at the same moment, only one does.
+- To turn helpers off: `"helpers": false` in `~/.pi/agent/hic/state.json`, then `/reload`.
+
+What the model knows of it is in the tool's description (`remote/pi/src/tell.ts`).

@@ -1,0 +1,88 @@
+// What pages are told of helpers, and what one does while somebody has it open.
+
+import { expect, test } from "bun:test";
+import { Follow } from "../src/follow.ts";
+import { Helpers, type Helper, type Session } from "../src/helpers.ts";
+import { Programs } from "../src/programs.ts";
+import { PART_BYTES, sizeOf, type Said } from "../src/protocol.ts";
+import { Watch } from "../src/watch.ts";
+import { Memory, Pretend, type Json } from "./pi.ts";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function make() {
+  const helpers = new Helpers(), said: Json[] = [], all: Pretend[] = [], page = { open: true };
+  const say = (m: Said) => { said.push(m as Json); };
+  const follow = new Follow({ helpers, say, open: () => page.open, secrets: () => ["the-very-secret-key"], itemOf: (c) => (c === "c1" ? "m5.0" : undefined), stop: (h) => helpers.stop(h, "user") });
+  const programs = new Programs(), watch = new Watch({ programs, say, open: () => page.open, secrets: () => [], stop: async () => true, follow, helpers: () => true });
+  helpers.on = { changed: (h, s) => follow.changed(h, s) };
+  const make = async (h: Helper) => { const s = new Pretend({ sessionManager: (h.memory ??= new Memory()), customTools: ["read", "bash"].map((name) => ({ name, execute: async () => ({ content: [{ type: "text", text: "with the-very-secret-key in it" }] }) })) }); s.prompt = async () => { s.o.sessionManager.add({ role: "user", content: h.prompt }); await s.waits(); }; all.push(s); return s as unknown as Session; };
+  let n = 0;
+  const start = (prompt: string) => helpers.start({ prompt, call: `c${++n}`, make });
+  return { helpers, follow, watch, said, all, page, start, lists: () => said.filter((m) => m.t === "agents"), steps: (to: string) => said.filter((m) => m.t === "agent" && m.to === to) };
+}
+
+test("the list: at once when one begins or ends, else once a second; to a page that comes, also when it's empty", async () => {
+  const t = make();
+  t.watch.all();
+  expect(t.said).toEqual([{ t: "programs", list: [] }, { t: "agents", list: [] }]);
+  const h = t.start(`Look for\nthe-very-secret-key ${"x".repeat(300)}`);
+  await sleep(5);
+  expect(t.lists().at(-1)!.list).toMatchObject([{ id: "a1", state: "running", steps: 0, tokens: 0, call: "m5.0" }]);
+  const { task } = t.lists().at(-1)!.list[0];
+  expect([task.length <= 200, task.includes("\n"), task.includes("very-secret")]).toEqual([true, false, false]);
+  const before = t.lists().length;
+  for (let i = 0; i < 10; i++) await t.all[0]!.calls("read", { path: `f${i} the-very-secret-key` });
+  t.all[0]!.tell({ type: "tool_execution_start", toolCallId: "z", toolName: "read", args: { path: "the-very-secret-key" } });
+  expect(t.lists()).toHaveLength(before);
+  await sleep(1100);
+  expect(t.lists()).toHaveLength(before + 1);
+  expect(t.lists().at(-1)!.list[0]).toMatchObject({ steps: 11, tokens: 500, now: { tool: "read" } });
+  expect(JSON.stringify(t.said)).not.toContain("very-secret");
+  expect(t.watch.running).toBe(1);
+  expect(await t.watch.end("a1")).toBeUndefined();
+  expect(t.lists().at(-1)!.list[0]).toMatchObject({ state: "stopped" });
+  expect([await t.watch.end("a7"), t.watch.running]).toEqual(["unknown", 0]);
+  expect(h.by).toBe("user");
+  t.page.open = false;
+  const so = t.said.length;
+  t.start("y");
+  await sleep(5);
+  expect(t.said).toHaveLength(so);
+  await t.helpers.stopAll("closed");
+  t.watch.close();
+});
+
+test("its steps: the whole list each time, only when it's different, until the page leaves", async () => {
+  const t = make();
+  t.start("Look");
+  await sleep(5);
+  t.watch.look("L1", "a1");
+  t.watch.look("L2", "a1");
+  t.watch.look("L3", "a9");
+  expect(t.steps("L1")).toMatchObject([{ id: "a1", items: [{ kind: "user", text: "Look" }] }]);
+  expect(t.steps("L3")).toEqual([{ t: "agent", to: "L3", gone: true }]);
+  await t.all[0]!.calls("bash", { command: "cat a.ts" });
+  t.watch.unlook("L2");
+  await sleep(1100);
+  expect(t.steps("L1").at(-1)!.items).toMatchObject([{ kind: "user" }, { kind: "tool", name: "bash", state: "ok", out: expect.not.stringContaining("very-secret") }]);
+  expect(t.steps("L2")).toHaveLength(1);
+  t.follow.changed(t.helpers.get("a1")!, false);
+  await sleep(1100);
+  expect(t.steps("L1")).toHaveLength(2);
+  t.watch.again();
+  expect(t.steps("L1")).toHaveLength(3);
+  // Never more than fits, and it says that there was more.
+  for (let i = 0; i < 120; i++) await t.all[0]!.calls("read", { path: `${i}` });
+  t.watch.look("L4", "a1");
+  expect(t.steps("L4")[0]).toMatchObject({ cut: true });
+  expect(t.steps("L4")[0]!.items).toHaveLength(100);
+  for (let i = 0; i < 20; i++) t.all[0]!.says("y".repeat(20_000));
+  t.watch.look("L5", "a1");
+  expect(sizeOf(t.steps("L5")[0]!.items)).toBeLessThan(PART_BYTES + 500);
+  expect(t.steps("L5")[0]!.items.length).toBeGreaterThan(2);
+  t.watch.close();
+  const n = t.said.length;
+  await t.helpers.stopAll("closed");
+  await sleep(1100);
+  expect(t.said.slice(n).filter((m) => m.t === "agent")).toEqual([]);
+});

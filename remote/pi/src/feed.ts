@@ -333,6 +333,8 @@ export class Feed {
     const item = this.map.tool(call, result, failed ? "error" : "ok");
     if (item) this.upsert([item]);
   }
+  /** The item of a call. */
+  itemOf(call: string): string | undefined { return this.map.idOf(call) ?? this.idBefore(call); }
   /** The item of a call that no page has seen: found among the messages that came before. */
   private idBefore(call: string): string | undefined {
     for (let k = this.late.length - 1; k >= 0; k--) {

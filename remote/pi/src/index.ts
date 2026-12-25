@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { AgentTool } from "./agent.ts";
 import { ArtifactTool } from "./artifacts.ts";
 import { Background, NEWS, type Said } from "./background.ts";
 import { Feed, isWhole } from "./feed.ts";
@@ -14,11 +15,12 @@ import * as look from "./look.ts";
 import { Coming, Commands } from "./commands.ts";
 import { Browse } from "./browse.ts";
 import { Finder } from "./find.ts";
+import { Follow } from "./follow.ts";
 import { Trees } from "./tree.ts";
 import { Computer } from "./computer.ts";
 import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
 import { provide } from "./provider.ts";
-import { psView } from "./ps.ts";
+import { isHelper, psView, type Shown } from "./ps.ts";
 import { Questions } from "./questions.ts";
 import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from "./remove.ts";
 import { Share, type Now } from "./share.ts";
@@ -280,6 +282,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (!pick || pick === "no") return;
     show(undefined);
     await end("off");
+    await agents.helpers.stopAll("closed");
     await background.programs.stopAll("stopped");
     await tellServer(plan);
     const what = pick === "plugin" ? "plugin" : "all", problems = carryOut(plan, what, pick === "all");
@@ -322,11 +325,14 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   // ---- commands in the background, shared or not ----
 
+  const agents = new AgentTool(pi, { computer, agentDir, post: (p) => background.post(p), there: () => background.registerStop(), changed: (h, state) => { if (state) { background.count(); share?.sayHelpers(); } follow.changed(h, state); } });
   const background = new Background(pi, {
     after: () => computer.background(), guide: join(folder, "skills", "background-commands", "SKILL.md").replaceAll("\\", "/"), ready: () => !compacting,
     changed: () => share?.sayPrograms(),
+    helpers: { count: () => agents.helpers.running().length, stop: (id) => agents.stopById(id) },
   });
-  const watch = new Watch({ programs: background.programs, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, stop: (p) => background.stopByUser(p) });
+  const follow = new Follow({ helpers: agents.helpers, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, itemOf: (call) => feed?.itemOf(call), stop: (h) => agents.stopByUser(h) });
+  const watch = new Watch({ programs: background.programs, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, stop: (p) => background.stopByUser(p), follow, helpers: () => agents.on });
   const browse = new Browse({ root: () => ctx!.cwd, say: (m) => share?.say(m), secrets: () => hidden });
   const tree = new Trees({ root: () => ctx!.cwd, say: (m) => share?.say(m) }), finder = new Finder({ root: () => ctx!.cwd });
   pi.registerMessageRenderer(NEWS, (m, options, theme) => {
@@ -334,23 +340,24 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     return blockView([...look.newsBlock(said), ...(more.length > 0 ? [null, ...more.map((l) => (l ? { parts: [{ text: l, role: "dim" as const }] } : null))] : [])], theme as unknown as Theme) as never;
   });
   pi.registerCommand("ps", {
-    description: "Commands in the background: see their output, stop them",
+    description: "Commands in the background and helpers: see what they do, stop them",
     handler: async (_args: string, c: ExtensionCommandContext) => {
       ctx = c;
-      const list = () => background.programs.list(), stop = (p: Parameters<typeof background.stopByUser>[0]) => background.stopByUser(p);
+      const began = (x: Shown) => (isHelper(x) ? x.asked : x.started);
+      const list = (): Shown[] => [...background.programs.list(), ...agents.helpers.list()].sort((a, b) => began(a) - began(b)), stop = (x: Shown) => (isHelper(x) ? agents.stopByUser(x) : background.stopByUser(x));
       if (c.mode === "tui") {
         let tick: ReturnType<typeof setInterval> | undefined;
         await c.ui.custom<void>((tui, theme, keys, done) => {
           const redraw = () => tui.requestRender();
           tick = setInterval(redraw, 1000);
           background.redraw = redraw;
-          return psView({ theme: theme as unknown as Theme, keys: keys as never, rows: () => tui.terminal.rows, list, read: (p) => background.programs.read(p), stop, redraw, done: () => done() }) as never;
+          return psView({ theme: theme as unknown as Theme, keys: keys as never, rows: () => tui.terminal.rows, list, read: (x) => (isHelper(x) ? look.stepsText(agents.helpers.items(x)) : background.programs.read(x)), stop, redraw, done: () => done() }) as never;
         }).finally(() => { clearInterval(tick); background.redraw = undefined; });
         return;
       }
-      const all = background.programs.running();
+      const all = [...background.programs.running(), ...agents.helpers.running()];
       if (all.length === 0) { c.ui.notify(look.plainText(look.nothingRuns()), "info"); return; }
-      const labels = all.map((p) => look.newsLine("ended", p)), at = labels.indexOf((await c.ui.select("Stop one of the commands in the background?", labels)) ?? "");
+      const labels = all.map((x) => (isHelper(x) ? look.helperSaid(x) : look.newsLine("ended", x))), at = labels.indexOf((await c.ui.select(`Stop one of the ${all.some(isHelper) ? "helpers and commands" : "commands in the background"}?`, labels)) ?? "");
       if (at >= 0 && !(await stop(all[at]!))) c.ui.notify(`${all[at]!.id} couldn't be stopped`, "error");
     },
   });
@@ -376,6 +383,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (c.mode !== "tui" && c.mode !== "rpc") return;
     ctx = c;
     try { background.begin(c, e.reason); } catch { /* pi's own bash stays */ }
+    try { agents.begin(c, e.reason); } catch { /* pi works without helpers */ }
     const over = box[HANDOVER];
     box[HANDOVER] = undefined;
     const mine = e.reason === "reload" && over && over.session === c.sessionManager.getSessionId() && Date.now() - over.at < 120_000 ? over : undefined;
@@ -405,6 +413,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("session_shutdown", async (e) => {
     // The page hears that it's done before the connection ends.
     if (renewing) { renewing(); await new Promise((r) => setTimeout(r, 0)); }
+    try { await agents.close(e.reason); } catch { /* they end with the process */ }
     try { await background.close(e.reason); } catch { /* what still runs ends with the process */ }
     try {
       if (e.reason === "reload" && share && ctx) box[HANDOVER] = { session: ctx.sessionManager.getSessionId(), at: Date.now(), ms: feed?.ms ?? new Map(), questions: feed?.questions ?? [] };
@@ -415,7 +424,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     ctx = undefined;
   });
 
-  pi.on("input", safe((e) => { if (e.source !== "extension") tidy(); if (e.streamingBehavior === "steer") background.wrote(); }));
+  pi.on("input", safe((e) => { if (e.source !== "extension") tidy(); if (e.streamingBehavior === "steer") { background.wrote(); agents.wrote(); } }));
+  // Nothing is given back: that would change the prompt.
+  pi.on("before_agent_start", ((e: { systemPromptOptions?: unknown }) => { agents.prompted(e.systemPromptOptions); }) as never);
   pi.on("tool_call", ((e: { toolCallId: string; parentToolCallId?: string }) => { background.called(e.toolCallId, e.parentToolCallId); }) as never);
   pi.on("agent_start", safe((_e, c) => { ctx = c; background.working(true); if (!working) { working = true; at(); feed?.working(true); share?.sayState(); } tidy(); }));
   pi.on("agent_settled", safe((e, c) => {

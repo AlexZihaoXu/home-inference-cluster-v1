@@ -6,6 +6,8 @@ import { Browse } from "../src/browse.ts";
 import { Finder } from "../src/find.ts";
 import { Trees } from "../src/tree.ts";
 import { Feed } from "../src/feed.ts";
+import { Follow } from "../src/follow.ts";
+import { Helpers } from "../src/helpers.ts";
 import { Link, type Socket } from "../src/link.ts";
 import { plainText, type Block } from "../src/look.ts";
 import { Computer } from "../src/computer.ts";
@@ -103,6 +105,29 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   server.say({ t: "off", id: "8" });
   expect(await bye).toEqual({ t: "bye", why: "off" });
   expect(did.at(-1)).toBe("ended");
+});
+
+test("helpers: said that there can be some, and their list to a page that opens", async () => {
+  const helpers = new Helpers(), programs = new Programs();
+  let s!: Share;
+  const say = (m: any) => s.say(m), follow = new Follow({ helpers, say, open: () => true, secrets: () => [KEY], itemOf: () => undefined, stop: (h) => helpers.stop(h, "user") });
+  const made = share({ watch: new Watch({ programs, say, open: () => true, secrets: () => [KEY], stop: async () => true, follow, helpers: () => true }) });
+  s = made.s;
+  const hello = await server.until((m) => m.t === "hello");
+  expect(hello.can).toContain("agents");
+  while (!s.up) await sleep(5);
+  const first = server.until((m) => m.t === "agents");
+  server.say({ t: "open", viewer: "v" });
+  expect(await first).toEqual({ t: "agents", list: [] });
+  helpers.start({ prompt: `use ${KEY}`, call: "c", make: () => new Promise(() => {}) });
+  const state = server.until((m) => m.t === "state");
+  s.sayHelpers();
+  expect(await state).toMatchObject({ running: 1 });
+  const steps = server.until((m) => m.t === "agent");
+  server.say({ t: "look", id: "L", program: "a1" });
+  expect(await steps).toMatchObject({ to: "L", id: "a1", items: [{ kind: "user", text: expect.not.stringContaining(KEY) }] });
+  expect(await made.answer({ t: "end", id: "e9", program: "a9" })).toMatchObject({ ok: false, why: "unknown" });
+  await helpers.stopAll("closed");
 });
 
 test("the files of its folder: a tree that opens and closes folders, and a search; both end with the page", async () => {

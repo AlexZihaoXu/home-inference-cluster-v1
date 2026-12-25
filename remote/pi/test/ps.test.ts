@@ -1,0 +1,52 @@
+// How helpers look: in the conversation, and in /ps beside the commands.
+
+import { expect, test } from "bun:test";
+import "./pi.ts";
+import type { Helper } from "../src/helpers.ts";
+import * as look from "../src/look.ts";
+import type { Program } from "../src/programs.ts";
+const { psView } = await import("../src/ps.ts");
+
+const now = Date.now();
+const helper = (more: Partial<Helper> = {}): Helper => ({ id: "a1", prompt: "Find where a session is\nread", state: "running", asked: now - 42_000, started: now - 42_000, before: 0, steps: 4, read: { before: 20_000, now: 31_400 }, now: { name: "bash", tool: "shell", what: "grep -rn session src | head -n 50 and so on and so on and so on and so on" }, trail: [{ name: "read", what: "src/a.ts" }, { name: "bash", what: "ls none", failed: true }], call: "c", ...more });
+const { now: _, ...rest } = helper(), over = (more: Partial<Helper>): Helper => ({ ...rest, ended: now, ...more });
+const text = (b: look.Block) => look.plainText(b);
+
+test("in the conversation: one or two quiet lines, opened its last steps and what it gave back", () => {
+  expect(text(look.agentResult(look.drawn(helper()), false, ""))).toBe("● bash grep -rn session src | head -n 50 and so on and so on and so o…\n  a1: 4 steps, 42 s, 51k tokens");
+  expect(text(look.agentResult(look.drawn({ ...over({ state: "waiting", steps: 0, read: { before: 0, now: 0 } }) }), false, ""))).toBe("○ Waits for its turn\n  a1");
+  expect(text(look.agentResult(look.drawn(over({ state: "done" })), false, "It's in a.ts"))).toBe("✓ Done: 4 steps, 42 s, 51k tokens (a1)");
+  expect(text(look.agentResult(look.drawn(over({ state: "done" })), true, "It's in a.ts\n\nand b.ts"))).toBe("- read src/a.ts\n✗ bash ls none\n\n✓ Done: 4 steps, 42 s, 51k tokens (a1)\n\n  It's in a.ts\n\n  and b.ts");
+  expect(text(look.agentResult(look.drawn(over({ state: "failed", error: "400 bad" })), false, ""))).toBe("✗ Failed: 400 bad (4 steps, 42 s, 51k tokens) (a1)");
+  expect(text(look.agentResult(look.drawn(helper(), look.helperLine(helper())), false, "long text for the model"))).toBe("● Works in the background as a1 (/ps)");
+  expect(text(look.agentCall({ prompt: "Find it\nnow", agent: "scout" }, false))).toBe("agent scout Find it now");
+  expect(text(look.agentCall({ prompt: "Find it\n\nnow" }, true))).toBe("agent\nFind it\n\nnow");
+  expect(text(look.agentCall({}, false))).toContain("agent");
+  for (const h of [helper(), over({ state: "done" }), over({ state: "stopped" }), over({ state: "failed", error: "x" })]) expect(look.helperSaid(h)).not.toMatch(/[·!]/);
+  expect(look.helperSaid(over({ state: "stopped" }))).toBe("○ a1, Find where a session is read: stopped: 4 steps, 42 s, 51k tokens");
+});
+
+test("/ps has both, the newest that is at work first; opened it shows the steps, and x twice ends it", async () => {
+  const program: Program = { id: "bg-1", command: "npm run dev", cwd: "/", started: now - 60_000, log: "/tmp/x.log", child: undefined as never };
+  const h = helper(), done = over({ id: "a2", state: "done", prompt: "Other" }), stopped: string[] = [], read: string[] = [];
+  let closed = false;
+  const view = psView({
+    theme: { fg: (_: string, t: string) => t, bold: (t: string) => t } as never, rows: () => 40, list: () => [program, h, done], redraw: () => {}, done: () => { closed = true; }, stop: async (x) => { stopped.push(x.id); return true; },
+    read: (x) => { read.push(x.id); return look.stepsText([{ kind: "user", id: "u", at: 1, text: "The task", images: 0, from: "pi" }, { kind: "tool", id: "t", at: 2, name: "read", tool: "read", what: "a.ts", state: "ok" }, { kind: "text", id: "x", at: 3, text: "Found" }]); },
+    keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) },
+  });
+  const shown = () => view.render(100).join("\n");
+  expect(shown()).toContain("Helpers and commands in the background");
+  expect(shown().match(/(a1|bg-1|a2) /g)).toEqual(["a1 ", "bg-1 ", "a2 "]);
+  expect(shown()).toContain("4 steps, 42 s, 51k tokens: bash grep");
+  expect(shown()).toContain("steps");
+  view.handleInput("confirm");
+  expect(shown()).toMatch(/Task: The task[^]*✓ read a\.ts[^]*Found/);
+  view.handleInput("x");
+  expect(stopped).toEqual([]);
+  view.handleInput("x");
+  expect(stopped).toEqual(["a1"]);
+  view.handleInput("cancel");
+  view.handleInput("cancel");
+  expect(closed).toBe(true);
+});

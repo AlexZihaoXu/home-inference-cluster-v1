@@ -3,9 +3,10 @@
 
 import type { Program } from "./programs.ts";
 import type { Plan } from "./remove.ts";
-import { short, span, type MonitorNews, type News } from "./tell.ts";
+import { effort, short, span, taskOf, type MonitorNews, type News } from "./tell.ts";
+import { isOver, type Helper, type HelperState } from "./helpers.ts";
 import type { Monitor, Told } from "./monitor.ts";
-import { oneLine } from "./protocol.ts";
+import { oneLine, type Item } from "./protocol.ts";
 
 export type Role = "accent" | "text" | "muted" | "dim" | "success" | "warning" | "error";
 export interface Part { text: string; role: Role; bold?: boolean }
@@ -39,7 +40,7 @@ export function status(s: { up: boolean; gone: boolean; slow: boolean; ms: numbe
 // ---- commands in the background ----
 
 export const running = (n: number): Part[] => [part("muted", `${n} running`), part("dim", " (/ps)")];
-export const psTitle = (): Block => [title("Commands in the background")];
+export const psTitle = (helpers = false): Block => [title(helpers ? "Helpers and commands in the background" : "Commands in the background")];
 export const nothingRuns = (): Block => [title("Commands in the background"), null, muted("Nothing was started in the background in this session.")];
 export const noOutput = (): Block => [muted("It has written nothing yet.")];
 export const problem = (s: string): Block => [failed(s)];
@@ -90,6 +91,59 @@ export const closedLines = (all: readonly { id: string; command: string }[]): st
 /** Those lines with their marks in color. */
 export const newsBlock = (said: readonly string[]): Block => said.map((l) => ({ mark: part(l[0] === "✗" ? "error" : l[0] === "○" ? "warning" : "success", l[0] ?? " "), parts: [part("muted", l.slice(2))] }));
 export const otherBash = (): Block => [notNow("Commands in the background are off"), muted("Another package has brought its own bash. HIC leaves it as it is")];
+
+// ---- helpers ----
+
+/** One as it's kept in the result of its step: what is drawn of it, also when the session is opened again. */
+export interface Drawn { id: string; name?: string; state: HelperState; effort: string; now?: string; trail: { step: string; failed?: true }[]; error?: string; line?: string }
+export const drawn = (h: Helper, line?: string): Drawn => ({
+  id: h.id, ...(h.name ? { name: h.name } : {}), state: h.state, effort: effort(h), ...(h.now ? { now: stepLine(h.now) } : {}), trail: h.trail.map((t) => ({ step: stepLine(t), ...(t.failed ? { failed: true as const } : {}) })), ...(h.error ? { error: h.error } : {}), ...(line ? { line } : {}),
+});
+const stepLine = (s: { name: string; what: string }) => oneLine(`${s.name} ${s.what}`, 200);
+const helperMark = (state: HelperState): Part => (state === "done" ? part("success", "✓") : state === "failed" ? part("error", "✗") : state === "running" ? part("success", "●") : part("muted", "○"));
+/** One line, however long the step is. */
+const helperNow = (h: Pick<Drawn, "state" | "now">, room = 68) => short(h.state === "waiting" ? "Waits for its turn" : h.state === "stopping" ? "Stopping…" : (h.now ?? "Thinking"), room);
+const helperEnd = (h: Pick<Drawn, "state" | "effort" | "error">) => (h.state === "done" ? `Done: ${h.effort}` : h.state === "failed" ? `Failed: ${short(h.error ?? "", 200)} (${h.effort})` : `Stopped: ${h.effort}`);
+/** The call: which kind, and its task, whole when it's opened. */
+export const agentCall = (a: { prompt?: unknown; agent?: unknown; id?: unknown }, open: boolean): Block => {
+  const who = oneLine(a.id, 20) || oneLine(a.agent, 40), prompt = typeof a.prompt === "string" ? a.prompt : "";
+  return [row(part("text", "agent", true), ...(who ? [part("accent", ` ${who}`)] : []), ...(open ? [] : [part("text", ` ${oneLine(prompt, 120)}`)])), ...(open ? prompt.trim().split("\n").map((l) => (l.trim() ? text(l) : null)) : [])];
+};
+/** Its result: a line or two; opened, its last steps and what it gave back. */
+export function agentResult(d: Drawn, open: boolean, answer: string): Block {
+  const said = answer.replace(/\n\n\[Helper a\d+: [^\n]*\]$/, "").trim(); // the last line is for the model, and above in short
+  const steps: Block = d.trail.map((t) => ({ mark: part(t.failed ? "error" : "dim", t.failed ? "✗" : "-"), parts: [part("dim", t.step)] }));
+  const over = isOver(d), head: Block = d.line ? newsBlock([d.line]) : over ? [{ mark: helperMark(d.state), parts: [part("muted", `${helperEnd(d)} (${d.id})`)] }] : [{ mark: helperMark(d.state), parts: [part("muted", helperNow(d))] }, dim(d.state === "waiting" ? d.id : `${d.id}: ${d.effort}`)];
+  if (!open) return head;
+  return [...(over && steps.length > 0 ? [...steps, null] : steps), ...head, ...(over && said ? [null, ...said.split("\n").map((l) => (l.trim() ? text(l) : null))] : [])];
+}
+export const helperLine = (h: Helper): string => (h.state === "waiting" ? `○ Waits for its turn, in the background as ${h.id} (/ps)` : `● Works in the background as ${h.id} (/ps)`);
+export const helperMoved = (h: Helper): string => `○ Goes on in the background as ${h.id}, so that pi reads your message (/ps)`;
+export const helperSaid = (h: Helper): string => `${helperMark(h.state).text} ${h.id}, ${taskOf(h, 60)}: ${helperEnd(drawn(h)).replace(/^./, (l) => l.toLowerCase())}`;
+export const helpersClosedLines = (all: readonly { id: string; task: string }[]): string[] => all.map((h) => `○ ${h.id}, ${oneLine(h.task, 60)}: stopped when pi closed`);
+/** Two rows in /ps, as a command has them. */
+export const helperRow = (h: Helper, chosen: boolean, room: number): Part[][] => [
+  [part("accent", chosen ? "→ " : "  "), helperMark(h.state), part("muted", ` ${h.id.padEnd(5)} `), part(chosen ? "accent" : "text", taskOf(h, room))],
+  [part("muted", `${" ".repeat(10)}${isOver(h) ? short(helperEnd(drawn(h)), room) : h.state === "waiting" ? helperNow(drawn(h)) : short(`${effort(h)}: ${helperNow(drawn(h))}`, room)}`)],
+];
+export const oneHelper = (h: Helper, up: number, room = 60): Block => [{ mark: helperMark(h.state), parts: [part("muted", `${h.id}  `), part("text", taskOf(h, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : isOver(h) ? helperEnd(drawn(h)) : h.state === "waiting" ? helperNow(drawn(h)) : `Works: ${effort(h)}`), ...(h.name ? [dim(h.name)] : [])];
+/** What it did, as text: for /ps. */
+export function stepsText(items: readonly Item[]): string {
+  return items.flatMap((i) => {
+    switch (i.kind) {
+      case "user": return [`Task: ${i.text}`, ""];
+      case "text": return [i.text.trim(), ""];
+      case "note": return [i.text, ""];
+      case "tool": return [`${i.state === "error" ? "✗" : i.state === "ok" ? "✓" : "●"} ${stepLine(i)}`];
+      default: return [];
+    }
+  }).join("\n");
+}
+export const otherAgent = (): Block => [notNow("Helpers of HIC are off"), muted("Another package has its own tool named agent, which stays as it is")];
+export const askKinds = (folder: string, names: readonly string[]): { title: string; text: string } => ({
+  title: "Use this project's own kinds of helpers?",
+  text: `The files in ${folder} say what these helpers are told and which tools they have: ${names.map((n) => oneLine(n, 40)).slice(0, 12).join(", ")}${names.length > 12 ? `, and ${names.length - 12} more` : ""}. Whoever wrote the project wrote them. You're asked again when one of them changes.`,
+});
 
 // ---- above the editor, until the next message ----
 

@@ -1,7 +1,8 @@
 // The pi side of commands in the background, with real programs and a pretend pi: its bash tool does here what pi's does with the
 // way it's given to run a command (the real one is tried in containers).
 
-import { afterEach, expect, mock, test } from "bun:test";
+import "./pi.ts";
+import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,26 +12,6 @@ import { sleep } from "../src/programs.ts";
 import * as tell from "../src/tell.ts";
 
 type Json = Record<string, any>;
-mock.module("@earendil-works/pi-tui", () => ({ visibleWidth: (s: string) => s.length, wrapTextWithAnsi: (s: string) => [s], truncateToWidth: (s: string, n: number) => s.slice(0, n) }));
-mock.module("@earendil-works/pi-coding-agent", () => ({
-  getShellConfig: (path?: string) => ({ shell: path ?? "/bin/bash", args: ["-c"] }),
-  createBashToolDefinition: (cwd: string, o: Json = {}) => ({
-    name: "bash", label: "bash", description: "Execute a bash command.", promptSnippet: "Execute bash commands",
-    parameters: { type: "object", required: ["command"], properties: { command: { type: "string" }, timeout: { type: "number" } } },
-    async execute(_id: string, a: Json, signal: AbortSignal | undefined, update?: (r: Json) => void) {
-      if (!o.operations) return { content: [{ type: "text", text: "pi's own" }] };
-      let out = "";
-      try {
-        const r = await o.operations.exec(`${o.commandPrefix ? `${o.commandPrefix}\n` : ""}${a.command}`, cwd, { signal, timeout: a.timeout, env: process.env, onData: (b: Buffer) => { out += b; update?.({ content: [{ type: "text", text: out }] }); } });
-        if (r.exitCode === null) throw new Error("Command terminated without an exit code");
-        return { content: [{ type: "text", text: `${out || "(no output)"}${r.exitCode ? `\n\nCommand exited with code ${r.exitCode}` : ""}` }], ...(r.exitCode ? { isError: true } : {}) };
-      } catch (e) {
-        const m = (e as Error).message;
-        throw new Error(m === "aborted" ? `${out}\n\nCommand aborted` : m.startsWith("timeout:") ? `${out}\n\nCommand timed out after ${m.slice(8)} seconds` : m);
-      }
-    },
-  }),
-}));
 const { Background, NEWS } = await import("../src/background.ts");
 
 const all: { close: () => Promise<void> }[] = [];

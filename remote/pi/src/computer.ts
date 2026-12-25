@@ -1,5 +1,5 @@
-// What is kept beside the package: this computer's number, which sessions are shared, and the switches for sending only what's new and for
-// commands in the background.
+// What is kept beside the package: this computer's number, which sessions are shared, which projects' kinds of helpers
+// the user agreed to, and the switches for sending only what's new, for commands in the background and for helpers.
 
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -8,7 +8,8 @@ import { dirname } from "node:path";
 
 /** `person`: whose HIC it was, by the server's number of them; "" when it was never reached. */
 export interface Shared { id: string; server: string; person: string }
-interface Kept { device: string; machine: string; shared?: Shared[]; threads?: boolean; background?: boolean | { after: number } }
+interface Kept { device: string; machine: string; shared?: Shared[]; threads?: boolean; background?: boolean | { after: number }; helpers?: boolean; /** Projects whose kinds of helpers the user agreed to (agents.ts), and a hash of their files. */ agents?: Agreed[] }
+interface Agreed { folder: string; hash: string }
 
 /** So many sessions are remembered, the last ones. */
 const MOST = 200;
@@ -35,12 +36,13 @@ export class Computer {
     let o: unknown;
     try { o = JSON.parse(readFileSync(this.file, "utf8")); } catch { /* none yet, or broken */ }
     const k = (o !== null && typeof o === "object" ? o : {}) as Partial<Kept>;
-    const b = k.background, more = { ...(k.threads === false ? { threads: false } : {}), ...(b === false || (b && typeof b === "object" && typeof b.after === "number") ? { background: b } : {}) };
+    const b = k.background, more = { ...(k.threads === false ? { threads: false } : {}), ...(k.helpers === false ? { helpers: false } : {}), ...(b === false || (b && typeof b === "object" && typeof b.after === "number") ? { background: b } : {}) };
     const device = typeof k.device === "string" ? k.device : "";
     // Files that were copied to another computer: that one gets a number of its own.
     if (!device || k.machine !== this.mark(device)) return { device: "", machine: "", ...more };
     const shared = (Array.isArray(k.shared) ? k.shared : []).filter((s) => [s?.id, s?.server, s?.person].every((x) => typeof x === "string"));
-    return { device, machine: k.machine, ...(shared.length > 0 ? { shared } : {}), ...more };
+    const agents = (Array.isArray(k.agents) ? k.agents : []).filter((a) => typeof a?.folder === "string" && typeof a.hash === "string");
+    return { device, machine: k.machine, ...(shared.length > 0 ? { shared } : {}), ...(agents.length > 0 ? { agents } : {}), ...more };
   }
   private write(k: Kept): void {
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
@@ -59,6 +61,15 @@ export class Computer {
   background(): number | undefined {
     const b = this.read().background;
     return b === false ? undefined : Math.max(1, typeof b === "object" ? b.after : 150) * 1000;
+  }
+
+  /** Whether pi can have helpers (agent.ts). `"helpers": false` in the file turns them off. */
+  helpers(): boolean { return this.read().helpers !== false; }
+  agreed(folder: string, hash: string): boolean { return this.read().agents?.some((a) => a.folder === folder && a.hash === hash) === true; }
+  agree(folder: string, hash: string): void {
+    this.device();
+    const k = this.read();
+    this.write({ ...k, agents: [...(k.agents ?? []).filter((a) => a.folder !== folder), { folder, hash }].slice(-MOST) });
   }
 
   /** This computer's number: by chance, so that it says nothing about it. */

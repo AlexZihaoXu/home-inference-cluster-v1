@@ -1,0 +1,319 @@
+// The tool `agent`: helpers for pi, each a session of pi's own inside this process, with nothing in it but what it gets here. A helper
+// has the main session's tools and calls each through it, as if a tool of the main session had: so whoever judges calls there, such as
+// an extension with permission rules, judges these too, and a helper can do nothing that the main session can't.
+
+import { join } from "node:path";
+import {
+  createAgentSession, createBashToolDefinition, CONFIG_DIR_NAME, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager,
+  type ExtensionAPI, type ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
+import { Kinds, type Kind } from "./agents.ts";
+import { NEWS, type Post, type Said } from "./background.ts";
+import type { Computer } from "./computer.ts";
+import { Helpers, isOver, type HandedHelpers, type Helper, type Session } from "./helpers.ts";
+import type { Entry } from "./items.ts";
+import * as look from "./look.ts";
+import * as tell from "./tell.ts";
+import { SEARCH } from "./search.ts";
+import { shortFolder } from "./share.ts";
+import { blockView, type Theme } from "./view.ts";
+
+const NAME = "agent";
+/** What a helper doesn't get: ours for the main session, those that begin other agents or run other tools, and those that ask the user. */
+const NOT = new Set([NAME, "task_stop", "monitor", "artifact", "codemode", "tool_search", "task", "contact_supervisor"]), NEITHER = /subagent|^ask(?:_|$)|question/i;
+/** It makes room in its context before that: more would take one of the engine's few large places. */
+const CONTEXT = 190_000;
+/** Seconds: nobody sees a command hang in a helper. */
+const COMMAND = 600;
+/** A message moves a helper that has worked for so long; and how often its line is drawn again. */
+const SOON = 3000, EVERY = 1000;
+/** What was at work when pi was closed. */
+const CLOSED = "hic-helpers-closed";
+const OUR_SKILLS = new Set(["hic", "background-commands", "artifacts"]);
+
+interface Box { session: string; at: number; handed: HandedHelpers }
+const BOX = Symbol.for("hic.helpers.handover"), TOLD = Symbol.for("hic.helpers.told");
+const global = globalThis as unknown as { [BOX]?: Box | undefined; [TOLD]?: boolean };
+
+interface Asked { prompt: string; agent?: string; model?: string; run_in_background?: boolean; id?: string }
+type Json = Record<string, any>;
+type Result = { content: { type: "text"; text: string }[]; details?: unknown; isError?: boolean };
+interface Outcome { isError: boolean; result: Json }
+/** pi's ExtensionToolContext: what a tool can do besides. */
+export type Caller = ExtensionContext & { tools: readonly Json[]; executeTool: (name: string, args: unknown, o: { signal?: AbortSignal | undefined; onUpdate?: unknown }) => Promise<Outcome> };
+/** What the main session's prompt is made of. */
+interface Prompt { customPrompt?: string; appendSystemPrompt?: string; toolSnippets?: Record<string, string>; toolGuidelines?: Record<string, string[]>; contextFiles?: { path: string; content: string }[]; skills?: { name: string }[] }
+const record = (v: unknown): Json => (v !== null && typeof v === "object" ? (v as Json) : {});
+
+/** One that our own code asks for, such as a workflow. `label`: what the user reads instead of the task. `extra`: tools that only this one has; they run as they are, not through the main session. */
+export interface Wanted { prompt: string; label?: string; agent?: string; model?: string; call: string; signal?: AbortSignal | undefined; extra?: readonly Json[] }
+
+export interface AgentOptions {
+  computer: Computer; agentDir: string;
+  /** Tells pi that one is over (background.ts). */
+  post: (p: Post) => void;
+  /** Our tools are there: so is task_stop. */
+  there: () => void;
+  changed: (h: Helper, state: boolean) => void;
+}
+
+export class AgentTool {
+  readonly helpers = new Helpers();
+  /** This pi has the tool, and it's ours. */
+  on = false;
+  private readonly pi: ExtensionAPI;
+  private readonly o: AgentOptions;
+  private readonly kinds: Kinds;
+  private prompt: Prompt = {};
+  private session = "";
+  /** How to let go of those that somebody waits for. */
+  private readonly move = new Map<Helper, () => void>();
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+
+  constructor(pi: ExtensionAPI, o: AgentOptions) {
+    this.pi = pi;
+    this.o = o;
+    this.kinds = new Kinds({ agentDir: o.agentDir, agreed: (f, h) => o.computer.agreed(f, h), agree: (f, h) => o.computer.agree(f, h) });
+    this.helpers.on = this.events;
+    // pi draws the conversation again before it says that the session has started: the tool must be there by then.
+    if (global[BOX]) this.register([]);
+  }
+  private get events() {
+    return {
+      // Who stopped it knows. What /reload stopped is said by the package that comes after this one.
+      ended: (h: Helper) => { if (h.by === undefined) this.o.post(this.post(h)); },
+      changed: (h: Helper, state: boolean) => { if (isOver(h)) this.count(h); this.o.changed(h, state); },
+    };
+  }
+  private post(h: Helper): Post { return { id: h.id, said: look.helperSaid(h), text: tell.helperNews(h) }; }
+
+  // ---- pi's events ----
+
+  begin(c: ExtensionContext, reason: string): void {
+    const box = global[BOX];
+    global[BOX] = undefined;
+    // Print and JSON mode end when they're done, and so do the helpers of other packages.
+    if ((c.mode !== "tui" && c.mode !== "rpc") || !this.o.computer.helpers()) return;
+    if (this.pi.getAllTools().some((t) => t.name === NAME && t.description !== tell.agent([]).description)) {
+      if (!global[TOLD] && c.hasUI) c.ui.notify(look.plainText(look.otherAgent()), "info");
+      global[TOLD] = true;
+      return;
+    }
+    this.on = true;
+    this.session = c.sessionManager.getSessionId();
+    this.register(this.kinds.list(this.place(c)));
+    this.o.there();
+    if (box?.handed.v === 1 && reason === "reload" && box.session === c.sessionManager.getSessionId()) {
+      this.helpers.take(box.handed);
+      for (const h of this.helpers.list()) if (h.by === "reload") { this.o.post(this.post(h)); h.by = "closed"; }
+    } else this.again(c);
+  }
+  /** What was stopped when the session was closed is said once. */
+  private again(c: ExtensionContext): void {
+    let closed: { id: string; task: string }[] = [], most = 0;
+    const count = (id: unknown) => { const n = Number(/^a(\d+)$/.exec(String(id))?.[1]); if (n > most) most = n; };
+    for (const e of c.sessionManager.getBranch() as unknown as Entry[]) {
+      const d = record(e.message?.details ?? e.details);
+      count(record(d.agent).id);
+      if (e.type === "custom" && e.customType === CLOSED) { closed = (record(e.data).helpers as typeof closed) ?? []; for (const h of closed) count(h.id); }
+      if (e.type === "custom_message" && e.customType === NEWS && d.helpers) closed = [];
+    }
+    this.helpers.countFrom(most);
+    if (closed.length > 0) this.pi.sendMessage({ customType: NEWS, content: tell.helpersClosed(closed), display: true, details: { said: look.helpersClosedLines(closed), helpers: true } satisfies Said & { helpers: true } }, { triggerTurn: false });
+  }
+  /** None works on without the session it belongs to. */
+  async close(reason: string): Promise<void> {
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+    this.move.clear();
+    const all = this.helpers.running();
+    if (reason !== "reload") try { if (all.length > 0) this.pi.appendEntry(CLOSED, { helpers: all.map((h) => ({ id: h.id, task: tell.taskOf(h) })) }); } catch { /* they're stopped all the same */ }
+    await this.helpers.stopAll(reason === "reload" ? "reload" : "closed");
+    if (reason === "reload" && this.on && this.session) global[BOX] = { session: this.session, at: Date.now(), handed: this.helpers.hand() };
+    this.on = false;
+    this.helpers.on = {};
+  }
+  /** What the main session is told, for its helpers. */
+  prompted(options: unknown): void { this.prompt = record(options) as Prompt; }
+  /** The user wrote something while pi works: it's read as soon as the tools are done. */
+  wrote(): void { for (const h of this.move.keys()) this.later(SOON - (Date.now() - h.asked), () => this.move.get(h)?.()); }
+  private later(ms: number, f: () => void): void {
+    const t = setTimeout(() => { this.timers.delete(t); f(); }, Math.max(0, ms));
+    t.unref?.();
+    this.timers.add(t);
+  }
+  /** In pi's totals. */
+  private count(h: Helper): void {
+    const { usage, model } = h;
+    delete h.usage;
+    if (usage && usage.totalTokens > 0 && model) try { (this.pi as unknown as { appendUsage(r: object): void }).appendUsage({ kind: "helper", provider: model.provider, model: model.id, usage, note: h.name ?? h.id }); } catch { /* an older pi, or it's closed */ }
+  }
+
+  // ---- ending one ----
+
+  /** By the model: undefined if this isn't a helper's id. */
+  stopById(id: string): Promise<string> | undefined {
+    if (!this.on || !/^\s*a-?\d+\s*$/i.test(id)) return undefined;
+    const h = this.helpers.get(id);
+    if (!h) throw new Error(tell.noHelper(id.trim(), this.helpers.running()));
+    if (isOver(h)) return Promise.resolve(tell.helperOver(h));
+    return this.helpers.stop(h, "model").then(() => tell.helperStopped(h));
+  }
+  /** By the user, in /ps or HIC. The model is told, but not woken; one that it waits for tells it itself. */
+  async stopByUser(h: Helper): Promise<boolean> {
+    if (isOver(h)) return true;
+    const said = h.background;
+    const done = await this.helpers.stop(h, "user");
+    if (done && said && this.on) this.pi.sendMessage({ customType: NEWS, content: tell.helperByUser(h), display: true, details: { said: [look.helperSaid(h)], ids: [h.id] } satisfies Said }, { triggerTurn: false });
+    return done;
+  }
+
+  // ---- the tool ----
+
+  private place(c: ExtensionContext) {
+    const files = shortFolder(join(c.cwd, CONFIG_DIR_NAME, "agents"));
+    return { folder: c.cwd, trusted: c.isProjectTrusted(), ...(c.hasUI ? { ask: (names: string[]) => { const q = look.askKinds(files, names); return c.ui.confirm(q.title, q.text); } } : {}) };
+  }
+
+  private register(all: readonly Kind[]): void {
+    const kinds = all.slice(0, 12).map((k) => `${k.name}: ${(k.about.length > 100 ? `${k.about.slice(0, 99)}…` : k.about).replace(/\.$/, "")}`);
+    this.pi.registerTool({
+      ...tell.agent(kinds),
+      // Neither scripts nor helpers can call it.
+      exposure: "model-only",
+      renderCall: (a: Asked, theme: Theme, context: unknown) => blockView(look.agentCall(record(a), record(context).expanded === true), theme, 0, false),
+      renderResult: (r: Result, options: { expanded: boolean }, theme: Theme) => {
+        const d = record(r.details).agent as look.Drawn | undefined, text = r.content[0]?.text ?? "";
+        return blockView([null, ...(d?.id ? look.agentResult(d, options.expanded, text) : look.problem(text))], theme, 0);
+      },
+      execute: (call: string, a: Asked, signal: AbortSignal | undefined, update: ((r: Result) => void) | undefined, ctx: Caller) => this.run(call, a, signal, update, ctx),
+    } as never);
+  }
+
+  private async run(call: string, a: Asked, signal: AbortSignal | undefined, update: ((r: Result) => void) | undefined, c: Caller): Promise<Result> {
+    if (!this.on) throw new Error("Helpers are off.");
+    if (typeof a.prompt !== "string" || !a.prompt.trim()) throw new Error("prompt is empty: write the helper's whole task into it.");
+    const { helpers } = this, before = a.id?.trim() ? helpers.get(a.id) : undefined;
+    if (a.id?.trim() && !before?.memory) throw new Error(tell.noHelper(a.id.trim(), helpers.list().filter((h) => h.memory)));
+    if (before && !isOver(before)) throw new Error(tell.stillWorks(before));
+    const make = await this.recipe(a, before, c);
+    if (signal?.aborted) throw new Error("Aborted");
+    // Another call may have asked the same one meanwhile.
+    if (before && !isOver(before)) throw new Error(tell.stillWorks(before));
+    if (helpers.full) throw new Error(tell.tooManyHelpers(helpers.running().length));
+    const order = { prompt: a.prompt, call, name: make.kind?.name, background: a.run_in_background === true, make: make.session };
+    if (before) helpers.again(before, order);
+    const h = before ?? helpers.start(order);
+    if (order.background) return this.say(h, tell.working(h), look.helperLine(h));
+    return this.wait(h, signal, update);
+  }
+  private say(h: Helper, text: string, line?: string): Result { return { content: [{ type: "text", text }], details: { agent: look.drawn(h, line) } }; }
+
+  /** For our own code: it waits for its turn among all others, and this for its end. How it went is in `state`, `answer` and `error`; only what is
+   * wrong with the order itself is thrown. `c` is what a tool gets as it's called. There is no limit here to how many may wait. */
+  async ask(w: Wanted, c: Caller): Promise<Helper> {
+    if (!this.on) throw new Error("Helpers are off.");
+    const make = await this.recipe({ prompt: w.prompt, ...(w.agent ? { agent: w.agent } : {}), ...(w.model ? { model: w.model } : {}) }, undefined, c, w.extra);
+    if (w.signal?.aborted || !this.on) throw new Error("Aborted");
+    const h = this.helpers.start({ prompt: w.prompt, label: w.label, call: w.call, name: make.kind?.name, make: make.session }), stop = () => { void this.helpers.stop(h, "user"); };
+    w.signal?.addEventListener("abort", stop, { once: true });
+    try { await this.helpers.wait(h); } finally { w.signal?.removeEventListener("abort", stop); }
+    return h;
+  }
+
+  /** Until it's over, or the user writes something. */
+  private async wait(h: Helper, signal: AbortSignal | undefined, update: ((r: Result) => void) | undefined): Promise<Result> {
+    const { helpers } = this, over = helpers.wait(h).then(() => "over" as const);
+    const away = new Promise<"away">((r) => { this.move.set(h, () => { if (isOver(h) || h.state === "stopping") return; this.move.delete(h); h.background = true; r("away"); }); });
+    const show = () => { try { update?.(this.say(h, "")); } catch { /* only the terminal */ } };
+    const stop = () => { void helpers.stop(h, "user"); }, tick = setInterval(show, EVERY);
+    tick.unref?.();
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      if (signal?.aborted) stop();
+      show();
+      if ((await Promise.race([over, away])) === "away") { this.o.changed(h, true); return this.say(h, tell.letGo(h), look.helperMoved(h)); }
+      return { ...this.say(h, tell.result(h)), ...(h.state === "done" ? {} : { isError: true }) };
+    } finally {
+      clearInterval(tick);
+      signal?.removeEventListener("abort", stop);
+      this.move.delete(h);
+    }
+  }
+
+  // ---- a helper's session ----
+
+  /** What it's made of. All that can be wrong with the call is found here, before it's in the list. */
+  private async recipe(a: Asked, before: Helper | undefined, c: Caller, extra: readonly Json[] = []): Promise<{ kind?: Kind; session: (h: Helper) => Promise<Session> }> {
+    const place = this.place(c), name = a.agent?.trim() || before?.name;
+    const kind = name ? await this.kinds.find(name, place) : undefined;
+    if (kind === "no") throw new Error(tell.notAgreed(name!));
+    if (name && !kind) throw new Error(tell.noKind(name, this.kinds.list(place).map((k) => k.name)));
+    const asked = a.model?.trim() ? this.model(a.model, c) : undefined;
+    if (a.model?.trim() && !asked) throw new Error(tell.noModel(a.model, c.modelRegistry.getAvailable().map((m) => `${m.provider}/${m.id}`)));
+    // A file may be from another computer, with other models.
+    const had = before?.model && c.modelRegistry.find(before.model.provider, before.model.id);
+    const model = asked ?? had ?? (kind?.model ? this.model(kind.model, c) : undefined) ?? c.model;
+    if (!model) throw new Error("There is no model for a helper.");
+    return { ...(kind ? { kind } : {}), session: (h) => this.build(h, kind, model, c, extra) };
+  }
+  private model(name: string, c: ExtensionContext) {
+    const n = name.trim().toLowerCase(), all = c.modelRegistry.getAvailable();
+    return all.find((m) => `${m.provider}/${m.id}`.toLowerCase() === n) ?? all.find((m) => m.id.toLowerCase() === n && m.provider === c.model?.provider) ?? all.find((m) => m.id.toLowerCase() === n) ?? all.find((m) => m.name?.toLowerCase() === n);
+  }
+
+  private async build(h: Helper, kind: Kind | undefined, model: NonNullable<ExtensionContext["model"]>, c: Caller, extra: readonly Json[]): Promise<Session> {
+    const { agentDir } = this.o, { cwd } = c, p = this.prompt;
+    // The user's settings, without what they'd load, and nothing of it is written.
+    const settings = SettingsManager.inMemory({ ...record(this.pi.getSettings()), packages: [], extensions: [], skills: [], prompts: [], themes: [], cacheWarming: "off" } as never);
+    const loader = new DefaultResourceLoader({
+      cwd, agentDir, settingsManager: settings, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+      // As the main session has them: what the user trusts was decided there.
+      agentsFilesOverride: () => ({ agentsFiles: p.contextFiles ?? [] }),
+      skillsOverride: () => ({ skills: (p.skills ?? []).filter((s) => !OUR_SKILLS.has(s.name)) as never[], diagnostics: [] }),
+      systemPromptOverride: () => p.customPrompt || undefined,
+      appendSystemPromptOverride: () => [p.appendSystemPrompt, tell.HELPER, kind?.text].filter((s): s is string => !!s),
+    });
+    await loader.reload();
+    const memory = (h.memory as SessionManager | undefined) ?? SessionManager.inMemory(cwd), tools = [...this.tools(kind, c), ...extra];
+    h.memory = memory as never;
+    h.model = { provider: model.provider, id: model.id };
+    const { session } = await createAgentSession({
+      cwd, agentDir, modelRuntime: await this.runtime(c), model: { ...model, contextWindow: Math.min(model.contextWindow, CONTEXT) }, thinkingLevel: (kind?.thinking ?? c.thinkingLevel) as never,
+      tools: tools.map((t) => t.name as string), customTools: tools as never, resourceLoader: loader, sessionManager: memory, settingsManager: settings,
+    });
+    return { subscribe: (f) => session.subscribe(f as never), prompt: (text) => session.prompt(text, { expandPromptTemplates: false }), abort: () => session.abort(), dispose: () => session.dispose() };
+  }
+  /** The main session's own: with its providers, ours among them, and its keys. */
+  private async runtime(c: ExtensionContext): Promise<ModelRuntime> {
+    const { runtime } = c.modelRegistry as unknown as { runtime?: ModelRuntime };
+    if (typeof runtime?.streamSimple === "function") return runtime;
+    const own = await ModelRuntime.create({ authPath: join(this.o.agentDir, "auth.json"), modelsPath: join(this.o.agentDir, "models.json") });
+    for (const id of c.modelRegistry.getRegisteredProviderIds()) {
+      const native = c.modelRegistry.getRegisteredNativeProvider(id), config = native ? undefined : c.modelRegistry.getRegisteredProviderConfig(id);
+      if (native) own.registerNativeProvider(native); else if (config) own.registerProvider(id, config);
+    }
+    return own;
+  }
+
+  /** Those that the main session has right now, and of these the ones in the kind's file. */
+  private tools(kind: Kind | undefined, c: Caller): Json[] {
+    const has = new Set(this.pi.getActiveTools()), wants = kind?.tools && new Set(kind.tools);
+    const call = async (name: string, args: Json, signal: AbortSignal | undefined, onUpdate: unknown) => {
+      const r = await c.executeTool(name, args, { signal, onUpdate });
+      return { ...r.result, content: r.result.content ?? [], ...(r.isError ? { isError: true } : {}) };
+    };
+    const more = has.has("bash") && wants ? Object.values(SEARCH).filter((s) => wants.has(s.name) && !has.has(s.name)).map(({ command, ...s }) => ({
+      ...s, promptSnippet: s.description.split(". ")[0], execute: (_id: string, args: Json, signal: AbortSignal | undefined, onUpdate: unknown) => call("bash", { command: command(args), timeout: COMMAND }, signal, onUpdate),
+    })) : [];
+    return [...more, ...c.tools.filter((t) => has.has(t.name) && !NOT.has(t.name) && !NEITHER.test(t.name) && (!wants || wants.has(t.name))).map((t) => {
+      const name = t.name as string, shell = name === "bash" || name === "powershell", ours = name === "bash" && record(t.parameters?.properties).run_in_background !== undefined;
+      const is = ours ? (createBashToolDefinition(c.cwd) as unknown as Json) : t, snippet = this.prompt.toolSnippets?.[name], rules = this.prompt.toolGuidelines?.[name];
+      return {
+        name, label: t.label ?? name, description: `${is.description}${shell ? ` It's ended after ${COMMAND / 60} minutes, unless timeout says otherwise. Never start a server or anything else that doesn't end.` : ""}`,
+        parameters: is.parameters, ...(t.prepareArguments ? { prepareArguments: t.prepareArguments } : {}), ...(t.executionMode ? { executionMode: t.executionMode } : {}), ...(snippet ? { promptSnippet: snippet } : {}), ...(rules ? { promptGuidelines: rules } : {}),
+        execute: (_id: string, args: Json, signal: AbortSignal | undefined, onUpdate: unknown) => call(name, shell && args.timeout === undefined ? { ...args, timeout: COMMAND } : args, signal, onUpdate),
+      };
+    })];
+  }
+}

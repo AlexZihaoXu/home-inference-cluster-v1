@@ -11,7 +11,7 @@ const plan: Plan = {
 };
 const program = (more: Partial<Program> = {}): Program => ({ id: "bg-1", command: "npm run dev -- --host", cwd: "/", started: 0, how: "asked", log: "/tmp/hic-bg-Ab12Cd/bg-1.log", child: undefined as never, ...more });
 const blocks: Record<string, look.Block> = {
-  ps: look.psTitle(), nothing: look.nothingRuns(), silent: look.noOutput(), problem: look.problem("bg-1 couldn't be stopped"), more: look.moreOf(1, 2), otherBash: look.otherBash(), one: look.oneProgram(program({ ended: 41_000, why: "exit", code: 0 }), 3), someone: look.otherPerson("Sam"),
+  ps: look.psTitle(), nothing: look.nothingRuns(), silent: look.noOutput(), problem: look.problem("bg-1 couldn't be stopped"), more: look.moreOf(1, 2), otherBash: look.otherBash(), otherAgent: look.otherAgent(), psBoth: look.psTitle(true), one: look.oneProgram(program({ ended: 41_000, why: "exit", code: 0 }), 3), someone: look.otherPerson("Sam"),
   first: look.sharing(url, "Sam"), bare: look.sharing(url, ""), notShared: look.notShared(), cantWrite: look.cantWrite("/a/state.json"),
   notReached: look.notReached(), stopped: look.stopped(), stoppedThere: look.stoppedThere(), elsewhere: look.removedElsewhere(), notSetUp: look.notSetUp(), noKey: look.noKey(host), other: look.otherServer(host), write: look.cantWrite("/a/hic/state.json"),
   ...Object.fromEntries(["key", "version", "limit", "busy", "off", "what"].map((c) => [c, look.refused(c)])), from: look.fromHic(), answered: look.answeredThere("In Redis"), halted: look.stoppedByHic(), removed: look.removed(plan, "all", [], true), plugin: look.removed({ ...plan, files: [] }, "plugin", [], false),

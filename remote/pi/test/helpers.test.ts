@@ -1,0 +1,107 @@
+// Helpers by themselves: whose turn it is, how each ends, and what is known of it.
+
+import { expect, test } from "bun:test";
+import { AT_ONCE, Helpers, isOver, tokensOf, type Helper, type Session } from "../src/helpers.ts";
+import { Memory, Pretend, type Json } from "./pi.ts";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function make(model: (s: Pretend, task: string) => Promise<void>) {
+  const helpers = new Helpers(), ended: string[] = [], states: string[] = [], sessions: Pretend[] = [];
+  helpers.on = { ended: (h) => ended.push(h.id), changed: (h, s) => { if (s) states.push(`${h.id} ${h.state}`); } };
+  const session = async (h: Helper) => { const memory = (h.memory ??= new Memory()), s = new Pretend({ sessionManager: memory, customTools: [{ name: "read", execute: async () => ({ content: [{ type: "text", text: "a file" }] }) }, { name: "bash", execute: async () => { throw new Error("blocked"); } }] }); s.prompt = async (t) => { (memory as Memory).add({ role: "user", content: t }); await model(s, t); }; sessions.push(s); return s as unknown as Session; };
+  let n = 0;
+  const start = (prompt: string, background = false) => helpers.start({ prompt, call: `c${++n}`, background, make: session });
+  return { helpers, ended, states, sessions, session, start };
+}
+
+test("so many at once, the rest in order; each gives its answer", async () => {
+  const go = new Map<string, () => void>();
+  const t = make(async (s, task) => { await new Promise<void>((r) => go.set(task, r)); s.says(`did ${task}`); });
+  const all = ["1", "2", "3", "4", "5"].map((x) => t.start(x));
+  await sleep(5);
+  expect(all.map((h) => h.state)).toEqual(["running", "running", "running", "waiting", "waiting"]);
+  expect(AT_ONCE).toBe(3);
+  go.get("2")!();
+  await t.helpers.wait(all[1]!);
+  await sleep(5);
+  expect(all.map((h) => h.state)).toEqual(["running", "done", "running", "running", "waiting"]);
+  for (const x of ["1", "3", "4"]) go.get(x)!();
+  await sleep(5);
+  go.get("5")!();
+  await t.helpers.wait(all[4]!);
+  expect(all.map((h) => h.answer)).toEqual(["did 1", "did 2", "did 3", "did 4", "did 5"]);
+  expect(t.sessions.every((s) => s.disposed)).toBe(true);
+  expect(t.ended).toEqual([]); // each was waited for
+});
+
+test("what it does: steps, the one it's at, tokens, and what its model used", async () => {
+  let seen: Json = {};
+  const t = make(async (s) => { await s.calls("read", { path: "a.ts" }); s.tell({ type: "tool_execution_start", toolCallId: "x", toolName: "bash", args: { command: "ls" } }); seen = { ...h.now, items: t.helpers.items(h) }; s.tell({ type: "tool_execution_end", toolCallId: "x", toolName: "bash", isError: true }); s.says("the answer"); });
+  const h = t.start("look", true);
+  await t.helpers.wait(h);
+  expect(seen).toMatchObject({ name: "bash", what: "ls", items: [{ kind: "user", text: "look" }, { kind: "tool", state: "ok" }] });
+  expect([h.steps, h.now, tokensOf(h), h.usage?.totalTokens, h.usage?.cost.total]).toEqual([2, undefined, 1000, 1500, 4]);
+  expect(h.trail).toEqual([{ name: "read", what: "a.ts" }, { name: "bash", what: "ls", failed: true }]);
+  expect(t.helpers.items(h).map((i) => i.kind)).toEqual(["user", "tool", "text"]);
+  expect(t.ended).toEqual(["a1"]);
+});
+
+test("an error anywhere is its result, and nothing else ends with it", async () => {
+  const t = make(async (s, task) => {
+    if (task === "throws") throw new Error("the wire broke");
+    if (task === "provider") s.says("", { stopReason: "error", errorMessage: "400 bad" });
+    if (task === "long") s.says("a part", { stopReason: "length" });
+  });
+  const [a, b, c, d] = ["throws", "provider", "nothing", "long"].map((x) => t.start(x));
+  await Promise.all([a, b, c, d].map((h) => t.helpers.wait(h!)));
+  expect([a, b, c].map((h) => [h!.state, h!.error])).toEqual([["failed", "the wire broke"], ["failed", "400 bad"], ["failed", "it ended without an answer"]]);
+  expect([d!.state, d!.answer]).toEqual(["done", "a part\n[Its answer ends here, as it was longer than its model can write]"]);
+  const broken = t.helpers.start({ prompt: "x", call: "c", make: async () => { throw new Error("no session"); } });
+  await t.helpers.wait(broken);
+  expect(broken).toMatchObject({ state: "failed", error: "no session" });
+  // Whoever is told of it may throw too.
+  t.helpers.on = { ended: () => { throw new Error("x"); }, changed: () => { throw new Error("y"); } };
+  const h = t.start("long", true);
+  await t.helpers.wait(h);
+  expect(h.state).toBe("done");
+});
+
+test("stopped: one at work, one that waits, one that doesn't listen; and asked again it goes on", async () => {
+  let deaf = false;
+  const t = make(async (s, task) => { if (deaf) await new Promise(() => {}); else if (task === "more") s.says("the rest"); else await s.waits(); });
+  const all = ["1", "2", "3", "4"].map((x) => t.start(x, true));
+  await sleep(5);
+  await t.helpers.stop(all[3]!, "model");
+  expect([all[3]!.state, all[3]!.started, t.sessions.length]).toEqual(["stopped", undefined, 3]);
+  await t.helpers.stop(all[0]!, "user");
+  expect(all[0]).toMatchObject({ state: "stopped", answer: "half of it", by: "user" });
+  const memory = all[0]!.memory;
+  t.helpers.again(all[0]!, { prompt: "more", call: "c9", make: t.session });
+  await t.helpers.wait(all[0]!);
+  expect([all[0]!.state, all[0]!.answer, all[0]!.call, all[0]!.memory === memory, t.helpers.list().at(-1)!.id]).toEqual(["done", "the rest", "c9", true, "a1"]);
+  expect(t.helpers.items(all[0]!).filter((i) => i.kind === "user")).toHaveLength(2);
+  deaf = true;
+  const h = t.start("deaf"), at = Date.now();
+  await sleep(5);
+  await t.helpers.stop(h, "user");
+  expect(h.state).toBe("stopped");
+  expect(Date.now() - at).toBeGreaterThan(2900);
+  await t.helpers.stopAll("closed");
+  expect(t.helpers.running()).toEqual([]);
+});
+
+test("all of them end at once, those that wait don't begin first; the oldest are let go of; numbers go on", async () => {
+  const t = make(async (s, task) => { if (task === "w") await s.waits(); else s.says("ok"); });
+  t.helpers.countFrom(7);
+  for (let i = 0; i < 20; i++) t.start("w");
+  expect(t.helpers.full).toBe(true);
+  await sleep(5);
+  await t.helpers.stopAll("closed");
+  expect(t.sessions).toHaveLength(3);
+  for (let i = 0; i < 5; i++) await t.helpers.wait(t.start("x"));
+  expect([t.helpers.list().length, t.helpers.list().at(-1)!.id, t.helpers.list().every(isOver)]).toEqual([20, "a32", true]);
+  const next = new Helpers();
+  next.take(t.helpers.hand());
+  expect([next.list().length, next.get(" A-32 ")!.id, next.get("bg-1")]).toEqual([20, "a32", undefined]);
+  expect(next.start({ prompt: "p", call: "c", make: t.session }).id).toBe("a33");
+});
