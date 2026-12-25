@@ -40,7 +40,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0.
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [helpers](#helpers).
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -48,15 +48,17 @@ pi says:
 | `t` | Fields | When |
 |---|---|---|
 | `hello` | `v: 1`, `key`, `device {id, name, os}`, `session {id, name, folder, after}`, `state`, `facts`, `replies`, `can` | first; again after a reconnect |
-| `state` | `state: "working" \| "question" \| "idle"`, `since` | `question`: a dialog waits. `idle`: your turn or finished, `ended: "done" \| "stopped" \| "error"`. `running`: how many commands run in the background, since 1.4.0. `room: true`: pi summarizes the conversation |
+| `state` | `state: "working" \| "question" \| "idle"`, `since` | `question`: a dialog waits. `idle`: your turn or finished, `ended: "done" \| "stopped" \| "error"`. `running`: how many commands run in the background, since 1.4.0, and helpers that aren't done. `room: true`: pi summarizes the conversation |
 | `facts` | `model`, `level`, `context {used, size}`, `name` | when one changes |
 | `snap` | `to` (viewer), `n`, `items[]`, `more`, `last` | the answer to `open`, in parts of at most 200 KB |
 | `item` | `item` | a new item, or a whole new state of one with the same `id` |
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
 | `programs` | `list [{id, command, state, ms, code, left, watched}]` | the commands in the background, all of them: when a page opens, and when one begins, ends or is over |
+| `agents` | `list [{id, name, task, state, ms, steps, tokens, now {tool, what}, background, call}]` | pi's [helpers](#helpers), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
 | `waits` | `list [{text, cut, files}]` | the messages from HIC that pi hasn't begun with, the last 20, `files` as names, since 1.14.0: when a page opens, and when one is added or read. So a page that is loaded anew still shows them |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
+| `agent` | `to`, `id`, `items[]`, `cut`, `gone` | what a helper did, the answer to `look`: all of it each time |
 | `file` | `to`, and `folder`, `text`, `picture` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
 | `tree` | `to`, `folders [{path, fresh, list, gone, more, none}]` | what is in the open folders of a tree, then what changes ([below](#tree)) |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
@@ -77,12 +79,12 @@ The server says:
 | `stop` | `id` | like Escape |
 | `interrupt` | `id` | stops it too, and gives it at once the messages from HIC that waited, in their order. pi would put them into the input on its screen; the package takes them out of there. Without one that waits, or while pi makes room, it does nothing. Only if `can` has `interrupt` |
 | `name` | `id`, `text` | a new name for the session; pi's own name changes. Only if `can` has `name` |
-| `look` / `unlook` | `id`, and `program` with `look` | a page opened or closed the output of a command in the background. Only if `can` has `programs` |
+| `look` / `unlook` | `id`, and `program` with `look` | a page opened or closed the output of a command in the background, or the steps of a helper, by its id. Only if `can` has `programs`, or `agents` |
 | `look` | `id`, `path` | a page opened a file or folder ("" is the session's own); `unlook` ends it. Only if `can` has `browse`, as `give` |
 | `tree` | `id`, `open [path]` | these folders are open in a page's tree now, besides the session's own; again with the same `id` when others are. `unlook` ends it. Only if `can` has `tree`, as `find` |
 | `find` | `id`, `words` | files by a part of their name; `unlook` calls it off, and then there is no `ack` |
 | `give` | `id`, `to`, and `path` or `item` and `n` | bring a picture of the folder, or the nth of an item, to `POST /v1/remote/files/TO` |
-| `end` | `id`, `program` | stop that command. The `ack` comes when it has ended |
+| `end` | `id`, `program` | stop that command or helper. The `ack` comes when it has ended |
 | `off` | `id` | end the sharing. |
 
 Items, in order, each with `id` and `at`, and `cut` when something of it was left out:
@@ -160,11 +162,20 @@ line that isn't over is held back while it could be the beginning of a secret, f
 `\r`. `gone`: there is no such command. At most 8 look at the same time.
 
 <a id="browse"></a>
+<a id="helpers"></a>
+**Helpers** are other agents that pi gives a task, each with a context of its own. The step in the conversation (a `tool` item with the name `agent`) says what one was asked and, while it
+works, what it does right now. Steps next to each other are one list, which folds once all of them are done. A step finds its helper by `call`; one that isn't in the list (any more) is a plain step.
+Helpers are also in the strip and the panel, with the commands, and are stopped there in the same way. Opening one shows its steps, live and with the parts of the conversation, but nothing in it can be answered.
+
+`state` is `waiting` (for its turn, as only a few work at once), `running`, `stopping`, `done`, `failed` or `stopped`; `ms` how long it works or worked. `task` and `now.what` are one line of at most 200 characters.
+Ids are never the same as those of commands. `agent` has the newest 100 items, at most 180 KB, and comes again when something changed, about once a second at most. `cut`: there were earlier ones; those that the page
+has already stay there. The server takes only the fields it knows, and leaves out questions. It keeps no list and no steps. What it gets from a package without `agents` in `can` it doesn't pass on.
+
 **Files of the session's folder** can be looked at, never changed. A path is relative to that folder; whatever leads out of it, also over a link, is `none` with `outside`. What is open follows the disk, which is asked once a
 second. `folder {list [{name, dir, size}], more}`: folders first, at most 1,000 entries. `text {from, del, add, size, fresh, whole, cut}` is a change to what the page has: at `from` take out `del` characters and put in `add`;
 `fresh` begins with nothing, `whole` says that it's all there now. Texts come in pieces of 64 KB up to 1 MB (`cut`: the file goes on). `picture {size, v}`: the page fetches it, again when `v` is another one.
 `none {why, size}`: `missing`, `outside`, `secret`, `denied`, `large`, `other` (neither text nor a picture), `failed`. Files that are there to hold secrets (`.env`, `*.pem`, what is in `.ssh` …) aren't shown; in others
-secrets are hidden as everywhere. Looks at files and at commands count together, at most 8. Of a link that leads out a list has only the name. A size is as it was when the folder last changed.
+secrets are hidden as everywhere. Looks at files, commands and helpers count together, at most 8. Of a link that leads out a list has only the name. A size is as it was when the folder last changed.
 
 <a id="tree"></a>
 **A tree of folders** is one stream for all that are open in a page (`remote/pi/src/tree.ts`): at most 200 besides the session's own, which always is, and 4 such pages of a session, apart from the 8 looks.
@@ -203,7 +214,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 ## The page and the server
 
 `GET /api/remote` (rows and which are live), `GET /api/remote/stream` (SSE: rows as they change), `GET /api/remote/:id/stream` (SSE:
-`snap`, `item`, `add`, `state`, `programs`, `commands`, `facts`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `GET /api/remote/:id/file?path=PATH` (SSE: `file`, `gone`), `GET /api/remote/:id/tree` (SSE: `tree`, `folders`, `gone`), `GET /api/remote/:id/picture?path=PATH` or `?item=ITEM&n=N`, `POST /api/remote/:id/{send,answer,stop,end,name,off,tree,find}`, `DELETE /api/remote/:id`
+`snap`, `item`, `add`, `state`, `programs`, `agents`, `commands`, `facts`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `GET /api/remote/:id/agent?agent=ID` (SSE: `agent`, `gone`), `GET /api/remote/:id/file?path=PATH` (SSE: `file`, `gone`), `GET /api/remote/:id/tree` (SSE: `tree`, `folders`, `gone`), `GET /api/remote/:id/picture?path=PATH` or `?item=ITEM&n=N`, `POST /api/remote/:id/{send,answer,stop,end,name,off,tree,find}`, `DELETE /api/remote/:id`
 (an offline row), `DELETE /api/remote/devices/:id` (its offline rows). `DELETE /v1/remote/device?id=ID` with the key and the id pi gave in
 `hello`: when HIC is removed from a computer. Its sessions end, its rows go.
 
@@ -216,10 +227,11 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
   `off`, `closed`, `removed` (the stream ends).
 - **The output of a command** is a stream of its own, so it ends with whoever looks: closing the page or the panel is enough. It also ends when pi's connection breaks
   off; the page asks again. Nothing of it or of the list is kept here: the server only knows how many run, while the session is live.
+- **The steps of a helper** are such a stream too, where each `agent {items, cut}` replaces what was there.
 - **A tree's stream** begins with `tree {id}` and the session's own folder; then come `folders {folders}`, as from pi. `tree {tree: ID, open}` says which others are open, all of them each time, and is answered at once. After a break
   there's a new id. `find {words}` gives `{hits, more}`, and is called off when the page ends the request. It's a POST so that no name stands in an address, which others on the way may write down.
 - **The other POSTs** answer once pi has: `send {text}`, `answer {item, choice}` or
-  `{item, text}`, `stop {}`, `end {program}` (once that command has ended), `name {name}`, `off {}` give `{ok: true}` (with `ran: true` for a slash command), or an error whose message is for people (409 refused or offline, 403 replies aren't
+  `{item, text}`, `stop {}`, `end {program}` or `end {agent}` (once that command or helper has ended), `name {name}`, `off {}` give `{ok: true}` (with `ran: true` for a slash command), or an error whose message is for people (409 refused or offline, 403 replies aren't
   allowed, 429 too many, 504 pi didn't answer).
 
 **Questions that can't be seen whole:** the server sets `there` too, and takes away options and input, when its own limits, or characters that
