@@ -1,7 +1,8 @@
 // The files of the session's folder as HIC's pages see them, only while somebody looks: a folder's list, a text in pieces, or a
 // picture. What is open follows what changes on the disk. Nothing here writes, and nothing outside of the folder is shown.
 
-import { open, readdir, realpath, stat } from "node:fs/promises";
+import { lstat, open, opendir, realpath, stat } from "node:fs/promises";
+import type { Stats } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { fit, type Said } from "./protocol.ts";
 import { Hider } from "./secrets.ts";
@@ -9,8 +10,8 @@ import { Hider } from "./secrets.ts";
 /** How often the disk is asked, and a page gets its next piece of a text. */
 const EVERY = 1000, PACE = 120;
 const PIECE = 64 * 1024;
-/** So much of a text is shown, and so many entries of a folder. */
-const TEXT = 1024 * 1024, ENTRIES = 1000;
+/** So much of a text is shown, and so many entries of a folder, the first of so many. */
+const TEXT = 1024 * 1024, ENTRIES = 1000, READ = 10_000;
 export const PICTURE = 20 * 1024 * 1024;
 const LOOKS = 8, PATH = 2000;
 
@@ -19,7 +20,7 @@ export interface Entry { name: string; dir?: true; size?: number }
 
 /** Files and folders that are there to hold passwords and keys. In others they're hidden one by one (secrets.ts). */
 const KEEPERS = /^(?:\.env(?:\.(?!example$|sample$|template$|dist$|defaults?$).*)?|.*\.(?:pem|key|p12|pfx|jks|keystore|kdbx?|ppk|asc|gpg|env)|id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|[._]netrc|\.pgpass|\.my\.cnf|\.htpasswd|\.npmrc|\.yarnrc\.yml|\.pypirc|\.git-credentials|\.vault-token|credentials(?:\.(?:json|ya?ml|toml|csv|db))?|(?:auth|secrets?|service[-_]?account.*|client_secret.*)\.(?:json|ya?ml|toml|txt)|\.terraform\.tfstate|.*\.tfstate(?:\.backup)?|\..*_history)$/i;
-const KEEPER_FOLDERS = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store"]);
+export const KEEPER_FOLDERS: ReadonlySet<string> = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store"]);
 export const keepsSecrets = (path: string): boolean => KEEPERS.test(basename(path)) || path.split(/[\\/]/).some((p) => KEEPER_FOLDERS.has(p.toLowerCase()));
 
 /** By its first bytes: a name can say anything. */
@@ -40,7 +41,8 @@ interface Look {
   /** From the beginning again. */
   anew: boolean;
 }
-export interface Place { path: string; dir: boolean; size: number; stamp: string }
+/** `id`: which one it is on the disk, `stamp`: and how it is. `at`: when it was changed. */
+export interface Place { path: string; dir: boolean; size: number; stamp: string; id: string; at: number }
 
 export interface BrowseOptions {
   /** The session's folder. */
@@ -51,8 +53,17 @@ export interface BrowseOptions {
 }
 
 const order = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+/** The order people expect, and always the same one. The page sorts in the same way (web/ui/src/remote/tree.ts). */
+export const inOrder = (a: string, b: string): number => order.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+/** A name that isn't plain couldn't be asked for: it goes to the page and back. */
+export const isName = (n: string): boolean => n.length <= 255 && !/[\p{C}/]/u.test(n);
+/** A path as the page makes them of names: each step goes down. "" is the folder itself. */
+export const isPath = (p: unknown): p is string => typeof p === "string" && p.length <= PATH && (p === "" || p.split("/").every((n) => n !== "" && n !== "." && n !== ".." && isName(n)));
 const pause = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms).unref?.(); });
-const why = (e: unknown): Why => { const c = (e as { code?: string } | null)?.code; return c === "EACCES" || c === "EPERM" ? "denied" : c === "ENOENT" || c === "ENOTDIR" || c === "ELOOP" ? "missing" : "failed"; };
+export const why = (e: unknown): Why => { const c = (e as { code?: string } | null)?.code; return c === "EACCES" || c === "EPERM" ? "denied" : c === "ENOENT" || c === "ENOTDIR" || c === "ELOOP" ? "missing" : "failed"; };
+
+/** Of a file or a folder: which one it is, and how it is. */
+export const marks = (s: Stats) => ({ id: `${s.dev}-${s.ino}`, stamp: `${s.ino}-${Math.round(s.mtimeMs * 1000)}-${s.size}` });
 
 /** Where a path leads, if that is in the session's folder. */
 export async function placeIn(folder: string, path: unknown): Promise<Place | Why> {
@@ -67,8 +78,28 @@ export async function placeIn(folder: string, path: unknown): Promise<Place | Wh
     const s = await stat(real);
     // Not a pipe or a device: opening one can wait for ever.
     if (!s.isDirectory() && !s.isFile()) return "other";
-    return { path: real, dir: s.isDirectory(), size: s.size, stamp: `${s.ino}-${Math.round(s.mtimeMs * 1000)}-${s.size}` };
+    return { path: real, dir: s.isDirectory(), size: s.size, at: s.mtimeMs, ...marks(s) };
   } catch (e) { return why(e); }
+}
+/** What is in a folder that placeIn found: folders first. Of a link it says only what is in the session's folder too. */
+export async function listIn(folder: string, path: string): Promise<{ list: Entry[]; more?: true }> {
+  const all: { name: string; dir: boolean; link: boolean; size?: number }[] = [];
+  let more = false;
+  for await (const d of await opendir(path, { bufferSize: 500 })) {
+    if (all.length >= READ) { more = true; break; }
+    if (isName(d.name)) all.push({ name: d.name, dir: d.isDirectory(), link: d.isSymbolicLink() }); else more = true;
+  }
+  for (const e of all.filter((e) => e.link).slice(0, ENTRIES)) {
+    const to = await placeIn(folder, join(path, e.name));
+    if (typeof to !== "string") Object.assign(e, to.dir ? { dir: true } : { size: to.size });
+  }
+  all.sort((a, b) => Number(b.dir) - Number(a.dir) || inOrder(a.name, b.name));
+  const list = all.slice(0, ENTRIES);
+  // Not all at once: pi asks the disk too.
+  for (let i = 0; i < list.length; i += 50) await Promise.all(list.slice(i, i + 50).map(async (e) => {
+    if (!e.dir && !e.link) try { const s = await lstat(join(path, e.name)); if (s.isFile()) e.size = s.size; } catch { /* it's gone */ }
+  }));
+  return { list: list.map(({ name, dir, size }) => (dir ? { name, dir } : size === undefined ? { name } : { name, size })), ...(more || all.length > ENTRIES ? { more: true } : {}) };
 }
 export async function readStart(path: string, most: number): Promise<Buffer> {
   const f = await open(path, "r");
@@ -120,7 +151,7 @@ export class Browse {
     if (typeof at === "string") { this.none(to, l, at); return; }
     if (at.stamp === l.stamp) return;
     if (at.dir) {
-      const folder = await this.list(at.path);
+      const folder = await listIn(this.o.root(), at.path);
       if (here()) { this.other(l, at.stamp); this.o.say({ t: "file", to, folder }); }
       return;
     }
@@ -163,18 +194,6 @@ export class Browse {
     if (add === "" && del === 0 && l.sent !== want) l.want = l.sent;
     this.o.say({ t: "file", to, text: { from, del, add, size: l.size, ...(l.begun ? {} : { fresh: true }), ...(l.sent === l.want ? { whole: true } : {}), ...(l.cut ? { cut: true } : {}) } });
     l.begun = true;
-  }
-
-  private async list(path: string): Promise<{ list: Entry[]; more?: true }> {
-    const all = (await readdir(path, { withFileTypes: true })).map((d) => ({ d, dir: d.isDirectory() }));
-    // Of a link only the disk knows.
-    for (const e of all.filter((e) => e.d.isSymbolicLink()).slice(0, ENTRIES)) try { e.dir = (await stat(join(path, e.d.name))).isDirectory(); } catch { /* it leads nowhere */ }
-    all.sort((a, b) => Number(b.dir) - Number(a.dir) || order.compare(a.d.name, b.d.name));
-    const list = await Promise.all(all.slice(0, ENTRIES).map(async ({ d, dir }): Promise<Entry> => {
-      if (dir) return { name: d.name, dir };
-      try { return { name: d.name, size: (await stat(join(path, d.name))).size }; } catch { return { name: d.name }; }
-    }));
-    return { list, ...(all.length > ENTRIES ? { more: true } : {}) };
   }
 
   private decode(b: Buffer, cut: boolean): string {

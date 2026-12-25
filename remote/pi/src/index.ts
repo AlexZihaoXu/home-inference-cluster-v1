@@ -13,6 +13,8 @@ import { MARK, textOf, type Entry, type Mark, type Message, type Result } from "
 import * as look from "./look.ts";
 import { Coming, Commands } from "./commands.ts";
 import { Browse } from "./browse.ts";
+import { Finder } from "./find.ts";
+import { Trees } from "./tree.ts";
 import { Computer } from "./computer.ts";
 import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
 import { provide } from "./provider.ts";
@@ -160,7 +162,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     });
     questions.wrap(c.ui as never);
     share = new Share({
-      setup, key, computer, feed: f, watch, browse, quiet: over !== undefined, again, ...(after ? { after } : {}),
+      setup, key, computer, feed: f, watch, browse, tree, finder, quiet: over !== undefined, again, ...(after ? { after } : {}),
       host: {
         session: { id: c.sessionManager.getSessionId(), name: () => pi.getSessionName() ?? "", folder: c.cwd },
         now,
@@ -324,6 +326,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   });
   const watch = new Watch({ programs: background.programs, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, stop: (p) => background.stopByUser(p) });
   const browse = new Browse({ root: () => ctx!.cwd, say: (m) => share?.say(m), secrets: () => hidden });
+  const tree = new Trees({ root: () => ctx!.cwd, say: (m) => share?.say(m) }), finder = new Finder({ root: () => ctx!.cwd });
   pi.registerMessageRenderer(NEWS, (m, options, theme) => {
     const said = (m.details as Said | undefined)?.said ?? [], more = options.expanded && typeof m.content === "string" ? m.content.split("\n") : [];
     return blockView([...look.newsBlock(said), ...(more.length > 0 ? [null, ...more.map((l) => (l ? { parts: [{ text: l, role: "dim" as const }] } : null))] : [])], theme as unknown as Theme) as never;

@@ -8,9 +8,9 @@ import { join } from "node:path";
 import { FakePi, type FakeOptions, normal } from "../../dev/fake-pi.ts";
 import { createApp, type App } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
-import { address, item, line } from "../src/remote/check.ts";
+import { address, folders, found, isPath, item, line } from "../src/remote/check.ts";
 import type { Times } from "../src/remote/hub.ts";
-import { MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, Meter } from "../src/remote/limits.ts";
+import { MAX_FINDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_TREES, Meter } from "../src/remote/limits.ts";
 import { MAX_ROWS, NEW_MS } from "../src/remote/rows.ts";
 import { fetchAs } from "./helpers.ts";
 
@@ -116,7 +116,8 @@ class Site {
       page: (row: string) => Page.open(f, `${this.base}/api/remote/${row}/stream`),
       output: (row: string, program: string) => Page.open(f, `${this.base}/api/remote/${row}/output?program=${program}`),
       file: (row: string, path: string) => Page.open(f, `${this.base}/api/remote/${row}/file?path=${encodeURIComponent(path)}`),
-      raw: (path: string) => f(this.base + path),
+      tree: (row: string) => Page.open(f, `${this.base}/api/remote/${row}/tree`),
+      raw: (path: string, init: RequestInit = {}) => f(this.base + path, init),
       list: () => Page.open(f, `${this.base}/api/remote/stream`),
       pi: async (session = "one", o: Partial<FakeOptions> = {}) => {
         const p = new FakePi({ url: this.base, key, pace: 0, session: { id: session, name: `Session ${session}`, folder: "~/x" }, ...o });
@@ -727,7 +728,7 @@ describe("the files of a session's folder", () => {
     const bob = s.person("Bob");
     expect((await get(bob, "path=p.png")).status).toBe(404);
     expect(ada.file(id, "p.png").then((p) => p.close())).resolves.toBeUndefined();
-    expect(bob.file(id, "p.png")).rejects.toThrow("404");
+    await expect(bob.file(id, "p.png")).rejects.toThrow("404");
     const place = s.app.carry.expect(ada.id);
     const bring = (key: string, body: Uint8Array<ArrayBuffer>) => fetch(`${s.base}/v1/remote/files/${place.id}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body }).then((r) => r.status);
     expect(await bring(bob.key, PNG)).toBe(404);
@@ -746,10 +747,133 @@ describe("the files of a session's folder", () => {
     const { ada, id, get } = await setup({ can: ["name", "programs"] });
     const r = await get(ada, "path=p.png");
     expect([r.status, ((await r.json()) as Json).error.message]).toEqual([409, expect.stringContaining("update HIC on Fake PC")]);
-    expect(ada.file(id, "")).rejects.toThrow("409");
+    await expect(ada.file(id, "")).rejects.toThrow("409");
     const now = await setup(), all = await Promise.all(Array.from({ length: MAX_LOOKS }, () => now.ada.file(now.id, "")));
-    expect(now.ada.file(now.id, "")).rejects.toThrow("429");
+    await expect(now.ada.file(now.id, "")).rejects.toThrow("429");
     for (const p of all) p.close();
+  });
+});
+
+describe("a tree of the session's folder", () => {
+  const setup = async (o: Partial<FakeOptions> = {}, times: Partial<Times> = {}) => {
+    const s = new Site(times), ada = s.person("Ada"), pi = await ada.pi("one", o), id = rowOf(pi);
+    for (const p of ["src/a.ts", "src/deep/b.ts", "README.md"]) pi.file(p, "one\n");
+    return { s, ada, pi, id };
+  };
+  const treeOf = async (p: Page) => (await until(() => p.of("tree").length), p.of("tree").at(-1)!.id as string);
+  const told = (p: Page) => p.of("folders").flatMap((m) => m.folders as Json[]);
+
+  test("many folders in one stream, and only what changed; opening and closing goes with a request", async () => {
+    const { ada, pi, id } = await setup();
+    const p = await ada.tree(id), tree = await treeOf(p);
+    await until(() => told(p).length === 1);
+    expect(told(p)).toEqual([{ path: "", fresh: true, list: [{ name: "src", dir: true }, { name: "README.md", size: 4 }] }]);
+    expect((await post(ada, id, "tree", { tree, open: ["src", "src/deep", "nope"] })).body).toEqual({ ok: true });
+    await until(() => told(p).length === 4);
+    expect(told(p).slice(1)).toEqual([{ path: "src", fresh: true, list: [{ name: "deep", dir: true }, { name: "a.ts", size: 4 }] }, { path: "src/deep", fresh: true, list: [{ name: "b.ts", size: 4 }] }, { path: "nope", none: "missing" }]);
+    pi.file("src/a.ts", null);
+    await until(() => told(p).length === 5);
+    expect(told(p)[4]).toEqual({ path: "src", list: [], gone: ["a.ts"] });
+    // What pi says of a folder that isn't open goes nowhere.
+    await post(ada, id, "tree", { tree, open: ["src"] });
+    const to = [...pi.trees.keys()][0]!;
+    pi.say({ t: "tree", to, folders: [{ path: "src/deep", list: [{ name: "x" }] }, { path: "../x", fresh: true, list: [] }] });
+    pi.say({ t: "file", to, folder: { list: [] } });
+    pi.say({ t: "tree", to, folders: [{ path: "src", list: [{ name: "a/b" }, { name: "ok" }, { name: "\u202ex" }, 5] }] });
+    await until(() => told(p).length === 6);
+    expect(told(p)[5]).toEqual({ path: "src", list: [{ name: "ok" }] });
+    p.close();
+    await until(() => pi.trees.size === 0);
+    expect((await post(ada, id, "tree", { tree, open: [] })).status).toBe(404);
+  });
+
+  test("a page that can't keep up begins again with what is open; it ends when the connection breaks off", async () => {
+    const { s, ada, pi, id } = await setup();
+    let clock = 0;
+    for (const { conn } of s.app.remote["rooms"].values()) (conn as any).meter = new Meter(() => (clock += 1000)); // as if it took minutes
+    const { hostname, port } = new URL(s.base);
+    let text = "";
+    let ended = false;
+    const slow = await Bun.connect({ hostname, port: Number(port), socket: { data: (_s, d) => void (text += d.toString("latin1")), end: () => void (ended = true), close: () => void (ended = true) } });
+    slow.write(`GET /api/remote/${id}/tree HTTP/1.1\r\nHost: ${hostname}:${port}\r\nCookie: chat-session=${s.app.accounts.startSession(ada.id)}\r\nConnection: close\r\n\r\n`);
+    await until(() => /event: tree\ndata: \{"id":"\w+"\}/.test(text));
+    await post(ada, id, "tree", { tree: /"id":"(\w+)"/.exec(text)![1], open: ["src"] });
+    await until(() => text.includes('"path":"src"'));
+    slow.pause();
+    const [first] = pi.trees.keys();
+    const full = Array.from({ length: 1000 }, (_, i) => ({ name: `${"x".repeat(150)}${i}`, size: 1 }));
+    for (let i = 0; i < 200 && pi.trees.has(first!); i++) { pi.say({ t: "tree", to: first, folders: [{ path: "src", list: full }] }); await Bun.sleep(1); }
+    expect(pi.trees.has(first!)).toBe(false);
+    expect(s.app.remote.unread).toBeLessThan(1024);
+    // What was opened meanwhile is in the next one.
+    await post(ada, id, "tree", { tree: /"id":"(\w+)"/.exec(text)![1], open: ["src", "src/deep"] });
+    slow.resume();
+    await until(() => pi.trees.size === 1);
+    expect(pi.got.findLast((m) => m.t === "tree")).toMatchObject({ open: ["src", "src/deep"] });
+    await until(() => text.includes('"path":"src/deep"'));
+    pi.leave();
+    await until(() => ended);
+    expect(s.app.remote.unread).toBe(0);
+  }, 20_000);
+
+  test("files by a part of their name; what comes back is checked, and one that nobody waits for is called off", async () => {
+    const { ada, pi, id } = await setup();
+    const find = (words: unknown) => post(ada, id, "find", { words });
+    expect((await find("a.TS")).body).toEqual({ hits: ["src/a.ts"], more: false });
+    for (const bad of ["", "  ", 5, undefined, "x".repeat(201)]) expect((await find(bad)).status).toBe(400);
+    const hear = pi["hear"].bind(pi), asked: Json[] = [];
+    pi["hear"] = (m: Json) => (m.t === "find" ? void asked.push(m) : hear(m));
+    const lie = find("x");
+    await until(() => asked.length === 1);
+    pi.say({ t: "ack", id: asked[0]!.id, ok: true, hits: ["ok.ts", "../x", "/etc/passwd", "a//b", "", 5, "a\nb"], more: 1 });
+    expect((await lie).body).toEqual({ hits: ["ok.ts"], more: false });
+    // The page goes on typing.
+    const off = new AbortController();
+    const gone = ada.raw(`/api/remote/${id}/find`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"words":"y"}', signal: off.signal }).catch(() => "gone");
+    await until(() => asked.length === 2);
+    off.abort();
+    expect(await gone).toBe("gone");
+    await until(() => pi.got.some((m) => m.t === "unlook" && m.id === asked[1]!.id));
+    // Over the limit the oldest one goes.
+    const all = Array.from({ length: MAX_FINDS + 1 }, () => find("z"));
+    expect((await Promise.race(all)).status).toBe(429);
+    await until(() => asked.length === 2 + MAX_FINDS + 1);
+    for (const m of asked.slice(-MAX_FINDS)) pi.say({ t: "ack", id: m.id, ok: true, hits: [], more: false });
+    expect((await Promise.all(all)).map((r) => r.status).sort()).toEqual([...Array(MAX_FINDS).fill(200), 429]);
+  });
+
+  test("is only for the owner, not for an older package, and within limits", async () => {
+    const { s, ada, id } = await setup(), bob = s.person("Bob");
+    const p = await ada.tree(id), tree = await treeOf(p);
+    await expect(bob.tree(id)).rejects.toThrow("404");
+    for (const what of ["tree", "find"]) expect((await post(bob, id, what, { tree, open: [], words: "a" })).status).toBe(404);
+    // The id of a tree is good for its own session only.
+    const other = rowOf(await ada.pi("two"));
+    expect((await post(ada, other, "tree", { tree, open: [] })).status).toBe(404);
+    for (const open of [undefined, "src", [5], [".."], ["a/../b"], ["/etc"], ["a/"], ["a\nb"], ["x".repeat(2001)]]) expect((await post(ada, id, "tree", { tree, open })).status).toBe(400);
+    expect((await post(ada, id, "tree", { tree, open: Array.from({ length: 201 }, (_, i) => `d${i}`) })).status).toBe(413);
+    expect((await post(ada, id, "tree", { tree, open: Array.from({ length: 200 }, (_, i) => `${"d/".repeat(300)}${i}`) })).status).toBe(413);
+    const more = await Promise.all(Array.from({ length: MAX_TREES - 1 }, () => ada.tree(id)));
+    await expect(ada.tree(id)).rejects.toThrow("429");
+    // They don't take the places of files.
+    (await ada.file(id, "src")).close();
+    for (const x of [p, ...more]) x.close();
+    const old = await setup({ can: ["browse"] });
+    await expect(old.ada.tree(old.id)).rejects.toThrow("501");
+    const refused = await post(old.ada, old.id, "find", { words: "a" });
+    expect(`${refused.status} ${refused.body.error.message}`).toStartWith("501 To find files from here, update HIC on Fake PC");
+    let status = 200;
+    for (let i = 0; i < 150 && status !== 429; i++) status = (await post(ada, id, "tree", { tree, open: [] })).status;
+    expect(status).toBe(429);
+  });
+
+  test("what pi says is looked at field by field", () => {
+    const any = () => true;
+    expect(folders([{ path: "a", fresh: 1, list: [{ name: "x", dir: "yes", size: -1, more: "<b>" }], gone: ["y", "", 5, "a/b"], more: true, html: "<b>" }], any)).toEqual([{ path: "a", fresh: undefined, list: [{ name: "x", dir: undefined, size: undefined }], gone: ["y"], more: true }]);
+    expect(folders([{ path: "a", none: "<b>" }], any)).toEqual([{ path: "a", none: "failed" }]);
+    for (const none of [undefined, {}, [], [5], [{}], [{ path: "../a", list: [] }]]) expect(folders(none, any)).toBeNull();
+    expect(found({ hits: Array(200).fill("a"), more: true })).toEqual({ hits: Array(100).fill("a"), more: true });
+    expect([found({}), isPath(""), isPath("a/ b.c"), isPath("."), isPath(null)]).toEqual([undefined, true, true, false, false]);
   });
 });
 

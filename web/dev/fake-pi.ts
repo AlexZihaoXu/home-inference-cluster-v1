@@ -1,7 +1,7 @@
 // A pretend pi for the Code page: signs in with an API key and plays sessions through the real protocol (docs/remote-sessions.md),
 // so the page and the server can be tried without pi or a model.
 //
-//   HIC_KEY_FILE=path bun web/dev/fake-pi.ts http://127.0.0.1:8480 [--only working,search] [--no-replies] [--device "Main PC"]
+//   HIC_KEY_FILE=path bun web/dev/fake-pi.ts http://127.0.0.1:8480 [--only working,search] [--no-replies] [--no-tree] [--device "Main PC"]
 //
 // The key is one from Settings > API keys (HIC_KEY_FILE, or HIC_KEY; never as an argument, which others could see). Ctrl+C ends all.
 // The sessions (--only NAME,NAME for some of them):
@@ -13,7 +13,8 @@
 //   drops     its connection breaks off every 20 s and is back after 5
 //   gone      leaves after 3 s: a gray row
 //   programs  commands in the background: a server that writes now and then, one that writes without end, one that asks, some that ended
-// --no-replies: like the package before 1.1.0, which took none without a code.
+// --no-replies: like the package before 1.1.0, which took none without a code. --no-tree: like the one before 1.14.0, which could only
+// look at one folder at a time.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "files" (it writes
 // files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
 // error), "bye" (leaves), "start" (one more in the background), anything else a normal answer. Stop works while it writes.
@@ -49,6 +50,8 @@ export interface FakeOptions {
 
 export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; started: number; ended?: number; code?: number; left?: boolean; watched?: boolean; out: string; cut?: boolean; /** Can't be stopped. */ stays?: boolean }
 
+/** What this package can do. */
+const CAN = ["name", "programs", "commands", "files", "browse", "tree", "interrupt"];
 const SNAP_BYTES = 200 * 1024;
 const SNAPSHOT_BYTES = 3 * 1024 * 1024;
 
@@ -87,6 +90,8 @@ export class FakePi {
   /** The session's folder: texts and pictures by their path. And who looks at what in it. */
   readonly folder = new Map<string, string | Uint8Array<ArrayBuffer>>();
   readonly watched = new Map<string, string>();
+  /** The trees that pages have open: what each has of a folder, by its path. */
+  readonly trees = new Map<string, Map<string, Map<string, Json> | null>>();
   /** The pictures of the conversation: "ITEM N". */
   readonly pictures = new Map<string, Uint8Array<ArrayBuffer>>();
   private questions = new Map<string, (a: string) => void>();
@@ -101,7 +106,7 @@ export class FakePi {
       const ws = (this.ws = new WebSocket(`${this.o.url.replace(/^http/, "ws").replace(/\/$/, "")}/v1/remote`));
       ws.onopen = () => {
         const { device = { id: "fake-pi-device", name: "Fake PC", os: "linux" }, session, key } = this.o;
-        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, ...this.count(), facts: this.facts, replies: this.allowed, can: this.o.can ?? ["name", "programs", "commands", "files", "browse", "interrupt"] });
+        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, ...this.count(), facts: this.facts, replies: this.allowed, can: this.o.can ?? CAN });
         this.quiet = setInterval(() => this.say({ t: "ping" }), 25_000);
       };
       ws.onmessage = (e) => {
@@ -116,6 +121,7 @@ export class FakePi {
         this.viewers.clear();
         this.looks.clear();
         this.watched.clear();
+        this.trees.clear();
         done();
         const wait = this.refused ? this.refused.retry : this.o.again;
         if (!this.leaving && wait !== undefined && this.o.again !== undefined) setTimeout(() => !this.leaving && void this.connect(), wait * 1000);
@@ -163,7 +169,19 @@ export class FakePi {
         this.looks.set(m.id, p.id);
         return this.say({ t: "out", to: m.id, text: p.out, fresh: true, cut: p.cut });
       }
+      case "tree": {
+        const had = this.trees.get(m.id);
+        this.trees.set(m.id, new Map(["", ...m.open].flatMap((p) => (had?.has(p) ? [[p, had.get(p)!] as const] : []))));
+        return this.grow(m.id, ["", ...m.open]);
+      }
+      case "find": {
+        const words = String(m.words).toLowerCase().split(/\s+/).filter(Boolean);
+        const hits = [...this.folder.keys()].filter((p) => words.every((w) => p.toLowerCase().includes(w)));
+        const near = (p: string) => (words.every((w) => p.slice(p.lastIndexOf("/") + 1).toLowerCase().includes(w)) ? 0 : 1000) + p.length;
+        return void setTimeout(() => this.say({ t: "ack", id: m.id, ok: true, hits: hits.sort((a, b) => near(a) - near(b)).slice(0, 100), more: hits.length > 100 }), 150 * (this.o.pace ?? 1));
+      }
       case "unlook":
+        this.trees.delete(m.id);
         this.watched.delete(m.id);
         return void this.looks.delete(m.id);
       case "close":
@@ -257,15 +275,31 @@ export class FakePi {
   file(path: string, what: string | Uint8Array<ArrayBuffer> | null) {
     if (what === null) this.folder.delete(path); else this.folder.set(path, what);
     for (const [to, p] of this.watched) if (p === path || path.startsWith(p && `${p}/`)) this.show(to, p);
+    for (const [to, t] of this.trees) this.grow(to, [...t.keys()]);
+  }
+  /** Tells a tree what is different in these folders. */
+  private grow(to: string, paths: string[]) {
+    const tree = this.trees.get(to)!;
+    const folders = paths.flatMap((path): Json[] => {
+      const now = this.listOf(path), was = tree.get(path);
+      if (!now) return was === null ? [] : (tree.set(path, null), [{ path, none: path.includes("..") ? "outside" : this.folder.has(path) ? "other" : "missing" }]);
+      const list = now.filter((e) => JSON.stringify(was?.get(e.name)) !== JSON.stringify(e)), gone = [...(was?.keys() ?? [])].filter((n) => !now.some((e) => e.name === n));
+      tree.set(path, new Map(now.map((e) => [e.name, e])));
+      return !was ? [{ path, fresh: true, list }] : list.length || gone.length ? [{ path, list, gone }] : [];
+    });
+    if (folders.length) this.say({ t: "tree", to, folders });
+  }
+  /** What is in a folder; null: it's none. */
+  private listOf(path: string): Json[] | null {
+    const inside = [...this.folder.keys()].filter((p) => !path || p.startsWith(`${path}/`)).map((p) => p.slice(path ? path.length + 1 : 0));
+    if (!inside.length && path) return null;
+    const dirs = [...new Set(inside.filter((p) => p.includes("/")).map((p) => p.split("/")[0]!))].sort();
+    return [...dirs.map((name) => ({ name, dir: true })), ...inside.filter((p) => !p.includes("/")).sort().map((name) => ({ name, size: this.folder.get(path ? `${path}/${name}` : name)!.length }))];
   }
   private show(to: string, path: string) {
-    const f = this.folder.get(path), inside = [...this.folder.keys()].filter((p) => !path || p.startsWith(`${path}/`)).map((p) => p.slice(path ? path.length + 1 : 0));
-    if (f === undefined && !inside.length && path) return this.say({ t: "file", to, none: { why: path.includes("..") ? "outside" : "missing" } });
+    const f = this.folder.get(path), list = f === undefined && this.listOf(path);
     if (/(^|\/)\.env$/.test(path)) return this.say({ t: "file", to, none: { why: "secret", size: 20 } });
-    if (f === undefined) {
-      const dirs = [...new Set(inside.filter((p) => p.includes("/")).map((p) => p.split("/")[0]!))].sort();
-      return this.say({ t: "file", to, folder: { list: [...dirs.map((name) => ({ name, dir: true })), ...inside.filter((p) => !p.includes("/")).sort().map((name) => ({ name, size: this.folder.get(path ? `${path}/${name}` : name)!.length }))] } });
-    }
+    if (f === undefined) return this.say({ t: "file", to, ...(list ? { folder: { list } } : { none: { why: path.includes("..") ? "outside" : "missing" } }) });
     if (typeof f !== "string") return this.say({ t: "file", to, picture: { size: f.length, v: `${f.length}` } });
     // In pieces, as from a disk far away.
     const size = 24_000, parts = Math.max(1, Math.ceil(f.length / size));
@@ -647,14 +681,14 @@ if (import.meta.main) {
   const key = (process.env.HIC_KEY_FILE ? await Bun.file(process.env.HIC_KEY_FILE).text() : (process.env.HIC_KEY ?? "")).trim();
   const names = flag("only")?.split(",") ?? Object.keys(SESSIONS);
   if (!url || !/^https?:\/\//.test(url) || !key || names.some((n) => !SESSIONS[n])) {
-    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--no-replies] [--device NAME]`);
+    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--no-replies] [--no-tree] [--device NAME]`);
     process.exit(2);
   }
   const device = flag("device") ?? "Fake PC";
   const all = names.map((n) => {
     const s = SESSIONS[n]!;
     const p = new FakePi({
-      url, key, allowed: !rest.includes("--no-replies"), again: n === "drops" ? 5 : 2, log: console.log,
+      url, key, allowed: !rest.includes("--no-replies"), ...(rest.includes("--no-tree") ? { can: CAN.filter((c) => c !== "tree") } : {}), again: n === "drops" ? 5 : 2, log: console.log,
       device: { id: `fake-${device}`, name: device, os: "linux" }, session: { id: `fake-${n}`, name: s.name, folder: s.folder },
     });
     answers(p);

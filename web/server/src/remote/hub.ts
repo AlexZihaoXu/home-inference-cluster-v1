@@ -10,7 +10,7 @@ import type { KeyRow, Keys } from "../keys/store.ts";
 import { ApiError } from "../outside/errors.ts";
 import { RateLimit } from "../shares/limit.ts";
 import * as check from "./check.ts";
-import { MAX_COMMANDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_SNAPSHOT, Meter, Waiting } from "./limits.ts";
+import { MAX_COMMANDS, MAX_FINDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_SNAPSHOT, MAX_TREES, Meter, Waiting } from "./limits.ts";
 import { Outbox, sse } from "./outbox.ts";
 import { deviceId, type RemoteRow, type RemoteRows } from "./rows.ts";
 
@@ -38,7 +38,7 @@ const KEEP_MS = 60_000;
 type No = "key" | "version" | "limit" | "busy" | "off";
 type Gone = "lost" | "off" | "closed" | "removed";
 /** What became of a command. "lost": the connection broke off, "late": no answer. */
-export type Outcome = { ok: boolean; why?: string; /** It was a slash command, which pi did itself. */ ran?: boolean } | "lost" | "late" | "many";
+export type Outcome = { ok: boolean; why?: string; /** It was a slash command, which pi did itself. */ ran?: boolean; /** What a search found. */ found?: check.Found } | "lost" | "late" | "many";
 
 export interface HubDeps {
   rows: RemoteRows;
@@ -92,8 +92,11 @@ class Viewer {
   constructor(readonly session: string) {}
 }
 
-/** What a page looks at beside the conversation: what one command in the background writes, or a file or folder. */
-export type Seen = { program: string } | { path: string };
+/** What a page looks at beside the conversation: what one command in the background writes, a file or folder, or the open folders of a
+ * tree besides the session's own. `tree`: what the page calls it, to open and close more. */
+export type Seen = { program: string } | { path: string } | { tree: string; open: readonly string[] };
+/** The message that pi sends it with. */
+const saidOf = (s: Seen) => ("program" in s ? "out" : "path" in s ? "file" : "tree");
 interface Look { /** Of what pi sends it now; a new one each time it begins again. */ id: string; what: Seen; behind: number; timer?: ReturnType<typeof setTimeout>; out: Outbox }
 
 class Room {
@@ -101,6 +104,8 @@ class Room {
   readonly viewers = new Set<Viewer>();
   readonly looks = new Set<Look>();
   readonly commands = new Map<string, (o: Outcome) => void>();
+  /** Calls off a search, the oldest first. */
+  readonly finds = new Set<() => void>();
   state!: check.State;
   facts!: check.Facts;
   allowed = false;
@@ -332,6 +337,7 @@ export class Hub {
         return this.toViewers(room, "commands", { list: check.commands(m.list) });
       case "out":
       case "file":
+      case "tree":
         return this.seen(room, m);
       case "snap":
         return this.snap(room, c, m, size);
@@ -346,7 +352,7 @@ export class Hub {
         return id !== undefined && typeof m.text === "string" ? this.toFollowers(room, sse("add", { id, text: m.text })) : undefined;
       }
       case "ack":
-        if (typeof m.id === "string") room.commands.get(m.id)?.({ ok: m.ok === true, why: check.line(m.why, 300), ran: m.ran === true });
+        if (typeof m.id === "string") room.commands.get(m.id)?.({ ok: m.ok === true, why: check.line(m.why, 300), ran: m.ran === true, found: check.found(m) });
         return;
       case "bye":
         return this.end(c, m.why === "off" ? "off" : "closed");
@@ -390,7 +396,8 @@ export class Hub {
   look(row: RemoteRow, what: Seen, closed: () => void): Outbox | "many" | null {
     const room = this.rooms.get(row.id);
     if (!room?.conn) return null;
-    if (room.looks.size >= MAX_LOOKS) return "many";
+    const same = [...room.looks].filter((l) => "tree" in l.what === "tree" in what).length;
+    if (same >= ("tree" in what ? MAX_TREES : MAX_LOOKS)) return "many";
     const l: Look = { id: "", what, behind: 0, out: undefined! };
     l.out = new Outbox({
       person: row.user_id, waiting: this.waiting, clock: this.d.clock,
@@ -408,13 +415,27 @@ export class Hub {
       },
     });
     room.looks.add(l);
+    if ("tree" in what) l.out.push(sse("tree", { id: what.tree }));
     this.ask(room, l);
     return l.out;
   }
 
+  /** The page has other folders of its tree open now. False: there is no such tree (any more). */
+  folders(row: RemoteRow, tree: string, open: readonly string[]): boolean {
+    const room = this.rooms.get(row.id);
+    const l = [...(room?.looks ?? [])].find((l) => "tree" in l.what && l.what.tree === tree);
+    if (!room || !l) return false;
+    l.what = { tree, open };
+    if (l.id) this.tell(room, l); // else it's told when it begins again
+    return true;
+  }
+
   private ask(room: Room, l: Look) {
     l.id = newId();
-    room.conn?.say({ t: "look", id: l.id, ...l.what });
+    this.tell(room, l);
+  }
+  private tell(room: Room, l: Look) {
+    room.conn?.say("tree" in l.what ? { t: "tree", id: l.id, open: l.what.open } : { t: "look", id: l.id, ...l.what });
   }
 
   /** Ends a look once the page has read what is there. */
@@ -426,18 +447,29 @@ export class Hub {
 
   private seen(room: Room, m: Record<string, unknown>) {
     const l = [...room.looks].find((l) => l.id !== "" && l.id === m.to);
-    if (!l || "path" in l.what !== (m.t === "file")) return;
-    const file = m.t === "file" ? check.file(m) : null;
-    if (m.t === "file" && !file) return;
-    if (m.gone === true) {
+    if (!l || saidOf(l.what) !== m.t) return;
+    if (m.gone === true && m.t !== "file") {
       l.out.push(sse("gone", {}));
       return this.unlook(room, l);
     }
-    if (l.out.push(file ? sse("file", file) : sse("out", { text: check.output(m.text), fresh: m.fresh === true || undefined, cut: m.cut === true || undefined }))) return;
+    const e = this.event(l.what, m);
+    if (!e || l.out.push(e)) return;
     // It doesn't read that fast: what waited is thrown away, and later it begins with the end of the output, or the file from its beginning.
     room.conn?.say({ t: "unlook", id: l.id });
     l.id = "";
     l.behind++;
+  }
+
+  /** What a page gets of it; null: nothing that makes sense. */
+  private event(what: Seen, m: Record<string, unknown>): Uint8Array | null {
+    if ("program" in what) return sse("out", { text: check.output(m.text), fresh: m.fresh === true || undefined, cut: m.cut === true || undefined });
+    if ("tree" in what) {
+      const open = new Set(what.open);
+      const folders = check.folders(m.folders, (p) => p === "" || open.has(p));
+      return folders && sse("folders", { folders });
+    }
+    const file = check.file(m);
+    return file && sse("file", file);
   }
 
   // ---- to the pages ----
@@ -582,7 +614,7 @@ export class Hub {
   onlyThere = (row: RemoteRow, item: string) => this.rooms.get(row.id)?.there.has(item) === true;
   allows = (row: RemoteRow) => this.rooms.get(row.id)?.allowed === true;
 
-  can = (row: RemoteRow, what: "name" | "programs" | "files" | "browse" | "interrupt") => this.rooms.get(row.id)?.can.includes(what) === true;
+  can = (row: RemoteRow, what: "name" | "programs" | "files" | "browse" | "tree" | "interrupt") => this.rooms.get(row.id)?.can.includes(what) === true;
 
   /** Removes rows of one person, live or not. */
   remove(user: string, rows: readonly RemoteRow[]) {
@@ -598,8 +630,29 @@ export class Hub {
 
   // ---- what the owner says ----
 
-  /** Tells pi something and waits for what became of it. */
-  command(row: RemoteRow, m: { t: "send" | "answer" | "stop" | "interrupt" | "name" | "end" | "give" | "off" } & Record<string, unknown>): Promise<Outcome> {
+  /** Files by a part of their name. `signal`: the page doesn't want to know any more. */
+  async find(row: RemoteRow, words: string, signal: AbortSignal): Promise<Outcome> {
+    const room = this.rooms.get(row.id);
+    if (!room?.conn || signal.aborted) return "lost";
+    const [oldest] = room.finds;
+    if (oldest && room.finds.size >= MAX_FINDS) oldest();
+    const off = new AbortController();
+    const stop = () => {
+      room.finds.delete(stop);
+      off.abort();
+    };
+    room.finds.add(stop);
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      return await this.command(row, { t: "find", words }, off.signal);
+    } finally {
+      room.finds.delete(stop);
+      signal.removeEventListener("abort", stop);
+    }
+  }
+
+  /** Tells pi something and waits for what became of it. `off`: calls it off, where pi knows how to. */
+  command(row: RemoteRow, m: { t: "send" | "answer" | "stop" | "interrupt" | "name" | "end" | "give" | "off" | "find" } & Record<string, unknown>, off?: AbortSignal): Promise<Outcome> {
     const room = this.rooms.get(row.id);
     if (!room?.conn) return Promise.resolve("lost");
     if (room.commands.size >= MAX_COMMANDS) return Promise.resolve("many");
@@ -613,6 +666,11 @@ export class Hub {
       };
       const timer = setTimeout(() => done("late"), m.files || m.t === "give" ? this.times.filesMs : this.times.answerMs);
       room.commands.set(id, done);
+      off?.addEventListener("abort", () => {
+        if (room.commands.get(id) !== done) return;
+        done("many");
+        conn.say({ t: "unlook", id });
+      }, { once: true });
       conn.say({ ...m, id });
     });
   }
