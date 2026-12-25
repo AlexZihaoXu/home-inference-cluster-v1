@@ -21,16 +21,16 @@ HIC (Home Inference Cluster) is a small **self-hosted platform for language mode
 
 ## What it does
 
-| | |
+| Part | What you get |
 |---|---|
-| 💬 **Chat** | Answers with charts, calculators and checklists you can use right in the text, web search with sources, [documents](docs/web-documents.md) (PDF, Word, Excel and more), [Python in a closed box](docs/python.md), and answers [read aloud](docs/read-aloud.md) on your own server. |
-| 🖥️ **Code page** | Follow and steer your [pi](https://pi.dev) coding sessions from any device, [live](docs/remote-sessions.md): each step, the project's files and what pi changed, and [commands in the background](docs/background-commands.md). |
-| 🌳 **Agents** | pi hands work to [helpers](docs/subagents.md), or runs a whole [workflow](docs/workflows.md) of them. You see the tree and what each one is doing, in the terminal and in the browser. |
-| 📚 **Artifacts** | Texts worth keeping, from any chat or pi session, with [versions and where each came from](docs/artifacts.md). |
-| 🔌 **API** | [OpenAI-compatible](docs/api.md), with personal keys. One command sets up pi or opencode. |
-| 📊 **Usage** | Tokens, speed, cache and cost by day, chat and key, for yourself and, as an admin, for everyone. |
-| 🧩 **Nodes** | Add, pause and [configure machines from the browser](docs/web-nodes.md). A watchdog stops the engine when memory runs low or it gets too hot. |
-| 🔒 **Privacy** | Shared pi sessions are never stored. What you delete also goes [out of the backups](docs/web-backups.md). The model only looks into your other chats [when you allow it](docs/chat-search.md). |
+| 💬&nbsp;**Chat** | Answers with charts, calculators and checklists you can use right in the text, web search with sources, [documents](docs/web-documents.md) (PDF, Word, Excel and more), [Python in a closed box](docs/python.md), and answers [read aloud](docs/read-aloud.md) on your own server. |
+| 🖥️&nbsp;**Code&nbsp;page** | Follow and steer your [pi](https://pi.dev) coding sessions from any device, [live](docs/remote-sessions.md): each step, the project's files and what pi changed, and [commands in the background](docs/background-commands.md). |
+| 🌳&nbsp;**Agents** | pi hands work to [helpers](docs/subagents.md), or runs a whole [workflow](docs/workflows.md) of them. You see the tree and what each one is doing, in the terminal and in the browser. |
+| 📚&nbsp;**Artifacts** | Texts worth keeping, from any chat or pi session, with [versions and where each came from](docs/artifacts.md). |
+| 🔌&nbsp;**API** | [OpenAI-compatible](docs/api.md), with personal keys. One command sets up pi or opencode. |
+| 📊&nbsp;**Usage** | Tokens, speed, cache and cost by day, chat and key, for yourself and, as an admin, for everyone. |
+| 🧩&nbsp;**Nodes** | Add, pause and [configure machines from the browser](docs/web-nodes.md). A watchdog stops the engine when memory runs low or it gets too hot. |
+| 🔒&nbsp;**Privacy** | Shared pi sessions are never stored. What you delete also goes [out of the backups](docs/web-backups.md). The model only looks into your other chats [when you allow it](docs/chat-search.md). |
 
 ## Screenshots
 
@@ -113,7 +113,7 @@ Open http://localhost:8490 within five minutes and make the first account, which
 ```sh
 cd node
 go build -o inference-node ./cmd/node            # CGO_ENABLED=0 GOARCH=arm64 also works
-./inference-node keygen                          # prints two keys once, and their config entries
+./inference-node keygen                          # shows two keys, only once
 mkdir -p ~/.config/inference-node
 cp config.example.json ~/.config/inference-node/config.json
 chmod 600 ~/.config/inference-node/config.json   # then edit: keys, engine binary, model path
@@ -151,9 +151,9 @@ It listens on `127.0.0.1:8480` only, for a tunnel or a reverse proxy with HTTPS 
 ## Development
 
 ```sh
-cd node && go test ./...        # the node, with a pretend engine
-web/scripts/check.sh            # the web app: types, tests and the build, about a minute
-cd remote/pi && bun test        # the package for pi
+(cd node && go test ./...)      # the node, with a pretend engine
+web/scripts/check.sh            # the web app: types, tests and the build
+(cd remote/pi && bun test)      # the package for pi
 ```
 
 None of these need a graphics card.
