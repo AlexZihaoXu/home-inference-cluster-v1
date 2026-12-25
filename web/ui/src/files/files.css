@@ -70,7 +70,7 @@
 .file-handle { position: absolute; inset-block: 0; left: -4px; z-index: 20; width: 9px; cursor: col-resize; outline: none; touch-action: none; }
 .file-handle::after { content: ""; position: absolute; inset-block: 0; left: 4px; width: 1px; transition: background-color 120ms, box-shadow 120ms; }
 .file-handle:hover::after { background: color-mix(in srgb, var(--foreground) 32%, transparent); transition-delay: 90ms; }
-.file-handle:focus-visible::after, .panel-resizing .file-handle::after { background: var(--ring); box-shadow: 0 0 0 0.5px var(--ring); transition-delay: 0ms; }
+.file-handle:focus-visible::after, .file-handle[data-drags]::after { background: var(--ring); box-shadow: 0 0 0 0.5px var(--ring); transition-delay: 0ms; }
 .panel-resizing, .panel-resizing * { cursor: col-resize !important; user-select: none; }
 .panel-resizing iframe { pointer-events: none; }
 .file-cover { position: fixed; inset: 0; z-index: 50; background: var(--card); outline: none; }
