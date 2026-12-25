@@ -16,6 +16,8 @@ import { useState, type ReactNode } from "react";
 import { Amount } from "./Amount";
 import { colourOf, nameOf, stacked } from "./categories";
 import { useReport } from "./data";
+import { Electricity } from "./Electricity";
+import type { Measure } from "./energy";
 import { Failed } from "./Failed";
 import { exact, money, percent, short } from "./format";
 import { daysLabel } from "./period";
@@ -30,6 +32,9 @@ import "./usage.css";
 const PAGE = `${SETTINGS_PATH}/all-usage`;
 /** The id the server uses for accounts that are gone. */
 const REMOVED = "removed";
+/** Whether the electricity section shows kWh or money: in the address, like the period. */
+const measureIn = (q: URLSearchParams): Measure => (q.get("electricity") === "cost" ? "cost" : "kwh");
+const measureText = (m: Measure) => ({ electricity: m === "cost" ? m : undefined });
 /** With more people than this there's a field to search them. */
 const SEARCH_FROM = 8;
 
@@ -40,7 +45,8 @@ export function AllUsage({ rest }: { rest: string }) {
 function Everyone() {
   const { period, setPeriod, asked, query, change } = usePeriod();
   const { data, stale, error, retry } = useReport(`all?${asked}`, () => api.allUsage(asked));
-  const place = useScrollPlace("all-usage", data !== null);
+  const electricity = useReport(`electricity?${asked}`, () => api.electricity(asked));
+  const place = useScrollPlace("all-usage", data !== null && (electricity.data !== null || electricity.error !== null));
   return (
     <div ref={place.ref}>
       <Head title="Usage of everyone" action={<PeriodPicker value={period} onChange={setPeriod} />}>
@@ -65,6 +71,7 @@ function Everyone() {
               </ul>
             )}
           </div>
+          <Electricity loaded={electricity} person={null} aged={stale} measure={measureIn(query)} onMeasure={(m) => change(measureText(m))} onOpen={place.keep} />
           <People report={data} order={orderIn(query.get("sort"))} search={query.get("q") ?? ""} change={change} onOpen={place.keep} />
           <Estimated n={data.total.estimated} />
         </div>
@@ -253,8 +260,9 @@ const Share = ({ part, className, role }: { part: number; className: string; rol
 
 function OnePerson({ id }: { id: string }) {
   const { goUp, settings } = useApp();
-  const { period, setPeriod, asked } = usePeriod();
+  const { period, setPeriod, asked, query, change } = usePeriod();
   const { data, stale, error, retry } = useReport(`one/${id}?${asked}`, () => api.personUsage(id, asked));
+  const electricity = useReport(`electricity/${id}?${asked}`, () => api.personElectricity(id, asked));
   const back = `${PAGE}${settings?.search ?? ""}`;
   const p = data?.person;
   const since = p && new Date(p.createdAt).toLocaleDateString("en-US", { month: "long", year: "numeric" });
@@ -296,7 +304,9 @@ function OnePerson({ id }: { id: string }) {
         </div>
       </header>
       {error && <Failed retry={retry}>{error}</Failed>}
-      {data && <UsageView report={data} period={period} stale={stale} empty={`${p?.name ?? "This account"} hasn't used anything yet.`} />}
+      {data && <UsageView report={data} period={period} stale={stale} empty={`${p?.name ?? "This account"} hasn't used anything yet.`}>
+        <Electricity loaded={electricity} person={id} aged={stale} measure={measureIn(query)} onMeasure={(m) => change(measureText(m))} />
+      </UsageView>}
       {data && <RequestsLink person={id} name={p?.name} search={settings?.search ?? ""} />}
     </>
   );

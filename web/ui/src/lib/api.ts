@@ -139,6 +139,51 @@ export interface PersonUsage extends PersonFacts { tokens: number; input: number
 export type AllUsageReport = UsageReport & { people: PersonUsage[]; removed: Pick<PersonUsage, "tokens" | "input" | "cached" | "disk" | "output" | "requests" | "first" | "value" | "lastUse"> | null };
 export type PersonReport = UsageReport & { person: PersonFacts | null };
 
+/** An amount of electricity. `cost` in whole units of the report's currency; null: nothing of it has a price. */
+export interface Energy { wh: number; cost: number | null }
+/** What the nodes used, for admins. For one person: `total` is theirs, and the parts are empty. */
+export interface ElectricityReport extends Pick<UsageReport, "from" | "to" | "days" | "unit" | "tz"> {
+  /** When measuring began; null: nothing was measured yet. */
+  since: number | null;
+  /** Null: no price is set. */
+  currency: string | null;
+  total: Energy;
+  /** The part from times without a price. */
+  unpricedWh: number;
+  idle: Energy | null;
+  /** Used by others than this app. */
+  other: Energy | null;
+  /** Only those with some, the most first. */
+  people: Array<Energy & { id: string; name: string }>;
+  removed: Energy | null;
+  /** Tokens written since measuring began. */
+  output: number;
+  /** `parts`: by account id, "idle", "other" and "removed". */
+  series: Array<{ start: number; end: number; total: Energy; parts: Record<string, Energy> }>;
+}
+/** A price from a time of day ("07:00") until the next piece, in hundredths of the currency for a kWh. */
+export interface PricePiece { from: string; price: number }
+export interface PriceSheet {
+  /** Its first day; it goes on until the next one's. */
+  from: string;
+  weekday: PricePiece[];
+  weekend: PricePiece[];
+  /** For each kWh, like the prices. */
+  added: number;
+  /** These three in percent. */
+  losses: number;
+  tax: number;
+  rebate: number;
+}
+export interface ElectricityPrice { tz: string; currency: string; sheets: PriceSheet[]; holidays: string[] }
+export interface ElectricityPlan {
+  /** The machine without its graphics cards, in watts, and what its power supply passes on, in percent. */
+  machine: { idleW: number; workingW: number; efficiency: number };
+  price: ElectricityPrice | null;
+}
+/** `watts`: what all nodes draw now; `cents`: what a kWh costs now, with everything. Null: not known, or no price. */
+export interface ElectricitySettings { plan: ElectricityPlan; now: { watts: number | null; cents: number | null } }
+
 /** One request to a model, for admins (server: web/server/src/usage/requests.ts). Never what it said. */
 export interface ModelRequest {
   id: number;
@@ -769,6 +814,11 @@ export const api = {
   usage: (query: string) => call<UsageReport>("GET", `/api/usage?${query}`),
   allUsage: (query: string) => call<AllUsageReport>("GET", `/api/admin/usage?${query}`),
   personUsage: (id: string, query: string) => call<PersonReport>("GET", `/api/admin/usage/${id}?${query}`),
+  electricity: (query: string) => call<ElectricityReport>("GET", `/api/admin/electricity?${query}`),
+  /** `id`: also "removed". */
+  personElectricity: (id: string, query: string) => call<ElectricityReport>("GET", `/api/admin/electricity/${id}?${query}`),
+  electricityPlan: () => call<ElectricitySettings>("GET", "/api/admin/electricity/plan"),
+  setElectricityPlan: (plan: ElectricityPlan) => call<ElectricitySettings>("PUT", "/api/admin/electricity/plan", plan),
   /** `query`: the period, the time zone and the filters; `before` and `also` as in the server's routes. */
   requests: (query: string) => call<RequestPage>("GET", `/api/admin/requests?${query}`),
   models: () => call<ModelList>("GET", "/api/admin/models"),

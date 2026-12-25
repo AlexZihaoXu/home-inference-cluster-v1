@@ -1,0 +1,159 @@
+// Electricity on the admins' usage pages: what the nodes used in the period and what that cost, over time and by person. It
+// is asked for on its own: the rest of the page neither waits for it nor breaks with it.
+
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import type { ElectricityReport } from "@/lib/api";
+import { dayInText } from "@/lib/time";
+import "@/nodes/nodes.css";
+import { useLink } from "@/settings/parts";
+import { reveal } from "@/settings/search";
+import { SETTINGS_PATH, useApp } from "@/state";
+import { ChevronDownIcon } from "lucide-react";
+import { RadioGroup } from "radix-ui";
+import type { ReactNode } from "react";
+import { ColumnChart } from "./ColumnChart";
+import type { Loaded } from "./data";
+import { amountOf, axisLike, coloursFor, costAlone, costLike, kwhLike, type Measure, perMillion, piled, type User, usersOf } from "./energy";
+import { Failed } from "./Failed";
+import { exact, percent } from "./format";
+import { Figure } from "./UsageView";
+
+/** `person`: whose it is; null: everyone's. `aged`: the page around it steps back already while it loads. */
+export function Electricity({ loaded, person, aged, measure, onMeasure, onOpen }: {
+  loaded: Loaded<ElectricityReport>; person: string | null; aged: boolean; measure: Measure; onMeasure: (m: Measure) => void; onOpen?: () => void;
+}) {
+  const { data: r, stale, error, retry } = loaded;
+  const shown = r?.currency ? measure : "kwh";
+  return (
+    <section aria-label="Electricity" className="use-electricity" data-stale={stale && !aged} data-empty={!r && !error} aria-busy={!r || stale}>
+      <div className="flex min-h-8 items-center justify-between gap-3">
+        <h2 className="use-title">Electricity</h2>
+        {r && r.since !== null && r.currency && (
+          <RadioGroup.Root value={shown} onValueChange={(v) => onMeasure(v as Measure)} orientation="horizontal" aria-label="Show" className="node-tabs">
+            <RadioGroup.Item value="kwh">kWh</RadioGroup.Item>
+            <RadioGroup.Item value="cost">Cost</RadioGroup.Item>
+          </RadioGroup.Root>
+        )}
+      </div>
+      {error && <div className="mt-2"><Failed retry={retry}>{error}</Failed></div>}
+      {r && (r.since === null ? <p className="set-note">Nothing measured yet. This fills in while the nodes run.</p> : <Report r={r} person={person} measure={shown} onOpen={onOpen} />)}
+    </section>
+  );
+}
+
+function Report({ r, person, measure, onOpen }: { r: ElectricityReport; person: string | null; measure: Measure; onOpen?: () => void }) {
+  const users = person === null ? usersOf(r) : [];
+  const parts = person === null ? piled(users) : [{ id: "all", name: "Electricity", colour: coloursFor([person]).get(person)!, keys: [] as string[] }];
+  const keys = new Map(parts.map((p) => [p.id, p.keys]));
+  const valueOf = (i: number, id: string) => {
+    const s = r.series[i]!;
+    return person !== null ? amountOf(s.total, measure) : keys.get(id)!.reduce((sum, k) => sum + amountOf(s.parts[k], measure), 0);
+  };
+  const most = Math.max(...r.series.map((s) => amountOf(s.total, measure)));
+  const say = measure === "cost" ? costLike(most, r.currency!) : kwhLike(most);
+  const kwh = kwhLike(r.total.wh / 1000);
+  const cost = r.currency ? costLike(r.total.cost ?? 0, r.currency) : null;
+  const million = perMillion(r);
+  return (
+    <>
+      <dl className="use-figures use-energy-figures">
+        <Figure name="Used">{kwh(r.total.wh / 1000)}</Figure>
+        {cost && <Figure name="Cost">{r.total.cost === null ? "–" : cost(r.total.cost)}</Figure>}
+        {million && (
+          <Figure name="For a million written tokens" title={`${exact(r.output)} tokens were written meanwhile${person === null ? "; idle is in it" : ""}`}>
+            {"cost" in million ? costAlone(million.cost, r.currency!) : kwhLike(million.kwh)(million.kwh)}
+          </Figure>
+        )}
+      </dl>
+      <ColumnChart
+        title={measure === "cost" ? "Cost of electricity over time" : "Electricity over time, in kWh"}
+        series={r.series}
+        unit={r.unit}
+        tz={r.tz}
+        parts={parts}
+        valueOf={valueOf}
+        height={150}
+        axis={(v, all) => axisLike(all, measure === "cost" ? r.currency! : undefined)(v)}
+        exact={say}
+        sum={(v, i) => (measure === "cost" && r.series[i]!.total.cost === null && r.series[i]!.total.wh > 0 ? "No price then" : say(v))}
+        empty={measure === "cost" && r.total.wh > 0 ? "No price for this period" : "Nothing used in this period"}
+      />
+      {users.length > 0 && (
+        <ul className="use-energy mt-4" data-cost={cost !== null}>
+          {users.map((u) => <Line key={u.id} u={u} all={r.total.wh} kwh={kwh} cost={cost} onOpen={onOpen} />)}
+        </ul>
+      )}
+      <Notes r={r} person={person} kwh={kwh} />
+    </>
+  );
+}
+
+interface Say { all: number; kwh: (v: number) => string; cost: ((v: number) => string) | null; onOpen?: () => void }
+
+/** One line: the mark is also the chart's legend. */
+function Line({ u, inside, ...say }: { u: User; /** Of the others: without a mark of its own. */ inside?: boolean } & Say) {
+  const numbers = (
+    <>
+      <span className="use-num font-medium">{say.kwh(u.wh / 1000)}</span>
+      {say.cost && <span className="use-num">{u.cost === null ? "–" : say.cost(u.cost)}</span>}
+      <span className="use-num text-muted-foreground" title={`${percent(u.wh / say.all)} of all electricity`}>{percent(u.wh / say.all)}</span>
+    </>
+  );
+  const name = (label: ReactNode) => (
+    <span className="flex min-w-0 items-center gap-2.5">
+      <i className="use-mark" style={{ background: inside ? undefined : u.colour }} aria-hidden />
+      {label}
+      {u.about && <span className="min-w-0 truncate text-[13px] text-muted-foreground max-md:hidden">{u.about}</span>}
+    </span>
+  );
+  const bar = !inside && <div className="use-bar" aria-hidden><span style={{ width: `${(u.wh / say.all) * 100}%`, background: u.colour }} /></div>;
+  const row = "use-energy-row";
+  if (u.members) {
+    return (
+      <Collapsible asChild>
+        <li>
+          <CollapsibleTrigger className={`group/others ${row}`}>
+            {name(<span className="flex min-w-0 items-center gap-1">{u.name}<ChevronDownIcon className="fold-chevron size-4 text-muted-foreground group-data-[state=open]/others:rotate-180" aria-hidden /></span>)}
+            {numbers}
+          </CollapsibleTrigger>
+          {bar}
+          <CollapsibleContent className="fold -mx-3 px-3">
+            <ul className="use-energy-members">{u.members.map((m) => <Line key={m.id} u={m} inside {...say} />)}</ul>
+          </CollapsibleContent>
+        </li>
+      </Collapsible>
+    );
+  }
+  return (
+    <li className={u.page ? "use-person" : undefined}>
+      <div className={row}>
+        {name(u.page ? <PersonLink id={u.id} onOpen={say.onOpen}>{u.name}</PersonLink> : <span className="shrink-0">{u.name}</span>)}
+        {numbers}
+      </div>
+      {bar}
+    </li>
+  );
+}
+
+function PersonLink({ id, onOpen, children }: { id: string; onOpen?: () => void; children: string }) {
+  const { settings } = useApp();
+  return <a {...useLink(`${SETTINGS_PATH}/all-usage/${id}${settings?.search ?? ""}`, onOpen)} className="truncate">{children}</a>;
+}
+
+/** What to know about the numbers, where there is something. */
+function Notes({ r, person, kwh }: { r: ElectricityReport; person: string | null; kwh: (v: number) => string }) {
+  const link = useLink(`${SETTINGS_PATH}/server`);
+  const began = r.since !== null && r.series[0] !== undefined && r.since > r.series[0].start;
+  const notes = [
+    began && <>Measured since {dayInText(r.since!)}.</>,
+    person !== null && <>What the machine draws anyway isn&apos;t in it.</>,
+    r.currency && r.total.cost !== null && r.unpricedWh > 0 && <>The cost leaves out {kwh(r.unpricedWh / 1000)} from days without a price.</>,
+    !r.currency && (
+      <>
+        With <a {...link} onClick={(e) => (link.onClick(e), e.defaultPrevented && reveal("Price of a kWh"))} className="text-link underline-offset-4 hover:underline">the price of a kWh</a>, this also shows what it cost.
+      </>
+    ),
+  ].filter(Boolean);
+  if (!notes.length) return null;
+  return <p className="set-note mt-3">{notes.map((n, i) => <span key={i}>{i > 0 && " "}{n}</span>)}</p>;
+}

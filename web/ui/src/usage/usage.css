@@ -6,6 +6,7 @@
   --use-row: 14px; /* above and below a row's text */
   --use-bar: 4px; /* thickness of the share bars */
   --use-avatar: 32px;
+  --use-idle: color-mix(in srgb, var(--foreground) 22%, var(--dialog)); /* electricity nobody caused */
 }
 @media (max-width: 767px) {
   :root { --use-hero: 36px; --use-gap: 28px; }
@@ -81,18 +82,40 @@
 .use-cats > li > div:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; align-items: center; gap: 12px; margin-bottom: 9px; font-size: 14px; line-height: 20px; }
 .use-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+/* Electricity */
+.use-electricity { transition: opacity 150ms ease-out; }
+.use-electricity[data-stale="true"] { opacity: 0.5; transition-delay: 200ms; }
+.use-electricity[data-empty="true"] { min-height: 320px; } /* about what comes, so that the page moves little */
+.use-electricity .node-tabs { flex-shrink: 0; }
+.use-energy-figures { margin: 10px 0 18px; }
+.use-energy > li { padding-block: var(--use-row); border-top: 1px solid var(--border); }
+.use-energy .use-person { position: relative; isolation: isolate; }
+.use-energy-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px 44px; align-items: center; gap: 12px; width: 100%; font-size: 14px; line-height: 20px; text-align: left; border-radius: 6px; outline: none; }
+.use-energy[data-cost="false"] .use-energy-row { grid-template-columns: minmax(0, 1fr) 84px 44px; }
+.use-energy-row:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.use-energy .use-bar { margin-top: 9px; }
+.use-energy-members { padding-top: 6px; }
+.use-energy-members > li { padding-block: 6px; }
+.use-energy-members .use-energy-row { color: var(--muted-foreground); }
+.use-energy-members .use-energy-row > * { font-weight: 400; }
+@media (max-width: 767px) {
+  .use-energy-figures { display: flex; flex-wrap: wrap; }
+  .use-energy-row { grid-template-columns: minmax(0, 1fr) 74px 70px 38px; gap: 8px; }
+  .use-energy[data-cost="false"] .use-energy-row { grid-template-columns: minmax(0, 1fr) 74px 38px; }
+}
+
 /* The ranking. Columns: who, tokens and share, cache, first token, value, last use. */
 .use-people { --cols: minmax(0, 1fr) 134px 92px 80px 58px 76px; }
 .use-people[data-value="false"] { --cols: minmax(0, 1fr) 134px 92px 80px 76px; }
 .use-people [role="row"] { position: relative; display: grid; grid-template-columns: var(--cols); align-items: center; gap: 0 20px; }
 .use-people [role="row"].use-person { isolation: isolate; min-height: 57px; padding-block: 10px; border-top: 1px solid var(--border); }
-.use-people .use-person::before { content: ""; position: absolute; z-index: -1; inset: 0 -12px; border-radius: 10px; transition: background-color 120ms; }
-.use-people .use-person:has(a:hover)::before { background: color-mix(in srgb, var(--accent) 60%, transparent); }
+:is(.use-people, .use-energy) .use-person::before { content: ""; position: absolute; z-index: -1; inset: 0 -12px; border-radius: 10px; transition: background-color 120ms; }
+:is(.use-people, .use-energy) .use-person:has(a:hover)::before { background: color-mix(in srgb, var(--accent) 60%, transparent); }
 /* The whole row is the link. */
-.use-people .use-person a { outline: none; }
-.use-people .use-person a::after { content: ""; position: absolute; inset: 0 -12px; border-radius: 10px; }
+:is(.use-people, .use-energy) .use-person a { outline: none; }
+:is(.use-people, .use-energy) .use-person a::after { content: ""; position: absolute; inset: 0 -12px; border-radius: 10px; }
 .use-people .use-person .use-exact { position: relative; z-index: 1; cursor: pointer; }
-.use-people .use-person a:focus-visible::after { box-shadow: inset 0 0 0 2px var(--ring); }
+:is(.use-people, .use-energy) .use-person a:focus-visible::after { box-shadow: inset 0 0 0 2px var(--ring); }
 .use-people .use-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .use-avatar { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: var(--use-avatar); height: var(--use-avatar); border-radius: 999px; background: color-mix(in srgb, var(--foreground) 8%, transparent); color: var(--muted-foreground); font-size: 12px; font-weight: 600; }
 .use-avatar-large { width: 40px; height: 40px; font-size: 14px; }

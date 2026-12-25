@@ -98,7 +98,7 @@ function CacheRate({ t }: { t: UsageReport["total"] }) {
   );
 }
 
-const Figure = ({ name, title, children }: { name: string; title?: string; children: ReactNode }) => (
+export const Figure = ({ name, title, children }: { name: string; title?: string; children: ReactNode }) => (
   <div>
     <dt title={title}>{name}</dt>
     <dd>{children}</dd>
@@ -156,8 +156,8 @@ export function Categories({ report }: { report: UsageReport }) {
   );
 }
 
-/** `empty`: what to say when nothing was ever used. */
-export function UsageView({ report, period, stale, empty }: { report: UsageReport; period: Period; stale: boolean; empty: ReactNode }) {
+/** `empty`: what to say when nothing was ever used. `children`: more sections, under the categories. */
+export function UsageView({ report, period, stale, empty, children }: { report: UsageReport; period: Period; stale: boolean; empty: ReactNode; children?: ReactNode }) {
   if (!report.everUsed) return <Nothing>{empty}</Nothing>;
   return (
     <div className="use-page animate-in duration-150 fade-in-0 motion-reduce:animate-none" data-stale={stale} aria-busy={stale}>
@@ -167,6 +167,7 @@ export function UsageView({ report, period, stale, empty }: { report: UsageRepor
         <CostKey report={report} />
       </div>
       <Categories report={report} />
+      {children}
       <Estimated n={report.total.estimated} />
     </div>
   );
