@@ -11,13 +11,14 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { type AllowedList, api, type Listed, type Person } from "@/lib/api";
+import { initialsOf } from "@/lib/initials";
 import { dayInText } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { EllipsisIcon, KeySquareIcon, LockOpenIcon, PlusIcon, ShieldIcon, ShieldOffIcon, Trash2Icon, UserRoundPlusIcon, UserRoundXIcon, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Item, List, Sign } from "./List";
 import { Head, useLast } from "./parts";
-import { Line } from "./People";
 import { type KeysOf, PersonKeys } from "./PersonKeys";
 import { Part, PILL } from "./Row";
 
@@ -74,32 +75,32 @@ export function AllowedPeople() {
       {error && <div className="mb-3"><FormError>{error}</FormError></div>}
       {list && (
         <div className="animate-in duration-150 fade-in-0 motion-reduce:animate-none">
-          <ul>
+          <List>
             {here.map((l) => (
-              <Line key={l.email} title={nameOf(l)} faded={l.person!.disabled} tag={l.person!.disabled ? "Disabled" : l.person!.role === "admin" ? "Admin" : undefined} text={`${l.email}, ${l.person!.id === user.id ? "you" : lastHere(l.person!)}`} hint={addedLine(l)}>
+              <Item key={l.email} sign={<Sign text={initialsOf(nameOf(l))} />} name={nameOf(l)} faded={l.person!.disabled} tag={l.person!.disabled ? "Disabled" : l.person!.role === "admin" ? "Admin" : undefined} about={`${l.email}, ${l.person!.id === user.id ? "you" : lastHere(l.person!)}`} hint={addedLine(l)}>
                 <Menu name={nameOf(l)} items={itemsFor(l)} />
-              </Line>
+              </Item>
             ))}
-          </ul>
+          </List>
           {waiting.length > 0 && (
             <div className="mt-[var(--set-part-gap)]">
               <Part title="Not signed in yet" description="They get an account the first time they sign in.">
-                <ul>
+                <List>
                   {waiting.map((l) => (
-                    <Line key={l.email} title={nameOf(l)} tag={l.first ? "Admin" : undefined} text={l.note ? l.email : addedLine(l)} hint={addedLine(l)}>
+                    <Item key={l.email} sign={<Sign text={initialsOf(nameOf(l))} />} name={nameOf(l)} tag={l.first ? "Admin" : undefined} about={l.note ? l.email : addedLine(l)} hint={addedLine(l)}>
                       <Menu name={nameOf(l)} items={itemsFor(l)} />
-                    </Line>
+                    </Item>
                   ))}
-                </ul>
+                </List>
               </Part>
             </div>
           )}
           {list.former.length > 0 && (
             <div className="mt-[var(--set-part-gap)]">
               <Part title="Not on the list" description="They can't sign in. Their chats and files are kept until you delete the account.">
-                <ul>
+                <List>
                   {list.former.map((p) => (
-                    <Line key={p.id} title={p.name} faded text={`${p.email}, ${lastHere(p)}`}>
+                    <Item key={p.id} sign={<Sign text={initialsOf(p.name)} />} name={p.name} faded about={`${p.email}, ${lastHere(p)}`}>
                       <Menu
                         name={p.name}
                         items={[
@@ -107,9 +108,9 @@ export function AllowedPeople() {
                           { Icon: Trash2Icon, label: "Delete account", red: true, run: () => setAsk({ what: "delete", person: p }) },
                         ]}
                       />
-                    </Line>
+                    </Item>
                   ))}
-                </ul>
+                </List>
               </Part>
             </div>
           )}

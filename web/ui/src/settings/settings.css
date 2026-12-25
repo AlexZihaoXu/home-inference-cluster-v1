@@ -83,6 +83,15 @@
 .set-part + .set-part { margin-top: var(--set-part-gap); }
 .set-part > h2 { font-size: var(--set-heading); line-height: 22px; font-weight: 600; }
 .set-part > p { margin: 1px 0 14px; font-size: var(--set-text); line-height: 18px; color: var(--muted-foreground); }
+
+/* A list of things one has: framed, with a sign in front of each, so that it doesn't read as more settings. */
+.set-list { border: 1px solid var(--border); border-radius: 14px; background: var(--card); overflow: hidden; }
+.set-list > li { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 12px 10px 14px; }
+.set-list > li + li { border-top: 1px solid var(--border); }
+.set-list-empty { padding: 14px 16px; font-size: 14px; line-height: 20px; color: var(--muted-foreground); }
+.set-list-sign { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 8%, transparent); color: var(--muted-foreground); font-size: 12px; font-weight: 600; }
+.set-list-about { overflow-wrap: anywhere; margin-top: 1px; font-size: var(--set-text); line-height: 18px; color: var(--muted-foreground); }
+
 .set-note { font-size: var(--set-text); line-height: 19px; color: var(--muted-foreground); text-wrap: pretty; }
 
 /* A model */

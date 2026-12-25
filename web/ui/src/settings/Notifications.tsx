@@ -8,10 +8,12 @@ import { useStable } from "@/lib/use-stable";
 import { type Device, type Kind, type Notifications, notifications } from "@/notifications/calls";
 import { abilityOf, type Facts, facts, isFor, nameOf, subscribe, subscription, unsubscribe } from "@/notifications/device";
 import { useApp } from "@/state";
+import { MonitorIcon, SmartphoneIcon } from "lucide-react";
 import { Switch } from "radix-ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { aboutDevice, aboutHere, testSent } from "./device-text";
-import { Tag, useLast } from "./parts";
+import { Item, List, Sign } from "./List";
+import { useLast } from "./parts";
 import { Part, PILL, Row } from "./Row";
 
 interface Here { facts: Facts; subscribed: boolean }
@@ -208,21 +210,21 @@ function Which({ kind, names, onNames }: { kind: (k: Kind) => { on: boolean; onC
   return (
     <>
       <div className={PART}>
-        <Part title="Tell me when" description="The first two are for sessions shared with HIC.">
-          <Row id={`${id}-question`} title="pi needs your answer" description="It asks a question, or for permission">
+        <Part title="Notify me about" description="What happens in pi, the coding agent on your computer.">
+          <Row id={`${id}-question`} title="Questions" description="pi waits for your answer or your permission. Only with remote control on.">
             <Toggle {...kind("pi_question")} labelledBy={`${id}-question`} />
           </Row>
-          <Row id={`${id}-done`} title="pi is done" description="After a minute or more, or with an error">
+          <Row id={`${id}-done`} title="Finished work" description="pi is done after a minute or more, or stopped with an error. Only with remote control on.">
             <Toggle {...kind("pi_done")} labelledBy={`${id}-done`} />
           </Row>
-          <Row id={`${id}-message`} title="pi sends you a message" description="When you asked it to tell you, or something matters. Always shown in its own words.">
+          <Row id={`${id}-message`} title="Messages from pi" description="pi writes to you, for example because you asked it to ping you. Also without remote control.">
             <Toggle {...kind("pi_message")} labelledBy={`${id}-message`} />
           </Row>
         </Part>
       </div>
       <div className={PART}>
-        <Part title="What they say" description="Others may read it on your lock screen.">
-          <Row id={`${id}-names`} title="Show names" description="Which session it is, or its folder">
+        <Part title="Privacy" description="What others could read on your lock screen. Messages from pi are always shown in full.">
+          <Row id={`${id}-names`} title="Show session names" description={names ? "A notification says for example “Fix the login page: pi is done”" : "A notification only says “pi is done”, not in which session"}>
             <Toggle on={names} onChange={onNames} labelledBy={`${id}-names`} />
           </Row>
         </Part>
@@ -235,13 +237,7 @@ function Devices({ list, onRemove }: { list: Device[]; onRemove: (d: Device) => 
   return (
     <div className={PART} data-setting="Your devices">
       <Part title="Your devices" description="Where your notifications go.">
-        {list.length === 0 ? (
-          <p className="border-t py-[14px] text-sm leading-5 text-muted-foreground">None yet.</p>
-        ) : (
-          <ul>
-            {list.map((d) => <Line key={d.id} device={d} onRemove={() => onRemove(d)} />)}
-          </ul>
-        )}
+        <List empty="None yet.">{list.map((d) => <Line key={d.id} device={d} onRemove={() => onRemove(d)} />)}</List>
       </Part>
     </div>
   );
@@ -250,14 +246,7 @@ function Devices({ list, onRemove }: { list: Device[]; onRemove: (d: Device) => 
 function Line({ device: d, onRemove }: { device: Device; onRemove: () => Promise<void> }) {
   const [going, setGoing] = useState(false);
   return (
-    <li className="flex min-h-[67px] items-center justify-between gap-4 border-t py-[14px]">
-      <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-2 text-sm leading-5 font-medium">
-          <span className="truncate" title={d.name}>{d.name}</span>
-          {d.here && <Tag>This device</Tag>}
-        </div>
-        <div className="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">{aboutDevice(d)}</div>
-      </div>
+    <Item sign={<Sign Icon={/ on (iPhone|iPad|Android)$|^(iPhone|iPad|Android)$/.test(d.name) ? SmartphoneIcon : MonitorIcon} />} name={d.name} tag={d.here ? "This device" : undefined} about={aboutDevice(d)}>
       <Button
         variant="outline"
         className={PILL}
@@ -270,6 +259,6 @@ function Line({ device: d, onRemove }: { device: Device; onRemove: () => Promise
       >
         Remove
       </Button>
-    </li>
+    </Item>
   );
 }

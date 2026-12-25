@@ -20,7 +20,7 @@ test("finds settings by name and by what they're about", () => {
   expect(findSettings("share", MINE)).toEqual([{ section: "shared", titles: [] }]);
   expect(findSettings("public links", ALL)).toEqual([{ section: "shared", titles: [] }, { section: "server", titles: ["Public links"] }]);
   for (const q of ["push", "alert", "alerts", "phone", "notify", "notifications", "test"]) expect([q, findSettings(q, MINE).find((s) => s.section === "notifications")?.titles.length]).not.toEqual([q, undefined]);
-  expect(findSettings("lock screen", MINE)).toEqual([{ section: "notifications", titles: ["Show names"] }]);
+  expect(findSettings("lock screen", MINE)).toEqual([{ section: "notifications", titles: ["Show session names"] }]);
   expect(findSettings("xyz", ALL)).toEqual([]);
   expect(findSettings(" ", ALL)).toEqual([]);
 });

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api, type Person } from "@/lib/api";
+import { initialsOf } from "@/lib/initials";
 import { googleSignIn } from "@/lib/session";
 import { dayInText } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,7 @@ import { MENU_ITEM } from "@/components/ChatMenu";
 import { useCopy } from "@/components/CopyCode";
 import { FormError, TextField, useForm } from "@/components/fields";
 import { AllowedPeople } from "./AllowedPeople";
+import { Item, List, Sign } from "./List";
 import { Head, Tag, useLast } from "./parts";
 import { type KeysOf, PersonKeys } from "./PersonKeys";
 import { PILL } from "./Row";
@@ -60,19 +62,20 @@ function WithPasswords() {
         Who can sign in here.
       </Head>
       {error && <div className="mb-3"><FormError>{error}</FormError></div>}
-      {people && <ul className="animate-in duration-150 fade-in-0 motion-reduce:animate-none">
+      {people && <div className="animate-in duration-150 fade-in-0 motion-reduce:animate-none"><List>
         {people.map((p) => (
-          <Line
+          <Item
             key={p.id}
             faded={p.disabled}
-            title={p.name}
+            sign={<Sign text={initialsOf(p.name)} />}
+            name={p.name}
             tag={p.disabled ? "Disabled" : p.role === "admin" ? "Admin" : undefined}
-            text={`${p.email} · ${p.id === user.id ? "you" : p.lastUsedAt === null ? "not signed in yet" : p.mustChangePassword ? "has a temporary password" : `last here ${dayInText(p.lastUsedAt)}`}`}
+            about={`${p.email}, ${p.id === user.id ? "you" : p.lastUsedAt === null ? "not signed in yet" : p.mustChangePassword ? "has a temporary password" : `last here ${dayInText(p.lastUsedAt)}`}`}
           >
             {p.id !== user.id && <PersonMenu person={p} onAsk={setAsk} onKeys={() => void act(api.keysOf(p.id).then((r) => setKeysOf({ person: p, keys: r.keys })))} change={(c) => void act(api.changePerson(p.id, c))} />}
-          </Line>
+          </Item>
         ))}
-      </ul>}
+      </List></div>}
       <AddPerson
         open={adding}
         onClose={() => setAdding(false)}
@@ -86,24 +89,6 @@ function WithPasswords() {
       <TemporaryPassword made={made} onClose={() => setMade(null)} />
       <Confirm ask={ask} onClose={() => setAsk(null)} onYes={yes} />
     </>
-  );
-}
-
-/** `hint`: more, for when the pointer rests on the text. */
-export function Line({ title, tag, text, hint, faded, children }: { title: string; tag?: string; text: string; hint?: string; faded?: boolean; children?: ReactNode }) {
-  return (
-    <li className="flex min-h-[67px] items-center justify-between gap-4 border-t py-[14px]">
-      <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-2 text-sm leading-5 font-medium">
-          <span className={cn("truncate", faded && "text-muted-foreground")}>{title}</span>
-          {tag && <Tag>{tag}</Tag>}
-        </div>
-        <div className="mt-0.5 truncate text-[13px] leading-[18px] text-muted-foreground" title={hint ? `${text}\n${hint}` : text}>
-          {text}
-        </div>
-      </div>
-      {children}
-    </li>
   );
 }
 

@@ -16,12 +16,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { api, type ApiKey, type OfferedModel } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
-import { CheckIcon, CopyIcon, EllipsisIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { CheckIcon, CopyIcon, EllipsisIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { RadioGroup } from "radix-ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import "@/nodes/nodes.css";
 import { aboutKey, addsNow, type Example, example, ending, SCRIPTS, setupCommand, type System } from "./key-text";
 import "./keys.css";
+import { Item, List, Sign } from "./List";
 import { Head, Tag, useLast } from "./parts";
 import { Part, PILL, Row } from "./Row";
 
@@ -53,27 +54,21 @@ export function KeySettings() {
       {error && <div className="mb-3"><FormError>{error}</FormError></div>}
       {list && (
         <div className="animate-in duration-150 fade-in-0 motion-reduce:animate-none">
-          {list.keys.length === 0 ? (
-            <p className="border-t py-[14px] text-sm leading-5 text-muted-foreground">You have no keys yet.</p>
-          ) : (
-            <ul>
-              {list.keys.map((k) => (
-                <li key={k.id} className="flex min-h-[67px] items-center justify-between gap-4 border-t py-[14px]">
-                  <div className="min-w-0">
-                    <div className="flex min-w-0 items-center gap-2 text-sm leading-5 font-medium">
-                      <span className={cn("truncate", k.off && "text-muted-foreground")} title={k.name}>{k.name}</span>
-                      {k.off && <Tag>Switched off</Tag>}
-                    </div>
-                    <div className="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">
-                      {k.off ? `${ending(k)}, switched off by an admin, so it doesn't work now` : aboutKey(k)}
-                    </div>
-                  </div>
-                  <KeyMenu name={k.name} onRename={() => setNaming(k)} onDelete={() => setDeleting(k)} />
-                </li>
-              ))}
-            </ul>
-          )}
-          {full && <p className="set-note border-t pt-[14px]">You have {list.max} keys, the most there can be. Delete one you no longer use to make another.</p>}
+          <List empty="You have no keys yet.">
+            {list.keys.map((k) => (
+              <Item
+                key={k.id}
+                sign={<Sign Icon={KeyRoundIcon} />}
+                name={k.name}
+                faded={k.off}
+                tag={k.off ? "Switched off" : undefined}
+                about={k.off ? `${ending(k)}, switched off by an admin, so it doesn't work now` : aboutKey(k)}
+              >
+                <KeyMenu name={k.name} onRename={() => setNaming(k)} onDelete={() => setDeleting(k)} />
+              </Item>
+            ))}
+          </List>
+          {full && <p className="set-note mt-3">You have {list.max} keys, the most there can be. Delete one you no longer use to make another.</p>}
           <HowTo />
           <SetUpAgent models={list.models} />
         </div>

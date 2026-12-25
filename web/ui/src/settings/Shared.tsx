@@ -15,6 +15,7 @@ import { ShareWindow } from "@/share/ShareWindow";
 import { useApp } from "@/state";
 import { CheckIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, LibraryIcon, MessageCircleIcon, UsersRoundIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Item, List } from "./List";
 import { PILL } from "./Row";
 
 const nameFor = (s: ListedShare) => (s.artifact ? s.artifact.title : s.title || nameOf(s.path));
@@ -87,11 +88,11 @@ export function SharedSettings() {
     <div className="animate-in duration-150 fade-in-0 motion-reduce:animate-none">
       {error && <div className="mb-3"><FormError>{error}</FormError></div>}
       {list.length === 0 ? (
-        <p className="border-t pt-[14px] text-sm leading-5 text-muted-foreground">You don&apos;t share anything. Open a file or an artifact and press Share.</p>
+        <p className="set-list set-list-empty">You don&apos;t share anything. Open a file or an artifact and press Share.</p>
       ) : (
-        <ul>
+        <List>
           {list.map((s) => <Line key={s.id} share={s} publicLinks={publicLinks} onOff={() => off(s)} onChange={() => void change(s)} />)}
-        </ul>
+        </List>
       )}
       {chosen && it && of && (
         <ShareWindow
@@ -127,12 +128,7 @@ function Line({ share: s, publicLinks, onOff, onChange }: { share: ListedShare; 
   }, [copied]);
   const name = nameFor(s);
   return (
-    <li className="flex min-h-[67px] items-center gap-3 border-t py-[14px]">
-      <FileTile path={s.artifact ? s.artifact.name : s.path} small />
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm leading-5 font-medium" title={name}>{name}</div>
-        <div className="mt-0.5 truncate text-[13px] leading-[18px] text-muted-foreground">{reach(s, publicLinks)}{s.artifact && s.version !== null && `, stays on version ${s.version}`}</div>
-      </div>
+    <Item sign={<FileTile path={s.artifact ? s.artifact.name : s.path} small />} name={name} about={`${reach(s, publicLinks)}${s.artifact && s.version !== null ? `, stays on version ${s.version}` : ""}`}>
       <Button
         variant="outline"
         className={PILL}
@@ -179,6 +175,6 @@ function Line({ share: s, publicLinks, onOff, onChange }: { share: ListedShare; 
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-    </li>
+    </Item>
   );
 }
