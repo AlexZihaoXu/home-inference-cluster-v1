@@ -59,7 +59,7 @@ export interface Call {
   url: URL;
   /** The parts of the path that a route names (":id"). */
   params: Record<string, string>;
-  /** POST and PATCH: the JSON sent ({} for a `raw` route). */
+  /** POST, PUT and PATCH: the JSON sent ({} for a `raw` route). */
   body: Record<string, unknown>;
 }
 

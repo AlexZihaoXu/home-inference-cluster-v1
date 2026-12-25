@@ -7,7 +7,7 @@ export type Unit = "hour" | "day" | "week" | "month";
 export interface Span { start: number; end: number }
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
+export const DAY = 24 * HOUR;
 const utc = (day: Day) => Date.parse(`${day}T00:00:00Z`);
 const dayOfUtc = (ts: number): Day => new Date(ts).toISOString().slice(0, 10);
 
@@ -15,6 +15,7 @@ export const isDay = (s: unknown): s is Day => typeof s === "string" && /^20\d\d
 export const addDays = (day: Day, n: number): Day => dayOfUtc(utc(day) + n * DAY);
 /** How many days from one to another; 0 for the same. */
 export const daysBetween = (from: Day, to: Day) => Math.round((utc(to) - utc(from)) / DAY);
+export const isWeekend = (day: Day) => [0, 6].includes(new Date(utc(day)).getUTCDay());
 const monthOf = (day: Day): Day => `${day.slice(0, 8)}01`;
 const addMonths = (month: Day, n: number): Day => {
   const [y, m] = month.split("-").map(Number) as [number, number];
@@ -39,6 +40,12 @@ export class Zone {
 
   dayOf(ts: number): Day {
     return dayOfUtc(ts + this.offset(ts));
+  }
+
+  /** What the calendar and the clock there show; `minute`: since 0:00. */
+  clock(ts: number): { day: Day; minute: number } {
+    const wall = ts + this.offset(ts);
+    return { day: dayOfUtc(wall), minute: Math.floor((wall % DAY) / 60_000) };
   }
 
   /** When a day begins. */

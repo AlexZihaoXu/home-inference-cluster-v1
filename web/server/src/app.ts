@@ -26,6 +26,10 @@ import { artifactKeyRoutes, artifactRoutes } from "./artifacts/routes.ts";
 import { Artifacts } from "./artifacts/store.ts";
 import { makeArtifactTools } from "./artifacts/tools.ts";
 import { FileSpace, LIMITS, makeFileTools } from "./files/tools.ts";
+import { Energy } from "./electricity/energy.ts";
+import { Meter } from "./electricity/meter.ts";
+import { Plans } from "./electricity/plan.ts";
+import { electricityRoutes } from "./electricity/routes.ts";
 import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
 import { cameOverHttp, toHttps } from "./https.ts";
 import { checkImages, ImageRoom, leftOutNote, newestThatFit, REQUEST_IMAGES, sniffImage } from "./images.ts";
@@ -186,6 +190,8 @@ export function createApp(
     now?: () => number; clock?: () => number;
     /** How often nodes are asked, and for how long. */
     nodeTimes?: NodeTimes;
+    /** How often they are asked what they draw, while they work and while they don't (electricity/meter.ts). */
+    meterTimes?: { everyMs: number; quietMs: number };
     /** When a long /v1 answer in one piece begins to show that it's alive. */
     quiet?: Quiet;
     /** Reads files that aren't text (uploads/documents.ts). */
@@ -237,6 +243,10 @@ export function createApp(
     store: nodeStore, models, slice: () => settings.get("sliceTokens"), people: () => settings.get("activePeople"), count: (use) => ledger.open(use), times: opts.nodeTimes,
     lastNode: (chat) => store.chatOfAnyone(chat)?.node_id ?? null, setLastNode: (chat, id) => store.setChatNode(chat, id),
   });
+  const energy = new Energy(store.db);
+  const plans = new Plans(store.db);
+  const meter = new Meter({ nodes: () => nodes.all(), energy, machine: () => plans.get().machine, now: opts.now, ...opts.meterTimes });
+  const reports = new Reports(store.db, models.prices);
   const node = opts.node ?? new NodeClient(nodes, config.maxOutputTokens);
   const keys = new Keys(store.db, opts.now);
   const artifacts: Artifacts = new Artifacts(store.db, opts.now, (userId, ids) => artifactFeed.changed(userId, ids));
@@ -1128,7 +1138,8 @@ export function createApp(
     ...keyRoutes({ keys, accounts, changed: keysChanged, models: outside.offers }),
     ...outside.routes,
 
-    ...usageRoutes({ accounts, reports: new Reports(store.db, models.prices), requests: new Requests(store.db), models, settings, nodes, now: opts.now ?? Date.now }),
+    ...usageRoutes({ accounts, reports, requests: new Requests(store.db), models, settings, nodes, now: opts.now ?? Date.now }),
+    ...electricityRoutes({ accounts, energy, meter, plans, reports, now: opts.now ?? Date.now }),
     ...nodeRoutes({
       pool: nodes, store: nodeStore, models,
       follow: (me, close) => {
@@ -1221,7 +1232,7 @@ export function createApp(
     };
     const open = route.rule === "anyone";
     if (!open) who();
-    const body = route.raw || (req.method !== "POST" && req.method !== "PATCH") ? {} : await readJson(req, open ? 10_000 : config.maxUploadBytes);
+    const body = route.raw || !["POST", "PUT", "PATCH"].includes(req.method) ? {} : await readJson(req, open ? 10_000 : config.maxUploadBytes);
     const call = { req, server, url, params, body };
     if (open) return route.run(call, null, null);
 
@@ -1318,6 +1329,7 @@ export function createApp(
       remote.shutdown();
       notifications.shutdown();
       artifactFeed.shutdown();
+      meter.stop();
       runs.shutdown();
       await nodes.shutdown();
       forgotten.shutdown();
