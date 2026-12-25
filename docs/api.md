@@ -32,7 +32,7 @@ For pi and opencode there is a script that sets them up: see [Coding agents](#9-
 curl https://YOUR-SERVER/v1/chat/completions \
   -H "Authorization: Bearer YOUR_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model": "nemochonk-nano-95b-a7b_mxfp4", "messages": [{"role": "user", "content": "Hello!"}]}'
+  -d '{"model": "nemochonk-nano", "messages": [{"role": "user", "content": "Hello!"}]}'
 ```
 
 With `"stream": true` in the body and `curl -N` the answer comes as it's written.
@@ -45,7 +45,7 @@ from openai import OpenAI
 client = OpenAI(base_url="https://YOUR-SERVER/v1", api_key="YOUR_KEY")
 
 stream = client.chat.completions.create(
-    model="nemochonk-nano-95b-a7b_mxfp4",
+    model="nemochonk-nano",
     messages=[{"role": "user", "content": "Hello!"}],
     stream=True,
 )
@@ -61,7 +61,7 @@ import OpenAI from "openai";
 
 const client = new OpenAI({ baseURL: "https://YOUR-SERVER/v1", apiKey: process.env.API_KEY });
 const answer = await client.chat.completions.create({
-  model: "nemochonk-nano-95b-a7b_mxfp4",
+  model: "nemochonk-nano",
   messages: [{ role: "user", content: "Hello!" }],
   reasoning_effort: "low",
 });
@@ -94,6 +94,11 @@ console.log(answer.choices[0].message.content);
 | `reasoning_efforts`, `default_reasoning_effort` | how much it can think |
 
 A model stays in the list while its node is off or loading.
+
+**Its id** is made from the name an admin gave it in **Settings > Models**, as many programs show nothing but the id: "Nemochonk Nano"
+is `nemochonk-nano`. A model without a name, or with one that would give the id of another model, has the id its node gives it.
+That one always works in requests, and so does an id from an earlier name, until another model gets that name. An answer names
+the model as the request did.
 
 ## 4. Chat completions
 
@@ -254,6 +259,10 @@ On Windows `~` is your user folder. `PI_CODING_AGENT_DIR` and `XDG_CONFIG_HOME` 
   in pi, `small_model`, the models of agents, modes and commands, and the lists of providers in opencode). The key stays, and
   `inference-v1.key` is removed. One that was made for an older address of the server moves to this one, and the script asks
   for a key. Saved sessions aren't touched: choose the model again when you continue one.
+- **A model whose [id](#3-models) has changed** gets the new one in all these places too, for example
+  `model renamed: nemochonk-nano-95b-a7b_mxfp4 → nemochonk-nano`. Without an update the old id goes on working. A pi session from
+  before says that it can't restore the model, and goes on with the one pi begins with.
+- **Prices** that an admin has set for a model are in both agents' settings, so they show what an answer would cost.
 
 **To remove it,** run the same command and choose Remove, or go straight there with `REMOVE=1`:
 
@@ -273,7 +282,7 @@ Only for pi, `/hic remove` there does the same, also when this server can't be r
 
 | Address | Answer |
 |---|---|
-| `GET /v1/setup/models` | a line for each model: its id, a tab, its name. With `?details=1` three more columns: its context and the longest answer an agent is set to, in tokens, and `pictures` if it reads them, else `text` |
+| `GET /v1/setup/models` | a line for each model: its id, a tab, its name. With `?details=1` three more columns: its context and the longest answer an agent is set to, in tokens, and `pictures` if it reads them, else `text`. With `&ids=1` also its other ids, a column each |
 | `GET /v1/setup/pi` | what to put in `models.json` |
 | `GET /v1/setup/pi/default?default=MODEL` | what to put in `settings.json` |
 | `GET /v1/setup/opencode` | what to put in `opencode.json`; with `?default=MODEL` also the default |

@@ -3,6 +3,7 @@
 // never in here: each agent reads it from a file that only its user can read.
 
 import { buildModel, type NodeModelInfo } from "../llm.ts";
+import type { Prices } from "../models.ts";
 
 /**
  * What this server is called in an agent's settings, where a model is PROVIDER/its-id: its host name, so that two servers can be
@@ -23,7 +24,8 @@ export const OLD_PROVIDER = "inference-v1";
  * people keep in a git repository. One for each server, as they have different keys. */
 const opencodeKey = (id: string) => `~/.local/share/opencode/${id}.key`;
 
-export interface SetupModel { info: NodeModelInfo; name: string }
+/** `id`: the one for programs (models.ts). `others`: what else a file from before may call it. */
+export interface SetupModel { info: NodeModelInfo; id: string; name: string; prices: Prices | null; others: readonly string[] }
 export interface SetupOf {
   /** The provider's id (above), and its name for people. */
   id: string;
@@ -39,13 +41,14 @@ export interface SetupOf {
 const limitsOf = (info: NodeModelInfo, maxOutput: number) =>
   ({ context: info.max_context, answer: Math.min(maxOutput, Math.floor(info.max_context / 4)), images: info.capabilities?.images === true });
 
-export interface Offer { id: string; name: string; context: number; answer: number; images: boolean }
-export const offers = (list: readonly SetupModel[], maxOutput: number): Offer[] => list.map(({ info, name }) => ({ id: info.id, name, ...limitsOf(info, maxOutput) }));
+export interface Offer { id: string; name: string; context: number; answer: number; images: boolean; others: readonly string[] }
+export const offers = (list: readonly SetupModel[], maxOutput: number): Offer[] => list.map(({ info, id, name, others }) => ({ id, name, ...limitsOf(info, maxOutput), others }));
 
 /** One model a line, its id and its name: for a script without anything that reads JSON. With `details` also its context, its
- * longest answer and "pictures" or "text". Only when asked for: older scripts take all that follows the id for the name. */
-export const modelLines = (list: readonly Offer[], details: boolean): string =>
-  list.map((m) => `${[oneLine(m.id), oneLine(m.name), ...(details ? [m.context, m.answer, m.images ? "pictures" : "text"] : [])].join("\t")}\n`).join("");
+ * longest answer and "pictures" or "text", and with `ids` its other ids, a column each. Only when asked for: older scripts take all
+ * that follows the last column they know for a part of it. */
+export const modelLines = (list: readonly Offer[], details: boolean, ids = false): string =>
+  list.map((m) => `${[oneLine(m.id), oneLine(m.name), ...(details ? [m.context, m.answer, m.images ? "pictures" : "text"] : []), ...(ids ? m.others.map(oneLine) : [])].join("\t")}\n`).join("");
 const oneLine = (s: string) => s.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim();
 
 /** The levels under the names agents have for them. What the node calls xhigh is "max" to this model (its template knows low,
@@ -58,10 +61,12 @@ export function forPi(list: readonly SetupModel[], of: SetupOf): object {
     providers: {
       [of.id]: {
         name: of.product, baseUrl: of.base, api: "openai-completions",
-        models: list.map(({ info, name }) => {
+        models: list.map(({ info, id, name, prices }) => {
           // The same as our own server uses, which runs on pi's library too.
           const m = buildModel(info, "", of.maxOutput);
-          const { id, reasoning, cost, thinkingLevelMap, compat } = m;
+          const { reasoning, thinkingLevelMap, compat } = m;
+          // What pi takes for newly read is what isn't cached. It would count tokens written to a cache on top, which /v1 never names.
+          const cost = { input: prices?.input ?? 0, output: prices?.output ?? 0, cacheRead: prices?.cached ?? 0, cacheWrite: 0 };
           const { context, answer, images } = limitsOf(info, of.maxOutput);
           return { id, name, reasoning, ...(reasoning ? { thinkingLevelMap: { ...thinkingLevelMap, xhigh: null, max: thinkingLevelMap?.xhigh ? "max" : null } } : {}), input: images ? ["text", "image"] : ["text"], contextWindow: context, maxTokens: answer, cost, compat };
         }),
@@ -84,12 +89,12 @@ export function forOpencode(list: readonly SetupModel[], of: SetupOf, chosen: st
     provider: {
       [of.id]: {
         npm: "@ai-sdk/openai-compatible", name: of.product, options: { baseURL: of.base, apiKey: `{file:${opencodeKey(of.id)}}` },
-        models: Object.fromEntries(list.map(({ info, name }) => {
+        models: Object.fromEntries(list.map(({ info, id, name, prices }) => {
           const m = buildModel(info, "", of.maxOutput);
           const { context, answer, images } = limitsOf(info, of.maxOutput);
-          return [info.id, {
+          return [id, {
             name, tool_call: info.capabilities?.tools === true, attachment: images, modalities: { input: images ? ["text", "image"] : ["text"], output: ["text"] },
-            limit: { context, output: answer }, cost: { input: 0, output: 0 }, reasoning: m.reasoning,
+            limit: { context, output: answer }, cost: { input: prices?.input ?? 0, output: prices?.output ?? 0, ...(prices ? { cache_read: prices.cached } : {}) }, reasoning: m.reasoning,
             ...(m.reasoning ? { interleaved: { field: "reasoning_content" }, variants: Object.fromEntries((info.thinking?.levels ?? []).map(levelName).map((l) => [l, { reasoningEffort: l }])) } : {}),
           }];
         })),

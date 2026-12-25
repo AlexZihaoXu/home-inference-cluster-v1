@@ -265,6 +265,43 @@ describe("setting up a coding agent", () => {
     expect(plain.endsWith("}\n")).toBe(true); // a file as it is
   });
 
+  test("a model with a name and prices: programs see an id made from the name, and every id it had keeps working", async () => {
+    const s = new Site();
+    const boss = s.person("Boss", "admin"), { secret } = await boss.key();
+    const NEW = "example-nano-95b";
+    const json = async (path: string, body?: Json) => (await (await s.ask(secret, path, body)).json()) as Json;
+    const change = async (c: Json) => { const r = await boss.ask("PATCH", "/api/admin/models", { id: MODEL, ...c }); expect(r.status).toBe(200); return r.body.models.find((m: Json) => m.id === MODEL) as Json; };
+    await json("/models"); // the nodes have been asked
+    expect((await change({ name: "First name" })).publicId).toBe("first-name");
+    expect((await change({ name: "Example Nano 95B", prices: { input: 0.25, cached: 0.025, output: 1 } })).publicId).toBe(NEW);
+
+    const ids = ((await json("/models")).data as Json[]).map((m) => m.id);
+    expect([ids.includes(NEW), ids.includes(MODEL)]).toEqual([true, false]);
+    for (const id of [NEW, MODEL, "first-name"]) {
+      expect(await json(`/models/${id}`)).toMatchObject({ id, name: "Example Nano 95B", available: true });
+      expect((await json("/chat/completions", { model: id, messages: [{ role: "user", content: "/table" }] })).model).toBe(id);
+      const chunks = events(await (await s.chat(secret, { model: id, stream: true, stream_options: { include_usage: true } })).text()).filter((c) => typeof c !== "string") as Json[];
+      expect([...new Set(chunks.map((c) => c.model))]).toEqual([id]);
+      // An agent's settings only have the one of now.
+      expect(await json(`/setup/pi/default?default=${id}`)).toEqual({ defaultProvider: "inference-v1", defaultModel: NEW });
+      expect((await json(`/setup/opencode?default=${id}`)).model).toBe(`inference-v1/${NEW}`);
+    }
+    // To the node and in the ledger it's the node's.
+    expect(new Set(s.sent.map((b) => b.model))).toEqual(new Set([MODEL]));
+    expect(s.app.store.db.query("SELECT DISTINCT model FROM usage_lines").all()).toEqual([{ model: MODEL }]);
+
+    const mine = (list: Json[]) => list.find((m) => m.id === NEW)!;
+    expect(mine((await json("/setup/pi")).providers["inference-v1"].models)).toMatchObject({ name: "Example Nano 95B", cost: { input: 0.25, output: 1, cacheRead: 0.025, cacheWrite: 0 } });
+    expect((await json("/setup/opencode")).provider["inference-v1"].models[NEW].cost).toEqual({ input: 0.25, output: 1, cache_read: 0.025 });
+    const line = `${NEW}\tExample Nano 95B\t204800\t51200\tpictures`;
+    expect((await (await s.ask(secret, "/setup/models?details=1")).text()).split("\n")).toContain(line);
+    expect((await (await s.ask(secret, "/setup/models?details=1&ids=1")).text()).split("\n")).toContain(`${line}\t${MODEL}\tfirst-name`);
+    expect((await boss.ask("GET", "/api/keys")).body.models).toContainEqual({ id: NEW, name: "Example Nano 95B", context: 204_800, answer: 51_200, images: true });
+    // An error says it as it was asked.
+    s.app.nodes.all()[0]!.row.paused = true;
+    expect(await errorOf(await s.chat(secret, { model: NEW }))).toEqual([503, "model_unavailable"]);
+  });
+
   test("without a key, with a model there isn't, without any model", async () => {
     const s = new Site();
     const { secret } = await s.person().key();
@@ -950,8 +987,8 @@ test("neither prompts nor answers nor keys are stored or logged", async () => {
 
 test("a chunk with things nobody asked for is cleaned; one with nothing for the client is dropped", () => {
   const head = { id: "x", created: 1, model: "m" };
-  expect(chunkFor({ ...head, choices: [], prompt: { tokens: 5 } }, true)).toBeNull();
-  expect(chunkFor({ ...head, choices: [], usage: { prompt_tokens: 1, completion_tokens: 2 } }, false)).toBeNull();
-  expect(chunkFor({ ...head, choices: [], usage: { prompt_tokens: 1, completion_tokens: 2, x: 1, prompt_tokens_details: { cached_tokens: 1, disk_tokens: 1 } }, timings: {} }, true)).toEqual({ ...head, object: "chat.completion.chunk", choices: [], usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3, prompt_tokens_details: { cached_tokens: 1 } } });
-  expect(chunkFor({ ...head, warnings: [], choices: [{ index: 0, delta: { content: "a", z: 1 }, finish_reason: "other", truncated_in_thinking: true }] }, false)).toEqual({ ...head, object: "chat.completion.chunk", choices: [{ index: 0, delta: { content: "a" }, logprobs: null, finish_reason: "stop" }] });
+  expect(chunkFor({ ...head, choices: [], prompt: { tokens: 5 } }, { model: "asked", usage: true })).toBeNull();
+  expect(chunkFor({ ...head, choices: [], usage: { prompt_tokens: 1, completion_tokens: 2 } }, { model: "asked", usage: false })).toBeNull();
+  expect(chunkFor({ ...head, choices: [], usage: { prompt_tokens: 1, completion_tokens: 2, x: 1, prompt_tokens_details: { cached_tokens: 1, disk_tokens: 1 } }, timings: {} }, { model: "asked", usage: true })).toEqual({ ...head, model: "asked", object: "chat.completion.chunk", choices: [], usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3, prompt_tokens_details: { cached_tokens: 1 } } });
+  expect(chunkFor({ ...head, warnings: [], choices: [{ index: 0, delta: { content: "a", z: 1 }, finish_reason: "other", truncated_in_thinking: true }] }, { model: "asked", usage: false })).toEqual({ ...head, model: "asked", object: "chat.completion.chunk", choices: [{ index: 0, delta: { content: "a" }, logprobs: null, finish_reason: "stop" }] });
 });

@@ -15,6 +15,8 @@ export interface ModelCard {
   id: string;
   /** Given by an admin; null: it's shown by its id. */
   name: string | null;
+  /** Its id for programs (`publicId`). */
+  publicId: string;
   maxContext: number;
   images: boolean;
   tools: boolean;
@@ -28,15 +30,27 @@ const MAX_PRICE = 10_000;
 const PRICES = ["input", "cached", "output"] as const;
 /** The row in `settings` that names the model replies use. */
 const CHOSEN = "defaultModel";
+/** The one with the ids made from names: which model each was last given to. */
+const GIVEN = "modelIds";
+
+/** An id for programs, made from a name: "Example Nano 95B" is example-nano-95b. "": none that says the same in plain letters. */
+export function idFrom(name: string): string {
+  const plain = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+  return /[^\x00-\x7f]/.test(plain.replace(/[^\p{L}\p{N}]/gu, "")) ? "" : plain.replace(/[^a-z0-9.]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+}
 
 export class Models {
   private readonly cards = new Map<string, ModelRow>();
   /** The model an admin chose for replies; null: the first one that can be used (nodes/pool.ts). */
   chosen: string | null;
+  private readonly given: Map<string, string>;
 
   constructor(private readonly db: Database) {
     for (const r of db.query<ModelRow, []>("SELECT * FROM models ORDER BY rowid").all()) this.cards.set(r.id, r);
     this.chosen = db.query<{ value: string }, [string]>("SELECT value FROM settings WHERE id = ?").get(CHOSEN)?.value ?? null;
+    this.given = new Map(Object.entries(JSON.parse(db.query<{ value: string }, [string]>("SELECT value FROM settings WHERE id = ?").get(GIVEN)?.value ?? "{}") as Record<string, string>));
+    // Named before there were such ids.
+    for (const r of this.cards.values()) if (!this.given.has(idFrom(r.name ?? ""))) this.give(r);
   }
 
   /** Null: none in particular. */
@@ -47,6 +61,33 @@ export class Models {
   }
 
   has = (id: string): boolean => this.cards.has(id);
+
+  // ---- ids for programs ----
+  // /v1 and the coding agents show a model by its id, so they get a readable one, made from its name. Everywhere inside it stays
+  // the node's. The node's works for programs too, and so does an id from an earlier name, until another model gets that name.
+
+  /** The model's own id if it has no name, or one whose id is another model's. */
+  publicId = (id: string): string => {
+    const made = idFrom(this.cards.get(id)?.name ?? "");
+    return made && !this.cards.has(made) && this.given.get(made) === id ? made : id;
+  };
+
+  /** The model a program means; null: none that is known. */
+  meant = (asked: string): string | null => (this.cards.has(asked) ? asked : (this.given.get(asked) ?? null));
+
+  /** All other ids a program may have for it. */
+  otherIds(id: string): string[] {
+    const now = this.publicId(id);
+    return [id, ...[...this.given].filter(([made, of]) => of === id && !this.cards.has(made)).map(([made]) => made)].filter((x) => x !== now);
+  }
+
+  private give(r: ModelRow) {
+    const made = idFrom(r.name ?? "");
+    const has = this.given.get(made);
+    if (!made || has === r.id || (has !== undefined && this.publicId(has) === made)) return;
+    this.given.set(made, r.id);
+    this.db.query("INSERT INTO settings (id, value) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET value = ?2").run(GIVEN, JSON.stringify(Object.fromEntries(this.given)));
+  }
 
   /** In the order they became known; new ones last. */
   sorted(ids: string[]): string[] {
@@ -70,7 +111,7 @@ export class Models {
     return [...this.cards.values()].map((r) => {
       const info = JSON.parse(r.info) as NodeModelInfo;
       return {
-        id: r.id, name: r.name, maxContext: info.max_context, images: info.capabilities?.images === true, tools: info.capabilities?.tools === true,
+        id: r.id, name: r.name, publicId: this.publicId(r.id), maxContext: info.max_context, images: info.capabilities?.images === true, tools: info.capabilities?.tools === true,
         thinking: effortInfo(info).levels.map((l) => l.label), prices: this.prices(r.id),
       };
     });
@@ -100,6 +141,7 @@ export class Models {
     this.db.query("UPDATE models SET name = $name, price_input = $price_input, price_cached = $price_cached, price_output = $price_output WHERE id = $id")
       .run({ id, name: next.name, price_input: next.price_input, price_cached: next.price_cached, price_output: next.price_output });
     this.cards.set(id, next);
+    this.give(next);
   }
 }
 

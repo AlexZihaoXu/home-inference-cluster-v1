@@ -9,7 +9,7 @@ import { parseConfig } from "../src/config.ts";
 import { addressOf, connectScript, forBash, forPowerShell } from "../src/connect/scripts.ts";
 import { KEY_PREFIX } from "../src/keys/store.ts";
 import type { NodeModelInfo } from "../src/llm.ts";
-import { forOpencode, forPi, modelLines, offers, OLD_PROVIDER, piDefault, providerId, type SetupOf } from "../src/outside/setup.ts";
+import { forOpencode, forPi, modelLines, offers, OLD_PROVIDER, piDefault, providerId, type SetupModel, type SetupOf } from "../src/outside/setup.ts";
 
 type Json = Record<string, any>;
 const root = mkdtempSync(join(tmpdir(), "web-connect-"));
@@ -17,7 +17,8 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const BIG: NodeModelInfo = { id: "big/one", max_context: 300_000, capabilities: { thinking: true, tools: true, images: true }, thinking: { levels: ["none", "low", "high", "xhigh"], default: "low" } };
 const SMALL: NodeModelInfo = { id: "small", max_context: 32_768, capabilities: { tools: true } };
-const LIST = [{ info: BIG, name: "The big one" }, { info: SMALL, name: "small" }];
+const PRICES = { input: 0.25, cached: 0.025, output: 1 };
+const LIST: SetupModel[] = [{ info: BIG, id: "the-big-one", name: "The big one", prices: PRICES, others: ["big/one"] }, { info: SMALL, id: "small", name: "small", prices: null, others: [] }];
 const PROVIDER = "host.example";
 const OF: SetupOf = { id: PROVIDER, product: "Ours", base: "http://host:8490/v1", maxOutput: 65_536 };
 
@@ -27,12 +28,12 @@ describe("the settings", () => {
     expect(p).toMatchObject({ name: "Ours", baseUrl: "http://host:8490/v1", api: "openai-completions" });
     expect(p.apiKey).toBeUndefined();
     expect(p.models[0]).toMatchObject({
-      id: "big/one", name: "The big one", reasoning: true, input: ["text", "image"], contextWindow: 300_000, maxTokens: 65_536,
+      id: "the-big-one", name: "The big one", reasoning: true, input: ["text", "image"], contextWindow: 300_000, maxTokens: 65_536,
       thinkingLevelMap: { off: "none", minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: "max" },
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, compat: { supportsDeveloperRole: false, maxTokensField: "max_completion_tokens" },
+      cost: { input: 0.25, output: 1, cacheRead: 0.025, cacheWrite: 0 }, compat: { supportsDeveloperRole: false, maxTokensField: "max_completion_tokens" },
     });
     // A small context keeps most of itself for the conversation.
-    expect(p.models[1]).toMatchObject({ id: "small", reasoning: false, input: ["text"], contextWindow: 32_768, maxTokens: 8192 });
+    expect(p.models[1]).toMatchObject({ id: "small", reasoning: false, input: ["text"], contextWindow: 32_768, maxTokens: 8192, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } });
     expect(p.models[1].thinkingLevelMap).toBeUndefined();
   });
 
@@ -41,9 +42,12 @@ describe("the settings", () => {
     expect(Object.keys(o)).toEqual(["$schema", "provider"]);
     const p = o.provider[PROVIDER];
     expect(p.options).toEqual({ baseURL: "http://host:8490/v1", apiKey: "{file:~/.local/share/opencode/host.example.key}" });
-    expect(p.models["big/one"]).toMatchObject({ name: "The big one", tool_call: true, attachment: true, reasoning: true, limit: { context: 300_000, output: 65_536 }, cost: { input: 0, output: 0 } });
-    expect(Object.keys(p.models["big/one"].variants)).toEqual(["none", "low", "high", "max"]);
-    expect(p.models["big/one"].variants.max).toEqual({ reasoningEffort: "max" });
+    const big = p.models["the-big-one"];
+    expect(big).toMatchObject({ name: "The big one", tool_call: true, attachment: true, reasoning: true, limit: { context: 300_000, output: 65_536 } });
+    expect(big.cost).toEqual({ input: 0.25, output: 1, cache_read: 0.025 });
+    expect(p.models.small.cost).toEqual({ input: 0, output: 0 });
+    expect(Object.keys(big.variants)).toEqual(["none", "low", "high", "max"]);
+    expect(big.variants.max).toEqual({ reasoningEffort: "max" });
     expect(p.models.small).toMatchObject({ attachment: false, reasoning: false, modalities: { input: ["text"], output: ["text"] } });
     expect(p.models.small.variants).toBeUndefined();
     expect((forOpencode(LIST, OF, "small") as Json).model).toBe(`${PROVIDER}/small`);
@@ -55,9 +59,11 @@ describe("the settings", () => {
   });
 
   test("the list: a line for each model, whatever its name has in it, and more columns only when asked for", () => {
-    const list = offers([...LIST, { info: { ...SMALL, id: "x" }, name: "a\tb\nc" }], OF.maxOutput);
-    expect(modelLines(list, false)).toBe("big/one\tThe big one\nsmall\tsmall\nx\ta b c\n");
-    expect(modelLines(list, true)).toBe("big/one\tThe big one\t300000\t65536\tpictures\nsmall\tsmall\t32768\t8192\ttext\nx\ta b c\t32768\t8192\ttext\n");
+    const list = offers([...LIST, { ...LIST[1]!, id: "x", name: "a\tb\nc" }], OF.maxOutput);
+    expect(modelLines(list, false)).toBe("the-big-one\tThe big one\nsmall\tsmall\nx\ta b c\n");
+    const more = (ids: string) => `the-big-one\tThe big one\t300000\t65536\tpictures${ids}\nsmall\tsmall\t32768\t8192\ttext\nx\ta b c\t32768\t8192\ttext\n`;
+    expect(modelLines(list, true)).toBe(more(""));
+    expect(modelLines(list, true, true)).toBe(more("\tbig/one"));
   });
 
   test("what is said about a model is what both agents get", () => {
@@ -200,7 +206,7 @@ describe("the scripts", () => {
   const KEY = `${KEY_PREFIX}${"a".repeat(39)}Wx1Z`;
   test("what an earlier run set up is read back, from either agent's files", async () => {
     const facts = (v: string) => bash('facts "$1/f"', { f: v });
-    const models = "model\tbig/one\tThe big one\t300000\t65536\tpictures\toff, low, high, max\nmodel\tsmall\tsmall\t32768\t8192\ttext\tnone\n";
+    const models = "model\tthe-big-one\tThe big one\t300000\t65536\tpictures\toff, low, high, max\t0.25\t0.025\t1\nmodel\tsmall\tsmall\t32768\t8192\ttext\tnone\t0\t0\t0\n";
     expect(await facts(file(forPi(LIST, OF)))).toBe(`address\t${OF.base}\n${models}`);
     expect(await facts(file(forOpencode(LIST, OF, "small")))).toBe(`address\t${OF.base}\n${models}default\t${PROVIDER}/small\n`);
     expect(await facts(`// mine\n${file(piDefault(PROVIDER, "small"))}`)).toBe(`default\t${PROVIDER}/small\n`);
@@ -219,9 +225,14 @@ describe("the scripts", () => {
 
   test("what changed, in words, and never the key", async () => {
     const changes = async (old: object, now: object, list = LIST) =>
-      (await bash('facts "$1/a" >"$1/fa"; facts "$1/b" >"$1/fb"; awk -F "\\t" -v ID="$ID" "$CHANGES" "$1/fa" "$1/fb" "$1/list"', { a: file(old), b: file(now), list: modelLines(offers(list, OF.maxOutput), true) })).split("\n").slice(0, -1);
-    const more = [{ info: { ...BIG, max_context: 200_000, capabilities: { ...BIG.capabilities, images: false } }, name: "Big" }, { info: { ...SMALL, id: "gone" }, name: "Gone" }];
-    for (const make of [(l: typeof LIST) => forPi(l, OF), (l: typeof LIST) => forOpencode(l, OF, null)]) {
+      (await bash('facts "$1/a" >"$1/fa"; facts "$1/b" >"$1/fb"; awk -F "\\t" -v ID="$ID" "$CHANGES" "$1/list" "$1/fa" "$1/fb"', { a: file(old), b: file(now), list: modelLines(offers(list, OF.maxOutput), true, true) })).split("\n").slice(0, -1);
+    const [big, small] = LIST as [SetupModel, SetupModel];
+    const more = [{ ...big, info: { ...BIG, max_context: 200_000, capabilities: { ...BIG.capabilities, images: false } }, name: "Big" }, { ...small, id: "gone", name: "Gone" }];
+    for (const make of [(l: SetupModel[]) => forPi(l, OF), (l: SetupModel[]) => forOpencode(l, OF, null)]) {
+      // From when it went by the node's id and had no prices.
+      const was = { ...big, id: "big/one", name: "big/one", prices: null };
+      expect(await changes(make([was]), make([big]))).toEqual(["names\tmodel renamed: big/one \u2192 the-big-one", "prices\tprices for a million tokens: $0.25 in, $0.025 cached, $1 out"]);
+      expect(await changes(make([big]), make([{ ...big, prices: null }]))).toEqual(["prices\tno prices any more"]);
       expect(await changes(make(more), make(LIST))).toEqual([
         "names\tmodel renamed: Big \u2192 The big one", "context\tThe big one: context 200,000 \u2192 300,000", "longest answer\tThe big one: longest answer 50,000 \u2192 65,536",
         "pictures\tThe big one: reads pictures now", "models\tmodel added: small, 32,768 tokens of context", "models\tmodel removed: Gone",
@@ -233,11 +244,12 @@ describe("the scripts", () => {
     expect(await changes(xhigh, forPi(LIST, OF))).toEqual(["thinking levels\tThe big one: thinking levels: off, low, high, max"]);
     expect(await changes(forPi(LIST, OF), forPi(LIST, { ...OF, product: "Other" }))).toEqual(["other settings\tother settings of the models"]);
     expect(await changes({ [PROVIDER]: { key: "sk-inf-old" } }, { [PROVIDER]: { key: KEY } })).toEqual(["new key\tnew key, ending in Wx1Z"]);
-    expect(await changes({ defaultProvider: "acme", defaultModel: "x" }, piDefault(PROVIDER, "big/one"))).toEqual(["first model\tfirst model acme/x \u2192 The big one"]);
+    expect(await changes({ defaultProvider: "acme", defaultModel: "x" }, piDefault(PROVIDER, "the-big-one"))).toEqual(["first model\tfirst model acme/x \u2192 The big one"]);
+    expect(await changes(piDefault(PROVIDER, "big/one"), piDefault(PROVIDER, "the-big-one"))).toEqual([]);
   });
 
   test("what has the old name gets the new one, wherever the agents have it, and nothing else changes", async () => {
-    const renamed = async (f: string) => { const code = Number(await bash('json "$1/f" "" "" rename >"$1/g"; echo $?', { f })); return code ? code : await Bun.file(join(root, "g")).text(); };
+    const renamed = async (f: string) => { const code = Number(await bash('MOVE=(1) TMP=$1; rename "$1/f" 0 >"$1/g"; echo $?', { f })); return code ? code : await Bun.file(join(root, "g")).text(); };
     const now = (t: string) => t.replaceAll(OLD_PROVIDER, PROVIDER).replaceAll("KEEP", OLD_PROVIDER);
     const settings = '{"defaultProvider": "inference-v1",\t"defaultModel": "a/b", "enabledModels": ["x/*", "inference-v1/a/b:high"], "modelThinkingLevels": {"inference-v1/a/b": "xhigh"}, "compaction": {"modelOverrides": {"inference-v1/a/b": {}}}, "other": "KEEP/x", "theme": "KEEP"}';
     const opencode = '{\r\n  "model": "inference-v1/a/b", "small_model": "inference-v1/s", "instructions": ["KEEP/AGENTS.md"],\r\n  "enabled_providers": ["inference-v1"], "agent": {"x": {"model": "inference-v1/s", "prompt": "KEEP/s"}},\r\n  "provider": { "acme": {}, "inference-v1" : { "name": "KEEP" } }\r\n}';
@@ -246,6 +258,30 @@ describe("the scripts", () => {
     for (const both of ['"inference-v1": {"a": 1}, "host.example": {}', '"host.example": {}, "inference-v1": {"a": 1}']) expect(await renamed(`{"providers": {${both}}}`)).toBe('{"providers": {"host.example": {}}}');
     expect(await renamed('{"model": "acme/x"}')).toBe(3);
     expect(await renamed(`// mine\n${settings}`)).toBe(4);
+  });
+
+  test("a model gets the id it has now wherever the agents have the one from before, and nothing else changes", async () => {
+    const list = modelLines(offers([{ ...LIST[0]!, others: ["pub/Big-One", "big"] }], OF.maxOutput), true, true);
+    const renamed = async (f: string, move = "") => {
+      const [code, ...said] = (await bash(`MOVE=(${move}) NAMED=("$1/list") TMP=$1; rename "$1/f" 0 >"$1/g"; echo $?; cat "$1/said"`, { f, list })).trimEnd().split("\n");
+      return code === "0" ? [await Bun.file(join(root, "g")).text(), ...said] : [Number(code), ...said];
+    };
+    const [P, NEW] = [PROVIDER, "the-big-one"], line = `names\tmodel renamed: pub/Big-One \u2192 ${NEW}`;
+    const settings = (id: string, key = id) => `{"defaultProvider": "${P}", "defaultModel": "${key}", "enabledModels": ["x/*", "${P}/${id}:high", "acme/${"pub/Big-One"}", "${P}/*"], "modelThinkingLevels": {"${P}/${key}": "xhigh"},\t"compaction": {"modelOverrides": {"${P}/${key}": {}}}, "theme": "pub/Big-One"}`;
+    expect(await renamed(settings("pub/Big-One"))).toEqual([settings(NEW), line]);
+    expect(await renamed(settings("pub\\/Big-One"))).toEqual([settings(NEW), line]);
+    expect(await renamed(settings("big"))).toEqual([settings(NEW), `names\tmodel renamed: big \u2192 ${NEW}`]);
+    expect(await renamed(settings(NEW))).toEqual([3]);
+    const opencode = (id: string) => `{\r\n  "model": "${P}/${id}", "small_model": "${P}/${id}#high", "agent": {"x": {"model": "${P}/${id}", "prompt": "${P}/big"}}, "command": {"y": {"model": "acme/big"}}\r\n}`;
+    expect(await renamed(opencode("pub/Big-One"))).toEqual([opencode(NEW), line]);
+    // Together with the old name of the server, and that of another server stays.
+    expect(await renamed(settings("big").replaceAll(P, OLD_PROVIDER), "1")).toEqual([settings(NEW), `new name\tnew name: ${OLD_PROVIDER} \u2192 ${P}`, `names\tmodel renamed: big \u2192 ${NEW}`]);
+    expect(await renamed(settings("big").replaceAll(P, OLD_PROVIDER))).toEqual([3]);
+    // Both there: the new one stays as it is.
+    expect(await renamed(`{"modelThinkingLevels": {"${P}/big": "low", "${P}/${NEW}": "high"}}`)).toEqual([3]);
+    // With comments it's only found.
+    expect(await renamed(`// mine\n${settings("big")}`)).toEqual([4]);
+    expect(await bash('NAMED=("$1/list") TMP=$1; rename "$1/f" 0 1; cat "$1/said"')).toBe(`names\tmodel renamed: big \u2192 ${NEW}\n`);
   });
 
   test("our package among pi's: added once and written like the others, and out again to the last space", async () => {

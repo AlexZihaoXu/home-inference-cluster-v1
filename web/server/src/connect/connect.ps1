@@ -7,7 +7,8 @@
 #   pi         ~\.pi\agent\auth.json (the key), models.json, and settings.json for the first model and the package;
 #              the package is the folder hic there, from @@ADDRESS@@/connect-pi.txt
 #   opencode   ~\.local\share\opencode\SERVER.key (the key), ~\.config\opencode\opencode.json
-# In all of them the server goes by its host name. It was inference-v1 at first: a setup from then gets the new name.
+# In all of them the server goes by its host name. It was inference-v1 at first: a setup from then gets the new name. The same
+# goes for a model whose id has changed: what refers to it there gets the new one.
 #
 # Run again, it finds all that and offers to update or to remove it. A key from then is used again, and only ever sent to the
 # server it was for. In the environment, NEW_KEY=1 makes it ask for another key, and REMOVE=1 goes straight to removing:
@@ -274,7 +275,7 @@
           if (-not $key.IsText -or (NextToken $p).Mark -ne ':') { throw $NotJson }
         }
         $value = ReadValue $p ($depth + 1)
-        if ($object) { [void]$members.Add(@{ Key = [regex]::Unescape($key.Text.Substring(1, $key.Text.Length - 2)); KeyAt = $keyAt; Value = $value }) } else { [void]$items.Add($value) }
+        if ($object) { [void]$members.Add(@{ Key = [regex]::Unescape($key.Text.Substring(1, $key.Text.Length - 2)); KeyAt = $keyAt; KeyEnd = $keyAt + $key.Text.Length - 2; Value = $value }) } else { [void]$items.Add($value) }
         $after = (NextToken $p).Mark
         if ($p.Loose -and $after -eq ',') { $before = $p.At; if ((NextToken $p).Mark -eq $close) { $after = $close } else { $p.At = $before } }
       } while ($after -eq ',')
@@ -335,13 +336,14 @@
     $f.ApiKey = Plain (Inside $top $name, 'key')
     $takes = { param($list) if ($list -and $null -ne $list.Items -and @($list.Items | Where-Object { (Plain $_) -ceq 'image' }).Count) { 'pictures' } else { 'text' } }
     # The names of the thinking levels; those with null there are not.
+    $prices = { param($m, [string]$cached) @(foreach ($n in 'input', $cached, 'output') { $p = Plain (Inside $m 'cost', $n); if ($p) { $p } else { '0' } }) }
     $levels = { param($map) $used = @(if ($map -and $map.Members) { $map.Members | Where-Object { $_.Value.Text -cne 'null' } | ForEach-Object { if ($_.Key -ceq 'none') { 'off' } else { $_.Key } } }); if ($used.Count) { $used -join ', ' } else { 'none' } }
     $pi = Inside $top 'providers', $name
     if ($pi) {
       $f.Address = Plain (Inside $pi 'baseUrl')
       $list = Inside $pi 'models'
       if ($list -and $null -ne $list.Items) {
-        $f.Models = @($list.Items | ForEach-Object { @{ Id = Plain (Inside $_ 'id'); Name = Plain (Inside $_ 'name'); Context = Plain (Inside $_ 'contextWindow'); Answer = Plain (Inside $_ 'maxTokens'); Takes = & $takes (Inside $_ 'input'); Levels = & $levels (Inside $_ 'thinkingLevelMap') } })
+        $f.Models = @($list.Items | ForEach-Object { @{ Id = Plain (Inside $_ 'id'); Name = Plain (Inside $_ 'name'); Context = Plain (Inside $_ 'contextWindow'); Answer = Plain (Inside $_ 'maxTokens'); Takes = & $takes (Inside $_ 'input'); Levels = & $levels (Inside $_ 'thinkingLevelMap'); Prices = & $prices $_ 'cacheRead' } })
       }
     }
     $opencode = Inside $top 'provider', $name
@@ -349,7 +351,7 @@
       $f.Address = Plain (Inside $opencode 'options', 'baseURL')
       $list = Inside $opencode 'models'
       if ($list -and $null -ne $list.Members) {
-        $f.Models = @($list.Members | ForEach-Object { @{ Id = $_.Key; Name = Plain (Inside $_.Value 'name'); Context = Plain (Inside $_.Value 'limit', 'context'); Answer = Plain (Inside $_.Value 'limit', 'output'); Takes = & $takes (Inside $_.Value 'modalities', 'input'); Levels = & $levels (Inside $_.Value 'variants') } })
+        $f.Models = @($list.Members | ForEach-Object { @{ Id = $_.Key; Name = Plain (Inside $_.Value 'name'); Context = Plain (Inside $_.Value 'limit', 'context'); Answer = Plain (Inside $_.Value 'limit', 'output'); Takes = & $takes (Inside $_.Value 'modalities', 'input'); Levels = & $levels (Inside $_.Value 'variants'); Prices = & $prices $_.Value 'cache_read' } })
       }
     }
     foreach ($m in $f.Models) { if (-not $m.Name) { $m.Name = $m.Id }; foreach ($n in 'Context', 'Answer') { if ($m[$n] -notmatch '^\d{1,15}$') { $m[$n] = '0' } } }
@@ -367,23 +369,28 @@
       if ($new.Address -cne $old.Address) { @{ Sort = 'new address'; Text = "new address: $($new.Address -replace '/v1$', '')" } }
       foreach ($m in $new.Models) {
         $of = if ($new.Models.Count -gt 1) { "$($m.Name): " } else { '' }
-        $was = $old.Models | Where-Object { $_.Id -ceq $m.Id } | Select-Object -First 1
+        $was = $old.Models | Where-Object { (IdNow $_.Id) -ceq $m.Id } | Select-Object -First 1
         if (-not $was) { @{ Sort = 'models'; Text = "model added: $($m.Name), $(Number $m.Context) tokens of context" }; continue }
-        if ($was.Name -cne $m.Name) { @{ Sort = 'names'; Text = "model renamed: $($was.Name) $Arrow $($m.Name)" } }
+        if ($was.Id -cne $m.Id) { @{ Sort = 'names'; Text = "model renamed: $($was.Id) $Arrow $($m.Id)" } }
+        elseif ($was.Name -cne $m.Name) { @{ Sort = 'names'; Text = "model renamed: $($was.Name) $Arrow $($m.Name)" } }
         if ($was.Context -ne $m.Context) { @{ Sort = 'context'; Text = "${of}context $(Number $was.Context) $Arrow $(Number $m.Context)" } }
         if ($was.Answer -ne $m.Answer) { @{ Sort = 'longest answer'; Text = "${of}longest answer $(Number $was.Answer) $Arrow $(Number $m.Answer)" } }
         if ($was.Takes -ne $m.Takes) { @{ Sort = 'pictures'; Text = "$of$(if ($m.Takes -eq 'pictures') { 'reads pictures now' } else { 'no longer reads pictures' })" } }
         if ($was.Levels -cne $m.Levels) { @{ Sort = 'thinking levels'; Text = "${of}thinking levels: $($m.Levels)" } }
+        if ("$($was.Prices)" -cne "$($m.Prices)") { @{ Sort = 'prices'; Text = "$of$(if ("$($m.Prices)" -ne '0 0 0') { 'prices for a million tokens: ${0} in, ${1} cached, ${2} out' -f $m.Prices } else { 'no prices any more' })" } }
       }
-      if ($new.Models.Count) { foreach ($m in $old.Models) { if (@($new.Models | ForEach-Object { $_.Id }) -cnotcontains $m.Id) { @{ Sort = 'models'; Text = "model removed: $($m.Name)" } } } }
-      if ($new.Default -and $new.Default -cne $old.Default) { @{ Sort = 'first model'; Text = "first model $(if ($old.Default) { "$(Named $old.Default) $Arrow " })$(Named $new.Default)" } }
+      if ($new.Models.Count) { foreach ($m in $old.Models) { if (@($new.Models | ForEach-Object { $_.Id }) -cnotcontains (IdNow $m.Id)) { @{ Sort = 'models'; Text = "model removed: $($m.Name)" } } } }
+      if ($new.Default -and $new.Default -cne (DefaultNow $old.Default)) { @{ Sort = 'first model'; Text = "first model $(if ($old.Default) { "$(Named $old.Default) $Arrow " })$(Named $new.Default)" } }
     )
     if (-not $all.Count -and $new.Address) { $all = @(@{ Sort = 'other settings'; Text = 'other settings of the models' }) }
     $all
   }
+  # The id a model of ours has now, and a reference to one with it.
+  function IdNow([string]$had) { foreach ($m in $Models) { if ($m.Others -ccontains $had) { return $m.Id } }; $had }
+  function DefaultNow([string]$default) { if ($default.StartsWith("$Id/", 'Ordinal')) { "$Id/$(IdNow $default.Substring($Id.Length + 1))" } else { $default } }
   # The row of a model of ours, from what a setting has: PROVIDER/its-id. -1: none of them.
   function RowOf([string]$default) { for ($i = 0; $i -lt $Models.Count; $i++) { if ("$Id/$($Models[$i].Id)" -ceq $default) { return $i } }; -1 }
-  function Named([string]$default) { $row = RowOf $default; if ($row -ge 0) { $Models[$row].Name } elseif ($default.StartsWith("$Id/")) { $default.Substring($Id.Length + 1) } else { $default } }
+  function Named([string]$default) { $default = DefaultNow $default; $row = RowOf $default; if ($row -ge 0) { $Models[$row].Name } elseif ($default.StartsWith("$Id/")) { $default.Substring($Id.Length + 1) } else { $default } }
 
   # $text with $value (JSON, as in our settings) at $path.
   function SetValue([string]$text, [string[]]$path, [string]$value) {
@@ -414,36 +421,64 @@
     $text.Substring(0, $at.Start) + "{$new$line$($tab * $i)}" + $text.Substring($at.End)
   }
   # Gives what is called $OldId the name $Id, where these agents have such names: our part itself, and what refers to it or to one
-  # of its models. Where both names have a part, the one with the old name goes. With $loose it reads comments too, and only
-  # finds out whether there is something to rename.
-  function Rename([string]$text, [bool]$loose) {
+  # of its models. Where both names have a part, the one with the old name goes. And gives our models, wherever that refers to them,
+  # the ids they have now. With $loose it reads comments too, and only finds out whether there is something to rename. What is new
+  # goes to $Now.Renamed.
+  function Rename([string]$text, [int]$agent, [bool]$loose) {
+    $Now.Renamed = @()
     if (-not $text.Trim()) { return $text }
     $edits = New-Object Collections.ArrayList
-    FindOld (ReadObject $text $loose) '' $edits
+    $s = @{ Text = $text; Old = $Move[$agent]; Models = -not $Stays[$agent] }
+    $top = ReadObject $text $loose
+    $s.First = @(@($Id) + @(if ($s.Old) { $OldId })) -ccontains (Plain (Inside $top 'defaultProvider'))
+    FindOld $top '' $edits $s
+    if (@($edits | Where-Object { -not $_.Model }).Count) { $Now.Renamed += @{ Sort = 'new name'; Text = "new name: $OldId $Arrow $Id" } }
+    foreach ($m in $Models) { foreach ($had in $m.Others) { if (@($edits | Where-Object { $_.Model -ceq $had }).Count) { $Now.Renamed += @{ Sort = 'names'; Text = "model renamed: $had $Arrow $($m.Id)" } } } }
     if ($loose -and $edits.Count) { throw $NotJson }
     for ($i = $edits.Count - 1; $i -ge 0; $i--) { $text = $text.Substring(0, $edits[$i].At) + $edits[$i].New + $text.Substring($edits[$i].To) }
     $text
   }
-  function FindOld($v, [string]$path, $edits) {
+  # The id of a model from one place in $s.Text to another, also with how much it thinks behind it. As a key in an object, unless
+  # that has the new one too.
+  function ModelId([int]$at, [int]$end, $among, $edits, $s) {
+    if (-not $s.Models) { return }
+    $raw = $s.Text.Substring($at, $end - $at)
+    foreach ($part in $raw, ($raw -replace '[:#][^:#/]*$', '')) {
+      $had = [regex]::Unescape($part); $new = IdNow $had
+      if ($new -ceq $had) { continue }
+      if ($new -notmatch '["\\]' -and -not ($among -and (Member $among "$Id/$new"))) { [void]$edits.Add(@{ At = $at; To = $at + $part.Length; New = $new; Model = $had }) }
+      return
+    }
+  }
+  # PROVIDER/its-id, or only the first, from a place in $s.Text to another.
+  function Reference([int]$at, [int]$end, $among, $edits, $s) {
+    $raw = $s.Text.Substring($at, $end - $at)
+    foreach ($name in @(if ($s.Old) { $OldId }) + $Id) {
+      if ($raw -cnotmatch "^$([regex]::Escape($name))(\\?/|$)") { continue }
+      if ($name -cne $Id) { [void]$edits.Add(@{ At = $at; To = $at + $name.Length; New = $Id }) }
+      if ($raw.Length -gt $name.Length) { ModelId ($at + $Matches[0].Length) $end $among $edits $s }
+      return
+    }
+  }
+  function FindOld($v, [string]$path, $edits, $s) {
     $n = $OldId.Length
-    if ($null -ne $v.Items) { foreach ($item in $v.Items) { FindOld $item "$path/" $edits } }
+    if ($null -ne $v.Items) { foreach ($item in $v.Items) { FindOld $item "$path/" $edits $s } }
     elseif ($null -eq $v.Members) {
-      if ($v.IsText -and (($v.Text -ceq """$OldId""" -and $path -cmatch '^/(defaultProvider|(enabled|disabled)_providers/)$') -or
-          ($v.Text -cmatch "^""$OldId\\?/" -and $path -cmatch '^/(model|small_model|enabledModels/|(agents?|mode|commands?)/[^/]*/model)$'))) {
-        [void]$edits.Add(@{ At = $v.Start + 1; To = $v.Start + 1 + $n; New = $Id })
-      }
+      if (-not $v.IsText) { return }
+      if ($path -ceq '/defaultModel') { if ($s.First) { ModelId ($v.Start + 1) ($v.End - 1) $null $edits $s } }
+      elseif ($path -cmatch $(if ((Plain $v).Contains('/')) { '^/(model|small_model|enabledModels/|(agents?|mode|commands?)/[^/]*/model)$' } else { '^/(defaultProvider|(enabled|disabled)_providers/)$' })) { Reference ($v.Start + 1) ($v.End - 1) $null $edits $s }
     } else {
       $all = $v.Members
       for ($i = 0; $i -lt $all.Count; $i++) {
         $m = $all[$i]
-        if ($m.Key -ceq $OldId -and $null -ne $m.Value.Members -and $path -cmatch '^(/providers?)?$') {
+        if ($s.Old -and $m.Key -ceq $OldId -and $null -ne $m.Value.Members -and $path -cmatch '^(/providers?)?$') {
           if (-not (Member $v $Id)) { [void]$edits.Add(@{ At = $m.KeyAt; To = $m.KeyAt + $n; New = $Id }) }
           elseif ($i -lt $all.Count - 1) { [void]$edits.Add(@{ At = $m.KeyAt - 1; To = $all[$i + 1].KeyAt - 1; New = '' }) }
           else { [void]$edits.Add(@{ At = $all[$i - 1].Value.End; To = $m.Value.End; New = '' }) }
           continue
         }
-        if ($m.Key.StartsWith("$OldId/", 'Ordinal') -and $path -cmatch '^/(modelThinkingLevels|compaction/modelOverrides)$') { [void]$edits.Add(@{ At = $m.KeyAt; To = $m.KeyAt + $n; New = $Id }) }
-        FindOld $m.Value "$path/$($m.Key.Replace('/', '|'))" $edits
+        if ($path -cmatch '^/(modelThinkingLevels|compaction/modelOverrides)$') { Reference $m.KeyAt $m.KeyEnd $v $edits $s }
+        FindOld $m.Value "$path/$($m.Key.Replace('/', '|'))" $edits $s
       }
     }
   }
@@ -575,18 +610,19 @@
   function Plan([string]$file, [string]$add, [string]$about, [int]$agent, [bool]$json = $true, [bool]$drop = $false) {
     $old = ''; $did = @(); $secret = $about -eq $YourKey
     $real = RealOf $file
-    $new = $add; $from = ''; $byHand = $false
+    $new = $add; $from = ''; $byHand = $false; $renamed = @()
     try {
       if (Test-Path -LiteralPath $real) {
         $old = $from = [IO.File]::ReadAllText($real)
         if ($json) {
           try {
-            if ($Move[$agent]) { $from = Rename $old }
+            $from = Rename $old $agent
+            $renamed = $Now.Renamed
             $new = Merge $(if ($drop) { Strip $from $Id $true } else { $from }) $add
           } catch {
             if ("$_" -ne $NotJson) { throw }
             $from = $old
-            if ($Move[$agent]) { try { [void](Rename $old $true) } catch { try { [void](ReadObject $old $true); $byHand = $true } catch { } ; throw $NotJson } }
+            try { [void](Rename $old $agent $true) } catch { try { [void](ReadObject $old $true); $byHand = $true; $renamed = $Now.Renamed } catch { } ; throw $NotJson }
             if ($drop) { throw }
             $new = Merge $old $add $true
           }
@@ -596,7 +632,10 @@
       if ($state -ne 'same') { TryWriting $real }
     } catch { $state = if ("$_" -eq $NotJson) { "has comments or isn't plain JSON" } else { "can't be written to" } }
     if ($state -ne 'same' -and $state -ne 'new' -and $Had[$agent]) {
-      if ($json) { $did = @(if ($from -cne $old) { @{ Sort = 'new name'; Text = "new name: $OldId $Arrow $Id" } }) + @(Changes (Facts $from $(if ($byHand) { $OldId } else { $Id })) (Facts $add)) } else { $a = Facts ''; $b = Facts ''; $a.ApiKey = "$old".Trim(); $b.ApiKey = $add; $did = @(Changes $a $b) }
+      if ($json) {
+        $all = $renamed + @(Changes (Facts $from $(if ($byHand -and $renamed[0].Sort -eq 'new name') { $OldId } else { $Id })) (Facts $add))
+        $did = @(for ($i = 0; $i -lt $all.Count; $i++) { if (@($all[0..$i] | Where-Object { $_.Text -ceq $all[$i].Text }).Count -eq 1) { $all[$i] } })
+      } else { $a = Facts ''; $b = Facts ''; $a.ApiKey = "$old".Trim(); $b.ApiKey = $add; $did = @(Changes $a $b) }
       if ($did.Count) { $about = @($did | ForEach-Object { $_.Sort } | Select-Object -Unique) -join ', ' }
     }
     @{ File = $file; Real = $real; Add = $add; New = $new; State = $state; About = $about; Agent = $agent; Secret = $secret; Did = $did; Rename = $byHand }
@@ -692,7 +731,8 @@
   function Ending([string]$key) { "ending in $($key.Substring([Math]::Max(0, $key.Length - 4)))" }
 
   # Of each agent: $Had, whether it's set up; $Keys, its key, when it's for this server; $Defaults, the model it begins with;
-  # $Move, whether what has the old name there is this server's, or moves to it, and so gets the new one; $Before, another server
+  # $Move, whether what has the old name there is this server's, or moves to it, and so gets the new one; $Stays, whether what refers
+  # to a model there stays as it is; $Before, another server
   # it was for. In $Hic: the version of our package when pi has it, whether it was offered before, another server it follows, as pi
   # has it only once, and how it is with pi-web-access.
   function FindEarlier {
@@ -737,7 +777,7 @@
   function CheckKey([string]$key) {
     $Now.ApiKey = $key
     if ($Fancy) { Put "  ${Dim}Checking the key$Dots$Off" }
-    $a = $Now.Answer = AskServer '/v1/setup/models?details=1'
+    $a = $Now.Answer = AskServer '/v1/setup/models?details=1&ids=1'
     if ($Fancy) { Put "`r$Esc[K" }
     if ($a.Status -eq 0) { GiveUp "Can't reach $Address. Check your connection, then try again." }
     if ($a.Status -ne 200 -and $a.Status -ne 401 -and $a.Status -ne 429) { GiveUp $a.Text }
@@ -797,7 +837,9 @@
 
     # What there is to use: the same numbers that go into the files. A name, then what it can take; one line each when there are
     # many.
-    $Models = @($Now.Answer.Text.Split("`n") | Where-Object { $_ } | ForEach-Object { $f = $_.Split("`t"); @{ Id = $f[0]; Name = $f[1]; Context = Number $f[2]; Answer = Number $f[3]; Takes = $(if ($f[4] -eq 'pictures') { 'reads pictures' } else { 'text only' }) } })
+    $Models = @($Now.Answer.Text.Split("`n") | Where-Object { $_ } | ForEach-Object { $f = $_.Split("`t"); @{ Id = $f[0]; Name = $f[1]; Context = Number $f[2]; Answer = Number $f[3]; Takes = $(if ($f[4] -eq 'pictures') { 'reads pictures' } else { 'text only' }); Others = @($f | Select-Object -Skip 5) } })
+    # What an agent begins with may have another id of it.
+    for ($i = 0; $i -lt 2; $i++) { $Defaults[$i] = DefaultNow $Defaults[$i] }
     if (-not $Models.Count) { GiveUp 'There is no model to use right now. Try again later.' }
     # The one with the most context, to suggest when one has to be named.
     $best = 0
@@ -874,7 +916,7 @@
     $plans = @(); $package = @{}
     if ($picked -contains 0) {
       $plans += Plan (Join-Path $PiFolder 'models.json') (Settings '/v1/setup/pi?provider=host') (CountModels) 0
-      if ($Fine -notcontains $plans[0].State) { $Move[0] = $false } # what still has the old name there needs its key and its first model
+      if ($Fine -notcontains $plans[0].State) { $Move[0] = $false; $Stays[0] = $true } # what still has the old names there needs its key and its first model
       $plans += Plan (Join-Path $PiFolder 'auth.json') "{`n  ""$Id"": {`n    ""type"": ""api_key"",`n    ""key"": ""$($Now.ApiKey)""`n  }`n}`n" $YourKey 0
 
       $drop = [bool]$Hic.Version -and -not $follow -and -not $link
@@ -896,7 +938,7 @@
       if ($follow) { $about += 'the package hic'; $parts += "  ""packages"": [`n    ""hic""`n  ]" }
       $file = Join-Path $PiFolder 'settings.json'
       if ($parts.Count) { $plans += Plan $file "{`n$($parts -join ",`n")`n}`n" ($about -join ', ') 0 }
-      elseif (($Move[0] -or $drop) -and (Test-Path -LiteralPath $file)) { $p = Plan $file '{}' '' 0 $true $drop; if ($p.State -ne 'same' -and ($drop -or $p.Rename -or $p.Did.Count)) { $plans += $p } }
+      elseif (Test-Path -LiteralPath $file) { $p = Plan $file '{}' '' 0 $true $drop; if ($p.State -ne 'same' -and ($drop -or $p.Rename -or $p.Did.Count)) { $plans += $p } }
     }
     if ($picked -contains 1) {
       $default = $choice.Who -contains 1
@@ -960,7 +1002,7 @@
       Say ''
       Bad "$(Short $p.File) $($p.State), so it was left as it is"
       foreach ($d in $p.Did) { Tell '' $d.Text 4 }
-      if ($p.Rename) { Tell '' "$OldId is called $Id now: put the new name in its place there, wherever it is, and take out what is there twice." 4 }
+      if ($p.Rename) { Tell '' 'Put the new names in the place of the old ones there, wherever they are, and take out what is there twice.' 4 }
       if ($p.Add -eq '{}') { continue }
       Tell '' 'Add this to it yourself, each part to the one of the same name if there is one:' 4
       Say "`n$($p.Add.TrimEnd().Replace($Now.ApiKey, 'YOUR_KEY'))" # the key stays off the screen here too
@@ -1077,9 +1119,9 @@
   $Cols = $Host.UI.RawUI.WindowSize.Width; if ($Cols -lt 1) { $Cols = 80 }
   $Wide = [Math]::Min($Cols - 1, 76) # how far text goes
   $Values = if ($Cols -lt 48) { 4 } else { 17 } # where long answers stand: behind their names, or below them where that's too narrow
-  $Now = @{ ApiKey = ''; Answer = $null; Writing = $false; Gap = $false; Block = @(); Wrong = @() }
+  $Now = @{ ApiKey = ''; Answer = $null; Writing = $false; Gap = $false; Block = @(); Wrong = @(); Renamed = @() }
   $WholeKey = '^sk-inf-[A-Za-z0-9]+$'
-  $Had = $false, $false; $Keys = '', ''; $Defaults = '', ''; $Move = $false, $false; $Before = '', ''
+  $Had = $false, $false; $Keys = '', ''; $Defaults = '', ''; $Move = $false, $false; $Stays = $false, $false; $Before = '', ''
   $Hic = @{ Version = ''; Asked = $false; WebIs = ''; WebAsked = ''; OtherNpm = $false; Other = '' }
   $Fine = 'new', 'change', 'same'
   $PiFolder = Join-Path $UserHome '.pi/agent'
