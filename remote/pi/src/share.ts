@@ -28,6 +28,8 @@ export interface Host {
   commands: () => Command[];
   answer: (item: string, a: { choice?: number; text?: string }) => string | undefined;
   stop: () => void;
+  /** Stops it and gives it at once what waits. Not where pi can't. */
+  interrupt: (() => void) | undefined;
   rename: (name: string) => void;
   show: (b: look.Block | undefined) => void;
   /** The status line may be different. */
@@ -91,7 +93,7 @@ export class Share {
         return {
           t: "hello", v: 1, key: o.key, device: { id: device, name: oneLine(hostname(), 100), os: OS[process.platform] ?? process.platform },
           session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()), ...(o.after ? { after: o.after } : {}) },
-          ...state, facts, replies: true, can: ["name", "programs", "commands", "files", "browse"],
+          ...state, facts, replies: true, can: ["name", "programs", "commands", "files", "browse", ...(o.host.interrupt ? ["interrupt"] : [])],
         };
       },
       hear: (m) => this.hear(m),
@@ -183,7 +185,7 @@ export class Share {
       case "close": if (typeof m.viewer === "string") feed.unview(m.viewer); break;
       case "watching": this.pages = typeof m.n === "number" && m.n > 0 ? Math.min(999, Math.floor(m.n)) : 0; host.changed(); break;
       case "off": this.forget(); this.ack(m, undefined); host.ended(look.stoppedThere()); break;
-      case "send": case "answer": case "stop": case "name": case "end": case "give": this.command(m);
+      case "send": case "answer": case "stop": case "interrupt": case "name": case "end": case "give": this.command(m);
     }
   }
   private ack(m: Heard, why: string | undefined, ran = false): void { this.say({ t: "ack", id: m.id, ok: why === undefined, ...(why ? { why } : {}), ...(ran ? { ran } : {}) }); }
@@ -211,6 +213,7 @@ export class Share {
     }
     let why: string | undefined;
     if (m.t === "stop") host.stop();
+    else if (m.t === "interrupt") host.interrupt?.();
     else if (m.t === "name") { const name = oneLine(m.text, 100); if (name) host.rename(name); else why = "empty"; }
     else if (m.t === "answer") why = host.answer(String(m.item), { ...(typeof m.choice === "number" ? { choice: m.choice } : {}), ...(typeof m.text === "string" ? { text: plain(m.text.slice(0, MESSAGE)) } : {}) });
     else if (typeof m.text !== "string" || m.text.length > MESSAGE) why = typeof m.text === "string" ? "long" : "empty";

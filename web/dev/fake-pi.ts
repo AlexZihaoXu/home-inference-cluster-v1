@@ -70,6 +70,12 @@ export class FakePi {
   facts: Json = { model: "nemochonk-nano-95b", level: "medium", context: { used: 41_200, size: 300_000 } };
   /** The owner's message, once pi would take it. */
   onSend: (text: string) => void = () => {};
+  /** Messages with "later" in them wait until its work is over or interrupted. */
+  private waits: string[] = [];
+  private reads(text: string) {
+    this.item({ kind: "user", text, images: 0, from: "hic" });
+    this.onSend(text);
+  }
   private ws: WebSocket | null = null;
   private n = 0;
   private leaving = false;
@@ -95,7 +101,7 @@ export class FakePi {
       const ws = (this.ws = new WebSocket(`${this.o.url.replace(/^http/, "ws").replace(/\/$/, "")}/v1/remote`));
       ws.onopen = () => {
         const { device = { id: "fake-pi-device", name: "Fake PC", os: "linux" }, session, key } = this.o;
-        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, ...this.count(), facts: this.facts, replies: this.allowed, can: this.o.can ?? ["name", "programs", "commands", "files", "browse"] });
+        this.say({ t: "hello", v: 1, key, device, session: { ...session, name: this.o.session.name }, ...this.state, ...this.count(), facts: this.facts, replies: this.allowed, can: this.o.can ?? ["name", "programs", "commands", "files", "browse", "interrupt"] });
         this.quiet = setInterval(() => this.say({ t: "ping" }), 25_000);
       };
       ws.onmessage = (e) => {
@@ -174,7 +180,7 @@ export class FakePi {
         ack(true);
         return this.leave("off");
     }
-    if (m.t !== "send" && m.t !== "answer" && m.t !== "stop" && m.t !== "name" && m.t !== "end") return;
+    if (m.t !== "send" && m.t !== "answer" && m.t !== "stop" && m.t !== "interrupt" && m.t !== "name" && m.t !== "end") return;
     if (!this.allowed) return ack(false, "permission");
     if (m.t === "name") {
       this.know({ name: m.text });
@@ -188,8 +194,14 @@ export class FakePi {
       this.program(p, { state: "stopping" });
       return void setTimeout(() => (this.program(p, { state: "stopped" }), ack(true)), 700 * (this.o.pace ?? 1));
     }
+    if (m.t === "interrupt") {
+      ack(true);
+      if (this.waits.length) this.stopped?.abort();
+      return;
+    }
     if (m.t === "stop") {
       ack(true);
+      this.waits = [];
       return this.stopped?.abort();
     }
     if (m.t === "send" && m.files) {
@@ -227,8 +239,8 @@ export class FakePi {
         return;
       }
       ack(true);
-      this.item({ kind: "user", text: m.text, images: 0, from: "hic" });
-      return this.onSend(m.text);
+      if (this.stopped && /\blater\b/i.test(m.text)) return void this.waits.push(m.text);
+      return this.reads(m.text);
     }
     const q = this.items.find((i) => i.id === m.item && i.kind === "question");
     const answer = m.choice !== undefined ? q?.options[m.choice] : q?.input ? m.text : undefined;
@@ -363,8 +375,9 @@ export class FakePi {
   }
   /** Throws "stopped" when the owner stops it meanwhile. */
   async wait(ms: number) {
-    await Bun.sleep(ms * (this.o.pace ?? 1));
-    if (this.stopped?.signal.aborted) throw new Error("stopped");
+    const stop = this.stopped?.signal;
+    await Promise.race([Bun.sleep(ms * (this.o.pace ?? 1)), new Promise((done) => stop?.addEventListener("abort", done, { once: true }))]);
+    if (stop?.aborted) throw new Error("stopped");
   }
   /** Text as a model writes it, joined for 100 ms. */
   async write(kind: "text" | "thinking", text: string, wordsAtOnce = 6) {
@@ -424,6 +437,8 @@ export class FakePi {
     }
     if (this.stopped !== mine) return;
     this.stopped = null;
+    const next = this.waits.shift();
+    if (next !== undefined) return this.reads(next);
     this.is("idle", ended);
   }
 }

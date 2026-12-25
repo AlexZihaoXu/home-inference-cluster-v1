@@ -57,6 +57,12 @@ test("prompt templates and skills are messages that pi writes out, and are known
   expect(coming.take(" hello ")).toEqual({});
   expect(coming.take("Look through a")).toEqual({ typed: "/review a" });
   expect(coming.take("typed in pi")).toBeUndefined();
+  // What it takes to send those again that pi hasn't begun with.
+  const waits = new Coming<number>();
+  waits.add({ text: "a", whole: 1 });
+  waits.add({ text: "b", whole: 2 });
+  waits.take("a");
+  expect(waits.unread()).toEqual([{ text: "b", whole: 2 }]);
 });
 
 test("the page gets what was typed, and of a skill only its name", () => {

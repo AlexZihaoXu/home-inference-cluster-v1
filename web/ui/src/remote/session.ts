@@ -22,6 +22,8 @@ export interface Live {
   files: boolean;
   /** The files of its folder and the pictures of the conversation can be seen; null: not known yet. */
   browse: boolean | null;
+  /** Whether it can be interrupted for a message that waits. */
+  interrupt: boolean;
   /** The commands in the background; null: not known. */
   programs: Placed[] | null;
   /** The slash commands; null: pi's package doesn't take any. */
@@ -34,7 +36,7 @@ export interface Live {
 }
 
 export const EMPTY: Live = {
-  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, replies: null, files: false, browse: null, programs: null, commands: null, gone: null, snaps: 0, coming: null,
+  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, replies: null, files: false, browse: null, interrupt: false, programs: null, commands: null, gone: null, snaps: 0, coming: null,
 };
 
 /** The newest are asked for most. */
@@ -132,7 +134,7 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
         s = { ...s, model: e.model === undefined ? s.model : e.model, level: e.level === undefined ? s.level : e.level, context: e.context === undefined ? s.context : e.context };
         return;
       case "replies":
-        s = { ...s, replies: e.allowed, files: e.files === true, browse: e.browse === true };
+        s = { ...s, replies: e.allowed, files: e.files === true, browse: e.browse === true, interrupt: e.interrupt === true };
         return;
       case "gone":
         s = { ...s, gone: e.why ?? "lost", coming: null };

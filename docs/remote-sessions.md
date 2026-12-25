@@ -40,7 +40,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0.
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped).
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -73,6 +73,7 @@ The server says:
 | `send` | `id`, `text`, `files [{id, name, type, size}]` | a message for pi. With [files](#files) only if `can` has `files` |
 | `answer` | `id`, `item`, `choice` (which of `options`, from 0) or `text` | the answer to a `question` item |
 | `stop` | `id` | like Escape |
+| `interrupt` | `id` | stops it too, and gives it at once the messages from HIC that waited, in their order. pi would put them into the input on its screen; the package takes them out of there. Without one that waits, or while pi makes room, it does nothing. Only if `can` has `interrupt` |
 | `name` | `id`, `text` | a new name for the session; pi's own name changes. Only if `can` has `name` |
 | `look` / `unlook` | `id`, and `program` with `look` | a page opened or closed the output of a command in the background. Only if `can` has `programs` |
 | `look` | `id`, `path` | a page opened a file or folder ("" is the session's own); `unlook` ends it. Only if `can` has `browse`, as `give` |

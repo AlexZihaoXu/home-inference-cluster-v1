@@ -2,6 +2,7 @@
 
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { Message, MessageActions } from "@/components/ai-elements/message";
+import { SqueezeIcon } from "@/components/icons/SqueezeIcon";
 import { SourcesContext } from "@/components/SourceChip";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -9,7 +10,7 @@ import { fileSize } from "@/files/model";
 import { PanelHost } from "@/files/panel-host";
 import { useStable } from "@/lib/use-stable";
 import { useApp } from "@/state";
-import { ChevronLeftIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon, RotateCwIcon, SkipForwardIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
 import { commandOf, OFF, withOff } from "./commands";
@@ -26,8 +27,10 @@ import { StateLine } from "./StateLine";
 import { Bubble, Turns } from "./Turns";
 import type { Item, Row } from "./types";
 import { useLive } from "./use-live";
+import { useNow } from "./use-now";
 import { useSent } from "./use-sent";
 import { sourcesOf } from "./web-items";
+import { lasting } from "./words";
 
 /** A short break of the connection isn't the end: only one of this length counts as offline. */
 const AWAY_MS = 2000;
@@ -120,6 +123,10 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
     }),
   );
   const answering = useMemo<Answering>(() => ({ answer: open ? answerIt : null, where }), [open, answerIt, where]);
+  const interrupt = useStable(() => remote.interrupt(id).then(() => {}, (err: Error) => {
+    notify(err.message);
+    throw err;
+  }));
   const stop = useStable(() => remote.stop(id).catch((err: Error) => {
     notify(err.message);
     throw err;
@@ -141,8 +148,11 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                 </PicturesContext.Provider>
               </AnsweringContext.Provider>
             </SourcesContext.Provider>
-            {sent.map((m) => (
-              <SentMessage key={m.key} m={m} working={live.state !== "idle"} again={open ? () => (drop(m.key, true), send(m.text, m.files)) : null} onDrop={() => drop(m.key)} />
+            {sent.map((m, i) => (
+              <SentMessage
+                key={m.key} m={m} waits={live.state === "idle" ? null : live.room ? "room" : "step"} onInterrupt={i === sent.length - 1 && open && live.interrupt ? interrupt : null}
+                again={open ? () => (drop(m.key, true), send(m.text, m.files)) : null} onDrop={() => drop(m.key)}
+              />
             ))}
             <Thinks live={live} on={!offline && !broken} />
           </ConversationContent>
@@ -214,8 +224,22 @@ function Thinks({ live, on }: { live: Live; on: boolean }) {
     const t = setTimeout(() => setQuiet(writes), QUIET_MS);
     return () => clearTimeout(t);
   }, [writes]);
+  if (on && live.state === "working" && live.room) return <MakesRoom since={live.since} />;
   if (!on || live.state !== "working" || moves || (writes !== null && quiet !== writes)) return null;
   return <div className="pending-dot my-2 shrink-0" aria-label="Working" />;
+}
+
+/** While pi summarizes the conversation, which can take a minute or more: a line like those of its steps. */
+function MakesRoom({ since }: { since: number | null }) {
+  const now = useNow(1000);
+  const ms = since === null ? 0 : now - since;
+  return (
+    <p className="remote-in flex min-w-0 items-center gap-1.5 py-1 text-[14px] leading-5 text-muted-foreground" role="status">
+      <SqueezeIcon on className="size-3.5 shrink-0" />
+      <span className="shimmer-text min-w-0 truncate">Summarizing the conversation to make room</span>
+      {ms >= 3000 && <span className="shrink-0 pl-1.5 tabular-nums" aria-hidden>{lasting(ms)}</span>}
+    </p>
+  );
 }
 
 function Waiting({ where, trouble }: { where: string; trouble: string | null }) {
@@ -230,8 +254,30 @@ function Waiting({ where, trouble }: { where: string; trouble: string | null }) 
   );
 }
 
-/** A message from here, until pi has read it. */
-function SentMessage({ m, working, again, onDrop }: { m: Sent; working: boolean; again: (() => void) | null; onDrop: () => void }) {
+/** Under a message that waits: for what, and on the last one a button to have it read now. Without a mouse that is always there. */
+function Waits({ on, onInterrupt }: { on: "room" | "step"; onInterrupt: (() => Promise<void>) | null }) {
+  const [asked, setAsked] = useState(false);
+  // By then pi has read it, or goes on with one that came before it.
+  if (asked) return <span className="shimmer-text">Interrupting</span>;
+  return (
+    <>
+      {on === "step" && onInterrupt && (
+        <Button
+          variant="ghost" size="sm" title="Stop this step, so that pi reads it now"
+          className="h-7 rounded-full px-2.5 text-[13px] text-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+          onClick={() => (setAsked(true), void onInterrupt().then(() => setTimeout(() => setAsked(false), 3000), () => setAsked(false)))}
+        >
+          <SkipForwardIcon className="!size-3.5" aria-hidden />
+          Interrupt
+        </Button>
+      )}
+      <span className="remote-in">{on === "room" ? "pi reads it once it has made room" : "Waiting for this step to end"}</span>
+    </>
+  );
+}
+
+/** A message from here, until pi has read it. `waits`: what pi does until then. */
+function SentMessage({ m, waits, onInterrupt, again, onDrop }: { m: Sent; waits: "room" | "step" | null; onInterrupt: (() => Promise<void>) | null; again: (() => void) | null; onDrop: () => void }) {
   return (
     <Message from="user" className="remote-in pt-2 pb-0">
       <Bubble
@@ -256,7 +302,7 @@ function SentMessage({ m, working, again, onDrop }: { m: Sent; working: boolean;
         ) : m.state === "sending" && m.files ? (
           <span className="remote-late tabular-nums" role="status">{(m.part ?? 0) < 1 ? `Sending, ${Math.floor((m.part ?? 0) * 100)}%` : "pi is fetching the files"}</span>
         ) : (
-          m.state === "there" && working && <span className="remote-in">Waiting for this step to end</span>
+          m.state === "there" && waits && <Waits on={waits} onInterrupt={onInterrupt} />
         )}
       </MessageActions>
     </Message>

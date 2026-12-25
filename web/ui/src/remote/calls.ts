@@ -15,6 +15,8 @@ export const remote = {
   },
   answer: (id: string, item: string, a: { choice: number } | { text: string }) => call<{ ok: true }>("POST", `${at(id)}/answer`, { item, ...a }),
   stop: (id: string) => call<{ ok: true }>("POST", `${at(id)}/stop`, {}),
+  /** Stops it, and it reads at once what waits. */
+  interrupt: (id: string) => call<{ ok: true }>("POST", `${at(id)}/interrupt`, {}),
   end: (id: string, program: string) => call<{ ok: true }>("POST", `${at(id)}/end`, { program }),
   rename: (id: string, name: string) => call<{ ok: true }>("POST", `${at(id)}/name`, { name }),
   off: (id: string) => call<{ ok: true }>("POST", `${at(id)}/off`, {}),

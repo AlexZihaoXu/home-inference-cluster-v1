@@ -227,6 +227,12 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
       return answer(await hub.command(row, { t: "answer", item, choice }));
     }),
     post("stop", async (c, me) => answer(await hub.command((await sent(c, me)).row, { t: "stop" }))),
+    // Stops it too, but what waits is read at once.
+    post("interrupt", async (c, me) => {
+      const { row } = await sent(c, me);
+      if (!hub.can(row, "interrupt")) throw new HttpError(409, `pi on ${row.device_name} can't be interrupted from here. Stop it, or update HIC there: run the command in Settings > API keys again, then type /reload in pi.`);
+      return answer(await hub.command(row, { t: "interrupt" }));
+    }),
     post("end", async (c, me) => {
       const { row, body } = await sent(c, me);
       const name = program(body.program);

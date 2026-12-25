@@ -100,5 +100,5 @@ export type SessionEvent =
   | { t: "commands"; list: Command[] }
   | { t: "programs"; list: Program[] }
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string }
-  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean }
+  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; interrupt?: boolean }
   | { t: "gone"; why?: Gone };

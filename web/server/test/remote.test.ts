@@ -155,7 +155,7 @@ describe("a session", () => {
     await until(() => list.of("row").at(-1)!.row.live === false);
     expect(await ada.rows()).toEqual([{ ...row, name: "Another name", live: false, seenAt: expect.any(Number), state: null, since: null, ended: null, model: null, level: null, context: null, replies: null, running: null }]);
     expect((await ada.ask("GET", `/api/remote/${row!.id}/stream`)).status).toBe(409);
-    for (const what of ["send", "answer", "stop", "off"]) expect((await post(ada, row!.id, what, { text: "x" })).status).toBe(409);
+    for (const what of ["send", "answer", "stop", "interrupt", "off"]) expect((await post(ada, row!.id, what, { text: "x" })).status).toBe(409);
     expect((await ada.ask("DELETE", `/api/remote/${row!.id}`)).status).toBe(200);
     await until(() => list.of("removed").length);
     expect(list.of("removed")).toEqual([{ id: row!.id }]);
@@ -334,6 +334,23 @@ describe("replies", () => {
   });
 
   const dev = { command: "npm run\tdev\u202e", state: "running" as const, started: Date.now() - 5000, out: "ready\n" };
+  test("interrupted for a message that waits: it's read at once, and an older package says what to do", async () => {
+    const s = new Site();
+    const ada = s.person("Ada");
+    const [p, old] = [await ada.pi("one", { allowed: true, pace: 1 }), await ada.pi("two", { allowed: true, can: ["name"] })];
+    let over = "";
+    p.onSend = (t) => void (over = t);
+    const work = p.turn(() => p.wait(60_000));
+    expect((await post(ada, rowOf(p), "send", { text: "read this later" })).body).toEqual({ ok: true });
+    expect([p.items.some((i) => i.text === "read this later"), over]).toEqual([false, ""]);
+    expect((await post(ada, rowOf(p), "interrupt")).body).toEqual({ ok: true });
+    await work;
+    expect([p.items.at(-1)!.text, over]).toEqual(["read this later", "read this later"]);
+    const r = await post(ada, rowOf(old), "interrupt");
+    expect([r.status, old.got.some((m) => m.t === "interrupt")]).toEqual([409, false]);
+    expect(r.body.error.message).toContain("can't be interrupted from here");
+  });
+
   test("commands in the background: how many is in the row, which are told to an open page, what one writes only to who looks", async () => {
     const s = new Site();
     const ada = s.person("Ada");
@@ -1027,7 +1044,7 @@ describe("files for pi", () => {
     const bob = s.person("Bob");
     const page = await ada.page(rowOf(pi));
     await until(() => page.of("replies").length);
-    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true, browse: true });
+    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true, browse: true, interrupt: true });
     const r = await send(ada, form("look", new File([PNG], "a.png", { type: "image/png" }), new File(["hello"], "../n\u202eotes.md", { type: "text/markdown" }), new File(["x"], "fake.png", { type: "image/png" })));
     expect([r.status, r.body]).toEqual([200, { ok: true }]);
     expect(pi.files.map((f) => [f.name, f.type, f.size])).toEqual([["a.png", "image/png", 15], ["notes.md", "text/markdown", 5], ["fake.png", "application/octet-stream", 1]]);

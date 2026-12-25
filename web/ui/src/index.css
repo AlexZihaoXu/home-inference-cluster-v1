@@ -530,6 +530,12 @@
 @keyframes scan-line { 0%, 70%, 100% { stroke-dashoffset: 0; opacity: 1; } 25%, 35% { stroke-dashoffset: 1; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { [data-scans] .scan-line { animation: none; } }
 
+/* Two arrows that press on what is between them (SqueezeIcon.tsx). */
+[data-squeezes] .squeeze-down { animation: squeeze 1.6s ease-in-out infinite; --from: -2px; }
+[data-squeezes] .squeeze-up { animation: squeeze 1.6s ease-in-out infinite; --from: 2px; }
+@keyframes squeeze { 0%, 100% { transform: translateY(var(--from)); } 45%, 60% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { [data-squeezes] :is(.squeeze-down, .squeeze-up) { animation: none; } }
+
 /* A tree of folders that is drawn once (FolderTreeIcon.tsx). */
 .tree-part { stroke-dasharray: 1 1; animation: tree-part 350ms ease-in-out backwards; }
 @keyframes tree-part { from { stroke-dashoffset: 1; opacity: 0; } }
