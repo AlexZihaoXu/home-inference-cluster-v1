@@ -118,8 +118,10 @@ const step = (v: unknown) => {
   const tool = isObject(v) ? oneOf(v.tool, TOOLS) : undefined;
   return tool && { tool, what: line((v as Json).what, 200) ?? "" };
 };
+/** How many helpers are how far. */
+const counts = (f: Json) => Object.fromEntries(["total", "done", "failed", "running", "waiting"].map((k) => [k, Math.min(number(f[k]) ?? 0, 9999)]));
 /** One that is a workflow: a script that has helpers work in steps. Its phase, and how many of its helpers are how far. */
-const flowOf = (f: Json) => ({ phase: line(f.phase, 200) || undefined, ...Object.fromEntries(["total", "done", "failed", "running", "waiting"].map((k) => [k, Math.min(number(f[k]) ?? 0, 9999)])) });
+const flowOf = (f: Json) => ({ phase: line(f.phase, 200) || undefined, ...counts(f) });
 
 const NODE = ["phase", "parallel", "pipeline", "item", "helper"] as const;
 /** A workflow as a tree, as a list where parents come before their children: so nothing can go round in circles. One without its parent is
@@ -137,6 +139,7 @@ export function tree(v: unknown): { tree: Json[]; treeCut?: true } | undefined {
     const node = {
       id: name, parent: n.parent, kind, title: line(n.title, 200) ?? "", state, helper: kind === "helper" ? id(n.helper, 40) : undefined, step: number(n.step) || undefined,
       ms: number(n.ms), steps: number(n.steps), tokens: number(n.tokens), now: step(n.now), error: line(n.error, 200) || undefined,
+      count: kind !== "helper" && isObject(n.count) ? counts(n.count) : undefined, n: kind === "parallel" || kind === "pipeline" ? number(n.n) : undefined,
     };
     bytes += Buffer.byteLength(JSON.stringify(node)) + 1;
     if (bytes > TREE.bytes) {

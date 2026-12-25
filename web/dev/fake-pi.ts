@@ -57,7 +57,7 @@ export interface Program { id: string; command: string; state: "running" | "stop
 export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; started?: number; ended?: number; steps: number; tokens: number; now?: { tool: string; what: string }; background?: true; call?: string; workflow?: string; error?: string; items: Json[]; cut?: boolean }
 /** A script that has helpers work in steps. `nodes`: its tree, without how far each is. */
 export interface Flow { id: string; title: string; state: Helper["state"]; started: number; ended?: number; call: string; phase?: string; nodes: Branch[]; items: Json[] }
-export interface Branch { id: string; parent?: string; kind: "phase" | "parallel" | "pipeline" | "item" | "helper"; title: string; step?: number; steps?: number; h?: Helper; /** It was begun, and it's over. */ begun?: boolean; over?: boolean }
+export interface Branch { id: string; parent?: string; kind: "phase" | "parallel" | "pipeline" | "item" | "helper"; title: string; step?: number; steps?: number; /** How many parts it was given. */ n?: number; /** Why a part went wrong. */ error?: string; h?: Helper; /** It was begun, and it's over. */ begun?: boolean; over?: boolean }
 const works = (h: Helper) => h.state === "waiting" || h.state === "running" || h.state === "stopping";
 /** So many work at once. */
 const AT_ONCE = 3;
@@ -496,10 +496,12 @@ export class FakePi {
   }
   treeOf(f: Flow): Json[] {
     const below = (parent?: string): Json[] => f.nodes.filter((n) => n.parent === parent).flatMap(({ h, begun, over, ...n }) => {
+      if (h?.state === "waiting") return [{ ...n, state: h.state }];
       if (h) return [{ ...n, state: h.state, helper: h.id, ms: h.started ? (h.ended ?? Date.now()) - h.started : 0, steps: h.steps, tokens: h.tokens, now: h.now, error: h.error }];
       const kids = below(n.id), leaves = kids.filter((k) => k.kind === "helper" || !kids.some((x) => x.parent === k.id)), is = (s: string) => leaves.some((k) => k.state === s);
       const state = is("stopping") ? "stopping" : is("running") || (begun && !over && !kids.length) ? "running" : is("waiting") || (!over && !f.ended && !leaves.length) ? "waiting" : leaves.length && leaves.every((k) => k.state === "failed") ? "failed" : is("stopped") && f.state === "stopped" ? "stopped" : !over && !f.ended ? "running" : "done";
-      return [{ ...n, state }, ...kids];
+      const at = (...s: string[]) => kids.filter((k) => k.kind === "helper" && (!s.length || s.includes(k.state as string))).length;
+      return [{ ...n, state: n.error && state === "done" ? "failed" : state, count: { total: at(), done: at("done"), failed: at("failed", "stopped"), running: at("running", "stopping"), waiting: at("waiting") } }, ...kids];
     });
     return below();
   }
@@ -679,23 +681,23 @@ export class Script {
   }
   /** All at once. One that fails is null for the script, which goes on. */
   async parallel(items: ReadonlyArray<[title: string, run: (w: Script) => Promise<void>]>) {
-    const group = this.add({ kind: "parallel", title: "", begun: true });
+    const group = this.add({ kind: "parallel", title: "", begun: true, n: items.length });
     await Promise.all(items.map(async ([title, run]) => {
       const n = new Script(this.p, this.f, group).add({ kind: "item", title });
-      await run(new Script(this.p, this.f, n)).catch(() => {});
+      await run(new Script(this.p, this.f, n)).catch((err: Error) => void (n.error = err.message));
       n.over = true;
     }));
     group.over = true;
   }
   /** Each item goes through the steps on its own. */
   async pipeline(items: readonly string[], ...steps: Array<(w: Script, item: string, i: number) => Promise<void>>) {
-    const group = this.add({ kind: "pipeline", title: "", begun: true, steps: steps.length });
+    const group = this.add({ kind: "pipeline", title: "", begun: true, steps: steps.length, n: items.length });
     const all = items.map((title) => new Script(this.p, this.f, group).add({ kind: "item", title }));
     await Promise.all(all.map(async (n, i) => {
       for (const [k, step] of steps.entries()) {
         n.step = k + 1;
         n.begun = true;
-        if (!(await step(new Script(this.p, this.f, n, k + 1), items[i]!, i).then(() => true, () => false))) break;
+        if (!(await step(new Script(this.p, this.f, n, k + 1), items[i]!, i).then(() => true, (err: Error) => void (n.error = err.message)))) break;
       }
       n.over = true;
     }));
@@ -792,7 +794,10 @@ const checksTheShop = async (w: Script): Promise<string> => {
       ["", (w) => w.agent(`Is it real? Try the bug in ${part}`, [["run", "bun test tests/basket.spec.ts", 5200, { out: "1 fail" }], "It's real."])],
       ["", (w) => w.agent(`Is it real? Read what ${part} should do`, [["read", "docs/how-the-checkout-works.md", 4100, { lines: 120 }], ["search", "rounding prices per item or per sum", 2400, { results: RESULTS }], "It's real: the docs say once."])],
     ]),
-    (w, part) => w.agent(`Write down the bug in ${part}`, [["write", "notes/bugs.md", 2600, { add: 9 }]]),
+    async (w, part, i) => {
+      await w.agent(`Write down the bug in ${part}`, [["write", "notes/bugs.md", 2600, { add: 9 }]]);
+      if (i === 1) throw new Error("TypeError: bug.line is undefined"); // the script's own mistake: the helper was done
+    },
   );
   w.phase("Put it together");
   await w.agent("Order the bugs by how many people they concern", [["read", "notes/bugs.md", 1800, { lines: 27 }], "First the basket, then the vouchers."]);

@@ -1389,6 +1389,8 @@ describe("what pi says of helpers", () => {
     // Wrong ones go, with all below them: no parent (yet), itself, round in circles, twice, below a helper.
     expect(ids([n("a"), null, 5, [], n(""), n("x".repeat(81)), n("b", "c"), n("c", "a"), n("d", "d"), n("e", "f"), n("f", "e"), n("a", "c"), n("g", 7), n("i", null), n("k", undefined, { kind: "loop" }), n("l", "k"), n("m", undefined, { state: "time" }), n("h", "a", { kind: "helper" }), n("o", "h")])).toBe("a c h");
     expect(tree([n("a", undefined, { helper: "a1" })])!.tree[0]!.helper).toBeUndefined();
+    const count = { total: 9, done: 7, failed: "x", running: -1, waiting: 1e9, pid: 1 };
+    expect(clean(tree([n("g", undefined, { kind: "pipeline", n: 12, count }), n("i", "g", { n: 3, count: 5 }), n("h", "i", { kind: "helper", n: 3, count })])!.tree.map((x) => [x.n, x.count]))).toEqual([[12, { total: 9, done: 7, failed: 0, running: 0, waiting: 9999 }], [null, null], [null, null]]);
     for (const v of [undefined, null, "x", {}]) expect(tree(v)).toBeUndefined();
     expect(ids(Array.from({ length: 50 }, (_, i) => n(`${i}`, i ? `${i - 1}` : undefined))).split(" ").length).toBe(TREE.levels);
     const many = tree(Array.from({ length: 700 }, (_, i) => n(`${i}`)))!;
