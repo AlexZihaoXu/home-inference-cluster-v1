@@ -1,6 +1,6 @@
-# inference-v1
+# Home Inference Cluster v1
 
-A small self-hosted inference platform.
+HIC for short: a small self-hosted inference platform.
 
 - **`node/`**: the compute node (Go, standard library only). It runs one inference engine on a GPU machine
   behind an adapter (today: the Strata NemoChonk engine), and serves an OpenAI-compatible chat API, machine
