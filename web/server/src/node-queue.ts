@@ -10,6 +10,7 @@
 // ignores `pause_after` and writes the whole reply in one go.
 
 import { Known, lengthOf, NOT_KNOWN, type Pictures, Talk, tokensIn, UNKNOWN } from "./nodes/threads.ts";
+import { Work } from "./electricity/tokens.ts";
 import { type End, Entry, type Going, type Open } from "./usage/entry.ts";
 import type { Count, Use } from "./usage/ledger.ts";
 
@@ -71,13 +72,17 @@ interface Ticket {
   fresh: boolean;
   /** Its person was let in with it: a reply keeps its place until it's over, also while a tool runs. */
   seated: boolean;
+  /** For the electricity meter. */
+  work?: Work;
   tell: (ahead: number | null) => void;
   start: () => void;
   leave: (why: Error) => void;
 }
 
 /** Someone who has a turn. `who`: the account, if it was said. */
-type Holder = Pick<Ticket, "chat" | "person" | "who">;
+type Holder = Pick<Ticket, "chat" | "person" | "who" | "work">;
+/** The same for the electricity meter (electricity/meter.ts). `writing`: it was when this was said. */
+export interface Held { who: string | null; work?: Work; writing?: boolean }
 
 /** Sent away while waiting. */
 class Moved extends Error {}
@@ -118,7 +123,7 @@ export class Turns {
   private waiting: Ticket[] = [];
   /** The people who were let in, with how many of their replies aren't over. */
   private readonly inside = new Map<string, number>();
-  /** Told at once when others hold the slots than before (electricity/meter.ts). */
+  /** Told at once when others hold the slots than before, or one of them begins to write (electricity/meter.ts). */
   onHeld: (() => void) | null = null;
   private readonly without: Steady;
 
@@ -185,8 +190,15 @@ export class Turns {
   }
 
   /** Whose requests hold a slot now, each once for every slot; null: nobody said whose. */
-  get holders(): Array<string | null> {
-    return this.writing.map((w) => w.who);
+  get holders(): Held[] {
+    return this.writing.map(({ who, work }) => ({ who, work, writing: work?.writing }));
+  }
+
+  /** The first token of this request has come. */
+  wrote(work: Work) {
+    if (work.writing) return;
+    work.writing = true;
+    this.onHeld?.();
   }
 
   /** How many have no slot because others have them, or because only some of the slots are large enough for them: these take turns.
@@ -231,7 +243,7 @@ export class Turns {
   }
 
   /** Resolves when it may write; `give` ends the turn. Rejects when the signal aborts first. */
-  take(asked: Pick<Ticket, "chat" | "short" | "goesOn"> & { person?: string; fresh?: boolean; seated?: boolean }, signal: AbortSignal, onWait: (ahead: number | null) => void): Promise<void> {
+  take(asked: Pick<Ticket, "chat" | "short" | "goesOn" | "work"> & { person?: string; fresh?: boolean; seated?: boolean }, signal: AbortSignal, onWait: (ahead: number | null) => void): Promise<void> {
     if (signal.aborted) return Promise.reject(aborted());
     const t = { ...asked, person: asked.person ?? asked.chat, who: asked.person ?? null, fresh: asked.fresh === true, seated: asked.seated === true };
     if (this.busy < this.slots && this.may(t)) {
@@ -273,10 +285,10 @@ export class Turns {
     this.next();
   }
 
-  private begin({ chat, person, who, short, seated }: Holder & Pick<Ticket, "short" | "seated">) {
+  private begin({ chat, person, who, work, short, seated }: Holder & Pick<Ticket, "short" | "seated">) {
     this.busy++;
     if (!short && !seated) this.inside.set(person, (this.inside.get(person) ?? 0) + 1);
-    this.writing.push({ chat, person, who });
+    this.writing.push({ chat, person, who, work });
     this.onHeld?.();
   }
 
@@ -431,6 +443,7 @@ export class NodeQueue {
 
     // What it uses and how it goes.
     const entry = out.entry;
+    const work = new Work(String(body.model));
     let asked = false; // its first turn has come
     let accepted = false; // the node has taken it
     let begun = false; // something was written
@@ -538,13 +551,14 @@ export class NodeQueue {
               apart = heard = true;
               const now = slots / (slots + Math.max(1, waiting));
               if (now !== large) c.onRound?.(this.round((large = now)));
-            }
+            } else work.missed = true; // it holds a slot here, but nothing is drawn for it
             continue;
           }
           const choice = e.choices?.[0];
           if (clean && (choice?.finish_reason || (choice && choice.delta?.role === undefined))) {
             clean = false;
             begun = true;
+            this.turns.wrote(work);
             talk.free();
             clearTimeout(silent);
             wait(false);
@@ -576,7 +590,7 @@ export class NodeQueue {
       let busySince: number | null = null;
       for (;;) {
         if (!writing) {
-          await this.turns.take({ chat: c.chat, person: c.person, short: c.short === true, goesOn: turn.left > 0, fresh: !begun && !!c.elsewhere, seated: !!turn.leave }, signal, (ahead) => out.wait(true, ahead));
+          await this.turns.take({ chat: c.chat, person: c.person, short: c.short === true, goesOn: turn.left > 0, fresh: !begun && !!c.elsewhere, seated: !!turn.leave, work }, signal, (ahead) => out.wait(true, ahead));
           writing = true;
           if (!c.short) turn.leave ??= () => this.turns.leave(c.person ?? c.chat);
           if (!resumeId) wait(false);
@@ -590,6 +604,7 @@ export class NodeQueue {
         if (busy && !(!begun && c.elsewhere?.()) && Date.now() - (busySince ??= Date.now()) < BUSY_FOR_MS) {
           // The node is full with others' requests and has not looked at this one: ask again.
           accepted = asked = begun;
+          work.missed = true;
           save();
           wait(true);
           await sleep(this.opt.retryMs ?? KEEP_ALIVE_MS, signal);
@@ -614,6 +629,8 @@ export class NodeQueue {
         if (!r.next) {
           if (!r.ended && resumeId) throw new Error(CUT_OFF);
           end = r.ended ? { outcome: "done" } : { outcome: "failed", error: "cut_off" };
+          const n = all.count(() => 0);
+          if (r.ended && !n.estimated) work.tokens = { fresh: n.input - n.cached, cached: n.cached, output: n.output };
           if (turn.left < this.slice() / 8) turn.left = 0; // too little left for another request: that one is a new turn
           give();
           if (all.usage && body.stream_options?.include_usage) out.send(all.usage);
@@ -646,6 +663,7 @@ export class NodeQueue {
     } finally {
       save(end);
       this.counting.delete(save);
+      work.over = true;
       give();
       if (last && this.paused.has(last)) void free(last); // stopped or cut off: it won't be resumed
     }

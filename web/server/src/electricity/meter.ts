@@ -4,13 +4,16 @@
 // power is taken to go evenly from one to the other. What the machine draws anyway is idle; what is above that belongs to
 // those whose requests hold a slot, moment by moment, in equal parts. The sum of all parts is always all of the energy.
 //
+// For each request it also adds up what was drawn until its first token and after it, for what a token needs (tokens.ts).
+//
 // It only watches: replies never wait for it, and when something fails here, a sample is missing and nothing else.
 
 import type { Power } from "../nodes/node.ts";
-import type { Turns } from "../node-queue.ts";
+import type { Held, Turns } from "../node-queue.ts";
 import { type Energy, type Entry, IDLE, OTHER } from "./energy.ts";
 import type { Machine } from "./plan.ts";
 import { QUARTER } from "./price.ts";
+import { addRow, rowOf, type TokenEnergy, type TokenEntry, type Work } from "./tokens.ts";
 
 /** Samples further apart than this say nothing about the time between them. */
 const MAX_GAP_MS = 60_000;
@@ -33,7 +36,7 @@ type Who = string | null;
  * Splits the energy of one node. `t`: ms that are never set back, for how long something took; `wall`: the time of day at that moment.
  */
 export class Splitter {
-  private holders: readonly Who[] = [];
+  private holders: readonly Held[] = [];
   /** Who was the last to hold a slot, and until when. */
   private last: Who = null;
   private ended = -Infinity;
@@ -50,11 +53,16 @@ export class Splitter {
   private held = new Map<number, Map<string, number>>();
   /** Stretches that are worked out, but only count if the next sample comes in time. */
   private waiting: Array<Omit<Entry, "node">> = [];
+  /** ms of the open stretch by request, until its first token and after it; and what waits with the above. */
+  private worked = new Map<Work, { read: number; wrote: number }>();
+  private wattHours: Array<{ work: Work; read: number; wrote: number }> = [];
+  /** The requests that aren't told yet. */
+  private readonly works = new Set<Work>();
 
   /** The least the card drew in each of the last quiet stretches. */
   private readonly lows: number[] = [];
 
-  constructor(private readonly machine: () => Machine, private readonly put: (e: Omit<Entry, "node">) => void) {}
+  constructor(private readonly machine: () => Machine, private readonly put: (e: Omit<Entry, "node">) => void, private readonly done: (w: Work, at: number) => void = () => {}) {}
 
   /** What is known from the last sample: watts, or null when that is too long ago. */
   watts(t: number): number | null {
@@ -75,7 +83,7 @@ export class Splitter {
   }
 
   /** Others hold the slots now. True: it was quiet until this moment. */
-  turn(holders: readonly Who[], t: number, wall: number): boolean {
+  turn(holders: readonly Held[], t: number, wall: number): boolean {
     this.count(t, wall);
     const begins = holders.length > 0 && this.holders.length === 0 && t - this.ended >= AFTER_MS;
     if (begins) {
@@ -84,8 +92,9 @@ export class Splitter {
       this.running = true;
       this.from = { watts: this.power(this.card, true), quiet: false };
     }
-    if (holders.length === 0 && this.holders.length > 0) [this.last, this.ended] = [this.holders[0]!, t];
+    if (holders.length === 0 && this.holders.length > 0) [this.last, this.ended] = [this.holders[0]!.who, t];
     this.holders = holders;
+    for (const { work } of holders) if (work) this.works.add(work);
     return begins;
   }
 
@@ -102,9 +111,9 @@ export class Splitter {
     const watts = this.power(p.card, this.running);
     if (known) {
       this.close(watts, quiet);
-      this.waiting.forEach(this.put);
+      this.keep();
     }
-    this.waiting = [];
+    this.tell(wall);
     this.sampled = t;
     this.card = p.card;
     this.from = { watts, quiet };
@@ -114,9 +123,28 @@ export class Splitter {
   end(t: number, wall: number) {
     this.count(t, wall);
     this.close(this.from.watts, this.from.quiet);
-    this.waiting.forEach(this.put);
-    this.waiting = [];
+    this.keep();
+    this.tell(wall);
     this.sampled = -Infinity;
+  }
+
+  private keep() {
+    this.waiting.forEach(this.put);
+    for (const { work, read, wrote } of this.wattHours) {
+      work.wh.read += read;
+      work.wh.wrote += wrote;
+    }
+    this.waiting = [];
+    this.wattHours = [];
+  }
+
+  /** The requests that are over: all that was drawn for them is known now. */
+  private tell(wall: number) {
+    for (const w of this.works) {
+      if (!w.over) continue;
+      this.works.delete(w);
+      if (w.tokens && !w.missed) this.done(w, Math.floor(wall / QUARTER) * QUARTER);
+    }
   }
 
   /** Counts the time up to now for those who had the slots in it. */
@@ -126,6 +154,9 @@ export class Splitter {
     if (t - this.sampled > MAX_GAP_MS) {
       this.held.clear();
       this.waiting = [];
+      for (const w of [...this.worked.keys(), ...this.wattHours.map((x) => x.work), ...this.holders.map((h) => h.work)]) if (w) w.missed = true;
+      this.worked.clear();
+      this.wattHours = [];
       return;
     }
     const toWall = wall - t;
@@ -141,7 +172,13 @@ export class Splitter {
       }
     };
     if (this.holders.length > 0) {
-      for (const who of this.holders) add(who, from, t, 1 / this.holders.length);
+      for (const { who, work, writing } of this.holders) {
+        add(who, from, t, 1 / this.holders.length);
+        if (!work) continue;
+        const ms = this.worked.get(work) ?? { read: 0, wrote: 0 };
+        ms[writing ? "wrote" : "read"] += (t - from) / this.holders.length;
+        this.worked.set(work, ms);
+      }
       return;
     }
     const calm = Math.min(t, Math.max(from, this.ended + AFTER_MS));
@@ -163,6 +200,9 @@ export class Splitter {
       this.waiting.push({ at, who: IDLE, wh: (idle * all) / MS_PER_H });
     }
     this.held.clear();
+    const wh = Math.max(0, drawn - idle) / MS_PER_H;
+    for (const [work, ms] of this.worked) this.wattHours.push({ work, read: ms.read * wh, wrote: ms.wrote * wh });
+    this.worked.clear();
   }
 }
 
@@ -177,6 +217,7 @@ export interface Metered {
 export interface MeterDeps {
   nodes: () => Metered[];
   energy: Pick<Energy, "add">;
+  tokens?: Pick<TokenEnergy, "add">;
   machine: () => Machine;
   now?: () => number;
   clock?: () => number;
@@ -189,6 +230,7 @@ export class Meter {
   private readonly on = new Map<Metered, { split: Splitter; asking: boolean; askedAt: number; temp: number | null }>();
   /** Not saved yet. */
   private readonly open = new Map<string, Entry>();
+  private readonly openTokens = new Map<string, TokenEntry>();
   private savedAt: number;
   private readonly timer: ReturnType<typeof setInterval>;
   private readonly now: () => number;
@@ -240,6 +282,11 @@ export class Meter {
       const entry = this.open.get(key);
       if (entry) entry.wh += e.wh;
       else this.open.set(key, { ...e, node: n.id });
+    }, (w, at) => {
+      const [key, row] = [`${at} ${n.id} ${w.model}`, rowOf(w.tokens!, w.wh)];
+      const entry = this.openTokens.get(key);
+      if (entry) addRow(entry.row, row);
+      else this.openTokens.set(key, { at, node: n.id, model: w.model, row });
     });
     const m = { split, asking: false, askedAt: -Infinity, temp: null };
     this.on.set(n, m);
@@ -272,10 +319,13 @@ export class Meter {
   /** Stores what was measured up to the last sample. What can't be stored now is kept for the next time. */
   save() {
     this.savedAt = this.clock();
-    if (this.open.size === 0) return;
-    safely(() => {
+    if (this.open.size > 0) safely(() => {
       this.d.energy.add(this.open.values());
       this.open.clear();
+    });
+    if (this.openTokens.size > 0) safely(() => {
+      this.d.tokens?.add(this.openTokens.values());
+      this.openTokens.clear();
     });
   }
 

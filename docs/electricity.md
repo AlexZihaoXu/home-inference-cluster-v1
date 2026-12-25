@@ -45,17 +45,35 @@ For example 10 cents, 2 added, 5% losses, 13% tax and 3% back: 12 x 1.05 x 1.10 
 Only the energy is stored. The cost is worked out each time it's shown, so a corrected price also corrects the past. What was used before the first sheet has no
 price, and the page says how much that is.
 
-## Efficiency and the token price
+## Efficiency and the price overall
 
 - **Efficiency:** the tokens written for each kWh.
-- **Token price:** what the electricity for a million written tokens cost, by the prices above. Only admins see it.
+- **Price overall:** what the electricity for a million written tokens cost, by the prices above. Only admins see it.
 
 Everyone's figures have the idle time in them, so they are what the bill says. A person's have only what their replies used, so they look better. Both are for the time
-since measuring began. Reading a prompt uses electricity too: it's in the price of the tokens that were written after it.
+since measuring began. Reading a prompt uses electricity too: here it's in the price of the tokens that were written after it.
+
+## What a token of each kind needs
+
+Under the chart is a line for each model: what a million tokens of input, cached input and output need, in kWh or, for admins, in money. The numbers belong to
+the model and come from everyone's replies in the period, so they are the same on each person's page.
+
+- **Output:** what was drawn from a reply's first token to its end, by the tokens written.
+- **Input:** what was drawn until the first token, by the tokens the model hadn't read before. The start of each request is in it.
+- **Cached:** what the model had read before. It's drawn at the same time as the input, so it can't be measured alone. Many requests are compared instead: some have much
+  new and little cached, others the other way round (weighted least squares, in `tokens.ts`). `<` means it's less than that, too little to tell how much.
+- `–`: not known yet. It takes 20 finished requests for input, and they have to differ enough.
+
+The three together are again what was drawn for these requests. Not in it: what the machine draws anyway, the 6 seconds after a reply, replies that were stopped or
+broke off, and those whose time wasn't all measured. Several replies at the same time share the power, so then each token needs less.
+
+The money is the energy times one price: that of an average kWh of this work in the period.
+
+It's an estimate: the power is asked for every 2 seconds, and a short prompt is read in less, so a single request says little. It takes many.
 
 ## What is kept
 
-One number for each quarter of an hour, node and person. No chat, and not what was asked. When an account is deleted, its numbers are added to those of all deleted accounts,
+One number for each quarter of an hour, node and person, and for each quarter of an hour, node and model the sums for the tokens, without whose they were. No chat, and not what was asked. When an account is deleted, its numbers are added to those of all deleted accounts,
 and nothing leads to the person any more.
 
 ## How it works
@@ -64,14 +82,15 @@ and nothing leads to the person any more.
 |---|---|
 | `web/server/src/electricity/meter.ts` | asks the nodes, and splits the energy |
 | `…/energy.ts`, `migration.ts` | what is stored, and the sums with their cost |
+| `…/tokens.ts` | what a token of each kind needs |
 | `…/price.ts` | the price at a moment |
 | `…/plan.ts` | what an admin sets, and what is allowed there |
 | `…/routes.ts` | the addresses for the page |
 
-The queue of each node (`node-queue.ts`) tells the meter each time others hold the slots, so the time is shared to the millisecond. Replies never wait for the meter. If a node doesn't
+The queue of each node (`node-queue.ts`) tells the meter each time others hold the slots or a reply gets its first token, so the time is shared to the millisecond. Replies never wait for the meter. If a node doesn't
 answer it, a sample is missing and nothing else. What was measured is stored every 30 seconds and when the server stops; if it's killed, up to 30 seconds are lost.
 
-**The addresses:** `GET /api/electricity?period=30d&tz=Europe/Paris` is one's own, without the cost. The others, under `/api/admin/electricity`, are for admins only:
+**The addresses:** `GET /api/electricity?period=30d&tz=Europe/Paris` is one's own, without the cost. `models` in each answer is what a million tokens need. The others, under `/api/admin/electricity`, are for admins only:
 
 | | |
 |---|---|

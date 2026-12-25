@@ -10,6 +10,7 @@
 // made-up prices for the last 90 unless there are some already.
 
 import { Database } from "bun:sqlite";
+import { addRow, rowOf, TokenEnergy, type TokenEntry } from "../server/src/electricity/tokens.ts";
 
 const args = Bun.argv.slice(2);
 const option = (name: string, otherwise: number) => {
@@ -151,6 +152,20 @@ if (measured < now - QUARTER) {
     // Above idle, in Wh: 260 W while it reads and writes, a third less because others often write at the same time.
     if (at! >= measured) used(at!, users.get(line!)!, (((input! - cached!) / 1450 + output! / 45) * 260 * 0.67) / 3600);
   }
+  // What a token needs: only the finished ones say it.
+  const models = new Map([...lines].map(([what, line]) => [line, (JSON.parse(what) as string[])[3]!]));
+  const rates = new Map<string, TokenEntry>();
+  for (const r of rows) {
+    const [line, at, input, cached, , , output, estimated] = r as number[];
+    if (at! < measured || estimated || !output || (r[14] ?? "done") !== "done") continue;
+    const model = models.get(line!)!;
+    const [quarter, luck] = [Math.floor(at! / QUARTER) * QUARTER, between(0.6, 1.4) * 0.067 * (model === main ? 1 : 0.6)];
+    const row = rowOf({ fresh: input! - cached!, cached: cached!, output }, { read: (0.08 + (input! - cached!) / 1450 + cached! / 90_000) * luck, wrote: (output / 45) * luck });
+    const e = rates.get(`${quarter} ${model}`);
+    if (e) addRow(e.row, row);
+    else rates.set(`${quarter} ${model}`, { at: quarter, node: nodes[0] ?? "seed", model, row });
+  }
+  new TokenEnergy(db).add(rates.values());
   for (let at = measured; at < now; at += QUARTER) {
     if (at > now - 41 * DAY && at < now - 40 * DAY) continue; // it was off
     used(at, "idle", between(11.4, 12.2) * Math.min(1, (now - at) / QUARTER));

@@ -28,6 +28,7 @@ import { Artifacts } from "./artifacts/store.ts";
 import { makeArtifactTools } from "./artifacts/tools.ts";
 import { FileSpace, LIMITS, makeFileTools } from "./files/tools.ts";
 import { Energy } from "./electricity/energy.ts";
+import { TokenEnergy } from "./electricity/tokens.ts";
 import { Meter } from "./electricity/meter.ts";
 import { Plans } from "./electricity/plan.ts";
 import { electricityRoutes } from "./electricity/routes.ts";
@@ -248,8 +249,9 @@ export function createApp(
     lastNode: (chat) => store.chatOfAnyone(chat)?.node_id ?? null, setLastNode: (chat, id) => store.setChatNode(chat, id),
   });
   const energy = new Energy(store.db);
+  const tokens = new TokenEnergy(store.db);
   const plans = new Plans(store.db);
-  const meter = new Meter({ nodes: () => nodes.all(), energy, machine: () => plans.get().machine, now: opts.now, ...opts.meterTimes });
+  const meter = new Meter({ nodes: () => nodes.all(), energy, tokens, machine: () => plans.get().machine, now: opts.now, ...opts.meterTimes });
   const reports = new Reports(store.db, models.prices);
   const node = opts.node ?? new NodeClient(nodes, config.maxOutputTokens);
   const keys = new Keys(store.db, opts.now);
@@ -1151,7 +1153,7 @@ export function createApp(
     ...outside.routes,
 
     ...usageRoutes({ accounts, reports, requests: new Requests(store.db), models, settings, nodes, now: opts.now ?? Date.now }),
-    ...electricityRoutes({ accounts, energy, meter, plans, reports, now: opts.now ?? Date.now }),
+    ...electricityRoutes({ accounts, energy, tokens, models, meter, plans, reports, now: opts.now ?? Date.now }),
     ...nodeRoutes({
       pool: nodes, store: nodeStore, models,
       follow: (me, close) => {

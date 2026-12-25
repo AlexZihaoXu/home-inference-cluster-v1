@@ -6,6 +6,7 @@ import { migrateArtifacts } from "./artifacts/migration.ts";
 import { migrateChatFinds } from "./chat-search/migration.ts";
 import { migrateForgotten } from "./forget/migration.ts";
 import { migrateElectricity } from "./electricity/migration.ts";
+import { migrateTokenEnergy } from "./electricity/tokens.ts";
 import { migrateUploads } from "./uploads/migration.ts";
 import type { FileRow } from "./files/state.ts";
 import type { NewChange } from "./files/tools.ts";
@@ -298,6 +299,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateElectricity,
   // 27: people's time zones, and the time for the model (accounts/clock.ts).
   migrateClock,
+  // 28: what a token needs, by model (electricity/tokens.ts).
+  migrateTokenEnergy,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */

@@ -111,6 +111,11 @@ export function costLike(most: number, currency: string): (v: number) => string 
   const digits = most >= 1000 ? 0 : most >= 1 || most === 0 ? 2 : most >= 0.05 ? 3 : 4;
   return (v) => format(v, digits, currency);
 }
+/** Rates of a column: two figures of the largest, as an estimate has no more to say. Without a unit unless it's money. */
+export function rateLike(most: number, currency?: string): (v: number) => string {
+  const digits = most > 0 ? Math.min(7, Math.max(currency ? 2 : 0, 1 - Math.floor(Math.log10(most)))) : 2;
+  return (v) => format(v, digits, currency);
+}
 /** One that stands alone. */
 export const costAlone = (v: number, currency: string) => costLike(v >= 0.1 ? Math.max(1, v) : v, currency)(v);
 /** The numbers of an axis: as many decimals as its steps need. */

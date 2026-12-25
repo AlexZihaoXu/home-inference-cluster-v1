@@ -2,7 +2,7 @@
 // on its own: the rest of the page neither waits for it nor breaks with it.
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import type { ElectricityReport } from "@/lib/api";
+import type { ElectricityReport, ModelRates, TokenRate } from "@/lib/api";
 import { dayInText } from "@/lib/time";
 import "@/nodes/nodes.css";
 import { useLink } from "@/settings/parts";
@@ -10,10 +10,10 @@ import { reveal } from "@/settings/search";
 import { SETTINGS_PATH, useApp } from "@/state";
 import { ChevronDownIcon } from "lucide-react";
 import { RadioGroup } from "radix-ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { ColumnChart } from "./ColumnChart";
 import type { Loaded } from "./data";
-import { amountOf, axisLike, coloursFor, costAlone, costLike, kwhLike, type Measure, piled, type User, usersOf } from "./energy";
+import { amountOf, axisLike, coloursFor, costAlone, costLike, kwhLike, type Measure, piled, rateLike, type User, usersOf } from "./energy";
 import { Failed } from "./Failed";
 import { exact, percent, short } from "./format";
 import { Figure } from "./UsageView";
@@ -60,7 +60,7 @@ function Report({ r, person, measure, onOpen }: { r: ElectricityReport; person: 
         <Figure name="Used">{kwh(r.total.wh / 1000)}</Figure>
         {cost && <Figure name="Cost">{r.total.cost === null ? "–" : costAlone(r.total.cost, r.currency!)}</Figure>}
         {r.tokensPerKwh !== null && <Figure name="Efficiency" title={`Tokens written for each kWh. ${meanwhile}`}>{short(r.tokensPerKwh)} <small>tok/kWh</small></Figure>}
-        {r.perMillion !== null && <Figure name="Token price" title={`What the electricity for a million written tokens cost. ${meanwhile}`}>{costAlone(r.perMillion, r.currency!)} <small>per million</small></Figure>}
+        {r.perMillion !== null && <Figure name="Price overall" title={`All the electricity, by the tokens written. ${meanwhile}`}>{costAlone(r.perMillion, r.currency!)} <small>per million written</small></Figure>}
       </dl>
       <ColumnChart
         title={measure === "cost" ? "Cost of electricity over time" : "Electricity over time, in kWh"}
@@ -81,9 +81,51 @@ function Report({ r, person, measure, onOpen }: { r: ElectricityReport; person: 
         </ul>
       )}
       <Notes r={r} person={person} kwh={kwh} />
+      <Models models={r.models} measure={measure} currency={r.currency} idle={person === null} />
     </>
   );
 }
+
+const KINDS = [["input", "Input"], ["cached", "Cached"], ["output", "Output"]] as const;
+
+/** What a million tokens of each kind need, for each model. `idle`: the numbers above have it in them, these don't. */
+function Models({ models, measure, currency, idle }: { models: ModelRates[]; measure: Measure; currency: string | null; idle: boolean }) {
+  const [id, about] = [useId(), useId()];
+  const known = models.length > 0;
+  const missing = models.some((m) => !m.input || !m.cached);
+  /** The numbers of a column belong together. */
+  const says = KINDS.map(([kind]) => {
+    const most = Math.max(...models.map((m) => amountOf(m[kind] ?? undefined, measure)), 0);
+    return rateLike(most, measure === "cost" ? currency! : undefined);
+  });
+  const cell = (r: TokenRate | null, say: (v: number) => string) => {
+    if (!r || (measure === "cost" && r.cost === null)) return <span className="text-muted-foreground" title="Not known yet">–</span>;
+    const text = say(amountOf(r, measure));
+    return r.most && !text.startsWith("<") ? `<${text}` : text;
+  };
+  return (
+    <section className="use-rates" aria-labelledby={id}>
+      <h3 id={id} className="use-title">{measure === "cost" ? "Price per million tokens" : "kWh per million tokens"}</h3>
+      <p id={about} className="set-note">{known ? `Electricity alone, estimated from everyone's replies${idle ? ", without idle" : ""}.` : "Nothing measured yet. This fills in with the next replies."}</p>
+      {known && (
+        <div role="table" aria-labelledby={id} aria-describedby={about}>
+          <div role="row" className="use-rate-heads">
+            <span role="columnheader">Model</span>
+            {KINDS.map(([kind, name]) => <span key={kind} role="columnheader" className="use-num" title={ABOUT[kind]}>{name}</span>)}
+          </div>
+          {models.map((m) => (
+            <div key={m.id} role="row">
+              <span role="rowheader" className="truncate" title={m.name}>{m.name}</span>
+              {KINDS.map(([kind], i) => <span key={kind} role="cell" className="use-num">{cell(m[kind], says[i]!)}</span>)}
+            </div>
+          ))}
+        </div>
+      )}
+      {known && missing && <p className="set-note mt-3">What isn&apos;t known yet shows up after more replies of different lengths.</p>}
+    </section>
+  );
+}
+const ABOUT = { input: "What the model reads for the first time", cached: "What it had read before and didn't have to read again", output: "What it writes, thinking included" };
 
 interface Say { all: number; kwh: (v: number) => string; cost: ((v: number) => string) | null; onOpen?: () => void }
 

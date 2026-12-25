@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { amountOf, axisLike, coloursFor, costAlone, costLike, kwhLike, piled, readColours, usersOf } from "./energy";
+import { amountOf, axisLike, coloursFor, costAlone, costLike, kwhLike, piled, rateLike, readColours, usersOf } from "./energy";
 
 const person = (id: string, wh: number, cost: number | null = wh / 1000) => ({ id, name: id.toUpperCase(), wh, cost });
 const people = (n: number) => Array.from({ length: n }, (_, i) => person(`p${i}`, 100 - i));
@@ -44,6 +44,11 @@ test("numbers that belong together have as many decimals", () => {
   expect(axis([0, 0.5, 1], "USD")).toEqual(["$0.00", "$0.50", "$1.00"]);
   expect(axis([0, 0.005, 0.01], "USD")).toEqual(["$0.000", "$0.005", "$0.010"]);
   expect(axis([0, 1, 2], "CAD")).toEqual(["CA$0", "CA$1", "CA$2"]);
+});
+
+test("rates have two figures of the largest", () => {
+  expect([rateLike(0.052)(0.05234), rateLike(0.00072)(0.000724), rateLike(1.49)(1.494), rateLike(12.4)(12.4), rateLike(0)(0)]).toEqual(["0.052", "0.00072", "1.5", "12", "0.00"]);
+  expect([rateLike(0.319, "USD")(0.3191), rateLike(0.00018, "CAD")(0.000184), rateLike(2.4, "USD")(2.41), rateLike(0.05, "USD")(0.0001)]).toEqual(["$0.32", "CA$0.00018", "$2.41", "<$0.001"]);
 });
 
 test("an amount in kWh or money", () => {

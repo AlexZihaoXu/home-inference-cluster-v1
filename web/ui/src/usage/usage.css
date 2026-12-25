@@ -104,6 +104,11 @@
   .use-energy-row { grid-template-columns: minmax(0, 1fr) 74px 70px 38px; gap: 8px; }
   .use-energy[data-cost="false"] .use-energy-row { grid-template-columns: minmax(0, 1fr) 74px 38px; }
 }
+.use-rates { margin-top: 30px; }
+.use-rates [role="table"] { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, minmax(84px, max-content)); column-gap: 16px; margin-top: 10px; }
+.use-rates [role="row"] { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding-block: var(--use-row); border-top: 1px solid var(--border); font-size: 14px; line-height: 20px; }
+.use-rates [role="row"].use-rate-heads { border-top: 0; padding-block: 0 8px; font-size: var(--set-text); line-height: 18px; color: var(--muted-foreground); }
+@media (max-width: 767px) { .use-rates [role="table"] { grid-template-columns: minmax(0, 1fr) repeat(3, minmax(52px, max-content)); column-gap: 12px; } }
 
 /* The ranking. Columns: who, tokens and share, cache, first token, value, last use. */
 .use-people { --cols: minmax(0, 1fr) 134px 92px 80px 58px 76px; }

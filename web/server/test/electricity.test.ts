@@ -9,6 +9,7 @@ import { type App, createApp } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { Energy, type Entry, perToken } from "../src/electricity/energy.ts";
+import { addRow, type Row, rowOf, split, TokenEnergy, Work } from "../src/electricity/tokens.ts";
 import { Meter, type Metered, Splitter } from "../src/electricity/meter.ts";
 import { FIRST_PLAN, type Plan, planOf, Plans, type Price, type Sheet } from "../src/electricity/plan.ts";
 import { PriceBook, QUARTER } from "../src/electricity/price.ts";
@@ -163,7 +164,7 @@ describe("whose energy it is", () => {
     return {
       out, sums, s,
       sample: (sec: number, card: number, busy: boolean | null = null) => s.sample({ card, busy }, sec * 1000, start + sec * 1000),
-      turn: (sec: number, ...who: Array<string | null>) => s.turn(who, sec * 1000, start + sec * 1000),
+      turn: (sec: number, ...who: Array<string | null>) => s.turn(who.map((w) => ({ who: w })), sec * 1000, start + sec * 1000),
     };
   };
 
@@ -286,6 +287,140 @@ describe("whose energy it is", () => {
     const parts = Object.values(sums());
     expect(parts.reduce((a, b) => a + b, 0)).toBeCloseTo(all, 2);
     expect(Object.values(sums("at")).reduce((a, b) => a + b, 0)).toBeCloseTo(all, 2);
+  });
+});
+
+describe("what a token needs", () => {
+  /** Requests that need `start + a x new + b x cached` Wh (for 1,000 tokens), each off by about a third. */
+  const many = (n: number, [start, a, b]: [number, number, number], prompt: (random: () => number) => [number, number]): Row => {
+    let seed = 11;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    let sum: Row | null = null;
+    for (let i = 0; i < n; i++) {
+      const [fresh, cached] = prompt(random).map(Math.round) as [number, number];
+      const row = rowOf({ fresh, cached, output: 500 }, { read: (start + (a * fresh + b * cached) / 1000) * (0.4 + 1.2 * random()), wrote: 0.6 });
+      if (sum) addRow(sum, row);
+      else sum = row;
+    }
+    return sum!;
+  };
+  const agent = (r: () => number): [number, number] => [100 + Math.exp(4 + r() * 4), Math.exp(9 + r() * 4)];
+  const near = (got: number | undefined, to: number, part: number) => expect(Math.abs((got ?? NaN) / to - 1)).toBeLessThan(part);
+
+  test("new, cached and written tokens are told apart; together they are all that was drawn", () => {
+    const sum = many(500, [0.006, 0.03, 0.0006], agent);
+    const { input, cached, output } = split(sum);
+    near(cached?.wh, 0.6, 0.15);
+    near(input?.wh, 30 + (0.006 * 500) / (sum.fresh / 1e6), 0.2); // the start of each is in it
+    expect(cached?.most).toBeUndefined();
+    expect(output!.wh).toBeCloseTo(1200, 6);
+    expect((input!.wh * sum.fresh + cached!.wh * sum.cached) / 1e6).toBeCloseTo(sum.read_wh, 9);
+  });
+
+  test("a few huge prompts don't decide it", () => {
+    const sum = many(500, [0.006, 0.03, 0.0006], agent);
+    for (let i = 0; i < 3; i++) addRow(sum, rowOf({ fresh: 1000, cached: 400_000, output: 500 }, { read: 1.5, wrote: 0.6 })); // six times as much as it should be
+    near(split(sum).cached?.wh, 0.6, 0.25);
+  });
+
+  test("cached input that needs next to nothing: less than something, not nothing", () => {
+    const { cached, input } = split(many(300, [0.006, 0.03, 0], agent));
+    expect(cached).toEqual({ wh: expect.any(Number), most: true });
+    expect(cached!.wh).toBeGreaterThan(0);
+    expect(cached!.wh).toBeLessThan(input!.wh / 10);
+  });
+
+  test("no number where it isn't known", () => {
+    const few = split(many(19, [0.006, 0.03, 0.0006], agent));
+    expect(few).toEqual({ input: null, cached: null, output: { wh: expect.closeTo(1200, 6) } });
+    // All alike: it could be the new ones or the cached ones.
+    expect(split(many(500, [0.006, 0.03, 0.003], () => [500, 5000]))).toMatchObject({ input: null, cached: null });
+    expect(split(many(500, [0.006, 0.03, 0.003], (r) => [1000 + 20 * r(), 10_000 + 200 * r()]))).toMatchObject({ input: null, cached: null });
+    // Nothing was ever cached: that's simple.
+    const fresh = many(100, [0, 0.03, 0], (r) => [500 + 5000 * r(), 0]);
+    expect(split(fresh)).toMatchObject({ cached: null, input: { wh: expect.closeTo((fresh.read_wh / fresh.fresh) * 1e6, 9) } });
+    expect(split(rowOf({ fresh: 10, cached: 0, output: 0 }, { read: 0, wrote: 0 }))).toEqual({ input: null, cached: null, output: null });
+  });
+
+  describe("a request's own part", () => {
+    const setup = () => {
+      const done: Array<{ model: string; read: number; wrote: number; at: number }> = [];
+      const s = new Splitter(() => ({ idleW: 30, workingW: 80, efficiency: 100 }), () => {}, (w, at) => done.push({ model: w.model, read: Math.round(w.wh.read * 3600 * 1e6) / 1e6, wrote: Math.round(w.wh.wrote * 3600 * 1e6) / 1e6, at }));
+      return {
+        done,
+        sample: (sec: number, card: number) => s.sample({ card, busy: null }, sec * 1000, sec * 1000),
+        turn: (sec: number, ...works: Work[]) => s.turn(works.map((work) => ({ who: "a", work, writing: work.writing })), sec * 1000, sec * 1000),
+        end: (sec: number) => s.end(sec * 1000, sec * 1000),
+      };
+    };
+    const over = (w: Work) => ((w.over = true), (w.tokens = { fresh: 1, cached: 0, output: 1 }));
+
+    test("until its first token it's reading, then writing, also after a pause; shared with who else is there", () => {
+      const { done, sample, turn } = setup();
+      const [a, b] = [new Work("m"), new Work("m2")];
+      sample(0, 10); // 40 W, all idle
+      turn(10, a);
+      sample(10, 220); // 300 W
+      a.writing = true;
+      turn(12, a);
+      turn(13, a, b); // half each
+      turn(15, b);
+      sample(16, 220);
+      turn(17, b, a); // it goes on
+      over(a);
+      turn(18, b);
+      expect(done).toEqual([]); // the last stretch is still open
+      sample(20, 220);
+      expect(done).toEqual([{ model: "m", read: 260 * 2, wrote: 260 * (1 + 1 + 0.5), at: 0 }]);
+      over(b);
+      turn(21);
+      sample(22, 220); // the 6 seconds after it are its person's, but not the token's
+      expect(done[1]).toEqual({ model: "m2", read: 260 * (1 + 2 + 0.5 + 2) + 235, wrote: 0, at: 0 });
+    });
+
+    test("one that was stopped, or wasn't measured all along, says nothing", () => {
+      const { done, sample, turn, end } = setup();
+      const [stopped, gap, early, good] = ["stopped", "gap", "early", "good"].map((m) => new Work(m)) as [Work, Work, Work, Work];
+      turn(0, early); // nothing was measured yet
+      over(early);
+      turn(1);
+      sample(1, 220);
+      turn(2, stopped, gap);
+      stopped.over = true;
+      turn(3, gap);
+      sample(4, 220);
+      sample(70, 220);
+      over(gap);
+      turn(71, good);
+      sample(72, 220);
+      over(good);
+      turn(73);
+      end(74);
+      expect(done.map((d) => d.model)).toEqual(["good"]);
+      expect(done[0]!.read).toBe(258 * 2);
+    });
+  });
+
+  test("stored by quarter of an hour, added up over a period, at the price of the time they worked", () => {
+    const store = new Store(":memory:");
+    const tokens = new TokenEnergy(store.db);
+    const seven = at("2026-01-14T12:00:00Z"); // 10 cents become 20
+    const span = { start: at("2026-01-14T00:00:00Z"), end: at("2026-01-15T00:00:00Z") };
+    expect(tokens.report(span, price())).toEqual([]);
+    const row = many(100, [0, 0.03, 0], (r) => [500 + 5000 * r(), 0]);
+    tokens.add([{ at: seven - QUARTER, node: "n1", model: "m", row }, { at: seven, node: "n1", model: "m", row }, { at: seven, node: "n2", model: "small", row: rowOf({ fresh: 5, cached: 0, output: 2000 }, { read: 0, wrote: 1 }) }]);
+    tokens.add([{ at: seven, node: "n1", model: "m", row }]); // more of the same
+    expect(store.db.query("SELECT n FROM token_energy WHERE model = 'm' ORDER BY at").values()).toEqual([[100], [200]]);
+    const all = row.read_wh + row.wrote_wh;
+    const cents = (all * 10 + (2 * all + 1) * 20) / (3 * all + 1);
+    const wh = (row.read_wh / row.fresh) * 1e6;
+    expect(tokens.report(span, price())).toEqual([
+      { id: "m", input: { wh: expect.closeTo(wh, 6), cost: expect.closeTo((wh / 1000) * (cents / 100), 9) }, cached: null, output: { wh: expect.closeTo(1200, 6), cost: expect.closeTo(1.2 * (cents / 100), 9) } },
+      { id: "small", input: null, cached: null, output: { wh: 500, cost: expect.closeTo(0.5 * (cents / 100), 9) } },
+    ]);
+    expect(tokens.report(span, null)[0]!.output).toEqual({ wh: expect.closeTo(1200, 6), cost: null });
+    expect(tokens.report({ start: seven + QUARTER, end: span.end }, price())).toEqual([]);
+    store.close();
   });
 });
 
@@ -535,6 +670,17 @@ describe("end to end", () => {
     expect(own.series.every((s: any) => Object.keys(s.parts).length === 0)).toBe(true);
     expect(body.tokensPerKwh).toBeCloseTo((body.output / body.total.wh) * 1000, 6);
     expect(body.perMillion).toBeCloseTo((body.total.cost / body.output) * 1e6, 9);
+    // What a token needs is the model's: the same for everyone, and only what it costs is for admins.
+    const cols = app.store.db.query<any, []>("SELECT model, SUM(n) AS n, SUM(read_wh) AS read, SUM(wrote_wh) AS wrote, SUM(output) AS output, SUM(fresh + cached) AS input FROM token_energy GROUP BY model").all();
+    expect(cols).toHaveLength(1);
+    const use = app.store.db.query<any, []>("SELECT COUNT(*) AS n, SUM(output) AS output, SUM(input) AS input FROM usage WHERE outcome = 'done' AND estimated = 0").get();
+    expect(cols[0]).toMatchObject(use);
+    expect([cols[0].read > 0, cols[0].wrote > 0]).toEqual([true, true]);
+    expect(cols[0].read + cols[0].wrote).toBeLessThanOrEqual(body.people[0].wh * (1 + 1e-9));
+    app.store.db.exec("UPDATE token_energy SET output = 5000");
+    const rate = { wh: (cols[0].wrote / 5000) * 1e6 };
+    expect((await call(boss, "GET", "/api/admin/electricity?period=today&tz=UTC")).body.models).toEqual([{ id: cols[0].model, name: cols[0].model, input: null, cached: null, output: { wh: expect.closeTo(rate.wh, 6), cost: expect.closeTo((rate.wh / 1000) * 0.2, 9) } }]);
+    expect((await call(guest, "GET", "/api/electricity?period=today&tz=UTC")).body.models[0].output).toEqual({ wh: expect.closeTo(rate.wh, 6), cost: null });
     // Everyone sees their own kWh; the money, and all that is about others, is for admins.
     const mine = (await call(guest, "GET", `/api/electricity?period=all&tz=UTC`)).body;
     expect(mine).toMatchObject({ currency: null, idle: null, other: null, people: [], removed: null, unpricedWh: mine.total.wh, total: { wh: own.total.wh, cost: null }, output: own.output, tokensPerKwh: own.tokensPerKwh, perMillion: null });

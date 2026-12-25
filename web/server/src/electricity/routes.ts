@@ -6,13 +6,17 @@ import { resolve } from "../usage/calendar.ts";
 import { REMOVED, type Reports } from "../usage/report.ts";
 import { periodOf, zoneOf } from "../usage/routes.ts";
 import { type Energy, IDLE, OTHER, perToken, type Used } from "./energy.ts";
+import type { Models } from "../models.ts";
 import type { Meter } from "./meter.ts";
 import { planOf, type Plans } from "./plan.ts";
 import { PriceBook } from "./price.ts";
+import type { TokenEnergy } from "./tokens.ts";
 
 export interface ElectricityDeps {
   accounts: Accounts;
   energy: Energy;
+  tokens: TokenEnergy;
+  models: Pick<Models, "nameOf">;
   meter: Meter;
   plans: Plans;
   reports: Reports;
@@ -36,9 +40,11 @@ export function electricityRoutes(d: ElectricityDeps): Route[] {
     // Of the same time, for what a token costs.
     const measured = since === null ? [] : spans.filter((s) => s.end > since).map((s) => ({ start: Math.max(s.start, since), end: s.end }));
     const output = await d.reports.output(who === undefined ? "everyone" : who === REMOVED ? "removed" : { person: who }, measured);
+    // The model's, from everyone's requests: whose page it is makes no difference.
+    const models = spans.length ? d.tokens.report({ start: spans[0]!.start, end: spans.at(-1)!.end }, price).map((m) => ({ ...m, name: d.models.nameOf(m.id) })) : [];
     me.check(); // the session can have ended meanwhile
     const none: Used = { wh: 0, cost: price && 0 };
-    const page = { from, to, days, unit, tz: zone.name, since, currency: price?.currency ?? null, total, unpricedWh, output, ...perToken({ total, unpricedWh }, output) };
+    const page = { from, to, days, unit, tz: zone.name, since, currency: price?.currency ?? null, total, unpricedWh, output, ...perToken({ total, unpricedWh }, output), models };
     if (who !== undefined) return json({ ...page, idle: null, other: null, people: [], removed: null, series: series.map((s) => ({ ...s, parts: {} })) });
     const people = d.accounts.people().flatMap((u) => (by.has(u.id) ? [{ id: u.id, name: u.name, ...by.get(u.id)! }] : []));
     return json({ ...page, idle: by.get(IDLE) ?? none, other: by.get(OTHER) ?? none, people: people.sort((a, b) => b.wh - a.wh), removed: by.get(REMOVED) ?? null, series });

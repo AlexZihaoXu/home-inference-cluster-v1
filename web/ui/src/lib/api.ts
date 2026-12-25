@@ -145,6 +145,10 @@ export type PersonReport = UsageReport & { person: PersonFacts | null };
 /** An amount of electricity. `cost` in whole units of the report's currency; null: nothing of it has a price. */
 export interface Energy { wh: number; cost: number | null }
 /** What the nodes used, for admins. For one person: `total` is theirs, and the parts are empty. */
+/** For a million tokens. `most`: it's less than this; how much exactly can't be told. */
+export interface TokenRate extends Energy { most?: true }
+/** Null: not known (yet). */
+export interface ModelRates { id: string; name: string; input: TokenRate | null; cached: TokenRate | null; output: TokenRate | null }
 export interface ElectricityReport extends Pick<UsageReport, "from" | "to" | "days" | "unit" | "tz"> {
   /** When measuring began; null: nothing was measured yet. */
   since: number | null;
@@ -164,6 +168,8 @@ export interface ElectricityReport extends Pick<UsageReport, "from" | "to" | "da
   /** How many of them a kWh wrote, and what a million of them cost; null where that isn't known. Idle is in everyone's. */
   tokensPerKwh: number | null;
   perMillion: number | null;
+  /** What a token of each kind needs, from everyone's replies: the same on each person's page. */
+  models: ModelRates[];
   /** `parts`: by account id, "idle", "other" and "removed". */
   series: Array<{ start: number; end: number; total: Energy; parts: Record<string, Energy> }>;
 }
