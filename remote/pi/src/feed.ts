@@ -9,8 +9,8 @@ import { Hider, hideSecrets } from "./secrets.ts";
 const EVERY = 100, TOOL_EVERY = 400;
 /** Of what a tool said, as much is looked through for secrets. */
 const LOOK = 64_000;
-/** And of a file or a change, of which only the beginning is shown: there can be hundreds. */
-const LOOK_AHEAD = 2 * OUT_BYTES;
+/** And of a file or a change, of which only the beginning is shown: there can be hundreds. A key that begins there ends in it. */
+const LOOK_AHEAD = 4 * OUT_BYTES;
 
 interface Streaming { item: ItemOf<"text"> | ItemOf<"thinking">; hider: Hider; waiting: string[]; bytes: number; full: boolean }
 /** A call that is being written: its place in the message, and the end of its text without secrets. */
