@@ -20,6 +20,7 @@ name of a model.
 9. [Coding agents: pi and opencode](#9-coding-agents-pi-and-opencode)
 10. [Sending only what's new](#10-sending-only-whats-new)
 11. [Artifacts](#11-artifacts)
+12. [Notifications](#12-notifications)
 
 ## 1. Examples
 
@@ -402,3 +403,8 @@ chat it was isn't said.
 - The same text again makes no version: the answer has `"unchanged": true`.
 - 2 MB for a text, 500 artifacts, 256 MB for a person's artifacts with their old versions. An artifact keeps its newest 200 versions.
 - 60 requests at once, then 2 a second.
+
+## 12. Notifications
+
+`POST /v1/notifications` with `{"message": "The backup is done"}` sends one to the devices where the key's owner turned them on, and `GET /v1/notifications` says whether it
+would go out now: [notifications.md](notifications.md#for-pi-and-other-programs-with-a-key). This part isn't OpenAI's either.

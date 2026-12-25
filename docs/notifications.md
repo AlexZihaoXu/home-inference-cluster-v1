@@ -1,0 +1,115 @@
+# Notifications
+
+HIC can tell you on your phone and your computers when pi needs you, also when no page of HIC is open.
+
+- **pi asks something** and waits for your answer: after 10 seconds, if you haven't answered by then.
+- **pi is done, or stopped with an error,** after working for a minute or more.
+- **A message from pi itself.** Its agent can send you one when it wants your attention: "The tests fail: 2 in login".
+
+A click opens the session.
+
+## Turning them on
+
+In **Settings, Notifications**, on each device that should get them: turn on the switch, and the browser asks if it may. The test button shows at
+once whether it works. On an iPhone or iPad, HIC has to be on the Home Screen first (Share, Add to Home Screen) and be opened from there.
+
+The same page has the list of your devices, a switch for each of the three kinds, and one for names. What you change there holds for all of
+your devices, and at once. At first all three kinds are on and names are off.
+
+**When none comes, although pi asked or is done:**
+
+- You have that session open on some screen: you see it anyway. (A page in the background doesn't count.)
+- You stopped pi yourself, or it worked for less than a minute. The time it waited for your answers doesn't count as work.
+- pi goes on by itself within 5 seconds. You hear of it when all of it is done.
+- pi's agent sent you a message less than a minute before. One is enough.
+- The session isn't shared with HIC. The first two kinds need `/remote-control` ([remote-sessions.md](remote-sessions.md)); a message from the
+  agent comes from every session of a pi that is set up with your key.
+- You signed out on that device, or weren't in HIC there for 30 days. **A device gets notifications as long as you're signed in on it.** Turn them on
+  again there.
+
+A newer notification of the same kind from the same session takes the place of the older one. A device that was off still gets them when it's
+back: questions and messages for 4 hours, "done" for a day.
+
+## What others can see
+
+- **On a locked screen** stands what the notification says. So it says "pi needs your answer" and not which session, unless you turn names on.
+  A message from pi's agent is shown as it was written; pi is told not to put secrets into it. If you don't want that, turn that kind off.
+- **The browser's maker** brings the notifications to your device (Google, Apple, Mozilla or Microsoft). They can't read them. They
+  see that something came for this browser, when, about how long it is, how urgent, and from which HIC.
+- **HIC keeps none:** not in its database, a log or a backup. It keeps your devices (the address and key that the browser gave, the name, when it was
+  added and when the last one arrived) and your switches.
+- Only you see and change your devices. A device goes when you sign out there or everywhere, with a new password (but for the browser where you
+  changed it), and when the account is disabled or deleted.
+
+## For pi, and other programs with a key
+
+pi's package has two tools: `notify` sends a message, `notification_settings` says what you have turned on right now. An agent can't change any
+of it. Any program with one of your API keys can do the same:
+
+```sh
+curl https://YOUR-SERVER/v1/notifications -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" -d '{"message": "The backup is done"}'
+# {"sent": true, "devices": 2}
+```
+
+| | |
+|---|---|
+| `GET /v1/notifications` | `{devices: N, kinds: {pi_question, pi_done, pi_message}, names, can_send, why}`: whether a message would go out now; if not, `why` is `off` or `no_device`. It can change at any time |
+| `POST /v1/notifications` | `message`: one line of 1 to 200 characters. `session: {id, device}`, only for pi: its own ids, as in `hello` ([remote-sessions.md](remote-sessions.md)) |
+
+The answer is `{"sent": true, "devices": N}`, or `{"sent": false, "why": …}`: `off` (this kind is turned off), `no_device`, `open` (they look at that session
+right now) or `failed` (no device could be reached). Nothing is wrong with the program then, and trying again doesn't help.
+
+**At most 10 in 10 minutes and 60 a day** for a person, over all their keys; then `429` with `too_many_notifications` and `Retry-After`. Those with `off`, `no_device`
+and `open` don't count. Errors are as in [api.md](api.md).
+
+## How it works
+
+| Where | What |
+|---|---|
+| `web/server/src/notifications/web-push.ts` | Web Push: which addresses are allowed, the encryption, the signature |
+| `…/turns.ts` | when pi needs its person, from what the hub hears |
+| `…/seen.ts` | what people have on their screens |
+| `…/notifications.ts` | whether one goes out, what it says, to whom |
+| `…/outgoing.ts` | sends them, a few at a time |
+| `…/store.ts`, `migration.ts` | devices, settings, the server's key |
+| `…/routes.ts` | the addresses for the page and for keys |
+
+**Web Push** is what all browsers have for this. The browser gives the page an address at its maker's service, a public key and a secret; the page gives them to HIC.
+HIC encrypts each notification for that browser alone (RFC 8291, `aes128gcm`), signs who it is (VAPID, RFC 8292, ES256) and sends it to that address (RFC 8030).
+There the page's service worker (`/sw.js`) gets it and shows it. It's written with `node:crypto`, without a library; a test has the example of RFC 8291 to the byte.
+
+**The address comes from a browser, so it can be anything.** Only `https`, port 443 and the services of the browsers' makers are taken:
+`fcm.googleapis.com`, `*.push.services.mozilla.com`, `web.push.apple.com`, `*.push.apple.com` and `*.notify.windows.com`. A redirect isn't followed, nothing of the answer is read but
+its status, and it has 10 seconds. After `404` or `410` the device is removed: that browser doesn't take any more.
+
+**The server's key pair** is made once. Its private half lies encrypted in the database, like the nodes' keys, with the server's key file
+([web-nodes.md](web-nodes.md)). If that file is lost there's a new pair, and all devices are forgotten: a browser only takes what the pair it knows has signed. People
+turn them on again. As its contact the server names its own address: the first of `allowed_hosts`, with `https` in the config.
+
+**What is sent,** as JSON, encrypted: `{v: 1, kind, title, body, path, tag}`. `kind` is one of the three or `test`. `path` is where a click leads on this
+site. `tag` is one for each session and kind.
+
+| Kind | Without names | With names | Kept for the device | Urgency |
+|---|---|---|---|---|
+| `pi_question` | pi needs your answer | *session or folder* / pi needs your answer | 4 h | high |
+| `pi_done` | pi is done, or: pi stopped with an error | *session or folder* / the same | 24 h | normal |
+| `pi_message` | pi / *the message* | *session or folder* / *the message* | 4 h | normal |
+
+**When.** The hub tells `turns.ts` each state of a shared session, and once a second it's looked whether something is due. A question is due 10 s after it came up, an end
+5 s after it. All of it is in memory. A question is known by when it came up, so a connection that broke off and is back causes nothing twice. After a restart of the server a session's
+work until then counts, and a question that is open already isn't told, as it probably was before.
+
+**Who looks at what:** a page says what it shows, when that changes and every 30 s while it's visible. It's in memory only and forgotten after 75 s.
+
+**Sending never holds up a session:** 8 go out at the same time and 200 wait; what is more is dropped. The log only says which service refused one and with which status.
+
+**The page's addresses** (`/api`, signed in). All but the last two answer with the first one's.
+
+| | |
+|---|---|
+| `GET /api/notifications` | `{key, kinds, names, devices: [{id, name, added, last_ok, here}]}`. `key`: the public one, for the browser. `here`: this login's device. Times in ms |
+| `PATCH /api/notifications` | any of `{kinds: {…}, names}` |
+| `POST /api/notifications/devices` | `{endpoint, keys: {p256dh, auth}, name}`. It takes the place of the device this login had, and of whoever had this browser before. At most 20 for a person |
+| `DELETE /api/notifications/devices/ID` | |
+| `POST /api/notifications/devices/ID/test` | `{sent: true}`, or an error in words for people |
+| `POST /api/notifications/seen` | `{page, path, visible}`; `page`: a random id for each loaded page, as several have the same login |

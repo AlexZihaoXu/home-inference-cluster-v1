@@ -9,7 +9,8 @@ any device where they're signed in, and they can reply from there. Three parts: 
 1. **Installed isn't shared.** A session is shared only after `/remote-control`, and pi's status line shows it the whole time. One that was
    shared when pi closed is shared again when it's opened again, until somebody stops it.
 2. **Nothing of a session is stored by the server:** not in the database, a log or a backup. It passes through. A page gets what
-   happened before from pi itself. Kept is the row: name, folder, computer, last seen; and of a computer when it was first seen.
+   happened before from pi itself. Kept is the row: name, folder, computer, last seen; and of a computer when it was first seen. What goes to
+   people's devices from it, and only encrypted: [notifications.md](notifications.md#what-others-can-see).
 3. **What nobody looks at isn't sent.** While no page has the session open, pi sends only its row and state, with how many commands run in the
    background. What one of those writes, and a file or folder, is sent only while somebody has it open.
 4. **Only the owner** sees a session or its row, in every route. To others, admins included, it doesn't exist.
@@ -286,6 +287,9 @@ conversation with entries of type `hic`, which the model doesn't get. Slash comm
 ([api.md](api.md#10-sending-only-whats-new)). The package registers HIC's provider again, with pi's own implementation of OpenAI's format and a
 `fetch` below it; models, key and everything else stay as `models.json` and `auth.json` have them. It remembers names of conversations (hashes),
 not what is in them. Whatever it doesn't expect goes out the way pi wrote it. To look for a fault: `"threads": false` in `state.json`.
+
+**Notifications** come from the `state` of a shared session, when pi asks or is done and nobody looks: "pi needs your answer". The server passes on nothing of what the
+session contains for that, and by default not even its name. The tools `notify` and `notification_settings` are for pi's agent, whether the session is shared or not: [notifications.md](notifications.md).
 
 **The tool `artifact`** lets pi publish a file of the session's folder to the person's artifacts in HIC, list them and get one, whether the
 session is shared or not. It's there once pi has HIC's key. What it can't do and what it hides: [artifacts.md](artifacts.md#safety).
