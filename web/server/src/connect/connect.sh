@@ -80,11 +80,11 @@ header() {
   printf '\n'
   if [ "$COLS" -lt 48 ]; then printf '  %s%s%s\n  Set up your coding agent\n' "$BOLD" "$PRODUCT" "$OFF"; return; fi
   printf '  %s%s%s   %s\n' \
-    "$ACCENT" '  ▄▄█████▄▄ ' "$OFF" '' \
-    "$ACCENT" '▄███▀██▀███▄' "$OFF" "$BOLD$PRODUCT$OFF" \
+    "$ACCENT" ' ▄████████▄ ' "$OFF" '' \
+    "$ACCENT" '████▀██▀████' "$OFF" "$BOLD$PRODUCT$OFF" \
     "$ACCENT" '████ ██ ████' "$OFF" 'Set up your coding agent' \
-    "$ACCENT" '▀██████████▀' "$OFF" "$DIM$(fit "$ADDRESS" $((COLS - 18)))$OFF" \
-    "$ACCENT" '  ▀▀████▀▀  ' "$OFF" ''
+    "$ACCENT" '████████████' "$OFF" "$DIM$(fit "$ADDRESS" $((COLS - 18)))$OFF" \
+    "$ACCENT" ' ▀████████▀ ' "$OFF" ''
 }
 # An empty line, before the first answer only: they stand together.
 gap() { [ -z "$GAP" ] || printf '\n'; GAP=''; }

@@ -107,7 +107,7 @@
     $Now.Gap = $true
     if ($Cols -lt 48) { Say "`n  $Bold$Product$Off`n  Set up your coding agent"; return }
     $full = [string][char]0x2588; $top = [string][char]0x2580; $low = [string][char]0x2584
-    $face = '  ll#####ll ', 'l###t##t###l', '#### ## ####', 't##########t', '  tt####tt  '
+    $face = ' l########l ', '####t##t####', '#### ## ####', '############', ' t########t '
     $beside = '', "$Bold$Product$Off", 'Set up your coding agent', "$Dim$(Fit $Address ($Cols - 18))$Off", ''
     Say ''
     for ($i = 0; $i -lt $face.Count; $i++) { Say "  $Accent$($face[$i].Replace('#', $full).Replace('t', $top).Replace('l', $low))$Off   $($beside[$i])" }
