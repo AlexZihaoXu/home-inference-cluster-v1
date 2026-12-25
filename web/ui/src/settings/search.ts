@@ -42,7 +42,7 @@ export const ENTRIES: Entry[] = [
   { section: "keys", title: "Model name", words: "api id llm" },
   { section: "keys", title: "Example", words: "api curl python code how to use" },
   { section: "keys", title: "Set up a coding agent", words: "api pi opencode script command terminal install connect harness cli mac macos linux windows powershell" },
-  { section: "usage", words: "my tokens cost price statistics cache requests chart" },
+  { section: "usage", words: "my tokens cost price statistics cache requests chart electricity power energy kwh watts" },
   { section: "shared", words: "sharing artifacts files public private people access open turn off stop" },
   { section: "all-usage", words: "everyone all people tokens cost price statistics cache requests ranking chart electricity power energy kwh watts" },
   { section: "requests", words: "all every log history calls api keys tokens cache hot cold prefill first token time speed failed running" },

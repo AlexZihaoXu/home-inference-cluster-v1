@@ -1,7 +1,7 @@
-// The admins' pages about electricity (INF-30): how much was used, what it cost, and the prices.
+// The pages about electricity (INF-30): everyone's own kWh, and for admins everyone's, what it cost, and the prices.
 
 import type { Accounts } from "../accounts/store.ts";
-import { admin, type Call, HttpError, json, type Me, type Route } from "../http.ts";
+import { admin, type Call, HttpError, json, type Me, type Route, signedIn } from "../http.ts";
 import { resolve } from "../usage/calendar.ts";
 import { REMOVED, type Reports } from "../usage/report.ts";
 import { periodOf, zoneOf } from "../usage/routes.ts";
@@ -25,13 +25,13 @@ export function electricityRoutes(d: ElectricityDeps): Route[] {
     return json({ plan: p, now: { watts: d.meter.watts, cents: p.price && new PriceBook(p.price).at(d.now()) } });
   };
 
-  /** `who`: only that person's, or that of the accounts that were removed. */
+  /** `who`: only that person's, or that of the accounts that were removed. What it costs is for admins. */
   async function report(c: Call, me: Me, who?: string) {
     const [zone, asked] = [zoneOf(c.url.searchParams), periodOf(c.url.searchParams)];
     d.meter.save(); // up to now
     const since = d.energy.since();
     const { from, to, days, unit, spans } = resolve(asked, zone, d.now(), since);
-    const { price } = d.plans.get();
+    const price = me.user.role === "admin" ? d.plans.get().price : null;
     const { total, unpricedWh, by, series } = await d.energy.report(spans, price, who);
     // Of the same time, for what a token costs.
     const measured = since === null ? [] : spans.filter((s) => s.end > since).map((s) => ({ start: Math.max(s.start, since), end: s.end }));
@@ -45,6 +45,7 @@ export function electricityRoutes(d: ElectricityDeps): Route[] {
   }
 
   return [
+    signedIn("GET", "/api/electricity", (c, me) => report(c, me, me.user.id)),
     admin("GET", "/api/admin/electricity/plan", plan),
     admin("PUT", "/api/admin/electricity/plan", (c) => {
       d.plans.set(planOf(c.body));

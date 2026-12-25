@@ -1,7 +1,7 @@
 # Electricity: what is used, and what it costs
 
-Admins see how many kWh the nodes used and what that cost: over time, for everyone together and for each person. In the settings, under
-**Usage of everyone**. Nobody else sees it. It counts from the day this version runs; what was before isn't known.
+Everyone sees how many kWh their own replies used, over time, in the settings under **Usage**. Admins also see that of everyone together and
+of each person, and what it cost, under **Usage of everyone**. Nobody else sees the cost or the use of others. It counts from the day this version runs; what was before isn't known.
 
 ## Whose it is
 
@@ -63,7 +63,7 @@ and nothing leads to the person any more.
 The queue of each node (`node-queue.ts`) tells the meter each time others hold the slots, so the time is shared to the millisecond. Replies never wait for the meter. If a node doesn't
 answer it, a sample is missing and nothing else. What was measured is stored every 30 seconds and when the server stops; if it's killed, up to 30 seconds are lost.
 
-**The addresses** (`/api/admin/electricity`, admins only):
+**The addresses:** `GET /api/electricity?period=30d&tz=Europe/Paris` is one's own, without the cost. The others, under `/api/admin/electricity`, are for admins only:
 
 | | |
 |---|---|

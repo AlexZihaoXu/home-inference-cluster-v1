@@ -17,7 +17,7 @@ import { Amount } from "./Amount";
 import { colourOf, nameOf, stacked } from "./categories";
 import { useReport } from "./data";
 import { Electricity } from "./Electricity";
-import type { Measure } from "./energy";
+import { measureIn, measureText } from "./energy";
 import { Failed } from "./Failed";
 import { exact, money, percent, short } from "./format";
 import { daysLabel } from "./period";
@@ -32,9 +32,6 @@ import "./usage.css";
 const PAGE = `${SETTINGS_PATH}/all-usage`;
 /** The id the server uses for accounts that are gone. */
 const REMOVED = "removed";
-/** Whether the electricity section shows kWh or money: in the address, like the period. */
-const measureIn = (q: URLSearchParams): Measure => (q.get("electricity") === "cost" ? "cost" : "kwh");
-const measureText = (m: Measure) => ({ electricity: m === "cost" ? m : undefined });
 /** With more people than this there's a field to search them. */
 const SEARCH_FROM = 8;
 

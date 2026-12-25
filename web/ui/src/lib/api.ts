@@ -814,6 +814,8 @@ export const api = {
   usage: (query: string) => call<UsageReport>("GET", `/api/usage?${query}`),
   allUsage: (query: string) => call<AllUsageReport>("GET", `/api/admin/usage?${query}`),
   personUsage: (id: string, query: string) => call<PersonReport>("GET", `/api/admin/usage/${id}?${query}`),
+  /** One's own. What it cost is only there for admins. */
+  ownElectricity: (query: string) => call<ElectricityReport>("GET", `/api/electricity?${query}`),
   electricity: (query: string) => call<ElectricityReport>("GET", `/api/admin/electricity?${query}`),
   /** `id`: also "removed". */
   personElectricity: (id: string, query: string) => call<ElectricityReport>("GET", `/api/admin/electricity/${id}?${query}`),

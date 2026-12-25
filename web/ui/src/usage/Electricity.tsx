@@ -1,5 +1,5 @@
-// Electricity on the admins' usage pages: what the nodes used in the period and what that cost, over time and by person. It
-// is asked for on its own: the rest of the page neither waits for it nor breaks with it.
+// Electricity on the usage pages: what was used in the period and, for admins, what that cost and by whom. It is asked for
+// on its own: the rest of the page neither waits for it nor breaks with it.
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { ElectricityReport } from "@/lib/api";
@@ -144,13 +144,14 @@ function PersonLink({ id, onOpen, children }: { id: string; onOpen?: () => void;
 
 /** What to know about the numbers, where there is something. */
 function Notes({ r, person, kwh }: { r: ElectricityReport; person: string | null; kwh: (v: number) => string }) {
+  const { user } = useApp();
   const link = useLink(`${SETTINGS_PATH}/server`);
   const began = r.since !== null && r.series[0] !== undefined && r.since > r.series[0].start;
   const notes = [
     began && <>Measured since {dayInText(r.since!)}.</>,
     person !== null && <>What the machine draws anyway isn&apos;t in it.</>,
     r.currency && r.total.cost !== null && r.unpricedWh > 0 && <>The cost leaves out {kwh(r.unpricedWh / 1000)} from days without a price.</>,
-    !r.currency && (
+    !r.currency && user.role === "admin" && (
       <>
         With <a {...link} onClick={(e) => (link.onClick(e), e.defaultPrevented && reveal("Price of a kWh"))} className="text-link underline-offset-4 hover:underline">the price of a kWh</a>, this also shows what it cost.
       </>

@@ -5,6 +5,9 @@ import type { Part } from "./ColumnChart";
 
 /** kWh or money. */
 export type Measure = "kwh" | "cost";
+/** Which of them is shown: in the address, like the period. */
+export const measureIn = (q: URLSearchParams): Measure => (q.get("electricity") === "cost" ? "cost" : "kwh");
+export const measureText = (m: Measure) => ({ electricity: m === "cost" ? m : undefined });
 export const amountOf = (e: Energy | undefined, m: Measure) => (!e ? 0 : m === "kwh" ? e.wh / 1000 : (e.cost ?? 0));
 
 /** One line of the list, and one part of the columns. */

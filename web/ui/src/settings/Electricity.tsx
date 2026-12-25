@@ -36,7 +36,7 @@ export function ElectricityPart() {
   }, []);
   return (
     <div className="mt-[var(--set-part-gap)]" data-setting="Electricity">
-      <Part title="Electricity" description="For the kWh and the cost on the usage pages, which only admins see.">
+      <Part title="Electricity" description="For the usage pages. Everyone sees their own kWh there, only admins the cost.">
         {all ? <Editor all={all} onSaved={setAll} /> : <FormError>{error}</FormError>}
       </Part>
     </div>

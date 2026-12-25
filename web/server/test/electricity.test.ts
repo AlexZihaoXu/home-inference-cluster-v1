@@ -521,6 +521,11 @@ describe("end to end", () => {
     expect(own.output).toBeGreaterThanOrEqual(body.output);
     expect(own.total.wh).toBeGreaterThanOrEqual(body.people[0].wh);
     expect(own.series.every((s: any) => Object.keys(s.parts).length === 0)).toBe(true);
+    // Everyone sees their own kWh; the money, and all that is about others, is for admins.
+    const mine = (await call(guest, "GET", `/api/electricity?period=all&tz=UTC`)).body;
+    expect(mine).toMatchObject({ currency: null, idle: null, other: null, people: [], removed: null, unpricedWh: mine.total.wh, total: { wh: own.total.wh, cost: null }, output: own.output });
+    expect(mine.series.every((s: any) => s.total.cost === null && Object.keys(s.parts).length === 0)).toBe(true);
+    expect((await call(boss, "GET", "/api/electricity?period=all&tz=UTC")).body).toMatchObject({ currency: "USD", total: { wh: 0, cost: 0 } });
     await app.shutdown();
     const store = new Store(join(dir, "data", "web.sqlite"));
     expect(new Energy(store.db).since()).toBe(body.since);
