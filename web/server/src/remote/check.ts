@@ -2,7 +2,7 @@
 // lying: only fields that are known go on, each with its type and length, and only http(s) addresses. All texts stay texts: the
 // page never takes one for HTML.
 
-import { FILES, HELPERS, MAX_HITS } from "./limits.ts";
+import { FILES, HELPERS, MAX_HITS, TREE } from "./limits.ts";
 import type { Device, Session } from "./rows.ts";
 
 type Json = Record<string, unknown>;
@@ -106,15 +106,50 @@ export const agents = (v: unknown): Json[] => {
     const [name, state] = isObject(h) ? [id(h.id, 40), oneOf(h.state, HELPER)] : [];
     if (name === undefined || !state || seen.has(name)) return [];
     seen.add(name);
-    const { name: kind, task, ms, steps, tokens, now, background, call } = h as Json;
-    const tool = isObject(now) ? oneOf(now.tool, TOOLS) : undefined;
+    const { name: kind, task, ms, steps, tokens, background, call, workflow, flow } = h as Json;
     return [{
       id: name, name: line(kind, 60) || undefined, task: line(task, 200) ?? "", state, ms: number(ms) ?? 0, steps: number(steps) ?? 0, tokens: number(tokens) ?? 0,
-      now: tool && { tool, what: line((now as Json).what, 200) ?? "" }, background: background === true || undefined, call: id(call),
+      now: step((h as Json).now), background: background === true || undefined, call: id(call), workflow: id(workflow, 40), flow: isObject(flow) ? flowOf(flow) : undefined,
     }];
   });
 };
-/** What one of them did, all of it each time. Nobody answers for a helper from here, so questions are left out. Null: that's no list. */
+/** What one does right now. */
+const step = (v: unknown) => {
+  const tool = isObject(v) ? oneOf(v.tool, TOOLS) : undefined;
+  return tool && { tool, what: line((v as Json).what, 200) ?? "" };
+};
+/** One that is a workflow: a script that has helpers work in steps. Its phase, and how many of its helpers are how far. */
+const flowOf = (f: Json) => ({ phase: line(f.phase, 200) || undefined, ...Object.fromEntries(["total", "done", "failed", "running", "waiting"].map((k) => [k, Math.min(number(f[k]) ?? 0, 9999)])) });
+
+const NODE = ["phase", "parallel", "pipeline", "item", "helper"] as const;
+/** A workflow as a tree, as a list where parents come before their children: so nothing can go round in circles. One without its parent is
+ * left out, and with it all below it. Undefined: that's none. */
+export function tree(v: unknown): { tree: Json[]; treeCut?: true } | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const levels = new Map<string, number>();
+  const nodes: Json[] = [];
+  let [bytes, more] = [0, v.length > TREE.nodes];
+  for (const n of v.slice(0, TREE.nodes)) {
+    if (!isObject(n)) continue;
+    const [name, kind, state] = [id(n.id, 80), oneOf(n.kind, NODE), oneOf(n.state, HELPER)];
+    const above = n.parent === undefined ? 0 : typeof n.parent === "string" ? levels.get(n.parent) : undefined;
+    if (name === undefined || !kind || !state || levels.has(name) || above === undefined || above >= TREE.levels) continue;
+    const node = {
+      id: name, parent: n.parent, kind, title: line(n.title, 200) ?? "", state, helper: kind === "helper" ? id(n.helper, 40) : undefined, step: number(n.step) || undefined,
+      ms: number(n.ms), steps: number(n.steps), tokens: number(n.tokens), now: step(n.now), error: line(n.error, 200) || undefined,
+    };
+    bytes += Buffer.byteLength(JSON.stringify(node)) + 1;
+    if (bytes > TREE.bytes) {
+      more = true;
+      break;
+    }
+    // (Nothing hangs on a helper.)
+    levels.set(name, kind === "helper" ? TREE.levels : above + 1);
+    nodes.push(node);
+  }
+  return { tree: nodes, treeCut: more || undefined };
+}
+/** What one of them did, all of it each time, and of a workflow its tree. Nobody answers for a helper from here, so questions are left out. Null: that's no list. */
 export function agent(m: Json): Json | null {
   if (!Array.isArray(m.items)) return null;
   const seen = new Set<unknown>();
@@ -124,7 +159,8 @@ export function agent(m: Json): Json | null {
     seen.add(i.id);
     return [i];
   });
-  return { items, cut: m.cut === true || m.items.length > HELPERS.items || undefined };
+  const branches = tree(m.tree);
+  return { items, cut: m.cut === true || m.items.length > HELPERS.items || undefined, ...branches, ...(branches && m.treeCut === true ? { treeCut: true } : {}) };
 }
 /** Messages from here that pi hasn't read yet. */
 export const waits = (v: unknown): Json[] =>

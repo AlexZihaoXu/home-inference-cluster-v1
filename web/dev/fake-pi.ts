@@ -14,11 +14,13 @@
 //   gone      leaves after 3 s: a gray row
 //   programs  commands in the background: a server that writes now and then, one that writes without end, one that asks, some that ended
 //   helpers   other agents that pi gave a task: some that ended, then four at once, of which one waits for its turn, and one in the background
+//   workflow  a script that has helpers work in steps: phases, a pipeline whose items ask several at once, one that fails, one that is stopped; again and again
+//   many      the same with 200 helpers, of which most are done
 // --no-replies: like the package before 1.1.0, which took none without a code. --no-tree: like the one before 1.14.0, which could only
 // look at one folder at a time. --no-helpers: like the one before helpers.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "files" (it writes
 // files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
-// error), "bye" (leaves), "start" (one more in the background), "helper" (one), "help" (two), anything else a normal answer. Stop works while it writes.
+// error), "bye" (leaves), "start" (one more in the background), "helper" (one), "help" (two), "workflow" (a short one), anything else a normal answer. Stop works while it writes.
 
 import { deflateSync } from "node:zlib";
 
@@ -52,7 +54,10 @@ export interface FakeOptions {
 export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; started: number; ended?: number; code?: number; left?: boolean; watched?: boolean; out: string; cut?: boolean; /** Can't be stopped. */ stays?: boolean }
 
 /** Another agent with a task of its own, and what it did. */
-export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; started?: number; ended?: number; steps: number; tokens: number; now?: { tool: string; what: string }; background?: true; call?: string; items: Json[]; cut?: boolean }
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; started?: number; ended?: number; steps: number; tokens: number; now?: { tool: string; what: string }; background?: true; call?: string; workflow?: string; error?: string; items: Json[]; cut?: boolean }
+/** A script that has helpers work in steps. `nodes`: its tree, without how far each is. */
+export interface Flow { id: string; title: string; state: Helper["state"]; started: number; ended?: number; call: string; phase?: string; nodes: Branch[]; items: Json[] }
+export interface Branch { id: string; parent?: string; kind: "phase" | "parallel" | "pipeline" | "item" | "helper"; title: string; step?: number; steps?: number; h?: Helper; /** It was begun, and it's over. */ begun?: boolean; over?: boolean }
 const works = (h: Helper) => h.state === "waiting" || h.state === "running" || h.state === "stopping";
 /** So many work at once. */
 const AT_ONCE = 3;
@@ -95,6 +100,7 @@ export class FakePi {
   readonly programs: Program[] = [];
   readonly looks = new Map<string, string>();
   readonly helpers: Helper[] = [];
+  readonly flows: Flow[] = [];
   /** The session's folder: texts and pictures by their path. And who looks at what in it. */
   readonly folder = new Map<string, string | Uint8Array<ArrayBuffer>>();
   readonly watched = new Map<string, string>();
@@ -174,8 +180,9 @@ export class FakePi {
         return this.offer();
       case "look": {
         if (m.path !== undefined) return void (this.watched.set(m.id, m.path), this.show(m.id, m.path));
-        const h = this.helpers.find((h) => h.id === m.program);
+        const h = this.helpers.find((h) => h.id === m.program), f = this.flows.find((f) => f.id === m.program);
         if (h) return void (this.looks.set(m.id, h.id), this.steps(h));
+        if (f) return void (this.looks.set(m.id, f.id), this.grown(f));
         const p = this.programs.find((p) => p.id === m.program);
         if (!p) return this.say({ t: "out", to: m.id, gone: true });
         this.looks.set(m.id, p.id);
@@ -217,6 +224,17 @@ export class FakePi {
       return ack(true);
     }
     if (m.t === "end") {
+      const f = this.flows.find((f) => f.id === m.program);
+      if (f) {
+        if (f.state !== "running") return ack(true);
+        f.state = "stopping";
+        for (const h of this.helpers) if (h.workflow === f.id && works(h)) this.helper(h, { state: h.state === "waiting" ? "stopped" : "stopping" });
+        return void setTimeout(() => {
+          for (const h of this.helpers) if (h.workflow === f.id && works(h)) this.helper(h, { state: "stopped" });
+          this.flowed(f, { state: "stopped" });
+          ack(true);
+        }, 900 * (this.o.pace ?? 1));
+      }
       const h = this.helpers.find((h) => h.id === m.program);
       if (h) {
         if (!works(h) || h.state === "stopping") return ack(true);
@@ -408,7 +426,7 @@ export class FakePi {
     this.is("idle", "done");
   }
   // ---- commands in the background ----
-  private count = () => ((this.o.can ?? ["programs"]).includes("programs") ? { running: this.programs.filter((p) => p.state === "running" || p.state === "stopping").length + this.helpers.filter(works).length } : {});
+  private count = () => ((this.o.can ?? ["programs"]).includes("programs") ? { running: this.programs.filter((p) => p.state === "running" || p.state === "stopping").length + this.helpers.filter((h) => works(h) && !h.workflow).length + this.flows.filter((f) => !f.ended).length } : {});
   private list() {
     if (this.viewers.size && "running" in this.count()) this.say({ t: "programs", list: this.programs.map(({ out: _, started, ended, cut: __, stays: ___, ...p }) => ({ ...p, ms: (ended ?? Date.now()) - started })) });
   }
@@ -428,7 +446,12 @@ export class FakePi {
   // ---- helpers ----
   private get helps() { return (this.o.can ?? CAN).includes("agents"); }
   private tellHelpers() {
-    if (this.viewers.size && this.helps) this.say({ t: "agents", list: this.helpers.slice(-50).map(({ items: _, started, ended, cut: __, ...h }) => ({ ...h, ms: started ? (ended ?? Date.now()) - started : 0 })) });
+    if (!this.viewers.size || !this.helps) return;
+    const flows = this.flows.slice(-5).map((f) => {
+      const all = this.helpers.filter((h) => h.workflow === f.id), n = (...s: string[]) => all.filter((h) => s.includes(h.state)).length;
+      return { id: f.id, task: f.title, state: f.state, ms: (f.ended ?? Date.now()) - f.started, steps: n("done", "failed", "stopped"), tokens: all.reduce((sum, h) => sum + h.tokens, 0), background: true, call: f.call, flow: { phase: f.phase, total: all.length, done: n("done"), failed: n("failed", "stopped"), running: n("running", "stopping"), waiting: n("waiting") } };
+    });
+    this.say({ t: "agents", list: [...flows, ...this.helpers.slice(flows.length - 50).map(({ items: _, started, ended, cut: __, error: ___, ...h }) => ({ ...h, ms: started ? (ended ?? Date.now()) - started : 0 }))] });
   }
   /** A new one, or something else about one. */
   helper(h: Helper | (Omit<Helper, "id" | "steps" | "tokens" | "items"> & Partial<Helper>), change: Partial<Helper> = {}): Helper {
@@ -436,6 +459,8 @@ export class FakePi {
     if (!this.helpers.includes(now)) this.helpers.push(now);
     if (now.state === "running") now.started ??= Date.now();
     if (!works(now)) { now.ended ??= Date.now(); now.started ??= now.ended; delete now.now; }
+    const f = this.flows.find((f) => f.id === now.workflow);
+    if (f) return this.later(f), now;
     if (change.state || !("id" in h)) this.say({ t: "state", ...this.state, ...this.count() });
     this.tellHelpers();
     return now;
@@ -452,43 +477,56 @@ export class FakePi {
     this.steps(h);
     return full;
   }
+  // ---- workflows ----
+  private soon = new Map<Flow, ReturnType<typeof setTimeout>>();
+  /** With so many helpers something always changes: it's told a few times a second. */
+  private later(f: Flow) {
+    if (!this.soon.has(f)) this.soon.set(f, setTimeout(() => { this.soon.delete(f); this.tellHelpers(); this.grown(f); }, 400 * (this.o.pace ?? 1)));
+  }
+  flowed(f: Flow, change: Partial<Flow> = {}) {
+    Object.assign(f, change);
+    if (f.state !== "running" && f.state !== "stopping") f.ended ??= Date.now();
+    this.say({ t: "state", ...this.state, ...this.count() });
+    this.tellHelpers();
+    this.grown(f);
+  }
+  /** Its tree, to those who look at it: in the order of the script, each with how far it is. */
+  private grown(f: Flow) {
+    for (const [to, id] of this.looks) if (id === f.id) this.say({ t: "agent", to, id, items: f.items.slice(-100), tree: this.treeOf(f) });
+  }
+  treeOf(f: Flow): Json[] {
+    const below = (parent?: string): Json[] => f.nodes.filter((n) => n.parent === parent).flatMap(({ h, begun, over, ...n }) => {
+      if (h) return [{ ...n, state: h.state, helper: h.id, ms: h.started ? (h.ended ?? Date.now()) - h.started : 0, steps: h.steps, tokens: h.tokens, now: h.now, error: h.error }];
+      const kids = below(n.id), leaves = kids.filter((k) => k.kind === "helper" || !kids.some((x) => x.parent === k.id)), is = (s: string) => leaves.some((k) => k.state === s);
+      const state = is("stopping") ? "stopping" : is("running") || (begun && !over && !kids.length) ? "running" : is("waiting") || (!over && !f.ended && !leaves.length) ? "waiting" : leaves.length && leaves.every((k) => k.state === "failed") ? "failed" : is("stopped") && f.state === "stopped" ? "stopped" : !over && !f.ended ? "running" : "done";
+      return [{ ...n, state }, ...kids];
+    });
+    return below();
+  }
+  /** Runs one in the background. */
+  flow(title: string, script: (w: Script) => Promise<string>): Flow {
+    const call = this.item({ kind: "tool", tool: "other", name: "workflow", what: title, state: "ok", ms: 4, out: "" });
+    const f: Flow = { id: `w${this.flows.length + 1}`, title, state: "running", started: Date.now(), call: call.id, nodes: [], items: [{ kind: "user", id: "task", at: Date.now(), text: title, images: 0, from: "pi" }] };
+    this.flows.push(f);
+    this.flowed(f);
+    void script(new Script(this, f)).then((text) => {
+      if (f.state !== "running") return;
+      f.items.push({ kind: "text", id: "result", at: Date.now(), text, open: false });
+      this.flowed(f, { state: "done" });
+    }, (err: Error) => {
+      if (f.state !== "running") return;
+      f.items.push({ kind: "note", id: "error", at: Date.now(), sort: "error", text: err.message });
+      this.flowed(f, { state: "failed" });
+    });
+    return f;
+  }
   /** Gives a task to one and waits for it, or, in the background, until it has begun. `play`: tool, what, ms and how it ended; or a text. */
-  async help(task: string, play: ReadonlyArray<string | [string, string, number, Json?]>, o: { name?: string; background?: true; fails?: string } = {}): Promise<void> {
+  async help(task: string, play: Play, o: { name?: string; background?: true; fails?: string } = {}): Promise<void> {
     const call = this.item({ kind: "tool", tool: "other", name: "agent", what: task, state: "running" });
     if (!this.helps) return void this.item({ ...call, state: "ok", ms: 0, out: "It's done." });
     const h = this.helper({ task, name: o.name, background: o.background, call: call.id, state: "waiting" });
-    const over = () => !works(h) || h.state === "stopping" || (!o.background && !!stop?.aborted);
     const stop = this.stopped?.signal;
-    const sleep = async (ms: number) => { for (const end = Date.now() + ms * (this.o.pace ?? 1); Date.now() < end && !over(); ) await Bun.sleep(20); };
-    const work = async () => {
-      while (!over() && this.helpers.filter((x) => x.state === "running" || x.state === "stopping").length >= AT_ONCE) await Bun.sleep(20);
-      if (over()) return;
-      this.helper(h, { state: "running" });
-      this.does(h, { kind: "user", text: task, images: 0, from: "pi" });
-      for (const p of play) {
-        if (over()) return;
-        if (typeof p === "string") {
-          const words = p.split(/(?<=\s)/), i = this.does(h, { kind: "text", text: "", open: true });
-          for (let n = 0; n < words.length && !over(); n += 12) { await sleep(400); this.does(h, { ...i, text: words.slice(0, n + 12).join("") }); }
-          this.does(h, { ...i, text: p, open: false });
-          continue;
-        }
-        const [tool, what, ms, end = {}] = p;
-        if (tool === "thinking") {
-          const i = this.does(h, { kind: "thinking", text: what, open: true });
-          this.helper(h, { now: undefined });
-          await sleep(ms);
-          this.does(h, { ...i, open: false, ms });
-          continue;
-        }
-        const i = this.does(h, { kind: "tool", tool, name: NAMES[tool] ?? tool, what, state: "running" });
-        this.helper(h, { now: { tool, what }, steps: h.steps + 1, tokens: h.tokens + 1900 + what.length * 40 });
-        await sleep(ms);
-        this.does(h, { ...i, ms, state: over() ? "error" : "ok", ...(over() ? {} : end) });
-      }
-      if (!over() && o.fails) { this.does(h, { kind: "note", sort: "error", text: o.fails }); this.helper(h, { state: "failed" }); }
-      else if (!over()) this.helper(h, { state: "done" });
-    };
+    const work = () => this.works(h, play, () => !o.background && !!stop?.aborted, o.fails);
     if (o.background) {
       this.item({ ...call, state: "ok", ms: 3, out: `It works in the background as ${h.id}.` });
       return void work();
@@ -499,6 +537,39 @@ export class FakePi {
     const last = h.items.findLast((i) => i.kind === "text");
     this.item({ ...call, state: h.state === "done" ? "ok" : "error", ms: h.ended! - h.started!, out: h.state === "done" ? last?.text : (o.fails ?? "It was stopped.") });
     if (stop?.aborted) throw new Error("stopped");
+  }
+  /** Once it's its turn, it does all of `play`. */
+  async works(h: Helper, play: Play, ends: () => boolean, fails?: string): Promise<void> {
+    const { task } = h;
+    const over = () => !works(h) || h.state === "stopping" || ends();
+    const sleep = async (ms: number) => { for (const end = Date.now() + ms * (this.o.pace ?? 1); Date.now() < end && !over(); ) await Bun.sleep(20); };
+    while (!over() && this.helpers.filter((x) => x.state === "running" || x.state === "stopping").length >= AT_ONCE) await Bun.sleep(20);
+    if (over()) return;
+    this.helper(h, { state: "running" });
+    this.does(h, { kind: "user", text: task, images: 0, from: "pi" });
+    for (const p of play) {
+      if (over()) return;
+      if (typeof p === "string") {
+        const words = p.split(/(?<=\s)/), i = this.does(h, { kind: "text", text: "", open: true });
+        for (let n = 0; n < words.length && !over(); n += 12) { await sleep(400); this.does(h, { ...i, text: words.slice(0, n + 12).join("") }); }
+        this.does(h, { ...i, text: p, open: false });
+        continue;
+      }
+      const [tool, what, ms, end = {}] = p;
+      if (tool === "thinking") {
+        const i = this.does(h, { kind: "thinking", text: what, open: true });
+        this.helper(h, { now: undefined });
+        await sleep(ms);
+        this.does(h, { ...i, open: false, ms });
+        continue;
+      }
+      const i = this.does(h, { kind: "tool", tool, name: NAMES[tool] ?? tool, what, state: "running" });
+      this.helper(h, { now: { tool, what }, steps: h.steps + 1, tokens: h.tokens + 1900 + what.length * 40 });
+      await sleep(ms);
+      this.does(h, { ...i, ms, state: over() ? "error" : "ok", ...(over() ? {} : end) });
+    }
+    if (!over() && fails) { this.does(h, { kind: "note", sort: "error", text: fails }); this.helper(h, { state: "failed", error: fails }); }
+    else if (!over()) this.helper(h, { state: "done" });
   }
   know(f: Json) {
     this.facts = { ...this.facts, ...f };
@@ -573,6 +644,62 @@ export class FakePi {
     const next = this.waits.shift();
     if (next !== undefined) { this.reads(next); return this.tellWaits(); }
     this.is("idle", ended);
+  }
+}
+
+/** What a script can do, as in the package. Each call knows where in the tree it is. */
+export class Script {
+  private phaseId?: string;
+  constructor(private readonly p: FakePi, private readonly f: Flow, private readonly at?: Branch, private readonly step?: number) {}
+  private add(b: Omit<Branch, "id" | "parent" | "step">): Branch {
+    const n: Branch = { id: `n${this.f.nodes.length + 1}`, parent: this.at?.id ?? this.phaseId, step: this.step, ...b };
+    this.f.nodes.push(n);
+    return n;
+  }
+  phase(title: string) {
+    this.end();
+    this.f.phase = title;
+    this.phaseId = undefined;
+    this.phaseId = this.add({ kind: "phase", title, begun: true }).id;
+    this.log(title);
+  }
+  end() { const was = this.f.nodes.find((n) => n.id === this.phaseId); if (was) was.over = true; }
+  log(text: string) { this.f.items.push({ kind: "note", id: `log${this.f.items.length}`, at: Date.now(), sort: "other", text }); this.p.flowed(this.f); }
+  /** Throws when it doesn't end well. `was`: it's over already, after so many seconds. */
+  async agent(task: string, play: Play = [], o: { name?: string; fails?: string; was?: number } = {}): Promise<void> {
+    const { p, f } = this;
+    if (f.state !== "running") throw new Error("stopped");
+    const over = o.was === undefined ? {} : { state: o.fails ? "failed" as const : "done" as const, started: f.started - o.was * 1000, ended: f.started, steps: 2 + (o.was % 7), tokens: o.was * 390, error: o.fails };
+    const h = p.helper({ task, name: o.name, workflow: f.id, state: "waiting", ...over });
+    this.add({ kind: "helper", title: task, h });
+    if (o.was !== undefined) p.does(h, { kind: "text", text: "It's all in order there.", open: false });
+    else await p.works(h, play, () => false, o.fails);
+    while (h.state === "stopping") await Bun.sleep(20);
+    if (h.state !== "done") throw new Error(o.fails ?? "stopped");
+  }
+  /** All at once. One that fails is null for the script, which goes on. */
+  async parallel(items: ReadonlyArray<[title: string, run: (w: Script) => Promise<void>]>) {
+    const group = this.add({ kind: "parallel", title: "", begun: true });
+    await Promise.all(items.map(async ([title, run]) => {
+      const n = new Script(this.p, this.f, group).add({ kind: "item", title });
+      await run(new Script(this.p, this.f, n)).catch(() => {});
+      n.over = true;
+    }));
+    group.over = true;
+  }
+  /** Each item goes through the steps on its own. */
+  async pipeline(items: readonly string[], ...steps: Array<(w: Script, item: string, i: number) => Promise<void>>) {
+    const group = this.add({ kind: "pipeline", title: "", begun: true, steps: steps.length });
+    const all = items.map((title) => new Script(this.p, this.f, group).add({ kind: "item", title }));
+    await Promise.all(all.map(async (n, i) => {
+      for (const [k, step] of steps.entries()) {
+        n.step = k + 1;
+        n.begun = true;
+        if (!(await step(new Script(this.p, this.f, n, k + 1), items[i]!, i).then(() => true, () => false))) break;
+      }
+      n.over = true;
+    }));
+    group.over = true;
   }
 }
 
@@ -652,6 +779,26 @@ const LOOKS_AT_PRICES: Play = [
   "A price is rounded in `src/lib/money.ts` and again in `src/pages/Basket.tsx`, line 88.\n\n- With one item both give the same\n- From three items on the sum can be **one cent** off\n\nTaking away the second one is enough.",
 ];
 const LOOKS_AT_TESTS: Play = [["list", "tests", 900, { lines: 3 }], ["read", "tests/basket.spec.ts", 2600, { lines: 140 }], ["read", "tests/checkout.spec.ts", 2600, { lines: 231 }], "The basket has 14 tests. None of them has more than one item, so the wrong sum was never seen."];
+/** Two phases: a pipeline whose items have what they find checked by several at once, and one that puts it together. */
+const checksTheShop = async (w: Script): Promise<string> => {
+  w.phase("Look at how it's built");
+  await w.agent("Say which parts the shop has and how they belong together", [["list", "src", 900, { lines: 24 }], ["read", "docs/how-the-checkout-works.md", 1600, { lines: 120 }], "Four parts: the basket, the checkout, the vouchers and the sign-in."]);
+  w.phase("Find and check");
+  w.log("4 parts to look at, each bug gets 2 opinions");
+  const slow = LOOKS_AT_PRICES;
+  await w.pipeline(["src/basket", "src/checkout", "src/vouchers", "src/sign-in"],
+    (w, part, i) => w.agent(`Look for bugs in ${part}`, i === 3 ? [["read", "src/sign-in/form.ts", 1500, { lines: 84 }]] : i ? LOOKS_AT_TESTS : slow, i === 3 ? { fails: "The provider didn't answer: 503 model_unavailable" } : { name: "reviewer" }),
+    (w, part) => w.parallel([
+      ["", (w) => w.agent(`Is it real? Try the bug in ${part}`, [["run", "bun test tests/basket.spec.ts", 5200, { out: "1 fail" }], "It's real."])],
+      ["", (w) => w.agent(`Is it real? Read what ${part} should do`, [["read", "docs/how-the-checkout-works.md", 4100, { lines: 120 }], ["search", "rounding prices per item or per sum", 2400, { results: RESULTS }], "It's real: the docs say once."])],
+    ]),
+    (w, part) => w.agent(`Write down the bug in ${part}`, [["write", "notes/bugs.md", 2600, { add: 9 }]]),
+  );
+  w.phase("Put it together");
+  await w.agent("Order the bugs by how many people they concern", [["read", "notes/bugs.md", 1800, { lines: 27 }], "First the basket, then the vouchers."]);
+  w.end();
+  return "**2 of 3 bugs are real.**\n\n1. `src/basket`: the price is rounded once for each item and once more for the sum.\n2. `src/vouchers`: a voucher counts again after going back.\n\nThe sign-in couldn't be looked at: the provider didn't answer.";
+};
 const again = (n: number, play: Play): Play => Array.from({ length: n }, () => play).flat();
 
 export function answers(p: FakePi) {
@@ -672,6 +819,9 @@ export function answers(p: FakePi) {
     else if (/\bhelper\b/.test(t)) {
       await p.help("Look for places where a price is rounded twice", LOOKS_AT_PRICES);
       await p.write("text", "Prices are rounded twice in one place.");
+    } else if (/\bworkflow\b/.test(t)) {
+      p.flow("Find bugs in the shop and check each one", checksTheShop);
+      await p.write("text", "It works in the background. I'll tell you what it finds.\n");
     } else if (/\bhelp\b/.test(t)) {
       await Promise.all([p.help("Look for places where a price is rounded twice", LOOKS_AT_PRICES), p.help("Read the tests of the basket", LOOKS_AT_TESTS, { name: "reviewer" })]);
       await p.write("text", "Both are back: prices are rounded twice in one place.");
@@ -822,6 +972,31 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
       await Bun.sleep(20_000);
       history(p, "Look once more, please.");
     }
+  } },
+  workflow: { name: "Check the whole shop", folder: "~/projects/shop", play: async (p) => {
+    for (;;) {
+      history(p, "Look through the shop for bugs, and have each one checked before you tell me.");
+      p.item({ kind: "text", text: "I'll have it done in steps: first look at how it's built, then each part on its own, and every bug is checked by others.\n", open: false });
+      const f = p.flow("Find bugs in the shop and check each one", checksTheShop);
+      p.item({ kind: "text", text: "It works in the background. I'll tell you what it finds.\n", open: false });
+      p.is("idle", "done");
+      while (!f.ended) await Bun.sleep(200);
+      await Bun.sleep(1500);
+      p.item({ kind: "text", text: f.state === "done" ? "Two bugs are real: the price is rounded twice in the basket, and a voucher counts again after going back.\n" : "It was stopped, so I only have a part of it.\n", open: false });
+      p.is("idle", "done");
+      await Bun.sleep(45_000);
+    }
+  } },
+  many: { name: "Translate all pages", folder: "~/projects/shop", play: async (p) => {
+    history(p, "Translate the help pages, all 200 of them.");
+    p.flow("Translate the help pages", async (w) => {
+      w.phase("Look at the words that are used");
+      await w.agent("List the words of the shop that always have to be the same", [], { was: 74 });
+      w.phase("Translate");
+      await w.parallel(Array.from({ length: 199 }, (_, i): [string, (w: Script) => Promise<void>] => [`help/page-${i + 1}.md`, (w) => w.agent(`help/page-${i + 1}.md`, [["read", `help/page-${i + 1}.md`, 2600, { lines: 80 }], ["write", `help/fr/page-${i + 1}.md`, 3400, { add: 80 }]], i < 120 ? { was: 9 + (i % 40), fails: i % 41 === 17 ? "The provider didn't answer: 503 model_unavailable" : undefined } : {})]));
+      return "196 pages are translated. Three couldn't be.";
+    });
+    p.is("idle", "done");
   } },
   gone: { name: "Yesterday's session", folder: "~/projects/old", play: async (p) => { await Bun.sleep(3000); p.leave("closed"); } },
 };

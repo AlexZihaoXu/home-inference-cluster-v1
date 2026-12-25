@@ -21,6 +21,8 @@ export const MAX_TREES = 4;
 export const OPEN = { folders: 200, chars: 100_000 };
 /** Helpers of one session, and of one of them the newest steps and texts. */
 export const HELPERS = { list: 50, items: 100 };
+/** The tree of a workflow: its branches and helpers, how deep they go, and all of it together. */
+export const TREE = { nodes: 600, levels: 20, bytes: 180 * KB };
 /** Searches for files that one session does at a time: over it, the oldest is called off. And what one can find. */
 export const MAX_FINDS = 3;
 export const MAX_HITS = 100;

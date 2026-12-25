@@ -8,9 +8,9 @@ import { join } from "node:path";
 import { FakePi, type FakeOptions, normal } from "../../dev/fake-pi.ts";
 import { createApp, type App } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
-import { address, agent, agents, folders, found, isPath, item, line } from "../src/remote/check.ts";
+import { address, agent, agents, folders, found, isPath, item, line, tree } from "../src/remote/check.ts";
 import type { Times } from "../src/remote/hub.ts";
-import { HELPERS, MAX_FINDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_TREES, Meter } from "../src/remote/limits.ts";
+import { HELPERS, MAX_FINDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_TREES, Meter, TREE } from "../src/remote/limits.ts";
 import { MAX_ROWS, NEW_MS } from "../src/remote/rows.ts";
 import { fetchAs } from "./helpers.ts";
 
@@ -469,6 +469,38 @@ describe("replies", () => {
     p.drop();
     await until(() => cut.ended);
     expect(JSON.stringify(s.rows())).not.toMatch(/plan|reviewer/);
+  });
+
+  test("a workflow: an entry with its counts, and its tree only for who opens it, until it's stopped as a whole", async () => {
+    const s = new Site();
+    const [ada, eve] = [s.person("Ada"), s.person("Eve", "admin")];
+    const p = await ada.pi("one", { allowed: true, pace: 0.02 });
+    const id = rowOf(p);
+    const page = await ada.page(id);
+    p.flow("Read the secret plan", async (w) => {
+      w.phase("Read");
+      await w.pipeline(["a.ts", "b.ts"], (w, f, i) => w.agent(`Read ${f}`, i ? [["read", f, 1e7]] : [], i ? {} : { fails: "No answer" }), (w, f) => w.agent(`Check ${f}`));
+      return "";
+    });
+    await until(() => page.of("agents").at(-1)?.list.some((h: Json) => h.flow?.failed === 1 && h.flow.running === 1));
+    const { list } = page.of("agents").at(-1)!;
+    expect(list.map((h: Json) => [h.id, h.workflow, h.state])).toEqual([["w1", undefined, "running"], ["a1", "w1", "failed"], ["a2", "w1", "running"]]);
+    expect(list[0].flow).toEqual({ phase: "Read", total: 2, done: 0, failed: 1, running: 1, waiting: 0 });
+    expect((await ada.rows())[0]!.running).toBe(1);
+    const look = await ada.agent(id, "w1");
+    await until(() => look.of("agent").length);
+    const seen = look.of("agent")[0]!;
+    expect(seen.tree.map((n: Json) => [n.id, n.parent, n.kind, n.title, n.state, n.step])).toEqual([
+      ["n1", undefined, "phase", "Read", "running", undefined], ["n2", "n1", "pipeline", "", "running", undefined],
+      ["n3", "n2", "item", "a.ts", "failed", 1], ["n5", "n3", "helper", "Read a.ts", "failed", 1], ["n4", "n2", "item", "b.ts", "running", 1], ["n6", "n4", "helper", "Read b.ts", "running", 1],
+    ]);
+    expect([seen.tree[1].steps, seen.tree[3].error, seen.tree[3].helper, seen.tree[5].now]).toEqual([2, "No answer", "a1", { tool: "read", what: "b.ts" }]);
+    expect(page.events.some((e) => "tree" in e.data)).toBe(false);
+    expect((await post(eve, id, "end", { agent: "w1" })).status).toBe(404);
+    expect((await eve.ask("GET", `/api/remote/${id}/agent?agent=w1`)).status).toBe(404);
+    expect((await post(ada, id, "end", { agent: "w1" })).status).toBe(200);
+    expect([p.flows[0]!.state, p.helpers.map((h) => h.state)]).toEqual(["stopped", ["failed", "stopped"]]);
+    expect(JSON.stringify(s.rows())).not.toMatch(/plan|a\.ts/);
   });
 
   test("only the owner sees and stops helpers, and a package without them isn't asked or believed", async () => {
@@ -1343,6 +1375,27 @@ describe("what pi says of helpers", () => {
     for (const v of [undefined, null, "x", { length: 3 }]) expect(agents(v)).toEqual([]);
     const many = agents(Array.from({ length: 80 }, (_, i) => ({ id: `a${i}`, state: "done" })));
     expect([many.length, many[0]!.id, many.at(-1)!.id]).toEqual([HELPERS.list, "a30", "a79"]);
+  });
+  test("a workflow in the list: its phase and numbers, nothing else", () => {
+    const [f, h] = clean(agents([{ id: "w1", state: "running", flow: { phase: "a\nb", total: 12, done: "4", failed: -1, running: 3, waiting: 1e9, x: 1 } }, { id: "a1", state: "done", workflow: "w1", flow: "x" }]));
+    expect([f.flow, h.workflow, "flow" in h]).toEqual([{ phase: "a b", total: 12, done: 0, failed: 0, running: 3, waiting: 9999 }, "w1", false]);
+  });
+  test("a tree: known kinds and states, parents that come before, and no more than there may be", () => {
+    const n = (id: unknown, parent?: unknown, more: Json = {}) => ({ id, parent, kind: "item", state: "done", title: id, ...more });
+    const ids = (v: unknown) => tree(v)!.tree.map((x) => x.id).join(" ");
+    expect(clean(tree([{ ...n("p"), kind: "phase", title: "a\u202e\nb", steps: 2, pid: 1 }, n("h", "p", { kind: "helper", helper: "a1", step: 2, ms: 5.4, steps: -1, tokens: "9", now: { tool: "run", what: "x\ny", z: 1 }, error: "e".repeat(300) })]))).toEqual({
+      tree: [{ id: "p", kind: "phase", title: "a b", state: "done", steps: 2 }, { id: "h", parent: "p", kind: "helper", title: "h", state: "done", helper: "a1", step: 2, ms: 5, now: { tool: "run", what: "x y" }, error: "e".repeat(200) }],
+    });
+    // Wrong ones go, with all below them: no parent (yet), itself, round in circles, twice, below a helper.
+    expect(ids([n("a"), null, 5, [], n(""), n("x".repeat(81)), n("b", "c"), n("c", "a"), n("d", "d"), n("e", "f"), n("f", "e"), n("a", "c"), n("g", 7), n("i", null), n("k", undefined, { kind: "loop" }), n("l", "k"), n("m", undefined, { state: "time" }), n("h", "a", { kind: "helper" }), n("o", "h")])).toBe("a c h");
+    expect(tree([n("a", undefined, { helper: "a1" })])!.tree[0]!.helper).toBeUndefined();
+    for (const v of [undefined, null, "x", {}]) expect(tree(v)).toBeUndefined();
+    expect(ids(Array.from({ length: 50 }, (_, i) => n(`${i}`, i ? `${i - 1}` : undefined))).split(" ").length).toBe(TREE.levels);
+    const many = tree(Array.from({ length: 700 }, (_, i) => n(`${i}`)))!;
+    expect([many.tree.length, many.treeCut]).toEqual([TREE.nodes, true]);
+    const long = tree(Array.from({ length: 600 }, (_, i) => n(`${i}`, undefined, { title: "\u20ac".repeat(200) })))!;
+    expect([JSON.stringify(long.tree).length < TREE.bytes, long.tree.length > 200, long.treeCut]).toEqual([true, true, true]);
+    expect(clean([agent({ items: [], tree: [], treeCut: true }), agent({ items: [], tree: [] }), agent({ items: [], treeCut: true })])).toEqual([{ items: [], tree: [], treeCut: true }, { items: [], tree: [] }, { items: [] }]);
   });
   test("steps are items as in the conversation, the newest hundred, each once and without questions", () => {
     const text = (i: number) => ({ kind: "text", id: `t${i}`, at: 1, text: "x", html: "<b>" });
