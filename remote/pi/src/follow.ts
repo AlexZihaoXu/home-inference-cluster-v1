@@ -25,6 +25,8 @@ export interface FollowOptions {
   /** The item of a step in the conversation, by pi's id of the call. */
   itemOf: (call: string) => string | undefined;
   stop: (h: Helper) => Promise<boolean>;
+  /** Tells one something more, for the user; or why not. */
+  write?: (h: Helper, text: string) => string | undefined;
   flows?: () => Flow[];
   stopFlow?: (f: Flow) => Promise<boolean>;
   /** What a helper of a workflow did, when it's no longer in the list. */
@@ -87,6 +89,14 @@ export class Follow {
   async end(id: unknown): Promise<string | undefined> {
     const h = this.find(id);
     return !h ? "unknown" : isPast(h) ? undefined : (await (isFlow(h) ? this.o.stopFlow?.(h) : this.o.stop(h))) ? undefined : "stays";
+  }
+  write(id: unknown, text: string): string | undefined {
+    const h = this.find(id);
+    if (!h || isFlow(h)) return "unknown";
+    const why = isPast(h) ? "over" : this.o.write ? this.o.write(h, text) : "unknown";
+    // Whoever wrote it sees it at once.
+    if (why === undefined) for (const [to, l] of this.looks) if (l.h === h) this.steps(to);
+    return why;
   }
 
   // ---- what one does ----

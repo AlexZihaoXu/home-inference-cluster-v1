@@ -118,7 +118,7 @@ test("a kind from a file: its words, its tools of those that there are, its mode
   u.pi.getActiveTools = () => ["read", "agent"];
   await u.call({ prompt: "p", agent: "scout" });
   expect(Pretend.all.at(-1)!.o.tools).toEqual(["read"]);
-  expect(t.call({ prompt: "p", agent: "nobody" })).rejects.toThrow('There is no kind of helper "nobody". There are: scout.');
+  expect(t.call({ prompt: "p", agent: "nobody" })).rejects.toThrow('There is no kind of helper "nobody". There are: scout, reviewer, second-opinion.');
   expect(t.call({ prompt: "p", model: "none" })).rejects.toThrow("There are: hic/ours, far/big");
   await t.call({ prompt: "p", model: "big" });
   expect(Pretend.all.at(-1)!.o.model.id).toBe("big");
@@ -152,7 +152,7 @@ test("Esc ends one that is waited for; a message lets go of it; task_stop ends i
   expect(moved.text).toStartWith("The user wrote a message, so helper a2 goes on in the background. It has NOT finished.");
   expect(moved.details.agent.line).toContain("Goes on in the background as a2");
   expect(t.status.at(-1)).toContain("1");
-  expect(t.call({ prompt: "more", id: "a2" })).rejects.toThrow("Helper a2 is still at work.");
+  expect(moved.text).toContain('If the message changes that task, tell the helper: call agent with id "a2".');
   expect((await t.call({ id: "a2" }, { name: "task_stop" })).text).toStartWith("Stopped helper a2 after 0 steps");
   expect((await t.call({ id: "a2" }, { name: "task_stop" })).text).toBe("Helper a2 isn't at work any more: it was stopped.");
   expect(t.call({ id: "a9" }, { name: "task_stop" })).rejects.toThrow('There is no helper "a9"');
@@ -161,6 +161,33 @@ test("Esc ends one that is waited for; a message lets go of it; task_stop ends i
   expect(Pretend.all.at(-1)!.o.sessionManager).toBe(Pretend.all.at(-2)!.o.sessionManager);
   expect(t.call({ prompt: "more", id: "a7" })).rejects.toThrow("There are: a1 (p), a2 (more)");
   expect(t.call({ prompt: " " })).rejects.toThrow("prompt is empty");
+});
+
+test("one at work is corrected: by the model with its id, by the user, who is quoted with the answer", async () => {
+  const t = make();
+  let go!: () => void;
+  Pretend.model = async (s, p) => { if (p !== "p") return s.says(`did ${p}`); await new Promise<void>((r) => { go = r; }); s.says(`read ${s.reads().join(" and ")}`); };
+  await t.call({ prompt: "p", run_in_background: true });
+  await until(() => go);
+  const r = await t.call({ prompt: "only src", id: "a1", agent: "nobody" });
+  expect(r.text).toBe("Told helper a1. It reads it after the step it's at, and goes on with its task. You get a message with its answer.");
+  expect(r.details.agent.line).toBe("○ Told a1: it reads it after this step (/ps)");
+  expect(t.agents.tellByUser(t.agents.helpers.get("a1")!, "and docs", "hic")).toBeUndefined();
+  expect(Pretend.all[0]!.agent.steeringMode).toBe("all");
+  go();
+  await until(() => t.sent.length === 1);
+  expect(t.sent[0]!.m.content).toContain('Task: p\nWhile it worked, the user wrote to it: "and docs"');
+  expect(t.sent[0]!.m.content).toEndWith("read only src and and docs");
+  expect(t.agents.tellByUser(t.agents.helpers.get("a1")!, "late", "pi")).toBe("over");
+  // Asked again, it's a task of its own.
+  expect((await t.call({ prompt: "q", id: "a1" })).text).toStartWith("did q\n");
+  // One that waits for its turn has no session yet.
+  Pretend.model = async (s, p) => { if (p === "last") s.says(s.reads().join()); else await s.waits(); };
+  for (const prompt of ["1", "2", "3", "last"]) await t.call({ prompt, run_in_background: true });
+  expect((await t.call({ prompt: "early", id: "a5" })).text).toContain("It reads it when its turn comes, together with its task.");
+  await t.agents.stopByUser(t.agents.helpers.get("a2")!);
+  await until(() => t.agents.helpers.get("a5")!.state === "done");
+  expect(t.agents.helpers.get("a5")!.answer).toBe("early");
 });
 
 test("the user stops one in the background: the model is told, not woken; a failure wakes it", async () => {

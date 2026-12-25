@@ -28,12 +28,12 @@ test("in the conversation: one or two quiet lines, opened its last steps and wha
 
 test("/ps has both, the newest that is at work first; opened it shows the steps, and x twice ends it", async () => {
   const program: Program = { id: "bg-1", command: "npm run dev", cwd: "/", started: now - 60_000, log: "/tmp/x.log", child: undefined as never };
-  const h = helper(), done = over({ id: "a2", state: "done", prompt: "Other" }), stopped: string[] = [], read: string[] = [];
+  const h = helper(), wrote: string[] = [], done = over({ id: "a2", state: "done", prompt: "Other" }), stopped: string[] = [], read: string[] = [];
   let closed = false;
   const view = psView({
     theme: { fg: (_: string, t: string) => t, bold: (t: string) => t } as never, rows: () => 40, list: () => [program, h, done], redraw: () => {}, done: () => { closed = true; }, stop: async (x) => { stopped.push(x.id); return true; },
     read: (x) => { read.push(x.id); return look.stepsText([{ kind: "user", id: "u", at: 1, text: "The task", images: 0, from: "pi" }, { kind: "tool", id: "t", at: 2, name: "read", tool: "read", what: "a.ts", state: "ok" }, { kind: "text", id: "x", at: 3, text: "Found" }]); },
-    tree: () => [], steps: () => undefined, stopPart: async () => true,
+    tree: () => [], steps: () => undefined, stopPart: async () => true, write: (id, text) => { wrote.push(`${id} ${text}`); return text === "xm" ? "over" : undefined; },
     keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) },
   });
   const shown = () => view.render(100).join("\n");
@@ -41,6 +41,17 @@ test("/ps has both, the newest that is at work first; opened it shows the steps,
   expect(shown().match(/(a1|bg-1|a2) /g)).toEqual(["a1 ", "bg-1 ", "a2 "]);
   expect(shown()).toContain("4 steps, 42 s, 51k tokens: bash grep");
   expect(shown()).toContain("steps");
+  view.handleInput("m");
+  for (const k of ["x", "m"]) view.handleInput(k);
+  expect(shown()).toMatch(/Message to a1\. It reads it after[^]*> xm\n[^]*confirm send {2}cancel back/);
+  view.handleInput("confirm");
+  expect(shown()).toMatch(/> xm\n[^]*a1 isn't at work any more, so nothing was sent/);
+  view.handleInput("j");
+  view.handleInput("confirm");
+  expect([wrote, stopped, shown().includes("Message to")]).toEqual([["a1 xm", "a1 xmj"], [], false]);
+  view.handleInput("m");
+  view.handleInput("cancel");
+  expect(shown()).toContain("m write");
   view.handleInput("confirm");
   expect(shown()).toMatch(/Task: The task[^]*✓ read a\.ts[^]*Found/);
   view.handleInput("x");

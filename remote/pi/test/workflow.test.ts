@@ -304,7 +304,7 @@ test("/ps: the tree, a helper of it with its steps, back again, and x for the on
   const f = t.flows.running!, stopped: string[] = [];
   for (const width of [60, 100]) {
     const view = psView({ theme: { fg: (_: string, x: string) => x, bold: (x: string) => x } as never, rows: () => 24, list: () => [f], redraw: () => {}, done: () => {}, stop: async (x) => { stopped.push(x.id); return true; }, read: () => look.flowText(f), tree: (x) => treeOf(x).tree,
-      steps: (id) => { const h = t.agents.helpers.list().find((x) => x.id === id); return h && look.stepsText(t.agents.helpers.items(h)); }, stopPart: async (_, n) => { stopped.push(n); return true; }, keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) } });
+      steps: (id) => { const h = t.agents.helpers.list().find((x) => x.id === id); return h && look.stepsText(t.agents.helpers.items(h)); }, stopPart: async (_, n) => { stopped.push(n); return true; }, write: () => undefined, keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) } });
     const shown = () => { const all = view.render(width); expect(all.length).toBeLessThanOrEqual(24); expect(all.every((l) => Bun.stringWidth(l) <= width)).toBe(true); return all.join("\n"); };
     expect(shown()).toContain("confirm tree");
     view.handleInput("confirm");

@@ -4,7 +4,7 @@ export type ToolKind = "run" | "read" | "edit" | "write" | "list" | "find" | "se
 export interface Source { title: string; url: string; text?: string; date?: string }
 
 export type Item = { id: string; at: number; cut?: boolean } & (
-  | { kind: "user"; text: string; images: number; from: "pi" | "hic"; /** What was typed in HIC, if pi made more of it: a skill or a prompt template. */ typed?: string; /** Names of files that were sent along, besides the images. */ files?: string[] }
+  | { kind: "user"; text: string; images: number; from: "pi" | "hic"; /** What was typed in HIC, if pi made more of it: a skill or a prompt template. */ typed?: string; /** Names of files that were sent along, besides the images. */ files?: string[]; /** To a helper that works, and it hasn't read it yet. */ waits?: true }
   | { kind: "text"; text: string; open?: boolean }
   | { kind: "thinking"; text: string; open?: boolean; ms?: number }
   | {

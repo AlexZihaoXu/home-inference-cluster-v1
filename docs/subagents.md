@@ -9,7 +9,7 @@ it: "use three helpers to look through the logs of these services".
 
 - **In the conversation** a helper has one or two lines: what it's doing now, its steps, time and tokens. `ctrl+o` opens its last steps and its
   whole answer.
-- **`/ps`** lists the helpers beside the commands in the background. Enter shows what one did, `x` twice stops it. While some work, the status line
+- **`/ps`** lists the helpers beside the commands in the background. Enter shows what one did, `x` twice stops it, `m` writes to it. While some work, the status line
   has `2 running`.
 - **On HIC's Code page,** in a shared session: the same, live ([remote-sessions.md](remote-sessions.md)).
 - **3 work at once,** the rest wait for their turn, in order. Up to 20 can work or wait.
@@ -17,6 +17,8 @@ it: "use three helpers to look through the logs of these services".
 - **Writing a message** while pi waits for a helper lets go of it, so pi reads your message at once. The helper goes on in the background.
 - **Esc** stops the helper that pi waits for. Those in the background go on; stop them in `/ps`, or tell pi.
 - **Asking more:** pi can ask the last 20 helpers again. They still know what they did, also one that was stopped.
+- **Correcting one that is at work:** tell pi, or write to the helper yourself, with `m` in `/ps` or on the Code page. It reads your message after the
+  step it's at and goes on; nothing begins again. pi is told what you wrote, together with the answer. From 1.17.0.
 - **`/reload`** stops helpers that work. pi is told, and can let each go on where it was.
 - **When pi closes,** also with `/new` and `/resume`, all are stopped and what they knew is gone. Open the session again and it says which ones.
 - **What they use** is in pi's totals (`/session`, and the line at the bottom).
@@ -36,7 +38,20 @@ A helper has the tools that the main session has at that moment, those of your o
 
 Two helpers that change the same files would get into each other's way. pi is told not to do that, but nothing prevents it.
 
-## Your own kinds of helpers
+## Kinds of helpers
+
+pi chooses one of these when it fits, or when you name it ("let a reviewer look at this change"):
+
+| Kind | For | Its tools |
+|---|---|---|
+| `scout` | Finding where something is and how it hangs together. Thinks little, so it's quick | `read`, `grep`, `find`, `ls` |
+| `reviewer` | Looking for real mistakes in a change, a plan or code | the same and `bash` |
+| `second-opinion` | Thinking a decision or a hard problem through again, and saying what speaks against it | the same, `bash`, and the web if pi has it |
+
+They're told to change nothing. `scout` also has no tool for it; the other two have `bash`, for `git diff` and tests, so for them it's only an
+instruction. A file of yours with the same name is used instead.
+
+### Your own
 
 A Markdown file in `~/.pi/agent/agents/` makes a kind that pi can choose by its name. Files written for other packages mostly work as they are.
 

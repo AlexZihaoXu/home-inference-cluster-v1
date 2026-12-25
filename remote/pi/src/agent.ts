@@ -10,7 +10,7 @@ import {
 import { Kinds, type Kind } from "./agents.ts";
 import { NEWS, type Post, type Said } from "./background.ts";
 import type { Computer } from "./computer.ts";
-import { Helpers, isOver, type HandedHelpers, type Helper, type Order, type Session } from "./helpers.ts";
+import { Helpers, isOver, type HandedHelpers, type Helper, type Order, type Session, type Told } from "./helpers.ts";
 import type { Entry } from "./items.ts";
 import * as look from "./look.ts";
 import * as tell from "./tell.ts";
@@ -168,6 +168,9 @@ export class AgentTool {
     return done;
   }
 
+  /** By the user, who writes to one at work. The model hears of it with the answer. */
+  tellByUser(h: Helper, text: string, from: "pi" | "hic"): "over" | "many" | undefined { return this.helpers.tell(h, text, from); }
+
   // ---- the tool ----
 
   private place(c: ExtensionContext) {
@@ -194,18 +197,24 @@ export class AgentTool {
     if (!this.on) throw new Error("Helpers are off.");
     if (typeof a.prompt !== "string" || !a.prompt.trim()) throw new Error("prompt is empty: write the helper's whole task into it.");
     const { helpers } = this, before = a.id?.trim() ? helpers.get(a.id) : undefined;
+    if (before && !isOver(before)) return this.correct(before, a.prompt);
     if (a.id?.trim() && !before?.memory) throw new Error(tell.noHelper(a.id.trim(), helpers.list().filter((h) => h.memory)));
-    if (before && !isOver(before)) throw new Error(tell.stillWorks(before));
     const make = await this.recipe(a, before, c);
     if (signal?.aborted) throw new Error("Aborted");
     // Another call may have asked the same one meanwhile.
-    if (before && !isOver(before)) throw new Error(tell.stillWorks(before));
+    if (before && !isOver(before)) return this.correct(before, a.prompt);
     if (helpers.full) throw new Error(tell.tooManyHelpers(helpers.running().length));
     const order = { prompt: a.prompt, call, name: make.kind?.name, background: a.run_in_background === true, make: make.session };
     if (before) helpers.again(before, order);
     const h = before ?? helpers.start(order);
     if (order.background) return this.say(h, tell.working(h), look.helperLine(h));
     return this.wait(h, signal, update);
+  }
+  /** It's at work: it reads it on the way. */
+  private correct(h: Helper, text: string): Result {
+    const no = this.helpers.tell(h, text, "model" satisfies Told["from"]);
+    if (no) throw new Error(no === "many" ? tell.unread(h) : tell.isStopping(h));
+    return this.say(h, tell.corrected(h), look.helperTold(h));
   }
   private say(h: Helper, text: string, line?: string): Result { return { content: [{ type: "text", text }], details: { agent: look.drawn(h, line) } }; }
 
@@ -282,7 +291,9 @@ export class AgentTool {
       cwd, agentDir, modelRuntime: await this.runtime(c), model: { ...model, contextWindow: Math.min(model.contextWindow, CONTEXT) }, thinkingLevel: (kind?.thinking ?? c.thinkingLevel) as never,
       tools: tools.map((t) => t.name as string), customTools: tools as never, resourceLoader: loader, sessionManager: memory, settingsManager: settings,
     });
-    return { subscribe: (f) => session.subscribe(f as never), prompt: (text) => session.prompt(text, { expandPromptTemplates: false }), abort: () => session.abort(), dispose: () => session.dispose() };
+    // Several that wait are read together.
+    session.agent.steeringMode = "all";
+    return { subscribe: (f) => session.subscribe(f as never), prompt: (text) => session.prompt(text, { expandPromptTemplates: false }), steer: (text) => session.agent.steer({ role: "user", content: [{ type: "text", text }], timestamp: Date.now() }), unsteer: () => session.agent.clearSteeringQueue(), abort: () => session.abort(), dispose: () => session.dispose() };
   }
   /** The main session's own: with its providers, ours among them, and its keys. */
   private async runtime(c: ExtensionContext): Promise<ModelRuntime> {

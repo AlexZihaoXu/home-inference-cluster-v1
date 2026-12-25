@@ -214,7 +214,7 @@ export const agent = (kinds: readonly string[]) => ({
       agent: { type: "string", description: kinds.length > 0 ? `Which kind of helper, if one fits. ${kinds.join(". ")}` : "Which kind of helper, only if the user names one" },
       model: { type: "string", description: "Another model, only if the user asks for it" },
       run_in_background: { type: "boolean", description: "Set to true to go on with something else meanwhile. You get a message with its answer." },
-      id: { type: "string", description: 'To ask an earlier helper more, for example "a1". It still knows its work.' },
+      id: { type: "string", description: 'To ask an earlier helper more, or to correct one that is still at work, for example "a1". It still knows its work.' },
     },
     required: ["prompt"],
   },
@@ -223,6 +223,7 @@ export const agent = (kinds: readonly string[]) => ({
 /** What a helper is told besides pi's own prompt. */
 export const HELPER = `You are a helper. Another agent gave you one task and waits for your answer. It sees only your last message, nothing else of what you do or write.
 - Do what the task says and no more. Nobody can answer questions: if something is unclear, choose what fits best and say so.
+- If you get another message while you work, it adds to your task or corrects it. Follow it and go on; don't begin again. Your answer is still one, for all of it.
 - Your last message is the answer. Put in all that was asked for: what you found with file paths and line numbers, what you changed, and what you couldn't do or aren't sure of. No introduction.`;
 
 const ANSWER = 16_000;
@@ -234,11 +235,15 @@ const more = (h: Helper) => `To ask it more, call agent with id "${h.id}".`;
 const words = (h: Helper) => h.answer !== undefined && `The last that it wrote:\n${cut(h)}`;
 export const taskOf = (h: Pick<Helper, "prompt" | "label">, most = 200) => oneLine(h.label ?? h.prompt, most);
 
+/** What the user wrote to it on the way: whoever gave it its task doesn't know. */
+const meanwhile = (h: Helper) => { const all = (h.told ?? []).filter((t) => t.from !== "model").map((t) => `"${oneLine(t.text, 500)}"`); return all.length > 0 && `While it worked, the user wrote to it: ${all.join(", ")}`; };
+
 /** Of one that somebody waited for. */
 export function result(h: Helper): string {
-  if (h.state === "done") return `${cut(h)}\n\n[Helper ${h.id}: ${effort(h)}. ${more(h)}]`;
-  if (h.state === "failed") return join(`Helper ${h.id} failed after ${effort(h)}: ${h.error}`, words(h), `${more(h)} Or do the work yourself.`);
-  return join(`The user stopped helper ${h.id} after ${effort(h)}. Its task is NOT done.`, words(h));
+  const said = meanwhile(h);
+  if (h.state === "done") return `${said ? `[${said}]\n\n` : ""}${cut(h)}\n\n[Helper ${h.id}: ${effort(h)}. ${more(h)}]`;
+  if (h.state === "failed") return join(`Helper ${h.id} failed after ${effort(h)}: ${h.error}`, said, words(h), `${more(h)} Or do the work yourself.`);
+  return join(`The user stopped helper ${h.id} after ${effort(h)}. Its task is NOT done.`, said, words(h));
 }
 const MESSAGE = "You get a message with its answer.";
 export const working = (h: Helper) => join(
@@ -246,10 +251,10 @@ export const working = (h: Helper) => join(
   `${MESSAGE} Do not wait for it, and do not do its work yourself. Go on with something else, or end your turn.`);
 export const letGo = (h: Helper) => join(
   `The user wrote a message, so helper ${h.id} goes on in the background. It has NOT finished.`,
-  `Read the user's message first. Do not give its task to another helper. ${MESSAGE}`);
+  `Read the user's message first. Do not give its task to another helper. If the message changes that task, tell the helper: call agent with id "${h.id}". ${MESSAGE}`);
 /** Of one in the background, when it's over. */
 export function helperNews(h: Helper): string {
-  const task = `Task: ${taskOf(h)}`;
+  const said = meanwhile(h), task = join(`Task: ${taskOf(h)}`, said);
   if (h.state === "done") return join(`Helper ${h.id} is done (${effort(h)}). ${more(h)}`, task, `Its answer (written by the helper, not by the user):\n${cut(h)}`);
   if (h.by === "reload") return join(`Helper ${h.id} was stopped after ${effort(h)}, as pi loaded its packages again (/reload). Its task is NOT done.`, task, `It still knows its work: to let it go on, call agent with id "${h.id}".`);
   return join(`Helper ${h.id} failed after ${effort(h)}: ${h.error}`, task, words(h), more(h));
@@ -259,7 +264,10 @@ export const helperOver = (h: Helper) => `Helper ${h.id} isn't at work any more:
 export const helperByUser = (h: Helper) => `[The user stopped helper ${h.id}. Its task is not done: ${taskOf(h)}]`;
 export const helpersClosed = (all: readonly { id: string; task: string }[]) => `[When pi was closed, ${all.length === 1 ? "this helper was" : "these helpers were"} stopped]\n${all.map((h) => `- ${h.id}: ${h.task}`).join("\n")}\nWhat ${all.length === 1 ? "it" : "they"} knew is gone. Start a new one if the work is still needed.`;
 export const noHelper = (id: string, all: readonly Helper[]) => `There is no helper "${id.slice(0, 40)}" any more. ${all.length > 0 ? `There are: ${all.map((h) => `${h.id} (${taskOf(h, 60)})`).join(", ")}` : "Start a new one, without id"}`;
-export const stillWorks = (h: Helper) => `Helper ${h.id} ${h.state === "waiting" ? "still waits for its turn" : "is still at work"}. ${MESSAGE} Ask it more after that, or stop it with task_stop.`;
+/** To one that is still at work. */
+export const corrected = (h: Helper) => `Told helper ${h.id}. ${h.state === "waiting" ? "It reads it when its turn comes, together with its task." : "It reads it after the step it's at, and goes on with its task."} ${h.background ? MESSAGE : "Its answer comes from the call that gave it its task."}`;
+export const isStopping = (h: Helper) => `Helper ${h.id} is being stopped, so it can't be told anything now. Call agent with its id again when it has ended.`;
+export const unread = (h: Helper) => `Helper ${h.id} hasn't read your last messages yet. Wait until it has, or stop it with task_stop.`;
 export const tooManyHelpers = (n: number) => `${n} helpers already work or wait for their turn, which is the most. Wait for their answers first.`;
 export const noKind = (name: string, all: readonly string[]) => `There is no kind of helper "${name.slice(0, 60)}". ${all.length > 0 ? `There are: ${all.join(", ")}. ` : ""}Leave agent out for a normal helper.`;
 export const notAgreed = (name: string) => `The user doesn't want to use this project's own kinds of helpers, so "${name.slice(0, 60)}" can't be used. Leave agent out for a normal helper.`;
@@ -273,7 +281,7 @@ export const WORKFLOW = {
 
 The script is the body of an async function. It can't read files, run commands, import or wait: only helpers can. Return the result, not everything.
 
-- \`agent(prompt, { label, schema })\`: a helper does the task and answers with text. It knows nothing of this conversation or of other helpers: put all it needs into \`prompt\`. With \`schema\` (JSON Schema, type object) the answer is such an object. Throws if the helper fails.
+- \`agent(prompt, { label, schema, agent })\`: a helper does the task and answers with text. It knows nothing of this conversation or of other helpers: put all it needs into \`prompt\`. \`agent\`: a kind of helper, such as "scout" to search or "reviewer" to check. With \`schema\` (JSON Schema, type object) the answer is such an object. Throws if the helper fails.
 - \`parallel([() => agent(...), ...])\`: together; answers in order, null for a failed one.
 - \`pipeline(items, step1, step2, ...)\`: each item goes through the steps on its own; a step gets (previous answer, item, index). null for a failed item.
 - \`phase(title)\`, \`log(text)\`: tell the user where it is.

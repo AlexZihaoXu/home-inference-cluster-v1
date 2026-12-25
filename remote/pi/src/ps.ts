@@ -1,7 +1,7 @@
-// /ps: the commands in the background, the helpers and the workflows, what they write and do, and ending one. A workflow opens as its tree, and
+// /ps: the commands in the background, the helpers and the workflows, what they write and do, writing to a helper, and ending one. A workflow opens as its tree, and
 // each helper in it can be opened too. look.ts has the words, treeview.ts the tree, view.ts the way it's laid out.
 
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { Input, truncateToWidth } from "@earendil-works/pi-tui";
 import { flowOver, isFlow, type Flow } from "./flows.ts";
 import { isOver, type Helper } from "./helpers.ts";
 import * as look from "./look.ts";
@@ -23,20 +23,26 @@ export interface PsOptions {
   list: () => Shown[]; read: (p: Shown) => string; stop: (p: Shown) => Promise<boolean>;
   /** Of a workflow: its tree, what one of its helpers did (undefined: that's gone), and ending only that one. */
   tree: (f: Flow) => TreeNode[]; steps: (id: string) => string | undefined; stopPart: (f: Flow, node: string) => Promise<boolean>;
+  /** Tells a helper at work something more; or why not. */
+  write: (id: string, text: string) => string | undefined;
   redraw: () => void; done: () => void;
 }
 
 export function psView(o: PsOptions) {
   /** `open`: what one wrote or did is on the screen; `inside`: the tree of the marked workflow is, or was before that; `node`: the marked helper in it, or the workflow itself. */
   let at: Shown | undefined, open = false, inside = false, node: string | undefined, up = 0, sure = false, problem = "";
+  /** A message to a helper is being written. */
+  let writes: { to: string; input: Input } | undefined;
   const newest = () => o.list().slice().reverse().sort((a, b) => Number(over(a)) - Number(over(b)));
   const line = (width: number) => o.theme.fg("border", "─".repeat(Math.max(1, width)));
   const key = (id: string) => o.keys.getKeys(id).join("/");
   const chosen = () => { const all = newest(); if (!at || !all.includes(at)) { at = all[0]; inside = open = false; node = undefined; } return at; };
   const marked = (f: Flow): TreeNode | undefined => (node === undefined ? undefined : o.tree(f).find((n) => n.id === node));
-  const hints = (running: boolean, what: string): [string, string][] => (sure ? [["x", "again to stop it"], ["any other key", "keep it"]] : open
-    ? [["↑↓", "scroll"], ...(running ? [["x", "stop"] as [string, string]] : []), [key("tui.select.cancel"), "back"]]
-    : [["↑↓", "navigate"], [key("tui.select.confirm"), what], ...(running ? [["x", "stop"] as [string, string]] : []), [key("tui.select.cancel"), inside ? "back" : "close"]]);
+  /** Whom one could write to: the marked helper, if it's at work. */
+  const reader = (p: Shown | undefined, n: TreeNode | undefined) => (n ? (works(n) && n.state !== "stopping" ? n.helper : undefined) : p && isHelper(p) && !isOver(p) && p.state !== "stopping" ? p.id : undefined);
+  const hints = (running: boolean, what: string, to: boolean): [string, string][] => (writes ? [[key("tui.select.confirm"), "send"], [key("tui.select.cancel"), "back"]] : sure ? [["x", "again to stop it"], ["any other key", "keep it"]] : open
+    ? [["↑↓", "scroll"], ...(to ? [["m", "write"] as [string, string]] : []), ...(running ? [["x", "stop"] as [string, string]] : []), [key("tui.select.cancel"), "back"]]
+    : [["↑↓", "navigate"], [key("tui.select.confirm"), what], ...(to ? [["m", "write"] as [string, string]] : []), ...(running ? [["x", "stop"] as [string, string]] : []), [key("tui.select.cancel"), inside ? "back" : "close"]]);
   /** What is free beside pi's own lines at the bottom: nothing of this may be out of sight. */
   const left = (used: number) => Math.max(3, o.rows() - 6 - used);
   const cut = (text: string, width: number) => truncateToWidth(text, Math.max(8, width), "…");
@@ -52,7 +58,7 @@ export function psView(o: PsOptions) {
   return {
     render(width: number): string[] {
       const p = chosen(), n = p && inside && isFlow(p) ? marked(p) : undefined;
-      const end = [...(problem ? ["", ...draw(look.problem(problem), width, o.theme)] : []), "", ...draw(look.keys(p ? hints(n ? works(n) : !over(p), inside ? (n ? "steps" : "all it said") : isFlow(p) ? "tree" : isHelper(p) ? "steps" : "output") : [[key("tui.select.cancel"), "close"]]), width, o.theme), "", line(width)];
+      const end = [...(writes ? ["", ...draw(look.writeTo(writes.to), width, o.theme), ...writes.input.render(width - 2).map((l) => `  ${l}`)] : []), ...(problem ? ["", ...draw(look.problem(problem), width, o.theme)] : []), "", ...draw(look.keys(p ? hints(n ? works(n) : !over(p), inside ? (n ? "steps" : "all it said") : isFlow(p) ? "tree" : isHelper(p) ? "steps" : "output", reader(p, n) !== undefined) : [[key("tui.select.cancel"), "close"]]), width, o.theme), "", line(width)];
       if (!p) return [line(width), "", ...draw(look.nothingRuns(), width, o.theme), ...end];
       if (open) {
         const room1 = Math.min(72, width - 4), text = n ? o.steps(n.helper ?? "") : o.read(p);
@@ -73,13 +79,19 @@ export function psView(o: PsOptions) {
       const p = chosen(), n = p && inside && isFlow(p) ? marked(p) : undefined, was = sure;
       sure = false;
       problem = "";
+      if (writes) {
+        if (o.keys.matches(data, "tui.select.cancel")) writes = undefined; else writes.input.handleInput(data);
+        o.redraw();
+        return;
+      }
       if (was && data !== "x") { o.redraw(); return; }
       if (o.keys.matches(data, "tui.select.cancel")) {
         if (open) { open = false; up = 0; } else if (inside) { inside = false; node = undefined; } else { o.done(); return; }
       } else if (p && data === "x" && (n ? works(n) : !over(p))) {
         if (!was) sure = true;
         else void (n ? o.stopPart(p as Flow, n.id) : o.stop(p)).then((ok) => { if (!ok) problem = `${n?.helper ?? p.id} couldn't be stopped`; o.redraw(); });
-      } else if (p && (o.keys.matches(data, "tui.select.up") || data === "k")) step(-1);
+      } else if (data === "m" && reader(p, n) !== undefined) write(reader(p, n)!);
+      else if (p && (o.keys.matches(data, "tui.select.up") || data === "k")) step(-1);
       else if (p && (o.keys.matches(data, "tui.select.down") || data === "j")) step(1);
       else if (p && o.keys.matches(data, "tui.select.pageUp")) step(-10);
       else if (p && o.keys.matches(data, "tui.select.pageDown")) step(10);
@@ -87,6 +99,17 @@ export function psView(o: PsOptions) {
       o.redraw();
     },
   };
+  function write(to: string): void {
+    const input = new Input();
+    input.focused = true;
+    input.onSubmit = (text) => {
+      if (!text.trim()) return;
+      const why = o.write(to, text.trim());
+      // What was written stays until it's sent.
+      if (why === undefined) { writes = undefined; up = 0; } else problem = look.notWritten(to, why);
+    };
+    writes = { to, input };
+  }
   function step(by: number): void {
     if (open) { up = Math.max(0, up - by); return; }
     const to = (i: number, n: number) => Math.max(0, Math.min(n - 1, i + by));

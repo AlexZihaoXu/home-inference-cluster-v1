@@ -340,7 +340,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     // A workflow has a line of its own.
     helpers: { count: () => agents.helpers.running().filter((h) => !h.workflow).length, stop: (id) => workflows.stopById(id) ?? agents.stopById(id) },
   });
-  const follow = new Follow({ helpers: agents.helpers, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, itemOf: (call) => feed?.itemOf(call), stop: (h) => agents.stopByUser(h), flows: () => workflows.list(), stopFlow: (f) => workflows.stopByUser(f), kept: (id) => workflows.steps(id) });
+  const follow = new Follow({ helpers: agents.helpers, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, itemOf: (call) => feed?.itemOf(call), stop: (h) => agents.stopByUser(h), write: (h, text) => agents.tellByUser(h, text, "hic"), flows: () => workflows.list(), stopFlow: (f) => workflows.stopByUser(f), kept: (id) => workflows.steps(id) });
   const watch = new Watch({ programs: background.programs, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, stop: (p) => background.stopByUser(p), follow, helpers: () => agents.on });
   const browse = new Browse({ root: () => ctx!.cwd, say: (m) => share?.say(m), secrets: () => hidden });
   const tree = new Trees({ root: () => ctx!.cwd, say: (m) => share?.say(m) }), finder = new Finder({ root: () => ctx!.cwd });
@@ -371,7 +371,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     return blockView([...look.newsBlock(said), ...(more.length > 0 ? [null, ...more.map((l) => (l ? { parts: [{ text: l, role: "dim" as const }] } : null))] : [])], theme as unknown as Theme) as never;
   });
   pi.registerCommand("ps", {
-    description: "Commands in the background, helpers and workflows: see what they do, stop them",
+    description: "Commands in the background, helpers and workflows: see what they do, write to a helper, stop them",
     handler: async (_args: string, c: ExtensionCommandContext) => {
       ctx = c;
       const began = (x: Shown) => (!isFlow(x) && isHelper(x) ? x.asked : x.started);
@@ -383,7 +383,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           tick = setInterval(redraw, 1000);
           background.redraw = redraw;
           return psView({ theme: theme as unknown as Theme, keys: keys as never, rows: () => tui.terminal.rows, list, read: (x) => (isFlow(x) ? look.flowText(x) : isHelper(x) ? look.stepsText(agents.helpers.items(x)) : background.programs.read(x)), stop, redraw, done: () => done(),
-            tree: (f) => treeOf(f, undefined, 5000, 10_000_000).tree, stopPart: (f, node) => workflows.stopPart(f, node),
+            tree: (f) => treeOf(f, undefined, 5000, 10_000_000).tree, stopPart: (f, node) => workflows.stopPart(f, node), write: (id, text) => { const h = agents.helpers.get(id); return h ? agents.tellByUser(h, text, "pi") : "over"; },
             steps: (id) => { const h = agents.helpers.list().find((x) => x.id === id), items = h ? agents.helpers.items(h) : workflows.steps(id)?.items; return items && look.stepsText(items); } }) as never;
         }).finally(() => { clearInterval(tick); background.redraw = undefined; });
         return;

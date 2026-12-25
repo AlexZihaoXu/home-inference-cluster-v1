@@ -21,7 +21,7 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/pattern.ts` | what they look for: regular expressions with a time limit, as pi has one thread |
 | `src/agent.ts`, `helpers.ts` | helpers ([docs](../../docs/subagents.md)): the tool `agent` and the session behind each; and whose turn it is, how far each is, ending one |
 | `src/workflow.ts`, `sandbox.ts`, `flows.ts`, `treeview.ts` | workflows ([docs](../../docs/workflows.md)): the tool `workflow`; the script in pi's own sandbox; how far each is, with its tree; and that tree in the terminal |
-| `src/agents.ts` | the files that say what kinds of helpers there are, and whether a project's may be used |
+| `src/agents.ts` | the kinds of helpers: three of ours, and those from files; whether a project's may be used |
 | `src/search.ts` | grep, find and ls for helpers, as commands that the main session's bash runs |
 | `src/wake.ts` | who wakes pi, so that two packages don't do it at once |
 | `src/tell.ts` | what the model reads about commands and helpers |

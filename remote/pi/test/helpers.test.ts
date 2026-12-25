@@ -105,3 +105,38 @@ test("all of them end at once, those that wait don't begin first; the oldest are
   expect([next.list().length, next.get(" A-32 ")!.id, next.get("bg-1")]).toEqual([20, "a32", undefined]);
   expect(next.start({ prompt: "p", call: "c", make: t.session }).id).toBe("a33");
 });
+
+test("told something on the way: shown as not read until it is, read before its turn, and never lost at the end", async () => {
+  let step!: () => void;
+  const t = make(async (s, task) => {
+    if (task !== "look") return s.says(`then ${task}`);
+    await new Promise<void>((r) => { step = r; });
+    s.reads();
+    await new Promise<void>((r) => { step = r; });
+    s.says("the answer");
+  });
+  const h = t.start("look"), last = () => t.helpers.items(h).filter((i) => i.kind === "user").map((i) => [i.text, i.from, i.waits]);
+  await sleep(5);
+  expect(t.helpers.tell(h, "only src", "hic")).toBeUndefined();
+  expect(last()).toEqual([["look", "pi", undefined], ["only src", "hic", true]]);
+  step();
+  await sleep(5);
+  expect(last()).toEqual([["look", "pi", undefined], ["only src", "hic", undefined]]);
+  // Just as it finishes: it goes on with it.
+  t.helpers.tell(h, "one more", "pi");
+  t.helpers.tell(h, "and this", "model");
+  step();
+  await t.helpers.wait(h);
+  expect(h).toMatchObject({ state: "done", answer: "then one more\n\nand this" });
+  expect(t.sessions[0]!.told).toEqual([]);
+  expect(h.told!.map((x) => x.from)).toEqual(["hic", "pi", "model"]);
+  expect(t.helpers.tell(h, "x", "pi")).toBe("over");
+  const w = t.start("look");
+  for (let i = 0; i < 10; i++) expect(t.helpers.tell(w, `${i}`, "pi")).toBeUndefined();
+  expect(t.helpers.tell(w, "x", "pi")).toBe("many");
+  const over = t.helpers.stop(w, "user");
+  expect(t.helpers.tell(w, "x", "pi")).toBe("over");
+  step();
+  await over;
+  expect([w.state, t.helpers.items(w).some((i) => i.kind === "user" && i.waits)]).toEqual(["stopped", false]);
+});

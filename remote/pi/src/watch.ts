@@ -95,6 +95,9 @@ export class Watch {
     return (await this.o.stop(p)) ? undefined : "stays";
   }
 
+  /** Only a helper can be told something. */
+  write(id: unknown, text: string): string | undefined { return Follow.is(id) && this.o.follow ? this.o.follow.write(id, text) : "unknown"; }
+
   // ---- output ----
 
   look(to: string, program: unknown): void {

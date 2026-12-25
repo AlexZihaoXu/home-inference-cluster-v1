@@ -19,6 +19,12 @@ export class Pretend {
   static all: Pretend[] = [];
   static model: (s: Pretend, task: string) => Promise<void> = async (s, t) => s.says(`did: ${t}`);
   o: Json; heard = new Set<(e: Json) => void>(); over = new AbortController(); disposed = false; n = 0;
+  /** What it was told, until its model reads it with `reads`. */
+  told: string[] = [];
+  agent = { steeringMode: "one-at-a-time", steer: (m: Json) => this.steer(m.content[0].text), clearSteeringQueue: () => this.unsteer() };
+  steer(text: string) { this.told.push(text); }
+  unsteer() { this.told = []; }
+  reads(): string[] { const all = this.told; this.told = []; for (const text of all) { const m = { role: "user", content: [{ type: "text", text }], timestamp: now() }; this.tell({ type: "message_start", message: m }); this.o.sessionManager.add(m); this.tell({ type: "message_end", message: m }); } return all; }
   constructor(o: Json) { this.o = o; Pretend.all.push(this); }
   subscribe(f: (e: Json) => void) { this.heard.add(f); return () => this.heard.delete(f); }
   tell(e: Json) { for (const f of this.heard) f(e); }
@@ -59,7 +65,9 @@ export const codemode = {
     try { await Promise.race([gone, runInContext(`(async () => {${code}\n})()`, world, { filename: "<input>" })]); return text("Script completed"); } catch (e) { return text(`Script error:\n${(e as Error).message}`); } finally { over.abort(); }
   },
 };
-mock.module("@earendil-works/pi-tui", () => ({ visibleWidth: (s: string) => s.length, wrapTextWithAnsi: (s: string) => [s], truncateToWidth: (s: string, n: number) => s.slice(0, n) }));
+/** pi's line to write in: what is typed comes at the end, and Enter sends. */
+class Input { value = ""; focused = false; onSubmit?: (s: string) => void; handleInput(d: string) { if (d === "confirm") this.onSubmit?.(this.value); else this.value += d; } render() { return [`> ${this.value}`]; } }
+mock.module("@earendil-works/pi-tui", () => ({ Input, visibleWidth: (s: string) => s.length, wrapTextWithAnsi: (s: string) => [s], truncateToWidth: (s: string, n: number) => s.slice(0, n) }));
 mock.module("@earendil-works/pi-coding-agent", () => ({
   CONFIG_DIR_NAME: ".pi", VERSION: "1.0.0-test",
   createCodemodeExtension: () => (pi: Json) => { pi.on("session_start", () => {}); pi.registerTool({ name: "codemode", execute: codemode.execute }); },

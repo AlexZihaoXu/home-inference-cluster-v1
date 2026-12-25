@@ -12,7 +12,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function make() {
   const helpers = new Helpers(), said: Json[] = [], all: Pretend[] = [], page = { open: true };
   const say = (m: Said) => { said.push(m as Json); };
-  const follow = new Follow({ helpers, say, open: () => page.open, secrets: () => ["the-very-secret-key"], itemOf: (c) => (c === "c1" ? "m5.0" : undefined), stop: (h) => helpers.stop(h, "user") });
+  const follow = new Follow({ helpers, say, open: () => page.open, secrets: () => ["the-very-secret-key"], itemOf: (c) => (c === "c1" ? "m5.0" : undefined), stop: (h) => helpers.stop(h, "user"), write: (h, text) => helpers.tell(h, text, "hic") });
   const programs = new Programs(), watch = new Watch({ programs, say, open: () => page.open, secrets: () => [], stop: async () => true, follow, helpers: () => true });
   helpers.on = { changed: (h, s) => follow.changed(h, s) };
   const make = async (h: Helper) => { const s = new Pretend({ sessionManager: (h.memory ??= new Memory()), customTools: ["read", "bash"].map((name) => ({ name, execute: async () => ({ content: [{ type: "text", text: "with the-very-secret-key in it" }] }) })) }); s.prompt = async () => { s.o.sessionManager.add({ role: "user", content: h.prompt }); await s.waits(); }; all.push(s); return s as unknown as Session; };
@@ -86,4 +86,17 @@ test("its steps: the whole list each time, only when it's different, until the p
   await t.helpers.stopAll("closed");
   await sleep(1100);
   expect(t.said.slice(n).filter((m) => m.t === "agent")).toEqual([]);
+});
+
+test("written to from a page: seen there at once, with secrets hidden; not one that is over, a command or one that isn't there", async () => {
+  const t = make(), h = t.start("look");
+  await sleep(5);
+  t.watch.look("L", "a1");
+  expect(t.watch.write("a1", "use the-very-secret-key")).toBeUndefined();
+  const { items } = t.steps("L").at(-1)!;
+  expect(items.at(-1)).toMatchObject({ kind: "user", from: "hic", waits: true, text: expect.not.stringContaining("the-very-secret-key") });
+  expect([t.watch.write("a9", "x"), t.watch.write("w1", "x"), t.watch.write("bg-1", "x"), t.watch.write({}, "x")]).toEqual(["unknown", "unknown", "unknown", "unknown"]);
+  await t.helpers.stop(h, "user");
+  expect(t.watch.write("a1", "x")).toBe("over");
+  t.watch.close();
 });

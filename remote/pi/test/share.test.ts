@@ -110,7 +110,7 @@ test("shared for the person whose key it is, and what they do from HIC gets into
 test("helpers: said that there can be some, and their list to a page that opens", async () => {
   const helpers = new Helpers(), programs = new Programs();
   let s!: Share;
-  const say = (m: any) => s.say(m), follow = new Follow({ helpers, say, open: () => true, secrets: () => [KEY], itemOf: () => undefined, stop: (h) => helpers.stop(h, "user") });
+  const say = (m: any) => s.say(m), follow = new Follow({ helpers, say, open: () => true, secrets: () => [KEY], itemOf: () => undefined, stop: (h) => helpers.stop(h, "user"), write: (h, text) => helpers.tell(h, text, "hic") });
   const made = share({ watch: new Watch({ programs, say, open: () => true, secrets: () => [KEY], stop: async () => true, follow, helpers: () => true }) });
   s = made.s;
   const hello = await server.until((m) => m.t === "hello");
@@ -127,6 +127,12 @@ test("helpers: said that there can be some, and their list to a page that opens"
   server.say({ t: "look", id: "L", program: "a1" });
   expect(await steps).toMatchObject({ to: "L", id: "a1", items: [{ kind: "user", text: expect.not.stringContaining(KEY) }] });
   expect(await made.answer({ t: "end", id: "e9", program: "a9" })).toMatchObject({ ok: false, why: "unknown" });
+  expect(hello.can).toContain("steer");
+  const tell = (id: string, text: unknown, program = "a1") => made.answer({ t: "tell", id, program, text });
+  expect(await tell("t1", "only \u001b[31msrc")).toMatchObject({ ok: true });
+  expect(await tell("t1", "only src")).toMatchObject({ ok: true }); // the same one again
+  expect(helpers.get("a1")!.told!.map((x) => [x.text, x.from])).toEqual([["only src", "hic"]]);
+  expect([await tell("t2", " "), await tell("t3", 5), await tell("t4", "x".repeat(64_001)), await tell("t5", "x", "a9")].map((a: any) => a.why)).toEqual(["empty", "empty", "long", "unknown"]);
   await helpers.stopAll("closed");
 });
 

@@ -119,9 +119,12 @@ export function agentResult(d: Drawn, open: boolean, answer: string): Block {
   return [...(over && steps.length > 0 ? [...steps, null] : steps), ...head, ...(over && said ? [null, ...said.split("\n").map((l) => (l.trim() ? text(l) : null))] : [])];
 }
 export const helperLine = (h: Helper): string => (h.state === "waiting" ? `○ Waits for its turn, in the background as ${h.id} (/ps)` : `● Works in the background as ${h.id} (/ps)`);
+export const helperTold = (h: Helper): string => `○ Told ${h.id}: ${h.state === "waiting" ? "it reads it when its turn comes" : "it reads it after this step"} (/ps)`;
 export const helperMoved = (h: Helper): string => `○ Goes on in the background as ${h.id}, so that pi reads your message (/ps)`;
 export const helperSaid = (h: Helper): string => `${helperMark(h.state).text} ${h.id}, ${taskOf(h, 60)}: ${helperEnd(drawn(h)).replace(/^./, (l) => l.toLowerCase())}`;
 export const helpersClosedLines = (all: readonly { id: string; task: string }[]): string[] => all.map((h) => `○ ${h.id}, ${oneLine(h.task, 60)}: stopped when pi closed`);
+export const writeTo = (id: string): Block => [muted(`Message to ${id}. It reads it after the step it's at.`)];
+export const notWritten = (id: string, why: string): string => (why === "many" ? `${id} hasn't read your last messages yet` : `${id} isn't at work any more, so nothing was sent`);
 /** Two rows in /ps, as a command has them. */
 export const helperRow = (h: Helper, chosen: boolean, room: number): Part[][] => [
   [part("accent", chosen ? "→ " : "  "), helperMark(h.state), part("muted", ` ${h.id.padEnd(5)} `), part(chosen ? "accent" : "text", taskOf(h, room))],
@@ -130,9 +133,9 @@ export const helperRow = (h: Helper, chosen: boolean, room: number): Part[][] =>
 export const oneHelper = (h: Helper, up: number, room = 60): Block => [{ mark: helperMark(h.state), parts: [part("muted", `${h.id}  `), part("text", taskOf(h, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : isOver(h) ? helperEnd(drawn(h)) : h.state === "waiting" ? helperNow(drawn(h)) : `Works: ${effort(h)}`), ...(h.name ? [dim(h.name)] : [])];
 /** What it did, as text: for /ps. */
 export function stepsText(items: readonly Item[]): string {
-  return items.flatMap((i) => {
+  return items.flatMap((i, n) => {
     switch (i.kind) {
-      case "user": return [`Task: ${i.text}`, ""];
+      case "user": return [...(n > 0 ? [""] : []), `${i.waits ? "Not read yet" : n > 0 ? "Told" : "Task"}: ${i.text}`, ""];
       case "text": return [i.text.trim(), ""];
       case "note": return [i.text, ""];
       case "tool": return [`${i.state === "error" ? "✗" : i.state === "ok" ? "✓" : "●"} ${stepLine(i)}`];
