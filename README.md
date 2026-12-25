@@ -31,3 +31,9 @@ chmod 600 ~/.config/inference-node/config.json   # then edit: keys, engine binar
 Tests: `go test ./...` (uses a fake engine; no GPU needed).
 
 In production the node runs as a systemd service: see [`docs/running-the-node.md`](docs/running-the-node.md).
+
+## Licence
+
+MIT, see [`LICENSE`](LICENSE). Some parts come from others and keep their own licences: [`web/server/NOTICE`](web/server/NOTICE),
+[`web/ui/src/components/ai-elements/LICENSE`](web/ui/src/components/ai-elements/LICENSE) and
+[`web/ui/src/components/icons/LICENSE`](web/ui/src/components/icons/LICENSE).

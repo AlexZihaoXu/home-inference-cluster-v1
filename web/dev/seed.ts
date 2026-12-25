@@ -3,8 +3,8 @@
 //
 // It signs in with SEED_EMAIL and SEED_PASSWORD (from the environment) and seeds that account.
 //
-//   bun web/dev/seed.ts http://100.100.1.3:8490          remove earlier seeded chats, then seed
-//   bun web/dev/seed.ts http://100.100.1.3:8490 --clear  only remove earlier seeded chats
+//   bun web/dev/seed.ts http://127.0.0.1:8490          remove earlier seeded chats, then seed
+//   bun web/dev/seed.ts http://127.0.0.1:8490 --clear  only remove earlier seeded chats
 //
 // Seeded chats are recognised by their titles (SEEDS below); nothing else is touched. The API can't
 // back-date chats, so they all get today's date.

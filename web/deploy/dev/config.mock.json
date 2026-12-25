@@ -1,6 +1,6 @@
 {
   "listen": { "host": "0.0.0.0", "port": 8480 },
-  "allowed_hosts": ["100.100.1.3:8490", "central.tail1234.ts.net:8490", "central:8490"],
+  "allowed_hosts": ["127.0.0.1:8490", "localhost:8490"],
   "node": { "url": "http://mock-node:8491", "key_file": "/run/secrets/node_key" },
   "data_dir": "/data",
   "ui_dir": "/app/public",

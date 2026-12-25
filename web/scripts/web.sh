@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Start and stop the web UI on central.
+# Start and stop the web UI on the central server.
 #
-#   scripts/web.sh start dev [--mock]   dev on 100.100.1.3:8490 (--mock: with the mock node)
+#   scripts/web.sh start dev [--mock]   dev on port 8490, on 127.0.0.1 or the address in deploy/dev/.env
+#                                       (--mock: with the mock node; config.mock.local.json goes before config.mock.json)
 #   scripts/web.sh start prod           prod on 127.0.0.1:8480, with the keys in secrets/prod/
 #                                       both with the converter, which reads documents (docs/web-documents.md), Python
 #                                       (docs/python.md) and the voice that reads aloud (docs/read-aloud.md)
@@ -78,6 +79,7 @@ start() {
     if [ "$mock" = "--mock" ]; then
       ensure_mock_key
       export WEB_CONFIG_FILE=config.mock.json WEB_NODE_KEY=dev-mock-node.key
+      [ ! -f "$web/deploy/dev/config.mock.local.json" ] || export WEB_CONFIG_FILE=config.mock.local.json
       profile=(--profile mock)
     else
       [ -f "$web/deploy/dev/config.node.json" ] || die "no deploy/dev/config.node.json (copy config.node.example.json), or use --mock"
@@ -156,5 +158,5 @@ case "${1:-}" in
   reset-password) reset_password "${2:-}" "${3:-}" ;;
   allow-people) allow_people "${2:-}" ;;
   backup) backup "${2:-}" ;;
-  *) sed -n '2,17p' "$0"; exit 2 ;;
+  *) sed -n '2,18p' "$0"; exit 2 ;;
 esac

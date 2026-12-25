@@ -1,4 +1,5 @@
-# Dev: plain HTTP on the Tailscale address only (100.100.1.3:8490). Started by scripts/web.sh.
+# Dev: plain HTTP, on this machine only (127.0.0.1:8490). Started by scripts/web.sh. For another address, such as the one that the
+# machine has in Tailscale: WEB_DEV_ADDRESS=... in deploy/dev/.env, and that address in allowed_hosts of the config.
 name: inference-v1-web-dev
 
 x-hardening: &hardening
@@ -26,7 +27,7 @@ services:
       VOICE_URL: http://voice:8494
     networks: [default, documents, python, voice]
     ports:
-      - "100.100.1.3:8490:8480"
+      - "${WEB_DEV_ADDRESS:-127.0.0.1}:8490:8480"
     volumes:
       - web-dev-data:/data
       - ./${WEB_CONFIG_FILE:-config.mock.json}:/config/config.json:ro

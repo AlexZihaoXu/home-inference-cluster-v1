@@ -29,4 +29,5 @@ dist/
 
 # Web app: machine-local configs (made on the server from the *.example.json files)
 /web/deploy/dev/config.node.json
+/web/deploy/dev/config.mock.local.json
 /web/deploy/prod/config.json

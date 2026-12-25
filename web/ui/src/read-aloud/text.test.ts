@@ -104,7 +104,7 @@ describe("pieces", () => {
     expect(p.slice(-3)).toEqual([{ text: "Food.", pause: 0.5 }, { text: "Bread. Milk. Eggs.", pause: 0.5 }, { text: "That is all.", pause: 0.5 }]);
   });
   test("each is made before the one before it has been heard, at the measured speed", () => {
-    // On central with two processors: 0.17 s and 0.0245 s a letter to make, 17.5 letters a second to say.
+    // On our server with two processors: 0.17 s and 0.0245 s a letter to make, 17.5 letters a second to say.
     for (const md of [long, `${long} ${long}`, `Yes. ${long}`, `# Trip\n\n${long}`, "- One\n- Two\n- Three\n\n" + long, `Sure! Here it is.\n\n${long}`]) {
       let ready = 0, over = 0;
       for (const [i, p] of piecesOf(scriptOf(md).sentences).entries()) {
