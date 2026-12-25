@@ -1,7 +1,7 @@
 // A followed session: what its stream says, put together. No React here, so it can be tested with bun test.
 
 import { place } from "./running";
-import type { Command, Context, Ended, Gone, Item, NoteItem, Placed, SessionEvent, SessionState, UserItem, Waiting } from "./types";
+import type { Command, Context, Ended, Gone, Item, NoteItem, Placed, PlacedHelper, SessionEvent, SessionState, UserItem, Waiting } from "./types";
 
 export interface Live {
   /** Null until the first snapshot is complete. */
@@ -26,6 +26,10 @@ export interface Live {
   interrupt: boolean;
   /** The commands in the background; null: not known. */
   programs: Placed[] | null;
+  /** Its helpers; null: not known, or pi's package has none. */
+  helpers: PlacedHelper[] | null;
+  /** pi's package has helpers. */
+  agents: boolean;
   /** The slash commands; null: pi's package doesn't take any. */
   commands: Command[] | null;
   /** The messages from HIC that pi hasn't read yet, by its own word. */
@@ -38,7 +42,7 @@ export interface Live {
 }
 
 export const EMPTY: Live = {
-  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, replies: null, files: false, browse: null, interrupt: false, programs: null, commands: null, waits: [], gone: null, snaps: 0, coming: null,
+  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, replies: null, files: false, browse: null, interrupt: false, programs: null, helpers: null, agents: false, commands: null, waits: [], gone: null, snaps: 0, coming: null,
 };
 
 /** The newest are asked for most. */
@@ -137,6 +141,9 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
       case "programs":
         s = { ...s, programs: place(e.list ?? [], s.programs) };
         return;
+      case "agents":
+        s = { ...s, helpers: place(e.list ?? [], s.helpers) };
+        return;
       case "commands":
         s = { ...s, commands: e.list ?? [] };
         return;
@@ -147,7 +154,7 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
         s = { ...s, model: e.model === undefined ? s.model : e.model, level: e.level === undefined ? s.level : e.level, context: e.context === undefined ? s.context : e.context };
         return;
       case "replies":
-        s = { ...s, replies: e.allowed, files: e.files === true, browse: e.browse === true, interrupt: e.interrupt === true };
+        s = { ...s, replies: e.allowed, files: e.files === true, browse: e.browse === true, interrupt: e.interrupt === true, agents: e.agents === true, helpers: e.agents === true ? s.helpers : null };
         return;
       case "gone":
         s = { ...s, gone: e.why ?? "lost", coming: null, waits: [] };

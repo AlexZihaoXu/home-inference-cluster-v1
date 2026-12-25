@@ -1,0 +1,73 @@
+// pi's helpers: which step of the conversation is whose, and their words there. No React here, so it can be tested with bun test.
+
+import { runs } from "./running";
+import { merge } from "./session";
+import type { Helper, Item, PlacedHelper, Tool, ToolItem } from "./types";
+
+/** What pi does, in words: while it runs, done, and when it didn't work. */
+export const VERBS: Record<Exclude<Tool, "search" | "page">, [string, string, string]> = {
+  run: ["Running", "Ran", "Failed"],
+  read: ["Reading", "Read", "Couldn't read"],
+  edit: ["Editing", "Edited", "Couldn't edit"],
+  write: ["Writing", "Wrote", "Couldn't write"],
+  list: ["Listing files", "Listed files", "Couldn't list files"],
+  find: ["Looking for", "Looked for", "Couldn't look for"],
+  other: ["Using", "Used", "Didn't work"],
+};
+
+/** The step that gives a task to a helper. Only asked where pi's package has them: another tool could have this name. */
+export const isAsking = (i: Item): i is ToolItem => i.kind === "tool" && i.tool === "other" && i.name === "agent";
+
+/** Steps, where helpers that were asked one after the other are one. */
+export type Part<T extends Item> = { key: string; asked: ToolItem[] } | { key: string; step: T };
+export function partsOf<T extends Item>(steps: readonly T[], helpers: boolean): Part<T>[] {
+  const out: Part<T>[] = [];
+  for (const step of steps) {
+    const last = out.at(-1);
+    if (!helpers || !isAsking(step)) out.push({ key: step.id, step });
+    else if (last && "asked" in last) last.asked.push(step);
+    else out.push({ key: step.id, asked: [step] });
+  }
+  return out;
+}
+
+/** By the step that started each. */
+export const byCall = (list: readonly PlacedHelper[] | null): ReadonlyMap<string, PlacedHelper> => new Map((list ?? []).flatMap((h) => (h.call === undefined ? [] : [[h.call, h] as const])));
+
+/** How a helper is: by its own word, or, when pi's list doesn't have it (any more), by its step. */
+export const stateOfAsked = (item: ToolItem, h: Helper | undefined): Helper["state"] => h?.state ?? (item.state === "running" ? "running" : item.state === "error" ? "failed" : "done");
+
+/** In front of what one was asked. */
+export function askedWords(state: Helper["state"], name?: string): string {
+  const who = name || "a helper";
+  switch (state) {
+    case "done": return `Asked ${who}`;
+    case "failed": return name ? `${name} failed` : "A helper failed";
+    case "stopped": return `Stopped ${who}`;
+    default: return `Asking ${who}`;
+  }
+}
+/** For several at once. */
+export const groupWords = (states: ReadonlyArray<Helper["state"]>): string => `${states.some((state) => runs({ state })) ? "Asking" : "Asked"} ${states.length} helpers`;
+
+/** What a helper does right now. Without a step it thinks, or writes its answer. */
+export function nowWords(h: Pick<Helper, "state" | "now">): { verb: string; what: string } {
+  if (h.state === "waiting") return { verb: "Waiting for its turn", what: "" };
+  if (h.state === "stopping") return { verb: "Stopping", what: "" };
+  if (!h.now) return { verb: "Thinking", what: "" };
+  const { tool, what } = h.now;
+  return { verb: tool === "search" ? "Searching" : tool === "page" ? "Reading" : VERBS[tool][0], what };
+}
+
+/** What the page has of one's steps. */
+export interface Steps { items: Item[]; cut: boolean }
+/** More than so many aren't kept: pi sends the newest hundred each time. */
+const MOST = 400;
+/** With what pi says now. Steps that didn't change stay the same objects, and those that pi has left out since stay on the page. */
+export function stepsOf(before: Steps | null, now: { items?: Item[]; cut?: boolean }): Steps {
+  const m = merge(before?.items ?? null, now.items ?? [], !!now.cut);
+  return { items: m.items.slice(-MOST), cut: m.items.length > MOST || (m.kept ? !!before?.cut : m.more) };
+}
+
+/** What the panel is called, by what is in it. */
+export const panelTitle = (helpers: boolean, commands: boolean): string => (helpers ? (commands ? "Helpers and commands" : "Helpers") : "Background commands");

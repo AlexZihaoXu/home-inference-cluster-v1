@@ -18,6 +18,7 @@ export const remote = {
   /** Stops it, and it reads at once what waits. */
   interrupt: (id: string) => call<{ ok: true }>("POST", `${at(id)}/interrupt`, {}),
   end: (id: string, program: string) => call<{ ok: true }>("POST", `${at(id)}/end`, { program }),
+  endHelper: (id: string, agent: string) => call<{ ok: true }>("POST", `${at(id)}/end`, { agent }),
   rename: (id: string, name: string) => call<{ ok: true }>("POST", `${at(id)}/name`, { name }),
   off: (id: string) => call<{ ok: true }>("POST", `${at(id)}/off`, {}),
   remove: (id: string) => call<{ ok: true }>("DELETE", at(id)),

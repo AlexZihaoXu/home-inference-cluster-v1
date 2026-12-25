@@ -1,0 +1,102 @@
+import { expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { askedWords, byCall, groupWords, isAsking, nowWords, panelTitle, partsOf, stateOfAsked, stepsOf } from "./helpers.ts";
+import { HasHelpersContext, HelpersContext, HelperSteps } from "./HelperSteps.tsx";
+import { ended, isHelper, place, several } from "./running.ts";
+import { EMPTY, follow } from "./session.ts";
+import type { Helper, Item, Placed, PlacedHelper, ToolItem } from "./types.ts";
+import { type Detail, helperCount, helperWords } from "./words.ts";
+
+const h = (id: string, state: Helper["state"] = "running", more: Partial<PlacedHelper> = {}): PlacedHelper => ({ id, task: `Task of ${id}`, state, ms: 1000, steps: 0, tokens: 0, began: 0, ...more });
+const asks = (id: string, more: Partial<ToolItem> = {}): ToolItem => ({ kind: "tool", id, at: 1, tool: "other", name: "agent", what: `Task ${id}`, state: "running", ...more });
+const read: ToolItem = { kind: "tool", id: "r", at: 1, tool: "read", name: "read", what: "a.ts", state: "ok" };
+const thinks: Item = { kind: "thinking", id: "t", at: 1, text: "x" };
+
+test("which steps ask a helper, and those side by side are one part", () => {
+  expect([asks("1"), read, { ...asks("2"), name: "Agent" }, { ...asks("3"), tool: "run" } as ToolItem, thinks].map(isAsking)).toEqual([true, false, false, false, false]);
+  const keys = (helpers: boolean) => partsOf([asks("1"), asks("2"), read, asks("3"), thinks, asks("4")] as Item[], helpers).map((p) => ("asked" in p ? p.asked.map((i) => i.id).join("+") : `-${p.key}`));
+  expect(keys(true)).toEqual(["1+2", "-r", "3", "-t", "4"]);
+  expect(keys(false)).toEqual(["-1", "-2", "-r", "-3", "-t", "-4"]); // a package without them: another tool with that name
+});
+
+test("a session has them once pi tells, only from a package that has them, and until it's told again", () => {
+  const { began: _, ...one } = h("a1", "running", { ms: 5000 });
+  const l = follow(EMPTY, [{ t: "replies", allowed: true, agents: true }, { t: "agents", list: [one] }]);
+  expect([l.agents, l.helpers!.map((x) => x.id)]).toEqual([true, ["a1"]]);
+  expect(follow(l, [{ t: "gone", why: "lost" }, { t: "state", state: "idle" }, { t: "replies", allowed: true, agents: true }]).helpers!.length).toBe(1);
+  expect(follow(l, [{ t: "replies", allowed: true }])).toMatchObject({ agents: false, helpers: null });
+  expect(EMPTY.helpers).toBeNull();
+});
+
+test("the time of one that waited begins when it does", () => {
+  const waits = place([h("a", "waiting", { ms: 0 })], null, 100_000);
+  expect(place([h("a", "running", { ms: 0 })], waits, 102_000)[0]!.began).toBe(102_000);
+});
+
+test("words for how one is", () => {
+  const w = (more: Partial<PlacedHelper>, detail?: Detail) => helperWords(h("a", "running", more), 100_000, detail);
+  expect(w({ state: "waiting" })).toBe("Waiting for its turn");
+  expect([w({ began: 68_000, steps: 4 }), w({ began: 68_000, steps: 1, tokens: 18_200 }, "all"), w({ began: 99_000 })]).toEqual(["Working for 32 s, 4 steps", "Working for 32 s, 1 step, 18k tokens", "Working for 1 s"]);
+  expect([w({ state: "stopping" }), w({ state: "done", ms: 84_000, steps: 12 }), w({ state: "failed", ms: 3000 }), w({ state: "stopped", ms: 9000, steps: 2 }), w({ state: "stopped", ms: 0 }), w({ state: "done", ms: 9000, steps: 2 }, "state")])
+    .toEqual(["Stopping…", "Finished after 1 min, 12 steps", "Failed after 3 s", "Stopped after 9 s, 2 steps", "Stopped before it began", "Finished after 9 s"]);
+  expect([helperCount({ steps: 0 }, 0), helperCount({ steps: 1 }, 32_000), helperCount({ steps: 7 }, 84_000)]).toEqual(["1 s", "1 step, 32 s", "7 steps, 1 min 24 s"]);
+});
+
+test("words for what one was asked and does", () => {
+  expect((["waiting", "running", "stopping", "done", "failed", "stopped"] as const).map((s) => askedWords(s))).toEqual(["Asking a helper", "Asking a helper", "Asking a helper", "Asked a helper", "A helper failed", "Stopped a helper"]);
+  expect([askedWords("done", "reviewer"), askedWords("failed", "reviewer")]).toEqual(["Asked reviewer", "reviewer failed"]);
+  expect([groupWords(["done", "waiting"]), groupWords(["done", "failed", "stopped"])]).toEqual(["Asking 2 helpers", "Asked 3 helpers"]);
+  const now = (tool: NonNullable<Helper["now"]>["tool"]) => nowWords({ state: "running", now: { tool, what: "x" } }).verb;
+  expect((["run", "read", "edit", "write", "list", "find", "search", "page", "other"] as const).map(now)).toEqual(["Running", "Reading", "Editing", "Writing", "Listing files", "Looking for", "Searching", "Reading", "Using"]);
+  expect([nowWords({ state: "running" }).verb, nowWords({ state: "waiting", now: { tool: "run", what: "x" } })]).toEqual(["Thinking", { verb: "Waiting for its turn", what: "" }]);
+  expect([panelTitle(true, true), panelTitle(true, false), panelTitle(false, true), panelTitle(false, false)]).toEqual(["Helpers and commands", "Helpers", "Background commands", "Background commands"]);
+});
+
+test("several, with commands: how many work, wait, and how they went", () => {
+  const p = { id: "bg-1", command: "x", state: "running", ms: 1, began: 0 } as Placed;
+  expect([isHelper(p), isHelper(h("a"))]).toEqual([false, true]);
+  expect([several([p, h("a"), h("b", "waiting")]), several([h("b", "waiting")]), several([p, h("b", "stopping")])]).toEqual(["2 running, 1 waiting", "1 waiting", "2 running"]);
+  expect(ended([h("a", "failed"), h("b", "waiting"), { ...p, state: "done" }])).toEqual([{ words: "1 finished" }, { words: "1 failed", bad: true }]);
+});
+
+test("its own word counts, and its step's when the list doesn't have it", () => {
+  expect([stateOfAsked(asks("1", { state: "ok" }), h("a", "running")), stateOfAsked(asks("1"), undefined), stateOfAsked(asks("1", { state: "ok" }), undefined), stateOfAsked(asks("1", { state: "error" }), undefined)]).toEqual(["running", "running", "done", "failed"]);
+  expect([...byCall([h("a", "done", { call: "1" }), h("b")]).keys()]).toEqual(["1"]);
+});
+
+test("steps come whole each time: the same ones stay the same, and what pi leaves out since stays here", () => {
+  const text = (id: string, text = id): Item => ({ kind: "text", id, at: 1, text });
+  const one = stepsOf(null, { items: [text("1"), text("2")] });
+  const two = stepsOf(one, { items: [text("1"), text("2", "more"), text("3")] });
+  expect([two.items[0] === one.items[0], two.items[1] === one.items[1], two.items.length, two.cut]).toEqual([true, false, 3, false]);
+  const three = stepsOf(two, { items: [text("3"), text("4")], cut: true });
+  expect([three.items.map((i) => i.id).join(""), three.cut]).toEqual(["1234", false]);
+  expect(stepsOf(null, { items: [text("3")], cut: true }).cut).toBe(true);
+  expect(stepsOf(one, {})).toEqual({ items: [], cut: false });
+  let all = stepsOf(null, { items: [] });
+  for (let i = 0; i < 1000; i += 50) all = stepsOf(all, { items: Array.from({ length: 100 }, (_, n) => text(`${i + n}`)), cut: true });
+  expect([all.items.length, all.cut, all.items.at(-1)!.id]).toEqual([400, true, "1049"]);
+});
+
+const html = (items: ToolItem[], helpers: PlacedHelper[] | null, open = true) => renderToStaticMarkup(
+  <HasHelpersContext.Provider value><HelpersContext.Provider value={{ byCall: byCall(helpers), still: false, open: open ? () => {} : null }}><HelperSteps items={items} fresh={false} /></HelpersContext.Provider></HasHelpersContext.Provider>,
+);
+test("in the conversation: what it was asked, what it does now, and nothing of what pi sent as HTML", () => {
+  const one = html([asks("1")], [h("a", "running", { call: "1", task: "Look <b>there</b>", steps: 4, now: { tool: "read", what: "src/auth.ts" }, began: Date.now() })]);
+  expect(one).toContain("Asking a helper:");
+  expect(one).toContain("Look &lt;b&gt;there&lt;/b&gt;");
+  expect(one).toMatch(/Reading:.*src.*\/auth\.ts.*4 steps, 1 s/);
+  expect(html([asks("1", { state: "ok" })], [h("a", "done", { call: "1", ms: 84_000, steps: 6 })])).toMatch(/Asked a helper:.*Task of a.*6 steps, <\/span>1 min 24 s/);
+  expect(html([asks("1")], [h("a", "waiting", { call: "1" })])).toContain("Waiting for its turn");
+  expect(html([asks("1")], [h("a", "waiting", { call: "1" })], false)).toContain("disabled");
+  // The list doesn't know it: a plain step, without the tool's name.
+  const plain = html([asks("1", { state: "ok", out: "It's done." })], []);
+  expect([plain.includes("Asked a helper:"), plain.includes("Task 1"), plain.includes("agent")]).toEqual([true, true, false]);
+});
+test("several are one list, open while one of them works", () => {
+  const list = [h("a", "running", { call: "1" }), h("b", "waiting", { call: "2" }), h("c", "failed", { call: "3" })];
+  const live = html([asks("1"), asks("2"), asks("3", { state: "error" })], list);
+  expect([live.includes("Asking 3 helpers"), live.includes("1 failed"), live.match(/<li>/g)?.length]).toEqual([true, true, 3]);
+  const over = html([asks("1", { state: "ok" }), asks("2", { state: "ok" })], []);
+  expect([over.includes("Asked 2 helpers"), over.includes("finished"), over.includes("<li>")]).toEqual([true, false, false]);
+});

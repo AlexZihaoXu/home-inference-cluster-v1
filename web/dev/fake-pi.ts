@@ -18,7 +18,7 @@
 // look at one folder at a time. --no-helpers: like the one before helpers.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "files" (it writes
 // files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
-// error), "bye" (leaves), "start" (one more in the background), "help" (two helpers), anything else a normal answer. Stop works while it writes.
+// error), "bye" (leaves), "start" (one more in the background), "helper" (one), "help" (two), anything else a normal answer. Stop works while it writes.
 
 import { deflateSync } from "node:zlib";
 
@@ -669,7 +669,10 @@ export function answers(p: FakePi) {
     }
     else if (/\bsearch\b/.test(t)) await search(p);
     else if (/\bask\b/.test(t)) await questions(p);
-    else if (/\bhelp\b/.test(t)) {
+    else if (/\bhelper\b/.test(t)) {
+      await p.help("Look for places where a price is rounded twice", LOOKS_AT_PRICES);
+      await p.write("text", "Prices are rounded twice in one place.");
+    } else if (/\bhelp\b/.test(t)) {
       await Promise.all([p.help("Look for places where a price is rounded twice", LOOKS_AT_PRICES), p.help("Read the tests of the basket", LOOKS_AT_TESTS, { name: "reviewer" })]);
       await p.write("text", "Both are back: prices are rounded twice in one place.");
     }

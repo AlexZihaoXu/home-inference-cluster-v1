@@ -7,6 +7,8 @@ import { FolderIcon } from "lucide-react";
 import { useRef } from "react";
 import { PanelButton } from "@/components/PanelButton";
 import { HowToBegin } from "./HowToBegin";
+import { HelperIcon } from "@/components/icons/HelperIcon";
+import { panelTitle } from "./helpers";
 import { togglePanel, usePanel } from "./panel";
 import { RunsIcon } from "./Programs";
 import { useRows } from "./rows";
@@ -68,7 +70,7 @@ export function SessionHead({ row }: { row: Row }) {
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        <PanelButton label="Background commands" there={row.live && (panel.some || running > 0)} open={panel.open === "commands"} mark={running} icon={<RunsIcon className="size-[18px] shrink-0" />} onClick={() => togglePanel(row.id, "commands")} />
+        <PanelButton label={panelTitle(panel.helpers, panel.commands)} there={row.live && (panel.commands || panel.helpers || running > 0)} open={panel.open === "commands"} mark={running} icon={panel.helpers && !panel.commands ? <HelperIcon className="size-[18px] shrink-0" /> : <RunsIcon className="size-[18px] shrink-0" />} onClick={() => togglePanel(row.id, "commands")} />
         <PanelButton label="Files" there={row.live} open={panel.open === "files"} icon={<FolderIcon className="size-[18px] shrink-0" aria-hidden />} onClick={() => togglePanel(row.id, "files")} />
       </div>
     </>

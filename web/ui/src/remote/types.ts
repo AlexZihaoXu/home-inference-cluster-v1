@@ -30,6 +30,12 @@ export interface Row {
 export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean; /** pi has a monitor on it. */ watched?: boolean }
 /** `began`: by the clock here. */
 export interface Placed extends Program { began: number }
+/** A helper: another agent that pi gave a task of its own. `name`: which kind. `waiting`: for its turn, as only a few work at once. `now`: its
+ * step at the moment. `ms`: how long it works, or worked. `call`: the step in the conversation that started it. */
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; now?: { tool: Tool; what: string }; background?: boolean; call?: string }
+export interface PlacedHelper extends Helper { began: number }
+/** Whatever is at work beside the conversation. */
+export type Entry = Placed | PlacedHelper;
 
 /** A slash command that pi takes from here. */
 export interface Command {
@@ -103,6 +109,7 @@ export type SessionEvent =
   | { t: "commands"; list: Command[] }
   | { t: "waits"; list: Waiting[] }
   | { t: "programs"; list: Program[] }
+  | { t: "agents"; list: Helper[] }
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string }
-  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; interrupt?: boolean }
+  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; interrupt?: boolean; agents?: boolean }
   | { t: "gone"; why?: Gone };

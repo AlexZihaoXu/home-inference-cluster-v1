@@ -16,7 +16,9 @@ import { remote } from "./calls";
 import { commandOf, OFF, withOff } from "./commands";
 import { FilesPanel } from "./Files";
 import { type Changed, changedBy, sameChanged } from "./finder";
-import { closePanel, endPanel, tellPanel, usePanel, type View } from "./panel";
+import { byCall, panelTitle } from "./helpers";
+import { HasHelpersContext, HelpersContext, type Helping } from "./HelperSteps";
+import { closePanel, endPanel, openOne, tellPanel, usePanel, type View } from "./panel";
 import { PicturesContext } from "./SeenPictures";
 import { ProgramsPanel } from "./Programs";
 import { type Answering, AnsweringContext } from "./Question";
@@ -25,8 +27,9 @@ import { type Attached, type Live, type Sent, type Turn, turnsOf, withWaits } fr
 import { StopSharing } from "./SessionMenu";
 import { Strip } from "./Strip";
 import { StateLine } from "./StateLine";
+import { Thinks } from "./Thinks";
 import { Bubble, Turns } from "./Turns";
-import type { Item, Row } from "./types";
+import type { Entry, Item, Row } from "./types";
 import { useLive } from "./use-live";
 import { useNow } from "./use-now";
 import { useSent } from "./use-sent";
@@ -75,12 +78,14 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
 
   const { items } = live;
   // The buttons for the panel are in the top bar (SessionHead).
-  const { programs } = live;
-  const panel = usePanel(id).open;
+  const { programs, helpers } = live;
+  /** What is at work beside the conversation. The lists show the last one first, so the helpers are above the commands. */
+  const beside = useMemo<readonly Entry[] | null>(() => (programs || helpers ? [...(programs ?? []), ...(helpers ?? [])] : null), [programs, helpers]);
+  const { open: panel, one, direct, ...some } = usePanel(id);
   /** What it shows, also while it slides closed. */
   const view = useRef<View>("files");
   if (panel) view.current = panel;
-  useEffect(() => (offline ? void endPanel(id) : tellPanel(id, programs)), [id, offline, programs]);
+  useEffect(() => (offline ? void endPanel(id) : tellPanel(id, beside)), [id, offline, beside]);
   useEffect(() => () => void endPanel(id), [id]);
   const { sent: mine, send, drop } = useSent(id, items);
   const sent = useMemo(() => withWaits(mine, live.waits), [mine, live.waits]);
@@ -126,6 +131,8 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
     }),
   );
   const answering = useMemo<Answering>(() => ({ answer: open ? answerIt : null, where }), [open, answerIt, where]);
+  const showHelper = useStable((helper: string) => openOne(id, helper));
+  const helping = useMemo<Helping>(() => ({ byCall: byCall(helpers), still: offline || broken, open: offline ? null : showHelper }), [helpers, offline, broken, showHelper]);
   const interrupt = useStable(() => remote.interrupt(id).then(() => {}, (err: Error) => {
     notify(err.message);
     throw err;
@@ -147,7 +154,11 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
             <SourcesContext.Provider value={sources}>
               <AnsweringContext.Provider value={answering}>
                 <PicturesContext.Provider value={live.browse ? id : null}>
-                  <Turns turns={turns} landed={landed} busy={live.state === "working"} />
+                  <HasHelpersContext.Provider value={live.agents}>
+                    <HelpersContext.Provider value={helping}>
+                      <Turns turns={turns} landed={landed} busy={live.state === "working"} />
+                    </HelpersContext.Provider>
+                  </HasHelpersContext.Provider>
                 </PicturesContext.Provider>
               </AnsweringContext.Provider>
             </SourcesContext.Provider>
@@ -157,7 +168,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                 again={open ? () => (drop(m.key, true), send(m.text, m.files)) : null} onDrop={() => drop(m.key)}
               />
             ))}
-            <Thinks live={live} on={!offline && !broken} />
+            {!offline && !broken && <Works live={live} />}
           </ConversationContent>
           <ConversationScrollButton />
         </Conversation>
@@ -181,7 +192,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                 </p>
               ) : live.replies ? (
                 <div>
-                  <Strip id={id} list={programs ?? []} off={broken} />
+                  <Strip id={id} list={beside ?? []} off={broken} />
                   <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={commands} files={live.files} onSend={submit} onStop={stop} />
                 </div>
               ) : null}
@@ -190,10 +201,10 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
         )}
       </div>
       {known.current && <StopSharing row={known.current} open={asksOff} onOpenChange={setAsksOff} />}
-      <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : "Background commands"} onClose={closePanel}>
+      <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : panelTitle(some.helpers, some.commands)} onClose={closePanel}>
         {(compact) => view.current === "files"
           ? <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
-          : <ProgramsPanel id={id} list={programs ?? []} off={broken || offline} compact={compact} onClose={closePanel} />}
+          : <ProgramsPanel id={id} list={beside ?? []} shown={one} direct={direct} off={broken || offline} compact={compact} onClose={closePanel} />}
       </PanelHost>
     </div>
   );
@@ -223,23 +234,10 @@ function useSources(items: Item[] | null) {
   return useMemo(() => sourcesOf(list), [list]);
 }
 
-/** A text that got no letter for this long isn't moving. */
-const QUIET_MS = 1200;
-/** The dot of the chat, while pi works and nothing else on the page moves. */
-function Thinks({ live, on }: { live: Live; on: boolean }) {
-  const moves = live.items?.slice(-20).some((i) => (i.kind === "tool" && i.state === "running") || (i.kind === "thinking" && i.open));
-  const last = live.items?.at(-1);
-  const writes = last?.kind === "text" && last.open ? `${last.id} ${last.text.length}` : null;
-  // The model may pause, or write something that pi doesn't tell of.
-  const [quiet, setQuiet] = useState<string | null>(null);
-  useEffect(() => {
-    if (writes === null) return;
-    const t = setTimeout(() => setQuiet(writes), QUIET_MS);
-    return () => clearTimeout(t);
-  }, [writes]);
-  if (on && live.state === "working" && live.room) return <MakesRoom since={live.since} />;
-  if (!on || live.state !== "working" || moves || (writes !== null && quiet !== writes)) return null;
-  return <div className="pending-dot my-2 shrink-0" aria-label="Working" />;
+/** What moves while pi works. */
+function Works({ live }: { live: Live }) {
+  if (live.state !== "working") return null;
+  return live.room ? <MakesRoom since={live.since} /> : <Thinks items={live.items} />;
 }
 
 /** While pi summarizes the conversation, which can take a minute or more: a line like those of its steps. */

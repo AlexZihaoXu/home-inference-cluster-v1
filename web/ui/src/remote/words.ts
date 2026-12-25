@@ -1,6 +1,6 @@
 // The words of the Code page. No React here, so it can be tested with bun test.
 
-import type { Placed, Row } from "./types";
+import type { Placed, PlacedHelper, Row } from "./types";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const startOfDay = (ts: number) => {
@@ -73,6 +73,23 @@ export function programWords(p: Placed, now = Date.now()): string {
     default: return p.code === undefined ? "Couldn't be started" : `Failed ${after}, exit code ${p.code}`;
   }
 }
+
+const stepsOf = (n: number) => (n === 1 ? "1 step" : `${n} steps`);
+/** How a helper is, or how it went: only that, with its steps, or also with how much it read and wrote. */
+export type Detail = "state" | "steps" | "all";
+export function helperWords(h: PlacedHelper, now = Date.now(), detail: Detail = "steps"): string {
+  const more = `${h.steps && detail !== "state" ? `, ${stepsOf(h.steps)}` : ""}${detail === "all" && h.tokens ? `, ${size(h.tokens)} tokens` : ""}`;
+  switch (h.state) {
+    case "waiting": return "Waiting for its turn";
+    case "running": return `Working for ${lasting(now - h.began)}${more}`;
+    case "stopping": return "Stopping…";
+    case "done": return `Finished after ${lasting(h.ms)}${more}`;
+    case "stopped": return h.ms || h.steps ? `Stopped after ${lasting(h.ms)}${more}` : "Stopped before it began";
+    default: return `Failed after ${lasting(h.ms)}${more}`;
+  }
+}
+/** Beside its step in the conversation: "4 steps, 32 s". */
+export const helperCount = (h: Pick<PlacedHelper, "steps">, ms: number): string => [h.steps ? stepsOf(h.steps) : "", lastingExact(ms)].filter(Boolean).join(", ");
 
 /** Tokens: "840", "3.4k", "34k", "1.2M". */
 export function size(n: number): string {

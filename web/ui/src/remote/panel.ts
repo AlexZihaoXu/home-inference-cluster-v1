@@ -1,24 +1,29 @@
-// The panel beside a session shows its commands in the background or the files of its folder. It's opened from the top bar, and what
-// is in it is known to the page of the session: what the two have to know of each other.
+// The panel beside a session shows its helpers and commands in the background or the files of its folder. It's opened from the top bar
+// or from a helper's step, and what is in it is known to the page of the session: what they have to know of each other.
 
 import { useSyncExternalStore } from "react";
-import { runs } from "./running";
-import type { Placed } from "./types";
+import { isHelper, runs } from "./running";
+import type { Entry } from "./types";
 
 export type View = "commands" | "files";
 export interface Panel {
   session: string | null;
   open: View | null;
-  /** There are commands to show. */
-  some: boolean;
+  /** There are commands to show, and helpers. */
+  commands: boolean;
+  helpers: boolean;
   /** How many run; null: not known yet. */
   running: number | null;
+  /** The command or helper that is open in it. */
+  one: string | null;
+  /** It was opened from the conversation, and not from the list. */
+  direct: boolean;
 }
-const NONE: Panel = { session: null, open: null, some: false, running: null };
+const NONE: Panel = { session: null, open: null, commands: false, helpers: false, running: null, one: null, direct: false };
 let now = NONE;
 const listeners = new Set<() => void>();
 function set(next: Panel) {
-  if (next.session === now.session && next.open === now.open && next.some === now.some && next.running === now.running) return;
+  if ((Object.keys(next) as Array<keyof Panel>).every((k) => next[k] === now[k])) return;
   now = next;
   listeners.forEach((l) => l());
 }
@@ -27,15 +32,23 @@ const subscribe = (l: () => void) => {
   return () => void listeners.delete(l);
 };
 
-/** The page of a session is there, with these commands (null: it knows of none). */
-export function tellPanel(session: string, list: readonly Placed[] | null) {
-  const open = now.session === session ? now.open : null;
-  set({ session, open: open === "commands" && !list?.length ? null : open, some: !!list?.length, running: list ? list.filter(runs).length : null });
+/** The page of a session is there, with these commands and helpers (null: it knows of none). */
+export function tellPanel(session: string, list: readonly Entry[] | null) {
+  const was = now.session === session ? now : NONE;
+  set({
+    ...was, session, open: was.open === "commands" && !list?.length ? null : was.open,
+    commands: !!list?.some((e) => !isHelper(e)), helpers: !!list?.some(isHelper), running: list ? list.filter(runs).length : null,
+  });
 }
 /** The page of a session is gone, or it's offline. */
 export const endPanel = (session: string) => now.session === session && set(NONE);
 /** The other one takes its place. */
-export const togglePanel = (session: string, view: View) => now.session === session && set({ ...now, open: now.open === view ? null : view });
+export const togglePanel = (session: string, view: View) => now.session === session && set(now.open === view ? { ...now, open: null } : { ...now, open: view, one: null, direct: false });
+/** One of the list; null: the list itself. */
+export const showOne = (one: string | null) => set({ ...now, one, direct: false });
+/** One of them, from where the conversation tells of it. */
+export const openOne = (session: string, one: string) => now.session === session && set({ ...now, open: "commands", one, direct: true });
+/** What it showed stays, for as long as it slides away. */
 export const closePanel = () => set({ ...now, open: null });
 
 export const panelOf = (session: string): Panel => (now.session === session ? now : NONE);

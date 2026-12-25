@@ -44,9 +44,9 @@
 .remote-out-command { padding-bottom: 6px; color: var(--muted-foreground); }
 .remote-out-cut { padding-bottom: 6px; font-family: var(--font-sans); color: var(--muted-foreground); }
 
-/* pi doesn't work, or can't be seen: what looks as if it were going on stands still. */
-[data-still] :is(.animate-spin, .searching, .shimmer-text, [data-writes] *, [data-scans] *, [data-thinks], [data-thinks] *) { animation: none; }
-[data-still] .shimmer-text { color: inherit; background: none; }
+/* pi doesn't work, or can't be seen: what looks as if it were going on stands still. A helper in the background can still be at it. */
+[data-still] :is(.animate-spin, .searching, .shimmer-text, [data-writes] *, [data-scans] *, [data-helps] *, .hourglass, [data-thinks], [data-thinks] *):not([data-lives] *) { animation: none; }
+[data-still] .shimmer-text:not([data-lives] *) { color: inherit; background: none; }
 
 /* ---- a question ---- */
 /* A long one scrolls between two lines, each only there while there's more in its direction (Question.tsx). */
@@ -77,13 +77,31 @@
 .remote-fold[data-fresh] { animation: remote-unfold 220ms cubic-bezier(0.33, 1, 0.68, 1); }
 @keyframes remote-unfold { from { grid-template-rows: 0fr; opacity: 0; } }
 
+/* ---- helpers ---- */
+/* One that thinks looks around, and blinks now and then. */
+[data-helps] .helper-eyes { transform-box: fill-box; transform-origin: center; animation: helper-eyes 3.2s ease-in-out infinite; }
+@keyframes helper-eyes {
+  0%, 12%, 100% { transform: none; }
+  20%, 40% { transform: translateX(-2px); }
+  50%, 70% { transform: translateX(2px); }
+  80% { transform: none; }
+  84% { transform: scaleY(0.1); }
+  88% { transform: none; }
+}
+.remote-still * { animation: none; }
+/* Its steps, in the panel: what lies on them has the panel's color. */
+.helper-view { --background: var(--card); }
+/* (The strip's own is half of the muted one on the page's.) */
+.remote-strip-out[data-helper] { --strip: color-mix(in srgb, var(--muted) 50%, var(--background)); height: min(13rem, 34dvh); background: none; }
+.remote-strip-out .helper-view { --background: var(--strip); }
+
 /* What a command writes, in the strip on the reply box: always as high, so nothing moves as it writes. */
 .remote-strip-out { height: min(calc(8 * 1.6 * var(--font-code) + 20px), 30dvh); border-top: 1px solid var(--border); background: var(--code); }
 .remote-strip-out .remote-out-scroll { padding: 10px 14px; }
 li:not(:last-child) .remote-strip-out { border-bottom: 1px solid var(--border); }
 
 @media (prefers-reduced-motion: reduce) {
-  .remote-mark, .remote-in, .remote-cursor, .remote-turns, .remote-fold { animation: none !important; transition: none !important; }
+  .remote-mark, .remote-in, .remote-cursor, .remote-turns, .remote-fold, .helper-eyes { animation: none !important; transition: none !important; }
   .remote-meter > i { transition: none; }
 }
 .changes-added-line { color: var(--wg-good); }

@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test";
-import { closePanel, endPanel, panelOf as now, tellPanel, togglePanel } from "./panel.ts";
-import type { Placed } from "./types.ts";
+import { closePanel, endPanel, openOne, panelOf as now, showOne, tellPanel, togglePanel } from "./panel.ts";
+import type { Placed, PlacedHelper } from "./types.ts";
 
 const one = { id: "bg-1", command: "x", state: "running", since: 0 } as unknown as Placed;
 
 test("one panel, two views: the commands need one to be there, the files don't", () => {
   tellPanel("a", null);
   togglePanel("a", "files");
-  expect(now("a")).toMatchObject({ open: "files", some: false, running: null });
+  expect(now("a")).toMatchObject({ open: "files", commands: false, helpers: false, running: null });
   tellPanel("a", [one]);
-  expect(now("a")).toMatchObject({ open: "files", some: true, running: 1 });
+  expect(now("a")).toMatchObject({ open: "files", commands: true, helpers: false, running: 1 });
   togglePanel("a", "commands");
   expect(now("a").open).toBe("commands");
   tellPanel("a", []);
@@ -28,4 +28,26 @@ test("one panel, two views: the commands need one to be there, the files don't",
   closePanel();
   endPanel("b");
   expect(now("b").session).toBeNull();
+});
+
+test("a helper opens from the conversation or from the list, and the list is what opens from the top bar", () => {
+  const helper = { id: "a1", task: "x", state: "waiting" } as unknown as PlacedHelper;
+  tellPanel("a", [helper, { ...one, state: "done" }]);
+  expect(now("a")).toMatchObject({ open: null, commands: true, helpers: true, running: 1 });
+  openOne("b", "a1"); // not the one that is there
+  expect(now("a").open).toBeNull();
+  openOne("a", "a1");
+  expect(now("a")).toMatchObject({ open: "commands", one: "a1", direct: true });
+  showOne(null);
+  expect(now("a")).toMatchObject({ open: "commands", one: null, direct: false });
+  showOne("a1");
+  closePanel();
+  expect(now("a")).toMatchObject({ open: null, one: "a1" }); // it's still seen as it slides away
+  tellPanel("a", [helper]);
+  togglePanel("a", "commands");
+  expect(now("a")).toMatchObject({ open: "commands", one: null, commands: false });
+  openOne("a", "a1");
+  tellPanel("b", [helper]);
+  expect(now("b")).toMatchObject({ open: null, one: null });
+  endPanel("b");
 });

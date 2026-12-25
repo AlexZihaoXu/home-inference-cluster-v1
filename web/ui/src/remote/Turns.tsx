@@ -18,8 +18,10 @@ import { picturesOf } from "./pictures";
 import { Pictures, PicturesContext, placesOf } from "./SeenPictures";
 import { AnsweringContext, Question } from "./Question";
 import { apart, type Attached, blocksOf, type Turn } from "./session";
+import { partsOf } from "./helpers";
+import { HasHelpersContext, HelperSteps } from "./HelperSteps";
 import { ToolLine } from "./Steps";
-import type { NoteItem, TextItem, ThinkingItem, UserItem } from "./types";
+import type { NoteItem, TextItem, ThinkingItem, ToolItem, UserItem } from "./types";
 
 /** The last texts of a session are drawn at once when it's opened; those before them a bit later. */
 const NEAR = 6;
@@ -50,6 +52,7 @@ export function Turns({ turns, landed, busy }: { turns: Turn[]; landed: boolean;
 
 const TurnView = memo(function TurnView({ turn, sep, far, landed, done, rests }: { turn: Turn; sep: string | null; far: boolean; landed: boolean; done: boolean; rests: boolean }) {
   const { user } = turn;
+  const helpers = useContext(HasHelpersContext);
   const { rest, after } = useMemo(() => apart(turn.rest), [turn.rest]);
   // Whether a text is still flowing in: what comes after it waits for that, which is a moment at most.
   const [flowing, setFlowing] = useState<ReadonlySet<string>>(() => new Set());
@@ -65,6 +68,17 @@ const TurnView = memo(function TurnView({ turn, sep, far, landed, done, rests }:
   const until = flowing.size ? rest.findIndex((x) => flowing.has(x.id)) : -1;
   const blocks = useMemo(() => blocksOf(until < 0 ? rest : rest.slice(0, until + 1)), [rest, until]);
   const last = rest[rest.length - 1];
+  const step = (s: ToolItem | ThinkingItem) => (s.kind === "thinking" ? <Thinking key={s.id} item={s} landed={landed} flows={flows} /> : (
+    <Appears key={s.id} on={landed}>
+      {(fresh) => (
+        <>
+          <ToolLine item={s} fresh={fresh} />
+          {/* What pi looked at, small and under the step that did. */}
+          {!!s.images && <Pictures places={placesOf([s])} small />}
+        </>
+      )}
+    </Appears>
+  ));
   const answer = done && until < 0 && last?.kind === "text" && !last.open && last.text.trim() ? last.text : null;
   return (
     <div className="remote-turn" data-rests={rests || undefined}>
@@ -76,17 +90,7 @@ const TurnView = memo(function TurnView({ turn, sep, far, landed, done, rests }:
             {blocks.map((b, i) =>
               "steps" in b ? (
                 <div key={b.key} className="flex min-w-0 flex-col gap-0.5">
-                  {b.steps.map((s) => (s.kind === "thinking" ? <Thinking key={s.id} item={s} landed={landed} flows={flows} /> : (
-                    <Appears key={s.id} on={landed}>
-                      {(fresh) => (
-                        <>
-                          <ToolLine item={s} fresh={fresh} />
-                          {/* What pi looked at, small and under the step that did. */}
-                          {!!s.images && <Pictures places={placesOf([s])} small />}
-                        </>
-                      )}
-                    </Appears>
-                  )))}
+                  {partsOf(b.steps, helpers).map((p) => ("asked" in p ? <Appears key={p.key} on={landed}>{(fresh) => <HelperSteps items={p.asked} fresh={fresh} />}</Appears> : step(p.step)))}
                 </div>
               ) : b.item.kind === "text" ? (
                 <Text key={b.key} item={b.item} far={(far || i < blocks.length - NEAR * 2) && !landed} landed={landed} flows={flows} />
