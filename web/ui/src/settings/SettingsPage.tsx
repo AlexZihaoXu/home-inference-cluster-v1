@@ -11,12 +11,13 @@ import { Nodes } from "@/nodes/Nodes";
 import { AllUsage } from "@/usage/AllUsage";
 import { OwnUsage } from "@/usage/OwnUsage";
 import { Requests } from "@/usage/Requests";
-import { ArrowLeftIcon, BoxIcon, ChartColumnIcon, ChevronRightIcon, CpuIcon, KeyRoundIcon, LogsIcon, SearchIcon, ServerIcon, Share2Icon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
+import { ArrowLeftIcon, BellIcon, BoxIcon, ChartColumnIcon, ChevronRightIcon, CpuIcon, KeyRoundIcon, LogsIcon, SearchIcon, ServerIcon, Share2Icon, SlidersHorizontalIcon, UserRoundIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AccountSettings } from "./Account";
 import { GeneralSettings } from "./General";
 import { KeySettings } from "./Keys";
 import { ModelSettings } from "./Models";
+import { NotificationSettings } from "./Notifications";
 import { forgetPlaces, Head, SETTINGS_BUTTON, useLink } from "./parts";
 import { PeopleSettings } from "./People";
 import { findSettings, reveal } from "./search";
@@ -38,6 +39,7 @@ interface Section {
 const YOURS: Section[] = [
   { id: "general", title: "General", Icon: SlidersHorizontalIcon, description: "How the app looks and answers.", Body: GeneralSettings },
   { id: "account", title: "Account", Icon: UserRoundIcon, description: "You, on all your devices.", Body: AccountSettings },
+  { id: "notifications", title: "Notifications", Icon: BellIcon, description: "Know when pi needs you, also with HIC closed.", Body: NotificationSettings },
   { id: "usage", title: "Usage", Icon: ChartColumnIcon, Body: OwnUsage },
   { id: "keys", title: "API keys", Icon: KeyRoundIcon, Body: KeySettings },
   { id: "shared", title: "Shared links", Icon: Share2Icon, description: "Files and artifacts that others can open. A link that is turned off never works again.", Body: SharedSettings },
