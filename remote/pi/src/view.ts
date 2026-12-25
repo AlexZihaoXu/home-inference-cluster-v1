@@ -46,12 +46,25 @@ export function blockView(block: Block, theme: Theme, pad = 1, marks = true): Co
   };
 }
 
+/** In one row. (Cut before it's colored: pi's cut ends all colors, also that of the ground behind it.) */
+export function row(parts: readonly Part[], width: number): Part[] {
+  const out: Part[] = [];
+  let left = width;
+  for (const [i, p] of parts.entries()) {
+    const w = visibleWidth(p.text), rest = parts.slice(i + 1).some((x) => x.text);
+    if (w < left || (w === left && !rest)) { out.push(p); left -= w; continue; }
+    out.push({ ...p, text: `${truncateToWidth(p.text, Math.max(0, left - 1), "").replace(/\x1b\[0?m/g, "")}…` });
+    break;
+  }
+  return out;
+}
+
 /** Lines that are different each time, one row each however narrow it is. */
 export function linesView(make: () => readonly Part[][], theme: Theme, pad = 0): Component {
   let last: string[] = [];
   return {
     render(width) {
-      const now = make().map((l) => (l.length > 0 ? " ".repeat(pad) + truncateToWidth(paint(theme, l), Math.max(8, width - 2 * pad), "…") : ""));
+      const now = make().map((l) => (l.length > 0 ? " ".repeat(pad) + paint(theme, row(l, Math.max(8, width - 2 * pad))) : ""));
       // The same lines are the same list, so that pi doesn't draw what is around them again.
       return now.length === last.length && now.every((l, i) => l === last[i]) ? last : (last = now);
     },

@@ -9,6 +9,8 @@ import { hideSecrets } from "./secrets.ts";
 
 /** Pages are told so often at most; that one began or is over, at once. */
 const EVERY = 1000;
+/** What changes together, like the helpers of a workflow that all begin, is said together. */
+const TOGETHER = 150;
 /** Of a tree and the steps beside it in one message, which may have 256 KB; and how large a tree goes out less often. */
 const BOTH = 238_000, LARGE = 60_000, SLOWER = 3000, RESULT = 16_000;
 /** `FLOWS`: of the list, the newest workflows. */
@@ -40,6 +42,8 @@ export class Follow {
   private readonly sealed = new WeakMap<One, Map<string, Item>>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private list = false;
+  private told = 0;
+  private soon: ReturnType<typeof setTimeout> | undefined;
   private readonly dirty = new Set<One>();
   constructor(o: FollowOptions) { this.o = o; }
 
@@ -58,13 +62,18 @@ export class Follow {
   /** Which there are, to every page. */
   tell(): void {
     this.list = false;
+    clearTimeout(this.soon);
+    this.soon = undefined;
     if (!this.o.open()) return;
+    this.told = Date.now();
     const flows = this.flows.slice(-FLOWS), most = LIST - flows.length;
     const all = this.o.helpers.list(), works = all.filter((h) => !isOver(h)), over = all.filter(isOver).slice(-Math.max(0, most - works.length) || all.length);
     this.o.say({ t: "agents", list: [...flows.map((f) => this.listedFlow(f)), ...all.filter((h) => works.includes(h) || over.includes(h)).slice(-most).map((h) => this.listed(h))] });
   }
   changed(h: One, state: boolean): void {
-    if (state) this.tell(); else this.list = true;
+    if (!state) this.list = true;
+    else if (Date.now() - this.told >= TOGETHER) this.tell();
+    else { this.soon ??= setTimeout(() => { this.soon = undefined; try { this.tell(); } catch { /* with the next change */ } }, TOGETHER); this.soon.unref?.(); }
     if ([...this.looks.values()].some((l) => l.h === h)) this.dirty.add(h);
     if (this.o.open() || this.dirty.size > 0) this.later();
   }
@@ -91,7 +100,7 @@ export class Follow {
   unlook(to: string): void { this.looks.delete(to); }
   /** What was sent got lost on the way. */
   again(): void { for (const [to, l] of this.looks) { l.told = ""; this.steps(to); } }
-  close(): void { this.looks.clear(); this.dirty.clear(); clearTimeout(this.timer); this.timer = undefined; }
+  close(): void { this.looks.clear(); this.dirty.clear(); clearTimeout(this.timer); clearTimeout(this.soon); this.timer = this.soon = undefined; }
 
   /** As many of the newest as go in. */
   private items(h: One, most = PART_BYTES): { items: Item[]; cut: boolean } {

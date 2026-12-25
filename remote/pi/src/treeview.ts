@@ -21,11 +21,11 @@ function families(all: readonly TreeNode[]): Map<string | undefined, TreeNode[]>
   for (const n of all) { const p = n.parent !== undefined && known.has(n.parent) ? n.parent : undefined, there = out.get(p); if (there) there.push(n); else out.set(p, [n]); }
   return out;
 }
-/** What is said of a branch besides its name. */
+/** What is said of a branch besides its name. (Not if it's all that is in its phase, whose line has the same numbers.) */
 function counted(n: TreeNode): string {
   if (!n.count || n.count.total === 0) return "";
   const { total, failed } = n.count;
-  return over(n) ? `${many(total, "helper")}${failed > 0 && n.kind !== "item" ? `, ${failed} failed` : ""}` : flowCount(n.count);
+  return over(n) ? `${many(total, "helper")}${failed > 0 && n.kind !== "item" && n.state !== "stopped" ? `, ${failed} failed` : ""}` : flowCount(n.count);
 }
 function nameOf(n: TreeNode, under: string): string {
   switch (n.kind) {
@@ -37,9 +37,9 @@ function nameOf(n: TreeNode, under: string): string {
     default: return short(n.title, 60);
   }
 }
-function line(n: TreeNode, under = ""): Part[] {
+function line(n: TreeNode, under = "", same = false): Part[] {
   const much = `${many(n.steps ?? 0, "step")}, ${span(n.ms ?? 0)}`;
-  const said = n.kind !== "helper" ? (n.error ?? counted(n)) : n.state === "waiting" ? "" : n.state === "stopping" ? "stopping…" : n.state === "running" ? `${n.now ? short(`${n.now.tool} ${n.now.what}`, 80) : "thinking"} (${much})` : n.state === "done" ? much : (n.error ?? n.state);
+  const said = n.kind !== "helper" ? (n.error ?? (same ? "" : counted(n))) : n.state === "waiting" ? "" : n.state === "stopping" ? "stopping…" : n.state === "running" ? `${n.now ? short(`${n.now.tool} ${n.now.what}`, 80) : "thinking"} (${much})` : n.state === "done" ? much : (n.error ?? n.state);
   return [mark(n), part("text", ` ${nameOf(n, under)}`, n.kind === "phase"), ...(said ? [part("muted", `: ${said}`)] : [])];
 }
 /** An item with one helper is one line, as they say the same: that of the helper, by its own name. */
@@ -51,7 +51,7 @@ function drawn(all: readonly TreeNode[], brief: boolean): (TreeLine & { node: Tr
     const kids = (below.get(parent?.id) ?? []).filter((n) => !brief || (n.kind !== "helper" && n.kind !== "item") || works(n));
     kids.forEach((n, i) => {
       const last = i === kids.length - 1, one = alone(n, below.get(n.id)), node = one ?? n;
-      out.push({ node, parts: [part("dim", `${before}${last ? "└ " : "├ "}`), ...line(node, parent?.kind === "item" ? parent.title : "")] });
+      out.push({ node, parts: [part("dim", `${before}${last ? "└ " : "├ "}`), ...line(node, parent?.kind === "item" ? parent.title : "", parent?.kind === "phase" && node.count !== undefined && node.count.total === parent.count?.total)] });
       if (!one && (!brief || works(n))) walk(n, `${before}${last ? "  " : "│ "}`);
     });
   };

@@ -26,7 +26,7 @@ test("the list: at once when one begins or ends, else once a second; to a page t
   t.watch.all();
   expect(t.said).toEqual([{ t: "programs", list: [] }, { t: "agents", list: [] }]);
   const h = t.start(`Look for\nthe-very-secret-key ${"x".repeat(300)}`);
-  await sleep(5);
+  await sleep(200);
   expect(t.lists().at(-1)!.list).toMatchObject([{ id: "a1", state: "running", steps: 0, tokens: 0, call: "m5.0" }]);
   const { task } = t.lists().at(-1)!.list[0];
   expect([task.length <= 200, task.includes("\n"), task.includes("very-secret")]).toEqual([true, false, false]);
@@ -40,6 +40,7 @@ test("the list: at once when one begins or ends, else once a second; to a page t
   expect(JSON.stringify(t.said)).not.toContain("very-secret");
   expect(t.watch.running).toBe(1);
   expect(await t.watch.end("a1")).toBeUndefined();
+  await sleep(200);
   expect(t.lists().at(-1)!.list[0]).toMatchObject({ state: "stopped" });
   expect([await t.watch.end("a7"), t.watch.running]).toEqual(["unknown", 0]);
   expect(h.by).toBe("user");

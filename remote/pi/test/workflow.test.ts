@@ -155,7 +155,7 @@ test("it ends with the session, and the next one says so; after /reload it's sai
   again.follow.tell();
   expect(again.said.at(-1)!.list).toEqual([{ id: "w1", task: "Long work", state: "stopped", ms: expect.any(Number), steps: 2, tokens: expect.any(Number), background: true, call: "t.call-1", flow: { total: 2, done: 0, failed: 2, running: 0, waiting: 0 } }]);
   again.follow.look("L", "w1");
-  expect(again.said.at(-1)).toMatchObject({ id: "w1", tree: [{ kind: "parallel", state: "stopped" }, { kind: "item", state: "stopped" }, { kind: "helper", title: "n1", state: "stopped", helper: "a1" }, { kind: "item" }, { kind: "helper" }] });
+  expect(again.said.at(-1)).toMatchObject({ id: "w1", tree: [{ kind: "parallel", state: "stopped" }, { kind: "item", state: "stopped" }, { kind: "helper", title: "n1", state: "stopped" }, { kind: "item" }, { kind: "helper" }] });
   expect(make({ dir: t.dir, branch: [...t.entries, { type: "custom_message", customType: NEWS, details: { workflows: true } }] }).sent).toEqual([]);
   await again.call({ script: 'await agent("n")' });
   await until(() => free.length === 3);
@@ -193,6 +193,7 @@ test("on the page: an entry with its phase, its helpers under it, its steps; in 
   await until(() => free.length === 1);
   free[0]!();
   await until(() => free.length === 4);
+  await sleep(200);
   const list = t.said.filter((m) => m.t === "agents").at(-1)!.list;
   expect(list[0]).toEqual({ id: "w1", task: "Try it", state: "running", ms: expect.any(Number), steps: 1, tokens: 1000, background: true, call: "t.call-1", flow: { phase: "Check", total: 5, done: 1, failed: 0, running: 3, waiting: 1 } });
   expect(list.slice(1).map((h: Json) => [h.id, h.task, h.workflow])).toEqual([["a1", "first", "w1"], ["a2", "n1", "w1"], ["a3", "n2", "w1"], ["a4", "n3", "w1"]]);
@@ -252,7 +253,7 @@ test("ending one helper of it, at work or waiting: null in its place, and the re
   expect(await t.flows.stopPart(f, "h5")).toBe(true);
   expect(await t.flows.stopPart(f, "h1")).toBe(true);
   await until(() => free.length === 4);
-  expect(treeOf(f).tree.filter((n) => n.kind !== "helper").map((n) => n.state)).toEqual(["running", "failed", "running", "running", "running", "failed"]);
+  expect(treeOf(f).tree.filter((n) => n.kind !== "helper").map((n) => n.state)).toEqual(["running", "stopped", "running", "running", "running", "stopped"]);
   expect(treeOf(f).tree.find((n) => n.id === "g1.5")!.error).toBe("the user stopped this helper");
   for (const x of free) x();
   const { content } = (await t.news()).m;
@@ -307,7 +308,7 @@ test("/ps: the tree, a helper of it with its steps, back again, and x for the on
     const shown = () => { const all = view.render(width); expect(all.length).toBeLessThanOrEqual(24); expect(all.every((l) => Bun.stringWidth(l) <= width)).toBe(true); return all.join("\n"); };
     expect(shown()).toContain("confirm tree");
     view.handleInput("confirm");
-    expect(shown()).toMatch(/→ ● w1 {4}Try it\n.*Find: 3 running, 1 waiting[^]*└ ● Find: 3 running, 1 waiting\n {5}└ ● parallel, 4 parts[^]*├ ● n1: thinking[^]*└ ○ n4\n/);
+    expect(shown()).toMatch(/→ ● w1 {4}Try it\n.*Find: 3 running, 1 waiting[^]*└ ● Find: 3 running, 1 waiting\n {5}└ ● parallel, 4 parts\n[^]*├ ● n1: thinking[^]*└ ○ n4\n/);
     for (let i = 0; i < 2; i++) view.handleInput("down");
     expect(shown()).toMatch(/→ {5}├ ● n2/);
     view.handleInput("confirm");

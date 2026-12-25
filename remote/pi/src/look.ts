@@ -154,8 +154,8 @@ export const flowNow = (f: Flow, now = Date.now()): string => (f.state === "stop
 /** The status line, while one runs. */
 export const flowStatus = (f: Flow): Part[] => [part("muted", `workflow ${flowNow(f)}`), part("dim", " (/ps)")];
 export const flowCall = (name: string, script: string, open: boolean): Block => [row(part("text", "workflow", true), part("text", ` ${name}`)), ...(open ? script.trim().split("\n").map((l) => (l.trim() ? dim(l) : null)) : [])];
-/** The line above its tree. */
-export const flowHead = (f: Flow): Part[] => [helperMark(f.state), part("muted", ` ${flowOver(f) ? flowEnd(f) : flowNow(f)} (${f.id})`), ...(flowOver(f) ? [] : [part("dim", " (/ps)")])];
+/** The line above its tree, which has the numbers. */
+export const flowHead = (f: Flow): Part[] => [helperMark(f.state), part("muted", ` ${flowOver(f) ? flowEnd(f) : f.state === "stopping" || countOf(f).total === 0 ? flowNow(f) : `Works: ${span(Date.now() - f.started)}`} (${f.id})`), ...(flowOver(f) ? [] : [part("dim", " (/ps)")])];
 export const flowLine = (f: Flow): string => `● Works in the background as ${f.id} (/ps)`;
 export const flowSaid = (f: Flow): string => `${helperMark(f.state).text} ${f.id}, ${short(f.title, 60)}: ${flowEnd(f).replace(/^./, (l) => l.toLowerCase())}`;
 export const flowClosed = (f: FlowCopy): string => `○ ${f.id}, ${oneLine(f.title, 60)}: stopped when pi closed, ${f.count.done} of ${f.count.total} helpers were done`;
@@ -172,7 +172,7 @@ export function partLine(x: FlowPart): string {
 }
 /** All that happened in it, as text: for /ps. */
 /** A helper of a workflow, opened: also one that this pi only knows from its tree. */
-export const oneNode = (n: TreeNode, up: number, room = 60): Block => [{ mark: helperMark(n.state), parts: [part("muted", n.helper ? `${n.helper}  ` : ""), part("text", short(n.title, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : `${n.state === "waiting" ? "Waits for its turn" : n.state === "running" ? "Works" : n.state === "stopping" ? "Stopping…" : n.state === "done" ? "Done" : n.state === "failed" ? "Failed" : "Stopped"}${n.steps === undefined ? "" : `: ${n.steps} ${n.steps === 1 ? "step" : "steps"}, ${span(n.ms ?? 0)}${n.tokens ? `, ${tokens(n.tokens)} tokens` : ""}`}`), ...(n.error ? [muted(n.error)] : [])];
+export const oneNode = (n: TreeNode, up: number, room = 60): Block => [{ mark: helperMark(n.state), parts: [part("muted", n.helper ? `${n.helper}  ` : ""), part("text", short(n.title, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : `${n.state === "waiting" ? "Waits for its turn" : n.state === "running" ? "Works" : n.state === "stopping" ? "Stopping…" : n.state === "done" ? "Done" : n.state === "failed" ? "Failed" : "Stopped"}${n.steps === undefined ? "" : `: ${n.steps} ${n.steps === 1 ? "step" : "steps"}, ${span(n.ms ?? 0)}${n.tokens ? `, ${tokens(n.tokens)} tokens` : ""}`}`), ...(n.error && n.error !== "stopped" ? [muted(n.error)] : [])];
 export const notBegun = (): Block => [muted("It has done nothing yet.")];
 export const stepsGone = (): Block => [muted("Its steps aren't kept any more.")];
 export const flowText = (f: Flow): string => [

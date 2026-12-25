@@ -8,7 +8,7 @@ import * as look from "./look.ts";
 import { lines, type Program } from "./programs.ts";
 import type { TreeNode } from "./protocol.ts";
 import { wholeTree } from "./treeview.ts";
-import { draw, paint, type Theme } from "./view.ts";
+import { draw, paint, row, type Theme } from "./view.ts";
 
 interface Keys { matches(data: string, id: string): boolean; getKeys(id: string): string[] }
 export type Shown = Program | Helper | Flow;
@@ -45,9 +45,9 @@ export function psView(o: PsOptions) {
 
   function treeRows(f: Flow, width: number, end: string[]): string[] {
     const all = wholeTree(o.tree(f)), i = all.findIndex((l) => l.node?.id === node);
-    const head = [line(width), "", ...look.flowRow(f, i < 0, Math.max(8, Math.min(width, 100) - 13)).map((r) => cut(` ${paint(o.theme, r)}`, width)), ""];
+    const head = [line(width), "", ...look.flowRow(f, i < 0, Math.max(8, Math.min(width, 100) - 13)).map((r) => ` ${paint(o.theme, row(r, width - 1))}`), ""];
     const { rows, above, below } = part(all, Math.max(0, i), left(head.length + end.length + 1));
-    return [...head, ...rows.map((l) => cut(` ${o.theme.fg("accent", l === all[i] ? "→ " : "  ")}${paint(o.theme, l === all[i] ? l.parts.map((p) => (p.role === "text" ? { ...p, role: "accent" } : p)) : l.parts)}`, width - 1)), ...(above + below > 0 ? draw(look.moreOf(above, below), width, o.theme) : []), ...end];
+    return [...head, ...rows.map((l) => ` ${paint(o.theme, row([{ text: l === all[i] ? "→ " : "  ", role: "accent" }, ...(l === all[i] ? l.parts.map((p) => (p.role === "text" ? { ...p, role: "accent" as const } : p)) : l.parts)], width - 2))}`), ...(above + below > 0 ? draw(look.moreOf(above, below), width, o.theme) : []), ...end];
   }
   return {
     render(width: number): string[] {

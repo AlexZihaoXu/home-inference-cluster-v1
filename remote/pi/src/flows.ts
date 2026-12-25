@@ -112,10 +112,10 @@ export function treeOf(f: Flow, line: (s: string) => string = (s) => oneLine(s),
           continue;
         }
         if (gone.has(x)) continue;
-        const n = count(helpersOf(x));
+        const those = helpersOf(x), n = count(those);
         // A `parallel` of nothing, or one whose parts needed no helper.
         if (n.total === 0 && x.kind !== "phase") continue;
-        const state = n.running > 0 ? "running" : n.waiting > 0 ? "waiting" : x.error || (n.total > 0 && n.failed === n.total) ? "failed" : x === f.tree.at(-1) && !over ? "running" : "done";
+        const state = n.running > 0 ? "running" : n.waiting > 0 ? "waiting" : x.error || (n.total > 0 && n.failed === n.total) ? (those.length > 0 && those.every((p) => partNow(p).state === "stopped") ? "stopped" : "failed") : x === f.tree.at(-1) && !over ? "running" : "done";
         if (x.kind === "item" && state !== "running" && state !== "waiting") items.add(x);
         const only = x.kind === "item" && x.below.length === 1 && isPart(x.below[0]!) ? x.below[0]!.label : "";
         out.push({ id: x.node, ...up, kind: x.kind, title: line(x.title || only), state, count: n, ...(x.n === undefined ? {} : { n: x.n }), ...(x.steps === undefined ? {} : { steps: x.steps }), ...step, ...(x.error ? { error: line(x.error) } : {}) });
@@ -138,7 +138,7 @@ export const copyOf = (f: Flow, line: (s: string) => string): FlowCopy => ({
   id: f.id, title: line(f.title), call: f.call, state: f.state, at: f.started, ms: Math.max(0, (f.ended ?? Date.now()) - f.started), tokens: flowTokens(f), count: { ...countOf(f) }, ...(f.phase ? { phase: line(f.phase) } : {}), ...(f.error ? { error: line(f.error) } : {}), tree: treeOf(f, line, 250, 50_000).tree,
 });
 export function flowFrom(c: FlowCopy): Flow {
-  // What still worked then doesn't any more.
+  // What still worked then doesn't any more. (What its helpers did is gone, and their ids begin again: none of them can be opened.)
   const ended = <T extends { state: Flow["state"] | "waiting" }>(x: T): T => (x.state === "running" || x.state === "waiting" || x.state === "stopping" ? { ...x, state: "stopped", now: undefined } : x), n = c.count;
-  return { id: c.id, title: c.title, call: c.call, state: ended(c).state, started: c.at, ended: c.at + c.ms, ...(c.phase ? { phase: c.phase } : {}), ...(c.error ? { error: c.error } : {}), parts: [], tree: [], events: [], failures: [], copy: { tokens: c.tokens, tree: c.tree.map(ended), count: { ...n, failed: n.failed + n.running + n.waiting, running: 0, waiting: 0 } } };
+  return { id: c.id, title: c.title, call: c.call, state: ended(c).state, started: c.at, ended: c.at + c.ms, ...(c.phase ? { phase: c.phase } : {}), ...(c.error ? { error: c.error } : {}), parts: [], tree: [], events: [], failures: [], copy: { tokens: c.tokens, tree: c.tree.map((n) => { const { helper: _, ...rest } = ended(n); return rest; }), count: { ...n, failed: n.failed + n.running + n.waiting, running: 0, waiting: 0 } } };
 }
