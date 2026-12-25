@@ -647,6 +647,7 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "GET /v1/setup/pi": { rule: "api-key" },
   "GET /v1/setup/pi/default": { rule: "api-key" },
   "GET /v1/setup/opencode": { rule: "api-key" },
+  "GET /v1/remote/load": { rule: "api-key" },
   "DELETE /v1/remote/device": { rule: "api-key" },
   "GET /v1/remote/files/:id": { rule: "api-key" },
   "POST /v1/remote/files/:id": { rule: "api-key" },

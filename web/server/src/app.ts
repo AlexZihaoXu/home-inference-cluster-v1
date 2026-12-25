@@ -58,7 +58,7 @@ import { StubImageSearch, stubPicture } from "./photos/stub.ts";
 import { errorText, parseEventId, RunManager, type Generate, type GenerateSink, type Run, type Snapshot, type WireEvent } from "./runs.ts";
 import { Carry } from "./remote/carry.ts";
 import { Hub, type Times } from "./remote/hub.ts";
-import { loads } from "./remote/load.ts";
+import { Loads, loads, LoadStreams, type LoadTimes } from "./remote/load.ts";
 import { REMOTE_PATH, remoteKeyRoutes, remoteRoutes } from "./remote/routes.ts";
 import { RemoteRows } from "./remote/rows.ts";
 import type { Python } from "./python/client.ts";
@@ -104,6 +104,7 @@ export interface App {
   outside: Outside;
   /** pi sessions on people's computers. */
   remote: Hub;
+  loadStreams: LoadStreams;
   /** Files on their way to pi. */
   carry: Carry;
   notifications: Notifications;
@@ -206,6 +207,7 @@ export function createApp(
     backups?: Backups;
     /** How long remote sessions wait for things. */
     remoteTimes?: Partial<Times>;
+    loadTimes?: LoadTimes;
     /** Sends notifications to the browsers' makers (notifications/outgoing.ts). */
     push?: PushFetch;
     /** How long a question to the person waits for its answer (chat-search/approvals.ts). */
@@ -256,6 +258,7 @@ export function createApp(
   const remoteRows = new RemoteRows(store.db, opts.now);
   const carry = new Carry();
   const refused = (keyId: string) => { const k = keys.stillWorks(keyId); return typeof k === "string" ? REFUSED[k] : null; };
+  const load = new Loads(loads(nodes, meter), clock, opts.loadTimes), loadStreams = new LoadStreams({ loads: load, clock, refused });
   const remote = new Hub({
     rows: remoteRows, keys, clock, times: opts.remoteTimes,
     person: (id) => ({ id, name: accounts.user(id)?.name ?? "" }),
@@ -263,7 +266,7 @@ export function createApp(
     refused,
     heard: (user, row, state) => notifications.heard(user, row, state),
     over: (row) => notifications.over(row),
-    load: loads(nodes, meter),
+    loads: load,
   });
   const notificationStore = new NotificationStore(store.db, opts.now);
   const notifications: Notifications = new Notifications({
@@ -271,7 +274,7 @@ export function createApp(
     site: config.https && config.allowedHosts[0] ? `https://${config.allowedHosts[0]}` : null,
     session: (user, id) => { const row = remoteRows.get(user, id); return row && remote.view(row); },
   });
-  const outside: Outside = new Outside({ config, keys, pool: nodes, models, clock, quiet: opts.quiet, more: [...remoteKeyRoutes({ hub: remote, carry, rows: remoteRows }), ...artifactKeyRoutes({ artifacts, clock, refused }), ...notificationKeyRoutes({ notifications, store: notificationStore, rows: remoteRows, live: remote.isLive, clock, refused })] });
+  const outside: Outside = new Outside({ config, keys, pool: nodes, models, clock, quiet: opts.quiet, more: [...remoteKeyRoutes({ hub: remote, carry, rows: remoteRows }), loadStreams.route, ...artifactKeyRoutes({ artifacts, clock, refused }), ...notificationKeyRoutes({ notifications, store: notificationStore, rows: remoteRows, live: remote.isLive, clock, refused })] });
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
   // The web tools send their requests through the nodes that have web access switched on and working, else from here.
@@ -622,9 +625,10 @@ export function createApp(
   function keysChanged() {
     outside.recheck();
     remote.recheck();
+    loadStreams.recheck();
   }
   // A session can also end by itself, or by the reset command, which is another process.
-  const streamCheck = setInterval(() => (streams.size > 0 || outside.busy || remote.busy) && sessionsEnded(), 2000);
+  const streamCheck = setInterval(() => (streams.size > 0 || outside.busy || remote.busy || loadStreams.busy) && sessionsEnded(), 2000);
 
   /** Copies what came with a message, and what was made from it, to another message. `ids`: old id → new one; `nameOf`: a
    * file's path there. Nothing changes a file, so the copy on the disk is the same one under another name. */
@@ -1267,7 +1271,7 @@ export function createApp(
     store,
     outside,
     carry,
-    remote,
+    remote, loadStreams,
     notifications,
     websocket: remote.socket,
     accounts,
@@ -1334,6 +1338,8 @@ export function createApp(
       setup?.stop();
       photos.shutdown();
       clearInterval(streamCheck);
+      load.stop();
+      loadStreams.shutdown();
       remote.shutdown();
       notifications.shutdown();
       artifactFeed.shutdown();

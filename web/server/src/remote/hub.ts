@@ -11,7 +11,7 @@ import { ApiError } from "../outside/errors.ts";
 import { RateLimit } from "../shares/limit.ts";
 import * as check from "./check.ts";
 import { MAX_COMMANDS, MAX_FINDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_SNAPSHOT, MAX_TREES, Meter, Waiting } from "./limits.ts";
-import type { Load } from "./load.ts";
+import type { Load, Loads } from "./load.ts";
 import { Outbox, sse } from "./outbox.ts";
 import { deviceId, type RemoteRow, type RemoteRows } from "./rows.ts";
 
@@ -30,10 +30,8 @@ export interface Times {
   rowsMs: number;
   /** Before a page that couldn't keep up gets a new snapshot; each time twice as long, up to 30 s. */
   againMs: number;
-  /** pi hears this often how the node is doing, if that changed; else after so much. */
-  loadMs: number; loadQuietMs: number;
 }
-const TIMES: Times = { helloMs: 5000, quietMs: 25_000, deadMs: 90_000, answerMs: 15_000, filesMs: 90_000, leaveMs: 1500, rowsMs: 200, againMs: 2000, loadMs: 2000, loadQuietMs: 20_000 };
+const TIMES: Times = { helloMs: 5000, quietMs: 25_000, deadMs: 90_000, answerMs: 15_000, filesMs: 90_000, leaveMs: 1500, rowsMs: 200, againMs: 2000 };
 /** Live rows are written this often: after a crash "last seen" is off by no more. */
 const KEEP_MS = 60_000;
 
@@ -56,8 +54,8 @@ export interface HubDeps {
    * of it (notifications/). */
   heard?(user: string, row: string, state: check.State): void;
   over?(row: string): void;
-  /** How the node of someone's requests is doing, for pi's status line (load.ts): called once for each round, and what it gives once for each person in it. */
-  load?(): (user: string) => Load;
+  /** How the node of someone's requests is doing, for pi and the pages. */
+  loads?: Loads;
   /** ms, never set back. */
   clock: () => number;
   times?: Partial<Times>;
@@ -72,8 +70,8 @@ class Conn {
   over = false;
   heard: number;
   said: number;
-  /** What it was told last of how the node is doing, and when. */
-  load = { text: "", at: 0 };
+  /** It doesn't want to know any more how the node is doing. */
+  unload?: () => void;
   readonly meter: Meter;
   hello?: ReturnType<typeof setTimeout>;
   constructor(readonly address: string, readonly page: string, private readonly clock: () => number) {
@@ -129,6 +127,9 @@ class Room {
   after: string | null = null;
   /** Open questions that can only be answered on the computer (check.ts). */
   readonly there = new Set<string>();
+  /** How the node is doing, while a page shows it. */
+  load?: Load;
+  unload?: () => void;
   constructor(readonly user: string, readonly id: string, readonly device: string) {}
   name = "";
 }
@@ -146,8 +147,6 @@ export class Hub {
   private readonly times: Times;
   private readonly ticker: ReturnType<typeof setInterval>;
   private flushing?: ReturnType<typeof setTimeout>;
-  /** Only while a pi wants to know how the node is doing. */
-  private loads?: ReturnType<typeof setInterval>;
   private kept: number;
   private stopped = false;
 
@@ -269,33 +268,22 @@ export class Hub {
     for (const v of room.viewers) if (v.phase !== "behind") this.begin(room, v);
     this.touch(room);
     this.d.heard?.(user, row.id, room.state);
-    if (!this.d.load || !room.can.includes("server")) return;
-    this.sayLoad([room]);
-    this.loads ??= setInterval(() => this.guarded(() => this.sayLoad()), this.times.loadMs);
+    if (room.can.includes("server")) c.unload = this.d.loads?.follow(user, (load) => (c.full ? false : c.say({ t: "server", ...load })));
+    this.loadForPages(room);
   }
 
-  /** Tells each pi that shows it how the node is doing. */
-  private sayLoad(rooms: Iterable<Room> = this.rooms.values()) {
-    const all = [...rooms].filter((r) => r.conn && r.can.includes("server"));
-    if (all.length === 0) {
-      clearInterval(this.loads);
-      this.loads = undefined;
-      return;
-    }
-    const of = this.d.load!();
-    const texts = new Map<string, { load: Load; text: string }>();
-    const now = this.d.clock();
-    for (const { user, conn } of all) {
-      const c = conn!;
-      let mine = texts.get(user);
-      if (!mine) {
-        const load = of(user);
-        texts.set(user, (mine = { load, text: JSON.stringify(load) }));
-      }
-      if (c.full || (mine.text === c.load.text && now - c.load.at < this.times.loadQuietMs)) continue;
-      c.load = { text: mine.text, at: now };
-      c.say({ t: "server", ...mine.load });
-    }
+  /** The pages of a session are told how the node is doing too, as long as pi says that its model is one of ours. */
+  private loadForPages(room: Room) {
+    const wanted = !!room.conn && room.viewers.size > 0 && room.facts.own;
+    if (wanted === !!room.unload) return;
+    room.unload?.();
+    room.unload = room.load = undefined;
+    if (!wanted) return;
+    room.unload = this.d.loads?.follow(room.user, (load, changed) => {
+      if (!changed) return;
+      room.load = load;
+      this.toViewers(room, "server", load);
+    });
   }
 
   /** Ends a connection and says why. Without `retry` pi doesn't come back. */
@@ -312,6 +300,7 @@ export class Hub {
   /** A connection is over, whoever ended it. */
   private left(c: Conn, gone: Gone) {
     clearTimeout(c.hello);
+    c.unload?.();
     this.fresh.delete(c);
     c.over = true;
     const room = c.room;
@@ -327,6 +316,7 @@ export class Hub {
   private detach(room: Room) {
     if (room.conn) room.conn.room = null;
     room.conn = null;
+    this.loadForPages(room);
     for (const v of room.viewers) v.id = null;
     for (const l of [...room.looks]) this.unlook(room, l); // the page asks again
     for (const done of [...room.commands.values()]) done("lost");
@@ -372,6 +362,7 @@ export class Hub {
         room.facts = check.facts(m, room.facts);
         room.name = check.sessionName(m.name) ?? room.name;
         this.toViewers(room, "facts", { ...room.facts, name: room.name });
+        this.loadForPages(room);
         return this.touch(room);
       }
       case "replies":
@@ -564,7 +555,7 @@ export class Hub {
     Object.assign(v, { id: null, phase: "asked", part: 0, bytes: 0 });
     v.out.drop();
     if (!room.conn) return;
-    const first = [sse("state", room.state), sse("facts", { ...room.facts, name: room.name }), sse("replies", this.replies(room))];
+    const first = [sse("state", room.state), sse("facts", { ...room.facts, name: room.name }), sse("replies", this.replies(room)), ...(room.load ? [sse("server", room.load)] : [])];
     if (!first.every((e) => v.out.push(e))) return this.fellBehind(room, v);
     v.id = newId();
     room.conn.meter.allowSnapshot();
@@ -604,12 +595,14 @@ export class Hub {
         if (!room.viewers.delete(v) || this.stopped) return;
         if (v.id) room.conn?.say({ t: "close", viewer: v.id });
         room.conn?.say({ t: "watching", n: room.viewers.size });
+        this.loadForPages(room);
         this.tidy(room);
       },
     });
     room.viewers.add(v);
     room.conn.say({ t: "watching", n: room.viewers.size });
     this.begin(room, v);
+    this.loadForPages(room);
     return v.out;
   }
 
@@ -799,7 +792,6 @@ export class Hub {
     this.stopped = true;
     clearInterval(this.ticker);
     clearTimeout(this.flushing);
-    clearInterval(this.loads);
     for (const c of this.fresh) clearTimeout(c.hello);
     for (const room of this.rooms.values()) {
       const conn = room.conn;

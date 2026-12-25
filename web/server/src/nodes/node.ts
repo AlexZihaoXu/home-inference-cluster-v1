@@ -33,8 +33,8 @@ export interface Machine {
   diskFree: number | null;
 }
 
-/** What the cards of a machine draw now, all together, and whether its engine works on something (null: it doesn't say). */
-export interface Power { card: number; busy: boolean | null }
+/** What the cards of a machine draw now, all together, whether its engine works on something (null: it doesn't say), and how hot the hottest part of them is. */
+export interface Power { card: number; busy: boolean | null; temp?: number | null }
 
 /** One of the engine's slots: its size, how much of it is filled, whether a reply has it. All in tokens. */
 export interface Slot { size: number; filled: number; busy: boolean }
@@ -341,9 +341,11 @@ export class ComputeNode {
   /** What it draws now; null: it doesn't say. For the electricity meter alone: nothing else here changes with it. */
   async power(): Promise<Power | null> {
     const s = await this.stats();
-    const cards = ((Array.isArray(s?.gpus) ? s.gpus : []) as Json[]).map((g) => num(g?.power_w)).filter((w) => w !== null && w >= 0) as number[];
+    const gpus = (Array.isArray(s?.gpus) ? s.gpus : []) as Json[];
+    const cards = gpus.map((g) => num(g?.power_w)).filter((w) => w !== null && w >= 0) as number[];
+    const temps = gpus.flatMap((g) => [num(g?.temp_mem_c), num(g?.temp_hotspot_c), num(g?.temp_edge_c)]).filter((t) => t !== null);
     const busy = num(s?.engine?.slots_busy);
-    return cards.length ? { card: cards.reduce((a, b) => a + b, 0), busy: busy === null ? null : busy > 0 } : null;
+    return cards.length ? { card: cards.reduce((a, b) => a + b, 0), busy: busy === null ? null : busy > 0, temp: temps.length ? Math.max(...temps) : null } : null;
   }
 
   /** The next time it's asked by itself. */

@@ -82,6 +82,33 @@ type Holder = Pick<Ticket, "chat" | "person" | "who">;
 /** Sent away while waiting. */
 class Moved extends Error {}
 
+/** A number that goes up and down all the time: what it has been for a while. Someone is always just being called while someone
+ * else begins to wait, and that must not be seen. */
+export class Steady {
+  /** For 1, 2, … : since when it has been so much, and when it last was. */
+  private readonly levels: Array<{ since: number; last: number }> = [];
+  private now = 0;
+  /** ms: it counts after so long, short breaks don't matter, and it's still told for so long afterwards. */
+  constructor(private readonly clock: () => number, private readonly after = 1000, private readonly breaks = 500, private readonly stays = 3000) {}
+
+  set(n: number) {
+    const t = this.clock();
+    for (let i = Math.min(n, this.now); i < Math.max(n, this.now); i++) {
+      const l = this.levels[i];
+      if (n < this.now) l!.last = t;
+      else if (!l) this.levels[i] = { since: t, last: t };
+      else if (t - l.last > (this.told(l, l.last) ? this.stays : this.breaks)) l.since = t;
+    }
+    this.now = n;
+  }
+  private told = (l: { since: number }, last: number) => last - l.since >= this.after;
+
+  get value(): number {
+    const t = this.clock();
+    return this.levels.filter((l, i) => (i < this.now ? this.told(l, t) : this.told(l, l.last) && t - l.last < this.stays)).length;
+  }
+}
+
 /** Whose turn it is. */
 export class Turns {
   private busy = 0;
@@ -93,9 +120,12 @@ export class Turns {
   private readonly inside = new Map<string, number>();
   /** Told at once when others hold the slots than before (electricity/meter.ts). */
   onHeld: (() => void) | null = null;
+  private readonly without: Steady;
 
-  /** `people`: how many may be let in at the same time. */
-  constructor(private slots = Infinity, private readonly people: () => number = () => Infinity) {}
+  /** `people`: how many may be let in at the same time. `clock`: ms, never set back. */
+  constructor(private slots = Infinity, private readonly people: () => number = () => Infinity, clock: () => number = () => performance.now()) {
+    this.without = new Steady(clock);
+  }
 
   setSlots(n: number) {
     this.slots = n;
@@ -159,6 +189,15 @@ export class Turns {
     return this.writing.map((w) => w.who);
   }
 
+  /** How many have no slot because others have them, or because only some of the slots are large enough for them: these take turns.
+   * Not from one moment to the next, but as it has been for a while. */
+  get slicing(): number {
+    return this.without.value;
+  }
+  private counted() {
+    this.without.set(this.waiting.length + this.apart.length);
+  }
+
   /** How many wait inside the node for a large slot. */
   get aside(): number {
     return this.apart.length;
@@ -173,6 +212,7 @@ export class Turns {
   stepAside(chat: string) {
     this.busy--;
     this.apart.push(...this.writing.splice(this.writing.findIndex((w) => w.chat === chat), 1));
+    this.counted();
     this.onHeld?.();
     this.next();
   }
@@ -181,6 +221,7 @@ export class Turns {
   stepBack(chat: string) {
     this.busy++;
     this.writing.push(...this.apart.splice(this.apart.findIndex((w) => w.chat === chat), 1));
+    this.counted();
     this.onHeld?.();
   }
 
@@ -201,6 +242,7 @@ export class Turns {
       const leave = (why: Error) => {
         signal.removeEventListener("abort", onAbort);
         this.waiting.splice(this.waiting.indexOf(ticket), 1);
+        this.counted();
         this.tell();
         reject(why);
       };
@@ -216,6 +258,7 @@ export class Turns {
       };
       signal.addEventListener("abort", onAbort, { once: true });
       this.waiting.push(ticket);
+      this.counted();
       this.tell();
     });
   }
@@ -264,6 +307,7 @@ export class Turns {
       });
       const { t } = ranked.reduce((best, x) => (x.rank < best.rank ? x : best));
       this.waiting.splice(this.waiting.indexOf(t), 1);
+      this.counted();
       this.begin(t);
       t.start();
     }

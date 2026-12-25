@@ -225,7 +225,7 @@ export const found = (m: Json): Found | undefined => (Array.isArray(m.hits) ? { 
 
 /** `running`: commands in the background; undefined: this package doesn't tell. */
 export interface State { state: "working" | "question" | "idle"; since: number; ended?: "done" | "stopped" | "error"; /** pi summarizes the conversation. */ room?: true; running?: number }
-export interface Facts { model: string | null; level: string | null; context: { used: number; size: number } | null }
+export interface Facts { model: string | null; level: string | null; context: { used: number; size: number } | null; /** The model is one of ours. (An older package doesn't say it.) */ own: boolean }
 
 /** Null: that's no state. */
 export function state(v: unknown): State | null {
@@ -235,12 +235,13 @@ export function state(v: unknown): State | null {
 }
 
 /** With what was known before: a message has only what changed. */
-export function facts(v: unknown, before: Facts = { model: null, level: null, context: null }): Facts {
+export function facts(v: unknown, before: Facts = { model: null, level: null, context: null, own: false }): Facts {
   if (!isObject(v)) return before;
   const c = isObject(v.context) ? { used: number(v.context.used), size: number(v.context.size) } : null;
   return {
     model: line(v.model, 100) ?? before.model, level: line(v.level, 20) ?? before.level,
     context: c && c.used !== undefined && c.size !== undefined ? { used: c.used, size: c.size } : before.context,
+    own: v.own === true,
   };
 }
 

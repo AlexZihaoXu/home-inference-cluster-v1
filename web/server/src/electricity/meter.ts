@@ -186,7 +186,7 @@ export interface MeterDeps {
 }
 
 export class Meter {
-  private readonly on = new Map<Metered, { split: Splitter; asking: boolean; askedAt: number }>();
+  private readonly on = new Map<Metered, { split: Splitter; asking: boolean; askedAt: number; temp: number | null }>();
   /** Not saved yet. */
   private readonly open = new Map<string, Entry>();
   private savedAt: number;
@@ -216,6 +216,12 @@ export class Meter {
     return null;
   }
 
+  /** How hot the hottest part of its cards is, in °C, from the same moment. */
+  tempOf(id: string): number | null {
+    for (const [n, m] of this.on) if (n.id === id) return m.split.watts(this.clock()) === null ? null : m.temp;
+    return null;
+  }
+
   private tick() {
     const nodes = this.d.nodes();
     for (const n of [...this.on.keys()]) if (!nodes.includes(n)) this.leave(n);
@@ -235,7 +241,7 @@ export class Meter {
       if (entry) entry.wh += e.wh;
       else this.open.set(key, { ...e, node: n.id });
     });
-    const m = { split, asking: false, askedAt: -Infinity };
+    const m = { split, asking: false, askedAt: -Infinity, temp: null };
     this.on.set(n, m);
     // Called in the middle of a reply's way through the queue.
     n.queue.turns.onHeld = () => safely(() => {
@@ -258,7 +264,9 @@ export class Meter {
     m.askedAt = this.clock();
     const p = await n.power().catch(() => null);
     m.asking = false;
-    if (p && this.on.get(n) === m) safely(() => m.split.sample(p, this.clock(), this.now()));
+    if (!p || this.on.get(n) !== m) return;
+    m.temp = p.temp ?? null;
+    safely(() => m.split.sample(p, this.clock(), this.now()));
   }
 
   /** Stores what was measured up to the last sample. What can't be stored now is kept for the next time. */

@@ -387,9 +387,13 @@ describe("the meter", () => {
     expect(lines).toEqual(["electricity: not measured: database is locked"]);
     expect(rows()).toEqual([]);
     expect([meter.wattsOf("n1"), meter.wattsOf("n2")]).toEqual([meter.watts, null]);
+    expect([meter.tempOf("n1"), meter.tempOf("n2")]).toEqual([null, null]);
+    state.p = { card: 10, busy: null, temp: 78 };
+    await asks(state);
+    expect(meter.tempOf("n1")).toBe(78);
     nodes.length = 0; // removed
     for (let i = 0; i < 100 && turns.onHeld; i++) await Bun.sleep(2);
-    expect([meter.watts, meter.wattsOf("n1")]).toEqual([null, null]);
+    expect([meter.watts, meter.wattsOf("n1"), meter.tempOf("n1")]).toEqual([null, null, null]);
     meter.stop();
     expect(Object.keys(Object.fromEntries(rows()))).toContain("idle");
     turns.give("c");

@@ -31,6 +31,44 @@ describe("turns", () => {
     expect([turns.of("ada"), turns.of("bob")]).toEqual([1, 1]);
   });
 
+  test("how many take turns: those without a slot, once that has lasted, also while slots that are too small are free", () => {
+    let t = 0;
+    const turns = new Turns(4, undefined, () => t);
+    const take = (chat: string) => void turns.take({ chat, short: false, goesOn: false }, never, () => {});
+    const after = (ms: number) => ((t += ms), turns.slicing);
+    ["a", "b", "c"].forEach(take);
+    expect(after(5000)).toBe(0);
+    // b needs one of the large slots, which the others have: 3 of 4 slots, and yet one waits.
+    turns.stepAside("b");
+    expect([after(0), after(900), after(200)]).toEqual([0, 0, 1]);
+    // It gets a's, which comes back for it a moment later, and so on.
+    for (const [on, off] of [["b", "a"], ["a", "b"], ["b", "a"]] as const) {
+      turns.stepBack(on);
+      expect(after(300)).toBe(1);
+      turns.stepAside(off);
+      expect(after(700)).toBe(1);
+    }
+    // One goes on alone: it's said for a few seconds more.
+    turns.stepBack("a");
+    expect([after(2900), after(200)]).toEqual([1, 0]);
+    // More than slots. Each only waits a moment, but someone always does.
+    ["d", "e", "f"].forEach(take);
+    for (let i = 0; i < 6; i++) {
+      after(400);
+      turns.give("abcdef"[i]!);
+      take("abcdef"[i]!);
+    }
+    expect([turns.count, turns.slicing]).toEqual([{ writing: 4, waiting: 2 }, 2]);
+    turns.give("a");
+    turns.give("b");
+    expect([after(100), after(3000)]).toEqual([2, 0]);
+    // A short wait isn't one.
+    ["g", "h", "i"].forEach(take);
+    after(600);
+    ["g", "h", "i"].forEach((x) => turns.count.waiting > 0 && turns.give("cdef"[["g", "h", "i"].indexOf(x)]!));
+    expect(after(500)).toBe(0);
+  });
+
   test("no more at once than slots, then in the order they came", async () => {
     const { turns, order, take } = setup(2);
     for (const n of ["a", "b", "c", "d"]) void take(n);
@@ -465,6 +503,7 @@ describe("slices", () => {
     const small = [say("s1"), say("s2")]; // both have a slot at once, though three came before the second
     await Bun.sleep(4);
     expect([q.turns.count, q.turns.aside]).toEqual([{ writing: 3, waiting: 0 }, 1]);
+    expect(q.turns["without"]["now"]).toBe(1);
     const all = await Promise.all([...big, ...small]);
     for (const r of all) expect(r.deltas.map((d) => d.content).join("")).toBe(Array.from({ length: 24 }, (_, i) => `${i} `).join(""));
     expect([waits.s1, waits.s2]).toEqual([undefined, undefined]);

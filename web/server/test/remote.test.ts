@@ -89,7 +89,7 @@ class Site {
   day = 0;
   constructor(times: Partial<Times> = {}, raw: object = {}, dir = join(root, `s${Site.n++}`), port = 0) {
     this.dir = dir;
-    this.app = createApp(parseConfig({ data_dir: dir, ui_dir: dir, web_tools: "off", ...raw }, () => ""), { now: () => Date.now() + this.day, clock: () => performance.now() + this.later, remoteTimes: { rowsMs: 10, leaveMs: 100, againMs: 20, ...times } });
+    this.app = createApp(parseConfig({ data_dir: dir, ui_dir: dir, web_tools: "off", ...raw }, () => ""), { now: () => Date.now() + this.day, clock: () => performance.now() + this.later, remoteTimes: { rowsMs: 10, leaveMs: 100, againMs: 20, ...times }, loadTimes: { loadMs: 20, loadQuietMs: 300 } });
     this.server = Bun.serve({ hostname: "127.0.0.1", port, fetch: (q, s) => this.app.fetch(q, s), websocket: this.app.websocket });
     this.base = `http://127.0.0.1:${this.server.port}`;
     open.add(this);
@@ -1467,53 +1467,163 @@ describe("what pi says of helpers", () => {
 });
 
 describe("how the node is doing", () => {
-  const load = (o: Partial<Load> = {}): Load => ({ state: "ready", slots: 4, requests: 1, watts: 310, ...o });
+  const load = (o: Partial<Load> = {}): Load => ({ state: "ready", slots: 4, requests: 1, waiting: 0, watts: 310, temp: 78, ...o });
   const heard = (p: FakePi) => p.got.filter((m) => m.t === "server");
+  /** Its node is as `now` says. */
+  const played = (s: Site) => {
+    const all = s.app.remote["d"].loads!;
+    const p = { now: load(), rounds: 0, asked: 0, get idle() { return all["timer"] === undefined; } };
+    (all as unknown as { look: () => () => Load }).look = () => (p.rounds++, () => (p.asked++, p.now));
+    return p;
+  };
 
   test("goes to a pi that shows it, when it changes or after a while; worked out once a round for each person", async () => {
-    const s = new Site({ loadMs: 20, loadQuietMs: 300 });
-    let [now, rounds, asked] = [load(), 0, 0];
-    s.app.remote["d"].load = () => (rounds++, () => (asked++, now));
+    const s = new Site();
+    const node = played(s);
     const [ada, bob] = [s.person("Ada"), s.person("Bob")];
     const old = await ada.pi("old");
     await Bun.sleep(60);
-    expect([rounds, heard(old)]).toEqual([0, []]); // nobody wants to know
+    expect([node.rounds, node.idle, heard(old)]).toEqual([0, true, []]); // nobody wants to know
     const [one, two, his] = [await ada.pi("one", { can: ["server"] }), await ada.pi("two", { can: ["server"] }), await bob.pi("his", { can: ["server"] })];
     await until(() => heard(one).length && heard(two).length && heard(his).length);
-    expect(heard(one)).toEqual([{ t: "server", state: "ready", slots: 4, requests: 1, watts: 310 }]);
-    const [r, a] = [rounds, asked];
-    await until(() => rounds >= r + 3);
-    expect(asked - a).toBe((rounds - r) * 2);
+    expect(heard(one)).toEqual([{ t: "server", ...load() }]);
+    const [r, a] = [node.rounds, node.asked];
+    await until(() => node.rounds >= r + 3);
+    expect(node.asked - a).toBe((node.rounds - r) * 2);
     expect(heard(one)).toHaveLength(1);
-    now = load({ requests: 6 });
+    node.now = load({ requests: 6, waiting: 2 });
     await until(() => heard(one).length === 2 && heard(his).length === 2);
-    expect(heard(one)[1]).toMatchObject({ requests: 6 });
+    expect(heard(one)[1]).toMatchObject({ requests: 6, waiting: 2 });
     await until(() => heard(one).length === 3); // the same again, so that it knows
     expect(heard(old)).toEqual([]);
     for (const p of [one, two, his]) p.leave();
-    await until(() => !s.app.remote["loads"]);
-    const over = rounds;
+    await until(() => node.idle);
+    const over = node.rounds;
     await Bun.sleep(60);
-    expect(rounds).toBe(over);
+    expect(node.rounds).toBe(over);
+  });
+
+  test("goes to the pages of a session whose model is ours; ends with the last of them", async () => {
+    const s = new Site();
+    const node = played(s);
+    const ada = s.person("Ada");
+    const p = await ada.pi();
+    const page = await ada.page(rowOf(p));
+    await until(() => page.of("snap").at(-1)?.last);
+    await Bun.sleep(50);
+    expect([page.of("server"), page.of("facts")[0]!.own, node.rounds]).toEqual([[], false, 0]); // an older package doesn't say whose model it is
+    p.know({ own: true });
+    await until(() => page.of("server").length);
+    expect(page.of("server")).toEqual([load()]);
+    const second = await ada.page(rowOf(p));
+    await until(() => second.of("snap").at(-1)?.last);
+    expect(second.of("server")).toEqual([load()]);
+    await Bun.sleep(350);
+    expect(page.of("server")).toHaveLength(1); // only what is new
+    node.now = load({ requests: 3, waiting: 1 });
+    await until(() => page.of("server").length === 2 && second.of("server").length === 2);
+    // A model from elsewhere, then ours again.
+    p.know({ own: false, model: "Other" });
+    await until(() => node.idle);
+    p.know({ own: true, model: "Ours" });
+    await until(() => page.of("server").length === 3);
+    // Its pi is gone for a moment.
+    p.leave();
+    await until(() => node.idle && page.of("gone").length);
+    page.close();
+    second.close();
+    const again = await ada.pi("one");
+    again.know({ own: true });
+    const third = await ada.page(rowOf(again));
+    await until(() => third.of("server").length);
+    third.close();
+    await until(() => node.idle);
+  });
+
+  test("nothing breaks when it can't be known", async () => {
+    const s = new Site();
+    (s.app.remote["d"].loads! as unknown as { look: () => never }).look = () => { throw new Error("no"); };
+    const said = console.error;
+    const lines: string[] = [];
+    console.error = (...l) => void lines.push(l.join(" "));
+    try {
+      const ada = s.person("Ada");
+      const p = await ada.pi("one", { can: ["server"] });
+      p.know({ own: true });
+      const page = await ada.page(rowOf(p));
+      await until(() => page.of("snap").at(-1)?.last);
+      expect([heard(p), page.of("server")]).toEqual([[], []]);
+      p.leave();
+      page.close();
+    } finally {
+      console.error = said;
+    }
+    expect(new Set(lines)).toEqual(new Set(["remote: the load isn't known: Error"]));
+  });
+
+  describe("for a pi that isn't shared", () => {
+    const PATH = "/v1/remote/load";
+    const follow = (s: Site, key: string) => Page.open(((url: string, init: RequestInit) => fetch(url, { ...init, headers: { authorization: `Bearer ${key}` } })) as typeof fetch, `${s.base}${PATH}`);
+
+    test("a stream for its key: at once, then what is new, in the same round as for those that are shared", async () => {
+      const s = new Site();
+      const node = played(s);
+      const ada = s.person("Ada");
+      const [one, pi] = [await follow(s, ada.key), await ada.pi("one", { can: ["server"] })];
+      await until(() => one.of("server").length && heard(pi).length);
+      expect(one.of("server")).toEqual([load()]);
+      const [r, a] = [node.rounds, node.asked];
+      await until(() => node.rounds >= r + 3);
+      expect(node.asked - a).toBe(node.rounds - r);
+      await Bun.sleep(350);
+      expect(one.events).toHaveLength(1);
+      node.now = load({ state: "offline", slots: null, requests: null, waiting: null, watts: null, temp: null });
+      await until(() => one.of("server").length === 2);
+      pi.leave();
+      one.close();
+      await until(() => node.idle && !s.app.loadStreams.busy);
+    });
+
+    test("ends with its key or its account; only so many at once", async () => {
+      const s = new Site();
+      const node = played(s);
+      const [ada, bob] = [s.person("Ada"), s.person("Bob")];
+      expect((await fetch(`${s.base}${PATH}`)).status).toBe(401);
+      expect((await s.key("sk-inf-wrong", PATH, "GET")).status).toBe(401);
+      const [hers, his] = [await follow(s, ada.key), await follow(s, bob.key)];
+      expect((await ada.ask("DELETE", `/api/keys/${ada.keyId}`)).status).toBe(200);
+      await until(() => hers.ended);
+      expect([his.ended, (await s.key(ada.key, PATH, "GET")).status]).toEqual([false, 401]);
+      const more = await Promise.all(Array.from({ length: 19 }, () => follow(s, bob.key)));
+      const over = await s.key(bob.key, PATH, "GET");
+      expect([over.status, over.headers.get("retry-after")]).toEqual([429, "60"]);
+      s.app.store.db.run("UPDATE users SET disabled = 1 WHERE id = ?", [bob.id]);
+      s.app.loadStreams.recheck();
+      await until(() => his.ended && more.every((p) => p.ended));
+      await until(() => node.idle);
+    });
   });
 
   test("numbers of the node that this person's requests are at, without a word about whose they are", () => {
-    const node = (id: string, slots: number | null, running: number, waiting: number) => ({ id, slots, busy: { running, waiting }, name: `Secret ${id}` });
-    const [a, b] = [node("a", 4, 4, 2), node("b", null, 0, 0)];
-    let watts: number | null = 313;
+    const node = (id: string, slots: number | null, running: number, waiting: number, slicing: number) => ({ id, slots, busy: { running, waiting }, queue: { turns: { slicing } }, name: `Secret ${id}` });
+    const [a, b] = [node("a", 4, 4, 2, 2), node("b", null, 0, 0, 1)];
+    let [watts, temp]: [number, number | null] = [313, 78.4];
     let looked = 0;
     const pool = { nodeOf: (u: string) => (u === "ada" ? a : u === "bob" ? b : null) as never, trouble: null as "starting" | "offline" | null };
-    const round = loads(pool, { wattsOf: (id) => (looked++, id === "a" ? watts : null) });
+    const round = loads(pool, { wattsOf: (id) => (looked++, id === "a" ? watts : null), tempOf: (id) => (id === "a" ? temp : null) });
     let of = round();
-    expect([of("ada"), of("ada"), of("bob"), of("eve")]).toEqual([load({ requests: 6 }), load({ requests: 6 }), load({ slots: null, requests: 0, watts: null }), { state: null, slots: null, requests: null, watts: null }]);
-    pool.trouble = "starting";
-    expect(round()("eve")).toEqual({ state: "starting", slots: null, requests: null, watts: null });
+    const none = { slots: null, requests: null, waiting: null, watts: null, temp: null };
+    expect([of("ada"), of("ada"), of("bob"), of("eve")]).toEqual([load({ requests: 6, waiting: 2 }), load({ requests: 6, waiting: 2 }), { ...none, state: "ready", requests: 0, waiting: 0 }, { ...none, state: null }]);
     expect(looked).toBe(2);
-    watts = 317; // not clearly another
+    pool.trouble = "starting";
+    expect(round()("eve")).toEqual({ ...none, state: "starting" });
+    [watts, temp] = [317, 79.2]; // not clearly others
     of = round();
-    expect(of("ada").watts).toBe(310);
-    watts = 319;
-    expect(round()("ada").watts).toBe(320);
-    expect([steady(44, null), steady(52, 40), steady(47, 40)]).toEqual([40, 50, 40]);
+    expect([of("ada").watts, of("ada").temp]).toEqual([310, 78]);
+    [watts, temp] = [319, 80];
+    expect(round()("ada")).toMatchObject({ watts: 320, temp: 80 });
+    temp = null;
+    expect(round()("ada").temp).toBe(null);
+    expect([steady(44, null, 10, 8), steady(52, 40, 10, 8), steady(47, 40, 10, 8)]).toEqual([40, 50, 40]);
   });
 });
