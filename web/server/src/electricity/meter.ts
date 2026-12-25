@@ -1,6 +1,6 @@
 // Measures how much electricity the nodes use, and whose requests use it (docs/electricity.md).
 //
-// A node says what its cards draw at a moment; the rest of the machine is an admin's estimate. Between two such samples the
+// A node says what its cards draw at a moment, by itself up to 10 times a second, or an older one when it's asked; the rest of the machine is an admin's estimate. Between two such samples the
 // power is taken to go evenly from one to the other. What the machine draws anyway is idle; what is above that belongs to
 // those whose requests hold a slot, moment by moment, in equal parts. The sum of all parts is always all of the energy.
 //
@@ -213,6 +213,9 @@ export interface Metered {
   readonly id: string;
   readonly queue: { readonly turns: Pick<Turns, "holders" | "onHeld"> };
   readonly reachable: boolean;
+  /** It says by itself what it draws, to `onPower`. Else it's asked. */
+  readonly tellsPower?: boolean;
+  onPower?: ((p: Power) => void) | null;
   power(): Promise<Power | null>;
 }
 
@@ -223,6 +226,8 @@ export interface MeterDeps {
   machine: () => Machine;
   now?: () => number;
   clock?: () => number;
+  /** There is a new sample. */
+  sampled?: () => void;
   /** How often nodes are asked while they work, and while they don't. */
   everyMs?: number;
   quietMs?: number;
@@ -297,25 +302,34 @@ export class Meter {
       if (split.turn(n.queue.turns.holders, this.clock(), this.now())) setTimeout(() => void this.ask(n), Math.min(FIRST_MS, this.d.everyMs ?? EVERY_MS)).unref?.();
     });
     split.turn(n.queue.turns.holders, this.clock(), this.now());
+    n.onPower = (p) => this.heard(n, p);
     return m;
   }
 
   private leave(n: Metered) {
-    n.queue.turns.onHeld = null;
+    n.queue.turns.onHeld = n.onPower = null;
     this.on.get(n)?.split.end(this.clock(), this.now());
     this.on.delete(n);
   }
 
   private async ask(n: Metered) {
     const m = this.on.get(n);
-    if (this.stopped || !m || m.asking || !n.reachable) return;
+    if (this.stopped || !m || m.asking || !n.reachable || n.tellsPower) return;
     m.asking = true;
     m.askedAt = this.clock();
     const p = await n.power().catch(() => null);
     m.asking = false;
-    if (!p || this.on.get(n) !== m) return;
+    // (It may have begun to say it by itself meanwhile, and this is older.)
+    if (p && this.on.get(n) === m && !n.tellsPower) this.heard(n, p);
+  }
+
+  private heard(n: Metered, p: Power) {
+    const m = this.on.get(n);
+    if (this.stopped || !m) return;
     m.temp = p.temp ?? null;
+    m.askedAt = this.clock();
     safely(() => m.split.sample(p, this.clock(), this.now()));
+    this.d.sampled?.();
   }
 
   /** Stores what was measured up to the last sample. What can't be stored now is kept for the next time. */

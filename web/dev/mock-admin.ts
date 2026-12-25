@@ -4,8 +4,8 @@
 // MOCK_LOAD_S (default 6): how long loading takes. A start with `ctx` over MOCK_MAX_CTX (default 400000) fails, as when the
 // card has too little memory. MOCK_ENGINE_STATE: the state to begin with ("ready", "starting", "stopped", "tripped").
 // MOCK_SLOT_CTX="196608,196608,393216": slots of different sizes. MOCK_SIZED=0: an older node that knows neither these nor
-// how full its slots are. MOCK_POWER="12,280": what the card draws at rest and while it writes, exactly and at once; without
-// it, it goes up and down like a real one's.
+// how full its slots are. MOCK_LIVE=0: an older node, which doesn't say by itself what it draws. MOCK_POWER="12,280": what the
+// card draws at rest and while it writes, exactly and at once; without it, it goes up and down like a real one's.
 
 type Json = Record<string, any>;
 type State = "stopped" | "starting" | "ready" | "draining" | "stopping" | "failed" | "tripped" | "none";
@@ -223,6 +223,28 @@ export class MockEngine {
     this.power = { w: goal + (this.power.w - goal) * Math.exp((this.power.at - now) / 700), at: now };
     return this.power.w;
   }
+  /** GET /v1/node/live: 10 a second while the power moves and for 2 s after, else one a second. While a reply begins, the power jumps
+   * as a real card's does while it reads. */
+  live(): Response {
+    let gone = false;
+    let [busy, before, until, last] = [-1, -1, 0, -Infinity];
+    const run = async (c: ReadableStreamDefaultController<Uint8Array>) => {
+      for (; !gone; await Bun.sleep(100)) {
+        const [now, w, n] = [performance.now(), this.watts(), this.o.busy()];
+        if (n !== busy || Math.abs(w - before) > 3) until = now + 2000;
+        [busy, before] = [n, w];
+        if (now >= until && now - last < 990) continue;
+        last = now;
+        const g = this.stats().gpus[0];
+        const jump = steady ? 0 : (Math.random() - 0.5) * (n === 0 ? 1 : now < until ? 120 : 30);
+        const reading = { gpu_w: g ? Math.max(5, Math.round(w + jump)) : null, soc_w: null, temp_edge_c: g?.temp_edge_c ?? null, temp_hotspot_c: g?.temp_hotspot_c ?? null, temp_mem_c: g?.temp_mem_c ?? null, slots_busy: n };
+        c.enqueue(new TextEncoder().encode(`event: live\ndata: ${JSON.stringify(reading)}\n\n`));
+      }
+    };
+    const stream = new ReadableStream<Uint8Array>({ start: (c) => void run(c).catch(() => {}), cancel: () => void (gone = true) });
+    return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
+  }
+
   /** Figures that move a little, as a machine's do. */
   stats() {
     const wave = (mid: number, by: number, s: number) => Math.round((mid + by * Math.sin(Date.now() / 1000 / s)) * 10) / 10;

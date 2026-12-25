@@ -251,7 +251,7 @@ export function createApp(
   const energy = new Energy(store.db);
   const tokens = new TokenEnergy(store.db);
   const plans = new Plans(store.db);
-  const meter = new Meter({ nodes: () => nodes.all(), energy, tokens, machine: () => plans.get().machine, now: opts.now, ...opts.meterTimes });
+  const meter = new Meter({ nodes: () => nodes.all(), energy, tokens, machine: () => plans.get().machine, now: opts.now, sampled: () => load.poke(), ...opts.meterTimes });
   const reports = new Reports(store.db, models.prices);
   const node = opts.node ?? new NodeClient(nodes, config.maxOutputTokens);
   const keys = new Keys(store.db, opts.now);
@@ -260,7 +260,8 @@ export function createApp(
   const remoteRows = new RemoteRows(store.db, opts.now);
   const carry = new Carry();
   const refused = (keyId: string) => { const k = keys.stillWorks(keyId); return typeof k === "string" ? REFUSED[k] : null; };
-  const load = new Loads(loads(nodes, meter), clock, opts.loadTimes), loadStreams = new LoadStreams({ loads: load, clock, refused });
+  const load: Loads = new Loads(loads(nodes, meter, clock), clock, opts.loadTimes), loadStreams = new LoadStreams({ loads: load, clock, refused });
+  nodes.moved = () => load.poke();
   const remote = new Hub({
     rows: remoteRows, keys, clock, times: opts.remoteTimes,
     person: (id) => ({ id, name: accounts.user(id)?.name ?? "" }),

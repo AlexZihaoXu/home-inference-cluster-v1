@@ -62,6 +62,9 @@ export class NodePool {
   private readonly nodes = new Map<string, ComputeNode>();
   private readonly log = (n: ComputeNode, text: string) => console.log(`node ${n.name}: ${text}`);
   private closed = false;
+  /** Told when something changed at a node that those who watch it see: its state, or who has or waits for a slot. It may be in the
+   * middle of that. */
+  moved: () => void = () => {};
 
   constructor(private readonly d: PoolDeps) {
     for (const row of d.store.all()) {
@@ -83,8 +86,10 @@ export class NodePool {
         const now = n.problem ? `can't be used: ${n.problem.message}` : `answers, engine ${n.engine}`;
         if (now !== state) this.log(n, (state = now));
         this.changed(n);
+        this.moved();
       },
     });
+    n.queue.turns.onChange = () => this.moved();
     if (row.lost.length) this.log(n, `its ${row.lost.join(" and ")} key can't be read with this server's key file; enter it again in the settings`);
     this.nodes.set(row.id, n);
     void n.look();

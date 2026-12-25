@@ -68,6 +68,7 @@ const webKey = await secret("MOCK_WEB_KEY");
 const proxyOnly = flag(process.env.MOCK_PROXY_ONLY, false);
 const canRemember = flag(process.env.MOCK_THREADS, true);
 const canForget = flag(process.env.MOCK_FORGET, true);
+const tellsLive = flag(process.env.MOCK_LIVE, true);
 // Prompt-reading delay and the odd hiccup only at realistic speeds; tests run at >= 1000 tok/s.
 const realistic = tokensPerS < 1000;
 const thinkScale = Number(process.env.MOCK_THINK_SCALE ?? process.env.MOCK_THINK_WORDS ?? 1);
@@ -640,11 +641,12 @@ const server = Bun.serve({
     if (req.method === "GET" && url.pathname === "/v1/node/info") {
       return Response.json({
         object: "node.info", name, version: "0.0.0-mock", api_version: "v1", started_at: engine.started, uptime_s: 1, adapter: proxyOnly ? "none" : "strata",
-        engine: { ...engine.status().engine, state: engine.state }, capabilities: { chat: !proxyOnly, web_fetch: webKey !== "", threads: canRemember, ...(canForget ? { forget: engine.wasReady } : {}) }, threads: { ttl_s: 600, max_bytes: 256 << 20 }, ...(canRemember ? { request_encodings: ["gzip"] } : {}), web: { enabled: webKey !== "", methods: ["GET", "POST"] },
+        engine: { ...engine.status().engine, state: engine.state }, capabilities: { chat: !proxyOnly, web_fetch: webKey !== "", threads: canRemember, ...(canForget ? { forget: engine.wasReady } : {}), ...(tellsLive ? { live: true } : {}) }, threads: { ttl_s: 600, max_bytes: 256 << 20 }, ...(canRemember ? { request_encodings: ["gzip"] } : {}), web: { enabled: webKey !== "", methods: ["GET", "POST"] },
       });
     }
     if (req.method === "GET" && url.pathname === "/v1/node/load") return Response.json(engine.load_({ read: PROMPT_TOKENS_PER_S, write: tokensPerS }));
     if (req.method === "GET" && url.pathname === "/v1/node/stats") return Response.json(engine.stats());
+    if (req.method === "GET" && url.pathname === "/v1/node/live" && tellsLive) return engine.live();
     if (url.pathname.startsWith("/v1/admin/")) {
       if (role !== "admin") return error(403, "forbidden", "this needs an admin key", "permission_error");
       return (await engine.admin(req, url, (s, c, t, more) => error(s, c, t, "invalid_request_error", more))) ?? error(404, "not_found", "not found");

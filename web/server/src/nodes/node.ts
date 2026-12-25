@@ -4,6 +4,7 @@
 import type { NodeModelInfo } from "../llm.ts";
 import { NodeQueue } from "../node-queue.ts";
 import type { ProxyNode } from "../web/node-proxy.ts";
+import { LiveStream, type LiveTimes } from "./live.ts";
 import { NodeError, NodeLink, oneLine, type FetchFn } from "./link.ts";
 import type { StoredNode } from "./store.ts";
 
@@ -36,10 +37,16 @@ export interface Machine {
 /** What the cards of a machine draw now, all together, whether its engine works on something (null: it doesn't say), and how hot the hottest part of them is. */
 export interface Power { card: number; busy: boolean | null; temp?: number | null }
 
+/** What a machine draws besides the admin's estimate, from the graphics cards' power and that of a chip in the processor. The latter
+ * is the whole processor's on AMD's, so a part of it may be in the estimate too: whether it counts is decided here and nowhere else. */
+const drawn = (cards: number | null, processor: number | null): number | null => (cards === null && processor === null ? null : (cards ?? 0) + (processor ?? 0));
+const watts = (v: unknown): number | null => { const w = num(v); return w !== null && w >= 0 ? w : null; };
+const highest = (temps: unknown[]): number | null => temps.map(num).reduce((a, b) => (a === null || (b !== null && b > a) ? b : a), null);
+
 /** One of the engine's slots: its size, how much of it is filled, whether a reply has it. All in tokens. */
 export interface Slot { size: number; filled: number; busy: boolean }
 
-export interface NodeTimes {
+export interface NodeTimes extends LiveTimes {
   checkMs?: number;
   /** After 1, 2, … failures in a row; the last one counts for all further ones. */
   downMs?: number[];
@@ -102,6 +109,9 @@ export class ComputeNode {
   private pendingStats: Promise<Json | null> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
+  private readonly moments: LiveStream;
+  /** Told each reading of its stream (electricity/meter.ts). */
+  onPower: ((p: Power) => void) | null = null;
 
   constructor(
     row: StoredNode,
@@ -117,6 +127,16 @@ export class ComputeNode {
     this.row = row;
     this.link = new NodeLink(row.address, opt.fetch);
     this.queue = new NodeQueue(opt.slice, { fetch: opt.fetch, people: opt.people, can: () => ({ threads: this.canRemember, gzip: Array.isArray(this.info.request_encodings) && this.info.request_encodings.includes("gzip") }) });
+    this.moments = new LiveStream({
+      open: (signal) => this.link.open("/v1/node/live", { key: this.key, signal }),
+      heard: (r) => {
+        const card = drawn(watts(r.gpu_w), watts(r.soc_w)), busy = num(r.slots_busy);
+        if (card === null) return false;
+        this.onPower?.({ card, busy: busy === null ? null : busy > 0, temp: highest([r.temp_mem_c, r.temp_hotspot_c, r.temp_edge_c]) });
+        return true;
+      },
+      times: opt.times,
+    });
     this.update(row);
   }
 
@@ -141,6 +161,7 @@ export class ComputeNode {
     const moved = row.address !== this.row.address || JSON.stringify(row.keys) !== JSON.stringify(this.row.keys);
     this.row = row;
     if (moved) {
+      this.moments.stop();
       this.link = new NodeLink(row.address, this.opt.fetch);
       this.info = {};
       this.queue.known.clear();
@@ -282,6 +303,8 @@ export class ComputeNode {
     else {
       this.failures = 0;
       this.learn(...got!, Math.max(before, ours()));
+      if (this.info.capabilities?.live === true) this.moments.start();
+      else this.moments.stop();
     }
     this.opt.changed(this);
   }
@@ -338,14 +361,19 @@ export class ComputeNode {
     return !this.closed && !this.unknown && !this.problem;
   }
 
+  /** It says by itself what it draws, moment by moment. */
+  get tellsPower(): boolean {
+    return this.moments.on;
+  }
+
   /** What it draws now; null: it doesn't say. For the electricity meter alone: nothing else here changes with it. */
   async power(): Promise<Power | null> {
     const s = await this.stats();
     const gpus = (Array.isArray(s?.gpus) ? s.gpus : []) as Json[];
-    const cards = gpus.map((g) => num(g?.power_w)).filter((w) => w !== null && w >= 0) as number[];
-    const temps = gpus.flatMap((g) => [num(g?.temp_mem_c), num(g?.temp_hotspot_c), num(g?.temp_edge_c)]).filter((t) => t !== null);
+    const sum = (some: Json[]) => some.map((g) => watts(g?.power_w)).reduce((a, b) => (b === null ? a : (a ?? 0) + b), null);
+    const card = drawn(sum(gpus.filter((g) => g?.integrated !== true)), sum(gpus.filter((g) => g?.integrated === true)));
     const busy = num(s?.engine?.slots_busy);
-    return cards.length ? { card: cards.reduce((a, b) => a + b, 0), busy: busy === null ? null : busy > 0, temp: temps.length ? Math.max(...temps) : null } : null;
+    return card === null ? null : { card, busy: busy === null ? null : busy > 0, temp: highest(gpus.flatMap((g) => [g?.temp_mem_c, g?.temp_hotspot_c, g?.temp_edge_c])) };
   }
 
   /** The next time it's asked by itself. */
@@ -367,6 +395,7 @@ export class ComputeNode {
 
   async close() {
     this.closed = true;
+    this.moments.stop();
     clearTimeout(this.timer);
     await this.queue.shutdown();
   }

@@ -125,6 +125,8 @@ export class Turns {
   private readonly inside = new Map<string, number>();
   /** Told at once when others hold the slots than before, or one of them begins to write (electricity/meter.ts). */
   onHeld: (() => void) | null = null;
+  /** The same, and also when someone begins or ends to wait (nodes/pool.ts). */
+  onChange: (() => void) | null = null;
   private readonly without: Steady;
 
   /** `people`: how many may be let in at the same time. `clock`: ms, never set back. */
@@ -198,7 +200,7 @@ export class Turns {
   wrote(work: Work) {
     if (work.writing) return;
     work.writing = true;
-    this.onHeld?.();
+    this.held();
   }
 
   /** How many have no slot because others have them, or because only some of the slots are large enough for them: these take turns.
@@ -208,6 +210,11 @@ export class Turns {
   }
   private counted() {
     this.without.set(this.waiting.length + this.apart.length);
+    this.onChange?.();
+  }
+  private held() {
+    this.onHeld?.();
+    this.onChange?.();
   }
 
   /** How many wait inside the node for a large slot. */
@@ -225,7 +232,7 @@ export class Turns {
     this.busy--;
     this.apart.push(...this.writing.splice(this.writing.findIndex((w) => w.chat === chat), 1));
     this.counted();
-    this.onHeld?.();
+    this.held();
     this.next();
   }
 
@@ -234,7 +241,7 @@ export class Turns {
     this.busy++;
     this.writing.push(...this.apart.splice(this.apart.findIndex((w) => w.chat === chat), 1));
     this.counted();
-    this.onHeld?.();
+    this.held();
   }
 
   /** Sends away those who wait and haven't begun. */
@@ -278,7 +285,7 @@ export class Turns {
   give(chat: string) {
     this.busy--;
     const [{ person }] = this.writing.splice(this.writing.findIndex((w) => w.chat === chat), 1) as [Holder];
-    this.onHeld?.();
+    this.held();
     // What else this person asked for goes to the back, this chat's last: they just had a turn.
     const place = (t: Ticket) => (t.chat === chat ? 2 : t.person === person ? 1 : 0);
     this.waiting.sort((a, b) => place(a) - place(b));
@@ -289,7 +296,7 @@ export class Turns {
     this.busy++;
     if (!short && !seated) this.inside.set(person, (this.inside.get(person) ?? 0) + 1);
     this.writing.push({ chat, person, who, work });
-    this.onHeld?.();
+    this.held();
   }
 
   /**

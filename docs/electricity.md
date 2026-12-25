@@ -16,8 +16,9 @@ Together they are always all of the energy that was measured.
 
 ## How it's measured
 
-Every 2 seconds while something runs, else every 12, the server asks each node what its graphics cards draw. The rest of the machine has no meter, so
-an admin sets an estimate:
+Each node says by itself what its graphics cards draw ([node-api.md](node-api.md), `GET /v1/node/live`): 10 times a second while that changes fast and for 2 s after a
+request begins or ends, once a second while replies are written evenly, and every 2 to 4 s after 5 and 10 minutes of quiet. An older node, or one whose stream just broke off, is
+asked instead: every 2 seconds while something runs, else every 12. The rest of the machine has no meter, so an admin sets an estimate:
 
     power = (cards + rest of the machine) / efficiency of the power supply
 
@@ -32,6 +33,8 @@ These count from when they're changed. A power meter at the socket shows how wel
 - Between two answers the power is taken as the average of both. If they are more than a minute apart, that time isn't counted: better too little than made up.
 - What an idle card draws is learned from the quiet times (at most 60 W). While nothing runs, all of it is idle.
 - A node that doesn't say its power isn't counted.
+- **The chip in the processor counts as a graphics card.** On AMD's its sensor covers the whole processor, and the estimate for the rest of the machine may cover that too. Which of the two
+  counts is decided in one place (`drawn` in `nodes/node.ts`).
 
 ## The price
 
@@ -69,7 +72,8 @@ broke off, and those whose time wasn't all measured. Several replies at the same
 
 The money is the energy times one price: that of an average kWh of this work in the period.
 
-It's an estimate: the power is asked for every 2 seconds, and a short prompt is read in less, so a single request says little. It takes many.
+It's an estimate. On a recording of the card at 50 samples a second, a request's output came out 2% too low on average and never more than 7%. With a node that has to be asked every
+2 seconds it was up to 13% for a long reply and 35% for one of 3 seconds, and a short prompt was read in between. So one request says little; it takes many.
 
 ## What is kept
 

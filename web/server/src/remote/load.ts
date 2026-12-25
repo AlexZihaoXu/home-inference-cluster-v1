@@ -30,14 +30,20 @@ const UNKNOWN: Load = { state: null, slots: null, requests: null, waiting: null,
 /** They go up and down a little all the time: a new figure only when it's clearly another. */
 export const steady = (n: number, before: number | null | undefined, step: number, apart: number): number => (typeof before === "number" && Math.abs(n - before) < apart ? before : Math.round(n / step) * step);
 
+/** ms the shown figures look back. While a prompt is read, a card's power jumps by 60 W and more ten times a second, up and down: nobody
+ * could read that. So short a time still shows a new load at once. */
+const MEAN_MS = 200;
+
 /** What Loads asks: each round, every node is looked at once. */
-export function loads(pool: Pick<NodePool, "nodeOf" | "trouble">, meter: Pick<Meter, "wattsOf" | "tempOf">): () => (user: string) => Load {
-  const before = new Map<string, Pick<Load, "watts" | "temp">>();
+export function loads(pool: Pick<NodePool, "nodeOf" | "trouble">, meter: Pick<Meter, "wattsOf" | "tempOf">, clock: () => number = () => performance.now()): () => (user: string) => Load {
+  const before = new Map<string, { at: number; w: number | null; t: number | null; watts: number | null; temp: number | null }>();
   const look = (n: ComputeNode): Load => {
     const { running, waiting } = n.busy;
-    const [w, t, was] = [meter.wattsOf(n.id), meter.tempOf(n.id), before.get(n.id)];
+    const [at, was] = [clock(), before.get(n.id)];
+    const mean = (v: number | null, b: number | null | undefined) => (v === null || typeof b !== "number" ? v : v + (b - v) * Math.exp((was!.at - at) / MEAN_MS));
+    const [w, t] = [mean(meter.wattsOf(n.id), was?.w), mean(meter.tempOf(n.id), was?.t)];
     const now = { watts: w === null ? null : steady(w, was?.watts, 10, 8), temp: t === null ? null : steady(t, was?.temp, 1, 1.5) };
-    before.set(n.id, now);
+    before.set(n.id, { at, w, t, ...now });
     const requests = running + waiting;
     return { state: "ready", slots: n.slots, requests, waiting: Math.min(requests, n.queue.turns.slicing), ...now };
   };
@@ -53,8 +59,9 @@ export function loads(pool: Pick<NodePool, "nodeOf" | "trouble">, meter: Pick<Me
 }
 
 export interface LoadTimes {
-  /** Whoever follows it hears this often of a change, and without one after so much. */
-  loadMs: number; loadQuietMs: number;
+  /** Whoever follows it hears of a change at once, but no more often than `loadLeastMs`; of what nothing tells, because only time
+   * passed, after `loadMs`; and without a change after `loadQuietMs`. */
+  loadMs: number; loadQuietMs: number; loadLeastMs?: number;
 }
 /** `changed`: it isn't the same as the last time. False: it couldn't be told now. */
 type Hear = (load: Load, changed: boolean) => boolean | void;
@@ -64,8 +71,10 @@ interface Follower { user: string; hear: Hear; text: string; at: number }
 export class Loads {
   private readonly all = new Set<Follower>();
   private timer?: ReturnType<typeof setInterval>;
+  private soon?: ReturnType<typeof setTimeout>;
+  private toldAt = -Infinity;
   private stopped = false;
-  constructor(private readonly look: () => (user: string) => Load, private readonly clock: () => number, private readonly times: LoadTimes = { loadMs: 2000, loadQuietMs: 20_000 }) {}
+  constructor(private readonly look: () => (user: string) => Load, private readonly clock: () => number, private readonly times: LoadTimes = { loadMs: 1000, loadQuietMs: 20_000 }) {}
 
   /** The first time at once. Returns how to stop. */
   follow(user: string, hear: Hear): () => void {
@@ -77,9 +86,24 @@ export class Loads {
     return () => {
       this.all.delete(f);
       if (this.all.size > 0) return;
-      clearInterval(this.timer);
-      this.timer = undefined;
+      this.rest();
     };
+  }
+
+  private rest() {
+    clearInterval(this.timer);
+    clearTimeout(this.soon);
+    this.timer = this.soon = undefined;
+  }
+
+  /** Something may be different now. Called in the middle of it, so it's looked at right after. */
+  poke() {
+    if (this.stopped || this.all.size === 0 || this.soon) return;
+    this.soon = setTimeout(() => {
+      this.soon = undefined;
+      this.toldAt = this.clock();
+      this.tell(this.all);
+    }, Math.max(0, this.toldAt + (this.times.loadLeastMs ?? 100) - this.clock()));
   }
 
   /** What goes wrong here is only a number that isn't shown. */
@@ -104,7 +128,7 @@ export class Loads {
   stop() {
     this.stopped = true;
     this.all.clear();
-    clearInterval(this.timer);
+    this.rest();
   }
 }
 

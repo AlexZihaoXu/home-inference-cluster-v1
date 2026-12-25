@@ -1613,7 +1613,9 @@ describe("how the node is doing", () => {
     let [watts, temp]: [number, number | null] = [313, 78.4];
     let looked = 0;
     const pool = { nodeOf: (u: string) => (u === "ada" ? a : u === "bob" ? b : null) as never, trouble: null as "starting" | "offline" | null };
-    const round = loads(pool, { wattsOf: (id) => (looked++, id === "a" ? watts : null), tempOf: (id) => (id === "a" ? temp : null) });
+    let at = 0;
+    const next = loads(pool, { wattsOf: (id) => (looked++, id === "a" ? watts : null), tempOf: (id) => (id === "a" ? temp : null) }, () => at);
+    const round = (ms = 5000) => ((at += ms), next());
     let of = round();
     const none = { slots: null, requests: null, waiting: null, watts: null, temp: null };
     expect([of("ada"), of("ada"), of("bob"), of("eve")]).toEqual([load({ requests: 6, waiting: 2 }), load({ requests: 6, waiting: 2 }), { ...none, state: "ready", requests: 0, waiting: 0 }, { ...none, state: null }]);
@@ -1625,6 +1627,13 @@ describe("how the node is doing", () => {
     expect([of("ada").watts, of("ada").temp]).toEqual([310, 78]);
     [watts, temp] = [319, 80];
     expect(round()("ada")).toMatchObject({ watts: 320, temp: 80 });
+    // A new load shows at once for the most part; what jumps up and down in between hardly does.
+    [watts, temp] = [420, 80];
+    expect(round(100)("ada").watts).toBe(360);
+    expect(round(300)("ada").watts).toBe(410);
+    round()("ada");
+    const seen = Array.from({ length: 20 }, (_, i) => ((watts = 420 + (i % 2 ? 60 : -60)), round(100)("ada").watts!));
+    expect([Math.min(...seen) >= 380, Math.max(...seen) <= 440]).toEqual([true, true]);
     temp = null;
     expect(round()("ada").temp).toBe(null);
     expect([steady(44, null, 10, 8), steady(52, 40, 10, 8), steady(47, 40, 10, 8)]).toEqual([40, 50, 40]);

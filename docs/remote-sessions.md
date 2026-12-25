@@ -249,8 +249,9 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - **Shared,** they come as `server` over the same connection. **Not shared,** pi asks for them with its key: `GET /v1/remote/load` (SSE) sends the same as `event: server`, for as long as the key works. It's open
   only in the terminal, while one of HIC's models is chosen and the session isn't shared and connected, once for each pi. It isn't a request to a model: it takes no slot and stands in no usage list. A person can have 20 of them.
   When it breaks off, pi tries again after 1, 2, 4 … 60 s; a server that doesn't know it isn't asked again before pi starts anew.
-- Both are told in the same round (`load.ts`), every 2 s at most and only when something changed, and otherwise hear every 20 s that all is as before. The power is in steps of 10 W; it and the temperature change only when
-  they're clearly others. After 45 s without a word, or 5 s without a connection, nothing is shown, and never an error. The package takes only whole numbers that can be right.
+- Both are told in the same round (`load.ts`), at once when something changed: a request begins, ends or starts to wait, or the node says another power or heat, which it does up to 10 times a second
+  ([electricity.md](electricity.md)). That is 10 times a second at most, and nothing without a change, only every 20 s that all is as before. Each figure is the average of about the last 0.2 s: while a prompt is read, the
+  card's power jumps by 60 W and more from one sample to the next. The power is in steps of 10 W; it and the temperature change only when they're clearly others. After 45 s without a word, or 5 s without a connection, nothing is shown, and never an error. The package takes only whole numbers that can be right.
 - **Numbers glide** to their new value in about half a second (`remote/pi/src/glide.ts`), drawn at most 30 times a second and only while one moves. So does the time that HIC takes to answer, and in `/ps` the tokens
   of helpers at work. The first value, and one after a break, is there at once. Slots and requests don't glide: there is no half request.
 - **Narrow:** first `(time slicing)` goes, then `slots`, the temperature, the power, how far HIC is, the end of the title, the beginning of the folder, and the marks. `RC ON` is always there.
