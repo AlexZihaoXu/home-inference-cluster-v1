@@ -3,6 +3,7 @@
 // use the X to close. Several images: arrows and arrow keys.
 
 import { FileMenu } from "@/files/FileMenu";
+import { sharpenLarge } from "@/lib/tiny";
 import { cn } from "@/lib/utils";
 import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, XIcon } from "lucide-react";
 import { Dialog } from "radix-ui";
@@ -33,7 +34,11 @@ export function ImagePreview({ images, at, onAt }: { images: PreviewItem[]; at: 
   useEffect(() => setFull(false), [at]);
 
   const measure = () => {
-    const el = img.current;
+    const el = img.current, room = scroller.current;
+    if (el && room && !full) {
+      const { paddingLeft, paddingTop } = getComputedStyle(room);
+      sharpenLarge(el, room.clientWidth - 2 * parseFloat(paddingLeft), room.clientHeight - 2 * parseFloat(paddingTop));
+    }
     if (el && !full) setLarger(el.naturalWidth > el.clientWidth + 1 || el.naturalHeight > el.clientHeight + 1);
   };
   useEffect(() => {

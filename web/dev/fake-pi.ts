@@ -606,14 +606,15 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
   idle: { name: "Tidy up the build", folder: "~/projects/site", play: async (p) => {
     for (const [path, what] of Object.entries(FOLDER)) p.file(path, what);
     p.file("public/logo.png", picture(640, 400, 20));
+    p.file("public/favicon.png", picture(16, 16, 20));
     const asked = p.item({ kind: "user", text: "What's wrong in this picture?", images: 2, from: "pi" });
-    for (const n of [0, 1]) p.pictures.set(`${asked.id} ${n}`, picture(500, 300 + n * 300, 200 + n * 60));
+    for (const n of [0, 1]) p.pictures.set(`${asked.id} ${n}`, n ? picture(16, 16, 260) : picture(500, 300, 200));
     p.item({ kind: "thinking", text: "Two pictures: the first is the page, the second the log.", open: false, ms: 4200 });
     p.item({ kind: "text", text: `## What I see\n\n- The page is **empty**\n- The log has one error\n\n${ANSWER}`, open: false });
     p.item({ kind: "note", text: "The conversation was made shorter to fit", sort: "compacted" });
     p.item({ kind: "note", text: "nemochonk-nano-95b, thinking high", sort: "model" });
     p.item({ kind: "tool", tool: "run", name: "bash", what: "npm run build", state: "error", ms: 5100, out: "Error: Cannot find module './missing'" });
-    for (const [n, w, h] of [[1, 900, 560], [3, 420, 900]] as const) {
+    for (const [n, w, h] of [[1, 900, 560], [1, 24, 24], [3, 420, 900]] as const) {
       const files = Array.from({ length: n }, (_, i) => {
         if (i === 1) p.item({ kind: "thinking", text: "The next one is lower.", open: false, ms: 1400 });
         return p.item({ kind: "tool", tool: "read", name: "read", what: `/tmp/shot-${i + 1}.png`, state: "ok", images: 1 });

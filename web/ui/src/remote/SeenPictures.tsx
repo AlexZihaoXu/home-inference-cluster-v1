@@ -3,6 +3,7 @@
 import { ImagePreview } from "@/components/ImagePreview";
 import { FileMenu } from "@/files/FileMenu";
 import { whenNear } from "@/lib/fill";
+import { IN_CHAT, sharpen } from "@/lib/tiny";
 import { cn } from "@/lib/utils";
 import { ImageOffIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -25,14 +26,14 @@ export function Pictures({ places, small, className }: { places: readonly Place[
   return (
     <div className={cn(small ? "remote-pictures-small" : "remote-pictures", className)} data-one={(!small && one) || undefined}>
       {places.map((p) => (
-        <Tile key={keyOf(p)} session={session} place={p} src={there[keyOf(p)]} whole={small || one} onSrc={(src) => setThere((t) => ({ ...t, [keyOf(p)]: src }))} onOpen={() => setAt(loaded.indexOf(p))} />
+        <Tile key={keyOf(p)} session={session} place={p} src={there[keyOf(p)]} whole={small || one} most={small ? 96 : one ? IN_CHAT : null} onSrc={(src) => setThere((t) => ({ ...t, [keyOf(p)]: src }))} onOpen={() => setAt(loaded.indexOf(p))} />
       ))}
       <ImagePreview images={loaded.map((p) => ({ src: there[keyOf(p)]!, alt: "Picture", save: there[keyOf(p)]! }))} at={at} onAt={setAt} />
     </div>
   );
 }
 
-function Tile({ session, place, src, whole, onSrc, onOpen }: { session: string; place: Place; src: string | undefined; /** Not cut to a square. */ whole: boolean; onSrc: (src: string) => void; onOpen: () => void }) {
+function Tile({ session, place, src, whole, most, onSrc, onOpen }: { session: string; place: Place; src: string | undefined; /** Not cut to a square. */ whole: boolean; /** So large is a very small one; null: as large as its square. */ most: number | null; onSrc: (src: string) => void; onOpen: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const { item, n } = place;
@@ -58,7 +59,7 @@ function Tile({ session, place, src, whole, onSrc, onOpen }: { session: string; 
   return (
     <FileMenu about={{ kind: "picture", src, save: src }} open={false} onOpen={onOpen}>
       <button type="button" aria-label="Show the picture large" onClick={onOpen} className="has-menu remote-in">
-        <img src={src} alt="Picture" className={whole ? undefined : "size-full object-cover"} />
+        <img src={src} alt="Picture" onLoad={(e) => sharpen(e.currentTarget, most)} className={whole ? undefined : "size-full object-cover"} />
       </button>
     </FileMenu>
   );

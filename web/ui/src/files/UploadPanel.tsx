@@ -4,6 +4,7 @@
 import { MessageResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
 import { api, type FileInfo, type UploadPart, type UploadView } from "@/lib/api";
+import { sharpen } from "@/lib/tiny";
 import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, DownloadIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -79,7 +80,7 @@ export function UploadPanel({ file, compact, onClose, onList }: { file: FileInfo
       </header>
       {u.sheets && u.sheets.length > 1 && <Sheets names={u.sheets} at={sheet} onPick={(n) => { setParts([]); setSheet(n); }} />}
       <div className="file-body">
-        {picture ? <div className="file-drawing !bg-transparent"><img src={`/api/attachments/${u.id}`} alt={name} /></div>
+        {picture ? <div className="file-drawing !bg-transparent"><img src={`/api/attachments/${u.id}`} alt={name} onLoad={(e) => sharpen(e.currentTarget, null)} /></div>
           : showing === "looks" ? <Looks u={u} name={name} />
           : error && !parts.length ? (
             <div className="file-note">

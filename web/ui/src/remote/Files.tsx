@@ -11,6 +11,7 @@ import "@/files/files.css";
 import { fileSize, kindOf, nameOf } from "@/files/model";
 import { Handle, useBackCloses, useBeforeEscape } from "@/files/panel-host";
 import { saveFile } from "@/files/text";
+import { sharpen } from "@/lib/tiny";
 import { useStable } from "@/lib/use-stable";
 import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon, PanelLeftIcon, XIcon } from "lucide-react";
@@ -20,9 +21,9 @@ import { above, beside, type Changed, closeTab, deletedOf, fitting, left, onlyFo
 import "./finder.css";
 import { Name } from "./Name";
 import { type Seek, Side } from "./Tree";
+import type { Folders } from "./tree";
 import { useFile } from "./use-file";
 import { useFind, useTree } from "./use-tree";
-import type { Folders } from "./tree";
 
 /** What was open, by session, while the app is open; and how far each file was scrolled. */
 const places = new Map<string, Place>();
@@ -434,6 +435,8 @@ function Picture({ src, name }: { src: string; name: string }) {
   const [there, setThere] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [at, setAt] = useState<number | null>(null);
+  // A very small one is enlarged as far as there's room in the narrowest place for a file.
+  const most = FILE_MIN - 40;
   if (failed === src && !there) return <Note>This picture couldn't be loaded. Go back and open it again.</Note>;
   return (
     <div className="absolute inset-0 flex items-center justify-center overflow-auto p-5">
@@ -441,7 +444,7 @@ function Picture({ src, name }: { src: string; name: string }) {
       {there ? (
         <FileMenu about={{ kind: "picture", src: there, save: there }} open={false} onOpen={() => setAt(0)}>
           <button type="button" aria-label="Show the picture large" onClick={() => setAt(0)} className="has-menu remote-in flex max-h-full max-w-full rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-            <img src={there} alt={name} className="remote-picture max-h-full max-w-full rounded-xl object-contain" />
+            <img src={there} alt={name} onLoad={(e) => sharpen(e.currentTarget, most)} className="remote-picture max-h-full max-w-full rounded-xl object-contain" />
           </button>
         </FileMenu>
       ) : <span className="remote-late pending-dot" role="status" aria-label="Loading" />}

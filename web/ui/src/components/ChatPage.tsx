@@ -24,6 +24,7 @@ import { ImagePreview } from "./ImagePreview";
 import { PanelButton } from "./PanelButton";
 import { type PhotoSource, PhotosContext } from "./Photos";
 import { buildTimeline, foldSummary, groupRows, type SummaryPart, type TimelineItem } from "@/lib/timeline";
+import { IN_CHAT, sharpen } from "@/lib/tiny";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { FadeSource } from "@/components/FadeBlock";
@@ -480,7 +481,7 @@ const UserMessage = memo(function UserMessage({
                 onClick={() => setPreview(i)}
                 className="has-menu rounded-2xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:ring-[3px] data-[state=open]:ring-ring/50"
               >
-                <img src={a.url} alt="Attached image" className="max-h-56 max-w-[min(18rem,70vw)] rounded-2xl border object-cover" />
+                <img src={a.url} alt="Attached image" onLoad={(e) => sharpen(e.currentTarget, IN_CHAT)} className="max-h-56 max-w-[min(18rem,70vw)] rounded-2xl border object-cover" />
               </button>
             </FileMenu>
           ))}
