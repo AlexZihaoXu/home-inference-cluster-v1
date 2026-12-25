@@ -14,7 +14,7 @@ export interface KeyDeps {
   /** A key was deleted or switched off: what still runs with it ends. */
   changed(): void;
   /** The models a key opens. */
-  models(): Offer[];
+  models(): Omit<Offer, "others">[];
 }
 
 export function keyRoutes({ keys, accounts, changed, models }: KeyDeps): Route[] {

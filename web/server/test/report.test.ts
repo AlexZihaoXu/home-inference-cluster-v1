@@ -244,12 +244,12 @@ describe("the models' cards", () => {
     const { body } = await boss.get("/api/admin/models");
     expect(body.shareDays).toBe(30);
     expect(body.models).toHaveLength(2);
-    expect(body.models[0]).toEqual({ id: MODEL, name: null, maxContext: 204800, images: true, tools: true, thinking: ["Instant", "Low", "High", "Max"], prices: null, state: "online", nodes: ["mock-node"], tokens: 300, share: 0.75 });
+    expect(body.models[0]).toEqual({ id: MODEL, name: null, publicId: MODEL, maxContext: 204800, images: true, tools: true, thinking: ["Instant", "Low", "High", "Max"], prices: null, state: "online", nodes: ["mock-node"], tokens: 300, share: 0.75 });
     expect(body).toMatchObject({ chosen: MODEL, current: MODEL });
     expect(body.models[1]).toMatchObject({ id: SMALL, images: false, tools: true, thinking: [], state: "offline", tokens: 0, share: 0 });
 
     const r = await boss.patch("/api/admin/models", { id: MODEL, name: "  Big  one ", prices: { input: 0.3, cached: 0.03, output: 1.2 } });
-    expect(r.body.models[0]).toMatchObject({ name: "Big one", prices: { input: 0.3, cached: 0.03, output: 1.2 }, state: "online" });
+    expect(r.body.models[0]).toMatchObject({ name: "Big one", publicId: "big-one", prices: { input: 0.3, cached: 0.03, output: 1.2 }, state: "online" });
     expect((await ada.get("/api/bootstrap")).body.node).toMatchObject({ model: MODEL, modelName: "Big one" }); // everyone sees the name
     expect(JSON.stringify((await ada.get("/api/bootstrap")).body)).not.toContain("prices");
     await boss.patch("/api/admin/models", { id: MODEL, prices: { input: 0.4, cached: 0.03, output: 1.2 } });

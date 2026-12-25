@@ -22,7 +22,7 @@ import { ApiError, bad, fromNode, threadUnknown } from "./errors.ts";
 import { Limits, MAX_BODY } from "./limits.ts";
 import { type Asked, bodyForNode, parseBody, readAsked } from "./request.ts";
 import { addressOf } from "../connect/scripts.ts";
-import { forOpencode, forPi, modelLines, type Offer, offers, OLD_PROVIDER, piDefault, providerId, type SetupModel, type SetupOf } from "./setup.ts";
+import { forOpencode, forPi, modelLines, offers, OLD_PROVIDER, piDefault, providerId, type SetupModel, type SetupOf } from "./setup.ts";
 import { elementsOf } from "./slices.ts";
 
 export interface OutsideDeps {
@@ -56,15 +56,15 @@ export class Outside {
   constructor(private readonly d: OutsideDeps) {
     this.throttle = new Throttle(d.clock);
     this.routes = [
-      withKey("GET", "/v1/models", async () => Response.json({ object: "list", data: (await this.models()).map((m) => this.card(m)) }, { headers: NO_STORE })),
-      withKey("GET", "/v1/models/:model", async (c) => Response.json(this.card(await this.model(decoded(c.params.model!))), { headers: NO_STORE })),
+      withKey("GET", "/v1/models", async () => Response.json({ object: "list", data: (await this.models()).map((m) => this.card(m, this.d.models.publicId(m.id))) }, { headers: NO_STORE })),
+      withKey("GET", "/v1/models/:model", async (c) => { const id = decoded(c.params.model!); return Response.json(this.card(await this.model(id), id), { headers: NO_STORE }); }),
       withKey("POST", "/v1/chat/completions", (c, key) => this.complete(c, key)),
-      // For the scripts that set up a coding agent (connect/). `?details`: more columns. `?default=`: a model's id.
-      // `?provider=host`: the provider under the name of this host.
-      withKey("GET", "/v1/setup/models", async (c) => new Response(modelLines(offers(await this.setupModels(), this.d.config.maxOutputTokens), c.url.searchParams.has("details")), { headers: { ...NO_STORE, "Content-Type": "text/plain; charset=utf-8" } })),
+      // For the scripts that set up a coding agent (connect/). `?details`: more columns. `?ids`: the models' other ids too.
+      // `?default=`: a model's id. `?provider=host`: the provider under the name of this host.
+      withKey("GET", "/v1/setup/models", async (c) => new Response(modelLines(offers(await this.setupModels(), this.d.config.maxOutputTokens), c.url.searchParams.has("details"), c.url.searchParams.has("ids")), { headers: { ...NO_STORE, "Content-Type": "text/plain; charset=utf-8" } })),
       withKey("GET", "/v1/setup/pi", async (c) => settings(forPi(await this.setupModels(), this.setupOf(c)))),
-      withKey("GET", "/v1/setup/pi/default", async (c) => settings(piDefault(this.setupOf(c).id, chosenOf(c, await this.setupModels()) ?? missingDefault()))),
-      withKey("GET", "/v1/setup/opencode", async (c) => { const list = await this.setupModels(); return settings(forOpencode(list, this.setupOf(c), chosenOf(c, list))); }),
+      withKey("GET", "/v1/setup/pi/default", async (c) => settings(piDefault(this.setupOf(c).id, this.chosenOf(c, await this.setupModels()) ?? missingDefault()))),
+      withKey("GET", "/v1/setup/opencode", async (c) => { const list = await this.setupModels(); return settings(forOpencode(list, this.setupOf(c), this.chosenOf(c, list))); }),
       ...(d.more ?? []),
     ];
   }
@@ -133,19 +133,22 @@ export class Outside {
     return pool.models();
   }
 
-  private async model(id: string): Promise<NodeModelInfo> {
-    const m = (await this.models()).find((m) => m.id === id);
+  /** By any of its ids. */
+  private async model(asked: string): Promise<NodeModelInfo> {
+    const list = await this.models();
+    const id = this.d.models.meant(asked);
+    const m = list.find((m) => m.id === id);
     if (m) return m;
     // Known from before: its node can't be asked, is paused or was removed.
-    if (this.d.models.has(id)) throw fromNode({ code: "no_node" }, this.d.pool.why(id));
-    throw new ApiError(404, "model_not_found", `There is no model "${id.slice(0, 100)}". GET /v1/models lists them.`, "model");
+    if (id !== null) throw fromNode({ code: "no_node" }, this.d.pool.why(id));
+    throw new ApiError(404, "model_not_found", `There is no model "${asked.slice(0, 100)}". GET /v1/models lists them.`, "model");
   }
 
   /** OpenAI's four fields, and what helps to choose. */
-  private card(m: NodeModelInfo) {
+  private card(m: NodeModelInfo, id: string) {
     const levels = m.thinking?.levels ?? [];
     return {
-      id: m.id, object: "model", created: typeof (m as { created?: unknown }).created === "number" ? (m as unknown as { created: number }).created : 0, owned_by: "inference",
+      id, object: "model", created: typeof (m as { created?: unknown }).created === "number" ? (m as unknown as { created: number }).created : 0, owned_by: "inference",
       name: this.d.models.nameOf(m.id), available: this.d.pool.canUse(m.id), context_length: m.max_context,
       images: m.capabilities?.images === true, tools: m.capabilities?.tools === true,
       reasoning_efforts: levels, default_reasoning_effort: levels.length ? (m.thinking?.default ?? null) : null,
@@ -154,15 +157,27 @@ export class Outside {
 
   // ---- setting up a coding agent ----
 
-  private named = (list: NodeModelInfo[]): SetupModel[] => list.map((info) => ({ info, name: this.d.models.nameOf(info.id) }));
+  private named = (list: NodeModelInfo[]): SetupModel[] => list.map((info) => {
+    const { models } = this.d;
+    return { info, id: models.publicId(info.id), name: models.nameOf(info.id), prices: models.prices(info.id), others: models.otherIds(info.id) };
+  });
 
   /** The models as an agent gets them, for the settings page. */
-  offers = (): Offer[] => offers(this.named(this.d.pool.models()), this.d.config.maxOutputTokens);
+  offers = () => offers(this.named(this.d.pool.models()), this.d.config.maxOutputTokens).map(({ others: _, ...m }) => m);
 
   private async setupModels(): Promise<SetupModel[]> {
     const list = this.named(await this.models());
     if (!list.length) throw new ApiError(503, "model_unavailable", "There is no model to use right now. Try again later.", null, 30);
     return list;
+  }
+
+  private chosenOf(c: Call, list: readonly SetupModel[]): string | null {
+    const asked = c.url.searchParams.get("default");
+    if (asked === null) return null;
+    const id = this.d.models.meant(asked);
+    const m = list.find((m) => m.info.id === id);
+    if (!m) throw new ApiError(404, "model_not_found", `There is no model "${asked.slice(0, 100)}". GET /v1/setup/models lists them.`, "default");
+    return m.id;
   }
 
   private setupOf(c: Call): SetupOf {
@@ -251,11 +266,11 @@ export class Outside {
         return pieces(res.body);
       };
       if (asked.stream) {
-        const out = streamed(evenly(await begin(), () => (round && keys.evenFor(key.user_id) ? round : null)), asked.usage, { why, left, over, failed });
+        const out = streamed(evenly(await begin(), () => (round && keys.evenFor(key.user_id) ? round : null)), asked, { why, left, over, failed });
         return new Response(out, { headers: { ...named(), "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" } });
       }
       const quiet = this.d.quiet ?? QUIET;
-      const work = begin().then((from) => whole(from, why));
+      const work = begin().then((from) => whole(from, asked.model, why));
       let timer: ReturnType<typeof setTimeout> | undefined;
       const long = new Promise<null>((r) => (timer = setTimeout(() => r(null), bodyAt + quiet.afterMs - performance.now())));
       const done = await Promise.race([work, long]).finally(() => clearTimeout(timer));
@@ -277,11 +292,6 @@ const NO_STORE = { "Cache-Control": "no-store" };
 /** Settings as a file has them: a script can save them as they are. */
 const settings = (v: object) => new Response(`${JSON.stringify(v, null, 2)}\n`, { headers: { ...NO_STORE, "Content-Type": "application/json; charset=utf-8" } });
 const missingDefault = () => { throw bad("default", "Name a model with ?default=. GET /v1/setup/models lists them.", "missing_required_parameter"); };
-function chosenOf(c: Call, list: readonly SetupModel[]): string | null {
-  const id = c.url.searchParams.get("default");
-  if (id !== null && !list.some((m) => m.info.id === id)) throw new ApiError(404, "model_not_found", `There is no model "${id.slice(0, 100)}". GET /v1/setup/models lists them.`, "default");
-  return id;
-}
 
 function decoded(s: string): string {
   try {

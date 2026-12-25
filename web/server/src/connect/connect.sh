@@ -8,7 +8,8 @@
 #   pi         ~/.pi/agent/auth.json (the key), models.json, and settings.json for the first model and the package;
 #              the package is the folder hic there, from @@ADDRESS@@/connect-pi.txt
 #   opencode   ~/.local/share/opencode/SERVER.key (the key), ~/.config/opencode/opencode.json
-# In all of them the server goes by its host name. It was inference-v1 at first: a setup from then gets the new name.
+# In all of them the server goes by its host name. It was inference-v1 at first: a setup from then gets the new name. The same
+# goes for a model whose id has changed: what refers to it there gets the new one.
 #
 # Run again, it finds all that and offers to update or to remove it. A key from then is used again, and only ever sent to the
 # server it was for. In the environment, NEW_KEY=1 makes it ask for another key, and REMOVE=1 goes straight to removing:
@@ -27,7 +28,7 @@ main() {
   # Somebody else's package that lets pi search the web. Without a version here it isn't offered.
   WEB_VERSION=0.49.0 WEB_BEFORE=2026-12-18
   AGENTS=(pi opencode) # an agent is 0 or 1 in all lists about them
-  FILES=() REALS=() ADDS=() STATES=() ABOUT=() SECRET=() OF=() RENAME=() WRITTEN=() BY_HAND=()
+  FILES=() REALS=() ADDS=() STATES=() ABOUT=() SECRET=() OF=() RENAME=() NAMED=() WRITTEN=() BY_HAND=()
   umask 077
 
   command -v curl >/dev/null || { echo 'This needs curl. Install it, then try again.' >&2; exit 1; }
@@ -456,7 +457,7 @@ reason() {
 check_key() {
   KEY=$1
   [ -z "$FANCY" ] || printf '  %sChecking the key…%s' "$DIM" "$OFF"
-  ask_server /v1/setup/models "$TMP/answer" -d details=1
+  ask_server /v1/setup/models "$TMP/answer" -d details=1 -d ids=1
   [ -z "$FANCY" ] || printf '\r\033[K'
   case $STATUS in
     200) cp "$TMP/answer" "$TMP/models" ;;
@@ -484,7 +485,7 @@ use_earlier() {
 }
 
 ask_key() {
-  local id name context answer takes most=0 wrong
+  local id name context answer takes others i most=0 wrong
   if ! use_earlier; then
     wrong=("${WRONG[@]}")
     while :; do
@@ -506,11 +507,14 @@ ask_key() {
 
   # BEST: the one with the most context, to suggest when one has to be named.
   MODEL_IDS=() MODEL_NAMES=() CONTEXTS=() ANSWERS=() TAKES=() BEST=0
-  while IFS=$'\t' read -r id name context answer takes; do
+  while IFS=$'\t' read -r id name context answer takes others; do
     [ "$context" -le "$most" ] || most=$context BEST=${#MODEL_IDS[@]}
     MODEL_IDS+=("$id") MODEL_NAMES+=("$name") CONTEXTS+=("$(number "$context")") ANSWERS+=("$(number "$answer")")
     if [ "$takes" = pictures ]; then TAKES+=('reads pictures'); else TAKES+=('text only'); fi
+    # What an agent begins with may have another id of it.
+    for i in 0 1; do case $'\t'$others$'\t' in *$'\t'"${DEFAULTS[i]#"$ID"/}"$'\t'*) [ "${DEFAULTS[i]#"$ID"/}" = "${DEFAULTS[i]}" ] || DEFAULTS[i]=$ID/$id ;; esac; done
   done <"$TMP/models"
+  NAMED=("$TMP/models" "$TMP/models")
   [ "${#MODEL_IDS[@]}" -gt 0 ] || give_up 'There is no model to use right now. Try again later.'
   show_models
 }
@@ -630,7 +634,7 @@ ask_web() {
 # rest as it's written, to the last space. Ends with 0; 3: nothing to change; 4: it isn't plain JSON. With LOOSE it reads
 # comments too, and only says whether there is something to change (4) or not (3). With DO=facts it prints what a file has of
 # ours instead: address, key, default and model lines and some more, with tabs. With DO=rename it gives what has the name OLD
-# ours, ID, and with DO=strip it takes out what is ours, or with ONLY only our package; both end in the same way. DO=what says in
+# ours, ID, and our models the ids they have now, by the list MODELS, and says so in the file SAID, and with DO=strip it takes out what is ours, or with ONLY only our package; both end in the same way. DO=what says in
 # words what that would be. (awk, because every computer has it. The one of a Mac is old: no {n} in patterns, no functions of
 # gawk. And no single quote in here.)
 # shellcheck disable=SC2016
@@ -697,15 +701,16 @@ function tight(id,  i, s) {
 function plain(id,  s) {
   if (!id || OBJECT[id] || LIST[id]) return ""
   s = substr(T, FROM[id], TO[id] - FROM[id])
-  if (s !~ /^"/) return s
-  s = substr(s, 2, length(s) - 2); gsub(/\\"/, "\"", s); gsub(/\\\//, "/", s); gsub(/\\\\/, "\\", s)
-  return s
+  return s ~ /^"/ ? unquoted(substr(s, 2, length(s) - 2)) : s
 }
+function unquoted(s) { gsub(/\\"/, "\"", s); gsub(/\\\//, "/", s); gsub(/\\\\/, "\\", s); return s }
 function pictures(list,  i) { for (i = 1; i <= COUNT[list]; i++) if (plain(MEMBER[list, i]) == "image") return "pictures"; return "text" }
 function fact(what, s) { if (s != "") print what "\t" s }
 # The names of the thinking levels; those with null there are not.
 function levels(map,  i, k, s) { for (i = 1; i <= COUNT[map]; i++) if (plain(MEMBER[map, i]) != "null") { k = KEY[map, i]; s = s (s == "" ? "" : ", ") (k == "none" ? "off" : k) } return s == "" ? "none" : s }
-function model(id, m, context, answer, input, thinking) { print "model\t" id "\t" (plain(member(m, "name")) == "" ? id : plain(member(m, "name"))) "\t" (plain(context) + 0) "\t" (plain(answer) + 0) "\t" pictures(input) "\t" levels(thinking) }
+# A price, or 0.
+function price(v) { v = plain(v); return v == "" ? 0 : v }
+function model(id, m, context, answer, input, thinking, cached,  cost) { cost = member(m, "cost"); print "model\t" id "\t" (plain(member(m, "name")) == "" ? id : plain(member(m, "name"))) "\t" (plain(context) + 0) "\t" (plain(answer) + 0) "\t" pictures(input) "\t" levels(thinking) "\t" price(member(cost, "input")) "\t" price(member(cost, cached)) "\t" price(member(cost, "output")) }
 # Whether an entry of pi packages is ours: the folder hic beside its settings, however that is written.
 function source(v) { return plain(v) == "" ? plain(member(v, "source")) : plain(v) }
 function is_us(s) {
@@ -728,34 +733,56 @@ function facts(  top, our, list, i, m) {
   fact("key", plain(member(member(top, ID), "key")))
   if (our = member(member(top, "providers"), ID)) {
     fact("address", plain(member(our, "baseUrl"))); list = member(our, "models")
-    for (i = 1; i <= COUNT[list]; i++) { m = MEMBER[list, i]; model(plain(member(m, "id")), m, member(m, "contextWindow"), member(m, "maxTokens"), member(m, "input"), member(m, "thinkingLevelMap")) }
+    for (i = 1; i <= COUNT[list]; i++) { m = MEMBER[list, i]; model(plain(member(m, "id")), m, member(m, "contextWindow"), member(m, "maxTokens"), member(m, "input"), member(m, "thinkingLevelMap"), "cacheRead") }
   }
   if (our = member(member(top, "provider"), ID)) {
     fact("address", plain(member(member(our, "options"), "baseURL"))); list = member(our, "models")
-    for (i = 1; i <= COUNT[list]; i++) { m = MEMBER[list, i]; model(KEY[list, i], m, member(member(m, "limit"), "context"), member(member(m, "limit"), "output"), member(member(m, "modalities"), "input"), member(m, "variants")) }
+    for (i = 1; i <= COUNT[list]; i++) { m = MEMBER[list, i]; model(KEY[list, i], m, member(member(m, "limit"), "context"), member(member(m, "limit"), "output"), member(member(m, "modalities"), "input"), member(m, "variants"), "cache_read") }
   }
   if (plain(member(top, "defaultModel")) != "") fact("default", plain(member(top, "defaultProvider")) "/" plain(member(top, "defaultModel")))
   fact("default", plain(member(top, "model")))
 }
 # Gives what is called OLD the name ID, where these agents have such names: our part itself, and what refers to it or to one of
-# its models. Where both names have a part, the one with the old name goes.
+# its models. Where both names have a part, the one with the old name goes. And gives our models, wherever that refers to them, the
+# ids they have now.
 function edit(from, to, new) { EDIT[++EDITS] = from; EDIT_TO[EDITS] = to; EDIT_NEW[EDITS] = new }
-function rename(id, path,  i, k, v, n, next_) {
+# The name of ours that stands at a place in T, and ends there.
+function name_at(at) {
+  if (OLD != "" && substr(T, at, length(OLD) + 1) ~ /["\/\\]$/ && substr(T, at, length(OLD)) == OLD) return OLD
+  return substr(T, at, length(ID) + 1) ~ /["\/\\]$/ && substr(T, at, length(ID)) == ID ? ID : ""
+}
+# The id of a model from one place in T to another, also with how much it thinks behind it. As a key in an object, unless that has
+# the new one too.
+function model_id(at, end, among,  s, m) {
+  s = substr(T, at, end - at); m = unquoted(s)
+  if (!(m in NOW) && match(s, /[:#][^:#\/]*$/)) { end = at + RSTART - 1; m = unquoted(substr(s, 1, RSTART - 1)) }
+  if (!(m in NOW) || (among && member(among, ID "/" NOW[m]))) return
+  edit(at, end, NOW[m]); MOVED[m]; MODELS_MOVED++
+}
+# PROVIDER/its-id, from a place in T to another.
+function reference(at, end, among,  name) {
+  name = name_at(at)
+  if (name == "") return
+  if (name == OLD) edit(at, at + length(OLD), ID)
+  at += length(name)
+  if (at < end) model_id(at + (substr(T, at, 1) == "\\" ? 2 : 1), end, among)
+}
+function rename(id, path,  i, k, v, n) {
   n = length(OLD)
   if (!OBJECT[id] && !LIST[id]) {
-    if (substr(T, FROM[id], n + 1) != "\"" OLD) return
-    next_ = substr(T, FROM[id] + n + 1, 1)
-    if (next_ == "\"" ? path ~ /^\t(defaultProvider|(enabled|disabled)_providers\t)$/ : (next_ == "/" || next_ == "\\") && path ~ /^\t(model|small_model|enabledModels\t|(agents?|mode|commands?)\t[^\t]*\tmodel)$/) edit(FROM[id] + 1, FROM[id] + n + 1, ID)
+    if (substr(T, FROM[id], 1) != "\"") return
+    if (path == "\tdefaultModel") { if (FIRST == ID || (OLD != "" && FIRST == OLD)) model_id(FROM[id] + 1, TO[id] - 1); return }
+    if (path ~ /^\t(defaultProvider|(enabled|disabled)_providers\t)$/ ? plain(id) == name_at(FROM[id] + 1) : plain(id) ~ /\// && path ~ /^\t(model|small_model|enabledModels\t|(agents?|mode|commands?)\t[^\t]*\tmodel)$/) reference(FROM[id] + 1, TO[id] - 1)
     return
   }
   for (i = 1; i <= COUNT[id]; i++) {
     k = KEY[id, i]; v = MEMBER[id, i]
-    if (k == OLD && OBJECT[v] && path ~ /^(\tproviders?)?$/) {
+    if (OLD != "" && k == OLD && OBJECT[v] && path ~ /^(\tproviders?)?$/) {
       if (!member(id, ID)) edit(KEY_AT[id, i], KEY_AT[id, i] + n, ID)
       else if (i < COUNT[id]) edit(KEY_AT[id, i] - 1, KEY_AT[id, i + 1] - 1, "")
       else edit(TO[MEMBER[id, i - 1]], TO[v], "")
     } else {
-      if (index(k, OLD "/") == 1 && path ~ /^\t(modelThinkingLevels|compaction\tmodelOverrides)$/) edit(KEY_AT[id, i], KEY_AT[id, i] + n, ID)
+      if (path ~ /^\t(modelThinkingLevels|compaction\tmodelOverrides)$/) reference(KEY_AT[id, i], KEY_AT[id, i] + length(k), id)
       rename(v, path "\t" k)
     }
   }
@@ -844,8 +871,16 @@ END {
   old = TEXT ~ /[^ \t\r\n]/ ? TEXT : "{}\n"
   if (DO == "facts") { T = old; facts(); exit 0 }
   if (DO == "rename") {
-    T = old; rename(object(T), "")
+    T = old; top = object(T); FIRST = plain(member(top, "defaultProvider"))
+    while (MODELS != "" && (getline line < MODELS) > 0) {
+      n = split(line, part, "\t")
+      for (i = 6; i <= n; i++) if (part[1] !~ /["\\]/) { WAS[++was] = part[i]; NOW[part[i]] = part[1] }
+    }
+    rename(top, "")
     if (!EDITS) exit 3
+    if (EDITS > MODELS_MOVED) print "new name\tnew name: " OLD " → " ID >SAID
+    for (i = 1; i <= was; i++) if (WAS[i] in MOVED) print "names\tmodel renamed: " WAS[i] " → " NOW[WAS[i]] >SAID
+    close(SAID)
     if (LOOSE) no()
     for (i = 1; i <= EDITS; i++) { out = out substr(T, i > 1 ? EDIT_TO[i - 1] : 1, EDIT[i] - (i > 1 ? EDIT_TO[i - 1] : 1)) EDIT_NEW[i] }
     ORS = ""; print out substr(T, EDIT_TO[EDITS]); exit 0
@@ -892,27 +927,36 @@ END {
 }
 '
 # Of a file: what to put in, LOOSE, what to do, the name to do it with, and "plugin" for only our package, "rest" for all but that.
-json() { { cat "$1" && printf x; } 2>/dev/null | PI_AT=$PI_DIR LC_ALL=C awk -v ADD="$2" -v ID="${5:-$ID}" -v OLD="$OLD_ID" -v LOOSE="$3" -v DO="$4" -v ONLY="$6" "$JSON" 2>/dev/null; }
+json() { { cat "$1" && printf x; } 2>/dev/null | PI_AT=$PI_DIR LC_ALL=C awk -v ADD="$2" -v ID="${5:-$ID}" -v OLD="$OLD" -v MODELS="$MODELS" -v SAID="$TMP/said" -v LOOSE="$3" -v DO="$4" -v ONLY="$6" "$JSON" 2>/dev/null; }
 merge() {
   json "$1" "$2" >"$3"
   case $? in 4) json "$1" "$2" 1 ;; *) return $? ;; esac
+}
+# Gives a file of an agent the names of now; LOOSE as above. What is new goes to the file said.
+rename() {
+  local OLD=${MOVE[$2]:+$OLD_ID} MODELS=${NAMED[$2]}
+  : >"$TMP/said"
+  json "$1" '' "$3" rename
 }
 # Of the part with our name, or with another.
 facts() { [ ! -f "$1" ] || json "$1" '' 1 facts "$2"; }
 key_fact() { if [ -f "$1" ] && [ -r "$1" ]; then printf 'key\t%s\n' "$(tr -d '[:space:]' <"$1")"; fi; }
 
 # What is different between the facts of a file before and after, a line each: what sort of change, a tab, the change in words.
-# Nothing when none of it was ours before. The third list has the names of the models now.
+# Nothing when none of it was ours before. The first list has the models now, with their names and other ids.
 # shellcheck disable=SC2016
 CHANGES='
 function number(n,  s) { while (length(n) > 3) { s = "," substr(n, length(n) - 2) s; n = substr(n, 1, length(n) - 3) } return n s }
 function site(s) { sub(/\/v1$/, "", s); return s }
+function now(s) { return s in NOW ? NOW[s] : s }
 function named(s) { if (index(s, ID "/") == 1) { s = substr(s, length(ID) + 2); if (s in TITLE) s = TITLE[s] } return s }
 function change(sort, text) { print sort "\t" text; some = 1 }
-FILENAME == ARGV[3] { TITLE[$1] = $2; next }
-{ w = FILENAME == ARGV[1] ? "old" : "new" }
+FILENAME == ARGV[1] { TITLE[$1] = $2; for (i = 6; i <= NF; i++) NOW[$i] = $1; next }
+{ w = FILENAME == ARGV[2] ? "old" : "new" }
+$1 == "default" && index($2, ID "/") == 1 { $2 = ID "/" now(substr($2, length(ID) + 2)) }
 $1 != "model" { F[w, $1] = $2; next }
-{ N[w]++; IDS[w, N[w]] = $2; NAME[w, $2] = $3; CONTEXT[w, $2] = $4; ANSWER[w, $2] = $5; TAKES[w, $2] = $6; LEVELS[w, $2] = $7 }
+w == "old" && $2 in NOW { WAS[NOW[$2]] = $2; $2 = NOW[$2] }
+{ N[w]++; IDS[w, N[w]] = $2; PRICES[w, $2] = $8 "\t" $9 "\t" $10; NAME[w, $2] = $3; CONTEXT[w, $2] = $4; ANSWER[w, $2] = $5; TAKES[w, $2] = $6; LEVELS[w, $2] = $7 }
 END {
   if (F["old", "address"] == "" && F["new", "address"] != "") exit
   if (F["old", "key"] == "" && F["new", "key"] != "") exit
@@ -921,11 +965,13 @@ END {
   for (i = 1; i <= N["new"]; i++) {
     m = IDS["new", i]; name = NAME["new", m]; of = N["new"] > 1 ? name ": " : ""
     if (!(("old", m) in NAME)) { change("models", "model added: " name ", " number(CONTEXT["new", m]) " tokens of context"); continue }
-    if (NAME["old", m] != name) change("names", "model renamed: " NAME["old", m] " → " name)
+    if (m in WAS) change("names", "model renamed: " WAS[m] " → " m)
+    else if (NAME["old", m] != name) change("names", "model renamed: " NAME["old", m] " → " name)
     if (CONTEXT["old", m] != CONTEXT["new", m]) change("context", of "context " number(CONTEXT["old", m]) " → " number(CONTEXT["new", m]))
     if (ANSWER["old", m] != ANSWER["new", m]) change("longest answer", of "longest answer " number(ANSWER["old", m]) " → " number(ANSWER["new", m]))
     if (TAKES["old", m] != TAKES["new", m]) change("pictures", of (TAKES["new", m] == "pictures" ? "reads pictures now" : "no longer reads pictures"))
     if (LEVELS["old", m] != LEVELS["new", m]) change("thinking levels", of "thinking levels: " LEVELS["new", m])
+    if (PRICES["old", m] != PRICES["new", m]) { split(PRICES["new", m], p, "\t"); change("prices", of (p[1] + p[2] + p[3] ? "prices for a million tokens: $" p[1] " in, $" p[2] " cached, $" p[3] " out" : "no prices any more")) }
   }
   if (N["new"]) for (i = 1; i <= N["old"]; i++) if (!(("new", IDS["old", i]) in NAME)) change("models", "model removed: " NAME["old", IDS["old", i]])
   if (F["new", "default"] != "" && F["new", "default"] != F["old", "default"]) change("first model", "first model " (F["old", "default"] == "" ? "" : named(F["old", "default"]) " → ") named(F["new", "default"]))
@@ -949,13 +995,11 @@ plan() {
     if cmp -s "$add" "$real"; then state=same; else cp "$add" "$TMP/new$i" && state=change; fi
   else
     from=$real
-    if [ -n "${MOVE[$4]}" ]; then
-      json "$real" '' '' rename >"$TMP/renamed$i"
-      case $? in
-        0) renamed=1 from=$TMP/renamed$i ;;
-        4) json "$real" '' 1 rename >/dev/null; [ $? != 4 ] || renamed=hand ;;
-      esac
-    fi
+    rename "$real" "$4" >"$TMP/renamed$i"
+    case $? in
+      0) renamed=1 from=$TMP/renamed$i ;;
+      4) rename "$real" "$4" 1 >/dev/null; [ ! -s "$TMP/said" ] || renamed=hand ;;
+    esac
     if [ -n "$DROP" ] && [ "$file" = "$PI_DIR/settings.json" ]; then
       json "$from" '' '' strip '' plugin >"$TMP/dropped$i"
       case $? in 0) dropped=1 from=$TMP/dropped$i ;; 4) dropped=hand ;; esac
@@ -974,11 +1018,10 @@ plan() {
   if [ "$state" != same ] && [ "$state" != new ] && [ -n "${HAD[$4]}" ]; then
     if [ "$add" = "$TMP/key" ]; then key_fact "$real" >"$TMP/before"; key_fact "$add" >"$TMP/after"
     else
-      facts "$from" "$([ "$renamed" != hand ] || echo "$OLD_ID")" >"$TMP/before"
+      facts "$from" "$([ "$renamed" != hand ] || ! grep -q '^new name' "$TMP/said" || echo "$OLD_ID")" >"$TMP/before"
       facts "$add" >"$TMP/after"
     fi
-    [ "$renamed" != 1 ] || printf 'new name\tnew name: %s → %s\n' "$OLD_ID" "$ID" >"$TMP/did$i"
-    awk -F '\t' -v ID="$ID" "$CHANGES" "$TMP/before" "$TMP/after" "$TMP/models" >>"$TMP/did$i"
+    { [ -z "$renamed" ] || cat "$TMP/said"; awk -F '\t' -v ID="$ID" "$CHANGES" "$TMP/models" "$TMP/before" "$TMP/after"; } | awk '!($0 in SEEN) { SEEN[$0]; print }' >"$TMP/did$i"
     [ ! -s "$TMP/did$i" ] || about=$(cut -f 1 "$TMP/did$i" | awk '!(($0) in SEEN) { SEEN[$0]; ALL = ALL (ALL == "" ? "" : ", ") $0 } END { print ALL }')
   fi
   FILES[i]=$file REALS[i]=$real ADDS[i]=$add STATES[i]=${state:-"couldn't be prepared"} ABOUT[i]=$about OF[i]=$4 SECRET[i]=''
@@ -1046,7 +1089,7 @@ prepare() {
     printf '{\n  "%s": {\n    "type": "api_key",\n    "key": "%s"\n  }\n}\n' "$ID" "$KEY" >"$TMP/pi-key"
     settings /v1/setup/pi "$TMP/pi" -d provider=host
     plan "$PI_DIR/models.json" "$TMP/pi" "$(models)" 0
-    planned || MOVE[0]='' # what still has the old name there needs its key and its first model
+    planned || MOVE[0]='' NAMED[0]='' # what still has the old names there needs its key and its first model
     plan "$PI_DIR/auth.json" "$TMP/pi-key" 'your key' 0 secret
     prepare_package
     add='' about=''
@@ -1170,7 +1213,7 @@ by_hand() {
     printf '\n'
     bad "$(short "${FILES[i]}") ${STATES[i]}, so it was left as it is"
     while IFS=$'\t' read -r _ add; do say '' "$add" 4; done <"$TMP/did$i"
-    [ -z "${RENAME[i]}" ] || say '' "$OLD_ID is called $ID now: put the new name in its place there, wherever it is, and take out what is there twice." 4
+    [ -z "${RENAME[i]}" ] || say '' 'Put the new names in the place of the old ones there, wherever they are, and take out what is there twice.' 4
     add=$(cat "${ADDS[i]}")
     [ "$add" != '{}' ] || continue
     say '' 'Add this to it yourself, each part to the one of the same name if there is one:' 4

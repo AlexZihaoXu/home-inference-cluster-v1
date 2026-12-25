@@ -41,12 +41,15 @@ const ALIVE = ": keep-alive\n\n";
 const REASONS = ["stop", "length", "tool_calls", "content_filter"];
 const reasonOf = (r: unknown): string | null => (r == null ? null : REASONS.includes(r as string) ? (r as string) : "stop");
 
-const headOf = (e: Json, object: string) => ({ id: e.id, object, created: e.created, model: e.model, ...(typeof e.system_fingerprint === "string" ? { system_fingerprint: e.system_fingerprint } : {}) });
+/** `model`: the id it was asked for by; the node has its own. */
+const headOf = (e: Json, object: string, model: string) => ({ id: e.id, object, created: e.created, model, ...(typeof e.system_fingerprint === "string" ? { system_fingerprint: e.system_fingerprint } : {}) });
+
+interface Head { model: string; usage: boolean }
 
 /** A chunk for the client; null: nothing for them. `usage`: they asked for it, and then each chunk has the field. */
-export function chunkFor(e: Json, usage: boolean): Json | null {
+export function chunkFor(e: Json, { model, usage }: Head): Json | null {
   const choice = e.choices?.[0];
-  if (!choice) return e.usage && usage ? { ...headOf(e, "chat.completion.chunk"), choices: [], usage: usageOf(e.usage) } : null;
+  if (!choice) return e.usage && usage ? { ...headOf(e, "chat.completion.chunk", model), choices: [], usage: usageOf(e.usage) } : null;
   const d = (choice.delta ?? {}) as Json;
   const delta: Json = {};
   for (const k of ["role", "content", "reasoning_content"]) if (typeof d[k] === "string") delta[k] = d[k];
@@ -56,11 +59,11 @@ export function chunkFor(e: Json, usage: boolean): Json | null {
       function: { ...(c.function?.name ? { name: c.function.name } : {}), arguments: c.function?.arguments ?? "" },
     }));
   }
-  return { ...headOf(e, "chat.completion.chunk"), choices: [{ index: 0, delta, logprobs: null, finish_reason: reasonOf(choice.finish_reason) }], ...(usage ? { usage: null } : {}) };
+  return { ...headOf(e, "chat.completion.chunk", model), choices: [{ index: 0, delta, logprobs: null, finish_reason: reasonOf(choice.finish_reason) }], ...(usage ? { usage: null } : {}) };
 }
 
 /** Reads the whole answer into one object. Throws an ApiError when it broke off. `why`: the pool's reason, if no node took it. */
-export async function whole(from: AsyncIterable<Piece>, why: () => string | null): Promise<Json> {
+export async function whole(from: AsyncIterable<Piece>, model: string, why: () => string | null): Promise<Json> {
   let [head, usage, reason]: [Json | null, Json | null, string | null] = [null, null, null];
   const [content, thinking]: [string[], string[]] = [[], []];
   const calls = new Map<number, { id: string; type: "function"; function: { name: string; arguments: string } }>();
@@ -90,7 +93,7 @@ export async function whole(from: AsyncIterable<Piece>, why: () => string | null
   if (!done || !head || reason === null) throw cutOff();
   const text = content.join("");
   return {
-    ...headOf(head, "chat.completion"),
+    ...headOf(head, "chat.completion", model),
     choices: [{
       index: 0,
       message: {
@@ -108,7 +111,7 @@ export async function whole(from: AsyncIterable<Piece>, why: () => string | null
  * The same as a stream of server-sent events. `failed`: what to say when the reading itself fails, or null when nobody is
  * there any more. `over` is called once, however it ends.
  */
-export function streamed(from: AsyncGenerator<Piece>, usage: boolean, o: { why: () => string | null; left: () => void; over: () => void; failed: (err: unknown) => ApiError | null }): ReadableStream<Uint8Array> {
+export function streamed(from: AsyncGenerator<Piece>, head: Head, o: { why: () => string | null; left: () => void; over: () => void; failed: (err: unknown) => ApiError | null }): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
   let ended = false;
   const over = () => {
@@ -137,7 +140,7 @@ export function streamed(from: AsyncGenerator<Piece>, usage: boolean, o: { why: 
             return stop(null);
           }
           if (p.chunk.error) return stop(fromNode(p.chunk.error, o.why()));
-          const chunk = chunkFor(p.chunk, usage);
+          const chunk = chunkFor(p.chunk, head);
           if (chunk) return event(chunk);
         }
       } catch (err) {
