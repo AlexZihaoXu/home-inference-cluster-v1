@@ -67,8 +67,11 @@ export const codemode = {
 };
 /** pi's line to write in: what is typed comes at the end, and Enter sends. */
 class Input { value = ""; focused = false; onSubmit?: (s: string) => void; handleInput(d: string) { if (d === "confirm") this.onSubmit?.(this.value); else this.value += d; } render() { return [`> ${this.value}`]; } }
-mock.module("@earendil-works/pi-tui", () => ({ Input, visibleWidth: (s: string) => s.length, wrapTextWithAnsi: (s: string) => [s], truncateToWidth: (s: string, n: number) => s.slice(0, n) }));
+mock.module("@earendil-works/pi-tui", () => ({ Input, visibleWidth: (s: string) => Bun.stringWidth(s), wrapTextWithAnsi: (s: string) => [s], truncateToWidth: (s: string, n: number) => s.slice(0, n) }));
+/** pi's lines below the editor. */
+export class FooterComponent { render(_width: number) { return ["~/shop", "0%", "● RC ON"]; } }
 mock.module("@earendil-works/pi-coding-agent", () => ({
+  FooterComponent,
   CONFIG_DIR_NAME: ".pi", VERSION: "1.0.0-test",
   createCodemodeExtension: () => (pi: Json) => { pi.on("session_start", () => {}); pi.registerTool({ name: "codemode", execute: codemode.execute }); },
   parseFrontmatter: (t: string) => { const [, head, body] = /^---\n([^]*?)\n---\n?([^]*)$/.exec(t) ?? [, "", t]; return { frontmatter: (head ? Bun.YAML.parse(head!) : {}) ?? {}, body }; },

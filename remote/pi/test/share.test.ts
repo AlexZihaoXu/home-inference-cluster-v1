@@ -34,7 +34,7 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
     session: { id: "s1", name: () => "A name", folder: "/work/shop" }, now: () => ({ state: "idle", since: 5, ended: "done" }),
     facts: () => ({ model: "M", level: "high", context: { used: 1, size: 2 }, name: "A name" }),
     send: (t, f) => { did.push(`send ${t}${f ? ` + ${f.map((x) => `${x.name} ${x.type} ${readFileSync(x.path, "utf8")}`).join(", ")}` : ""}`); if (f) folders.push(dirname(f[0]!.path)); return t === "no" ? "plain" : undefined; }, commands: () => [{ name: "compact", kind: "pi", about: "" }], waits: () => waits,
-    run: (t) => { if (!t.startsWith("/")) return undefined; did.push(`run ${t}`); return t === "/bad" ? Promise.reject(new Error("x")) : Promise.resolve(t === "/settings" ? { why: "inpi" } : {}); }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, interrupt: () => { did.push("interrupt"); }, rename: (n) => { did.push(`name ${n}`); },
+    run: (t) => { if (!t.startsWith("/")) return undefined; did.push(`run ${t}`); return t === "/bad" ? Promise.reject(new Error("x")) : Promise.resolve(t === "/settings" ? { why: "inpi" } : {}); }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, interrupt: () => { did.push("interrupt"); }, rename: (n) => { did.push(`name ${n}`); }, line: true,
     show: (b: Block | undefined) => { seen.push(b ? plainText(b) : "-"); }, changed: () => {}, ended: (b) => { did.push("ended"); seen.push(plainText(b)); void s.close("off"); },
   };
   s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, watch, browse, tree, finder, host, ...more });
@@ -86,7 +86,7 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   expect(did.at(-1)).toBe("send a bred[2J2J\tc\nde");
   expect(await answer({ t: "answer", id: "6z", item: "q", text: "\u001b[2Jorders\u0007" })).toMatchObject({ ok: true });
   expect(did.at(-1)).toBe('answer q {"text":"orders"}');
-  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands", "files", "browse", "tree", "interrupt"], 0]);
+  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands", "files", "browse", "tree", "interrupt", "server"], 0]);
   expect(await answer({ t: "send", id: "c1", text: "/compact\u001b[2J" })).toEqual({ t: "ack", id: "c1", ok: true, ran: true });
   expect(did.at(-1)).toBe("run /compact");
   expect(await answer({ t: "send", id: "c2", text: "/settings" })).toMatchObject({ ok: false, why: "inpi" });
@@ -386,4 +386,21 @@ test("the folder's files: looked at over the connection, and a picture is brough
   // Of the conversation: this message has none.
   expect(await answer({ t: "give", id: "g5", to: "place5", item: "u1", n: 0 })).toMatchObject({ ok: false, why: "missing" });
   expect(await answer({ t: "give", id: "g6", to: "place6", item: 7, n: -1 })).toMatchObject({ ok: false, why: "missing" });
+});
+
+test("how the server is doing: only what makes sense, and not for longer than it's known", async () => {
+  const { s } = share({ loadMs: 60 });
+  while (!s.up) await sleep(5);
+  const say = async (m: Record<string, unknown>) => { server.say({ t: "server", ...m }); await sleep(20); return s.load; };
+  expect(await say({ slots: 4, requests: 6, watts: 310, name: "x" })).toEqual({ slots: 4, requests: 6, watts: 310 });
+  expect(await say({ slots: 0, requests: 1, watts: 50 })).toEqual({ watts: 50 });
+  expect([await say({ state: "offline", slots: null, requests: null, watts: null }), await say({ state: "starting", watts: 50 }), await say({ state: "ready", slots: 4, requests: 0 }), await say({ state: "\u001b[31m", slots: 4, requests: 0 })]).toEqual([{ state: "offline" }, { state: "starting" }, { slots: 4, requests: 0 }, { slots: 4, requests: 0 }]);
+  for (const bad of [{ slots: 4, requests: "\u001b[31m", watts: -1 }, { slots: 1e9, requests: 2, watts: 1.5 }, { slots: null, requests: null, watts: null }, {}]) expect(await say(bad)).toBeUndefined();
+  await say({ slots: 4, requests: 0 });
+  await sleep(80);
+  expect(s.load).toBeUndefined();
+  await say({ slots: 4, requests: 0 });
+  server.drop();
+  while (s.up) await sleep(5);
+  expect(s.load).toBeUndefined();
 });

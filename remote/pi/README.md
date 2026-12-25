@@ -36,6 +36,7 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/secrets.ts` | hides passwords and keys, also in a text that is still written |
 | `src/questions.ts` | dialogs of extensions, answered in pi or in HIC |
 | `src/computer.ts` | what is kept on the computer: its id, which sessions are shared, and a switch for `threads.ts` |
+| `src/footer.ts` | what is changed in pi's own lines below the editor: that the session is shared, how the server is doing, the model's name |
 | `src/look.ts`, `view.ts` | every text in the terminal, and its drawing in pi's colors |
 | `src/remove.ts`, `json.ts`, `remove.mjs` | taking it out, from pi and from a command line |
 | `skills/hic/` | so that pi can do it when asked |

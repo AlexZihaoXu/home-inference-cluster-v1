@@ -9,7 +9,7 @@ import { isPicture, PICTURE, type Browse, type Why } from "./browse.ts";
 import type { Finder } from "./find.ts";
 import type { Trees } from "./tree.ts";
 import type { Computer } from "./computer.ts";
-import { fit, oneLine, OUT_BYTES, plain, webAddress, type Command, type Ended, type Facts, type State } from "./protocol.ts";
+import { fit, loadOf, oneLine, OUT_BYTES, plain, webAddress, type Command, type Ended, type Facts, type Load, type State } from "./protocol.ts";
 import type { Setup } from "./remove.ts";
 import { hideSecrets } from "./secrets.ts";
 import type { Watch } from "./watch.ts";
@@ -35,6 +35,8 @@ export interface Host {
   /** Stops it and gives it at once what waits. Not where pi can't. */
   interrupt: (() => void) | undefined;
   rename: (name: string) => void;
+  /** There is a status line that can show how the server is doing. */
+  line: boolean;
   show: (b: look.Block | undefined) => void;
   /** The status line may be different. */
   changed: () => void;
@@ -54,6 +56,8 @@ export interface ShareOptions {
   /** The session that this one was begun from in HIC. */
   after?: string;
   make?: (url: string) => Socket;
+  /** For tests. */
+  loadMs?: number;
 }
 
 const OS: Record<string, string> = { darwin: "macos", win32: "windows" };
@@ -61,6 +65,8 @@ const OS: Record<string, string> = { darwin: "macos", win32: "windows" };
 const MESSAGE = 64_000;
 /** So many of those that wait are told. */
 const WAITS = 20;
+/** The server repeats how it's doing every 20 s: without a word for longer, nobody knows. */
+const LOAD_MS = 45_000;
 
 export class Share {
   up = false;
@@ -70,6 +76,9 @@ export class Share {
   /** Without a connection for so long that it's no longer only a moment. */
   gone = false;
   pages = 0;
+  /** How the server is doing, as long as that's known. */
+  load: Load | undefined;
+  private old: ReturnType<typeof setTimeout> | undefined;
   address = "";
   person = { id: "", name: "" };
   private readonly o: ShareOptions;
@@ -101,7 +110,7 @@ export class Share {
         return {
           t: "hello", v: 1, key: o.key, device: { id: device, name: oneLine(hostname(), 100), os: OS[process.platform] ?? process.platform },
           session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()), ...(o.after ? { after: o.after } : {}) },
-          ...state, facts, replies: true, can: ["name", "programs", "commands", "files", "browse", "tree", ...(this.o.watch.helpers ? ["agents", "steer"] : []), ...(o.host.interrupt ? ["interrupt"] : [])],
+          ...state, facts, replies: true, can: ["name", "programs", "commands", "files", "browse", "tree", ...(this.o.watch.helpers ? ["agents", "steer"] : []), ...(o.host.interrupt ? ["interrupt"] : []), ...(o.host.line ? ["server"] : [])],
         };
       },
       hear: (m) => this.hear(m),
@@ -137,8 +146,16 @@ export class Share {
       this.gone = false;
       // It may have changed since the first message, before the server took anything.
       if (JSON.stringify(this.state()) !== this.stated) this.sayState();
-    } else { this.ms = undefined; this.pages = 0; this.o.feed.close(); this.o.watch.close(); this.unseen(); this.leave(); }
+    } else { this.ms = undefined; this.pages = 0; this.loaded(undefined); this.o.feed.close(); this.o.watch.close(); this.unseen(); this.leave(); }
     this.o.host.changed();
+  }
+
+  private loaded(l: Load | undefined): void {
+    clearTimeout(this.old);
+    this.load = l;
+    if (!l) return;
+    this.old = setTimeout(() => { this.load = undefined; this.o.host.changed(); }, this.o.loadMs ?? LOAD_MS);
+    this.old.unref?.();
   }
 
   /** Nobody looks at the files any more. */
@@ -210,6 +227,7 @@ export class Share {
       case "unlook": if (typeof m.id === "string") { watch.unlook(m.id); browse.unlook(m.id); tree.unlook(m.id); finder.unlook(m.id); } break;
       case "close": if (typeof m.viewer === "string") feed.unview(m.viewer); break;
       case "watching": this.pages = typeof m.n === "number" && m.n > 0 ? Math.min(999, Math.floor(m.n)) : 0; host.changed(); break;
+      case "server": this.loaded(loadOf(m)); host.changed(); break;
       case "off": this.forget(); this.ack(m, undefined); host.ended(look.stoppedThere()); break;
       case "send": case "answer": case "stop": case "interrupt": case "name": case "end": case "give": case "tell": this.command(m);
     }
@@ -294,6 +312,7 @@ export class Share {
     clearTimeout(this.first);
     clearTimeout(this.away);
     this.up = false;
+    this.loaded(undefined);
     this.o.feed.close();
     this.o.watch.close();
     this.unseen();

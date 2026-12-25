@@ -41,6 +41,17 @@ export type State = "working" | "question" | "idle";
 export type Ended = "done" | "stopped" | "error";
 export interface Facts { model: string; level: string; context: { used: number; size: number } | null; name: string }
 
+/** How the server is doing, as far as it's known. `state`: its model can't write now. `requests`: all that run or wait there, so more than `slots` when they take turns. */
+export interface Load { state?: "starting" | "offline"; slots?: number; requests?: number; watts?: number | undefined }
+/** From what the server says, only what makes sense. */
+export function loadOf(m: Record<string, unknown>): Load | undefined {
+  if (m.state === "starting" || m.state === "offline") return { state: m.state };
+  const whole = (v: unknown, from: number, to: number) => (typeof v === "number" && Number.isInteger(v) && v >= from && v <= to ? v : undefined);
+  const slots = whole(m.slots, 1, 999), requests = whole(m.requests, 0, 9999), watts = whole(m.watts, 0, 99_999);
+  const l: Load = { ...(slots !== undefined && requests !== undefined ? { slots, requests } : {}), ...(watts !== undefined ? { watts } : {}) };
+  return Object.keys(l).length > 0 ? l : undefined;
+}
+
 /** What pi says; each with `t`. */
 export type Said = { t: string } & Record<string, unknown>;
 

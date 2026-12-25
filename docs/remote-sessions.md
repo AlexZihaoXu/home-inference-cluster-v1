@@ -41,7 +41,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [helpers](#helpers), `steer` when those at work can be [written to](#tell).
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [helpers](#helpers), `steer` when those at work can be [written to](#tell), `server` since 1.19.0 where there is a line to show [how the server is doing](#server).
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -88,6 +88,7 @@ The server says:
 | `end` | `id`, `program` | stop that command, helper, or workflow with all its helpers. The `ack` comes when it has ended |
 | `tell` | `id`, `program`, `text` | a [message for a helper](#tell) at work, also one of a workflow, by its id. The `ack` comes at once. Only if `can` has `steer` |
 | `off` | `id` | end the sharing. |
+| `server` | `state: "ready" \| "starting" \| "offline"`, `slots`, `requests`, `watts` | [how the server is doing](#server); `null` for what isn't known. Only if `can` has `server` |
 
 Items, in order, each with `id` and `at`, and `cut` when something of it was left out:
 
@@ -232,6 +233,25 @@ browsers always do.
 **Coming back:** pi tries again after 1, 2, 4 … 30 s, with some chance in it, and starts with `hello`. The server then asks for each open
 page again, and the page replaces what it has: no gap, nothing twice. A command that was on its way fails with a message.
 
+<a id="server"></a>
+**How the server is doing** stands in pi's own two lines below the editor, while the session is shared and connected:
+
+    ~/shop (main) | RC ON: Fix the login (32ms)        ▌▌▌▌ 6/4 slots (time slicing)
+    ↑156k ↓9.8k 18.7%/200k (auto)                       Example Nano • high • 310 W
+
+- **Slots:** one mark for each, as so many requests can be written at once. Those in use are green, the others gray; with all in use, all are yellow; with more requests than slots they take turns,
+  and from the left so many are red as there are too many. Then all requests, running or waiting, and the slots. More than 8 slots are only counted.
+- **Power:** what the node draws from the wall ([electricity.md](electricity.md)), behind the model. With no room there it goes behind the slots.
+- **No replies:** instead of the slots it's `model offline` in red or `model starting` in yellow (`state`), without the power.
+- They are the numbers of the node that this person's requests are at, else of the one that the next would go to. Which one that is isn't said, nor whose the requests are or what they cost.
+  With a model from elsewhere they say nothing about this session, so they aren't shown; that it's shared still is.
+- `server` is sent every 2 s at most and only when something changed, the same again after 20 s. The power is in steps of 10 W and changes only when it's clearly another. After 45 s without one, or
+  without a connection, the package shows nothing. It takes only whole numbers that can be right.
+- **Narrow:** first the power goes, then `(time slicing)`, `slots`, how far HIC is, the end of the title, the beginning of the folder, and the slots. `RC ON` is always there.
+- **HIC's models have their names** in the second line instead of their ids, as in pi's own list, also when the session isn't shared.
+- pi has no way for a package to write there. So the package changes what pi's own footer draws, and takes that back when the session ends or the package is loaded again (`remote/pi/src/footer.ts`). A line that
+  isn't as expected stays as pi wrote it. If that is the first one, or another extension has its own footer there, all of it is a status after the others: `● RC ON: Fix the login (32ms)  ▌▌▌▌ 1/4 slots  310 W`.
+
 ## The page and the server
 
 `GET /api/remote` (rows and which are live), `GET /api/remote/stream` (SSE: rows as they change), `GET /api/remote/:id/stream` (SSE:
@@ -317,9 +337,10 @@ For the package and the setup script. The aim is that it feels like a part of pi
   that person can then use pi here.
 - **Quiet.** Nothing moves or blinks. The status line is a few words and changes only when something is different. Nothing is printed into the
   conversation that the next message makes worthless: what passes is a widget or a status, and goes.
-- **Nothing jumps.** What changes stands at the end of its line. The status is `● RC ON: Session name (32ms)`; without a name of its own a
-  session has its folder's. Green: good. Yellow: 300 ms or more, `(no answer)`, or `○ RC CONNECTING: …`. Red: `○ RC OFFLINE: …`, after 30 s
-  without a connection; it goes on trying.
+- **The server's numbers** are quiet: `muted` and `dim`. Only the marks have `success`, `warning` and `error`, and they say nothing that the numbers don't.
+- **Nothing jumps.** What changes stands at the end of its line. Behind pi's folder stands `RC ON: Session name (32ms)`, in place of the name; without one of its own a
+  session has its folder's. `RC ON` is green: good. Yellow: 300 ms or more, `(no answer)`, or `RC CONNECTING`. Red: `RC OFFLINE`, after 30 s
+  without a connection; it goes on trying. Where it's a status it has a mark: `●`, or `○` when not connected.
 - **In the conversation** there's only what happened: `From HIC:` above a message, `Answered from HIC: …`, `Stopped from HIC`, in `muted`. The
   colon ties it to what follows, as pi puts an empty line between.
 - **Dialogs** have pi's line above and below, a bold title in `text`, then what there is to know, then the choices. Names on the left, values

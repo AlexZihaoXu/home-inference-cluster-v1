@@ -17,6 +17,7 @@ import { NotifyTools } from "./notify.ts";
 import { Browse } from "./browse.ts";
 import { Finder } from "./find.ts";
 import { flowOver, isFlow, treeOf, type Flow } from "./flows.ts";
+import { Footer } from "./footer.ts";
 import { Follow } from "./follow.ts";
 import { Trees } from "./tree.ts";
 import { Computer } from "./computer.ts";
@@ -67,8 +68,16 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   // ---- what is seen in pi ----
 
+  /** HIC's models by the names that people know, also in a session that isn't shared. */
+  const footer = new Footer({ name: () => pi.getSessionName() ?? "", model: () => { const m = ctx?.model, ours = m !== undefined && m.provider === here?.provider; return m && { provider: m.provider, id: m.id, name: (ours && oneLine(m.name, 40)) || m.id, ours }; } });
+
   const status = safe(() => {
     if (!ctx) return;
+    if (ctx.mode === "tui") {
+      const load = share?.load ?? {};
+      footer.show(share && { remote: look.remote(share), status: look.status(share), forms: look.server({ ...load, watts: undefined }), power: look.power(load), both: look.server(load) });
+      return;
+    }
     const theme = ctx.ui.theme as unknown as Theme;
     ctx.ui.setStatus("hic", share ? look.status(share).map((p) => theme.fg(p.role, p.text)).join("") : undefined);
   });
@@ -208,7 +217,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           if (!working) goOn();
         },
         rename: (name) => { pi.setSessionName(name); share?.sayFacts(); status(); },
-        show, changed: status,
+        line: c.mode === "tui", show, changed: status,
         ended: (b) => { void end("off"); show(b); },
       },
     });
@@ -416,6 +425,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     // Print and JSON mode have nobody to share anything.
     if (c.mode !== "tui" && c.mode !== "rpc") return;
     ctx = c;
+    if (c.mode === "tui" && here) try { footer.begin(c.ui as never); } catch { /* pi's own stays */ }
     try { background.begin(c, e.reason); } catch { /* pi's own bash stays */ }
     try { agents.begin(c, e.reason); } catch { /* pi works without helpers */ }
     try { workflows.begin(c, e.reason); } catch { /* and without workflows */ }
@@ -457,6 +467,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       clearInterval(bashWatch);
       await end(e.reason === "reload" ? undefined : "closed");
     } catch { /* pi goes on */ }
+    try { footer.end(); } catch { /* the same */ }
     feed = undefined;
     ctx = undefined;
   });

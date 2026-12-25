@@ -7,7 +7,7 @@ import { effort, flowCount, flowEffort, short, span, tokens, taskOf, type Monito
 import { isOver, type Helper, type HelperState } from "./helpers.ts";
 import { countOf, flowOver, partNow, type Flow, type FlowCopy, type Part as FlowPart } from "./flows.ts";
 import type { Monitor, Told } from "./monitor.ts";
-import { oneLine, type Item, type TreeNode } from "./protocol.ts";
+import { oneLine, type Item, type Load, type TreeNode } from "./protocol.ts";
 
 export type Role = "accent" | "text" | "muted" | "dim" | "success" | "warning" | "error";
 export interface Part { text: string; role: Role; bold?: boolean }
@@ -28,15 +28,40 @@ const named = (name: string, value: string, role: Role = "text"): Row => ({ name
 
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
-// ---- the status line: the mark, whether it's on, which session, how far HIC is ----
+// ---- that it's shared: whether it's on, which session, how far HIC is ----
 
 /** From here on a reply feels late. */
 const FAR_MS = 300;
-export function status(s: { up: boolean; gone: boolean; slow: boolean; ms: number | undefined; title: string }): Part[] {
+export interface Shared { up: boolean; gone: boolean; slow: boolean; ms: number | undefined; title: string }
+/** In pi's first line. Without a mark there, the words have the color. */
+export function remote(s: Shared): { state: Part; title: string; behind: string } {
   const role: Role = s.up ? (s.slow || (s.ms ?? 0) >= FAR_MS ? "warning" : "success") : s.gone ? "error" : "warning";
-  const words = s.up ? "RC ON" : s.gone ? "RC OFFLINE" : "RC CONNECTING", behind = !s.up ? "" : s.slow ? " (no answer)" : s.ms === undefined ? "" : ` (${Math.max(1, Math.round(s.ms))}ms)`;
-  return [part(role, s.up ? "●" : "○"), part(role === "success" ? "muted" : role, ` ${words}`), part("dim", `: ${s.title}${behind}`)];
+  return { state: part(role, s.up ? "RC ON" : s.gone ? "RC OFFLINE" : "RC CONNECTING"), title: s.title, behind: !s.up ? "" : s.slow ? " (no answer)" : s.ms === undefined ? "" : ` (${Math.max(1, Math.round(s.ms))}ms)` };
 }
+/** As a status like others. */
+export function status(s: Shared): Part[] {
+  const { state: { role, text }, title, behind } = remote(s);
+  return [part(role, s.up ? "●" : "○"), part(role === "success" ? "muted" : role, ` ${text}`), part("dim", `: ${title}${behind}`)];
+}
+
+/** One for each slot of the server; more than so many are only counted. */
+const SLOT = "▌", SLOTS = 8;
+/** At the right end of pi's first line: how much the server has to do. Green are the slots in use, all are yellow when none is free, and those with more than one
+ * request in turns are red. The first of these forms that has room is shown. */
+export function server({ state, slots, requests, watts }: Load): Part[][] {
+  if (state) return [[part(state === "starting" ? "warning" : "error", `model ${state}`)]];
+  const power = watts === undefined ? [] : [part("dim", inWatts(watts))];
+  if (slots === undefined || requests === undefined) return power.length > 0 ? [power] : [];
+  const over = Math.min(slots, Math.max(0, requests - slots)), used = Math.min(slots, requests), count = `${requests}/${slots}`;
+  const row: [Role, number][] = requests < slots ? [["success", used], ["dim", slots - used]] : [["error", over], ["warning", slots - over]];
+  const marks = slots <= SLOTS ? row.filter(([, n]) => n > 0).map(([role, n]) => part(role, SLOT.repeat(n))) : [], line = (words: string) => [...marks, part("muted", `${marks.length > 0 ? " " : ""}${words}`)];
+  const words = [...(requests > slots ? [`${count} slots (time slicing)`] : []), `${count} slots`, count];
+  return [...(power.length > 0 ? [[...line(words[0]!), part("dim", "  "), ...power]] : []), ...words.map(line)];
+}
+/** As wide from 1 to 999, so that nothing beside it moves. */
+const inWatts = (watts: number) => `${String(watts).padStart(3)} W`;
+/** Behind the model in pi's second line, which is all in `dim`. */
+export const power = ({ state, watts }: Load): Part[] => (state || watts === undefined ? [] : [part("dim", ` • ${inWatts(watts)}`)]);
 
 // ---- commands in the background ----
 
