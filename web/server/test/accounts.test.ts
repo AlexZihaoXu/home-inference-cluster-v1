@@ -707,6 +707,7 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "GET /api/remote/stream": { rule: "own-data" },
   "GET /api/remote/:id/stream": { rule: "own-thing" },
   "GET /api/remote/:id/output": { rule: "own-thing" },
+  "GET /api/remote/:id/agent": { rule: "own-thing" },
   "GET /api/remote/:id/file": { rule: "own-thing" },
   "GET /api/remote/:id/tree": { rule: "own-thing" },
   "GET /api/remote/:id/picture": { rule: "own-thing" },
