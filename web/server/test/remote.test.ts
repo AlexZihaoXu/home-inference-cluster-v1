@@ -711,7 +711,7 @@ describe("the files of a session's folder", () => {
     const bob = s.person("Bob");
     expect((await get(bob, "path=p.png")).status).toBe(404);
     expect(ada.file(id, "p.png").then((p) => p.close())).resolves.toBeUndefined();
-    expect(bob.file(id, "p.png")).rejects.toThrow("404");
+    await expect(bob.file(id, "p.png")).rejects.toThrow("404");
     const place = s.app.carry.expect(ada.id);
     const bring = (key: string, body: Uint8Array<ArrayBuffer>) => fetch(`${s.base}/v1/remote/files/${place.id}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body }).then((r) => r.status);
     expect(await bring(bob.key, PNG)).toBe(404);
@@ -730,9 +730,9 @@ describe("the files of a session's folder", () => {
     const { ada, id, get } = await setup({ can: ["name", "programs"] });
     const r = await get(ada, "path=p.png");
     expect([r.status, ((await r.json()) as Json).error.message]).toEqual([409, expect.stringContaining("update HIC on Fake PC")]);
-    expect(ada.file(id, "")).rejects.toThrow("409");
+    await expect(ada.file(id, "")).rejects.toThrow("409");
     const now = await setup(), all = await Promise.all(Array.from({ length: MAX_LOOKS }, () => now.ada.file(now.id, "")));
-    expect(now.ada.file(now.id, "")).rejects.toThrow("429");
+    await expect(now.ada.file(now.id, "")).rejects.toThrow("429");
     for (const p of all) p.close();
   });
 });
@@ -828,7 +828,7 @@ describe("a tree of the session's folder", () => {
   test("is only for the owner, not for an older package, and within limits", async () => {
     const { s, ada, id } = await setup(), bob = s.person("Bob");
     const p = await ada.tree(id), tree = await treeOf(p);
-    expect(bob.tree(id)).rejects.toThrow("404");
+    await expect(bob.tree(id)).rejects.toThrow("404");
     for (const what of ["tree", "find"]) expect((await post(bob, id, what, { tree, open: [], words: "a" })).status).toBe(404);
     // The id of a tree is good for its own session only.
     const other = rowOf(await ada.pi("two"));
@@ -837,12 +837,12 @@ describe("a tree of the session's folder", () => {
     expect((await post(ada, id, "tree", { tree, open: Array.from({ length: 201 }, (_, i) => `d${i}`) })).status).toBe(413);
     expect((await post(ada, id, "tree", { tree, open: Array.from({ length: 200 }, (_, i) => `${"d/".repeat(300)}${i}`) })).status).toBe(413);
     const more = await Promise.all(Array.from({ length: MAX_TREES - 1 }, () => ada.tree(id)));
-    expect(ada.tree(id)).rejects.toThrow("429");
+    await expect(ada.tree(id)).rejects.toThrow("429");
     // They don't take the places of files.
     (await ada.file(id, "src")).close();
     for (const x of [p, ...more]) x.close();
     const old = await setup({ can: ["browse"] });
-    expect(old.ada.tree(old.id)).rejects.toThrow("501");
+    await expect(old.ada.tree(old.id)).rejects.toThrow("501");
     const refused = await post(old.ada, old.id, "find", { words: "a" });
     expect(`${refused.status} ${refused.body.error.message}`).toStartWith("501 To find files from here, update HIC on Fake PC");
     let status = 200;
