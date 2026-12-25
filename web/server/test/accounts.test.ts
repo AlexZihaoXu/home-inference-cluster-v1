@@ -735,6 +735,7 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "POST /api/notifications/seen": { rule: "own-data", body: { path: "/", visible: true } },
   "GET /api/admin/people": { rule: "admin" },
   "GET /api/usage": { rule: "own-data" },
+  "GET /api/electricity": { rule: "own-data" },
   "GET /api/admin/usage": { rule: "admin" },
   "GET /api/admin/usage/:id": { rule: "admin" },
   "GET /api/admin/requests": { rule: "admin" },
