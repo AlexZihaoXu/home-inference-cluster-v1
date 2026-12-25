@@ -28,8 +28,8 @@ export interface Told { text: string; from: "pi" | "hic" | "model"; at: number }
 export interface Session {
   subscribe(f: (e: never) => void): () => void;
   prompt(text: string): Promise<void>;
-  /** It's read after the step that it's at. */
-  steer(text: string): void;
+  /** It's read after the step that it's at. `at`: its time, which no other message has, as items are told apart by it. */
+  steer(text: string, at: number): void;
   /** Forgets those that weren't read. */
   unsteer(): void;
   abort(): Promise<void>;
@@ -155,7 +155,7 @@ export class Helpers {
       if (h.state === "running") {
         off = run.session.subscribe(((e: Event) => { try { this.hear(h, run, e); } catch { /* it works on; only what is seen of it is less */ } }) as never);
         // Those from before its turn came: it reads them with its task.
-        for (const t of run.unread) run.session.steer(t.text);
+        for (const t of run.unread) run.session.steer(t.text, t.at);
         for (let say: string | undefined = h.prompt; say !== undefined; say = h.state === "running" && this.well(h) ? this.late(run) ?? run.more?.() : undefined) await run.session.prompt(say);
       }
     } catch (e) { error = why(e); }
@@ -213,9 +213,9 @@ export class Helpers {
     const run = this.all.get(h);
     if (!run || isOver(h) || h.state === "stopping") return "over";
     if (run.unread.length >= UNREAD) return "many";
-    const told: Told = { text, from, at: Date.now() };
+    const told: Told = { text, from, at: Math.max(Date.now(), (h.told?.at(-1)?.at ?? 0) + 1) };
     // Until its session is there it's kept here.
-    run.session?.steer(text);
+    run.session?.steer(text, told.at);
     run.unread.push(told);
     h.told = [...(h.told ?? []), told];
     this.changed(h, false);
@@ -281,7 +281,8 @@ export class Helpers {
     h.state = "stopping";
     if (waits) { this.over(h, run); return true; }
     this.changed(h, true);
-    try { void run.session?.abort().catch(() => {}); } catch { /* it's left behind below */ }
+    // pi would still give it what waits, and nothing would come of that.
+    try { run.session?.unsteer(); void run.session?.abort().catch(() => {}); } catch { /* it's left behind below */ }
     let late: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([run.over, new Promise((r) => { late = setTimeout(r, PATIENCE); })]);
     clearTimeout(late);

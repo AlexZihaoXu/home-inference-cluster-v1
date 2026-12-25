@@ -20,11 +20,11 @@ export class Pretend {
   static model: (s: Pretend, task: string) => Promise<void> = async (s, t) => s.says(`did: ${t}`);
   o: Json; heard = new Set<(e: Json) => void>(); over = new AbortController(); disposed = false; n = 0;
   /** What it was told, until its model reads it with `reads`. */
-  told: string[] = [];
-  agent = { steeringMode: "one-at-a-time", steer: (m: Json) => this.steer(m.content[0].text), clearSteeringQueue: () => this.unsteer() };
-  steer(text: string) { this.told.push(text); }
+  told: { text: string; at: number }[] = [];
+  agent = { steeringMode: "one-at-a-time", steer: (m: Json) => this.steer(m.content[0].text, m.timestamp), clearSteeringQueue: () => this.unsteer() };
+  steer(text: string, at: number) { this.told.push({ text, at }); }
   unsteer() { this.told = []; }
-  reads(): string[] { const all = this.told; this.told = []; for (const text of all) { const m = { role: "user", content: [{ type: "text", text }], timestamp: now() }; this.tell({ type: "message_start", message: m }); this.o.sessionManager.add(m); this.tell({ type: "message_end", message: m }); } return all; }
+  reads(): string[] { const all = this.told; this.told = []; for (const { text, at } of all) { const m = { role: "user", content: [{ type: "text", text }], timestamp: at }; this.tell({ type: "message_start", message: m }); this.o.sessionManager.add(m); this.tell({ type: "message_end", message: m }); } return all.map((x) => x.text); }
   constructor(o: Json) { this.o = o; Pretend.all.push(this); }
   subscribe(f: (e: Json) => void) { this.heard.add(f); return () => this.heard.delete(f); }
   tell(e: Json) { for (const f of this.heard) f(e); }
@@ -43,8 +43,8 @@ export class Pretend {
     this.tell({ type: "tool_execution_end", toolCallId: id, toolName: name, isError: r.isError === true });
     return r;
   }
-  /** As pi does it: the answer that is being written ends there. */
-  async waits() { await new Promise<void>((r) => this.over.signal.addEventListener("abort", () => r(), { once: true })); this.says("half of it", { stopReason: "aborted" }); }
+  /** As pi does it: the answer that is being written ends there, and what waits is still read. */
+  async waits() { await new Promise<void>((r) => this.over.signal.addEventListener("abort", () => r(), { once: true })); this.reads(); this.says("half of it", { stopReason: "aborted" }); }
 }
 
 /** Codemode without its sandbox: the script runs here, with names of its own. What the real one keeps from it is tried in sandbox-checks.ts. */

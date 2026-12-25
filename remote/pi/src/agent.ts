@@ -293,7 +293,7 @@ export class AgentTool {
     });
     // Several that wait are read together.
     session.agent.steeringMode = "all";
-    return { subscribe: (f) => session.subscribe(f as never), prompt: (text) => session.prompt(text, { expandPromptTemplates: false }), steer: (text) => session.agent.steer({ role: "user", content: [{ type: "text", text }], timestamp: Date.now() }), unsteer: () => session.agent.clearSteeringQueue(), abort: () => session.abort(), dispose: () => session.dispose() };
+    return { subscribe: (f) => session.subscribe(f as never), prompt: (text) => session.prompt(text, { expandPromptTemplates: false }), steer: (text, at) => session.agent.steer({ role: "user", content: [{ type: "text", text }], timestamp: at }), unsteer: () => session.agent.clearSteeringQueue(), abort: () => session.abort(), dispose: () => session.dispose() };
   }
   /** The main session's own: with its providers, ours among them, and its keys. */
   private async runtime(c: ExtensionContext): Promise<ModelRuntime> {

@@ -106,6 +106,15 @@ test("all of them end at once, those that wait don't begin first; the oldest are
   expect(next.start({ prompt: "p", call: "c", make: t.session }).id).toBe("a33");
 });
 
+test("stopped, it keeps what it never read; and each message has a time of its own", async () => {
+  const t = make((s) => s.waits()), h = t.start("p");
+  await sleep(5);
+  for (const x of ["a", "b", "c"]) t.helpers.tell(h, x, "hic");
+  expect(new Set(t.sessions[0]!.told.map((x) => x.at)).size).toBe(3);
+  await t.helpers.stop(h, "user");
+  expect(t.helpers.items(h).flatMap((i) => (i.kind === "user" ? [[i.text, i.waits]] : []))).toEqual([["p", undefined], ["a", true], ["b", true], ["c", true]]);
+});
+
 test("told something on the way: shown as not read until it is, read before its turn, and never lost at the end", async () => {
   let step!: () => void;
   const t = make(async (s, task) => {
