@@ -1,0 +1,75 @@
+# Electricity: what is used, and what it costs
+
+Admins see how many kWh the nodes used and what that cost: over time, for everyone together and for each person. In the settings, under
+**Usage of everyone**. Nobody else sees it. It counts from the day this version runs; what was before isn't known.
+
+## Whose it is
+
+- **Idle:** what the machine draws because it's on. Nobody caused it.
+- **A person's:** what it draws above that while their replies are written. When several are written at the same time, each moment is shared equally:
+  replies at the same time cost each person less. A reply that waits for its turn uses nothing. The titles of chats, and what someone's
+  API keys ask for, are that person's too.
+- **Other:** above idle, but nobody of ours: someone uses the node directly, or it's still cooling down. The first 6 seconds after a reply
+  are its person's.
+
+Together they are always all of the energy that was measured.
+
+## How it's measured
+
+Every 2 seconds while something runs, else every 12, the server asks each node what its graphics cards draw. The rest of the machine has no meter, so
+an admin sets an estimate:
+
+    power = (cards + rest of the machine) / efficiency of the power supply
+
+| In the settings of the server | At first |
+|---|---|
+| The rest while nothing runs | 30 W |
+| The rest while something runs | 75 W |
+| Efficiency of the power supply | 90% |
+
+These count from when they're changed. A power meter at the socket shows how well they fit.
+
+- Between two answers the power is taken as the average of both. If they are more than a minute apart, that time isn't counted: better too little than made up.
+- What an idle card draws is learned from the quiet times (at most 60 W). While nothing runs, all of it is idle.
+- A node that doesn't say its power isn't counted.
+
+## The price
+
+It's a function of the time in pieces. A **price sheet** has the prices of a weekday and of a weekend, each from a time of day on, and holds from its first day
+until the next sheet begins. Holidays have the prices of a weekend. The times are those of the clock where the machine is.
+
+    a kWh costs (price + added) x (1 + losses) x (1 + tax - rebate)
+
+For example 10 cents, 2 added, 5% losses, 13% tax and 3% back: 12 x 1.05 x 1.10 = 13.86 cents.
+
+Only the energy is stored. The cost is worked out each time it's shown, so a corrected price also corrects the past. What was used before the first sheet has no
+price, and the page says how much that is.
+
+## What is kept
+
+One number for each quarter of an hour, node and person. No chat, and not what was asked. When an account is deleted, its numbers are added to those of all deleted accounts,
+and nothing leads to the person any more.
+
+## How it works
+
+| Where | What |
+|---|---|
+| `web/server/src/electricity/meter.ts` | asks the nodes, and splits the energy |
+| `…/energy.ts`, `migration.ts` | what is stored, and the sums with their cost |
+| `…/price.ts` | the price at a moment |
+| `…/plan.ts` | what an admin sets, and what is allowed there |
+| `…/routes.ts` | the addresses for the page |
+
+The queue of each node (`node-queue.ts`) tells the meter each time others hold the slots, so the time is shared to the millisecond. Replies never wait for the meter. If a node doesn't
+answer it, a sample is missing and nothing else. What was measured is stored every 30 seconds and when the server stops; if it's killed, up to 30 seconds are lost.
+
+**The addresses** (`/api/admin/electricity`, admins only):
+
+| | |
+|---|---|
+| `GET …/plan` | `{plan: {machine, price}, now: {watts, cents}}`. `now`: what all nodes draw, and what a kWh costs with everything |
+| `PUT …/plan` | the whole plan; answers the same. An error has the `field` that is wrong, such as `price.sheets.0.weekday.1.from` |
+| `GET …?period=30d&tz=Europe/Paris` | the kWh and cost of a period, by person and over time. Periods as on the usage page |
+| `GET …/ID` | the same for one person, or `removed` |
+
+To try it without a real node: the mock node's power rises while it writes (`MOCK_POWER="12,280"`: exactly that), and `web/dev/seed-usage.ts` fills in some months.
