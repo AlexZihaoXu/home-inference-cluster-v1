@@ -40,7 +40,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [helpers](#helpers).
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [helpers](#helpers), `steer` when those at work can be [written to](#tell).
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -62,7 +62,7 @@ pi says:
 | `file` | `to`, and `folder`, `text`, `picture` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
 | `tree` | `to`, `folders [{path, fresh, list, gone, more, none}]` | what is in the open folders of a tree, then what changes ([below](#tree)) |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
-| `ack` | `id`, `ok`, `ran` (it was a slash command), `hits` and `more` (for `find`), `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays" \| "files" \| "disk" \| "plain"` | what became of a command; the server has the words for people |
+| `ack` | `id`, `ok`, `ran` (it was a slash command), `hits` and `more` (for `find`), `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays" \| "files" \| "disk" \| "plain" \| "over" \| "many"` | what became of a command; the server has the words for people |
 | `bye` | `why: "off" \| "closed"` | before leaving |
 
 The server says:
@@ -85,13 +85,14 @@ The server says:
 | `find` | `id`, `words` | files by a part of their name; `unlook` calls it off, and then there is no `ack` |
 | `give` | `id`, `to`, and `path` or `item` and `n` | bring a picture of the folder, or the nth of an item, to `POST /v1/remote/files/TO` |
 | `end` | `id`, `program` | stop that command, helper, or workflow with all its helpers. The `ack` comes when it has ended |
+| `tell` | `id`, `program`, `text` | a [message for a helper](#tell) at work, also one of a workflow, by its id. The `ack` comes at once. Only if `can` has `steer` |
 | `off` | `id` | end the sharing. |
 
 Items, in order, each with `id` and `at`, and `cut` when something of it was left out:
 
 | `kind` | Fields |
 |---|---|
-| `user` | `text`, `images` (a number), `from: "pi" \| "hic"`, `typed` when pi made more of what was sent, `files` (names of those that came along, but for the images in `images`) |
+| `user` | `text`, `images` (a number), `from: "pi" \| "hic"`, `typed` when pi made more of what was sent, `files` (names of those that came along, but for the images in `images`), `waits: true` only among the items of a helper: it [hasn't read this yet](#tell) |
 | `text` | `text`, `open` while it's written |
 | `thinking` | `text`, `open`, `ms` |
 | `tool` | `tool: "run" \| "read" \| "edit" \| "write" \| "list" \| "find" \| "search" \| "page" \| "other"`, `name`, `what` (command, path, query, address), `state: "running" \| "ok" \| "error"`, `ms`, `add`, `del`, `lines`, `out` (its end, at most 8 KB), `cut`, `writing: true` while the model still writes the call, `images` (how many pictures it gave the model), `results [{title, url, text, date}]` for `search`, `page {url, title}` |
@@ -171,6 +172,12 @@ Helpers are also in the strip and the panel, with the commands, and are stopped 
 Ids are never the same as those of commands. `agent` has the newest 100 items, at most 180 KB, and comes again when something changed, about once a second at most. `cut`: there were earlier ones; those that the page
 has already stay there. The server takes only the fields it knows, and leaves out questions. It keeps no list and no steps. What it gets from a package without `agents` in `can` it doesn't pass on.
 
+<a id="tell"></a>
+**A helper at work can be written to.** Below its steps in the panel is a small box, while it works or waits for its turn, if `can` has `steer`; not in the strip, and not for a workflow itself, only for each of its helpers. It has no
+files and no commands. The helper reads the message after the step it's at. Until then the message is the last of its items, with `waits: true`, and looks like one that waits for pi. Once it's read it stands among the others, without `waits`
+and with another `id`. The server takes `waits` only from the items of a helper, and keeps nothing of it. pi refuses with `unknown` (no such helper), `over` (it's done, or being stopped), `many` (10 messages that it hasn't read
+yet), `empty` or `long`; the text is then in the box again. On its way to pi the page shows the message already, dimmed, until pi's item with the same text is there, so pi sends `agent` at once. Of one that ended first the page says so. What was typed and not sent is still there when the helper is opened again; once the helper has ended, only until it's closed.
+
 <a id="workflows"></a>
 **A workflow** is a script of pi's that has helpers work in steps. It's an entry of `agents` itself, `task` is what it's about, with `flow {phase, total, done, failed, running, waiting}`: how many of its helpers are how far (`failed`: also those
 that were stopped). Its helpers have its id as `workflow`; the strip and the list show the workflow in place of them. The step in the conversation (a `tool` item with the name `workflow`) finds it by `call`. It shows a small tree while it runs:
@@ -227,7 +234,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 ## The page and the server
 
 `GET /api/remote` (rows and which are live), `GET /api/remote/stream` (SSE: rows as they change), `GET /api/remote/:id/stream` (SSE:
-`snap`, `item`, `add`, `state`, `programs`, `agents`, `commands`, `facts`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `GET /api/remote/:id/agent?agent=ID` (SSE: `agent`, `gone`), `GET /api/remote/:id/file?path=PATH` (SSE: `file`, `gone`), `GET /api/remote/:id/tree` (SSE: `tree`, `folders`, `gone`), `GET /api/remote/:id/picture?path=PATH` or `?item=ITEM&n=N`, `POST /api/remote/:id/{send,answer,stop,end,name,off,tree,find}`, `DELETE /api/remote/:id`
+`snap`, `item`, `add`, `state`, `programs`, `agents`, `commands`, `facts`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `GET /api/remote/:id/agent?agent=ID` (SSE: `agent`, `gone`), `GET /api/remote/:id/file?path=PATH` (SSE: `file`, `gone`), `GET /api/remote/:id/tree` (SSE: `tree`, `folders`, `gone`), `GET /api/remote/:id/picture?path=PATH` or `?item=ITEM&n=N`, `POST /api/remote/:id/{send,answer,stop,interrupt,end,tell,name,off,tree,find}`, `DELETE /api/remote/:id`
 (an offline row), `DELETE /api/remote/devices/:id` (its offline rows). `DELETE /v1/remote/device?id=ID` with the key and the id pi gave in
 `hello`: when HIC is removed from a computer. Its sessions end, its rows go.
 
@@ -244,7 +251,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - **A tree's stream** begins with `tree {id}` and the session's own folder; then come `folders {folders}`, as from pi. `tree {tree: ID, open}` says which others are open, all of them each time, and is answered at once. After a break
   there's a new id. `find {words}` gives `{hits, more}`, and is called off when the page ends the request. It's a POST so that no name stands in an address, which others on the way may write down.
 - **The other POSTs** answer once pi has: `send {text}`, `answer {item, choice}` or
-  `{item, text}`, `stop {}`, `end {program}` or `end {agent}` (once that command or helper has ended), `name {name}`, `off {}` give `{ok: true}` (with `ran: true` for a slash command), or an error whose message is for people (409 refused or offline, 403 replies aren't
+  `{item, text}`, `stop {}`, `end {program}` or `end {agent}` (once that command or helper has ended), `tell {agent, text}`, `name {name}`, `off {}` give `{ok: true}` (with `ran: true` for a slash command), or an error whose message is for people (409 refused or offline, 403 replies aren't
   allowed, 429 too many, 504 pi didn't answer).
 
 **Questions that can't be seen whole:** the server sets `there` too, and takes away options and input, when its own limits, or characters that
@@ -254,7 +261,7 @@ The page shows what there is and says where to answer.
 **What pi can refuse a command with** besides the words above: `model` (none is chosen in pi) `busy` (too many messages wait there), and for commands `inpi`, `small`, `making`, `level`, `nomodel`, `nokey`, `noname`, `failed`. The page
 gets a sentence of ours for each; a word we don't know is "pi didn't take this."
 
-To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol (`--no-tree`: like a package before 1.14.0).
+To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol (`--no-tree`: like a package before 1.14.0, `--no-steer`: like one whose helpers can't be written to).
 
 A row that is offline is gray, can't be opened, and can be removed.
 
