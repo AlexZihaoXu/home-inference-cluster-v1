@@ -16,10 +16,12 @@ import { closeMenu } from "@/files/FileMenu";
 import { Tool } from "@/files/FileView";
 import { fileSize, nameOf } from "@/files/model";
 import { still, useGlide } from "@/files/use-glide";
+import { useStable } from "@/lib/use-stable";
 import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, ChevronsDownUpIcon, CopyIcon, SearchIcon, XIcon } from "lucide-react";
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isPicture, parentOf } from "./browse";
+import { Name } from "./Name";
 import { type Changed, find, type Folders, FOUND_MOST, type Found, marked, moveOf, type Row, rowsOf, typedTo } from "./finder";
 
 /** Somewhere in the tree to go to, once it's there. */
@@ -52,8 +54,8 @@ export interface SideProps {
 /** By session, while the app is open: how far it was scrolled, and whether what pi changed is folded away. */
 const scrolled = new Map<string, number>();
 const folded = new Set<string>();
-/** More than these are shown when they're asked for. */
-const FEW = 8;
+/** More than these are shown when they're asked for; on a phone the folder should still be in sight. */
+const FEW = 8, FEW_COMPACT = 5;
 
 const rowIn = (area: HTMLElement | null, path: string) => area?.querySelector<HTMLElement>(`[role=treeitem][data-path="${CSS.escape(path)}"]`) ?? null;
 
@@ -62,6 +64,13 @@ export function Side(p: SideProps) {
   const field = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<string | null>(null);
+  /** The row whose menu is open. */
+  const meant = useRef<HTMLElement | null>(null);
+  const mean = (row: HTMLElement | null) => {
+    delete meant.current?.dataset.menu;
+    meant.current = row;
+    if (row) row.dataset.menu = "";
+  };
   const found = useMemo(() => find(p.folders, query), [p.folders, query]);
   const searches = query.trim() !== "";
 
@@ -99,14 +108,15 @@ export function Side(p: SideProps) {
         </div>
         {!compact && onClose && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
       </header>
-      <PathMenu path={menu}>
+      <PathMenu path={menu} onClosed={() => mean(null)}>
         <div
           className="min-h-0 flex-1" ref={area}
           onKeyDown={(e) => !e.defaultPrevented && step(e, (e.target as Element).closest("[data-row]"))}
           onContextMenuCapture={(e) => {
             const row = (e.target as Element).closest<HTMLElement>("[data-path]");
-            if (row) setMenu(row.dataset.path!);
-            else e.stopPropagation();
+            if (!row) return e.stopPropagation();
+            setMenu(row.dataset.path!);
+            mean(row);
           }}
         >
           {searches ? <Results {...p} found={found} /> : <Whole {...p} />}
@@ -117,7 +127,7 @@ export function Side(p: SideProps) {
 }
 
 /** The menu of a row: nothing can be changed from here, but its path is good to have. */
-function PathMenu({ path, children }: { path: string | null; children: ReactNode }) {
+function PathMenu({ path, onClosed, children }: { path: string | null; onClosed: () => void; children: ReactNode }) {
   const [state, copy] = useCopy();
   useEffect(() => {
     if (state !== "ok") return;
@@ -125,7 +135,7 @@ function PathMenu({ path, children }: { path: string | null; children: ReactNode
     return () => clearTimeout(t);
   }, [state]);
   return (
-    <ContextMenu>
+    <ContextMenu onOpenChange={(open) => !open && onClosed()}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem className={MENU_ITEM} onSelect={(e) => { e.preventDefault(); if (path !== null) copy(path); }}>
@@ -164,7 +174,7 @@ function Line({ path, dir, folder, on, name, busy, onClick, children }: { path: 
     <button type="button" className="finder-row finder-line" data-row data-path={path} data-on={on || undefined} aria-current={on || undefined} title={path} onClick={onClick}>
       {busy ? <WritingIcon on className="finder-glyph" /> : <FileGlyph path={path} folder={folder} picture={isPicture(path)} className={cn("finder-glyph", folder && "finder-folder")} />}
       <span className="finder-words">
-        <span className="finder-name">{name ?? nameOf(path)}</span>
+        {name ? <span className="finder-name">{name}</span> : <Name name={nameOf(path)} />}
         {dir && <span className="finder-dir finder-dir-all"><bdi>{dir}</bdi></span>}
         {/* In a narrow column the last folder says enough, and it's there whole or not at all. */}
         {dir && <span className="finder-dir-last"><span>{nameOf(dir)}</span></span>}
@@ -183,7 +193,8 @@ function Whole(p: SideProps) {
   const [all, setAll] = useState(false);
   /** Those that were there from the beginning just stand there. */
   const first = useRef(new Set(changed.map((c) => c.path)));
-  const shown = all || changed.length <= FEW + 1 ? changed : changed.slice(0, FEW);
+  const few = compact ? FEW_COMPACT : FEW;
+  const shown = all || changed.length <= few + 1 ? changed : changed.slice(0, few);
   useLayoutEffect(() => {
     area.current!.scrollTop = scrolled.get(id) ?? 0;
   }, [id]);
@@ -265,6 +276,11 @@ function Tree({ folder, folders, open, file, changed, seek, onOpen, onToggle, on
     if (!still()) el.animate([{ backgroundColor: "color-mix(in srgb, var(--ring) 26%, transparent)" }, {}], { duration: 900, easing: "ease-out" });
   }, [seek, rows, onSought, area]);
 
+  const choose = useStable((path: string, folder: boolean) => {
+    setLast(path);
+    (folder ? onToggle : onOpen)(path);
+  });
+
   const press = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey || at === null) return;
     const row = rows.find((r) => r.path === at);
@@ -286,7 +302,7 @@ function Tree({ folder, folders, open, file, changed, seek, onOpen, onToggle, on
       {rows.map((r) => r.kind === "note"
         ? <div key={`/${r.path}${r.text}`} role="none" data-key={`/${r.path}`} className="finder-row finder-none" style={{ "--depth": r.depth } as CSSProperties}><Guides depth={r.depth} />{r.text}</div>
         : <TreeRow key={r.path} row={r} on={r.path === file} tab={r.path === at} mark={(r.kind === "file" ? marks.files : r.open ? NONE : marks.folders).has(r.path)}
-            onPress={() => { setLast(r.path); (r.kind === "folder" ? onToggle : onOpen)(r.path); }} />)}
+            onPress={choose} />)}
     </div>
   );
 }
@@ -294,20 +310,20 @@ const NONE: ReadonlySet<string> = new Set();
 
 const Guides = ({ depth }: { depth: number }) => (depth > 0 ? <span className="finder-guides" aria-hidden /> : null);
 
-function TreeRow({ row: r, on, tab, mark, onPress }: { row: Exclude<Row, { kind: "note" }>; on: boolean; tab: boolean; mark: boolean; onPress: () => void }) {
+const TreeRow = memo(function TreeRow({ row: r, on, tab, mark, onPress }: { row: Exclude<Row, { kind: "note" }>; on: boolean; tab: boolean; mark: boolean; onPress: (path: string, folder: boolean) => void }) {
   const isFolder = r.kind === "folder";
   return (
     <div
       role="treeitem" aria-level={r.depth + 1} aria-setsize={r.of} aria-posinset={r.at} aria-expanded={isFolder ? !!r.open : undefined} aria-selected={on} aria-label={`${r.name}${mark ? (isFolder ? ", with files pi changed" : ", changed by pi") : ""}`}
-      tabIndex={tab ? 0 : -1} data-row data-key={r.path} data-path={r.path} data-on={on || undefined} title={r.path} className="finder-row" style={{ "--depth": r.depth } as CSSProperties} onClick={onPress}
+      tabIndex={tab ? 0 : -1} data-row data-key={r.path} data-path={r.path} data-on={on || undefined} title={r.path} className="finder-row" style={{ "--depth": r.depth } as CSSProperties} onClick={() => onPress(r.path, isFolder)}
     >
       <Guides depth={r.depth} />
       {isFolder ? <ChevronRightIcon className={cn("finder-chevron fold-chevron", r.open && "rotate-90")} aria-hidden /> : <span className="finder-chevron" />}
       <FileGlyph path={r.path} folder={isFolder} open={r.open} picture={!isFolder && isPicture(r.name)} className={cn("finder-glyph", isFolder && "finder-folder")} />
-      <span className="finder-name">{r.name}</span>
+      <Name name={r.name} />
       {r.waits && <span className="remote-late finder-waits"><span className="pending-dot" /></span>}
       {mark && <span className="finder-dot" />}
       {r.size !== undefined && <span className="finder-size">{fileSize(r.size)}</span>}
     </div>
   );
-}
+});

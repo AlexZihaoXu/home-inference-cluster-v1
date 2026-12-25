@@ -14,13 +14,16 @@ export function useGlide(order: string) {
     const rows = [...area.querySelectorAll<HTMLElement>("[data-key]")];
     const from = area.getBoundingClientRect().top - area.scrollTop;
     const now = new Map(rows.map((el) => [el.dataset.key!, el.getBoundingClientRect().top - from]));
+    const inSight = (y: number) => y + from > -50 && y + from < window.innerHeight;
     const before = was.current;
     was.current = now;
     if (!before || still()) return;
     const easing = "cubic-bezier(0.33, 1, 0.68, 1)";
     for (const el of rows) {
       const top = before.get(el.dataset.key!);
-      const by = top === undefined ? 0 : top - now.get(el.dataset.key!)!;
+      const to = now.get(el.dataset.key!)!;
+      const by = top === undefined ? 0 : top - to;
+      if (!inSight(to) && (top === undefined || !inSight(top))) continue;
       if (top === undefined) el.animate([{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing });
       else if (by) el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 240, easing });
     }

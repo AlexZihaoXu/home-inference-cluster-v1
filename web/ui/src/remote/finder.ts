@@ -83,6 +83,30 @@ export function typedTo(rows: readonly Row[], path: string, typed: string): stri
   return null;
 }
 
+/** A name without its middle, as long as it fits: its end says what it is ("sc…e.test.ts", not "scale.te…"). null: not even that. */
+export function shorten(name: string, fits: (text: string) => boolean): string | null {
+  const end = /(?:\.\w{1,8}){1,2}$/.exec(name)?.index || name.length;
+  for (const more of [Math.min(4, Math.floor(end / 4)), 0]) {
+    const tail = name.slice(end - more);
+    const short = (n: number) => `${name.slice(0, n)}…${tail}`;
+    let from = 0, to = end - more;
+    while (from < to) {
+      const n = Math.ceil((from + to) / 2);
+      if (fits(short(n))) from = n;
+      else to = n - 1;
+    }
+    if (from && tail) return short(from);
+  }
+  return null;
+}
+
+/** The last ones of these widths that there's room for, by how many go. Then something stands in their place, `sign` wide. */
+export function left(widths: readonly number[], room: number, sign: number): number {
+  let sum = widths.reduce((a, b) => a + b, 0), n = 0;
+  while (n < widths.length - 1 && sum + (n ? sign : 0) > room) sum -= widths[n++]!;
+  return n;
+}
+
 // ---- searching ----
 
 /** What nobody looks for by name, and what is large: never opened just to search in it. */

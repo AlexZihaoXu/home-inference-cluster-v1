@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Listed } from "./browse";
-import { above, beside, changedBy, closeTab, find, fitting, type Folders, marked, moveOf, onlyFolder, openFile, pathIn, rowsOf, searchIn, START, TABS, tabNames, toggleFolder, typedTo, unfold } from "./finder";
+import { above, beside, changedBy, closeTab, find, fitting, type Folders, left, marked, moveOf, onlyFolder, openFile, pathIn, rowsOf, searchIn, shorten, START, TABS, tabNames, toggleFolder, typedTo, unfold } from "./finder";
 import type { Item } from "./types";
 
 const folder = (names: string, more = false) => ({ list: names.split(" ").filter(Boolean).map((n): Listed => (n.endsWith("/") ? { name: n.slice(0, -1), dir: true } : { name: n, size: 10 })), more });
@@ -106,4 +106,19 @@ test("the tabs that fit: in their order, and the one that's shown in any case", 
   const fit = (room: number) => fitting(["a", "b", "c"], ["b", "c", "a"], widths, room);
   expect([300, 299, 100, 20].map(fit)).toEqual([["a", "b", "c"], ["a", "c"], ["a"], ["a"]]);
   expect(fitting(["a", "n"], ["a", "n"], widths, 100)).toEqual(["a", "n"]);
+});
+
+test("a long name keeps its end", () => {
+  const to = (n: number) => (text: string) => text.length <= n;
+  expect(shorten("TableHeaderWithSortAndFilter.tsx", to(20))).toBe("TableHeader…lter.tsx");
+  expect(shorten("scale.test.ts", to(12))).toBe("sc…e.test.ts");
+  expect(shorten("a-folder-with-a-long-name", to(12))).toBe("a-folde…name");
+  expect(shorten(".a-very-long-hidden-name", to(3))).toBeNull();
+  expect(shorten("scale.test.ts", to(10))).toBe("s….test.ts");
+});
+
+test("the folders of a path: the outer ones go first, the last one stays", () => {
+  expect([100, 99, 49, 5].map((room) => left([20, 30, 50], room, 10))).toEqual([0, 1, 2, 2]);
+  // With the sign in the place of the first, the second has no room either.
+  expect(left([20, 30, 50], 85, 10)).toBe(2);
 });

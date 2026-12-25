@@ -171,8 +171,10 @@ function Side({ open, label, room, children }: { open: boolean; label: string; r
 export function Handle({ width, min, max, label = "Resize panel", before, onWidth }: { width: number; min: number; max: number; label?: string; before?: boolean; onWidth: (w: number) => void }) {
   const grow = before ? -1 : 1;
   const start = useRef<{ x: number; w: number } | null>(null);
+  const [drags, setDrags] = useState(false);
   const stop = () => {
     start.current = null;
+    setDrags(false);
     document.documentElement.classList.remove("panel-resizing");
   };
   useEffect(() => stop, []);
@@ -186,11 +188,13 @@ export function Handle({ width, min, max, label = "Resize panel", before, onWidt
       aria-valuenow={width}
       tabIndex={0}
       className="file-handle"
+      data-drags={drags || undefined}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.preventDefault();
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
         start.current = { x: e.clientX, w: width };
+        setDrags(true);
         // The frame beside it would take the pointer.
         document.documentElement.classList.add("panel-resizing");
       }}

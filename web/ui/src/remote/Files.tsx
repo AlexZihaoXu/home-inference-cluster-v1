@@ -1,7 +1,6 @@
 // The files of the session's folder, in the panel beside it: the tree in a column and the open file next to it, or, with little room,
 // the two in turns. Nothing is changed from here, and what is open follows the disk.
 
-import { useCopy } from "@/components/CopyCode";
 import { ImagePreview } from "@/components/ImagePreview";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { Changes } from "@/files/Changes";
@@ -14,11 +13,12 @@ import { Handle, useBackCloses } from "@/files/panel-host";
 import { saveFile } from "@/files/text";
 import { useStable } from "@/lib/use-stable";
 import { cn } from "@/lib/utils";
-import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, CopyIcon, DownloadIcon, PanelLeftIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon, PanelLeftIcon, XIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isPicture, parentOf, type Shown, type Why } from "./browse";
-import { above, beside, type Changed, closeTab, fitting, type Folders, onlyFolder, openFile, type Place, searchIn, START, tabNames, toggleFolder, unfold } from "./finder";
+import { above, beside, type Changed, closeTab, fitting, type Folders, left, onlyFolder, openFile, type Place, searchIn, START, tabNames, toggleFolder, unfold } from "./finder";
 import "./finder.css";
+import { Name } from "./Name";
 import { type Seek, Side } from "./Tree";
 import { useFile } from "./use-file";
 import { type Tree, useTree } from "./use-tree";
@@ -35,6 +35,8 @@ const FILE_MIN = 320, BOTH = 560;
 const SLIDES_MS = 240;
 /** Between two tabs, as in finder.css. */
 const TAB_GAP = 2;
+/** What stands for the folders that there's no room for. */
+const GONE_SIGN = 12;
 
 const WHY: Record<Why, string> = {
   missing: "This isn't there any more.",
@@ -200,7 +202,6 @@ function File({ id, folder, path: at, tabs, used, changed, off, compact, both, h
   const [texts, setTexts] = useState<ReadonlySet<string>>(new Set());
   const code = texts.has(path);
   const setCode = (on: boolean) => setTexts((t) => new Set([...[...t].filter((x) => x !== path), ...(on ? [path] : [])]));
-  const [, copyPath] = useCopy();
   const { shown, trouble } = useFile(id, path, !off && at !== null);
   const text = shown?.kind === "text" ? shown.text : null;
   const picture = shown?.kind === "picture" ? `/api/remote/${encodeURIComponent(id)}/picture?path=${encodeURIComponent(path)}&v=${encodeURIComponent(shown.v)}` : null;
@@ -229,9 +230,7 @@ function File({ id, folder, path: at, tabs, used, changed, off, compact, both, h
           </header>
           {at !== null && (
             <div className="finder-bar">
-              <Crumbs folder={folder} path={at} onReveal={onReveal} />
-              {counts}
-              <span className="flex-1" />
+              <Crumbs key={at} folder={folder} path={at} onReveal={onReveal}>{counts}</Crumbs>
               {viewSwitch}
               {tools}
             </div>
@@ -242,7 +241,7 @@ function File({ id, folder, path: at, tabs, used, changed, off, compact, both, h
           <Tool label="Back" big={compact} onClick={onBack}><ArrowLeftIcon className={compact ? "size-5" : "size-[18px]"} /></Tool>
           {!compact && viewSwitch}
           <div className="file-name" key={path}>
-            <h2 className="file-name-title" title={path}>{name}</h2>
+            <h2 className="file-name-title" title={path}><Name name={name} /></h2>
             {compact
               ? <span className="file-name-line flex gap-2.5"><span className="finder-dir"><bdi>{parentOf(path) || folder}</bdi></span>{counts}</span>
               : <><Fits title={path}>{parentOf(path) || folder}</Fits>{counts}</>}
@@ -250,7 +249,7 @@ function File({ id, folder, path: at, tabs, used, changed, off, compact, both, h
           {compact ? (
             <>
               {viewSwitch}
-              <More text={text} name={name} reload={null} save={save ?? undefined} items={[{ label: "Copy path", Icon: CopyIcon, onSelect: () => copyPath(path) }]} />
+              <More text={text} name={name} path={path} reload={null} save={save ?? undefined} />
             </>
           ) : <>{tools}{close}</>}
         </header>
@@ -260,6 +259,7 @@ function File({ id, folder, path: at, tabs, used, changed, off, compact, both, h
           <Kept key={path} place={`${id}\n${path}\n${code}`} ready={shown?.kind === "text"}>
             {trouble ? <Note>{trouble}</Note>
               : !shown ? <p className="remote-late flex px-[18px] py-4" role="status" aria-label="Loading"><span className="pending-dot" aria-hidden /></p>
+              : shown.kind === "none" && shown.why === "missing" && mine?.busy ? <Note>{"pi is writing this file. You'll see it here once it's saved."}</Note>
               : <Content key={shown.kind} path={path} shown={shown} picture={picture} code={code} />}
           </Kept>
         )}
@@ -349,7 +349,7 @@ function Tabs({ tabs: all, used, path, onOpen, onShut }: { tabs: readonly string
         <div key={t.path} role="none" data-width={key(t.path)} className="finder-tab remote-in" data-on={t.path === path || undefined} onAuxClick={(e) => e.button === 1 && onShut(t.path)}>
           <button type="button" role="tab" aria-selected={t.path === path} tabIndex={t.path === path ? 0 : -1} title={t.path} onClick={() => onOpen(t.path)}>
             <FileGlyph path={t.path} picture={isPicture(t.path)} className="finder-glyph" />
-            <span className="truncate">{t.name}</span>
+            <Name name={t.name} />
             {t.dir && <span className="finder-tab-dir">{t.dir}</span>}
           </button>
           <button type="button" tabIndex={-1} aria-label={`Close ${t.name}`} className="finder-tab-x" onClick={() => onShut(t.path)}><XIcon aria-hidden /></button>
@@ -359,18 +359,31 @@ function Tabs({ tabs: all, used, path, onOpen, onShut }: { tabs: readonly string
   );
 }
 
-/** The folders the file is in. Each shows where it is in the tree. */
-function Crumbs({ folder, path, onReveal }: { folder: string; path: string; onReveal: (path: string) => void }) {
-  const root = nameOf(folder.replace(/[/\\]+$/, "").replaceAll("\\", "/")) || "Files";
+/** The folders the file is in. Each shows where it is in the tree. Where there isn't room for all, the outer ones go. */
+function Crumbs({ folder, path, onReveal, children }: { folder: string; path: string; onReveal: (path: string) => void; children?: ReactNode }) {
+  const area = useRef<HTMLElement>(null);
+  const widths = useRef<number[]>([]);
+  const [gone, setGone] = useState(0);
+  const all = [{ to: path, name: nameOf(folder.replace(/[/\\]+$/, "").replaceAll("\\", "/")) || "Files", title: "Show this file in the list" }, ...above(path).map((p) => ({ to: p, name: nameOf(p), title: `Show ${p} in the list` }))];
+  useLayoutEffect(() => {
+    const el = area.current!;
+    widths.current = [...el.querySelectorAll<HTMLElement>("[data-crumb]")].map((c) => c.scrollWidth);
+    const read = () => setGone(left(widths.current, el.clientWidth - (el.querySelector<HTMLElement>(".changes")?.offsetWidth ?? 0), GONE_SIGN));
+    read();
+    const size = new ResizeObserver(read);
+    size.observe(el);
+    return () => size.disconnect();
+  }, []);
   return (
-    <nav aria-label="Folders" className="finder-crumbs">
-      <button type="button" title={`Show it in ${folder}`} onClick={() => onReveal(path)}>{root}</button>
-      {above(path).map((p) => (
-        <span key={p}>
-          <ChevronRightIcon aria-hidden />
-          <button type="button" title={`Show ${p}`} onClick={() => onReveal(p)}>{nameOf(p)}</button>
+    <nav ref={area} aria-label="Folders" className="finder-crumbs">
+      {gone > 0 && <span title={parentOf(path)} aria-hidden>…</span>}
+      {all.map((c, i) => i >= gone && (
+        <span key={i} data-crumb>
+          {i > 0 && <ChevronRightIcon aria-hidden />}
+          <button type="button" title={c.title} onClick={() => onReveal(c.to)}>{c.name}</button>
         </span>
       ))}
+      {children}
     </nav>
   );
 }

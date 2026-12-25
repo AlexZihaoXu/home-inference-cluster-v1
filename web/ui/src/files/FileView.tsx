@@ -185,16 +185,28 @@ export function CopyTool({ text }: { text: string | null }) {
   );
 }
 
-/** The phone's menu for what doesn't fit in the bar. `save`: its own way to download. */
-export function More({ text, name, reload, share, save, items }: { text: string | null; name: string; reload: (() => void) | null; share?: Sharing | null; save?: () => void; /** What else there is. */ items?: ReadonlyArray<{ label: string; Icon: LucideIcon; red?: boolean; onSelect: () => void }> }) {
-  const [open, setOpen] = useState(false);
+const MORE_ITEM = "min-h-[44px] cursor-pointer gap-3 rounded-xl px-3 text-[15px]";
+/** Says that it copied, and then the menu closes. */
+function CopyItem({ label, text, onDone }: { label: string; text: string | null; onDone: () => void }) {
   const [state, copy] = useCopy();
+  const done = useRef(onDone);
+  done.current = onDone;
   useEffect(() => {
     if (state !== "ok") return;
-    const t = setTimeout(() => setOpen(false), 700);
+    const t = setTimeout(() => done.current(), 700);
     return () => clearTimeout(t);
   }, [state]);
-  const item = "min-h-[44px] cursor-pointer gap-3 rounded-xl px-3 text-[15px]";
+  return (
+    <DropdownMenuItem className={MORE_ITEM} disabled={text === null} onSelect={(e) => { e.preventDefault(); if (text !== null) copy(text); }}>
+      {state === "ok" ? <CheckIcon /> : <CopyIcon />}{state === "ok" ? "Copied" : state === "fail" ? "Couldn't copy" : label}
+    </DropdownMenuItem>
+  );
+}
+
+/** The phone's menu for what doesn't fit in the bar. `path`: can be copied as well. `save`: its own way to download. */
+export function More({ text, name, path, reload, share, save, items }: { text: string | null; name: string; path?: string; reload: (() => void) | null; share?: Sharing | null; save?: () => void; /** What else there is. */ items?: ReadonlyArray<{ label: string; Icon: LucideIcon; red?: boolean; onSelect: () => void }> }) {
+  const [open, setOpen] = useState(false);
+  const item = MORE_ITEM;
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
@@ -202,9 +214,8 @@ export function More({ text, name, reload, share, save, items }: { text: string 
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-48 rounded-2xl p-1.5" onCloseAutoFocus={(e) => e.preventDefault()}>
         {reload && <DropdownMenuItem className={item} onSelect={reload}><RotateCwIcon />Start again</DropdownMenuItem>}
-        <DropdownMenuItem className={item} disabled={text === null} onSelect={(e) => { e.preventDefault(); if (text !== null) copy(text); }}>
-          {state === "ok" ? <CheckIcon /> : <CopyIcon />}{state === "ok" ? "Copied" : state === "fail" ? "Couldn't copy" : "Copy"}
-        </DropdownMenuItem>
+        <CopyItem label="Copy" text={text} onDone={() => setOpen(false)} />
+        {path && <CopyItem label="Copy path" text={path} onDone={() => setOpen(false)} />}
         <DropdownMenuItem className={item} disabled={text === null} onSelect={() => (save ? save() : text !== null && void saveFile(name, text))}><DownloadIcon />Download</DropdownMenuItem>
         {share && <DropdownMenuItem className={item} disabled={share.disabled} onSelect={share.open}><ShareMark on={share.on} />{share.on ? "Shared" : "Share"}</DropdownMenuItem>}
         {items?.map(({ label, Icon, red, onSelect }) => <DropdownMenuItem key={label} className={cn(item, red && "text-destructive focus:text-destructive [&_svg]:!text-destructive")} onSelect={onSelect}><Icon />{label}</DropdownMenuItem>)}

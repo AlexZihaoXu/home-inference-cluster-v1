@@ -22,7 +22,6 @@
 /* ---- the column ---- */
 .finder-column { display: flex; flex-direction: column; height: 100%; }
 .finder-head { padding-inline: 10px; }
-.finder[data-both] .finder-head { border-bottom-color: transparent; }
 /* Its first icon is above the path and the text. */
 .finder[data-both] .finder-file > .file-head { padding-left: 8px; }
 .finder-search { position: relative; flex: 1; min-width: 0; }
@@ -41,14 +40,16 @@
 .finder-scroll { height: 100%; overflow: hidden auto; overscroll-behavior: contain; padding: 6px 0 calc(24px + env(safe-area-inset-bottom)) 10px; scrollbar-gutter: stable; container-type: inline-size; }
 /* The place of the scrollbar is as wide as the space at the left. Where it lies above the rows, they need their own. */
 .finder[data-compact] .finder-scroll { padding-inline: 8px; scrollbar-gutter: auto; }
-.finder[data-both] .finder-scroll { padding-top: 0; }
+/* Its first line is as high as the path beside it. */
+.finder[data-both] .finder-scroll:has(> .finder-part) { padding-top: 0; }
+.finder[data-both] .finder-part:first-child > .finder-title { height: 39px; }
 .finder-part + .finder-part { margin-top: 10px; }
 .finder-title { display: flex; align-items: center; height: 28px; padding: 0 4px 0 8px; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--muted-foreground); }
 .finder-title > button:first-child { display: flex; flex: 1; align-items: center; gap: 6px; height: 100%; margin-inline: -8px -4px; padding-inline: 8px; border-radius: 8px; text-align: left; outline: none; transition: color 150ms; }
 .finder-title > button:first-child:hover { color: var(--foreground); }
 .finder-title > button:first-child:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
 .finder[data-compact] .finder-title { height: 40px; }
-.finder-said { padding: 8px; font-size: 13px; line-height: 18px; color: var(--muted-foreground); text-wrap: pretty; }
+.finder-said { padding: 5px 8px; font-size: 13px; line-height: 18px; color: var(--muted-foreground); text-wrap: pretty; }
 
 /* ---- a row ---- */
 .finder-row {
@@ -58,11 +59,18 @@
 @media (hover: hover) { .finder-row:hover { background: var(--finder-over); } }
 .finder-row[data-on] { background: var(--finder-on); }
 .finder-row:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+/* Its menu is open: this is the one that's meant. */
+.finder-row[data-menu] { box-shadow: inset 0 0 0 1.5px var(--ring); }
 .finder-line { gap: 8px; padding-left: 8px; }
 .finder-chevron { flex-shrink: 0; width: 14px; height: 14px; color: var(--muted-foreground); }
 .finder-glyph { flex-shrink: 0; width: 16px; height: 16px; color: var(--muted-foreground); }
 .finder-folder { color: var(--link); }
 .finder-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The whole name keeps its place, and the short one is drawn over it (Name.tsx). */
+.finder-name[data-short] { position: relative; text-overflow: clip; }
+.file-name-title > .finder-name { display: block; }
+.finder-name[data-short] > span { opacity: 0; }
+.finder-name[data-short]::after { content: attr(data-short) / ""; position: absolute; inset: 0; }
 .finder-name > b { font-weight: 500; color: var(--link); }
 .finder-words { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
 .finder-line .finder-name { flex: none; max-width: 100%; }
@@ -117,10 +125,12 @@
 
 .finder-bar { display: flex; flex-shrink: 0; align-items: center; gap: 2px; height: 40px; padding: 0 10px 0 18px; border-bottom: 1px solid var(--border); font-size: 13px; line-height: 18px; }
 .finder-counts { flex-shrink: 0; font-size: 13px; font-weight: 400; }
-.finder-bar > .finder-counts { margin-left: 10px; }
+.finder-crumbs > .finder-counts { padding-left: 10px; }
 .finder-bar .file-switch { margin-right: 4px; }
-.finder-crumbs { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; color: var(--muted-foreground); }
-.finder-crumbs > span { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; }
+.finder-crumbs { display: flex; flex: 1 1 0; align-items: center; min-width: 0; overflow: clip; overflow-clip-margin: 3px; color: var(--muted-foreground); }
+.finder-crumbs > span:not(.changes) { display: flex; flex: none; align-items: center; min-width: 0; }
+/* The folder the file is in stays, if need be without its end. */
+.finder-crumbs > [data-crumb]:last-of-type, .finder-crumbs > [data-crumb]:has(+ .changes) { flex: 0 1 auto; }
 .finder-crumbs svg { flex-shrink: 0; width: 12px; height: 12px; margin-inline: 3px; opacity: 0.7; }
 .finder-crumbs button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 5px; outline: none; transition: color 150ms; }
 .finder-crumbs button:hover { color: var(--foreground); }
