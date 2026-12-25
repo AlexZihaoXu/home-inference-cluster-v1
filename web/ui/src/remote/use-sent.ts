@@ -1,7 +1,7 @@
 // Messages on their way to pi. They outlive the session's page, so that one that didn't arrive isn't lost when one looks at
 // another session meanwhile.
 
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { ApiError } from "@/lib/api";
 import { remote } from "./calls";
 import { type Attached, type Sent, settle } from "./session";
@@ -60,4 +60,41 @@ export function useSent(id: string, items: readonly Item[] | null) {
     put(id, get(id).filter((m) => m.key !== key));
   }, [id]);
   return { sent: shown, send, drop };
+}
+
+// ---- to a helper at work ----
+
+const toHelper = (session: string, helper: string) => `${session} ${helper}`;
+/** The last thing each helper had done when it was looked at. */
+const ends = new Map<string, string | null>();
+/** pi shows a message at once when it has it. One that it shows with other words (a password is hidden) isn't recognised, and goes after this time. */
+const SHOWN_MS = 1500;
+
+/** One that doesn't arrive is taken away again: its text goes back into the box. */
+export async function tell(session: string, helper: string, text: string): Promise<void> {
+  const id = toHelper(session, helper), key = `sent-${++count}`;
+  const away = () => put(id, get(id).filter((m) => m.key !== key));
+  put(id, [...get(id), { key, text, state: "sending", after: ends.get(id) ?? null }]);
+  try {
+    await remote.tell(session, helper, text);
+  } catch (err) {
+    away();
+    throw err;
+  }
+  mark(id, key, { state: "there" });
+  setTimeout(away, SHOWN_MS);
+}
+
+/** Messages that aren't among what pi tells of the helper yet. `keyOf`: the one that came of such a message keeps its key, so it stays as it is on the page. */
+export function useTold(session: string, helper: string, items: readonly Item[] | null) {
+  const id = toHelper(session, helper);
+  const sent = useSyncExternalStore(subscribe, () => get(id));
+  const keys = useRef(new Map<string, string>());
+  const told = items ? settle(sent, items, (m, i) => void (keys.current.has(i.id) || keys.current.set(i.id, m.key))) : sent;
+  const last = items?.findLast((i) => !(i.kind === "user" && i.waits))?.id ?? null;
+  useEffect(() => {
+    put(id, told);
+    ends.set(id, last);
+  }, [id, told, last]);
+  return { told, keyOf: (item: string) => keys.current.get(item) ?? item };
 }

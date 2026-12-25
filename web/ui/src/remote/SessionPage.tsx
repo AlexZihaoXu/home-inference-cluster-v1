@@ -1,16 +1,13 @@
 // One session, followed live: the conversation, the state, and the box to answer it.
 
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
-import { Message, MessageActions } from "@/components/ai-elements/message";
 import { HourglassIcon } from "@/components/icons/HourglassIcon";
 import { SourcesContext } from "@/components/SourceChip";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { fileSize } from "@/files/model";
 import { PanelHost } from "@/files/panel-host";
 import { useStable } from "@/lib/use-stable";
 import { useApp } from "@/state";
-import { ChevronLeftIcon, RotateCwIcon, SkipForwardIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
 import { commandOf, OFF, withOff } from "./commands";
@@ -24,12 +21,13 @@ import { PicturesContext } from "./SeenPictures";
 import { ProgramsPanel } from "./Programs";
 import { type Answering, AnsweringContext } from "./Question";
 import { ReplyBox } from "./ReplyBox";
-import { type Attached, type Live, type Sent, type Turn, turnsOf, withWaits } from "./session";
+import { SentMessage } from "./SentMessage";
+import { type Attached, type Live, type Turn, turnsOf, withWaits } from "./session";
 import { StopSharing } from "./SessionMenu";
 import { Strip } from "./Strip";
 import { StateLine } from "./StateLine";
 import { Thinks } from "./Thinks";
-import { Bubble, Turns } from "./Turns";
+import { Turns } from "./Turns";
 import type { Entry, Item, Row } from "./types";
 import { useLive } from "./use-live";
 import { useNow } from "./use-now";
@@ -205,7 +203,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
       <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : panelTitle(some.helpers, some.commands)} onClose={closePanel}>
         {(compact) => view.current === "files"
           ? <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
-          : <ProgramsPanel id={id} list={beside ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} off={broken || offline} compact={compact} onClose={closePanel} />}
+          : <ProgramsPanel id={id} list={beside ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={open && live.steer} off={broken || offline} compact={compact} onClose={closePanel} />}
       </PanelHost>
     </div>
   );
@@ -262,61 +260,6 @@ function Waiting({ where, trouble }: { where: string; trouble: string | null }) 
         Getting it from {where}…
       </p>
     </div>
-  );
-}
-
-/** Under a message that waits: for what, and on the last one a button to have it read now. Without a mouse that is always there. */
-function Waits({ on, onInterrupt }: { on: "room" | "step"; onInterrupt: (() => Promise<void>) | null }) {
-  const [asked, setAsked] = useState(false);
-  // By then pi has read it, or goes on with one that came before it.
-  if (asked) return <span className="shimmer-text">Interrupting</span>;
-  return (
-    <>
-      {on === "step" && onInterrupt && (
-        <Button
-          variant="ghost" size="sm" title="Stop this step, so that pi reads it now"
-          className="h-7 rounded-full px-2.5 text-[13px] text-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-          onClick={() => (setAsked(true), void onInterrupt().then(() => setTimeout(() => setAsked(false), 3000), () => setAsked(false)))}
-        >
-          <SkipForwardIcon className="!size-3.5" aria-hidden />
-          Interrupt
-        </Button>
-      )}
-      <span className="remote-in">{on === "room" ? "pi reads it once it has made room" : "Waiting for this step to end"}</span>
-    </>
-  );
-}
-
-/** A message from here, until pi has read it. `waits`: what pi does until then. */
-function SentMessage({ m, waits, onInterrupt, again, onDrop }: { m: Sent; waits: "room" | "step" | null; onInterrupt: (() => Promise<void>) | null; again: (() => void) | null; onDrop: () => void }) {
-  return (
-    <Message from="user" className="remote-in pt-2 pb-0">
-      <Bubble
-        text={m.text} cut={m.cut} pictures={m.files?.filter((f) => f.picture)} files={m.files?.filter((f) => !f.picture).map((f) => ({ name: f.name, line: f.size ? fileSize(f.size) : "Attached" }))}
-        className={cn("transition-opacity duration-300", (m.state === "sending" || m.state === "failed") && "opacity-60")}
-      />
-      {/* As high as the row under a message that arrived. */}
-      <MessageActions className="min-h-7 max-w-full justify-end px-1 text-[13px] leading-5 text-muted-foreground">
-        {m.state === "failed" ? (
-          <>
-            <span className="min-w-0 text-destructive" role="alert">{m.why}</span>
-            {again && (
-              <Button variant="ghost" size="sm" className="h-7 rounded-full px-2.5 text-[13px] text-foreground" onClick={again}>
-                <RotateCwIcon className="!size-3.5" aria-hidden />
-                Send again
-              </Button>
-            )}
-            <Button variant="ghost" size="icon-sm" className="size-7 rounded-full text-muted-foreground" aria-label="Take it away" onClick={onDrop}>
-              <XIcon className="!size-3.5" aria-hidden />
-            </Button>
-          </>
-        ) : m.state === "sending" && m.files ? (
-          <span className="remote-late tabular-nums" role="status">{(m.part ?? 0) < 1 ? `Sending, ${Math.floor((m.part ?? 0) * 100)}%` : "pi is fetching the files"}</span>
-        ) : (
-          m.state === "there" && waits && <Waits on={waits} onInterrupt={onInterrupt} />
-        )}
-      </MessageActions>
-    </Message>
   );
 }
 

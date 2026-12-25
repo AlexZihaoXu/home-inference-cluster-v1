@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { askedWords, byCall, groupWords, isAsking, nowWords, panelTitle, partsOf, stateOfAsked, stepsOf } from "./helpers.ts";
+import { askedWords, byCall, groupWords, isAsking, nowWords, panelTitle, partsOf, stateOfAsked, stepsOf, unreadOf } from "./helpers.ts";
 import { HasHelpersContext, HelpersContext, HelperSteps } from "./HelperSteps.tsx";
 import { ended, isHelper, place, several } from "./running.ts";
 import { EMPTY, follow } from "./session.ts";
@@ -26,6 +26,7 @@ test("a session has them once pi tells, only from a package that has them, and u
   expect(follow(l, [{ t: "gone", why: "lost" }, { t: "state", state: "idle" }, { t: "replies", allowed: true, agents: true }]).helpers!.length).toBe(1);
   expect(follow(l, [{ t: "replies", allowed: true }])).toMatchObject({ agents: false, helpers: null });
   expect(EMPTY.helpers).toBeNull();
+  expect([EMPTY.steer, l.steer, follow(l, [{ t: "replies", allowed: true, agents: true, steer: true }]).steer]).toEqual([false, false, true]);
 });
 
 test("the time of one that waited begins when it does", () => {
@@ -76,6 +77,16 @@ test("steps come whole each time: the same ones stay the same, and what pi leave
   let all = stepsOf(null, { items: [] });
   for (let i = 0; i < 1000; i += 50) all = stepsOf(all, { items: Array.from({ length: 100 }, (_, n) => text(`${i + n}`)), cut: true });
   expect([all.items.length, all.cut, all.items.at(-1)!.id]).toEqual([400, true, "1049"]);
+});
+
+test("a message that waits is apart from the others until it's read, also when pi leaves out earlier steps", () => {
+  const user = (id: string, waits?: true): Item => ({ kind: "user", id, at: 1, text: "And the tests", from: "hic", waits });
+  const ids = (s: ReturnType<typeof stepsOf>) => { const { read, unread } = unreadOf(s.items); return [read, unread].map((l) => l.map((i) => i.id).join(" ")); };
+  const one = stepsOf(null, { items: [thinks, read, user("w1", true), user("w2", true)] });
+  expect(ids(one)).toEqual(["t r", "w1 w2"]);
+  const next = stepsOf(one, { items: [read, user("u1"), asks("3"), user("w2", true)], cut: true });
+  expect(ids(next)).toEqual(["t r u1 3", "w2"]);
+  expect(unreadOf(next.items).read[1]).toBe(read);
 });
 
 const html = (items: ToolItem[], helpers: PlacedHelper[] | null, open = true) => renderToStaticMarkup(

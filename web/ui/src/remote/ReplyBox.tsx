@@ -21,7 +21,7 @@ import type { Command } from "./types";
 
 const MOST_PX = 240;
 /** The server takes this many characters. */
-const MOST = 64_000;
+export const MOST = 64_000;
 /** The files of one message, and what they have together: as the server takes them (remote/limits.ts there). */
 const MAX_FILES = 20;
 const MAX_BYTES = 30 * 1024 * 1024;
@@ -236,7 +236,9 @@ export function ReplyBox({ id, where, working, off, commands, files: takes, onSe
       </div>
       {asked && !takes && <p role="status" className="remote-in px-2 pt-2 text-[13px] leading-5 text-pretty text-muted-foreground">To send images and other files from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /reload in pi.</p>}
       {commands === null && text.startsWith("/") && <p className="remote-late px-2 pt-2 text-[13px] leading-5 text-pretty text-muted-foreground">To use pi's commands from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /reload in pi.</p>}
-      {over > 0 && <p role="alert" className="px-2 pt-2 text-[13px] leading-5 text-destructive">Too long by {over.toLocaleString("en-US")} {over === 1 ? "character" : "characters"}. A message can have {MOST.toLocaleString("en-US")}.</p>}
+      <TooLong by={over} />
     </div>
   );
 }
+
+export const TooLong = ({ by }: { by: number }) => by > 0 && <p role="alert" className="px-2 pt-2 text-[13px] leading-5 text-destructive">Too long by {by.toLocaleString("en-US")} {by === 1 ? "character" : "characters"}. A message can have {MOST.toLocaleString("en-US")}.</p>;

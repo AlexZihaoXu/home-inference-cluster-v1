@@ -20,6 +20,7 @@ import { HelperView } from "./HelperView";
 import { Output } from "./Output";
 import { showHelper, showOne } from "./panel";
 import { ended, isHelper, runs } from "./running";
+import { TellBox } from "./TellBox";
 import type { Entry, Placed, PlacedHelper } from "./types";
 import { useFlow } from "./use-flow";
 import { useLeaving } from "./use-leaving";
@@ -59,8 +60,8 @@ export const wordsOf = (p: Entry, now: number, detail?: Detail) => {
 };
 const whole = (p: Entry) => (isHelper(p) ? p.task : p.command);
 
-interface PanelProps { id: string; list: readonly Entry[]; /** All of them, also those of workflows. */ helpers: readonly PlacedHelper[] | null; /** The helper of the open workflow whose steps are open. */ inside: string | null; /** The one that is open. */ shown: string | null; /** It was opened from the conversation: there is no list to go back to on a phone. */ direct: boolean; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
-export function ProgramsPanel({ id, list, helpers, shown, inside, direct, off, compact, onClose }: PanelProps) {
+interface PanelProps { id: string; list: readonly Entry[]; /** All of them, also those of workflows. */ helpers: readonly PlacedHelper[] | null; /** The helper of the open workflow whose steps are open. */ inside: string | null; /** The one that is open. */ shown: string | null; /** It was opened from the conversation: there is no list to go back to on a phone. */ direct: boolean; /** Helpers at work can be written to. */ tells: boolean; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
+export function ProgramsPanel({ id, list, helpers, shown, inside, direct, tells, off, compact, onClose }: PanelProps) {
   /** Whether those that have ended are unfolded; null: nobody chose yet. Kept here, for the way back from one of them. */
   const [over, setOver] = useState<boolean | null>(null);
   const now = useNow(list.some(runs) ? 1000 : 20_000);
@@ -89,7 +90,7 @@ export function ProgramsPanel({ id, list, helpers, shown, inside, direct, off, c
         </div>
         {!compact && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
       </header>
-      {flow ? <FlowOne key={flow.id} id={id} f={flow} grown={grown} within={within} now={now} off={off} compact={compact} /> : one ? <One key={one.id} id={id} p={one} now={now} off={off} /> : <List id={id} list={list} now={now} off={off} unfolded={over} onUnfold={setOver} onOpen={showOne} />}
+      {flow ? <FlowOne key={flow.id} id={id} f={flow} grown={grown} within={within} now={now} tells={tells} off={off} compact={compact} /> : one ? <One key={one.id} id={id} p={one} now={now} tells={tells} off={off} /> : <List id={id} list={list} now={now} off={off} unfolded={over} onUnfold={setOver} onOpen={showOne} />}
     </div>
   );
 }
@@ -160,7 +161,7 @@ const Bar = ({ id, p, now, off, short }: { id: string; p: Entry; now: number; of
 /** So long a helper slides away. */
 const LEAVES_MS = 240;
 /** A workflow: its tree, and one of its helpers in front of it. The tree stays as it is meanwhile. */
-function FlowOne({ id, f, grown, within, now, off, compact }: { id: string; f: PlacedFlow; grown: ReturnType<typeof useFlow>; within: PlacedHelper | null; now: number; off: boolean; compact: boolean }) {
+function FlowOne({ id, f, grown, within, now, tells, off, compact }: { id: string; f: PlacedFlow; grown: ReturnType<typeof useFlow>; within: PlacedHelper | null; now: number; tells: boolean; off: boolean; compact: boolean }) {
   const [kept, setKept] = useState(within);
   if (within && within !== kept) setKept(within);
   const there = !!within;
@@ -183,6 +184,7 @@ function FlowOne({ id, f, grown, within, now, off, compact }: { id: string; f: P
           <>
             <Bar key={h.id} id={id} p={h} now={now} off={off} />
             <div className="min-h-0 flex-1"><HelperView key={h.id} id={id} h={h} off={off} /></div>
+            {tells && <TellBox key={`tell ${h.id}`} id={id} h={h} off={off} />}
           </>
         )}
       </div>
@@ -190,11 +192,12 @@ function FlowOne({ id, f, grown, within, now, off, compact }: { id: string; f: P
   );
 }
 
-function One({ id, p, now, off }: { id: string; p: Entry; now: number; off: boolean }) {
+function One({ id, p, now, tells, off }: { id: string; p: Entry; now: number; tells: boolean; off: boolean }) {
   return (
     <div className="remote-in flex min-h-0 flex-1 flex-col">
       <Bar id={id} p={p} now={now} off={off} />
       <div className="min-h-0 flex-1">{isHelper(p) ? <HelperView id={id} h={p} off={off} /> : <Writes id={id} p={p} off={off} />}</div>
+      {tells && isHelper(p) && !isFlow(p) && <TellBox id={id} h={p} off={off} />}
     </div>
   );
 }

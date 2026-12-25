@@ -64,7 +64,7 @@ interface Of<K extends string> {
   /** Something of it was left out: of a command's output the beginning. */
   cut?: boolean;
 }
-export interface UserItem extends Of<"user"> { text: string; images?: number; from?: "pi" | "hic"; /** What was typed here, if pi made more of it. */ typed?: string; /** Names of the files that came along, besides the images. */ files?: string[] }
+export interface UserItem extends Of<"user"> { text: string; images?: number; from?: "pi" | "hic"; /** What was typed here, if pi made more of it. */ typed?: string; /** Names of the files that came along, besides the images. */ files?: string[]; /** For a helper, which hasn't read it yet: it stays at the end until then. */ waits?: boolean }
 export interface TextItem extends Of<"text"> { text: string; open?: boolean }
 export interface ThinkingItem extends Of<"thinking"> { text: string; open?: boolean; ms?: number | null }
 export type Tool = "run" | "read" | "edit" | "write" | "list" | "find" | "search" | "page" | "other";
@@ -118,5 +118,5 @@ export type SessionEvent =
   | { t: "programs"; list: Program[] }
   | { t: "agents"; list: Helper[] }
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string }
-  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; interrupt?: boolean; agents?: boolean }
+  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; interrupt?: boolean; agents?: boolean; steer?: boolean }
   | { t: "gone"; why?: Gone };

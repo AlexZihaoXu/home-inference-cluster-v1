@@ -1,18 +1,22 @@
-// What one helper does, live, with the same parts as the conversation. There is nothing to answer or to change here.
+// What one helper does, live, with the same parts as the conversation. There is nothing to answer here; what one writes to it: TellBox.tsx.
 
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { SourcesContext } from "@/components/SourceChip";
 import { cn } from "@/lib/utils";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useStickToBottomContext } from "use-stick-to-bottom";
+import { unreadOf } from "./helpers";
 import { HasHelpersContext } from "./HelperSteps";
 import { AnsweringContext } from "./Question";
 import { runs } from "./running";
 import { PicturesContext } from "./SeenPictures";
-import { type Turn, turnsOf } from "./session";
+import { SentMessage } from "./SentMessage";
+import { type Sent, type Turn, turnsOf } from "./session";
 import { Thinks } from "./Thinks";
 import { Turns } from "./Turns";
 import type { PlacedHelper } from "./types";
 import { useHelper } from "./use-helper";
+import { useTold } from "./use-sent";
 import { sourcesOf } from "./web-items";
 
 const READ_ONLY = { answer: null, where: "the computer" };
@@ -21,8 +25,10 @@ const READ_ONLY = { answer: null, where: "the computer" };
 export function HelperView({ id, h, off, small }: { id: string; h: PlacedHelper; off: boolean; small?: boolean }) {
   const { steps, trouble } = useHelper(id, h.id, !off);
   const items = steps?.items ?? null;
+  const { read, unread } = useMemo(() => unreadOf(items ?? []), [items]);
+  const { told, keyOf } = useTold(id, h.id, items);
   const before = useRef<Turn[]>([]);
-  const turns = useMemo(() => (before.current = turnsOf(items?.slice(small && items[0]?.kind === "user" ? 1 : 0) ?? [], before.current)), [items, small]);
+  const turns = useMemo(() => (before.current = turnsOf(read.slice(small && read[0]?.kind === "user" ? 1 : 0), before.current)), [read, small]);
   const sources = useMemo(() => sourcesOf(items ?? []), [items]);
   const works = h.state === "running" || h.state === "stopping";
   // It opens at its end; later the view glides there.
@@ -33,7 +39,7 @@ export function HelperView({ id, h, off, small }: { id: string; h: PlacedHelper;
     const t = setTimeout(() => setLanded(true), 600);
     return () => clearTimeout(t);
   }, [there]);
-  if (!items?.length) {
+  if (!items?.length && !told.length) {
     const words = trouble ?? (h.state === "waiting" ? "It begins once another helper is done." : items && !runs(h) ? "It has done nothing." : null);
     if (words) return <p role="status" className={cn("remote-in py-3 text-[13px] leading-5 text-muted-foreground", small ? "px-3.5" : "px-[18px]")}>{words}</p>;
     return <p className={cn("remote-late flex py-4", small ? "px-3.5" : "px-[18px]")} role="status" aria-label="Loading"><span className="pending-dot" aria-hidden /></p>;
@@ -52,9 +58,34 @@ export function HelperView({ id, h, off, small }: { id: string; h: PlacedHelper;
             </AnsweringContext.Provider>
           </PicturesContext.Provider>
         </HasHelpersContext.Provider>
-        {works && !off && <Thinks items={items} />}
+        {[...unread.map((m): Sent => ({ key: keyOf(m.id), text: m.text, cut: m.cut, state: "there", after: null })), ...told].map((m) => (
+          <SentMessage key={m.key} m={m} waits={!runs(h) ? "over" : h.state === "waiting" ? "turn" : "step"} />
+        ))}
+        {works && !off && <Thinks items={read} />}
       </ConversationContent>
       <ConversationScrollButton />
+      <StaysAtEnd />
     </Conversation>
   );
+}
+
+/** Whoever is at the end stays there when the view gets lower or higher: with the box below it, or a phone's keyboard. (A view that gets higher
+ * would count as scrolled up, and what comes next wouldn't be seen.) */
+function StaysAtEnd() {
+  const { scrollRef, state } = useStickToBottomContext();
+  useEffect(() => {
+    if (!scrollRef.current) return;
+    const size = new ResizeObserver(() => {
+      if (!state.isAtBottom) return;
+      state.scrollTop = state.calculatedTargetScrollTop;
+      // So the library doesn't look at the scroll event of it, which comes in this frame or the next one.
+      state.resizeDifference ||= 1;
+      requestAnimationFrame(() => setTimeout(() => {
+        if (state.resizeDifference === 1) state.resizeDifference = 0;
+      }, 1));
+    });
+    size.observe(scrollRef.current);
+    return () => size.disconnect();
+  }, [scrollRef, state]);
+  return null;
 }

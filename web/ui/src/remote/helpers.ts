@@ -2,7 +2,7 @@
 
 import { runs } from "./running";
 import { merge } from "./session";
-import type { Helper, Item, PlacedHelper, Tool, ToolItem } from "./types";
+import type { Helper, Item, PlacedHelper, Tool, ToolItem, UserItem } from "./types";
 
 /** What pi does, in words: while it runs, done, and when it didn't work. */
 export const VERBS: Record<Exclude<Tool, "search" | "page">, [string, string, string]> = {
@@ -70,6 +70,12 @@ const MOST = 400;
 export function stepsOf(before: Steps | null, now: { items?: Item[]; cut?: boolean }): Steps {
   const m = merge(before?.items ?? null, now.items ?? [], !!now.cut);
   return { items: m.items.slice(-MOST), cut: m.items.length > MOST || (m.kept ? !!before?.cut : m.more) };
+}
+
+/** What it has read and done, and the messages it hasn't read yet. */
+export function unreadOf(items: readonly Item[]): { read: Item[]; unread: UserItem[] } {
+  const waits = (i: Item): i is UserItem => i.kind === "user" && !!i.waits;
+  return { read: items.filter((i) => !waits(i)), unread: items.filter(waits) };
 }
 
 /** What the panel is called, by what is in it. */

@@ -119,6 +119,11 @@ describe("messages from here", () => {
     expect(settle(list, [user("a"), user("b", "", "hic")], (m, item) => seen.push(`${m.key} ${item.id}`))).toEqual([]);
     expect(seen).toEqual(["1 b"]);
   });
+  test("also when pi only shows the beginning of a long one", () => {
+    const long = { ...user("b", "Look at the", "hic"), cut: true } as Item;
+    expect(settle([sent("1", "Look at the vouchers", "a")], [user("a"), long])).toEqual([]);
+    expect(settle([sent("1", "Look at the vouchers", "a")], [user("a"), user("b", "Look at the", "hic")]).length).toBe(1);
+  });
   test("not by what was typed in pi; also when only pi's answer was lost", () => {
     const list = [sent("1", "go on", null, "failed"), sent("2", "stop", null)];
     expect(settle(list, [user("b", "go on", "pi")])).toBe(list);
