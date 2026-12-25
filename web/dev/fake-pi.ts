@@ -445,6 +445,8 @@ export class FakePi {
       state = end.state ?? "ok";
     } finally {
       this.item({ ...i, ms, ...(state === "ok" || end.state ? end : {}), state });
+      // What it wrote is there, unless the folder has something at that path.
+      if (state === "ok" && (tool === "write" || tool === "edit") && !this.folder.has(what)) this.file(what, code(what.slice(what.lastIndexOf("/") + 1), end.lines ?? end.add ?? 1));
     }
   }
   /** Waits for an answer; from the page only, as nobody sits here. */

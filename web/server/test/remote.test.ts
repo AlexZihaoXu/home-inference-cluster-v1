@@ -859,7 +859,8 @@ describe("a tree of the session's folder", () => {
     (await ada.file(id, "src")).close();
     for (const x of [p, ...more]) x.close();
     const old = await setup({ can: ["browse"] });
-    await expect(old.ada.tree(old.id)).rejects.toThrow("501");
+    // Not with "rejects": in Bun 1.4 that turns the event loop by itself, and a socket that has just opened breaks off.
+    expect(await old.ada.tree(old.id).then(() => "open", (e: Error) => e.message)).toBe("501");
     const refused = await post(old.ada, old.id, "find", { words: "a" });
     expect(`${refused.status} ${refused.body.error.message}`).toStartWith("501 To find files from here, update HIC on Fake PC");
     let status = 200;
