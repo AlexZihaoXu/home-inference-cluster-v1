@@ -26,6 +26,7 @@ export const ENTRIES: Entry[] = [
   { section: "account", words: "profile me" },
   { section: "account", title: "Name", words: "rename profile" },
   { section: "account", title: "Email", words: "mail address sign in" },
+  { section: "account", title: "Time zone", words: "clock date time hour local region" },
   { section: "account", title: "Password", words: "change security login", way: "password" },
   { section: "account", title: "Sign out everywhere", words: "log out logout devices sessions security" },
   { section: "notifications", words: "push alerts phone notify messages pi" },

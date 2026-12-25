@@ -354,7 +354,7 @@ describe("a file while it's written", () => {
 
 test("the prompt has the file part only with the tools, and the widget rule fits it", () => {
   const now = new Date("2026-12-22T00:00:00Z");
-  const [none, files, widgets, both] = [systemPrompt(now), systemPrompt(now, false, false, true), systemPrompt(now, false, true, false), systemPrompt(now, false, true, true)];
+  const [none, files, widgets, both] = [systemPrompt(), systemPrompt(false, false, true), systemPrompt(false, true, false), systemPrompt(false, true, true)];
   expect(none).not.toContain("# Files");
   expect(files).toContain("# Files");
   expect(files).not.toContain("widget");

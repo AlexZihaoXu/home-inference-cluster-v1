@@ -65,6 +65,13 @@ export function migrateAllowed(db: Database) {
   `);
 }
 
+/** Migration 27: each person's time zone, and the notes with the time for the model (clock.ts). */
+export function migrateClock(db: Database) {
+  const has = (table: string, column: string) => db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+  if (!has("users", "time_zone")) db.exec("ALTER TABLE users ADD COLUMN time_zone TEXT"); // NULL: their device's
+  if (!has("messages", "clock")) db.exec("ALTER TABLE messages ADD COLUMN clock TEXT");
+}
+
 /** Migration 19: whether answers to someone's API keys come at an even pace (outside/even.ts). On until they turn it off. */
 export function migrateEvenApi(db: Database) {
   const cols = db.query<{ name: string }, []>("PRAGMA table_info(users)").all().map((c) => c.name);

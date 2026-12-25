@@ -5,6 +5,7 @@ import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { entered, googleSignIn, leave } from "@/lib/session";
+import { timeZone, zones } from "@/lib/time-zone";
 import { withDevice } from "@/notifications/new-login";
 import { useApp } from "@/state";
 import { useId, useState } from "react";
@@ -23,6 +24,7 @@ export function AccountSettings() {
           {user.email}
         </span>
       </Row>
+      <TimeZoneRow />
       {!googleSignIn() && <PasswordRow />}
       <Row id={`${id}-out`} title="Sign out everywhere" description={error ?? "On all your devices, this one too"}>
         <Button variant="outline" className={PILL} aria-describedby={`${id}-out`} onClick={() => void leave(true).catch((err: Error) => setError(`Couldn't sign out: ${err.message}`))}>
@@ -64,6 +66,46 @@ function NameRow() {
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         className="h-9 w-[220px] shrink-0 rounded-xl px-3 text-[16px] shadow-none max-sm:w-[180px] md:text-sm"
       />
+    </Row>
+  );
+}
+
+function TimeZoneRow() {
+  const { user } = useApp();
+  const id = useId();
+  const [value, setValue] = useState(user.timeZone ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    if (value.trim() === (user.timeZone ?? "")) return setValue(user.timeZone ?? "");
+    try {
+      const { user: u } = await api.setTimeZone(value.trim() || null);
+      entered(u);
+      setValue(u.timeZone ?? "");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  return (
+    <Row id={`${id}-zone`} title="Time zone" description={error ? <span className="text-destructive" role="alert">{error}</span> : "So the model knows your date and time in chats. Empty: the same as your device."}>
+      <Input
+        value={value}
+        maxLength={64}
+        list={`${id}-zones`}
+        placeholder={timeZone()}
+        aria-labelledby={`${id}-zone`}
+        aria-invalid={!!error}
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setError(null);
+        }}
+        onBlur={() => void save()}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        className="h-9 w-[220px] shrink-0 rounded-xl px-3 text-[16px] shadow-none max-sm:w-[180px] md:text-sm"
+      />
+      <datalist id={`${id}-zones`}>{zones().map((z) => <option key={z} value={z} />)}</datalist>
     </Row>
   );
 }

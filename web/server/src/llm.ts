@@ -17,6 +17,7 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import { CLOCK_PROMPT } from "./accounts/clock.ts";
 import { ARTIFACTS_PROMPT } from "./artifacts/prompt.ts";
 import type { Question } from "./chat-search/approvals.ts";
 import { CHATS_PROMPT } from "./chat-search/prompt.ts";
@@ -121,6 +122,8 @@ const ZERO_USAGE: Usage = {
 export interface HistoryItem {
   role: "user" | "assistant";
   text: string;
+  /** What the app tells the model in front of it (accounts/clock.ts). */
+  before?: string;
   /** `data`: base64, or what stands for it until it's sent (`pictureRef`). */
   images?: Array<{ data: string; mimeType: string }>;
   /** A reply that used tools: its model turns, calls and results. */
@@ -143,8 +146,8 @@ export function toPiMessages(items: HistoryItem[], model: Model<"openai-completi
   for (const m of items) {
     if (m.role === "user") {
       const images: ImageContent[] = (m.images ?? []).map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));
-      const text: TextContent = { type: "text", text: m.text };
-      out.push({ role: "user", content: images.length ? [text, ...images] : m.text, timestamp: m.timestamp });
+      const text: TextContent = { type: "text", text: (m.before ?? "") + m.text };
+      out.push({ role: "user", content: images.length ? [text, ...images] : text.text, timestamp: m.timestamp });
       continue;
     }
     const turns = m.steps?.turns.filter((t) => t.calls.length > 0 || t.text) ?? [];
@@ -186,8 +189,8 @@ const FIRST_PROMPT = `# Answer first, then work
 When a reply takes tools or long thinking, first write the user one short sentence on what you're going to do, such as "I'll get the current scores for both.": after a moment's thought, before the first tool call. Then think and work as long as it takes. Do it once, not before each step. When you can simply answer, just answer.`;
 
 /** `web`, `widgets`, `files`: which of them this request can use. `names`: all its tools. */
-export function systemPrompt(now = new Date(), web = false, widgets = false, files = false, names: readonly string[] = []): string {
-  const base = `You are a helpful assistant. ${STYLE_PROMPT} Current date: ${now.toISOString().slice(0, 10)}.`;
+export function systemPrompt(web = false, widgets = false, files = false, names: readonly string[] = []): string {
+  const base = `You are a helpful assistant. ${STYLE_PROMPT}\n\n${CLOCK_PROMPT}`;
   const have = names.includes(TOOL_HELP) ? [toolsPrompt(topicsFor([...names, ...(widgets ? ["widgets"] : [])]))] : [];
   return [base, ...have, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(names.includes("publish_artifact") ? [ARTIFACTS_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(names.includes(SEARCH_TOOL) ? [CHATS_PROMPT] : []), ...(web || files ? [FIRST_PROMPT] : [])].join("\n\n");
 }
@@ -304,7 +307,7 @@ export class NodeClient {
     const has = (name: string) => tools.some((t) => t.name === name);
     const agent = new Agent({
       initialState: {
-        systemPrompt: systemPrompt(new Date(), has("web_search"), opts.widgets === true, has("write"), tools.map((t) => t.name)),
+        systemPrompt: systemPrompt(has("web_search"), opts.widgets === true, has("write"), tools.map((t) => t.name)),
         model,
         thinkingLevel: toPiLevel(opts.effort),
         tools,

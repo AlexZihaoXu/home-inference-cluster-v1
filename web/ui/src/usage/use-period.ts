@@ -1,6 +1,7 @@
 import { useApp } from "@/state";
 import { useCallback, useEffect } from "react";
-import { type Period, periodIn, periodQuery, rememberedPeriod, rememberPeriod, timeZone } from "./period";
+import { timeZone } from "@/lib/time-zone";
+import { type Period, periodIn, periodQuery, rememberedPeriod, rememberPeriod } from "./period";
 
 /** The period in the address (put there if it's missing), and what else the page keeps in it. */
 export function usePeriod() {

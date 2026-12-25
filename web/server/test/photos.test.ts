@@ -43,8 +43,8 @@ describe("the tag", () => {
   });
   test("taught to the model only with web access, in about 120 tokens", () => {
     const now = new Date("2026-12-22T00:00:00Z");
-    expect(systemPrompt(now, true)).toContain("<photos query=");
-    expect(systemPrompt(now, false, true, true)).not.toContain("<photos");
+    expect(systemPrompt(true)).toContain("<photos query=");
+    expect(systemPrompt(false, true, true)).not.toContain("<photos");
   });
 });
 

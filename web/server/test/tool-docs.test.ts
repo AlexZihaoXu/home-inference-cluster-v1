@@ -24,13 +24,13 @@ describe("the pages about the tools", () => {
     expect(topicsFor(["web_search", "open_page"])).toEqual(["web", "app"]);
     expect(topicsFor(ALL)).toEqual(["files", "artifacts", "python", "web", "chats", "app"]);
     const now = new Date("2026-12-24T00:00:00Z");
-    const some = systemPrompt(now, true, false, false, ["web_search", "open_page", TOOL_HELP]);
+    const some = systemPrompt(true, false, false, ["web_search", "open_page", TOOL_HELP]);
     expect(some).toContain("(topic: web)");
     expect(some).not.toContain("run_python");
     expect(some).not.toContain("other chats"); // as in an incognito chat
     // Without the tool nothing points to it.
-    expect(systemPrompt(now, true, true, true)).not.toContain(TOOL_HELP);
-    expect(systemPrompt(now, true, true, true, ALL)).toContain("(topic: widgets)");
+    expect(systemPrompt(true, true, true)).not.toContain(TOOL_HELP);
+    expect(systemPrompt(true, true, true, ALL)).toContain("(topic: widgets)");
     expect((await read(["web", "app"], "python")).error).toBe(true);
   });
   test("a page can be asked for by a tool's name, and an unknown one says what there is", async () => {

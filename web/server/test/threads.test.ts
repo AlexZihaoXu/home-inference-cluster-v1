@@ -489,7 +489,7 @@ describe("the web chat", () => {
     const id = await c.image(1);
     const text = `data:image/png;base64,picture:${id} /table`;
     await c.say(text);
-    expect(c.sent()[0]!.body.messages[1].content).toBe(text);
+    expect(c.sent()[0]!.body.messages[1].content).toEndWith(`</system-note>\n\n${text}`);
     const url = `data:image/png;base64,picture:${id}`;
     await (await s.post(await c.ada.key(), { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url } }] }] })).text();
     expect(s.sent.at(-1)!.body.messages[0].content[0].image_url.url).toBe(url);

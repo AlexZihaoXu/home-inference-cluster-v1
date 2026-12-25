@@ -371,7 +371,7 @@ describe("signing in", () => {
     await s.admin();
     const b = s.browser();
     const r = await b.signIn("  Ada@EXAMPLE.com ");
-    expect(r.body).toEqual({ user: { id: expect.any(String), name: "Ada", email: "ada@example.com", role: "admin", mustChangePassword: false, evenApi: true } });
+    expect(r.body).toEqual({ user: { id: expect.any(String), name: "Ada", email: "ada@example.com", role: "admin", mustChangePassword: false, evenApi: true, timeZone: null } });
     expect(r.headers.get("set-cookie")).toMatch(/^chat-session=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict; Max-Age=2592000$/);
     const stored = JSON.stringify(s.app.store.db.query("SELECT * FROM sessions").all());
     expect(stored).not.toContain(b.cookie.split("=")[1]!);

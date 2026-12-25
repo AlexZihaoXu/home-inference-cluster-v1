@@ -25,6 +25,8 @@ export interface UserRow {
   must_change_password: number;
   /** Answers to their API keys come at an even pace. */
   even_api: number;
+  /** Theirs, for the time the model is told; null: the one of the device they write on. */
+  time_zone: string | null;
   last_used_at: number | null;
   created_at: number;
 }
@@ -158,6 +160,10 @@ export class Accounts {
 
   setEvenApi(id: string, on: boolean) {
     this.db.query("UPDATE users SET even_api = ? WHERE id = ?").run(on ? 1 : 0, id);
+  }
+
+  setTimeZone(id: string, zone: string | null) {
+    this.db.query("UPDATE users SET time_zone = ? WHERE id = ?").run(zone, id);
   }
 
   rename(id: string, name: string) {

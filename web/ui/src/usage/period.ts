@@ -42,8 +42,6 @@ export function rememberPeriod(p: Period) {
   }
 }
 
-export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-
 /** A day's date as local time at noon, so that no time zone can move it to another day. */
 export const noon = (day: string) => new Date(`${day}T12:00:00`);
 export const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

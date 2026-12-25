@@ -5,6 +5,7 @@ import type { Config } from "../config.ts";
 import { admin, anyone, type Call, fail, HttpError, json, type Me, type Route, signedIn, withTemporaryPassword } from "../http.ts";
 import { parseIPv4, parseIPv6 } from "../web/ip.ts";
 import { type AllowedPeople, NotListed, readPeople } from "./allowed.ts";
+import { readZone } from "./clock.ts";
 import { checkToken, claimedEmail, type GoogleKeys, KeysUnreachable, TokenRefused } from "./google.ts";
 import { Busy, checkPassword, Passwords, temporaryPassword } from "./passwords.ts";
 import { type Accounts, checkEmail, checkName, emailKey, Refused, SESSION_IDLE_MS, type UserRow } from "./store.ts";
@@ -73,7 +74,7 @@ export function clientAddress(req: Request, connection: string | undefined, head
   return `${Buffer.from(b.slice(0, 8)).toString("hex")}/64`;
 }
 
-const me = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, role: u.role, mustChangePassword: u.must_change_password === 1, evenApi: u.even_api === 1 });
+const me = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, role: u.role, mustChangePassword: u.must_change_password === 1, evenApi: u.even_api === 1, timeZone: u.time_zone });
 const person = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, role: u.role, mustChangePassword: u.must_change_password === 1, disabled: u.disabled === 1, createdAt: u.created_at, lastUsedAt: u.last_used_at });
 
 export interface AccountDeps {
@@ -289,9 +290,11 @@ export function accountRoutes(d: AccountDeps): Route[] {
     }))),
 
     signedIn("PATCH", "/api/account", (c, who) => {
-      const { name, evenApi } = c.body;
+      const { name, evenApi, timeZone } = c.body;
+      const zone = timeZone === undefined ? undefined : readZone(timeZone);
       if (typeof evenApi === "boolean") accounts.setEvenApi(who.user.id, evenApi);
-      if (name !== undefined || typeof evenApi !== "boolean") accounts.rename(who.user.id, checkName(name));
+      if (zone !== undefined) accounts.setTimeZone(who.user.id, zone);
+      if (name !== undefined || (typeof evenApi !== "boolean" && zone === undefined)) accounts.rename(who.user.id, checkName(name));
       return json({ user: me(accounts.user(who.user.id)!) });
     }),
 

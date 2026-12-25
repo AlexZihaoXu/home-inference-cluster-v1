@@ -29,19 +29,19 @@ describe("widget values from the browser", () => {
 
 test("the prompt has the widget part only when asked", () => {
   const now = new Date("2026-12-22T00:00:00Z");
-  expect(systemPrompt(now, true, false)).not.toContain("widget");
-  expect(systemPrompt(now, false, true)).toContain("<widget title=");
-  expect(systemPrompt(now, true, true)).toContain("web_search");
+  expect(systemPrompt(true, false)).not.toContain("widget");
+  expect(systemPrompt(false, true)).toContain("<widget title=");
+  expect(systemPrompt(true, true)).toContain("web_search");
   // Three.js is named once, with its addons where files are.
-  expect(systemPrompt(now, false, true)).toContain("use it for everything 3D; it's there as THREE, r187");
-  expect(systemPrompt(now, false, true, true)).toContain("it's there as THREE, see Files");
-  expect(systemPrompt(now, false, false, true)).toContain("THREE.OrbitControls");
-  expect(systemPrompt(now, false, false, true)).toContain("Make everything 3D with Three.js");
+  expect(systemPrompt(false, true)).toContain("use it for everything 3D; it's there as THREE, r187");
+  expect(systemPrompt(false, true, true)).toContain("it's there as THREE, see Files");
+  expect(systemPrompt(false, false, true)).toContain("THREE.OrbitControls");
+  expect(systemPrompt(false, false, true)).toContain("Make everything 3D with Three.js");
   // Something to read first, where there are tools to use.
-  for (const [web, files] of [[true, false], [false, true]] as const) expect(systemPrompt(now, web, false, files)).toContain("before the first tool call");
-  expect(systemPrompt(now, false, true)).not.toContain("before the first tool call");
+  for (const [web, files] of [[true, false], [false, true]] as const) expect(systemPrompt(web, false, files)).toContain("before the first tool call");
+  expect(systemPrompt(false, true)).not.toContain("before the first tool call");
   // It goes with every request.
-  expect(systemPrompt(now, false, true).length).toBeLessThan(7_000);
+  expect(systemPrompt(false, true).length).toBeLessThan(7_000);
 });
 
 test("a database at version 3 is upgraded to 4 and keeps its messages", () => {

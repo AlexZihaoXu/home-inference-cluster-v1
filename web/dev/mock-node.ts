@@ -224,14 +224,16 @@ function filePlan(messages: Msg[], userText: string): ToolPlan | null {
 /** Pictures that a tool showed come after its answer, in a message of their own (pi's words): not something a person said. */
 const fromTool = (m: Msg) => m.role === "user" && Array.isArray(m.content) && /^Attached image\(s\) from tool result/.test(m.content[0]?.text ?? "");
 
+/** Without what the web app says in front of it (server/src/accounts/clock.ts). */
+const own = (text: string) => text.replace(/^<system-note>[^]*?<\/system-note>\s*/, "");
 function lastUserText(messages: Msg[]): { text: string; images: number } {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
     if (m.role !== "user" || fromTool(m)) continue;
-    if (typeof m.content === "string") return { text: m.content, images: 0 };
+    if (typeof m.content === "string") return { text: own(m.content), images: 0 };
     const parts = m.content ?? [];
     return {
-      text: parts.filter((p) => p.type === "text").map((p) => p.text ?? "").join(" "),
+      text: own(parts.filter((p) => p.type === "text").map((p) => p.text ?? "").join(" ")),
       images: parts.filter((p) => p.type === "image_url").length,
     };
   }

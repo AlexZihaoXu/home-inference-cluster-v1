@@ -8,7 +8,8 @@ import { api, ApiError, type ElectricitySettings } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Choice } from "@/nodes/EngineOptions";
 import "@/nodes/nodes.css";
-import { dayOf as dayOfDate, noon, timeZone } from "@/usage/period";
+import { timeZone, zones } from "@/lib/time-zone";
+import { dayOf as dayOfDate, noon } from "@/usage/period";
 import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react";
 import { RadioGroup, Switch } from "radix-ui";
 import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -386,8 +387,6 @@ function Machine({ values, open, onOpen, onChange }: { values: PlanDraft["machin
   );
 }
 
-let known: string[] | undefined;
-const zones = () => (known ??= Intl.supportedValuesOf?.("timeZone") ?? []);
 /** "US Dollar"; null: not a currency. */
 function currencyName(code: string): string | null {
   try {

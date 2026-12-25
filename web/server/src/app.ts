@@ -4,6 +4,7 @@ import { copyFileSync, linkSync, mkdirSync, unlinkSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import type { Server, WebSocketHandler } from "bun";
 import { AllowedPeople } from "./accounts/allowed.ts";
+import { clockFor, clockNote } from "./accounts/clock.ts";
 import { type FetchKeys, GoogleKeys } from "./accounts/google.ts";
 import { accountRoutes, clientAddress, SessionCookie, Setup } from "./accounts/routes.ts";
 import { Accounts } from "./accounts/store.ts";
@@ -437,13 +438,14 @@ export function createApp(
   const imagesOf = (path: readonly MessageRow[]) => newestThatFit(path.flatMap((m) =>
     m.role === "user" ? store.attachmentsOfMessage(m.id).filter(isImage) : (parseSteps(m.steps)?.turns ?? []).flatMap((t) => t.results.flatMap((r) => r.pictures ?? []))));
 
-  /** `sent`: the images to send along. */
-  async function historyFor(path: MessageRow[], files: Files, sent: ReadonlySet<string>): Promise<HistoryItem[]> {
+  /** `next`: the reply to write. `sent`: the images to send along. */
+  async function historyFor(path: MessageRow[], next: MessageRow, files: Files, sent: ReadonlySet<string>): Promise<HistoryItem[]> {
     const items: HistoryItem[] = [];
-    for (const m of path) {
+    for (const [i, m] of path.entries()) {
       const atts = m.role === "user" ? store.attachmentsOfMessage(m.id) : [];
       const notes = m.role === "user" ? filesIntro(atts.filter((a) => a.name !== null).map(uploadOf)) + widgetNote(parseWidgetValues(m.widget_values)) + fileNote(files, m.parent_id) : "";
       const item: HistoryItem = { role: m.role, text: m.content + notes, timestamp: m.created_at };
+      if (m.role === "user") item.before = clockNote((path[i + 1] ?? next).clock);
       if (m.role === "assistant") {
         item.steps = parseSteps(m.steps);
         for (const r of item.steps?.turns.flatMap((t) => t.results) ?? []) {
@@ -512,7 +514,7 @@ export function createApp(
     };
     const write = async (signal: AbortSignal, sink: GenerateSink, since: number, images: ReturnType<typeof imagesOf>) => {
       const space = fileSpace(chat, path, a.id);
-      const history = await historyFor(path, space.files, images.sent);
+      const history = await historyFor(path, a, space.files, images.sent);
       // open_page may only open links from the user's messages and the search results on this path
       // (and from this reply's own searches, added as they come in).
       const seen = { pictures: node.status().images, room: { left: REQUEST_IMAGES - images.size } };
@@ -662,6 +664,10 @@ export function createApp(
 
   // ---- handlers ----
 
+  /** For a new reply after this message. */
+  const clockAfter = (chat: ChatRow, id: string | null, device: unknown) =>
+    clockFor(new Tree(store.messagesOf(chat.id)).pathTo(id), accounts.user(chat.user_id)?.time_zone ?? null, device);
+
   function send(chat: ChatRow, body: Record<string, unknown>) {
     assertIdle(chat.id);
     assertRoomForReply(chat.user_id);
@@ -705,7 +711,7 @@ export function createApp(
     if (from && from.chat_id === chat.id && from.role === "user") copyAttachments(from.id, chat.id, u.id, undefined, place);
     const a = store.insertMessage({
       chat_id: chat.id, parent_id: u.id, role: "assistant", content: "", thinking: "", thinking_ms: null,
-      status: "streaming", error: null, effort, usage: null,
+      status: "streaming", error: null, effort, usage: null, clock: clockAfter(chat, u.id, body.timeZone),
     });
     showLeaf(chat.id, a.id);
     store.touchChat(chat.id, ttl);
@@ -723,7 +729,7 @@ export function createApp(
     const effort = node.pickEffort(body.effort ?? target.effort);
     const a = store.insertMessage({
       chat_id: chat.id, parent_id: target.parent_id, role: "assistant", content: "", thinking: "", thinking_ms: null,
-      status: "streaming", error: null, effort, usage: null,
+      status: "streaming", error: null, effort, usage: null, clock: clockAfter(chat, target.parent_id, body.timeZone),
     });
     showLeaf(chat.id, a.id);
     store.touchChat(chat.id, ttl);
@@ -760,7 +766,7 @@ export function createApp(
           const row: MessageRow = store.insertMessage({
             chat_id: copy.id, parent_id: parent, role: src.role, content: src.content, thinking: src.thinking,
             thinking_ms: src.thinking_ms, status: src.status, error: src.error, effort: src.effort, usage: src.usage,
-            stats: src.stats, steps: stepsOf(src.steps), widget_values: src.widget_values,
+            stats: src.stats, steps: stepsOf(src.steps), widget_values: src.widget_values, clock: src.clock,
           });
           copied.push(...copyAttachments(src.id, copy.id, row.id, ids));
           // Those that were made in this very reply.

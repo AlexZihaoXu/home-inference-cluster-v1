@@ -1,6 +1,7 @@
 // Typed calls to the web server's API.
 
 import type { Photo, PhotoSet } from "./photos";
+import { timeZone } from "./time-zone";
 
 export interface EffortLevel {
   id: string;
@@ -17,6 +18,8 @@ export interface Account {
   mustChangePassword: boolean;
   /** Answers to their API keys come at an even pace, too. */
   evenApi: boolean;
+  /** For the time the model is told; null: this device's. */
+  timeZone: string | null;
 }
 
 /** Whether the first admin can be created. */
@@ -795,6 +798,7 @@ export const api = {
   firstPassword: (password: string) => call<Entered>("POST", "/api/account/first-password", { password }),
   rename: (name: string) => call<Entered>("PATCH", "/api/account", { name }),
   setEvenApi: (evenApi: boolean) => call<Entered>("PATCH", "/api/account", { evenApi }),
+  setTimeZone: (timeZone: string | null) => call<Entered>("PATCH", "/api/account", { timeZone }),
   changePassword: (current: string, password: string) => call<Entered>("POST", "/api/account/password", { current, password }),
   keys: () => call<{ keys: ApiKey[]; max: number; models: OfferedModel[] }>("GET", "/api/keys"),
   /** `secret`: the key itself, only now. */
@@ -860,9 +864,9 @@ export const api = {
     id: string,
     body: { text: string; parentId: string | null; attachments: string[]; effort: string; edit?: boolean; copyAttachmentsFrom?: string; widgets: boolean; widgetValues?: WidgetValues[] },
   ) =>
-    call<{ userMessageId: string; messageId: string; runId: string }>("POST", `/api/chats/${id}/messages`, body),
+    call<{ userMessageId: string; messageId: string; runId: string }>("POST", `/api/chats/${id}/messages`, { ...body, timeZone: timeZone() }),
   retry: (id: string, messageId: string, effort: string, widgets: boolean) =>
-    call<{ messageId: string; runId: string }>("POST", `/api/chats/${id}/retry`, { messageId, effort, widgets }),
+    call<{ messageId: string; runId: string }>("POST", `/api/chats/${id}/retry`, { messageId, effort, widgets, timeZone: timeZone() }),
   switchVersion: (id: string, messageId: string) => call<ChatView>("POST", `/api/chats/${id}/switch`, { messageId }),
   branch: (id: string, messageId: string) => call<{ chat: ChatSummary }>("POST", `/api/chats/${id}/branch`, { messageId }),
   fileText: (id: string, file: string) => call<{ id: string; path: string; content: string }>("GET", `/api/chats/${id}/files?id=${file}`),

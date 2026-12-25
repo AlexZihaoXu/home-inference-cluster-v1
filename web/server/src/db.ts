@@ -1,7 +1,7 @@
 // SQLite storage (bun:sqlite): users, chats, the message tree, attachments, runs and run events.
 
 import { Database } from "bun:sqlite";
-import { migrateAccounts, migrateAllowed, migrateEvenApi, migrateTemporaryPasswords } from "./accounts/migration.ts";
+import { migrateAccounts, migrateAllowed, migrateClock, migrateEvenApi, migrateTemporaryPasswords } from "./accounts/migration.ts";
 import { migrateArtifacts } from "./artifacts/migration.ts";
 import { migrateChatFinds } from "./chat-search/migration.ts";
 import { migrateForgotten } from "./forget/migration.ts";
@@ -58,6 +58,8 @@ export interface MessageRow {
   steps: string | null;
   /** What the user had set in earlier answers' widgets when sending (JSON, see widgets.ts); else null. */
   widget_values: string | null;
+  /** On a reply: what the model was told about the time in front of the message it answers (JSON, accounts/clock.ts); null: nothing new. */
+  clock: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -294,6 +296,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateNotifications,
   // 26: how much electricity was used (electricity/energy.ts).
   migrateElectricity,
+  // 27: people's time zones, and the time for the model (accounts/clock.ts).
+  migrateClock,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */
@@ -445,13 +449,13 @@ export class Store {
     return this.db.query<MessageRow, [string]>("SELECT * FROM messages WHERE id = ?").get(id);
   }
 
-  insertMessage(m: Omit<MessageRow, "id" | "created_at" | "updated_at" | "selected_child_id" | "stats" | "steps" | "widget_values"> & { id?: string; created_at?: number; stats?: string | null; steps?: string | null; widget_values?: string | null }): MessageRow {
+  insertMessage(m: Omit<MessageRow, "id" | "created_at" | "updated_at" | "selected_child_id" | "stats" | "steps" | "widget_values" | "clock"> & { id?: string; created_at?: number; stats?: string | null; steps?: string | null; widget_values?: string | null; clock?: string | null }): MessageRow {
     // created_at must be strictly increasing within a chat so versions and paths sort stably.
     const last = this.db.query<{ t: number | null }, [string]>("SELECT MAX(created_at) AS t FROM messages WHERE chat_id = ?").get(m.chat_id)?.t ?? 0;
     const now = Math.max(m.created_at ?? Date.now(), last + 1);
-    const row: MessageRow = { ...m, id: m.id ?? newId(), selected_child_id: null, stats: m.stats ?? null, steps: m.steps ?? null, widget_values: m.widget_values ?? null, created_at: now, updated_at: now };
-    this.db.query(`INSERT INTO messages (id, chat_id, parent_id, selected_child_id, role, content, thinking, thinking_ms, status, error, effort, usage, stats, steps, widget_values, created_at, updated_at)
-      VALUES ($id, $chat_id, $parent_id, $selected_child_id, $role, $content, $thinking, $thinking_ms, $status, $error, $effort, $usage, $stats, $steps, $widget_values, $created_at, $updated_at)`).run(named(row));
+    const row: MessageRow = { ...m, id: m.id ?? newId(), selected_child_id: null, stats: m.stats ?? null, steps: m.steps ?? null, widget_values: m.widget_values ?? null, clock: m.clock ?? null, created_at: now, updated_at: now };
+    this.db.query(`INSERT INTO messages (id, chat_id, parent_id, selected_child_id, role, content, thinking, thinking_ms, status, error, effort, usage, stats, steps, widget_values, clock, created_at, updated_at)
+      VALUES ($id, $chat_id, $parent_id, $selected_child_id, $role, $content, $thinking, $thinking_ms, $status, $error, $effort, $usage, $stats, $steps, $widget_values, $clock, $created_at, $updated_at)`).run(named(row));
     return row;
   }
 
