@@ -7,9 +7,15 @@ A chat's files are something else: they belong to the chat, are drafts, and go w
 | Where | What |
 |---|---|
 | `web/server/src/artifacts/` | tables, limits, the chat's tools, the addresses for the page and for keys |
-| `web/ui/src/artifacts/` | the button, the list, the viewer, the card in a reply, "Save to artifacts" |
+| `web/ui/src/artifacts/` | the page `/artifacts`, the button with the list beside a chat, the viewer, the card in a reply, "Save to artifacts" |
 | `remote/pi/src/artifacts.ts` | pi's tool `artifact`; its details for pi are in `remote/pi/skills/artifacts/` |
 | `web/server/src/tool-docs/artifacts.md` | what the chat's model is told |
+
+## Where they are
+
+- **The page "Artifacts"**, `/artifacts`, in the sidebar of both Chat and Code: all of them, the last changed first, with a search. One that is opened shows beside the list, or over it on a phone. Whoever comes from Code keeps Code's sidebar there.
+- **The button at the top right** of a chat or session shows the same list beside it, without leaving.
+- `/artifacts/ID` opens one on the page. pi gives this address.
 
 ## Who can do what
 

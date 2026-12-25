@@ -54,6 +54,15 @@ export const useArtifactTrouble = () => useSyncExternalStore(subscribe, () => tr
 export const changed = (artifact: Artifact) => show(change("artifact", { artifact }, list));
 export const gone = (id: string) => show(change("gone", { id }, list));
 
+/** The window that is open about one of them. */
+export type Doing = { what: "rename" | "delete" | "share"; artifact: Artifact } | null;
+let doing: Doing = null;
+export const startDoing = (next: Doing) => {
+  doing = next;
+  tell();
+};
+export const useDoing = () => useSyncExternalStore(subscribe, () => doing);
+
 export interface ArtifactPanel {
   open: boolean;
   /** Null: the list. */

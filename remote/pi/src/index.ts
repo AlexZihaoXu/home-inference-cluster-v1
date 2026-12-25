@@ -22,7 +22,7 @@ import { psView } from "./ps.ts";
 import { Questions } from "./questions.ts";
 import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from "./remove.ts";
 import { Share, type Now } from "./share.ts";
-import { Waiting } from "./waiting.ts";
+import { Waiting, without } from "./waiting.ts";
 import { Watch } from "./watch.ts";
 import { blockView, dialogView, draw, type Theme } from "./view.ts";
 
@@ -31,6 +31,8 @@ interface Handover { session: string; at: number; ms: Map<string, number>; quest
 const HANDOVER = Symbol.for("hic.remote.handover");
 const box = globalThis as unknown as Record<symbol, Handover | undefined>;
 /** A new session was asked for in HIC, from this one: it's shared for the same person. */
+/** A message from HIC, as it came. */
+interface FromHic { text: string; files?: Saved[] }
 interface Renewal { session: string; at: number; server: string; person: string }
 const RENEWAL = Symbol.for("hic.remote.renewal");
 const next = globalThis as unknown as Record<symbol, Renewal | undefined>;
@@ -41,7 +43,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   let ctx: ExtensionContext | undefined, share: Share | undefined, feed: Feed | undefined, questions: Questions | undefined;
   let working = false, since = Date.now(), ended: Ended | undefined, asked: number | undefined, compacting = false, madeSince = 0, halted = false;
   /** Messages from HIC that pi hasn't begun with. */
-  const coming = new Coming();
+  const coming = new Coming<FromHic>();
+  /** What waited when it was interrupted from HIC: pi gets it as soon as it has stopped. */
+  let next: FromHic[] = [];
   /** Whoever waits for pi to begin with making room. */
   let making: ((why?: string) => void) | undefined;
   /** Whoever waits for pi to begin with a new session, and the one that this was begun from. */
@@ -121,19 +125,29 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   const run = (text: string) => {
     try { return commands.run(text)?.then((r) => { if (!r.why && text.trim() !== "/new") { mark({ what: "command", command: text.trim().slice(0, 500) }); feed?.sync(); } return r; }); } catch { return Promise.resolve({ why: "failed" }); }
   };
-  const deliver = ({ text, files = [] }: { text: string; files?: Saved[] }) => {
+  const deliver = (whole: FromHic) => {
+    const { text, files = [] } = whole;
     const w = commands.written(text), sees = ctx?.model?.input.includes("image") ?? false;
     // Images are in the message itself, if the model can see them; what is named at its end is on the disk.
     const images = files.filter((f) => sees && isImage(f)).flatMap((f) => { try { return [{ f, part: { type: "image" as const, mimeType: f.type, data: readFileSync(f.path).toString("base64") } }]; } catch { return []; } });
     // (The space is for pi, which reads the name of a skill up to one.)
     const said = files.length === 0 ? (w?.text ?? text) : `${w ? `${w.text} ` : text.trimEnd()}${text.trim() ? "\n\n" : ""}${note(files)}`;
     coming.add({
+      whole,
       ...(w ? { ...w, typed: text.trim() } : { text: said.trim() }),
       ...(files.length > 0 ? { files: files.filter((f) => !images.some((i) => i.f === f)).map((f) => f.name) } : {}),
     });
     pi.sendUserMessage(images.length > 0 ? [{ type: "text", text: said }, ...images.map((i) => i.part)] : said, { deliverAs: "steer", ...(w ? { expandPromptTemplates: true } : {}) });
   };
-  const held = new Waiting<{ text: string; files?: Saved[] }>(deliver, () => share !== undefined);
+  const held = new Waiting<FromHic>(deliver, () => share !== undefined);
+
+  const goOn = () => {
+    const all = next;
+    next = [];
+    setTimeout(safe(() => { if (share) for (const m of all) { if (compacting) held.add(m); else deliver(m); } }), 30).unref?.();
+    // It goes on at once, so that it stopped is only told if it doesn't.
+    setTimeout(safe(() => { if (!working) share?.sayState(); }), 1500).unref?.();
+  };
 
   function begin(c: ExtensionContext, setup: Setup, key: string, over?: Handover, again = false): void {
     const f = feed;
@@ -161,10 +175,12 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           if (files && !commands.takesFiles(text)) return "plain";
           const m = { text, ...(files ? { files } : {}) };
           // pi takes nothing while it makes room; it gets it right after.
-          if (compacting) return held.add(m) ? undefined : "busy";
-          deliver(m);
+          if (compacting && !held.add(m)) return "busy";
+          if (!compacting) deliver(m);
+          share?.sayWaits();
           return undefined;
         },
+        waits: () => [...next, ...coming.waits(), ...held.waits()].map((m) => ({ text: m.text, files: (m.files ?? []).map((f) => f.name) })),
         run, commands: () => commands.list(hidden),
         answer: (item, a) => (questions ? questions.answer(item, a) : "answered"),
         stop: () => {
@@ -172,6 +188,18 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           if (working) halted = true; else if (asked !== undefined) mark({ what: "stop" });
           questions?.dismiss();
           ctx?.abort();
+        },
+        // Without a screen, pi keeps what waits when it's stopped, and would read it twice.
+        interrupt: c.mode !== "tui" ? undefined : () => {
+          const waits = compacting ? [] : coming.unread();
+          // It has just begun with them, or does once it has made room: then there is nothing to stop.
+          if (waits.length === 0 || next.length > 0) return;
+          next = waits.map((w) => w.whole);
+          coming.clear();
+          questions?.dismiss();
+          ctx?.abort();
+          try { const ui = (ctx ?? c).ui, was = ui.getEditorText(), now = without(was, waits); if (now !== was) ui.setEditorText(now); } catch { /* they stand there too */ }
+          if (!working) goOn();
         },
         rename: (name) => { pi.setSessionName(name); share?.sayFacts(); status(); },
         show, changed: status,
@@ -185,6 +213,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     const s = share;
     share = undefined;
     held.drop();
+    next = [];
     asked = undefined;
     questions?.close();
     questions = undefined;
@@ -398,7 +427,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (e.aborted) ended = "stopped"; else if (ended !== "error") ended = "done";
     at();
     feed?.working(false);
-    share?.sayState();
+    if (next.length > 0) goOn(); else { share?.sayState(); share?.sayWaits(); }
     share?.sayFacts();
     if (share) gone();
     background.working(false, e.aborted === true);
@@ -408,6 +437,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     const from = m.role === "user" ? coming.take(textOf(m.content)) : undefined;
     if (from) mark({ what: "message", ...from });
     feed?.begin(m, from);
+    if (m.role === "user") share?.sayWaits();
   }));
   pi.on("message_update", safe((e) => feed?.update(known(e.message), e.assistantMessageEvent as never)));
   pi.on("message_end", (e) => {

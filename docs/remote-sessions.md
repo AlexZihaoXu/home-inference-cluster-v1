@@ -40,7 +40,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `tree` (with `find`) since 1.13.0.
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0.
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -55,6 +55,7 @@ pi says:
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
 | `programs` | `list [{id, command, state, ms, code, left, watched}]` | the commands in the background, all of them: when a page opens, and when one begins, ends or is over |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
+| `waits` | `list [{text, cut, files}]` | the messages from HIC that pi hasn't begun with, the last 20, `files` as names, since 1.14.0: when a page opens, and when one is added or read. So a page that is loaded anew still shows them |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
 | `file` | `to`, and `folder`, `text`, `picture` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
 | `tree` | `to`, `folders [{path, fresh, list, gone, more, none}]` | what is in the open folders of a tree, then what changes ([below](#tree)) |
@@ -74,6 +75,7 @@ The server says:
 | `send` | `id`, `text`, `files [{id, name, type, size}]` | a message for pi. With [files](#files) only if `can` has `files` |
 | `answer` | `id`, `item`, `choice` (which of `options`, from 0) or `text` | the answer to a `question` item |
 | `stop` | `id` | like Escape |
+| `interrupt` | `id` | stops it too, and gives it at once the messages from HIC that waited, in their order. pi would put them into the input on its screen; the package takes them out of there. Without one that waits, or while pi makes room, it does nothing. Only if `can` has `interrupt` |
 | `name` | `id`, `text` | a new name for the session; pi's own name changes. Only if `can` has `name` |
 | `look` / `unlook` | `id`, and `program` with `look` | a page opened or closed the output of a command in the background. Only if `can` has `programs` |
 | `look` | `id`, `path` | a page opened a file or folder ("" is the session's own); `unlook` ends it. Only if `can` has `browse`, as `give` |
@@ -97,8 +99,8 @@ Items, in order, each with `id` and `at`, and `cut` when something of it was lef
 `search` and `page` are pi-web-access's `web_search`, `fetch_content` and `get_search_content`; the page draws them, and the sources
 in an answer, with the parts of the web chat.
 
-What pi puts in them: `what` has one query or address a line if there are several. `out` of an edit is its patch, from the beginning; reading
-and writing have only counts, not the content. A typed answer isn't told to anyone (`answer: ""`), as it may be a password. A session's
+What pi puts in them: `what` has one query or address a line if there are several. `out` of an edit is its patch and of a written file
+its text (since 1.14.0), from the beginning; if a session is too long to be sent whole, the files' texts go first. Reading has only counts, not the content. A typed answer isn't told to anyone (`answer: ""`), as it may be a password. A session's
 `name` is only one that was given: the first message would be content. `pi` in `from` is also what other extensions send.
 
 **A call is told while it's written,** two or three times a second, as a file or a script can take a minute: an item with `writing` and, in `out`, about the last 2,500 to 5,000 characters of the
@@ -177,7 +179,11 @@ has at most 100 paths of files, relative to the session's folder. pi walks throu
 second after nobody waits any more. Then it looks for the best for at most 4 s. It doesn't go into `.git`, `node_modules`, `dist`, `build`, `target`, `.gradle`, `venv` and the like, nor into folders for keys, nor over links, and leaves out what the `.gitignore` files in the session's folder say
 (`remote/pi/src/ignore.ts`, as git reads them, up to 32,000 characters of patterns for a folder; those above it and git's own settings aren't asked). Each path that is told was looked at just before: a file, and in the folder. At most 3 at a time in a session: another one calls off the oldest.
 
-**A package before 1.13.0** has neither. The server answers 501, and the page looks at 4 folders at a time instead, which take turns: one that was just opened at once, the others every 3 s; there's no search.
+**A package before 1.14.0** has neither. The server answers 501, and the page looks at 2 folders at a time instead, which take turns: one that was just opened at once, the others every 1.5 s; there's no search.
+
+**The panel beside a session** (`web/ui/src/remote/Files.tsx`, `Tree.tsx`) has the tree in a column and the open file next to it. Under 560 px, and on a phone, the two take turns: Back and Escape go from the file to the tree, and on a
+phone the next one closes the panel. On top is what pi changed in this session, worked out from its steps, with the lines added and removed. The page also follows the folders of those files, 20 at most, whether they're open or not: a file that isn't
+in the list of its folder any more is marked "Deleted" and can't be opened. (One that was renamed too, as pi's steps don't tell that.) Of more than 300 rows only those in sight are drawn. What is open is remembered while the app is open, not longer.
 
 **Pictures** (PNG, JPEG, GIF, WebP, AVIF, at most 20 MB) of the folder, and those of the conversation: what was sent in a message or what a tool gave the model, exactly as the model got it, wherever it was from. The page asks
 for one, the server tells pi a place, pi brings it with its key, and the page has it: in memory only, checked by its first bytes on both sides, and gone at once.
@@ -223,7 +229,7 @@ The page shows what there is and says where to answer.
 **What pi can refuse a command with** besides the words above: `model` (none is chosen in pi) `busy` (too many messages wait there), and for commands `inpi`, `small`, `making`, `level`, `nomodel`, `nokey`, `noname`, `failed`. The page
 gets a sentence of ours for each; a word we don't know is "pi didn't take this."
 
-To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol (`--no-tree`: like a package before 1.13.0).
+To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol (`--no-tree`: like a package before 1.14.0).
 
 A row that is offline is gray, can't be opened, and can be removed.
 

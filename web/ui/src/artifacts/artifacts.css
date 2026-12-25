@@ -12,6 +12,26 @@
 .file-view[data-compact] .artifact-search { margin: 6px 10px 10px; }
 .file-view[data-compact] .artifact-search > input { height: 44px; }
 
+/* The page of all of them. Its rows are as wide as the page has room, which is less with one open beside it. */
+.artifact-page { flex: 1; min-height: 0; overflow-y: auto; container-type: inline-size; }
+.artifact-page-in { width: 100%; max-width: 810px; margin-inline: auto; padding: 20px 16px calc(40px + env(safe-area-inset-bottom)); }
+.artifact-page h1 { padding: 0 8px 18px; font-size: 1.75rem; line-height: 1.25; letter-spacing: -0.02em; }
+.artifact-page .artifact-search { margin: 0 8px 14px; }
+.artifact-page .tree-button { min-height: 60px; padding: 8px; }
+.artifact-page .tree-row[data-on] { background: var(--accent); }
+.artifact-when { display: flex; flex-shrink: 0; flex-direction: column; align-items: flex-end; padding-left: 12px; font-size: 13px; line-height: 19px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+/* The same two lines as the title and the source. */
+.artifact-when > :first-child { line-height: 20px; }
+.artifact-when > :last-child { line-height: 18px; }
+@container (max-width: 520px) { .artifact-when > :last-child { display: none; } .artifact-when { align-self: flex-start; padding-top: 1px; } }
+/* With a mouse the menu's button takes the place of the time, so that the times end where the field does. */
+@media (hover: hover) {
+  .artifact-page .tree-more { position: absolute; right: 8px; margin: 0; }
+  .artifact-when { transition: opacity 150ms; }
+  .tree-row:is(:hover, [data-state="open"], :has(.tree-more:focus-visible, .tree-more[data-state="open"])) .artifact-when { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .artifact-when { transition: none; } }
+
 /* In the window that deletes a chat. */
 .artifact-too { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 20px; cursor: pointer; }
 .artifact-too > input { flex-shrink: 0; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--primary); cursor: pointer; }

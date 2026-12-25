@@ -310,7 +310,7 @@ export class Hub {
   }
 
   /** What can be sent to it. */
-  private replies = (room: Room) => ({ allowed: room.allowed, files: room.can.includes("files"), browse: room.can.includes("browse") });
+  private replies = (room: Room) => ({ allowed: room.allowed, files: room.can.includes("files"), browse: room.can.includes("browse"), interrupt: room.can.includes("interrupt") });
 
   // ---- what pi says ----
 
@@ -337,6 +337,8 @@ export class Hub {
         return this.touch(room);
       case "programs":
         return this.toViewers(room, "programs", { list: check.programs(m.list) });
+      case "waits":
+        return this.toViewers(room, "waits", { list: check.waits(m.list) });
       case "commands":
         return this.toViewers(room, "commands", { list: check.commands(m.list) });
       case "out":
@@ -627,7 +629,7 @@ export class Hub {
   onlyThere = (row: RemoteRow, item: string) => this.rooms.get(row.id)?.there.has(item) === true;
   allows = (row: RemoteRow) => this.rooms.get(row.id)?.allowed === true;
 
-  can = (row: RemoteRow, what: "name" | "programs" | "files" | "browse" | "tree") => this.rooms.get(row.id)?.can.includes(what) === true;
+  can = (row: RemoteRow, what: "name" | "programs" | "files" | "browse" | "tree" | "interrupt") => this.rooms.get(row.id)?.can.includes(what) === true;
 
   /** Removes rows of one person, live or not. */
   remove(user: string, rows: readonly RemoteRow[]) {
@@ -665,7 +667,7 @@ export class Hub {
   }
 
   /** Tells pi something and waits for what became of it. `off`: calls it off, where pi knows how to. */
-  command(row: RemoteRow, m: { t: "send" | "answer" | "stop" | "name" | "end" | "give" | "off" | "find" } & Record<string, unknown>, off?: AbortSignal): Promise<Outcome> {
+  command(row: RemoteRow, m: { t: "send" | "answer" | "stop" | "interrupt" | "name" | "end" | "give" | "off" | "find" } & Record<string, unknown>, off?: AbortSignal): Promise<Outcome> {
     const room = this.rooms.get(row.id);
     if (!room?.conn) return Promise.resolve("lost");
     if (room.commands.size >= MAX_COMMANDS) return Promise.resolve("many");

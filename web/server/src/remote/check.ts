@@ -98,6 +98,9 @@ export const programs = (v: unknown): Json[] =>
     const [name, state] = isObject(p) ? [id(p.id, 40), oneOf(p.state, PROGRAM)] : [];
     return name === undefined || !state ? [] : [{ id: name, command: shown((p as Json).command, 4000).text, state, ms: number((p as Json).ms) ?? 0, code: number((p as Json).code), left: (p as Json).left === true || undefined, watched: (p as Json).watched === true || undefined }];
   });
+/** Messages from here that pi hasn't read yet. */
+export const waits = (v: unknown): Json[] =>
+  (Array.isArray(v) ? v.slice(0, 50) : []).flatMap((m) => (isObject(m) && typeof m.text === "string" ? [{ text: text(m.text, 16 * 1024), cut: m.cut === true || undefined, files: names(m.files) }] : []));
 const COMMAND = ["pi", "extension", "prompt", "skill"] as const;
 /** The slash commands that pi takes from here. Names and values are handed back as they are, so one that isn't plain is left out. */
 export const commands = (v: unknown): Json[] => {

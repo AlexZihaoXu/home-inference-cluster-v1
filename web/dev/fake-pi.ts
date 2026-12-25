@@ -13,7 +13,7 @@
 //   drops     its connection breaks off every 20 s and is back after 5
 //   gone      leaves after 3 s: a gray row
 //   programs  commands in the background: a server that writes now and then, one that writes without end, one that asks, some that ended
-// --no-replies: like the package before 1.1.0, which took none without a code. --no-tree: like the one before 1.13.0, which could only
+// --no-replies: like the package before 1.1.0, which took none without a code. --no-tree: like the one before 1.14.0, which could only
 // look at one folder at a time.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "files" (it writes
 // files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
@@ -51,7 +51,7 @@ export interface FakeOptions {
 export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; started: number; ended?: number; code?: number; left?: boolean; watched?: boolean; out: string; cut?: boolean; /** Can't be stopped. */ stays?: boolean }
 
 /** What this package can do. */
-const CAN = ["name", "programs", "commands", "files", "browse", "tree"];
+const CAN = ["name", "programs", "commands", "files", "browse", "tree", "interrupt"];
 const SNAP_BYTES = 200 * 1024;
 const SNAPSHOT_BYTES = 3 * 1024 * 1024;
 
@@ -73,6 +73,12 @@ export class FakePi {
   facts: Json = { model: "nemochonk-nano-95b", level: "medium", context: { used: 41_200, size: 300_000 } };
   /** The owner's message, once pi would take it. */
   onSend: (text: string) => void = () => {};
+  /** Messages with "later" in them wait until its work is over or interrupted. */
+  private waits: string[] = [];
+  private reads(text: string) {
+    this.item({ kind: "user", text, images: 0, from: "hic" });
+    this.onSend(text);
+  }
   private ws: WebSocket | null = null;
   private n = 0;
   private leaving = false;
@@ -155,6 +161,7 @@ export class FakePi {
         this.viewers.add(m.viewer);
         this.snapshot(m.viewer);
         this.list();
+        this.tellWaits();
         return this.offer();
       case "look": {
         if (m.path !== undefined) return void (this.watched.set(m.id, m.path), this.show(m.id, m.path));
@@ -192,7 +199,7 @@ export class FakePi {
         ack(true);
         return this.leave("off");
     }
-    if (m.t !== "send" && m.t !== "answer" && m.t !== "stop" && m.t !== "name" && m.t !== "end") return;
+    if (m.t !== "send" && m.t !== "answer" && m.t !== "stop" && m.t !== "interrupt" && m.t !== "name" && m.t !== "end") return;
     if (!this.allowed) return ack(false, "permission");
     if (m.t === "name") {
       this.know({ name: m.text });
@@ -206,8 +213,15 @@ export class FakePi {
       this.program(p, { state: "stopping" });
       return void setTimeout(() => (this.program(p, { state: "stopped" }), ack(true)), 700 * (this.o.pace ?? 1));
     }
+    if (m.t === "interrupt") {
+      ack(true);
+      if (this.waits.length) this.stopped?.abort();
+      return;
+    }
     if (m.t === "stop") {
       ack(true);
+      this.waits = [];
+      this.tellWaits();
       return this.stopped?.abort();
     }
     if (m.t === "send" && m.files) {
@@ -245,8 +259,8 @@ export class FakePi {
         return;
       }
       ack(true);
-      this.item({ kind: "user", text: m.text, images: 0, from: "hic" });
-      return this.onSend(m.text);
+      if (this.stopped && /\blater\b/i.test(m.text)) { this.waits.push(m.text); return this.tellWaits(); }
+      return this.reads(m.text);
     }
     const q = this.items.find((i) => i.id === m.item && i.kind === "question");
     const answer = m.choice !== undefined ? q?.options[m.choice] : q?.input ? m.text : undefined;
@@ -350,6 +364,8 @@ export class FakePi {
       { name: "skill:pdf", kind: "skill", about: "Read, fill in and make PDF files, also scanned ones, with tables and forms that go over several pages" },
     ];
   }
+  /** What pi hasn't read yet. */
+  private tellWaits() { this.say({ t: "waits", list: this.waits.map((text) => ({ text })) }); }
   private offer() {
     if (this.viewers.size && (this.o.can ?? ["commands"]).includes("commands")) this.say({ t: "commands", list: this.commands() });
   }
@@ -397,8 +413,9 @@ export class FakePi {
   }
   /** Throws "stopped" when the owner stops it meanwhile. */
   async wait(ms: number) {
-    await Bun.sleep(ms * (this.o.pace ?? 1));
-    if (this.stopped?.signal.aborted) throw new Error("stopped");
+    const stop = this.stopped?.signal;
+    await Promise.race([Bun.sleep(ms * (this.o.pace ?? 1)), new Promise((done) => stop?.addEventListener("abort", done, { once: true }))]);
+    if (stop?.aborted) throw new Error("stopped");
   }
   /** Text as a model writes it, joined for 100 ms. */
   async write(kind: "text" | "thinking", text: string, wordsAtOnce = 6) {
@@ -432,6 +449,8 @@ export class FakePi {
       state = end.state ?? "ok";
     } finally {
       this.item({ ...i, ms, ...(state === "ok" || end.state ? end : {}), state });
+      // What it wrote is there, unless the folder has something at that path.
+      if (state === "ok" && (tool === "write" || tool === "edit") && !this.folder.has(what)) this.file(what, code(what.slice(what.lastIndexOf("/") + 1), end.lines ?? end.add ?? 1));
     }
   }
   /** Waits for an answer; from the page only, as nobody sits here. */
@@ -458,6 +477,8 @@ export class FakePi {
     }
     if (this.stopped !== mine) return;
     this.stopped = null;
+    const next = this.waits.shift();
+    if (next !== undefined) { this.reads(next); return this.tellWaits(); }
     this.is("idle", ended);
   }
 }
@@ -492,7 +513,7 @@ export const normal = async (p: FakePi) => {
   await p.tool("find", "src/**/login*", 300, { lines: 3, out: "src/auth/login.ts\nsrc/auth/login.test.ts\nsrc/ui/LoginForm.tsx" });
   await p.tool("read", "src/auth/login.ts", 200, { lines: 84 });
   await p.tool("edit", "src/auth/login.ts", 400, { add: 1, del: 1, out: DIFF });
-  await p.tool("write", "src/auth/ready.ts", 300, { add: 22, del: 0, lines: 22 });
+  await p.tool("write", "src/auth/ready.ts", 300, { add: 22, out: `${Array.from({ length: 21 }, (_, i) => (i % 7 === 6 ? "" : `export const ready${i} = await token(${i});`)).join("\n")}\n// done\n` });
   await p.tool("run", "bun test src/auth", 2500, { out: "bun test v1.4.5\n\n 12 pass\n 0 fail\nRan 12 tests across 2 files. [310.00ms]" });
   await p.write("text", ANSWER);
   p.know({ context: { used: p.facts.context.used + 3100, size: 300_000 } });
@@ -508,7 +529,7 @@ export const search = async (p: FakePi) => {
 const writes = async (p: FakePi) => {
   const code = Array.from({ length: 140 }, (_, i) => `export const step${i} = (value: number): number => value * ${i} + ${i % 7}; // step ${i}`).join("\n");
   await p.write("text", "The table needs its own file, so I'll write that first.");
-  await p.tool("write", "src/table/steps.ts", 60, { add: 140 }, await p.draft("write", "src/table/steps.ts", code, 8));
+  await p.tool("write", "src/table/steps.ts", 60, { add: 140, out: code.slice(0, 8000), cut: true }, await p.draft("write", "src/table/steps.ts", code, 8));
   await p.tool("edit", "src/table/index.ts", 60, { add: 12, del: 12, out: DIFF }, await p.draft("edit", "src/table/index.ts", Array.from({ length: 12 }, (_, i) => `-const old${i} = ${i};`).concat(Array.from({ length: 12 }, (_, i) => `+const next${i} = step${i}(${i});`)).join("\n"), 4));
   const script = `python3 - <<'E'\n${Array.from({ length: 40 }, (_, i) => `print("check ${i}", ${i} * 2)`).join("\n")}\nE`;
   await p.tool("run", script, 1500, { out: Array.from({ length: 40 }, (_, i) => `check ${i} ${i * 2}`).join("\n") }, await p.draft("run", "python3 - <<'E'", script));
@@ -555,7 +576,17 @@ export function answers(p: FakePi) {
   });
 }
 
+/** A project as one has it when coding: many files, folders in folders, long names. */
+const code = (name: string, lines: number) => Array.from({ length: lines }, (_, i) => (i % 9 === 0 ? `/** Part ${i / 9 + 1} of ${name}. */` : i % 9 === 8 ? "" : `export const ${name.replace(/\W+/g, "_")}_${i} = (n: number) => n * ${i} + ${lines};`)).join("\n") + "\n";
+const PROJECT: Record<string, string> = Object.fromEntries([
+  ["src", "main.tsx app.tsx router.ts index.css env.d.ts"], ["src/components", "Button.tsx Dialog.tsx Menu.tsx Table.tsx TableHeaderWithSortAndFilter.tsx Tooltip.tsx index.ts"],
+  ["src/components/chart", "Axis.tsx Bars.tsx Legend.tsx Line.tsx scale.ts scale.test.ts"], ["src/hooks", "use-media.ts use-now.ts use-storage.ts"],
+  ["src/pages", "Basket.tsx Checkout.tsx Home.tsx Product.tsx SignIn.tsx"], ["src/pages/admin", "Orders.tsx Stock.tsx Users.tsx"], ["src/pages/admin/reports/monthly", "Report.tsx export-to-csv.ts report.test.ts"],
+  ["src/lib", "api.ts format.ts format.test.ts money.ts session.ts"], ["server", "index.ts db.ts mail.ts routes.ts"], ["server/migrations", "001-users.sql 002-orders.sql 003-stock.sql 010-reports.sql"],
+  ["tests", "basket.spec.ts checkout.spec.ts sign-in.spec.ts"], ["docs", "api.md deploy.md how-the-checkout-works.md"], [".github/workflows", "check.yml deploy.yml"], ["scripts", "build.sh seed.ts"],
+].flatMap(([dir, names]) => names!.split(" ").map((n, i) => [`${dir}/${n}`, n.endsWith(".md") ? `# ${n}\n\nWhat is good to know about **${n}**.\n\n- One\n- Two\n` : code(n, 20 + ((n.length * 37 + i * 53) % 400))])));
 const FOLDER: Record<string, string> = {
+  ...PROJECT, "tsconfig.json": "{}\n", "vite.config.ts": code("vite.config", 24), "bun.lock": code("lock", 3000), ".gitignore": "node_modules\ndist\n",
   "README.md": "# The site\n\nBuilt with **Vite**. To begin:\n\n```sh\nbun install\nbun run dev\n```\n\n| Folder | What |\n|---|---|\n| `src` | the pages |\n| `public` | pictures |\n",
   "src/main.ts": Array.from({ length: 90 }, (_, i) => `export const part${i} = (n: number) => n + ${i}; // part ${i}`).join("\n") + "\n",
   "src/pages/index.html": "<!doctype html>\n<title>The site</title>\n<h1>Hello</h1>\n",
@@ -579,14 +610,15 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
   idle: { name: "Tidy up the build", folder: "~/projects/site", play: async (p) => {
     for (const [path, what] of Object.entries(FOLDER)) p.file(path, what);
     p.file("public/logo.png", picture(640, 400, 20));
+    p.file("public/favicon.png", picture(16, 16, 20));
     const asked = p.item({ kind: "user", text: "What's wrong in this picture?", images: 2, from: "pi" });
-    for (const n of [0, 1]) p.pictures.set(`${asked.id} ${n}`, picture(500, 300 + n * 300, 200 + n * 60));
+    for (const n of [0, 1]) p.pictures.set(`${asked.id} ${n}`, n ? picture(16, 16, 260) : picture(500, 300, 200));
     p.item({ kind: "thinking", text: "Two pictures: the first is the page, the second the log.", open: false, ms: 4200 });
     p.item({ kind: "text", text: `## What I see\n\n- The page is **empty**\n- The log has one error\n\n${ANSWER}`, open: false });
     p.item({ kind: "note", text: "The conversation was made shorter to fit", sort: "compacted" });
     p.item({ kind: "note", text: "nemochonk-nano-95b, thinking high", sort: "model" });
     p.item({ kind: "tool", tool: "run", name: "bash", what: "npm run build", state: "error", ms: 5100, out: "Error: Cannot find module './missing'" });
-    for (const [n, w, h] of [[1, 900, 560], [3, 420, 900]] as const) {
+    for (const [n, w, h] of [[1, 900, 560], [1, 24, 24], [3, 420, 900]] as const) {
       const files = Array.from({ length: n }, (_, i) => {
         if (i === 1) p.item({ kind: "thinking", text: "The next one is lower.", open: false, ms: 1400 });
         return p.item({ kind: "tool", tool: "read", name: "read", what: `/tmp/shot-${i + 1}.png`, state: "ok", images: 1 });
@@ -594,6 +626,7 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
       files.forEach((f, i) => p.pictures.set(`${f.id} 0`, picture(w, h - i * 200, 100 * i + n * 40)));
       p.item({ kind: "text", text: n === 1 ? "The page is there, but its header is too high." : "On a phone all three look right.", open: false });
     }
+    for (const [tool, what, add, del] of [["edit", "src/pages/Checkout.tsx", 12, 4], ["write", "src/components/chart/Legend.tsx", 48, 0], ["edit", "src/lib/money.ts", 3, 3], ["edit", "server/routes.ts", 9, 1]] as const) p.item({ kind: "tool", tool, name: tool, what, state: "ok", ms: 40, add, del, out: "" });
     p.item({ kind: "question", title: "Delete the old build folder?", text: "", options: ["Yes", "No"], input: false, answer: "Yes", by: "pi" });
     for (const what of ["list build", "get https://hic.example/artifacts/artAbCdEf0123456789", "get notes/build-plan.md", "publish docs/build.md"]) p.item({ kind: "tool", tool: "other", name: "artifact", what, state: "ok", ms: 90 });
     p.item({ kind: "tool", tool: "other", name: "artifact", what: "publish .env", state: "error", ms: 4, out: ".env is a file for passwords or keys, so it can't be published" });
@@ -662,7 +695,7 @@ if (import.meta.main) {
   const all = names.map((n) => {
     const s = SESSIONS[n]!;
     const p = new FakePi({
-      url, key, allowed: !rest.includes("--no-replies"), ...(rest.includes("--no-tree") ? { can: CAN.slice(0, -1) } : {}), again: n === "drops" ? 5 : 2, log: console.log,
+      url, key, allowed: !rest.includes("--no-replies"), ...(rest.includes("--no-tree") ? { can: CAN.filter((c) => c !== "tree") } : {}), again: n === "drops" ? 5 : 2, log: console.log,
       device: { id: `fake-${device}`, name: device, os: "linux" }, session: { id: `fake-${n}`, name: s.name, folder: s.folder },
     });
     answers(p);

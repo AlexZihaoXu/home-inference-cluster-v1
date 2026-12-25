@@ -21,7 +21,7 @@ beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "hic-")); server = new Stand
 afterEach(async () => { for (const s of open) await s.close(); server.stop(); rmSync(dir, { recursive: true, force: true }); });
 
 function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
-  const did: string[] = [], seen: string[] = [], folders: string[] = [];
+  const did: string[] = [], seen: string[] = [], folders: string[] = [], waits: { text: string; files: string[] }[] = [];
   const computer = new Computer(join(dir, "hic", "state.json"));
   let s!: Share;
   const feed = new Feed({ say: (m) => s.say(m), branch: () => [{ type: "message", id: "1", parentId: null, timestamp: "", message: { role: "user", timestamp: 1, content: "hi" } }], secrets: () => [KEY] });
@@ -31,14 +31,37 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
   const host: Host = {
     session: { id: "s1", name: () => "A name", folder: "/work/shop" }, now: () => ({ state: "idle", since: 5, ended: "done" }),
     facts: () => ({ model: "M", level: "high", context: { used: 1, size: 2 }, name: "A name" }),
-    send: (t, f) => { did.push(`send ${t}${f ? ` + ${f.map((x) => `${x.name} ${x.type} ${readFileSync(x.path, "utf8")}`).join(", ")}` : ""}`); if (f) folders.push(dirname(f[0]!.path)); return t === "no" ? "plain" : undefined; }, commands: () => [{ name: "compact", kind: "pi", about: "" }],
-    run: (t) => { if (!t.startsWith("/")) return undefined; did.push(`run ${t}`); return t === "/bad" ? Promise.reject(new Error("x")) : Promise.resolve(t === "/settings" ? { why: "inpi" } : {}); }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, rename: (n) => { did.push(`name ${n}`); },
+    send: (t, f) => { did.push(`send ${t}${f ? ` + ${f.map((x) => `${x.name} ${x.type} ${readFileSync(x.path, "utf8")}`).join(", ")}` : ""}`); if (f) folders.push(dirname(f[0]!.path)); return t === "no" ? "plain" : undefined; }, commands: () => [{ name: "compact", kind: "pi", about: "" }], waits: () => waits,
+    run: (t) => { if (!t.startsWith("/")) return undefined; did.push(`run ${t}`); return t === "/bad" ? Promise.reject(new Error("x")) : Promise.resolve(t === "/settings" ? { why: "inpi" } : {}); }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, interrupt: () => { did.push("interrupt"); }, rename: (n) => { did.push(`name ${n}`); },
     show: (b: Block | undefined) => { seen.push(b ? plainText(b) : "-"); }, changed: () => {}, ended: (b) => { did.push("ended"); seen.push(plainText(b)); void s.close("off"); },
   };
   s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, watch, browse, tree, finder, host, ...more });
   open.push(s);
-  return { s, did, seen, folders, computer, feed, programs, answer: async (m: Record<string, unknown>) => { const a = server.until((x) => x.t === "ack"); server.say(m); return a; } };
+  return { s, waits, did, seen, folders, computer, feed, programs, answer: async (m: Record<string, unknown>) => { const a = server.until((x) => x.t === "ack"); server.say(m); return a; } };
 }
+
+test("what waits is told to a page that opens, and when it changes", async () => {
+  const { s, waits } = share();
+  while (!s.up) await sleep(5);
+  const told: any[] = [];
+  const say = s.say.bind(s);
+  s.say = (m) => { if (m.t === "waits") told.push(m.list); say(m); };
+  waits.push({ text: `use ${KEY} for it`, files: [] });
+  s.sayWaits();
+  expect(told).toEqual([]); // nobody looks
+  server.say({ t: "open", viewer: "v" });
+  while (!told.length) await sleep(5);
+  expect(told[0]).toHaveLength(1);
+  expect(JSON.stringify(told)).not.toContain(KEY);
+  s.sayWaits();
+  expect(told).toHaveLength(1);
+  waits.push({ text: "é".repeat(20_000), files: ["a.png"] });
+  s.sayWaits();
+  expect(told[1][1]).toMatchObject({ cut: true, files: ["a.png"] });
+  waits.length = 0;
+  s.sayWaits(); s.sayWaits();
+  expect(told.slice(2)).toEqual([[]]);
+});
 
 test("shared for the person whose key it is, and what they do from HIC gets into pi", async () => {
   const { s, did, seen, computer, answer } = share();
@@ -61,7 +84,7 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   expect(did.at(-1)).toBe("send a bred[2J2J\tc\nde");
   expect(await answer({ t: "answer", id: "6z", item: "q", text: "\u001b[2Jorders\u0007" })).toMatchObject({ ok: true });
   expect(did.at(-1)).toBe('answer q {"text":"orders"}');
-  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands", "files", "browse", "tree"], 0]);
+  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands", "files", "browse", "tree", "interrupt"], 0]);
   expect(await answer({ t: "send", id: "c1", text: "/compact\u001b[2J" })).toEqual({ t: "ack", id: "c1", ok: true, ran: true });
   expect(did.at(-1)).toBe("run /compact");
   expect(await answer({ t: "send", id: "c2", text: "/settings" })).toMatchObject({ ok: false, why: "inpi" });
@@ -70,6 +93,8 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   server.say({ t: "open", viewer: "c" });
   expect((await offered).list).toHaveLength(1);
   server.say({ t: "close", viewer: "c" });
+  expect(await answer({ t: "interrupt", id: "6i" })).toMatchObject({ ok: true });
+  expect(did.at(-1)).toBe("interrupt");
   expect(await answer({ t: "name", id: "7", text: " Fix\u001b[2J the\nlogin " })).toMatchObject({ ok: true });
   expect(did.at(-1)).toBe("name Fix the login");
   for (const [k, text] of ["", " \u202e", 5].entries()) expect(await answer({ t: "name", id: `7${k}`, text })).toMatchObject({ ok: false, why: "empty" });

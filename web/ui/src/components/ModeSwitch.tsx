@@ -9,7 +9,12 @@ import { useEffect } from "react";
 
 export type Mode = "chat" | "code";
 export const CODE_PATH = "/code";
-export const modeOf = (path: string): Mode => (path === CODE_PATH || path.startsWith(`${CODE_PATH}/`) ? "code" : "chat");
+export const ARTIFACTS_PATH = "/artifacts";
+const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
+/** The page of the artifacts belongs to both. */
+export const inArtifacts = (path: string) => under(path, ARTIFACTS_PATH);
+let lastMode: Mode = "chat";
+export const modeOf = (path: string): Mode => (inArtifacts(path) ? lastMode : under(path, CODE_PATH) ? "code" : "chat");
 
 /** The pages to go back to (until the app is reloaded). */
 let lastChatPath = "/";
@@ -24,11 +29,14 @@ const MODES = [
 export function useMode(): [Mode, (m: Mode) => void] {
   const { path, navigate } = useApp();
   const mode = modeOf(path);
+  const between = inArtifacts(path);
   useEffect(() => {
+    if (between) return;
+    lastMode = mode;
     if (mode === "chat") lastChatPath = path;
     else lastCodePath = path;
-  }, [mode, path]);
-  return [mode, (m) => m !== mode && navigate(m === "code" ? lastCodePath : lastChatPath)];
+  }, [mode, path, between]);
+  return [mode, (m) => (between || m !== mode) && navigate(m === "code" ? lastCodePath : lastChatPath)];
 }
 
 export function ModeName({ mode }: { mode: Mode }) {
@@ -41,6 +49,7 @@ export function ModeName({ mode }: { mode: Mode }) {
 
 export function ModeSwitch() {
   const [mode, setMode] = useMode();
+  const between = inArtifacts(useApp().path);
   return (
     <nav aria-label="Mode" className="relative flex shrink-0 rounded-lg bg-sidebar-active/70 p-0.5">
       {/* The raised part glides to the chosen side. */}
@@ -57,7 +66,7 @@ export function ModeSwitch() {
             <button
               type="button"
               aria-label={label}
-              aria-current={mode === m ? "page" : undefined}
+              aria-current={mode === m && !between ? "page" : undefined}
               onClick={() => setMode(m)}
               className={cn(
                 "relative flex h-7 w-8 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",

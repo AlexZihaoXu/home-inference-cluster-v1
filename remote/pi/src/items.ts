@@ -2,6 +2,7 @@
 // now, so that both give the same items with the same ids. No secrets are hidden here, and nothing is shortened much: seal() in
 // feed.ts does that to every item on its way out.
 
+import { keepsSecrets } from "./browse.ts";
 import { withoutNote } from "./files.ts";
 import { oneLine, plain, webAddress, type Item, type ItemOf, type Source, type ToolKind } from "./protocol.ts";
 
@@ -235,7 +236,8 @@ export class Mapping {
     switch (item.tool) {
       // Of a picture the text only says that it is one.
       case "read": if (state === "ok" && images === 0) item.lines = linesIn(text); break;
-      case "write": break;
+      // What the page can't open in the folder isn't shown here either.
+      case "write": if (state === "ok" && string(call.args.content).trim() && !keepsSecrets(item.what)) item.out = string(call.args.content); break;
       case "edit": { const patch = string(d.patch); if (patch) Object.assign(item, countPatch(patch), { out: patch }); break; }
       case "find": case "list": item.out = text; if (state === "ok") item.lines = /^No (?:files|matches)|^\(empty/.test(text) ? 0 : linesIn(text); break;
       case "search": {

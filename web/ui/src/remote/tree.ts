@@ -16,10 +16,11 @@ export interface ToldFolder { path: string; fresh?: boolean; list?: readonly Lis
 const MOST = 200, PATH = 2000, CHARS = 100_000;
 /** So many entries of a folder are shown, whatever pi says. */
 const ENTRIES = 1000;
-/** One look for each folder: at so many at once (the server allows 8, with the file and the output that are open), and the next one's turn. */
-const LOOKS = 4, TURN_MS = 3000;
-/** A folder that nobody has seen yet doesn't wait for its turn. So many of these at once, then one more each turn: a person can only
- * begin so many streams (one a second), and needs some for the conversation and for files. */
+/** One look for each folder: at so many at once, and the next one's turn. Without HTTP/2 a browser has only 6 connections, and with
+ * those of the page and of an open file there has to be one left, or no message could be sent. */
+const LOOKS = 2, TURN_MS = 1500;
+/** A folder that nobody has seen yet doesn't wait for its turn: so many of them, and one more for each turn that nobody needed. A
+ * person can only begin so many streams (one a second), and needs some for the conversation and for files. */
 const QUICK = 30;
 /** Without the tree: pi's package may be a newer one after so long. */
 const OLD_MS = 10_000;
@@ -168,8 +169,7 @@ export function followTree(session: string, { onFolders, onTrouble }: TreeHandle
     const turns = setInterval(() => {
       // Out of sight nothing new begins (stream.ts).
       if (globalThis.document?.hidden) return;
-      quick = Math.min(QUICK, quick + 1);
-      turn();
+      if (!turn()) quick = Math.min(QUICK, quick + 1);
     }, TURN_MS);
     end = () => {
       clearInterval(turns);

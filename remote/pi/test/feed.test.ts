@@ -272,6 +272,31 @@ test("a file is seen while the model writes it, and the text before it is over",
   pi.feed.close();
 }, 20_000);
 
+test("a file that is written comes with its text, from the beginning; when a session is too long the files go first", () => {
+  const pi = new Pi(), code = `key = 'sk-inf-0123456789'\n${Array.from({ length: 900 }, (_, i) => `line ${i} of the file\n`).join("")}`;
+  const wrote = (id: string, content: string, error = false, path = "src/a.ts") => {
+    pi.message({ role: "assistant", content: [call(id, "write", { path, content })], stopReason: "toolUse" });
+    pi.message({ role: "toolResult", toolCallId: id, content: [text(error ? "no such folder" : "Wrote it")], isError: error });
+  };
+  wrote("c1", "a\nb\n"); wrote("c2", code); wrote("c3", "a\n", true); wrote("c4", ""); wrote("c5", "WORD=hello\n", false, "app/.env");
+  pi.feed.view("v");
+  const [small, large, failed, empty, keeper] = page(pi.said, "v") as any[];
+  expect(small).toMatchObject({ state: "ok", add: 2, out: "a\nb\n" });
+  expect(large).toMatchObject({ add: 901, cut: true });
+  expect(large.out).toContain("line 0 of the file");
+  expect(large.out).not.toContain("0123456789");
+  expect(sizeOf(large)).toBeLessThan(9000);
+  expect(failed).toMatchObject({ state: "error", out: "no such folder" });
+  expect(empty.out).toBeUndefined();
+  expect([keeper.add, keeper.out]).toEqual([1, undefined]);
+  for (let i = 0; i < 400; i++) wrote(`d${i}`, code);
+  pi.feed.unview("v"); pi.said.length = 0; pi.feed.view("v");
+  const all = page(pi.said, "v") as any[];
+  expect(all).toHaveLength(405);
+  expect(all.some((i) => i.state === "ok" && i.out !== undefined)).toBeFalse();
+  pi.feed.close();
+});
+
 test("a command and a change while they're written; a page that opens in the middle", async () => {
   const pi = new Pi();
   pi.feed.view("v");

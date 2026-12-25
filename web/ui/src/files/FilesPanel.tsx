@@ -4,14 +4,15 @@
 import type { FileInfo } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, ChevronRightIcon, FolderPlusIcon, XIcon } from "lucide-react";
-import { type DragEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { still, useFileActions } from "./FileActions";
+import { type DragEvent, useMemo, useState } from "react";
+import { useFileActions } from "./FileActions";
 import type { FilesApi } from "./FileCards";
 import { FileTile } from "./FileIcon";
 import { FileMenu, FileMenuButton } from "./FileMenu";
 import { Tool } from "./FileView";
 import { aboutUpload, linesLabel, under } from "./model";
 import { canMove, folderOf, movedTo, treeRows, UPLOADS } from "./tree";
+import { useGlide } from "./use-glide";
 import "./files.css";
 
 /** Which folders are closed, by chat, while the app is open. */
@@ -115,27 +116,3 @@ export function FilesPanel({ chatId, api, folders, compact, busy, onClose }: { c
 }
 
 const lineOf = (f: FileInfo) => (f.upload ? aboutUpload(f) : `${under(f.path, f.title)}, ${linesLabel(f.lines)}${f.versions && f.v > 1 ? `, version ${f.v}` : ""}`);
-
-/** Rows glide to their new places, and new ones ease in, when `order` changes. Not when the list opens. */
-function useGlide(order: string) {
-  const ref = useRef<HTMLDivElement>(null);
-  const was = useRef<Map<string, number> | null>(null);
-  useLayoutEffect(() => {
-    const area = ref.current;
-    if (!area) return;
-    const rows = [...area.querySelectorAll<HTMLElement>("[data-key]")];
-    const from = area.getBoundingClientRect().top - area.scrollTop;
-    const now = new Map(rows.map((el) => [el.dataset.key!, el.getBoundingClientRect().top - from]));
-    const before = was.current;
-    was.current = now;
-    if (!before || still()) return;
-    const easing = "cubic-bezier(0.33, 1, 0.68, 1)";
-    for (const el of rows) {
-      const top = before.get(el.dataset.key!);
-      const by = top === undefined ? 0 : top - now.get(el.dataset.key!)!;
-      if (top === undefined) el.animate([{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing });
-      else if (by) el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 240, easing });
-    }
-  }, [order]);
-  return ref;
-}

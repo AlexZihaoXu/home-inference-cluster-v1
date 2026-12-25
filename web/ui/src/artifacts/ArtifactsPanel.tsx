@@ -5,51 +5,56 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
+import { ARTIFACTS_PATH, inArtifacts } from "@/components/ModeSwitch";
 import { PanelButton } from "@/components/PanelButton";
 import { NameDialog } from "@/files/FileActions";
 import { FileTile } from "@/files/FileIcon";
-import { EntryMenu, FileMenuButton, type Act } from "@/files/FileMenu";
+import { EntryMenu, FileMenuButton } from "@/files/FileMenu";
 import { Tool } from "@/files/FileView";
 import "@/files/files.css";
-import { LABELS, type Entry } from "@/files/menu";
 import { PanelHost } from "@/files/panel-host";
-import { loadOnce, saveFile } from "@/files/text";
-import { copyTextLater } from "@/lib/clipboard";
 import { lastUsedLabel, separatorLabel } from "@/lib/time";
 import { useArtifactSharing } from "@/share/use-share";
 import { useApp } from "@/state";
 import { ArrowLeftIcon, LibraryIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import "./artifacts.css";
+import { ARTIFACT_MENU, useActs } from "./acts";
 import { ArtifactView } from "./ArtifactView";
 import { artifacts } from "./calls";
-import { changed, closeArtifacts, gone, openArtifact, openList, useArtifacts, useArtifactTrouble, usePanel } from "./live";
+import { changed, closeArtifacts, type Doing, gone, openArtifact, openList, startDoing, useArtifacts, useArtifactTrouble, useDoing, usePanel } from "./live";
 import { found, sourceAfter } from "./model";
 import type { Artifact } from "./types";
 
 /** Always at the same place, whatever is open. */
 export function ArtifactsButton() {
   const { open } = usePanel();
+  const { path } = useApp();
+  if (inArtifacts(path)) return null;
   return <PanelButton label="Artifacts" open={open} icon={<LibraryIcon className="size-[18px] shrink-0" aria-hidden />} onClick={() => (open ? closeArtifacts() : openList())} />;
 }
 
-/** "/artifacts/ID" is where an artifact can be opened from elsewhere, such as pi: the start page with it beside. */
-const ADDRESS = /^\/artifacts(?:\/(\w{1,64}))?\/?$/;
-
-export type Doing = { what: "rename" | "delete" | "share"; artifact: Artifact } | null;
+/** "/artifacts/ID" is where an artifact can be opened from elsewhere, such as pi: the page of all, with it beside. */
+const ADDRESS = /^\/artifacts\/(\w{1,64})\/?$/;
 
 export function ArtifactsPanel() {
   const { path, navigate } = useApp();
   const panel = usePanel();
   const list = useArtifacts(panel.open);
-  const [doing, setDoing] = useState<Doing>(null);
+  const doing = useDoing();
+  /** The list is on the page itself, so the panel only has the one that is open. */
+  const onPage = inArtifacts(path);
+  const toList = onPage ? closeArtifacts : openList;
   useEffect(() => {
     const at = ADDRESS.exec(path);
     if (!at) return;
-    navigate("/", true);
-    if (at[1]) openArtifact({ id: at[1], n: null });
-    else openList();
+    navigate(ARTIFACTS_PATH, true);
+    openArtifact({ id: at[1]!, n: null });
   }, [path, navigate]);
+  const listed = panel.open && !panel.shown;
+  useEffect(() => {
+    if (onPage && listed) closeArtifacts();
+  }, [onPage, listed]);
   /** To a chat or a session. On a phone the panel lies over it, and has an entry of its own in the browser's history: this takes its place. */
   const go = (to: string, compact: boolean) => {
     navigate(to, compact);
@@ -61,36 +66,22 @@ export function ArtifactsPanel() {
     <>
       <PanelHost open={panel.open} label={artifact?.title ?? "Artifacts"} onClose={closeArtifacts}>
         {(compact) => shown
-          ? <ArtifactView key={shown.id} id={shown.id} n={shown.n} artifact={artifact} known={list !== null} compact={compact} start={setDoing} onGo={(to) => go(to, compact)} onList={openList} onClose={compact && panel.listed ? openList : closeArtifacts} />
-          : <List list={list} compact={compact} start={setDoing} />}
+          ? <ArtifactView key={shown.id} id={shown.id} n={shown.n} artifact={artifact} known={list !== null} compact={compact} start={startDoing} onGo={(to) => go(to, compact)} onList={onPage ? undefined : openList} onClose={compact && panel.listed ? toList : closeArtifacts} />
+          : <List list={list} compact={compact} />}
       </PanelHost>
-      <Windows doing={doing} list={list} onClose={() => setDoing(null)} />
+      <Windows doing={doing} list={list} onDeleted={toList} onClose={() => startDoing(null)} />
     </>
   );
 }
 
-const ENTRIES = (["open", "download", "copy-text", "share", "rename"] as const).map((entry: Entry) => ({ entry, label: LABELS[entry] }));
-const MENU = [ENTRIES, [{ entry: "delete" as const, label: LABELS.delete }]];
-const textOf = (a: Artifact) => loadOnce(`${a.id}@${a.version}`, () => artifacts.text(a.id, a.version));
-
 /** With more than this there is a field to search them. */
 const MANY = 8;
 
-function List({ list, compact, start }: { list: Artifact[] | null; compact: boolean; start: (d: Doing) => void }) {
-  const { notify } = useApp();
+function List({ list, compact }: { list: Artifact[] | null; compact: boolean }) {
+  const act = useActs();
   const trouble = useArtifactTrouble();
   const [query, setQuery] = useState("");
   const rows = list && found(list, query);
-  const act = (a: Artifact): Act => (entry, copy, leads) => {
-    switch (entry) {
-      case "open": return openArtifact({ id: a.id, n: null }, true);
-      case "download": return void textOf(a).then((text) => saveFile(a.name, text), (err: Error) => notify(err.message));
-      case "copy-text": return copy(copyTextLater(textOf(a)));
-      case "rename": case "delete": case "share":
-        leads();
-        return start({ what: entry, artifact: a });
-    }
-  };
   return (
     <div className="file-view" data-compact={compact || undefined}>
       <header className="file-head">
@@ -109,7 +100,7 @@ function List({ list, compact, start }: { list: Artifact[] | null; compact: bool
           {rows && (
             <ul>
               {rows.map((a) => (
-                <EntryMenu key={a.id} groups={MENU} act={act(a)} button={compact ? "large" : "small"}>
+                <EntryMenu key={a.id} groups={ARTIFACT_MENU} act={act(a)} button={compact ? "large" : "small"}>
                   <li className="tree-row">
                     <button type="button" className="tree-button" title={`${a.name}, version ${a.version}, ${separatorLabel(a.updatedAt)}`} onClick={() => openArtifact({ id: a.id, n: null }, true)}>
                       <FileTile path={a.name} small={!compact} />
@@ -132,7 +123,7 @@ function List({ list, compact, start }: { list: Artifact[] | null; compact: bool
   );
 }
 
-const Empty = () => (
+export const Empty = () => (
   <div className="file-note">
     <LibraryIcon className="size-7 text-muted-foreground" strokeWidth={1.5} aria-hidden />
     <p className="max-w-[300px] text-balance text-muted-foreground">Pages, documents and other texts to keep, from any chat or pi session. Ask for one as an artifact, or choose Save to artifacts on a file.</p>
@@ -147,7 +138,7 @@ function ShareHere({ id, artifact, onClose }: { id: string; artifact: Artifact |
   return <>{share.window}</>;
 }
 
-function Windows({ doing, list, onClose }: { doing: Doing; list: Artifact[] | null; onClose: () => void }) {
+function Windows({ doing, list, onDeleted, onClose }: { doing: Doing; list: Artifact[] | null; onDeleted: () => void; onClose: () => void }) {
   const { notify } = useApp();
   const removing = doing?.what === "delete" ? doing.artifact : null;
   // Its words stay while it closes.
@@ -160,7 +151,7 @@ function Windows({ doing, list, onClose }: { doing: Doing; list: Artifact[] | nu
   };
   const remove = (a: Artifact) => artifacts.remove(a.id).then(() => {
     gone(a.id);
-    openList();
+    onDeleted();
   }, failed);
   return (
     <>

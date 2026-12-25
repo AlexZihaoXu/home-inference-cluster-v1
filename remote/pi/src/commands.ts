@@ -129,10 +129,15 @@ export class Commands<M extends Model = Model> {
 /** `files`: names of those that came along (Mark in items.ts). */
 interface Sent { text: string; typed?: string; skill?: string; files?: string[] }
 /** Messages from HIC that pi has, until it begins with them: only the text tells which one it is. */
-export class Coming {
-  private readonly all: Sent[] = [];
-  add(m: Sent): void { this.all.push(m); if (this.all.length > 50) this.all.shift(); }
+export class Coming<W = unknown> {
+  private readonly all: (Sent & { whole?: W })[] = [];
+  /** `whole`: what it takes to send it again. */
+  add(m: Sent & { whole?: W }): void { this.all.push(m); if (this.all.length > 50) this.all.shift(); }
   clear(): void { this.all.length = 0; }
+  /** Those that pi hasn't begun with, the oldest first. */
+  unread(): { text: string; skill?: string; whole: W }[] { return this.all.flatMap(({ text, skill, whole }) => (whole === undefined ? [] : [{ text, ...(skill === undefined ? {} : { skill }), whole }])); }
+  /** What they were sent as. */
+  waits(): W[] { return this.all.flatMap(({ whole }) => (whole === undefined ? [] : [whole])); }
   /** pi begins with a message. The one from HIC that it is; of a prompt template nobody knows what pi made of it. */
   take(said: string): Pick<Sent, "typed" | "files"> | undefined {
     const text = upToNote(said).trim();

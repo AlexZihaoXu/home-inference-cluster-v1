@@ -91,6 +91,9 @@ export type Item = UserItem | TextItem | ThinkingItem | ToolItem | QuestionItem 
 
 export type Gone = "lost" | "off" | "closed" | "removed";
 
+/** A message from HIC that pi hasn't read yet. `files`: names. */
+export interface Waiting { text: string; cut?: boolean; files?: string[] }
+
 /** What a session's stream sends. */
 export type SessionEvent =
   | { t: "snap"; n: number; items: Item[]; more?: boolean; last?: boolean }
@@ -98,7 +101,8 @@ export type SessionEvent =
   | { t: "add"; id: string; text: string }
   | { t: "state"; state: SessionState; since?: number | null; ended?: Ended | null; room?: boolean; running?: number }
   | { t: "commands"; list: Command[] }
+  | { t: "waits"; list: Waiting[] }
   | { t: "programs"; list: Program[] }
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string }
-  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean }
+  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; interrupt?: boolean }
   | { t: "gone"; why?: Gone };

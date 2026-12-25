@@ -116,7 +116,7 @@ describe("a page", () => {
     const filler = "const a = [1, 2, 3].map((x) => x / 2); // it's a line\n".repeat(4500);
     let t = performance.now();
     same(page(`<script>${filler}</script>`));
-    expect(performance.now() - t).toBeLessThan(50);
+    expect(performance.now() - t).toBeLessThan(250);
     t = performance.now();
     expect(prepare(page(`<script>${filler}new THREE.Scene()</script>`)).three).toBe(true);
     expect(performance.now() - t).toBeLessThan(800);

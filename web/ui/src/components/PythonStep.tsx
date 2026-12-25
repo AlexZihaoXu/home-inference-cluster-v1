@@ -3,6 +3,7 @@
 
 import { FileMenu } from "@/files/FileMenu";
 import type { PythonStepView, Step } from "@/lib/api";
+import { IN_CHAT, isTiny, times } from "@/lib/tiny";
 import { cn } from "@/lib/utils";
 import "@/remote/remote.css";
 import { useMemo, useState } from "react";
@@ -55,9 +56,10 @@ function Pictures({ pictures, small, live, className }: { pictures: Shown; small
 function Picture({ picture: p, live, onOpen }: { picture: Shown[number]; live: boolean; onOpen: () => void }) {
   const [appears] = useState(live);
   const src = `/api/attachments/${p.id}`;
+  const tiny = isTiny(p.width, p.height), k = tiny ? times(p.width, p.height, IN_CHAT) : 1;
   return (
     <FileMenu about={{ kind: "picture", src, save: `${src}?save` }} open={false} onOpen={onOpen}>
-    <button type="button" className="python-picture has-menu" data-in={appears || undefined} aria-label="Show the picture large" onClick={onOpen} style={{ "--w": p.width, "--h": p.height } as React.CSSProperties}>
+    <button type="button" className="python-picture has-menu" data-in={appears || undefined} data-tiny={tiny || undefined} aria-label="Show the picture large" onClick={onOpen} style={{ "--w": p.width * k, "--h": p.height * k } as React.CSSProperties}>
       <img src={src} alt="Picture made with Python" width={p.width} height={p.height} decoding="async" draggable={false} />
     </button>
     </FileMenu>

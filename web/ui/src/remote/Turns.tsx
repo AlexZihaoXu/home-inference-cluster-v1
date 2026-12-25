@@ -11,6 +11,7 @@ import { behind } from "@/lib/behind";
 import { hidePartialFence } from "@/lib/partial-fence";
 import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useSmoothText } from "@/lib/use-smooth-text";
+import { IN_CHAT, sharpen } from "@/lib/tiny";
 import { cn } from "@/lib/utils";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { picturesOf } from "./pictures";
@@ -134,7 +135,7 @@ export function Bubble({ item, text, images = 0, pictures = [], files = [], cut,
           {pictures.map((p, i) => (
             <FileMenu key={p.key} about={{ kind: "picture", src: p.picture! }} open={false} onOpen={() => setAt(i)}>
               <button type="button" aria-label="Show the image large" onClick={() => setAt(i)} className="has-menu rounded-2xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:ring-[3px] data-[state=open]:ring-ring/50">
-                <img src={p.picture} alt={p.name} className="max-h-56 max-w-[min(18rem,70vw)] rounded-2xl border object-cover" />
+                <img src={p.picture} alt={p.name} onLoad={(e) => sharpen(e.currentTarget, IN_CHAT)} className="max-h-56 max-w-[min(18rem,70vw)] rounded-2xl border object-cover" />
               </button>
             </FileMenu>
           ))}

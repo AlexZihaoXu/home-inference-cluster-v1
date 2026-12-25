@@ -1,6 +1,7 @@
 // What a message box shows of files, in the chat and on the Code page: an image that goes along, and the hint while files are
 // dragged over the page.
 
+import { sharpen } from "@/lib/tiny";
 import { cn } from "@/lib/utils";
 import { FilePlusIcon, LoaderIcon, XIcon } from "lucide-react";
 import type { ComponentProps } from "react";
@@ -12,7 +13,7 @@ export function ImageTile({ src, waits, onShow, onRemove, ...more }: { src: stri
     <div {...more} className="has-menu relative size-16 overflow-hidden rounded-xl border bg-muted data-[state=open]:ring-[3px] data-[state=open]:ring-ring/50">
       {src ? (
         <button type="button" aria-label="Show the image large" onClick={onShow} className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-          <img src={src} alt="" className={cn("size-full object-cover", waits && "opacity-50")} />
+          <img src={src} alt="" onLoad={(e) => sharpen(e.currentTarget, null)} className={cn("size-full object-cover", waits && "opacity-50")} />
         </button>
       ) : (
         <div className="size-full animate-pulse bg-muted" aria-label="Preparing image" />

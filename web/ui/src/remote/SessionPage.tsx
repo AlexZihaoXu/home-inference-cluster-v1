@@ -2,6 +2,7 @@
 
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { Message, MessageActions } from "@/components/ai-elements/message";
+import { HourglassIcon } from "@/components/icons/HourglassIcon";
 import { SourcesContext } from "@/components/SourceChip";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -9,25 +10,28 @@ import { fileSize } from "@/files/model";
 import { PanelHost } from "@/files/panel-host";
 import { useStable } from "@/lib/use-stable";
 import { useApp } from "@/state";
-import { ChevronLeftIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon, RotateCwIcon, SkipForwardIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
 import { commandOf, OFF, withOff } from "./commands";
 import { FilesPanel } from "./Files";
+import { type Changed, changedBy, sameChanged } from "./finder";
 import { closePanel, endPanel, tellPanel, usePanel, type View } from "./panel";
 import { PicturesContext } from "./SeenPictures";
 import { ProgramsPanel } from "./Programs";
 import { type Answering, AnsweringContext } from "./Question";
 import { ReplyBox } from "./ReplyBox";
-import { type Attached, type Live, type Sent, type Turn, turnsOf } from "./session";
+import { type Attached, type Live, type Sent, type Turn, turnsOf, withWaits } from "./session";
 import { StopSharing } from "./SessionMenu";
 import { Strip } from "./Strip";
 import { StateLine } from "./StateLine";
 import { Bubble, Turns } from "./Turns";
 import type { Item, Row } from "./types";
 import { useLive } from "./use-live";
+import { useNow } from "./use-now";
 import { useSent } from "./use-sent";
 import { sourcesOf } from "./web-items";
+import { lastingExact } from "./words";
 
 /** A short break of the connection isn't the end: only one of this length counts as offline. */
 const AWAY_MS = 2000;
@@ -78,9 +82,11 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
   if (panel) view.current = panel;
   useEffect(() => (offline ? void endPanel(id) : tellPanel(id, programs)), [id, offline, programs]);
   useEffect(() => () => void endPanel(id), [id]);
-  const { sent, send, drop } = useSent(id, items);
+  const { sent: mine, send, drop } = useSent(id, items);
+  const sent = useMemo(() => withWaits(mine, live.waits), [mine, live.waits]);
   const turns = useTurns(items);
   const sources = useSources(items);
+  const changed = useChanged(items, known.current?.folder ?? "", panel === "files");
 
   // It opens at its end, at once. Later the view glides there when something is added.
   const [landed, setLanded] = useState(false);
@@ -120,6 +126,10 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
     }),
   );
   const answering = useMemo<Answering>(() => ({ answer: open ? answerIt : null, where }), [open, answerIt, where]);
+  const interrupt = useStable(() => remote.interrupt(id).then(() => {}, (err: Error) => {
+    notify(err.message);
+    throw err;
+  }));
   const stop = useStable(() => remote.stop(id).catch((err: Error) => {
     notify(err.message);
     throw err;
@@ -141,8 +151,11 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                 </PicturesContext.Provider>
               </AnsweringContext.Provider>
             </SourcesContext.Provider>
-            {sent.map((m) => (
-              <SentMessage key={m.key} m={m} working={live.state !== "idle"} again={open ? () => (drop(m.key, true), send(m.text, m.files)) : null} onDrop={() => drop(m.key)} />
+            {sent.map((m, i) => (
+              <SentMessage
+                key={m.key} m={m} waits={live.state === "idle" ? null : live.room ? "room" : "step"} onInterrupt={i === sent.length - 1 && open && live.interrupt ? interrupt : null}
+                again={open ? () => (drop(m.key, true), send(m.text, m.files)) : null} onDrop={() => drop(m.key)}
+              />
             ))}
             <Thinks live={live} on={!offline && !broken} />
           </ConversationContent>
@@ -179,7 +192,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
       {known.current && <StopSharing row={known.current} open={asksOff} onOpenChange={setAsksOff} />}
       <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : "Background commands"} onClose={closePanel}>
         {(compact) => view.current === "files"
-          ? <FilesPanel id={id} folder={known.current?.folder ?? ""} off={broken || offline} compact={compact} onClose={closePanel} />
+          ? <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
           : <ProgramsPanel id={id} list={programs ?? []} off={broken || offline} compact={compact} onClose={closePanel} />}
       </PanelHost>
     </div>
@@ -189,6 +202,16 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
 function useTurns(items: Item[] | null): Turn[] {
   const last = useRef<Turn[]>([]);
   return useMemo(() => (last.current = turnsOf(items ?? [], last.current)), [items]);
+}
+
+/** The files pi changed. Only looked for while somebody sees them. */
+function useChanged(items: Item[] | null, folder: string, on: boolean): readonly Changed[] {
+  const last = useRef<readonly Changed[]>([]);
+  return useMemo(() => {
+    if (!on || !items) return last.current;
+    const now = changedBy(items, folder);
+    return sameChanged(last.current, now) ? last.current : (last.current = now);
+  }, [items, folder, on]);
 }
 
 /** A new map only when something was found or read. */
@@ -214,8 +237,21 @@ function Thinks({ live, on }: { live: Live; on: boolean }) {
     const t = setTimeout(() => setQuiet(writes), QUIET_MS);
     return () => clearTimeout(t);
   }, [writes]);
+  if (on && live.state === "working" && live.room) return <MakesRoom since={live.since} />;
   if (!on || live.state !== "working" || moves || (writes !== null && quiet !== writes)) return null;
   return <div className="pending-dot my-2 shrink-0" aria-label="Working" />;
+}
+
+/** While pi summarizes the conversation, which can take a minute or more: a line like those of its steps. */
+function MakesRoom({ since }: { since: number | null }) {
+  const now = useNow(1000);
+  return (
+    <p className="remote-in flex min-w-0 items-center gap-1.5 py-1 text-[14px] leading-5 text-muted-foreground" role="status">
+      <HourglassIcon className="size-3.5 shrink-0" />
+      <span className="shimmer-text min-w-0 truncate">Summarizing the conversation to make room</span>
+      {since !== null && <span className="shrink-0 pl-1.5 tabular-nums" aria-hidden>{lastingExact(now - since)}</span>}
+    </p>
+  );
 }
 
 function Waiting({ where, trouble }: { where: string; trouble: string | null }) {
@@ -230,12 +266,34 @@ function Waiting({ where, trouble }: { where: string; trouble: string | null }) 
   );
 }
 
-/** A message from here, until pi has read it. */
-function SentMessage({ m, working, again, onDrop }: { m: Sent; working: boolean; again: (() => void) | null; onDrop: () => void }) {
+/** Under a message that waits: for what, and on the last one a button to have it read now. Without a mouse that is always there. */
+function Waits({ on, onInterrupt }: { on: "room" | "step"; onInterrupt: (() => Promise<void>) | null }) {
+  const [asked, setAsked] = useState(false);
+  // By then pi has read it, or goes on with one that came before it.
+  if (asked) return <span className="shimmer-text">Interrupting</span>;
+  return (
+    <>
+      {on === "step" && onInterrupt && (
+        <Button
+          variant="ghost" size="sm" title="Stop this step, so that pi reads it now"
+          className="h-7 rounded-full px-2.5 text-[13px] text-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+          onClick={() => (setAsked(true), void onInterrupt().then(() => setTimeout(() => setAsked(false), 3000), () => setAsked(false)))}
+        >
+          <SkipForwardIcon className="!size-3.5" aria-hidden />
+          Interrupt
+        </Button>
+      )}
+      <span className="remote-in">{on === "room" ? "pi reads it once it has made room" : "Waiting for this step to end"}</span>
+    </>
+  );
+}
+
+/** A message from here, until pi has read it. `waits`: what pi does until then. */
+function SentMessage({ m, waits, onInterrupt, again, onDrop }: { m: Sent; waits: "room" | "step" | null; onInterrupt: (() => Promise<void>) | null; again: (() => void) | null; onDrop: () => void }) {
   return (
     <Message from="user" className="remote-in pt-2 pb-0">
       <Bubble
-        text={m.text} pictures={m.files?.filter((f) => f.picture)} files={m.files?.filter((f) => !f.picture).map((f) => ({ name: f.name, line: fileSize(f.size) }))}
+        text={m.text} cut={m.cut} pictures={m.files?.filter((f) => f.picture)} files={m.files?.filter((f) => !f.picture).map((f) => ({ name: f.name, line: f.size ? fileSize(f.size) : "Attached" }))}
         className={cn("transition-opacity duration-300", (m.state === "sending" || m.state === "failed") && "opacity-60")}
       />
       {/* As high as the row under a message that arrived. */}
@@ -256,7 +314,7 @@ function SentMessage({ m, working, again, onDrop }: { m: Sent; working: boolean;
         ) : m.state === "sending" && m.files ? (
           <span className="remote-late tabular-nums" role="status">{(m.part ?? 0) < 1 ? `Sending, ${Math.floor((m.part ?? 0) * 100)}%` : "pi is fetching the files"}</span>
         ) : (
-          m.state === "there" && working && <span className="remote-in">Waiting for this step to end</span>
+          m.state === "there" && waits && <Waits on={waits} onInterrupt={onInterrupt} />
         )}
       </MessageActions>
     </Message>

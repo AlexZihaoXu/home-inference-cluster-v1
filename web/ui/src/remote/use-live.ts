@@ -8,7 +8,7 @@ import { EMPTY, follow, type Live } from "./session";
 import { stream } from "./stream";
 import type { SessionEvent } from "./types";
 
-const EVENTS = ["snap", "item", "add", "state", "programs", "commands", "facts", "replies", "gone"] as const;
+const EVENTS = ["snap", "item", "add", "state", "programs", "commands", "waits", "facts", "replies", "gone"] as const;
 /** A break shorter than this isn't mentioned. */
 const PATIENCE_MS = 1500;
 /** Out of sight there are no frames. */

@@ -9,6 +9,8 @@ import { Hider, hideSecrets } from "./secrets.ts";
 const EVERY = 100, TOOL_EVERY = 400;
 /** Of what a tool said, as much is looked through for secrets. */
 const LOOK = 64_000;
+/** And of a file or a change, of which only the beginning is shown: there can be hundreds. A key that begins there ends in it. */
+const LOOK_AHEAD = 4 * OUT_BYTES;
 
 interface Streaming { item: ItemOf<"text"> | ItemOf<"thinking">; hider: Hider; waiting: string[]; bytes: number; full: boolean }
 /** A call that is being written: its place in the message, and the end of its text without secrets. */
@@ -52,9 +54,9 @@ export function seal(item: Item, secrets: readonly string[]): Item {
     case "tool": {
       const out: ItemOf<"tool"> = { ...item, name: oneLine(item.name, 100), what: short(item.what, 4000) };
       if (item.out !== undefined) {
-        // The end says how it went; of a patch the beginning says what it's about.
-        const end = item.tool !== "edit" || item.state === "error" || item.writing === true;
-        const near = item.out.length > LOOK ? (end ? item.out.slice(-LOOK) : item.out.slice(0, LOOK)) : item.out;
+        // The end says how it went; of a patch and of a file the beginning says what it's about.
+        const end = (item.tool !== "edit" && item.tool !== "write") || item.state === "error" || item.writing === true;
+        const near = end ? item.out.slice(-LOOK) : item.out.slice(0, LOOK_AHEAD);
         const t = fit(hide(headless(near)), OUT_BYTES, end);
         // A whole line to begin with.
         const line = t.cut && end ? t.text.indexOf("\n") + 1 : 0;
@@ -120,7 +122,9 @@ export class Feed {
 
   private snap(to: string): void {
     // As many of the newest as go in, sent with the oldest first.
-    const all = [...this.items.values()], sizes = all.map((i) => sizeOf(i) + 1);
+    let all = [...this.items.values()], sizes = all.map((i) => sizeOf(i) + 1);
+    // What was said counts more than what is in the files.
+    if (sizes.reduce((a, b) => a + b, 0) > SNAP_BYTES) { all = all.map((i) => { if (i.kind !== "tool" || i.tool !== "write" || i.state !== "ok") return i; const { out: _, cut: __, ...rest } = i; return rest; }); sizes = all.map((i) => sizeOf(i) + 1); }
     let from = all.length, bytes = 0;
     while (from > 0 && bytes + sizes[from - 1]! <= SNAP_BYTES) bytes += sizes[--from]!;
     const more = from > 0;
