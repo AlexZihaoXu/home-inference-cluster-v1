@@ -112,3 +112,27 @@ test(".gitignore, as git reads it", async () => {
   expect(isIgnored("a".repeat(250), false, rulesOf(`${"*a".repeat(120)}b\n${"[a-z]*".repeat(100)}!\n${"**/a/".repeat(100)}b`, 0, undefined))).toBe(false);
   expect(performance.now() - t).toBeLessThan(200);
 });
+
+/** The longest time that nothing else could happen. */
+async function still(during: Promise<unknown>): Promise<number> {
+  let last = performance.now(), most = 0;
+  const look = () => { const now = performance.now(); most = Math.max(most, now - last); last = now; }, tick = setInterval(look, 1);
+  await during;
+  look();
+  clearInterval(tick);
+  return most;
+}
+test("pi goes on whatever a .gitignore says, whatever files are called and whatever is looked for; and there's an end", async () => {
+  put(".gitignore", `*${"a".repeat(60)}b*\n`.repeat(1000));
+  for (let i = 0; i < 60; i++) put("a".repeat(240) + i);
+  expect(await still(find("a"))).toBeLessThan(1000);
+  // All that count together have an end, also those of the folders above.
+  const long = rulesOf("x".repeat(999).concat("\n").repeat(100), 0, undefined);
+  expect([long.list.length, rulesOf("b\n", 1, long).list.length, rulesOf("x".repeat(999).concat("\n"), 1, long).list.length]).toEqual([32, 1, 0]);
+
+  f["walked"] = { files: Array.from({ length: 100_000 }, (_, i) => `b${"a".repeat(240)}${i}`), rules: 0, more: false, done: Promise.resolve() };
+  const began = performance.now(), going = f.find("1", Array.from({ length: 19 }, (_, i) => "a".repeat(i + 1)).join(" "));
+  expect(await still(going)).toBeLessThan(1000);
+  expect((await going)!.more).toBe(true);
+  expect(performance.now() - began).toBeLessThan(8000);
+}, 20_000);

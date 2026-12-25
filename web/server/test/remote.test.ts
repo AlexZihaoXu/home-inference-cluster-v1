@@ -827,6 +827,27 @@ describe("a tree of the session's folder", () => {
     expect((await Promise.all(all)).map((r) => r.status).sort()).toEqual([...Array(MAX_FINDS).fill(200), 429]);
   });
 
+  test("many clicks with many folders don't cost pi its connection: it hears of the last ones", async () => {
+    const { s, ada, pi, id } = await setup(), p = await ada.tree(id), tree = await treeOf(p);
+    const { conn } = [...s.app.remote["rooms"].values()][0]!, heard: string[][] = [];
+    pi["hear"] = (m: Json) => (m.t === "tree" ? void heard.push(m.open) : undefined);
+    const open = Array.from({ length: 50 }, (_, i) => `${`${"\u4e00".repeat(249)}/`.repeat(7)}${i}`);
+    await Promise.all(Array.from({ length: 80 }, () => post(ada, id, "tree", { tree, open })));
+    expect((await post(ada, id, "tree", { tree, open: ["src"] })).status).toBe(200);
+    await until(() => heard.at(-1)?.length === 1);
+    expect(heard.length).toBeLessThan(80);
+    expect([...s.app.remote["rooms"].values()][0]!.conn).toBe(conn);
+    p.close();
+  });
+
+  test("a search that pi doesn't answer in time is called off there too", async () => {
+    const { ada, pi, id } = await setup({}, { answerMs: 50 });
+    let asked = "";
+    pi["hear"] = (m: Json) => void (m.t === "find" && (asked = m.id));
+    expect((await post(ada, id, "find", { words: "a" })).status).toBe(504);
+    await until(() => pi.got.some((m) => m.t === "unlook" && m.id === asked));
+  });
+
   test("an older package is told so with a status of its own, which the page knows", async () => {
     const old = await setup({ can: ["browse"] });
     expect(await status(old.ada, old.id)).toBe(501);

@@ -152,7 +152,9 @@ export class ArtifactTool {
     if (keepsSecrets(at.path)) throw no("secret");
     if (at.size > TEXT) throw new Error(`${a.path} is over 2 MB, the most that an artifact can have.`);
     let text: string;
-    try { text = new TextDecoder("utf-8", { fatal: true }).decode(await readStart(at.path, TEXT)); } catch { throw no("other"); }
+    const bytes = await readStart(at, TEXT).catch(() => null);
+    if (!bytes) throw no("failed");
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { throw no("other"); }
     if (text.includes("\0")) throw no("other");
     // What pages of HIC don't show of a file isn't kept there either.
     const content = await hideIn(text, [to.key]), before = text.split("\n");

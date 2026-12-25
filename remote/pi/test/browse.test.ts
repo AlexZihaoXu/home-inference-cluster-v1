@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Browse, isPicture, keepsSecrets } from "../src/browse.ts";
@@ -129,4 +130,39 @@ test("a very long one is cut at a line, the rest of pi goes on meanwhile, and at
   expect(page("big").endsWith("them\n")).toBe(true);
   for (let i = 0; i < 8; i++) b.look(`l${i}`, "");
   expect(last("l7").none).toEqual({ why: "failed" });
+});
+
+test("what is exchanged for a link while it's read isn't shown: a folder, a text, a picture", async () => {
+  mkdirSync(join(top, "private"));
+  writeFileSync(join(top, "private/diary"), "the diary");
+  writeFileSync(join(top, "private/p.png"), Buffer.from("\x89PNG diary", "latin1"));
+  // The session's folder is asked for before each step: the second time something else is there.
+  let asked = 0;
+  const root = () => { if (++asked === 2) { renameSync(join(dir, "src"), join(top, "away")); symlinkSync(join(top, "private"), join(dir, "src")); } return dir; };
+  const x = new Browse({ root, say: (m: Said) => said.push(m), secrets: () => [], every: 15, pace: 2 });
+  x.look("x", "src");
+  await until(() => last("x"));
+  x.close();
+  expect(of("x")).toEqual([{ t: "file", to: "x", none: { why: "outside" } }]);
+  // The same for files, over and over.
+  let over = false;
+  const swaps = (async () => {
+    for (const [n, to] of [["b.txt", "private/diary"], ["b.png", "private/p.png"]] as const) { writeFileSync(join(dir, n), n === "b.png" ? Buffer.from("\x89PNG mine", "latin1") : "mine"); symlinkSync(join(top, to), join(top, `link-${n}`)); }
+    while (!over) for (const n of ["b.txt", "b.png"]) {
+      await rename(join(dir, n), join(top, `away-${n}`));
+      await rename(join(top, `link-${n}`), join(dir, n));
+      await rename(join(dir, n), join(top, `link-${n}`));
+      await rename(join(top, `away-${n}`), join(dir, n));
+    }
+  })();
+  const pictures: unknown[] = [];
+  for (const end = Date.now() + 700; Date.now() < end; await sleep(2)) {
+    b.look("t", "b.txt");
+    const p = await b.picture("b.png");
+    if (typeof p !== "string") pictures.push(p.toString("latin1"));
+    b.unlook("t");
+  }
+  over = true;
+  await swaps;
+  expect(JSON.stringify([said, pictures])).not.toContain("diary");
 });

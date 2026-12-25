@@ -185,3 +185,13 @@ test("200 folders that don't change cost one question to the disk each, and noth
   expect(kept.every(Boolean)).toBe(true);
   expect(said).toHaveLength(n);
 });
+
+test("whoever opens others all the time waits", async () => {
+  t["lately"] = 58_000;
+  t["readAt"] = performance.now();
+  t.look("p", ["src"]);
+  await sleep(150);
+  expect(said).toEqual([]);
+  await until(() => page("p").src);
+  expect(page("p").src).toEqual(["deep/"]);
+});

@@ -12,10 +12,15 @@ export type Folders = ReadonlyMap<string, Folder>;
 /** What the stream says of a folder. `fresh`: it begins with nothing; else `list` has what is new or different, and `gone` the names that went. */
 export interface ToldFolder { path: string; fresh?: boolean; list?: readonly Listed[]; gone?: readonly string[]; more?: boolean; none?: Why }
 
-/** So many are followed, and so long may their paths be together: what the server takes. */
-const MOST = 200, CHARS = 100_000;
+/** So many are followed, and so long may a path be, and all of them together: what the server takes. */
+const MOST = 200, PATH = 2000, CHARS = 100_000;
+/** So many entries of a folder are shown, whatever pi says. */
+const ENTRIES = 1000;
 /** One look for each folder: at so many at once (the server allows 8, with the file and the output that are open), and the next one's turn. */
 const LOOKS = 4, TURN_MS = 3000;
+/** A folder that nobody has seen yet doesn't wait for its turn. So many of these at once, then one more each turn: a person can only
+ * begin so many streams (one a second), and needs some for the conversation and for files. */
+const QUICK = 30;
 /** Without the tree: pi's package may be a newer one after so long. */
 const OLD_MS = 10_000;
 const AGAIN_MS = 2000;
@@ -34,7 +39,7 @@ export function toldFolders(was: Folders, told: readonly ToldFolder[]): Folders 
     const names = new Map((fresh ? [] : (now.get(path)?.list ?? [])).map((e) => [e.name, e]));
     for (const n of gone) names.delete(n);
     for (const e of list) names.set(e.name, e);
-    now.set(path, { list: [...names.values()].sort(inOrder), more });
+    now.set(path, { list: [...names.values()].sort(inOrder).slice(0, ENTRIES), more });
   }
   return now;
 }
@@ -43,7 +48,7 @@ export function toldFolders(was: Folders, told: readonly ToldFolder[]): Folders 
 export function followable(open: Iterable<string>): string[] {
   const all: string[] = [];
   let chars = 0;
-  for (const p of open) if (p && all.length < MOST && (chars += p.length) <= CHARS) all.push(p);
+  for (const p of open) if (p && p.length <= PATH && all.length < MOST && (chars += p.length) <= CHARS) all.push(p);
   return all;
 }
 
@@ -124,6 +129,7 @@ export function followTree(session: string, { onFolders, onTrouble }: TreeHandle
     const looks = new Map<string, () => void>();
     const seen = new Map<string, number>();
     let count = 0;
+    let quick = QUICK;
     const leave = (path: string) => {
       looks.get(path)?.();
       looks.delete(path);
@@ -135,29 +141,35 @@ export function followTree(session: string, { onFolders, onTrouble }: TreeHandle
           const { folder, none } = data as Told;
           onFolders([folder ? { path, fresh: true, list: folder.list, more: folder.more } : { path, none: none?.why ?? "other" }]);
           seen.set(path, ++count);
-          const next = nextTurn(["", ...open], looks, seen);
-          if (next !== undefined && !seen.has(next)) {
-            leave(path);
-            changed();
-          }
+          changed();
         },
         onBreak: () => Date.now() - since > OLD_MS && begin(together),
         onRefused: (status, message) => status !== 404 && !seen.size && onTrouble(message),
       });
       looks.set(path, stop);
     };
+    /** The next one takes the place of the one that was seen longest ago. False: there's none, or no place. */
+    const turn = (next = nextTurn(["", ...open], looks, seen)) => {
+      const oldest = [...looks.keys()].filter((p) => seen.has(p)).sort((a, b) => seen.get(a)! - seen.get(b)!)[0];
+      if (next === undefined || (looks.size >= LOOKS && oldest === undefined)) return false;
+      if (looks.size >= LOOKS) leave(oldest!);
+      look(next);
+      return true;
+    };
     changed = () => {
-      const all = ["", ...open];
-      for (const p of [...looks.keys()]) if (!all.includes(p)) leave(p);
-      for (let next: string | undefined; looks.size < LOOKS && (next = nextTurn(all, looks, seen)) !== undefined; ) look(next);
+      const all = new Set(["", ...open]);
+      for (const p of [...looks.keys(), ...seen.keys()]) {
+        if (all.has(p)) continue;
+        leave(p);
+        seen.delete(p);
+      }
+      for (let next: string | undefined; quick > 0 && (next = nextTurn([...all], looks, seen)) !== undefined && (looks.size < LOOKS || !seen.has(next)) && turn(next); ) quick--;
     };
     const turns = setInterval(() => {
-      if (open.length + 1 <= looks.size) return;
-      const oldest = [...looks.keys()].filter((p) => seen.has(p)).sort((a, b) => seen.get(a)! - seen.get(b)!)[0];
-      if (oldest === undefined) return;
-      const next = nextTurn(["", ...open], looks, seen);
-      leave(oldest);
-      if (next !== undefined) look(next);
+      // Out of sight nothing new begins (stream.ts).
+      if (globalThis.document?.hidden) return;
+      quick = Math.min(QUICK, quick + 1);
+      turn();
     }, TURN_MS);
     end = () => {
       clearInterval(turns);

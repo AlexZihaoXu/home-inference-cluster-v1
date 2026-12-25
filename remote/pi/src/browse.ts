@@ -1,8 +1,8 @@
 // The files of the session's folder as HIC's pages see them, only while somebody looks: a folder's list, a text in pieces, or a
 // picture. What is open follows what changes on the disk. Nothing here writes, and nothing outside of the folder is shown.
 
-import { lstat, open, opendir, realpath, stat } from "node:fs/promises";
-import type { Stats } from "node:fs";
+import { lstat, open, opendir, realpath } from "node:fs/promises";
+import { constants, type Stats } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { fit, type Said } from "./protocol.ts";
 import { Hider } from "./secrets.ts";
@@ -62,8 +62,8 @@ export const isPath = (p: unknown): p is string => typeof p === "string" && p.le
 const pause = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms).unref?.(); });
 export const why = (e: unknown): Why => { const c = (e as { code?: string } | null)?.code; return c === "EACCES" || c === "EPERM" ? "denied" : c === "ENOENT" || c === "ENOTDIR" || c === "ELOOP" ? "missing" : "failed"; };
 
-/** Of a file or a folder: which one it is, and how it is. */
-export const marks = (s: Stats) => ({ id: `${s.dev}-${s.ino}`, stamp: `${s.ino}-${Math.round(s.mtimeMs * 1000)}-${s.size}` });
+/** Of a file or a folder: which one it is, and how it is. (Windows may call the same disk by two numbers, by a path and by an open file.) */
+export const marks = (s: Stats) => ({ id: process.platform === "win32" ? `${s.ino}` : `${s.dev}-${s.ino}`, stamp: `${s.ino}-${Math.round(s.mtimeMs * 1000)}-${s.size}` });
 
 /** Where a path leads, if that is in the session's folder. */
 export async function placeIn(folder: string, path: unknown): Promise<Place | Why> {
@@ -75,14 +75,17 @@ export async function placeIn(folder: string, path: unknown): Promise<Place | Wh
     // A link can lead out.
     const real = await realpath(asked);
     if (!inside(real)) return "outside";
-    const s = await stat(real);
+    // (Of this very path: a link that has taken its place by now isn't followed.)
+    const s = await lstat(real);
     // Not a pipe or a device: opening one can wait for ever.
     if (!s.isDirectory() && !s.isFile()) return "other";
     return { path: real, dir: s.isDirectory(), size: s.size, at: s.mtimeMs, ...marks(s) };
   } catch (e) { return why(e); }
 }
-/** What is in a folder that placeIn found: folders first. Of a link it says only what is in the session's folder too. */
-export async function listIn(folder: string, path: string): Promise<{ list: Entry[]; more?: true }> {
+/** What is in a folder that placeIn found `at` this path: folders first. Of a link it says only what is in the session's folder too.
+ * `now`: the folder afterwards. Null: it's another one by then, such as a link that leads out, and maybe that one was read. */
+export async function listIn(folder: string, asked: unknown, at: Place): Promise<{ folder: { list: Entry[]; more?: true }; now: Place } | null> {
+  const { path } = at;
   const all: { name: string; dir: boolean; link: boolean; size?: number }[] = [];
   let more = false;
   for await (const d of await opendir(path, { bufferSize: 500 })) {
@@ -99,12 +102,17 @@ export async function listIn(folder: string, path: string): Promise<{ list: Entr
   for (let i = 0; i < list.length; i += 50) await Promise.all(list.slice(i, i + 50).map(async (e) => {
     if (!e.dir && !e.link) try { const s = await lstat(join(path, e.name)); if (s.isFile()) e.size = s.size; } catch { /* it's gone */ }
   }));
-  return { list: list.map(({ name, dir, size }) => (dir ? { name, dir } : size === undefined ? { name } : { name, size })), ...(more || all.length > ENTRIES ? { more: true } : {}) };
+  const now = await placeIn(folder, asked);
+  return typeof now === "string" || now.path !== at.path || now.id !== at.id ? null : { folder: { list: list.map(({ name, dir, size }) => (dir ? { name, dir } : size === undefined ? { name } : { name, size })), ...(more || all.length > ENTRIES ? { more: true } : {}) }, now };
 }
-export async function readStart(path: string, most: number): Promise<Buffer> {
-  const f = await open(path, "r");
+/** The beginning of a file that placeIn found. Null: something else has taken its place, such as a link that leads out. */
+export async function readStart(at: Place, most: number): Promise<Buffer | null> {
+  // (Without waiting, if it's a pipe by now. Windows has no such thing.)
+  const f = await open(at.path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
-    const b = Buffer.alloc(Math.min(most, (await f.stat()).size));
+    const s = await f.stat();
+    if (marks(s).id !== at.id) return null;
+    const b = Buffer.alloc(Math.min(most, s.size));
     let n = 0;
     while (n < b.length) { const { bytesRead } = await f.read(b, n, b.length - n, n); if (bytesRead === 0) break; n += bytesRead; }
     return b.subarray(0, n);
@@ -151,13 +159,13 @@ export class Browse {
     if (typeof at === "string") { this.none(to, l, at); return; }
     if (at.stamp === l.stamp) return;
     if (at.dir) {
-      const folder = await listIn(this.o.root(), at.path);
-      if (here()) { this.other(l, at.stamp); this.o.say({ t: "file", to, folder }); }
+      const got = await listIn(this.o.root(), l.path, at);
+      if (got && here()) { this.other(l, at.stamp); this.o.say({ t: "file", to, folder: got.folder }); }
       return;
     }
     if (keepsSecrets(at.path)) { this.none(to, l, "secret", at); return; }
-    const bytes = await readStart(at.path, TEXT + 1);
-    if (!here()) return;
+    const bytes = await readStart(at, TEXT + 1);
+    if (!bytes || !here()) return;
     if (isPicture(bytes)) {
       if (at.size > PICTURE) { this.none(to, l, "large", at); return; }
       this.other(l, at.stamp);
@@ -210,6 +218,6 @@ export class Browse {
     if (at.dir) return "other";
     if (keepsSecrets(at.path)) return "secret";
     if (at.size > PICTURE) return "large";
-    try { const b = await readStart(at.path, PICTURE); return isPicture(b) ? b : "other"; } catch (e) { return why(e); }
+    try { const b = await readStart(at, PICTURE); return !b ? "failed" : isPicture(b) ? b : "other"; } catch (e) { return why(e); }
   }
 }

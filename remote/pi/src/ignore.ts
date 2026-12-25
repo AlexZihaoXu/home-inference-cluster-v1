@@ -1,12 +1,13 @@
 // What a .gitignore says, as git reads it (gitignore(5)). Its patterns come from whoever wrote the project, so they're never made
-// into a regular expression that could take for ever: a pattern costs at most its length times that of the name.
+// into a regular expression that could take for ever: a pattern costs at most its length times that of the name, and there's an end to
+// the length of all of them together.
 
-const RULES = 1000, LONGEST = 1000;
+const LONGEST = 1000, ALL = 32_000;
 
 type Test = (s: string) => boolean;
 interface Rule { /** With "!": it isn't left out after all. */ not: boolean; dir: boolean; /** Of the last name only. */ name?: Test; /** Of the whole path, step by step; null is "**". */ path?: (Test | null)[] }
-/** The rules of one file, and of those in the folders above. `deep`: how many steps down its folder is. */
-export interface Rules { list: Rule[]; deep: number; up: Rules | undefined }
+/** The rules of one file, and of those in the folders above. `deep`: how many steps down its folder is. `size`: the length of all these patterns. */
+export interface Rules { list: Rule[]; deep: number; up: Rules | undefined; size: number }
 
 /** Whether all of `s` fits `p`, where a null of `p` stands for any number of them. */
 function fits<S, P>(s: ArrayLike<S>, p: readonly (P | null)[], one: (s: S, p: P) => boolean): boolean {
@@ -25,7 +26,7 @@ function fits<S, P>(s: ArrayLike<S>, p: readonly (P | null)[], one: (s: S, p: P)
 const NAMED: Record<string, string> = { digit: "\\d", space: "\\s", alpha: "a-zA-Z", alnum: "a-zA-Z0-9", upper: "A-Z", lower: "a-z", xdigit: "0-9a-fA-F", punct: "!-\\/:-@\\[-`{-~", blank: " \\t" };
 /** One name of a pattern. Undefined: it can't fit anything. */
 function nameTest(p: string): Test | undefined {
-  const all: (Test | null)[] = [];
+  const all: (string | Test | null)[] = [];
   let plain = "";
   for (let i = 0; i < p.length; i++) {
     const c = p[i]!;
@@ -45,19 +46,19 @@ function nameTest(p: string): Test | undefined {
     const lit = c === "\\" ? p[++i] : c;
     if (lit === undefined) return undefined;
     plain += lit;
-    all.push((s) => s === lit);
+    all.push(lit);
   }
   // Nearly all are like these.
   if (plain.length === all.length) return (s) => s === plain;
   if (all[0] === null && plain.length === all.length - 1) return (s) => s.endsWith(plain);
-  return (s) => fits(s, all, (c, t: Test) => t(c));
+  return (s) => fits(s, all, (c, t: string | Test) => (typeof t === "string" ? c === t : t(c)));
 }
 
 /** The rules of a file, on top of those above it. */
 export function rulesOf(text: string, deep: number, up: Rules | undefined): Rules {
   const list: Rule[] = [];
-  for (const line of text.replace(/^\ufeff/, "").split(/\r?(?:\n|$)/).slice(0, 10 * RULES)) {
-    if (list.length >= RULES) break;
+  let size = up?.size ?? 0;
+  for (const line of text.replace(/^\ufeff/, "").split(/\r?(?:\n|$)/)) {
     if (line === "" || line.startsWith("#") || line.length > LONGEST) continue;
     // Spaces at the end don't count, but for one after "\".
     let p = line.replace(/(\\.)|( +)$/gs, (_, kept?: string) => kept ?? "");
@@ -66,6 +67,8 @@ export function rulesOf(text: string, deep: number, up: Rules | undefined): Rule
     const dir = p.endsWith("/");
     if (dir) p = p.slice(0, -1);
     if (p === "") continue;
+    if (size + p.length > ALL) break;
+    size += p.length;
     if (!p.includes("/")) {
       const name = nameTest(p);
       if (name) list.push({ not, dir, name });
@@ -77,7 +80,7 @@ export function rulesOf(text: string, deep: number, up: Rules | undefined): Rule
     if (steps.at(-1) === "**") path.push(() => true);
     list.push({ not, dir, path: path as (Test | null)[] });
   }
-  return { list, deep, up };
+  return { list, deep, up, size };
 }
 
 /** Whether git leaves this out. Of what is in a folder that is left out nobody asks. */

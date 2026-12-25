@@ -169,14 +169,15 @@ secrets are hidden as everywhere. Looks at files and at commands count together,
 The page says with each click which are open now; what stays open isn't sent again. For a folder: `fresh` begins with nothing; `list` has the entries that are new or different and `gone` the names that went; `more` as above; `none` is why there's nothing.
 A page sorts them itself, as pi does. A message has about 64 KB, so a large folder comes in several; all open folders of a page together have at most 20,000 entries, and what is over that is `more`.
 pi asks the disk once a second with one question (`stat`) for each folder, whoever has it open, and reads only those that changed: for 200 folders that's about 10 ms of a processor a second, and never more than a tenth of the
-time on a slow disk. After reading a folder it looks once more whether it's still the same one: if a link took its place meanwhile, nothing of it is told.
+time on a slow disk. After reading a folder it looks once more whether it's still the same one: if a link took its place meanwhile, nothing of it is told. (A file is only read if it's the very one that was found in the folder.)
+Reading counts 50 and the entries for each folder: 50,000 at once, then 20,000 a second, so whoever opens and closes folders without end doesn't keep the computer busy. A pi that can't read as fast as folders are opened only hears of the last ones.
 
 **Finding files** (`remote/pi/src/find.ts`): each word has to be somewhere in the path, large or small letters are the same, and the best come first: the name itself, its beginning, the beginning of a word in it, a part of it, then its folders. The answer
 has at most 100 paths of files, relative to the session's folder. pi walks through the folder once and keeps the names for 10 s, as people type one letter after the other; it stops after 4 s, 100,000 files or 20,000 folders (`more`), or half a
-second after nobody waits any more. It doesn't go into `.git`, `node_modules`, `dist`, `build`, `target`, `.gradle`, `venv` and the like, nor into folders for keys, nor over links, and leaves out what the `.gitignore` files in the session's folder say
-(`remote/pi/src/ignore.ts`, as git reads them; those above it and git's own settings aren't asked). Each path that is told was looked at just before: a file, and in the folder. At most 3 at a time in a session: another one calls off the oldest.
+second after nobody waits any more. Then it looks for the best for at most 4 s. It doesn't go into `.git`, `node_modules`, `dist`, `build`, `target`, `.gradle`, `venv` and the like, nor into folders for keys, nor over links, and leaves out what the `.gitignore` files in the session's folder say
+(`remote/pi/src/ignore.ts`, as git reads them, up to 32,000 characters of patterns for a folder; those above it and git's own settings aren't asked). Each path that is told was looked at just before: a file, and in the folder. At most 3 at a time in a session: another one calls off the oldest.
 
-**A package before 1.13.0** has neither. The server answers 501, and the page looks at 4 folders at a time instead, which take turns; there's no search.
+**A package before 1.13.0** has neither. The server answers 501, and the page looks at 4 folders at a time instead, which take turns: one that was just opened at once, the others every 3 s; there's no search.
 
 **Pictures** (PNG, JPEG, GIF, WebP, AVIF, at most 20 MB) of the folder, and those of the conversation: what was sent in a message or what a tool gave the model, exactly as the model got it, wherever it was from. The page asks
 for one, the server tells pi a place, pi brings it with its key, and the page has it: in memory only, checked by its first bytes on both sides, and gone at once.

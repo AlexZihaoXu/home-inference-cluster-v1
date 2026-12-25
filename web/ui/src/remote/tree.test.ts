@@ -26,6 +26,12 @@ describe("what the stream says of the folders", () => {
     expect(followable(Array.from({ length: 300 }, (_, i) => `d${i}`))).toHaveLength(200);
     expect(followable(Array.from({ length: 100 }, () => "x".repeat(2000)))).toHaveLength(50);
   });
+  test("one path that is too long doesn't stop the others", () => expect(followable(["a", "x".repeat(2001), "b"])).toEqual(["a", "b"]));
+  test("no more than a thousand of a folder, whatever is said", () => {
+    let f: Folders = new Map();
+    for (let n = 0; n < 5; n++) f = toldFolders(f, [{ path: "", list: Array.from({ length: 1000 }, (_, i) => ({ name: `${n}-${i}` })) }]);
+    expect(f.get("")!.list).toHaveLength(1000);
+  });
   test("whose turn it is", () => {
     const seen = new Map([["", 3], ["a", 1], ["b", 2]]);
     expect([nextTurn(["", "a", "b", "c"], new Set(), seen), nextTurn(["", "a", "b"], new Set(["a"]), seen), nextTurn(["a"], new Set(["a"]), seen)]).toEqual(["c", "b", undefined]);
@@ -113,9 +119,25 @@ describe("following", () => {
     expect(told.slice(0, 3)).toEqual([{ path: "", fresh: true, list: [{ name: "a", dir: true }], more: undefined }, { path: "a", none: "denied" }, { path: "b", fresh: true, list: [], more: true }]);
     f.open(["b"]);
     expect(paths()).toEqual(["b", ""]);
+    // One that nobody has seen doesn't wait for its turn, also when it was closed and is opened again.
+    say("", { folder: { list: [] } });
+    f.open(["b", "f", "g", "h"]);
+    for (const p of ["f", "g"]) say(p, { folder: { list: [] } });
+    expect(paths()).toEqual(["", "f", "g", "h"]);
+    say("h", { folder: { list: [] } });
+    f.open(["b", "f", "g", "h", "a"]);
+    expect(paths()).toEqual(["f", "g", "h", "a"]);
+    f.open(["b"]);
     // Much later the package may be a newer one.
     setSystemTime(Date.now() + 60_000);
     live()[0]!.onBreak!();
     expect(live().map((s) => s.url)).toEqual(["/api/remote/s/tree"]);
+  });
+
+  test("an older package and many folders: it leaves some of what a person can ask for to the others", () => {
+    f.open(Array.from({ length: 150 }, (_, i) => `d${i}`));
+    streams[0]!.onRefused!(501, "update");
+    for (let i = 1; i < streams.length; i++) if (!streams[i]!.over) streams[i]!.on("file", { folder: { list: [] } });
+    expect([streams.length - 1, live().length]).toEqual([30, 4]);
   });
 });

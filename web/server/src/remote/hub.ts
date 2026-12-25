@@ -69,6 +69,10 @@ class Conn {
     this.heard = this.said = clock();
     this.meter = new Meter(clock);
   }
+  /** pi hasn't read what it was sent. */
+  get full(): boolean {
+    return (this.ws?.getBufferedAmount() ?? 0) > 64 * 1024;
+  }
   say(m: object) {
     if (this.over || !this.ws) return;
     this.said = this.clock();
@@ -97,7 +101,7 @@ class Viewer {
 export type Seen = { program: string } | { path: string } | { tree: string; open: readonly string[] };
 /** The message that pi sends it with. */
 const saidOf = (s: Seen) => ("program" in s ? "out" : "path" in s ? "file" : "tree");
-interface Look { /** Of what pi sends it now; a new one each time it begins again. */ id: string; what: Seen; behind: number; timer?: ReturnType<typeof setTimeout>; out: Outbox }
+interface Look { /** Of what pi sends it now; a new one each time it begins again. */ id: string; what: Seen; behind: number; timer?: ReturnType<typeof setTimeout>; /** pi will hear of other folders. */ later?: ReturnType<typeof setTimeout>; out: Outbox }
 
 class Room {
   conn: Conn | null = null;
@@ -426,8 +430,17 @@ export class Hub {
     const l = [...(room?.looks ?? [])].find((l) => "tree" in l.what && l.what.tree === tree);
     if (!room || !l) return false;
     l.what = { tree, open };
-    if (l.id) this.tell(room, l); // else it's told when it begins again
+    this.tellLast(room, l);
     return true;
+  }
+
+  /** Only what is open last counts, so to a pi that can't read that fast nothing in between is sent. */
+  private tellLast(room: Room, l: Look) {
+    if (!room.conn?.full) return void (l.id && this.tell(room, l)); // without an id it's told when it begins again
+    l.later ??= setTimeout(() => this.guarded(() => {
+      l.later = undefined;
+      if (room.looks.has(l)) this.tellLast(room, l);
+    }), 100);
   }
 
   private ask(room: Room, l: Look) {
@@ -664,12 +677,14 @@ export class Hub {
         room.commands.delete(id);
         resolve(o);
       };
-      const timer = setTimeout(() => done("late"), m.files || m.t === "give" ? this.times.filesMs : this.times.answerMs);
+      const callOff = (o: Outcome) => {
+        done(o);
+        conn.say({ t: "unlook", id });
+      };
+      const timer = setTimeout(() => (off ? callOff("late") : done("late")), m.files || m.t === "give" ? this.times.filesMs : this.times.answerMs);
       room.commands.set(id, done);
       off?.addEventListener("abort", () => {
-        if (room.commands.get(id) !== done) return;
-        done("many");
-        conn.say({ t: "unlook", id });
+        if (room.commands.get(id) === done) callOff("many");
       }, { once: true });
       conn.say({ ...m, id });
     });

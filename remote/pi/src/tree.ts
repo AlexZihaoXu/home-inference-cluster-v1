@@ -16,6 +16,8 @@ const REST = 9;
 const GATHER = 15, PACE = 120, PART = 64 * 1024;
 /** Pages, the open folders of each, and entries in all of them together. */
 const TREES = 4, OPEN = 200, ALL = 20_000;
+/** Reading a folder costs EACH and its entries: so much at once, then so much a second. Whoever opens others all the time waits. */
+const EACH = 50, AT_ONCE = 50_000, A_SECOND = 20_000;
 /** A folder that was changed just before it was read is read once more: the time of a second change may be the same. */
 const EARLY = 2500;
 
@@ -41,6 +43,9 @@ export class Trees {
   /** Nobody has looked at these yet. */
   private readonly anew = new Set<string>();
   private running = false;
+  /** What reading cost lately, as of `readAt`. */
+  private lately = 0;
+  private readAt = 0;
   private wake: (() => void) | undefined;
   private telling: ReturnType<typeof setTimeout> | undefined;
   constructor(o: TreeOptions) { this.o = o; }
@@ -84,10 +89,14 @@ export class Trees {
     this.running = true;
     let round: string[] = [], began: number | undefined, next = 0;
     while (this.trees.size > 0) {
+      const now = performance.now();
+      this.lately = Math.max(0, this.lately - (now - this.readAt) / 1000 * A_SECOND);
+      this.readAt = now;
+      if (this.lately > AT_ONCE) { await this.sleep((this.lately - AT_ONCE) / A_SECOND * 1000); continue; }
       // One that was just opened goes first.
       const [first] = this.anew, path = first ?? round.pop();
       if (path !== undefined) { this.anew.delete(path); await this.check(path); continue; }
-      const now = performance.now(), every = this.o.every ?? EVERY;
+      const every = this.o.every ?? EVERY;
       if (began !== undefined) { next = Math.max(began + every, now + (now - began) * REST); began = undefined; }
       if (now < next) { await this.sleep(next - now); continue; }
       began = now;
@@ -122,10 +131,9 @@ export class Trees {
       const at = await placeIn(root, path);
       if (typeof at === "string") return { why: at };
       if (!at.dir) return { why: "other" };
-      const { list, more = false } = await listIn(root, at.path);
-      // Something else may have taken its place in between, such as a link that leads out: then this isn't told.
-      const still = await placeIn(root, path);
-      if (typeof still !== "string" && still.path === at.path && still.id === at.id) return { id: at.id, stamp: at.stamp, early: still.stamp !== at.stamp || Math.abs(Date.now() - at.at) < EARLY, list, more };
+      const got = await listIn(root, path, at);
+      this.lately += EACH + (got?.folder.list.length ?? 0);
+      if (got) return { id: at.id, stamp: at.stamp, early: got.now.stamp !== at.stamp || Math.abs(Date.now() - at.at) < EARLY, list: got.folder.list, more: got.folder.more ?? false };
     }
     return { why: "failed" };
   }
