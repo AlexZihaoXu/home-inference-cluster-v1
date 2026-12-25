@@ -1,6 +1,7 @@
 // The nodes' keys at rest. They are encrypted (AES-256-GCM, a random nonce each time) with this server's own key, which
 // lies in a file of its own: a copy of the database alone gives none of them away. Which node and which kind of key it is
-// goes into the encryption too, so a value moved to another row doesn't open.
+// goes into the encryption too, so a value moved to another row doesn't open. The key that signs notifications ("push", of no node)
+// is kept in the same way (notifications/store.ts).
 
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, statSync, writeSync } from "node:fs";
@@ -8,6 +9,7 @@ import { dirname } from "node:path";
 
 export const KEY_KINDS = ["inference", "admin", "web"] as const;
 export type KeyKind = (typeof KEY_KINDS)[number];
+type Sealed = KeyKind | "push";
 /** A node's keys, readable. */
 export type Keys = Partial<Record<KeyKind, string>>;
 
@@ -46,9 +48,9 @@ export class KeyBox {
     return { box: new KeyBox(Buffer.from(text, "base64url")), made: false };
   }
 
-  private bound = (node: string, kind: KeyKind) => Buffer.from(`inference-v1 node key\0${node}\0${kind}`);
+  private bound = (node: string, kind: Sealed) => Buffer.from(`inference-v1 node key\0${node}\0${kind}`);
 
-  seal(node: string, kind: KeyKind, secret: string): string {
+  seal(node: string, kind: Sealed, secret: string): string {
     const nonce = randomBytes(NONCE);
     const c = createCipheriv("aes-256-gcm", this.key, nonce, { authTagLength: TAG });
     c.setAAD(this.bound(node, kind));
@@ -56,7 +58,7 @@ export class KeyBox {
   }
 
   /** Null: not sealed with this key, for this node, as this kind; or changed since. */
-  unseal(node: string, kind: KeyKind, sealed: string): string | null {
+  unseal(node: string, kind: Sealed, sealed: string): string | null {
     if (!sealed.startsWith(VERSION)) return null;
     const raw = Buffer.from(sealed.slice(VERSION.length), "base64url");
     if (raw.length < NONCE + TAG) return null;

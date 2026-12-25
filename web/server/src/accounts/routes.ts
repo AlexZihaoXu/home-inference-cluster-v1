@@ -86,6 +86,8 @@ export interface AccountDeps {
   google: { allowed: AllowedPeople; keys: GoogleKeys; /** The time of day. */ now: () => number } | null;
   /** ms, never set back. */
   clock: () => number;
+  /** What this browser keeps when its session is replaced: its notifications. Called before, and what it returns with the new session. */
+  carryOver(session: string): (next: string) => void;
   /** Sessions have ended: close their streams. */
   sessionsEnded(): void;
   /** Stops the replies being written for someone. */
@@ -102,10 +104,11 @@ export function accountRoutes(d: AccountDeps): Route[] {
   const throttle = new Throttle(d.clock);
 
   /** Signs in on this browser. A session it already has ends. */
-  function enter(c: Call, user: UserRow, status = 200): Response {
+  function enter(c: Call, user: UserRow, status = 200, begun: (session: string) => void = () => {}): Response {
     const old = accounts.session(cookie.read(c.req));
     if (old) accounts.endSession(old.session);
     const token = accounts.startSession(user.id);
+    begun(accounts.session(token)!.session);
     d.sessionsEnded();
     return json({ user: me(user) }, status, { "Set-Cookie": cookie.header(token) });
   }
@@ -301,8 +304,9 @@ export function accountRoutes(d: AccountDeps): Route[] {
       const nextHash = await passwords.hash(next);
       who.check();
       if (accounts.passwordHash(who.user.id) !== hash) throw new HttpError(409, "The password was changed elsewhere just now.");
+      const carry = d.carryOver(who.session);
       accounts.setPassword(who.user.id, nextHash); // ends all sessions, this one gets a new token
-      return enter(c, accounts.user(who.user.id)!);
+      return enter(c, accounts.user(who.user.id)!, 200, carry);
     })),
 
     signedIn("POST", "/api/account/sign-out-everywhere", (_c, who) => {

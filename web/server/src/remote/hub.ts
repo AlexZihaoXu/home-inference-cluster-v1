@@ -49,6 +49,10 @@ export interface HubDeps {
   refused(key: string): string | null;
   /** Whose key it is, for pi: a permission is for one person. */
   person(id: string): { id: string; name: string };
+  /** What a session is doing now, also right after its connection began (again); and that it isn't shared any more. They only take note
+   * of it (notifications/). */
+  heard?(user: string, row: string, state: check.State): void;
+  over?(row: string): void;
   /** ms, never set back. */
   clock: () => number;
   times?: Partial<Times>;
@@ -255,6 +259,7 @@ export class Hub {
     c.say({ t: "watching", n: room.viewers.size });
     for (const v of room.viewers) if (v.phase !== "behind") this.begin(room, v);
     this.touch(room);
+    this.d.heard?.(user, row.id, room.state);
   }
 
   /** Ends a connection and says why. Without `retry` pi doesn't come back. */
@@ -292,6 +297,7 @@ export class Hub {
   }
 
   private gone(room: Room, why: Gone) {
+    if (why !== "lost") this.d.over?.(room.id);
     for (const v of [...room.viewers]) {
       if (v.phase !== "behind") {
         v.phase = "asked";
@@ -323,7 +329,8 @@ export class Hub {
         if (!s) return;
         room.state = s;
         this.toViewers(room, "state", s);
-        return this.touch(room);
+        this.touch(room);
+        return this.d.heard?.(room.user, room.id, s);
       }
       case "facts": {
         room.facts = check.facts(m, room.facts);

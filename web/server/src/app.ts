@@ -39,6 +39,10 @@ import { NodePool } from "./nodes/pool.ts";
 import { nodeRoutes } from "./nodes/routes.ts";
 import { KeyBox } from "./nodes/secrets.ts";
 import { NodeStore } from "./nodes/store.ts";
+import { Notifications } from "./notifications/notifications.ts";
+import type { PushFetch } from "./notifications/outgoing.ts";
+import { notificationKeyRoutes, notificationRoutes } from "./notifications/routes.ts";
+import { NotificationStore } from "./notifications/store.ts";
 import { pictureRef, type Pictures } from "./nodes/threads.ts";
 import { Outside, REFUSED } from "./outside/api.ts";
 import type { Quiet } from "./outside/answer.ts";
@@ -96,6 +100,7 @@ export interface App {
   remote: Hub;
   /** Files on their way to pi. */
   carry: Carry;
+  notifications: Notifications;
   /** Every route of the API, with who may use it. */
   routes: readonly Route[];
 }
@@ -125,6 +130,7 @@ const csp = (google?: { script: string; connect: string; frame: string }) => [
   "font-src 'self'",
   `connect-src 'self'${google ? ` ${google.connect}` : ""}`,
   `frame-src 'self'${google ? ` ${google.frame}` : ""}`, // only /widget-frame, which app widgets run in (widget-frame.ts); they can't leave it
+  "worker-src 'self'", // the one that shows notifications (ui/public/sw.js)
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
@@ -192,6 +198,8 @@ export function createApp(
     backups?: Backups;
     /** How long remote sessions wait for things. */
     remoteTimes?: Partial<Times>;
+    /** Sends notifications to the browsers' makers (notifications/outgoing.ts). */
+    push?: PushFetch;
     /** How long a question to the person waits for its answer (chat-search/approvals.ts). */
     askMs?: number;
   } = {},
@@ -241,8 +249,16 @@ export function createApp(
     person: (id) => ({ id, name: accounts.user(id)?.name ?? "" }),
     keyOf: (given, address) => outside.keyFor(given, address),
     refused,
+    heard: (user, row, state) => notifications.heard(user, row, state),
+    over: (row) => notifications.over(row),
   });
-  const outside: Outside = new Outside({ config, keys, pool: nodes, models, clock, quiet: opts.quiet, more: [...remoteKeyRoutes({ hub: remote, carry, rows: remoteRows }), ...artifactKeyRoutes({ artifacts, clock, refused })] });
+  const notificationStore = new NotificationStore(store.db, opts.now);
+  const notifications: Notifications = new Notifications({
+    store: notificationStore, box, now: opts.now, fetch: opts.push,
+    site: config.https && config.allowedHosts[0] ? `https://${config.allowedHosts[0]}` : null,
+    session: (user, id) => { const row = remoteRows.get(user, id); return row && remote.view(row); },
+  });
+  const outside: Outside = new Outside({ config, keys, pool: nodes, models, clock, quiet: opts.quiet, more: [...remoteKeyRoutes({ hub: remote, carry, rows: remoteRows }), ...artifactKeyRoutes({ artifacts, clock, refused }), ...notificationKeyRoutes({ notifications, store: notificationStore, rows: remoteRows, live: remote.isLive, clock, refused })] });
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
   // The web tools send their requests through the nodes that have web access switched on and working, else from here.
@@ -1105,7 +1121,7 @@ export function createApp(
 
   const routes: readonly Route[] = [
     ...accountRoutes({
-      config, accounts, cookie, setup, google, clock, sessionsEnded, removeAccount, removeLeftFiles,
+      config, accounts, cookie, setup, google, clock, sessionsEnded, removeAccount, removeLeftFiles, carryOver: (session) => notificationStore.carryOver(session),
       stopReplies: (userId) => accounts.chatIds(userId).forEach((id) => runs.stop(id)),
     }),
 
@@ -1126,6 +1142,7 @@ export function createApp(
       follow,
     }),
 
+    ...notificationRoutes({ notifications, store: notificationStore, clock }),
     ...artifactRoutes({ artifacts, feed: artifactFeed, clock, follow, file: fileState }),
 
     signedIn("GET", "/api/bootstrap", async () => {
@@ -1232,6 +1249,7 @@ export function createApp(
     outside,
     carry,
     remote,
+    notifications,
     websocket: remote.socket,
     accounts,
     runs,
@@ -1298,6 +1316,7 @@ export function createApp(
       photos.shutdown();
       clearInterval(streamCheck);
       remote.shutdown();
+      notifications.shutdown();
       artifactFeed.shutdown();
       runs.shutdown();
       await nodes.shutdown();

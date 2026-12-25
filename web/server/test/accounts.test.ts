@@ -16,6 +16,7 @@ import { migrate } from "../src/db.ts";
 import type { NodeClient } from "../src/llm.ts";
 import { drawPng } from "../src/photos/stub.ts";
 import { Artifacts } from "../src/artifacts/store.ts";
+import { NotificationStore } from "../src/notifications/store.ts";
 import { RemoteRows } from "../src/remote/rows.ts";
 
 const DAY = 86_400_000;
@@ -653,6 +654,8 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "POST /v1/artifacts": { rule: "api-key" },
   "GET /v1/artifacts/:id": { rule: "api-key" },
   "POST /v1/artifacts/:id": { rule: "api-key" },
+  "GET /v1/notifications": { rule: "api-key" },
+  "POST /v1/notifications": { rule: "api-key" },
   "GET /api/chats": { rule: "own-data" },
   "GET /api/chats/search": { rule: "own-data" },
   "POST /api/chats": { rule: "own-data", body: {} },
@@ -723,6 +726,13 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "POST /api/remote/:id/off": { rule: "own-thing", body: {} },
   "DELETE /api/remote/:id": { rule: "own-thing" },
   "DELETE /api/remote/devices/:id": { rule: "own-thing" },
+  // Notifications (notifications.test.ts).
+  "GET /api/notifications": { rule: "own-data" },
+  "PATCH /api/notifications": { rule: "own-data", body: { names: true } },
+  "POST /api/notifications/devices": { rule: "own-data", body: { endpoint: "https://fcm.googleapis.com/x", keys: {}, name: "Phone" } },
+  "DELETE /api/notifications/devices/:id": { rule: "own-thing" },
+  "POST /api/notifications/devices/:id/test": { rule: "own-thing", body: {} },
+  "POST /api/notifications/seen": { rule: "own-data", body: { path: "/", visible: true } },
   "GET /api/admin/people": { rule: "admin" },
   "GET /api/usage": { rule: "own-data" },
   "GET /api/admin/usage": { rule: "admin" },
@@ -763,14 +773,15 @@ describe("every route", () => {
   let apiKey = "";
   let artifact = "";
   let remote = { id: "", device_id: "" };
+  let device = "";
   /** The path and body of a route, filled in with Ada's things. */
   const real = (key: string, body?: object) => {
     const [method, path] = key.split(" ") as [string, string];
-    const id = path.includes("attachments") ? image : path.includes("/api/photos") ? picture : path.includes("/api/shares") ? share.id : path.includes("/remote/devices") ? remote.device_id : path.includes("/api/remote") ? remote.id : path.includes("/api/keys") ? apiKey : path.includes("/api/artifacts") ? artifact : path.includes("/nodes/") ? s.app.nodes.all()[0]!.id : a.id;
+    const id = path.includes("attachments") ? image : path.includes("/api/photos") ? picture : path.includes("/api/shares") ? share.id : path.includes("/remote/devices") ? remote.device_id : path.includes("/api/remote") ? remote.id : path.includes("/api/notifications") ? device : path.includes("/api/keys") ? apiKey : path.includes("/api/artifacts") ? artifact : path.includes("/nodes/") ? s.app.nodes.all()[0]!.id : a.id;
     const query = path.endsWith("search") ? "?q=secret" : path.endsWith("site-icon") ? "?host=example.com" : path.endsWith("/files") ? "?id=x" : path.endsWith("/output") ? "?program=bg-1" : path.endsWith("/photos") ? `?message=${c.messageId}&query=x` : "";
     return { method, path: path.replace(":chat", c.id).replace(":id", id).replace(":n", "0").replace(":person", share.person).replace(":key", apiKey) + query, body: body && JSON.parse(JSON.stringify(body).replace("MESSAGE", c.messageId).replace("FILE", file)) };
   };
-  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "shares", "share_people", "remote_sessions", "api_keys", "artifacts", "artifact_versions", "usage", "usage_lines", "models", "settings", "nodes", "node_changes"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
+  const dump = () => JSON.stringify(["users", "chats", "messages", "attachments", "sign_in_methods", "runs", "files", "photo_sets", "shares", "share_people", "remote_sessions", "push_devices", "notification_settings", "api_keys", "artifacts", "artifact_versions", "usage", "usage_lines", "models", "settings", "nodes", "node_changes"].map((t) => s.app.store.db.query(`SELECT * FROM ${t} ORDER BY 1`).all()));
   const setUp = async () => {
     s = new Site();
     a = await s.admin();
@@ -778,6 +789,9 @@ describe("every route", () => {
     b = await s.guest(a, "Bo");
     c = await a.chat("secret");
     remote = new RemoteRows(s.app.store.db).seenNow(a.id, { id: "d".repeat(32), name: "PC", os: "linux" }, { id: "one", name: "A session", folder: "~" });
+    const devices = new NotificationStore(s.app.store.db);
+    devices.add(a.id, s.app.accounts.session(a.cookie.split("=")[1]!)!.session, { endpoint: "https://fcm.googleapis.com/x", p256dh: "", auth: "" }, "Phone");
+    device = devices.devices(a.id)[0]!.id;
     image = (await a.get(`/api/chats/${c.id}`)).body.messages[0].attachments[0].id;
     const item = { url: "https://example.org/a.png", title: "A", page: "https://example.org/", width: 400, height: 300 };
     picture = s.app.store.addPhotoSet({ chat_id: c.id, message_id: c.messageId, query: "a", items: JSON.stringify([item]) }).id;
@@ -827,12 +841,12 @@ describe("every route", () => {
       const got = await b.ask(q.method, q.path, q.body);
       expect([key, got.status]).toEqual([key, r.rule === "admin" ? 403 : 404]);
       // The same as for something that never was.
-      if (r.rule === "own-thing") expect(got.body).toEqual((await b.ask(q.method, q.path.replace(c.id, "nothing").replace(image, "nothing").replace(picture, "nothing").replace(share.id, "nothing").replace(apiKey, "nothing").replace(artifact, "nothing").replace(remote.id, "nothing").replace(remote.device_id, "nothing"), q.body)).body);
+      if (r.rule === "own-thing") expect(got.body).toEqual((await b.ask(q.method, q.path.replace(c.id, "nothing").replace(image, "nothing").replace(picture, "nothing").replace(share.id, "nothing").replace(apiKey, "nothing").replace(artifact, "nothing").replace(remote.id, "nothing").replace(remote.device_id, "nothing").replace(device, "nothing"), q.body)).body);
     }
     expect(dump()).toBe(before);
     // The owner gets all of them.
     for (const [key, r] of Object.entries(ROUTES)) {
-      if (r.rule !== "own-thing" || /files|remote|approval|DELETE/.test(key)) continue; // (no question waits there: 409)
+      if (r.rule !== "own-thing" || /files|remote|notifications|approval|DELETE/.test(key)) continue; // (no question waits there: 409)
       const q = real(key, r.body);
       const got = await a.raw(q.method, q.path, q.body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(q.body) } : {});
       expect([key, got.ok]).toEqual([key, true]);

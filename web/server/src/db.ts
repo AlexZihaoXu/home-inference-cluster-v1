@@ -10,6 +10,7 @@ import type { FileRow } from "./files/state.ts";
 import type { NewChange } from "./files/tools.ts";
 import { migrateKeys } from "./keys/migration.ts";
 import { migrateNodes } from "./nodes/migration.ts";
+import { migrateNotifications } from "./notifications/migration.ts";
 import { migrateRemote } from "./remote/migration.ts";
 import { migrateArtifactShares, migrateShares } from "./shares/migration.ts";
 import { migrateDisk, migrateRequests, migrateUsage } from "./usage/ledger.ts";
@@ -288,6 +289,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateArtifacts,
   // 24: artifacts can be shared by a link, too.
   migrateArtifactShares,
+  // 25: notifications (notifications/store.ts).
+  migrateNotifications,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */
