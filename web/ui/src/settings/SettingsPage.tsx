@@ -51,7 +51,7 @@ const ADMIN: Section[] = [
   { id: "people", title: "People", Icon: UsersRoundIcon, Body: PeopleSettings },
   { id: "models", title: "Models", Icon: BoxIcon, description: "What the nodes offer. The prices only serve to estimate what the same tokens would have cost elsewhere, also in the past: nobody is charged, and electricity isn't counted.", Body: ModelSettings },
   { id: "nodes", title: "Nodes", Icon: CpuIcon, all: "All nodes", Body: Nodes },
-  { id: "server", title: "Server", Icon: ServerIcon, description: "For everyone here. Changes apply right away.", Body: ServerSettings },
+  { id: "server", title: "Server", Icon: ServerIcon, description: "For everyone here.", Body: ServerSettings },
 ];
 
 const FADE_MS = 160;
