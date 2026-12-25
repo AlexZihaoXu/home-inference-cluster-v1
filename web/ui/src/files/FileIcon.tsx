@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 import type { UploadView } from "@/lib/api";
-import { BinaryIcon, BoxesIcon, FileArchiveIcon, FileCodeIcon, FileTextIcon, FolderIcon, ImageIcon, PanelsTopLeftIcon, ShapesIcon, StickyNoteIcon, TableIcon, Trash2Icon } from "lucide-react";
+import { BinaryIcon, BoxesIcon, FileArchiveIcon, FileCodeIcon, FileTextIcon, FolderIcon, FolderOpenIcon, ImageIcon, PanelsTopLeftIcon, ShapesIcon, StickyNoteIcon, TableIcon, Trash2Icon } from "lucide-react";
 import { useRef } from "react";
 import { kindOf, type Kind } from "./model";
 import { WritingIcon } from "@/components/icons/WritingIcon";
@@ -11,6 +11,12 @@ const ICONS: Record<Kind, typeof FileTextIcon> = { page: PanelsTopLeftIcon, docu
 const byLabel = (u: UploadView) =>
   u.way === "picture" || /picture|icon/i.test(u.label) ? ImageIcon : /archive|gzip|xz|bzip|zstandard/i.test(u.label) ? FileArchiveIcon : /pdf|document|slides|book/i.test(u.label) ? FileTextIcon
     : /workbook|spreadsheet|table/i.test(u.label) ? TableIcon : /program|app|package/i.test(u.label) ? BoxesIcon : BinaryIcon;
+
+/** A file's icon alone, for rows with little room. */
+export function FileGlyph({ path, folder, open, picture, className }: { path: string; folder?: boolean; open?: boolean; picture?: boolean; className?: string }) {
+  const Icon = folder ? (open ? FolderOpenIcon : FolderIcon) : picture ? ImageIcon : ICONS[kindOf(path)];
+  return <Icon className={className} strokeWidth={1.75} aria-hidden />;
+}
 
 /** A file's icon on its tile. `busy`: it's being written; then a pen writes in its place. */
 export function FileTile({ path, upload, folder, busy, trash, small }: { path: string; upload?: UploadView; folder?: boolean; busy?: boolean; trash?: boolean; small?: boolean }) {

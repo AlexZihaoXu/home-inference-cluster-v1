@@ -25,26 +25,59 @@ export function PanelPlace({ children }: { children: ReactNode }) {
   );
 }
 
-// A page that was reloaded while something covered it: that entry of the browser's history has nothing to close.
-if (typeof window !== "undefined" && (window.history.state as { layer?: boolean } | null)?.layer) window.history.back();
+// What covers the phone's screen, one above the other. Each has an entry in the browser's history, which holds how many there are.
+const layers: Array<{ level: number; close: () => void }> = [];
+const inHistory = () => Number((window.history.state as { layer?: number } | null)?.layer ?? 0);
+let settling = false;
+/** Once everything that opens or closes together has done so. */
+function settle() {
+  if (settling) return;
+  settling = true;
+  queueMicrotask(() => {
+    settling = false;
+    const more = inHistory() - layers.length;
+    if (more > 0) window.history.go(-more);
+    for (let n = inHistory(); n < layers.length; ) window.history.pushState({ layer: ++n }, "");
+  });
+}
+if (typeof window !== "undefined") {
+  // A page that was reloaded while something covered it: those entries have nothing to close.
+  if (inHistory()) window.history.go(-inHistory());
+  window.addEventListener("popstate", () => {
+    while (layers.length > inHistory()) layers.pop()!.close();
+  });
+}
 
-/** While something covers the phone's screen, the browser's Back closes it instead of leaving the chat. */
-function useBackCloses(active: boolean, close: () => void) {
+/** While something covers the phone's screen, the browser's Back closes it instead of leaving the chat. `level`: what lies above
+ * something else that covers it closes first. */
+export function useBackCloses(active: boolean, close: () => void, level = 0) {
   const cb = useRef(close);
   cb.current = close;
   useEffect(() => {
     if (!active) return;
-    window.history.pushState({ layer: true }, "");
-    let popped = false;
-    const on = () => {
-      popped = true;
-      cb.current();
-    };
-    window.addEventListener("popstate", on);
+    const mine = { level, close: () => cb.current() };
+    layers.push(mine);
+    layers.sort((a, b) => a.level - b.level);
+    settle();
     return () => {
-      window.removeEventListener("popstate", on);
-      if (!popped && (window.history.state as { layer?: boolean } | null)?.layer) window.history.back();
+      const at = layers.indexOf(mine);
+      if (at < 0) return;
+      layers.splice(at, 1);
+      settle();
     };
+  }, [active, level]);
+}
+
+/** What Escape does before it closes a panel that covers everything: true when there was something. */
+const before: Array<() => boolean> = [];
+export function useBeforeEscape(active: boolean, act: () => boolean) {
+  const cb = useRef(act);
+  cb.current = act;
+  useEffect(() => {
+    if (!active) return;
+    const mine = () => cb.current();
+    before.push(mine);
+    return () => void before.splice(before.indexOf(mine), 1);
   }, [active]);
 }
 
@@ -94,6 +127,7 @@ export function PanelHost({ open, label, onClose, children }: { open: boolean; l
           <Dialog.Content
             aria-describedby={undefined}
             className="file-cover"
+            onEscapeKeyDown={(e) => before.at(-1)?.() && e.preventDefault()}
             onOpenAutoFocus={(e) => {
               // The panel itself, not its first button, whose tooltip would pop up.
               e.preventDefault();
@@ -147,10 +181,14 @@ function Side({ open, label, room, children }: { open: boolean; label: string; r
   );
 }
 
-function Handle({ width, min, max, onWidth }: { width: number; min: number; max: number; onWidth: (w: number) => void }) {
+/** At the left edge of what it's in. `before`: it's for what is on the other side of that edge. */
+export function Handle({ width, min, max, label = "Resize panel", before, onWidth }: { width: number; min: number; max: number; label?: string; before?: boolean; onWidth: (w: number) => void }) {
+  const grow = before ? -1 : 1;
   const start = useRef<{ x: number; w: number } | null>(null);
+  const [drags, setDrags] = useState(false);
   const stop = () => {
     start.current = null;
+    setDrags(false);
     document.documentElement.classList.remove("panel-resizing");
   };
   useEffect(() => stop, []);
@@ -158,26 +196,28 @@ function Handle({ width, min, max, onWidth }: { width: number; min: number; max:
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize panel"
+      aria-label={label}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}
       tabIndex={0}
       className="file-handle"
+      data-drags={drags || undefined}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.preventDefault();
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
         start.current = { x: e.clientX, w: width };
+        setDrags(true);
         // The frame beside it would take the pointer.
         document.documentElement.classList.add("panel-resizing");
       }}
-      onPointerMove={(e) => start.current && onWidth(start.current.w + start.current.x - e.clientX)}
+      onPointerMove={(e) => start.current && onWidth(start.current.w + grow * (start.current.x - e.clientX))}
       onPointerUp={stop}
       onPointerCancel={stop}
       onKeyDown={(e) => {
-        if (e.key === "ArrowLeft") onWidth(width + 16);
-        if (e.key === "ArrowRight") onWidth(width - 16);
+        if (e.key === "ArrowLeft") onWidth(width + 16 * grow);
+        if (e.key === "ArrowRight") onWidth(width - 16 * grow);
       }}
     />
   );

@@ -28,7 +28,7 @@ interface Menu { lines: (Item: Item, Separator: ComponentType) => ReactNode; onO
 const Around = createContext<{ menu: Menu; large: boolean } | null>(null);
 
 /** Closes the open menu, as Escape does: the menus can't be told in another way. */
-const closeMenu = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+export const closeMenu = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
 /**
  * `about`: null has no menu, and no menu of the browser's either. `open`: whether it's shown; null when it can't be.

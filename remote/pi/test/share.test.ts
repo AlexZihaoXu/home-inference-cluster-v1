@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Browse } from "../src/browse.ts";
+import { Finder } from "../src/find.ts";
+import { Trees } from "../src/tree.ts";
 import { Feed } from "../src/feed.ts";
 import { Link, type Socket } from "../src/link.ts";
 import { plainText, type Block } from "../src/look.ts";
@@ -25,6 +27,7 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
   const feed = new Feed({ say: (m) => s.say(m), branch: () => [{ type: "message", id: "1", parentId: null, timestamp: "", message: { role: "user", timestamp: 1, content: "hi" } }], secrets: () => [KEY] });
   const programs = new Programs(), watch = new Watch({ programs, say: (m) => s.say(m), open: () => feed.open, secrets: () => [KEY], stop: (p) => programs.stop(p, "stopped") });
   const browse = new Browse({ root: () => dir, say: (m) => s.say(m), secrets: () => [KEY], every: 20, pace: 5 });
+  const tree = new Trees({ root: () => dir, say: (m) => s.say(m), every: 20, pace: 5 }), finder = new Finder({ root: () => dir });
   const host: Host = {
     session: { id: "s1", name: () => "A name", folder: "/work/shop" }, now: () => ({ state: "idle", since: 5, ended: "done" }),
     facts: () => ({ model: "M", level: "high", context: { used: 1, size: 2 }, name: "A name" }),
@@ -32,7 +35,7 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
     run: (t) => { if (!t.startsWith("/")) return undefined; did.push(`run ${t}`); return t === "/bad" ? Promise.reject(new Error("x")) : Promise.resolve(t === "/settings" ? { why: "inpi" } : {}); }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, interrupt: () => { did.push("interrupt"); }, rename: (n) => { did.push(`name ${n}`); },
     show: (b: Block | undefined) => { seen.push(b ? plainText(b) : "-"); }, changed: () => {}, ended: (b) => { did.push("ended"); seen.push(plainText(b)); void s.close("off"); },
   };
-  s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, watch, browse, host, ...more });
+  s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, watch, browse, tree, finder, host, ...more });
   open.push(s);
   return { s, waits, did, seen, folders, computer, feed, programs, answer: async (m: Record<string, unknown>) => { const a = server.until((x) => x.t === "ack"); server.say(m); return a; } };
 }
@@ -81,7 +84,7 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   expect(did.at(-1)).toBe("send a bred[2J2J\tc\nde");
   expect(await answer({ t: "answer", id: "6z", item: "q", text: "\u001b[2Jorders\u0007" })).toMatchObject({ ok: true });
   expect(did.at(-1)).toBe('answer q {"text":"orders"}');
-  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands", "files", "browse", "interrupt"], 0]);
+  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands", "files", "browse", "tree", "interrupt"], 0]);
   expect(await answer({ t: "send", id: "c1", text: "/compact\u001b[2J" })).toEqual({ t: "ack", id: "c1", ok: true, ran: true });
   expect(did.at(-1)).toBe("run /compact");
   expect(await answer({ t: "send", id: "c2", text: "/settings" })).toMatchObject({ ok: false, why: "inpi" });
@@ -100,6 +103,28 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   server.say({ t: "off", id: "8" });
   expect(await bye).toEqual({ t: "bye", why: "off" });
   expect(did.at(-1)).toBe("ended");
+});
+
+test("the files of its folder: a tree that opens and closes folders, and a search; both end with the page", async () => {
+  const { s, answer } = share();
+  while (!s.up) await sleep(5);
+  mkdirSync(join(dir, "src/deep"), { recursive: true });
+  writeFileSync(join(dir, "src/deep/Button.tsx"), "x");
+  const told = (path: string) => server.until((m) => m.t === "tree" && m.to === "t" && m.folders.some((f: any) => f.path === path));
+  let next = told("");
+  server.say({ t: "tree", id: "t", open: [] });
+  expect((await next).folders).toEqual([{ path: "", fresh: true, list: expect.arrayContaining([{ name: "src", dir: true }]) }]);
+  next = told("src");
+  server.say({ t: "tree", id: "t", open: ["src"] });
+  expect((await next).folders).toEqual([{ path: "src", fresh: true, list: [{ name: "deep", dir: true }] }]);
+  expect(await answer({ t: "find", id: "f1", words: "but" })).toEqual({ t: "ack", id: "f1", ok: true, hits: ["src/deep/Button.tsx"], more: false });
+  // The connection breaks off: nobody looks any more.
+  server.say({ t: "unlook", id: "t" });
+  await sleep(50);
+  const before = server.heard.length;
+  writeFileSync(join(dir, "src/new.ts"), "");
+  await sleep(80);
+  expect(server.heard.slice(before).filter((m) => m.t === "tree")).toEqual([]);
 });
 
 test("a message with files: they're fetched with the key and saved, or nothing arrives", async () => {

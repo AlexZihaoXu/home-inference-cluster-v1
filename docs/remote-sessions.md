@@ -40,7 +40,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped).
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0.
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -58,8 +58,9 @@ pi says:
 | `waits` | `list [{text, cut, files}]` | the messages from HIC that pi hasn't begun with, the last 20, `files` as names, since 1.14.0: when a page opens, and when one is added or read. So a page that is loaded anew still shows them |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
 | `file` | `to`, and `folder`, `text`, `picture` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
+| `tree` | `to`, `folders [{path, fresh, list, gone, more, none}]` | what is in the open folders of a tree, then what changes ([below](#tree)) |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
-| `ack` | `id`, `ok`, `ran` (it was a slash command), `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays" \| "files" \| "disk" \| "plain"` | what became of a command; the server has the words for people |
+| `ack` | `id`, `ok`, `ran` (it was a slash command), `hits` and `more` (for `find`), `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays" \| "files" \| "disk" \| "plain"` | what became of a command; the server has the words for people |
 | `bye` | `why: "off" \| "closed"` | before leaving |
 
 The server says:
@@ -78,6 +79,8 @@ The server says:
 | `name` | `id`, `text` | a new name for the session; pi's own name changes. Only if `can` has `name` |
 | `look` / `unlook` | `id`, and `program` with `look` | a page opened or closed the output of a command in the background. Only if `can` has `programs` |
 | `look` | `id`, `path` | a page opened a file or folder ("" is the session's own); `unlook` ends it. Only if `can` has `browse`, as `give` |
+| `tree` | `id`, `open [path]` | these folders are open in a page's tree now, besides the session's own; again with the same `id` when others are. `unlook` ends it. Only if `can` has `tree`, as `find` |
+| `find` | `id`, `words` | files by a part of their name; `unlook` calls it off, and then there is no `ack` |
 | `give` | `id`, `to`, and `path` or `item` and `n` | bring a picture of the folder, or the nth of an item, to `POST /v1/remote/files/TO` |
 | `end` | `id`, `program` | stop that command. The `ack` comes when it has ended |
 | `off` | `id` | end the sharing. |
@@ -161,7 +164,25 @@ line that isn't over is held back while it could be the beginning of a secret, f
 second. `folder {list [{name, dir, size}], more}`: folders first, at most 1,000 entries. `text {from, del, add, size, fresh, whole, cut}` is a change to what the page has: at `from` take out `del` characters and put in `add`;
 `fresh` begins with nothing, `whole` says that it's all there now. Texts come in pieces of 64 KB up to 1 MB (`cut`: the file goes on). `picture {size, v}`: the page fetches it, again when `v` is another one.
 `none {why, size}`: `missing`, `outside`, `secret`, `denied`, `large`, `other` (neither text nor a picture), `failed`. Files that are there to hold secrets (`.env`, `*.pem`, what is in `.ssh` …) aren't shown; in others
-secrets are hidden as everywhere. Looks at files and at commands count together, at most 8.
+secrets are hidden as everywhere. Looks at files and at commands count together, at most 8. Of a link that leads out a list has only the name. A size is as it was when the folder last changed.
+
+<a id="tree"></a>
+**A tree of folders** is one stream for all that are open in a page (`remote/pi/src/tree.ts`): at most 200 besides the session's own, which always is, and 4 such pages of a session, apart from the 8 looks.
+The page says with each click which are open now; what stays open isn't sent again. For a folder: `fresh` begins with nothing; `list` has the entries that are new or different and `gone` the names that went; `more` as above; `none` is why there's nothing.
+A page sorts them itself, as pi does. A message has about 64 KB, so a large folder comes in several; all open folders of a page together have at most 20,000 entries, and what is over that is `more`.
+pi asks the disk once a second with one question (`stat`) for each folder, whoever has it open, and reads only those that changed: for 200 folders that's about 10 ms of a processor a second, and never more than a tenth of the
+time on a slow disk. After reading a folder it looks once more whether it's still the same one: if a link took its place meanwhile, nothing of it is told.
+
+**Finding files** (`remote/pi/src/find.ts`): each word has to be somewhere in the path, large or small letters are the same, and the best come first: the name itself, its beginning, the beginning of a word in it, a part of it, then its folders. The answer
+has at most 100 paths of files, relative to the session's folder. pi walks through the folder once and keeps the names for 10 s, as people type one letter after the other; it stops after 4 s, 100,000 files or 20,000 folders (`more`), or half a
+second after nobody waits any more. It doesn't go into `.git`, `node_modules`, `dist`, `build`, `target`, `.gradle`, `venv` and the like, nor into folders for keys, nor over links, and leaves out what the `.gitignore` files in the session's folder say
+(`remote/pi/src/ignore.ts`, as git reads them; those above it and git's own settings aren't asked). Each path that is told was looked at just before: a file, and in the folder. At most 3 at a time in a session: another one calls off the oldest.
+
+**A package before 1.14.0** has neither. The server answers 501, and the page looks at 2 folders at a time instead, which take turns; there's no search.
+
+**The panel beside a session** (`web/ui/src/remote/Files.tsx`, `Tree.tsx`) has the tree in a column and the open file next to it. Under 560 px, and on a phone, the two take turns: Back and Escape go from the file to the tree, and on a
+phone the next one closes the panel. On top is what pi changed in this session, worked out from its steps, with the lines added and removed. The page also follows the folders of those files, 20 at most, whether they're open or not: a file that isn't
+in the list of its folder any more is marked "Deleted" and can't be opened. (One that was renamed too, as pi's steps don't tell that.) Of more than 300 rows only those in sight are drawn. What is open is remembered while the app is open, not longer.
 
 **Pictures** (PNG, JPEG, GIF, WebP, AVIF, at most 20 MB) of the folder, and those of the conversation: what was sent in a message or what a tool gave the model, exactly as the model got it, wherever it was from. The page asks
 for one, the server tells pi a place, pi brings it with its key, and the page has it: in memory only, checked by its first bytes on both sides, and gone at once.
@@ -181,7 +202,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 ## The page and the server
 
 `GET /api/remote` (rows and which are live), `GET /api/remote/stream` (SSE: rows as they change), `GET /api/remote/:id/stream` (SSE:
-`snap`, `item`, `add`, `state`, `programs`, `commands`, `facts`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `GET /api/remote/:id/file?path=PATH` (SSE: `file`, `gone`), `GET /api/remote/:id/picture?path=PATH` or `?item=ITEM&n=N`, `POST /api/remote/:id/{send,answer,stop,end,name,off}`, `DELETE /api/remote/:id`
+`snap`, `item`, `add`, `state`, `programs`, `commands`, `facts`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `GET /api/remote/:id/file?path=PATH` (SSE: `file`, `gone`), `GET /api/remote/:id/tree` (SSE: `tree`, `folders`, `gone`), `GET /api/remote/:id/picture?path=PATH` or `?item=ITEM&n=N`, `POST /api/remote/:id/{send,answer,stop,end,name,off,tree,find}`, `DELETE /api/remote/:id`
 (an offline row), `DELETE /api/remote/devices/:id` (its offline rows). `DELETE /v1/remote/device?id=ID` with the key and the id pi gave in
 `hello`: when HIC is removed from a computer. Its sessions end, its rows go.
 
@@ -194,7 +215,9 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
   `off`, `closed`, `removed` (the stream ends).
 - **The output of a command** is a stream of its own, so it ends with whoever looks: closing the page or the panel is enough. It also ends when pi's connection breaks
   off; the page asks again. Nothing of it or of the list is kept here: the server only knows how many run, while the session is live.
-- **The POSTs** answer once pi has: `send {text}`, `answer {item, choice}` or
+- **A tree's stream** begins with `tree {id}` and the session's own folder; then come `folders {folders}`, as from pi. `tree {tree: ID, open}` says which others are open, all of them each time, and is answered at once. After a break
+  there's a new id. `find {words}` gives `{hits, more}`, and is called off when the page ends the request. It's a POST so that no name stands in an address, which others on the way may write down.
+- **The other POSTs** answer once pi has: `send {text}`, `answer {item, choice}` or
   `{item, text}`, `stop {}`, `end {program}` (once that command has ended), `name {name}`, `off {}` give `{ok: true}` (with `ran: true` for a slash command), or an error whose message is for people (409 refused or offline, 403 replies aren't
   allowed, 429 too many, 504 pi didn't answer).
 
@@ -205,7 +228,7 @@ The page shows what there is and says where to answer.
 **What pi can refuse a command with** besides the words above: `model` (none is chosen in pi) `busy` (too many messages wait there), and for commands `inpi`, `small`, `making`, `level`, `nomodel`, `nokey`, `noname`, `failed`. The page
 gets a sentence of ours for each; a word we don't know is "pi didn't take this."
 
-To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol.
+To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol (`--no-tree`: like a package before 1.14.0).
 
 A row that is offline is gray, can't be opened, and can be removed.
 

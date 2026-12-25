@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
 import { commandOf, OFF, withOff } from "./commands";
 import { FilesPanel } from "./Files";
+import { type Changed, changedBy, sameChanged } from "./finder";
 import { closePanel, endPanel, tellPanel, usePanel, type View } from "./panel";
 import { PicturesContext } from "./SeenPictures";
 import { ProgramsPanel } from "./Programs";
@@ -85,6 +86,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
   const sent = useMemo(() => withWaits(mine, live.waits), [mine, live.waits]);
   const turns = useTurns(items);
   const sources = useSources(items);
+  const changed = useChanged(items, known.current?.folder ?? "", panel === "files");
 
   // It opens at its end, at once. Later the view glides there when something is added.
   const [landed, setLanded] = useState(false);
@@ -190,7 +192,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
       {known.current && <StopSharing row={known.current} open={asksOff} onOpenChange={setAsksOff} />}
       <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : "Background commands"} onClose={closePanel}>
         {(compact) => view.current === "files"
-          ? <FilesPanel id={id} folder={known.current?.folder ?? ""} off={broken || offline} compact={compact} onClose={closePanel} />
+          ? <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
           : <ProgramsPanel id={id} list={programs ?? []} off={broken || offline} compact={compact} onClose={closePanel} />}
       </PanelHost>
     </div>
@@ -200,6 +202,16 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
 function useTurns(items: Item[] | null): Turn[] {
   const last = useRef<Turn[]>([]);
   return useMemo(() => (last.current = turnsOf(items ?? [], last.current)), [items]);
+}
+
+/** The files pi changed. Only looked for while somebody sees them. */
+function useChanged(items: Item[] | null, folder: string, on: boolean): readonly Changed[] {
+  const last = useRef<readonly Changed[]>([]);
+  return useMemo(() => {
+    if (!on || !items) return last.current;
+    const now = changedBy(items, folder);
+    return sameChanged(last.current, now) ? last.current : (last.current = now);
+  }, [items, folder, on]);
 }
 
 /** A new map only when something was found or read. */

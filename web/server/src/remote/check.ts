@@ -2,7 +2,7 @@
 // lying: only fields that are known go on, each with its type and length, and only http(s) addresses. All texts stay texts: the
 // page never takes one for HTML.
 
-import { FILES } from "./limits.ts";
+import { FILES, MAX_HITS } from "./limits.ts";
 import type { Device, Session } from "./rows.ts";
 
 type Json = Record<string, unknown>;
@@ -119,13 +119,18 @@ export const commands = (v: unknown): Json[] => {
 /** A piece of what one writes. */
 export const output = (v: unknown) => text(v) ?? "";
 
+/** A path in a session's folder as the page makes them, step by step down; "" is that folder. (Where a link leads only pi knows.) */
+export const isPath = (v: unknown): v is string => typeof v === "string" && v.length <= 2000 && (v === "" || v.split("/").every((n) => isName(n) && n !== "." && n !== ".."));
+const isName = (v: unknown): v is string => typeof v === "string" && v !== "" && v.length <= 255 && !/[\p{C}/]/u.test(v);
+/** What is in a folder. A name goes back to pi as it is, so one that isn't plain is left out. */
+const entries = (v: readonly unknown[]) => v.slice(0, 1000).flatMap((e) => (isObject(e) && isName(e.name) ? [{ name: e.name, dir: e.dir === true || undefined, size: number(e.size) }] : []));
+
 const NONE = ["missing", "outside", "secret", "denied", "large", "other", "failed"] as const;
 /** What pi says of a file or a folder that a page looks at: a list, a change of a text, a picture that can be fetched, or why
  * there is nothing. Null: none of these. */
 export function file(m: Json): Json | null {
   if (isObject(m.folder) && Array.isArray(m.folder.list)) {
-    // A name goes back to pi as it is, so one that isn't plain is left out.
-    const list = m.folder.list.slice(0, 1000).flatMap((e) => (isObject(e) && typeof e.name === "string" && e.name !== "" && e.name.length <= 255 && !/[\p{C}/]/u.test(e.name) ? [{ name: e.name, dir: e.dir === true || undefined, size: number(e.size) }] : []));
+    const list = entries(m.folder.list);
     return { folder: { list, more: m.folder.more === true || list.length < m.folder.list.length || undefined } };
   }
   if (isObject(m.text)) {
@@ -135,6 +140,20 @@ export function file(m: Json): Json | null {
   if (isObject(m.picture)) return { picture: { size: number(m.picture.size) ?? 0, v: line(m.picture.v, 80) ?? "" } };
   return isObject(m.none) ? { none: { why: oneOf(m.none.why, NONE) ?? "failed", size: number(m.none.size) } } : null;
 }
+
+/** What is in the open folders of a tree, or what changed there; only of those that `open` knows. Null: nothing. */
+export function folders(v: unknown, open: (path: string) => boolean): Json[] | null {
+  const all = (Array.isArray(v) ? v.slice(0, 1000) : []).flatMap((f): Json[] => {
+    if (!isObject(f) || !isPath(f.path) || !open(f.path)) return [];
+    if (f.none !== undefined) return [{ path: f.path, none: oneOf(f.none, NONE) ?? "failed" }];
+    return [{ path: f.path, fresh: f.fresh === true || undefined, list: Array.isArray(f.list) ? entries(f.list) : undefined, gone: Array.isArray(f.gone) ? f.gone.slice(0, 1000).filter(isName) : undefined, more: f.more === true || undefined }];
+  });
+  return all.length ? all : null;
+}
+
+export interface Found { hits: string[]; more: boolean }
+/** The files that were found. */
+export const found = (m: Json): Found | undefined => (Array.isArray(m.hits) ? { hits: m.hits.slice(0, MAX_HITS).filter((p) => p !== "" && isPath(p)), more: m.more === true } : undefined);
 
 /** `running`: commands in the background; undefined: this package doesn't tell. */
 export interface State { state: "working" | "question" | "idle"; since: number; ended?: "done" | "stopped" | "error"; /** pi summarizes the conversation. */ room?: true; running?: number }
