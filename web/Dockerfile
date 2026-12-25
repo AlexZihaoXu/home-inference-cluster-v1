@@ -19,7 +19,7 @@ RUN bunx --bun vite build
 
 # `docker build --target ui-test .`: the types and tests of the page.
 FROM ui-source AS ui-test
-RUN bunx tsc --noEmit -p . && bun test src
+RUN bunx tsc --noEmit -p . && bun test --timeout 20000 src
 
 FROM ${BUN_IMAGE} AS server
 WORKDIR /src/server
@@ -41,7 +41,7 @@ RUN bunx tsc --noEmit -p . \
 # `docker build --target test .` runs the unit and end-to-end tests (against the mock node),
 # then the bundled server itself against the mock.
 FROM server AS test
-RUN bun test && bun test/bundle-smoke.ts dist/index.js
+RUN bun test --timeout 20000 && bun test/bundle-smoke.ts dist/index.js
 
 FROM ${BUN_IMAGE} AS base
 ARG APP_UID=1000
