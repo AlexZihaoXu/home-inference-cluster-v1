@@ -29,6 +29,7 @@ import { setTabTitle } from "./lib/tab-title";
 import { PanelPlace, TopPlace } from "./files/panel-host";
 import { CodePage, SessionHead, sessionOf } from "./remote/CodePage";
 import { useRows } from "./remote/rows";
+import { useOpened, useSeen } from "./notifications/page";
 import type { Row } from "./remote/types";
 import { clamp, IconButton, ResizeHandle, Sidebar, SIDEBAR_DEFAULT } from "./components/Sidebar";
 
@@ -69,7 +70,10 @@ function ToGoogle({ ended }: { ended: boolean }) {
 }
 
 function Shell() {
-  const { path, settings, notice, bootError, chats } = useApp();
+  const { path, settings, navigate, notice, bootError, chats } = useApp();
+  const shows = settings?.path ?? path;
+  useSeen(shows);
+  useOpened(shows, navigate);
   const mobile = useIsMobile();
   const [width, setWidth] = useState(() => clamp(Number(localStorage.getItem(WIDTH_KEY)) || SIDEBAR_DEFAULT));
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== "0");

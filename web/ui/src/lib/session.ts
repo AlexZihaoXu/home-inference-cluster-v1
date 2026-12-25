@@ -7,6 +7,7 @@ import { dropDraft } from "./draft";
 import { belongsTo, keptFor } from "./personal";
 import { reloadPrefs } from "./prefs";
 import { forgetWidgets } from "@/widgets/state";
+import { unsubscribe } from "@/notifications/device";
 
 export type Session =
   | { kind: "loading" }
@@ -78,6 +79,8 @@ export async function checkSession(): Promise<void> {
 export async function leave(everywhere = false) {
   await (everywhere ? api.signOutEverywhere() : api.signOut());
   belongsTo(null);
+  // The server has forgotten this device; the browser forgets the server too, but nobody waits long for it.
+  await Promise.race([unsubscribe().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
   startOver("/");
 }
 
