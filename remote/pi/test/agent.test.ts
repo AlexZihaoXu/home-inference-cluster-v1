@@ -185,6 +185,7 @@ test("one at work is corrected: by the model with its id, by the user, who is qu
   Pretend.model = async (s, p) => { if (p === "last") s.says(s.reads().join()); else await s.waits(); };
   for (const prompt of ["1", "2", "3", "last"]) await t.call({ prompt, run_in_background: true });
   expect((await t.call({ prompt: "early", id: "a5" })).text).toContain("It reads it when its turn comes, together with its task.");
+  t.agents.tellByUser(t.agents.helpers.get("a2")!, "stop there", "pi");
   await t.agents.stopByUser(t.agents.helpers.get("a2")!);
   await until(() => t.agents.helpers.get("a5")!.state === "done");
   expect(t.agents.helpers.get("a5")!.answer).toBe("early");

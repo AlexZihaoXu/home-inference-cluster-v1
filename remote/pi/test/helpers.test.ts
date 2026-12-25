@@ -138,5 +138,8 @@ test("told something on the way: shown as not read until it is, read before its 
   expect(t.helpers.tell(w, "x", "pi")).toBe("over");
   step();
   await over;
-  expect([w.state, t.helpers.items(w).some((i) => i.kind === "user" && i.waits)]).toEqual(["stopped", false]);
+  expect([w.state, t.helpers.items(w).some((i) => i.kind === "user" && i.waits), w.unread!.length]).toEqual(["stopped", true, 10]);
+  t.helpers.again(w, { prompt: "more", call: "c9", make: t.session });
+  await t.helpers.wait(w);
+  expect([w.answer, w.unread, w.told]).toEqual(["then more", undefined, undefined]);
 });

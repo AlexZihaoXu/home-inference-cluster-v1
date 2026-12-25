@@ -236,7 +236,7 @@ const words = (h: Helper) => h.answer !== undefined && `The last that it wrote:\
 export const taskOf = (h: Pick<Helper, "prompt" | "label">, most = 200) => oneLine(h.label ?? h.prompt, most);
 
 /** What the user wrote to it on the way: whoever gave it its task doesn't know. */
-const meanwhile = (h: Helper) => { const all = (h.told ?? []).filter((t) => t.from !== "model").map((t) => `"${oneLine(t.text, 500)}"`); return all.length > 0 && `While it worked, the user wrote to it: ${all.join(", ")}`; };
+const meanwhile = (h: Helper) => { const all = (h.told ?? []).filter((t) => t.from !== "model").map((t) => `"${oneLine(t.text, 500)}"${h.unread?.includes(t) ? " (it ended before it read this)" : ""}`); return all.length > 0 && `While it worked, the user wrote to it: ${all.join(", ")}`; };
 
 /** Of one that somebody waited for. */
 export function result(h: Helper): string {

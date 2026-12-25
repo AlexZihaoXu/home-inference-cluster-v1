@@ -43,8 +43,8 @@ export interface Helper {
   name?: string;
   /** What it was asked last, and in short, if whoever asked said so. */
   prompt: string; label?: string;
-  /** Since then. */
-  told?: Told[];
+  /** Since then; and what of it it never read, once it's over. */
+  told?: Told[]; unread?: Told[];
   state: HelperState;
   /** When it was asked, when its turn came, when it was over; and how long it worked before that. */
   asked: number; started?: number; ended?: number; before: number;
@@ -126,7 +126,7 @@ export class Helpers {
   /** It still knows what it did, and goes on from there. */
   again(h: Helper, o: Order): void {
     h.before = workedFor(h);
-    for (const k of ["started", "ended", "by", "answer", "error", "usage", "now", "background", "told"] as const) delete h[k];
+    for (const k of ["started", "ended", "by", "answer", "error", "usage", "now", "background", "told", "unread"] as const) delete h[k];
     Object.assign(h, { prompt: o.prompt, call: o.call, state: "waiting", asked: Date.now(), ...(o.background ? { background: true } : {}) });
     this.all.delete(h); // the newest is the last
     this.order(h, o);
@@ -182,6 +182,7 @@ export class Helpers {
     const sum = this.sum(h, run), { last } = sum, given = run.given?.(), words = given ?? sum.words, text = given ?? (last && textOf(last.content).trim());
     if (last?.stopReason === "error") error ??= oneLine(last.errorMessage, 600) || "the model's answer failed";
     h.ended = Date.now();
+    if (run.unread.length > 0) h.unread = run.unread;
     delete h.now;
     if (words) h.answer = `${words}${last?.stopReason === "length" ? "\n[Its answer ends here, as it was longer than its model can write]" : ""}`;
     if (h.state === "stopping") h.state = "stopped";
@@ -266,7 +267,7 @@ export class Helpers {
     for (const t of h.told ?? []) if (t.from === "hic") { const i = out.findIndex((x) => x.kind === "user" && x.from === "pi" && x.at >= h.asked && x.text === t.text); if (i >= 0) out[i] = { ...(out[i] as ItemOf<"user">), from: "hic" }; }
     // It waits, or has only begun.
     if (run && !(h.memory?.getEntries() as Entry[] | undefined)?.slice(run.from).some((e) => e.type === "message" && e.message?.role === "user")) put([{ kind: "user", id: `u${h.asked}.new`, at: h.asked, text: h.prompt, images: 0, from: "pi" }]);
-    put((run?.unread ?? []).map((t, n) => ({ kind: "user", id: `w${t.at}.${n}`, at: t.at, text: t.text, images: 0, from: t.from === "hic" ? "hic" : "pi", waits: true })));
+    put((run?.unread ?? h.unread ?? []).map((t, n) => ({ kind: "user", id: `w${t.at}.${n}`, at: t.at, text: t.text, images: 0, from: t.from === "hic" ? "hic" : "pi", waits: true })));
     return run ? out : out.map((i) => (i.kind === "tool" && i.state === "running" ? { ...i, state: "error" as const } : i));
   }
 

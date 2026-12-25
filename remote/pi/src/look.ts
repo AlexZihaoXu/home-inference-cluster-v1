@@ -135,7 +135,7 @@ export const oneHelper = (h: Helper, up: number, room = 60): Block => [{ mark: h
 export function stepsText(items: readonly Item[]): string {
   return items.flatMap((i, n) => {
     switch (i.kind) {
-      case "user": return [...(n > 0 ? [""] : []), `${i.waits ? "Not read yet" : n > 0 ? "Told" : "Task"}: ${i.text}`, ""];
+      case "user": return [...(n > 0 ? [""] : []), `${i.waits ? "Not read" : n > 0 ? "Told" : "Task"}: ${i.text}`, ""];
       case "text": return [i.text.trim(), ""];
       case "note": return [i.text, ""];
       case "tool": return [`${i.state === "error" ? "✗" : i.state === "ok" ? "✓" : "●"} ${stepLine(i)}`];
