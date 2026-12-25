@@ -843,7 +843,8 @@ describe("a tree of the session's folder", () => {
     for (const x of [p, ...more]) x.close();
     const old = await setup({ can: ["browse"] });
     expect(old.ada.tree(old.id)).rejects.toThrow("501");
-    expect((await post(old.ada, old.id, "find", { words: "a" })) as Json).toMatchObject({ status: 501, body: { error: { message: expect.stringContaining("update HIC on Fake PC") } } });
+    const refused = await post(old.ada, old.id, "find", { words: "a" });
+    expect(`${refused.status} ${refused.body.error.message}`).toStartWith("501 To find files from here, update HIC on Fake PC");
     let status = 200;
     for (let i = 0; i < 150 && status !== 429; i++) status = (await post(ada, id, "tree", { tree, open: [] })).status;
     expect(status).toBe(429);
