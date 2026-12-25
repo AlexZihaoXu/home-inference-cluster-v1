@@ -698,8 +698,8 @@ export function sendBody<T>(url: string, body: Blob | FormData, onProgress: (par
 }
 
 /** One request to the API. Throws an ApiError when it's refused. */
-export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, headers: {} };
+export async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const init: RequestInit = { method, headers: {}, signal };
   if (body instanceof FormData) {
     init.body = body;
   } else if (body !== undefined) {

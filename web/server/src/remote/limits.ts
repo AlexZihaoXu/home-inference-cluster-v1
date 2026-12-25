@@ -16,6 +16,14 @@ export const MAX_LIVE = 10;
 export const MAX_NEW = { address: 20, all: 200 };
 /** Pages that look at what a command of one session writes, or at a file of it. The package takes 8 of each. */
 export const MAX_LOOKS = 8;
+/** Pages that follow a tree of folders, of one session; the open folders of each, and their paths together. The package takes as many. */
+export const MAX_TREES = 4;
+export const OPEN = { folders: 200, chars: 100_000 };
+/** Searches for files that one session does at a time: over it, the oldest is called off. And what one can find. */
+export const MAX_FINDS = 3;
+export const MAX_HITS = 100;
+/** Characters of what is searched for. */
+export const MAX_WORDS = 200;
 /** Commands on their way to one session. */
 export const MAX_COMMANDS = 20;
 /** Characters of a message for pi, or of a written answer. */

@@ -4,10 +4,11 @@
 import { type Call, HttpError, json, type Me, readJson, type Route, signedIn, withKey } from "../http.ts";
 import { ApiError } from "../outside/errors.ts";
 import { RateLimit } from "../shares/limit.ts";
-import { id as idOf, sessionName } from "./check.ts";
+import { newId } from "../db.ts";
+import { id as idOf, isPath, sessionName } from "./check.ts";
 import { type Attached, type Carry, pictureType } from "./carry.ts";
 import type { Hub, Outcome, Seen } from "./hub.ts";
-import { FILES, MAX_LIVE, MAX_SEND } from "./limits.ts";
+import { FILES, MAX_LIVE, MAX_SEND, MAX_WORDS, OPEN } from "./limits.ts";
 import type { Outbox } from "./outbox.ts";
 import { deviceId, type RemoteRow, type RemoteRows } from "./rows.ts";
 
@@ -60,6 +61,8 @@ export interface RemoteDeps {
 
 export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): Route[] {
   const opens = new RateLimit(60, 1, clock);
+  /** Folders that are opened or closed in a tree, and searches. */
+  const clicks = new RateLimit(100, 10, clock);
 
   /** The person's own session from the path, else 404. */
   function own(c: Call, me: Me): RemoteRow {
@@ -68,9 +71,12 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
     return row;
   }
 
-  function stream(c: Call, me: Me, open: (closed: () => void) => Outbox | null): Response {
-    const wait = opens.take(me.user.id);
+  function slowly(limit: RateLimit, me: Me) {
+    const wait = limit.take(me.user.id);
     if (wait > 0) throw new HttpError(429, "Too many requests. Try again in a moment.", undefined, { "Retry-After": String(wait) });
+  }
+  function stream(c: Call, me: Me, open: (closed: () => void) => Outbox | null): Response {
+    slowly(opens, me);
     let out: Outbox | null = null;
     const over = follow(me, () => out?.close());
     out = open(over);
@@ -110,6 +116,12 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
   }
   const mayBrowse = (row: RemoteRow) => {
     if (hub.isLive(row) && !hub.can(row, "browse")) throw new HttpError(409, `To see files from here, update HIC on ${row.device_name}: run the command in Settings > API keys there again, then type /reload in pi.`);
+  };
+
+  /** 501 tells the page to do without: it can look at single folders (web/ui/src/remote/tree.ts). */
+  const mayFollow = (row: RemoteRow) => {
+    mayBrowse(row);
+    if (hub.isLive(row) && !hub.can(row, "tree")) throw new HttpError(501, `To find files from here, update HIC on ${row.device_name}: run the command in Settings > API keys there again, then type /reload in pi.`);
   };
 
   /** What was sent, and the session it's for, both looked at once the body is here: until then anything can have changed. */
@@ -190,6 +202,12 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
       mayBrowse(row);
       return look(c, me, row, { path });
     }),
+    // The open folders of a tree, in one stream. The page says which with POST, by the id that the stream begins with.
+    signedIn("GET", "/api/remote/:id/tree", (c, me) => {
+      const row = own(c, me);
+      mayFollow(row);
+      return look(c, me, row, { tree: newId(), open: [] });
+    }),
     // pi brings it to a place that is only there while this waits.
     signedIn("GET", "/api/remote/:id/picture", async (c, me) => {
       const row = own(c, me);
@@ -209,6 +227,30 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
       } finally {
         place.drop();
       }
+    }),
+
+    post("tree", async (c, me) => {
+      slowly(clicks, me);
+      const { row, body } = await sent(c, me, false);
+      const { tree, open } = body;
+      if (!Array.isArray(open) || !open.every(isPath)) throw new HttpError(400, "unknown path");
+      if (open.length > OPEN.folders || open.reduce((n: number, p: string) => n + p.length, 0) > OPEN.chars) throw new HttpError(413, "Too many folders are open.");
+      if (typeof tree !== "string" || !hub.folders(row, tree, open)) throw new HttpError(404, "This tree isn't open any more.");
+      return json({ ok: true });
+    }),
+    // With POST, as what is looked for shouldn't stand in an address: those are written down on the way.
+    post("find", async (c, me) => {
+      slowly(clicks, me);
+      const { row, body } = await sent(c, me, false);
+      const { words } = body;
+      if (typeof words !== "string" || !words.trim() || words.length > MAX_WORDS) throw new HttpError(400, "unknown words");
+      mayFollow(row);
+      const o = await hub.find(row, words, c.req.signal);
+      if (typeof o === "object" && o.ok && o.found) {
+        me.check();
+        return json(o.found);
+      }
+      return answer(typeof o === "object" && o.ok ? { ok: false } : o);
     }),
 
     post("send", async (c, me) => {
