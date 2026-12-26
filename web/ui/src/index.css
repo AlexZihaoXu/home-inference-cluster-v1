@@ -106,6 +106,7 @@
     @apply border-border outline-ring/50;
   }
   html {
+    overscroll-behavior: none; /* iOS only asks this element, not the body, whether the page can be pulled out of place */
     font-size: var(--font-ui);
     -webkit-text-size-adjust: 100%;
   }
@@ -117,7 +118,6 @@
   body {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-sans);
-    overscroll-behavior: none;
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
@@ -405,6 +405,19 @@
 .slide-buttons { transition: width 220ms cubic-bezier(0.33, 1, 0.68, 1), margin 220ms cubic-bezier(0.33, 1, 0.68, 1), opacity 220ms ease-out; }
 @media (prefers-reduced-motion: reduce) {
   .slide-width, .slide-buttons { transition: none; }
+}
+
+/* The drawer on a phone, while a finger has it and after (hooks/use-drawer-swipe.ts). Then the sheet's own animations rest, or it would slide in a second time. */
+[data-drawer] [data-slot="sheet-content"][data-side="left"],
+[data-drawer] [data-slot="sheet-overlay"] { animation: none; transition: none; }
+[data-drawer] [data-slot="sheet-content"][data-side="left"] { transform: translateX(calc((var(--drawer, 0) - 1) * 100%)); }
+[data-drawer] [data-slot="sheet-overlay"] { opacity: var(--drawer, 0); }
+[data-drawer="settles"] [data-slot="sheet-content"][data-side="left"] { transition: transform 220ms cubic-bezier(0.33, 1, 0.68, 1); }
+[data-drawer="settles"] [data-slot="sheet-overlay"] { transition: opacity 220ms ease-out; }
+/* Closed with a tap after that, it slides out as always. */
+[data-drawer="still"] [data-slot^="sheet-"][data-state="closed"] { animation: revert-layer; transform: none; opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  [data-drawer="settles"] [data-slot^="sheet-"] { transition: none; }
 }
 
 /* The effort slider glides from stop to stop once the reader moves it (Radix sets the positions inline). */
@@ -726,6 +739,18 @@
 /* A word of code in its color, where the highlighter's words are put on the page by us (LiveCode, ColoredCode). */
 .code-tk { color: var(--c); }
 .dark .code-tk { color: var(--shiki-dark, var(--c)); }
+
+/* Windows beside a phone's keyboard (lib/keyboard.ts): in the middle of what can be seen, and no larger. */
+[data-keyboard] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  top: calc((100% + var(--above) - var(--below)) / 2);
+  max-height: calc(100dvh - var(--above) - var(--below) - 24px);
+  overflow-y: auto;
+}
+/* The search over the chats is at the top on a phone, so it stays where it is when the keyboard comes, and its list ends above that. */
+@media (max-width: 767px) {
+  .search-window.search-window { top: calc(12px + var(--above, 0px)); grid-template-rows: auto minmax(0, 1fr); max-height: calc(100dvh - var(--above, 0px) - var(--below, 0px) - 24px); overflow: hidden; }
+  .search-window > .thin-scroll { max-height: none; }
+}
 
 /* iOS (only it knows this property) zooms the whole page into a field with smaller text, and stays there. */
 @supports (-webkit-touch-callout: none) {

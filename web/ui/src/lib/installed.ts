@@ -1,7 +1,10 @@
 // The installed app holds still like any other app: two fingers or a double tap don't zoom the page. In a browser's tab they still do, as people
 // may need that to read. What zooms by itself, like a plot, follows the fingers on its own and isn't touched by this.
 
-export const isInstalled = (): boolean => (navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia("(display-mode: standalone)").matches;
+/** From the Home Screen of an iPhone or iPad. There a swipe from an edge goes back or forward through the page's history, which is no way to move in an app, and
+ * can't be turned off. So the installed app makes no history there (state.tsx, files/panel-host.tsx): all that opens has its own way back. */
+export const onHomeScreen = (): boolean => typeof navigator !== "undefined" && (navigator as Navigator & { standalone?: boolean }).standalone === true;
+export const isInstalled = (): boolean => onHomeScreen() || matchMedia("(display-mode: standalone)").matches;
 
 export function holdStill(): void {
   if (!isInstalled()) return;

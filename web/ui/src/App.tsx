@@ -4,6 +4,7 @@
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useDrawerSwipe } from "@/hooks/use-drawer-swipe";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { api, type ChatSummary } from "@/lib/api";
 import { prefs } from "@/lib/prefs";
@@ -78,6 +79,7 @@ function Shell() {
   const [width, setWidth] = useState(() => clamp(Number(localStorage.getItem(WIDTH_KEY)) || SIDEBAR_DEFAULT));
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== "0");
   const [drawer, setDrawer] = useState(false);
+  useDrawerSwipe(mobile, mobile && drawer, setDrawer);
   const [chat, setChat] = useState<ChatSummary | null>(null);
   const [top, setTop] = useState<HTMLElement | null>(null);
   const chatId = /^\/c\/([A-Za-z0-9]{1,32})$/.exec(path)?.[1] ?? null;
@@ -116,7 +118,7 @@ function Shell() {
   return (
     <>
     {/* Under open settings the chat stays as it is, with its draft and place, but can't be reached. */}
-    <div className="flex h-dvh w-full overflow-hidden" inert={settings !== null}>
+    <div data-app className="flex h-dvh w-full overflow-hidden" inert={settings !== null}>
       {!mobile && (
         <aside
           className={cn("relative shrink-0", sliding && "slide-width")}

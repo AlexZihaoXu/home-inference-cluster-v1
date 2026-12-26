@@ -230,7 +230,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="top-[20%] translate-y-0 gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-xl" showCloseButton={false}>
+      <DialogContent className="search-window top-[20%] translate-y-0 gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-xl" showCloseButton={false}>
         <DialogTitle className="sr-only">Search chats</DialogTitle>
         <DialogDescription className="sr-only">Search chat titles and messages.</DialogDescription>
         <div className="flex items-center gap-2 border-b px-4">
@@ -248,7 +248,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
             className="h-12 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
           />
         </div>
-        <div className="thin-scroll max-h-[min(60vh,420px)] overflow-y-auto p-2">
+        <div className="thin-scroll max-h-[min(60vh,420px)] overflow-y-auto overscroll-contain p-2">
           {!results && <div className="px-3 pt-1 pb-2 text-muted-foreground">Recent</div>}
           {results && results.length === 0 && <div className="px-3 py-6 text-center text-muted-foreground">No chats found</div>}
           {list.map((c, i) => (

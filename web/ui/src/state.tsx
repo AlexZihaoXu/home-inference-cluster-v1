@@ -3,6 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type Account, type Bootstrap, type ChatSummary } from "./lib/api";
+import { onHomeScreen } from "@/lib/installed";
 import { effortOf, readEfforts, saveEfforts, withEffort } from "@/lib/chat-effort";
 
 /** Where the app is. The settings are a page of their own that lies over the chat: that stays as it is under them. */
@@ -46,10 +47,12 @@ function usePlace() {
     const now = placeNow();
     const old = now.settings ? entry() : null;
     const depth = !now.settings ? 0 : (old?.depth ?? null);
+    const still = onHomeScreen(); // one entry for all: nothing to go back to
     const state: Entry | null = !inSettings(to.split("?")[0]!) ? null
+      : still ? { under: now.path, depth: null, prev: null }
       : replace ? { under: now.path, depth, prev: old?.prev ?? null }
       : { under: now.path, depth: depth === null ? null : depth + 1, prev: now.settings ? here : null };
-    if (replace) window.history.replaceState(state, "", to);
+    if (replace || still) window.history.replaceState(state, "", to);
     else window.history.pushState(state, "", to);
     setPlace(placeNow());
   }, []);

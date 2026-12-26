@@ -2,6 +2,7 @@
 // makes the place (PanelPlace), the chat page fills it.
 
 import { useIsMobile } from "@/hooks/use-mobile";
+import { onHomeScreen } from "@/lib/installed";
 import { cn } from "@/lib/utils";
 import { Dialog } from "radix-ui";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -54,7 +55,7 @@ export function useBackCloses(active: boolean, close: () => void, level = 0) {
   const cb = useRef(close);
   cb.current = close;
   useEffect(() => {
-    if (!active) return;
+    if (!active || onHomeScreen()) return;
     const mine = { level, close: () => cb.current() };
     layers.push(mine);
     layers.sort((a, b) => a.level - b.level);
