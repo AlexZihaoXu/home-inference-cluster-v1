@@ -18,11 +18,12 @@ import { oneLine } from "../../hic/src/protocol.ts";
 import * as tell from "./tell.ts";
 import { SEARCH } from "./search.ts";
 import { shortFolder } from "../../hic/src/share.ts";
+import { wholeEntries } from "../../hic/src/merge.ts";
 import { blockView, type Theme } from "../../hic/src/view.ts";
 
 const NAME = "agent";
 /** What a helper doesn't get: ours for the main session, those that begin other agents or run other tools, and those that ask the user. */
-const NOT = new Set([NAME, "workflow", "task_stop", "monitor", "artifact", "notify", "notification_settings", "todo_write", "codemode", "tool_search", "task", "contact_supervisor"]), NEITHER = /subagent|^ask(?:_|$)|question/i;
+const NOT = new Set([NAME, "workflow", "task_stop", "monitor", "artifact", "notify", "notification_settings", "todo_write", "schedule", "job_context", "job_decide", "codemode", "tool_search", "task", "contact_supervisor"]), NEITHER = /subagent|^ask(?:_|$)|question/i;
 /** It makes room in its context before that: more would take one of the engine's few large places. */
 const CONTEXT = 190_000;
 /** Seconds: nobody sees a command hang in a helper. */
@@ -54,7 +55,7 @@ const record = (v: unknown): Json => (v !== null && typeof v === "object" ? (v a
 /** One that our own code asks for, such as a workflow. `label`: what the user reads instead of the task. `extra`: tools that only this one has; they run as they are, not through the main session. `more`, `given`: helpers.ts. */
 export interface Wanted extends Pick<Order, "prompt" | "call" | "label" | "workflow" | "more" | "given" | "among"> { agent?: string | undefined; model?: string | undefined; signal?: AbortSignal | undefined; extra?: readonly Json[];
   /** Who it is, in place of pi's own prompt. Or the conversation that it goes on from (`since`). */
-  system?: string | undefined; fork?: readonly Json[] | undefined }
+  system?: string | undefined; fork?: readonly Json[] | undefined; /** What such a branch is told before its task, if it isn't one of the main agent's. */ branch?: string | undefined }
 
 export interface AgentOptions {
   computer: Computer; agentDir: string;
@@ -150,6 +151,7 @@ export class AgentTool {
   }
   /** What the main session is told, for its helpers. */
   prompted(options: unknown): void { this.prompt = record(options) as Prompt; }
+  get knows(): boolean { return Object.keys(this.prompt).length > 0; }
   /** The user wrote something while pi works: it's read as soon as the tools are done. */
   wrote(): void { for (const h of this.move.keys()) this.later(SOON - (Date.now() - h.asked), () => this.move.get(h)?.()); }
   private later(ms: number, f: () => void): void {
@@ -237,7 +239,7 @@ export class AgentTool {
    * what is wrong with the order itself is thrown. `c` is what a tool gets as it's called. There is no limit here to how many may wait. */
   async start(w: Wanted, c: Caller): Promise<Helper> {
     if (!this.on) throw new Error("Helpers are off.");
-    const make = await this.recipe({ prompt: w.prompt, ...(w.agent ? { agent: w.agent } : {}), ...(w.model ? { model: w.model } : {}), ...(w.system ? { system: w.system } : {}) }, undefined, c, w.extra, w.fork);
+    const make = await this.recipe({ prompt: w.prompt, ...(w.agent ? { agent: w.agent } : {}), ...(w.model ? { model: w.model } : {}), ...(w.system ? { system: w.system } : {}) }, undefined, c, w.extra, w.fork, w.branch);
     if (w.signal?.aborted || !this.on) throw new Error("Aborted");
     const h = this.helpers.start({ prompt: w.prompt, label: w.label, workflow: w.workflow, call: w.call, name: make.kind?.name, mind: make.mind, among: w.among, make: make.session, more: w.more, given: w.given }), stop = () => { void this.helpers.stop(h, "user"); };
     w.signal?.addEventListener("abort", stop, { once: true });
@@ -272,13 +274,13 @@ export class AgentTool {
     let at = all.findLastIndex((e) => calls(e).includes(call));
     // Called by something else: before the first answer whose tools aren't all done.
     if (at < 0) { const done = new Set(all.map((e) => e.message?.role === "toolResult" && String(e.message.toolCallId))); at = all.findIndex((e, i) => i > all.length - 50 && calls(e).some((id) => !done.has(id))); }
-    return at < 0 ? all.slice() : all.slice(0, at);
+    return wholeEntries(at < 0 ? all : all.slice(0, at));
   }
 
   // ---- a helper's session ----
 
   /** What it's made of. All that can be wrong with the call is found here, before it's in the list. */
-  private async recipe(a: Asked, before: Helper | undefined, c: Caller, extra: readonly Json[] = [], fork?: readonly Json[]): Promise<{ kind?: Kind; mind: Mind; session: (h: Helper) => Promise<Session> }> {
+  private async recipe(a: Asked, before: Helper | undefined, c: Caller, extra: readonly Json[] = [], fork?: readonly Json[], branch = tell.BRANCH): Promise<{ kind?: Kind; mind: Mind; session: (h: Helper) => Promise<Session> }> {
     const system = typeof a.system === "string" && a.system.trim() ? a.system.trim() : undefined;
     if (fork && (system || a.agent?.trim())) throw new Error(tell.FORK_ALONE);
     const place = this.place(c), name = a.agent?.trim() || before?.name;
@@ -291,7 +293,7 @@ export class AgentTool {
     const had = before?.model && c.modelRegistry.find(before.model.provider, before.model.id);
     const model = asked ?? had ?? (kind?.model ? this.model(kind.model, c) : undefined) ?? c.model;
     if (!model) throw new Error("There is no model for a helper.");
-    return { ...(kind ? { kind } : {}), mind: this.mind(model, kind, c), session: (h) => this.build(h, { kind, system: system ?? this.systems.get(h), fork }, model, c, extra) };
+    return { ...(kind ? { kind } : {}), mind: this.mind(model, kind, c), session: (h) => this.build(h, { kind, system: system ?? this.systems.get(h), fork, branch }, model, c, extra) };
   }
   private mind(m: Model, kind: Kind | undefined, c: Caller): Mind {
     const ours = m.provider === this.o.ours?.(), level = m.reasoning ? (kind?.thinking ?? c.thinkingLevel) : undefined;
@@ -311,7 +313,7 @@ export class AgentTool {
     return all.find((m) => `${m.provider}/${m.id}`.toLowerCase() === n) ?? all.find((m) => m.id.toLowerCase() === n && m.provider === c.model?.provider) ?? all.find((m) => m.id.toLowerCase() === n) ?? all.find((m) => m.name?.toLowerCase() === n);
   }
 
-  private async build(h: Helper, is: { kind: Kind | undefined; system: string | undefined; fork: readonly Json[] | undefined }, model: Model, c: Caller, extra: readonly Json[]): Promise<Session> {
+  private async build(h: Helper, is: { kind: Kind | undefined; system: string | undefined; fork: readonly Json[] | undefined; branch: string }, model: Model, c: Caller, extra: readonly Json[]): Promise<Session> {
     const { agentDir } = this.o, { cwd } = c, { kind, system } = is, branch = is.fork !== undefined || h.shared !== undefined;
     // A branch keeps the prompt that it began with: another one would make the server read everything again.
     const p = this.prompts.get(h) ?? this.prompt;
@@ -330,11 +332,11 @@ export class AgentTool {
     let memory = h.memory as SessionManager | undefined;
     if (!memory && is.fork) {
       memory = SessionManager.inMemory(cwd, undefined, [{ ...record(c.sessionManager.getHeader()), type: "session", id: randomUUID(), cwd }, ...is.fork] as never);
-      memory.appendCustomMessageEntry(BRANCH, tell.BRANCH, false);
+      memory.appendCustomMessageEntry(BRANCH, is.branch, false);
       h.shared = memory.getEntries().length;
     }
     memory ??= SessionManager.inMemory(cwd);
-    const tools = [...(branch ? this.same(c, memory.getEntries() as unknown as Json[]) : this.tools(kind, c)).filter((t) => !extra.some((x) => x.name === t.name)), ...extra];
+    const tools = [...(branch ? this.same(c, memory.getEntries() as unknown as Json[], extra) : this.tools(kind, c).filter((t) => !extra.some((x) => x.name === t.name))), ...extra.filter((x) => !branch || !this.pi.getActiveTools().includes(x.name))];
     h.memory = memory as never;
     h.model = { provider: model.provider, id: model.id };
     const { session } = await createAgentSession({
@@ -359,12 +361,12 @@ export class AgentTool {
     return own;
   }
 
-  /** For a branch: all that the main session has, in the same words and order. Those that a helper may not use say so when it calls them. */
-  private same(c: Caller, entries: readonly Json[]): Json[] {
+  /** For a branch: all that the main session has, in the same words and order. Those that a helper may not use say so when it calls them, and `own` ones do what they do in it. */
+  private same(c: Caller, entries: readonly Json[], own: readonly Json[] = []): Json[] {
     // As the conversation declares them: with the slightest difference pi would declare them again, and the server would read everything again.
     const said = new Map<string, Json>();
     for (const { message: m } of entries) if (m?.role === "system") for (const t of m.toolsAdded ?? []) said.set(t.name, t);
-    const all = new Map((this.pi.getAllTools() as unknown as Json[]).map((t) => [t.name as string, t])), mine = new Map(this.tools(undefined, c).map((t) => [t.name as string, t]));
+    const all = new Map((this.pi.getAllTools() as unknown as Json[]).map((t) => [t.name as string, t])), mine = new Map([...this.tools(undefined, c), ...own].map((t) => [t.name as string, t]));
     return this.pi.getActiveTools().flatMap((name) => {
       const t = all.get(name), can = mine.get(name);
       if (!t) return [];

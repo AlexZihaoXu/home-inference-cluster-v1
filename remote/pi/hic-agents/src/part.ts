@@ -4,7 +4,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { joinHic, versionOf, type Agents, type Base } from "../../hic/src/hub.ts";
 import type { Count, Shown } from "../../hic/src/ps.ts";
 import { linesView, type Theme } from "../../hic/src/view.ts";
-import { AgentTool } from "./agent.ts";
+import { AgentTool, type Caller } from "./agent.ts";
 import { flowOver, treeOf, type Flow } from "./flows.ts";
 import { Follow } from "./follow.ts";
 import { isOver, tokensOf, type Helper } from "./helpers.ts";
@@ -43,6 +43,8 @@ export function make(pi: ExtensionAPI, base: Base): Agents {
       try { await agents.close(reason); } catch { /* they end with the process */ }
       status.ctx = undefined;
     },
+    get knows() { return agents.knows; },
+    work: ({ branch, own: extra, ...w }, c) => agents.start({ ...w, call: "", extra, ...(branch === undefined ? {} : { fork: agents.since("", c), branch }) }, c as Caller), wait: (h) => helpers.wait(h as Helper),
     prompted: (options) => agents.prompted(options), wrote: () => agents.wrote(), more() { helpers.next(); workflows.more(); },
     async stopAll() { await workflows.stopAll(); await helpers.stopAll("closed"); },
     count: () => own(helpers.running()).length, stop: (id) => workflows.stopById(id) ?? agents.stopById(id),
