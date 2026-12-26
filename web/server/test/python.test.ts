@@ -73,7 +73,7 @@ describe("a run", () => {
     expect([r.ended, r.error, r.notes]).toEqual(["error", "ZeroDivisionError: x", []]);
     expect(stages.at(-1)).toEqual(["done", "error"]);
   });
-  for (const [why, said] of [["time", /30 s/], ["memory", /512 MB/], ["output", /printed far too much/], ["broken", /broke down/]] as const) {
+  for (const [why, said] of [["time", /15 s/], ["memory", /512 MB/], ["output", /printed far too much/], ["broken", /broke down/]] as const) {
     test(`ended for ${why}: what was printed, and why, in words`, async () => {
       const stages: unknown[] = [];
       const r = await runner((_, say) => (start(say), say({ k: "out", s: "so far" }), end(say, why))).run("u", "x", [], { onStage: (...s) => stages.push(s) });

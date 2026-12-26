@@ -22,7 +22,7 @@ print(df.describe())
 - A text file you want to give the user: print it, then `write` it as a file.
 
 ## Limits
-30 seconds, 512 MB of memory, 20 MB of files, 50 KB or 2,000 lines of output, 4 pictures a run.
+15 seconds, 512 MB of memory, 20 MB of files, 50 KB or 2,000 lines of output, 4 pictures a run.
 
 ## When it fails
 - An error in the code: read the last line of the traceback, fix it, run again.

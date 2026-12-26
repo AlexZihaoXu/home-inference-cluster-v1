@@ -28,7 +28,7 @@ No answer, waiting, cut off, files, broken links, signing in, the Code page and 
 
 ## Python and web
 
-- "Python stopped: it took too long": code may run for 30 seconds. It has no internet.
+- "Python stopped: it took too long": code may run for 15 seconds. It has no internet.
 - "the site refused the request": paste the text or upload the page.
 
 ## Shared links

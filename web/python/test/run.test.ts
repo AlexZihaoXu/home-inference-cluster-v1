@@ -157,7 +157,7 @@ test("no way out: nothing of the host is among the JavaScript objects in reach",
   const r = await run(`${OPEN}
 import time
 seen, todo, t0 = {}, [('array', core.to_js([1, 2])), ('object', core.to_js({'a': 1})), ('proxy', core.create_proxy(print)), ('bytes', core.to_js(b'abc'))], time.time()
-while todo and time.time() - t0 < 15:
+while todo and time.time() - t0 < 8:
     name, o = todo.pop(0)
     if 'JsProxy' not in str(type(o).__mro__) or o.js_id in seen: continue
     seen[o.js_id] = name
@@ -175,7 +175,7 @@ print(len(seen) > 100, [n for n in seen.values() if re.search(r'deno|process|req
 const quick = async () => is((await run("print(1 + 1)")).out, "2\n");
 test("an endless loop ends at the limit, with what was printed", async () => {
   const r = await run("print('so far')\nwhile True: pass");
-  is([r.out, r.why, r.ms > 29_000 && r.ms < 32_000], ["so far\n", "time", true]);
+  is([r.out, r.why, r.ms > 14_000 && r.ms < 17_000], ["so far\n", "time", true]);
   await quick();
 });
 test("an endless loop that catches everything, and one inside C", async () => {

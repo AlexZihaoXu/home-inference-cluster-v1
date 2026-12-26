@@ -16,7 +16,7 @@ const NOTICED_MS = 400;
 
 const DESCRIPTION =
   "Run Python 3.14 to calculate, check numbers, work through data or plot it. Has numpy, pandas, sympy, matplotlib and Pillow. Not for what you can work out at a glance. " +
-  "No files, no internet, nothing to install; each run starts empty and is stopped after 30 s. Print what you need; the last expression's value comes back too. The user sees every matplotlib figure, and Pillow images that are saved or the last value, as pictures to download.";
+  "No files, no internet, nothing to install; each run starts empty and is stopped after 15 s. Print what you need; the last expression's value comes back too. The user sees every matplotlib figure, and Pillow images that are saved or the last value, as pictures to download.";
 
 export interface PythonTool {
   python: Python;

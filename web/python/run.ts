@@ -10,7 +10,7 @@
 
 const PORT = 8493;
 const AT_ONCE = 2;
-const LIMIT_MS = 30_000;
+const LIMIT_MS = 15_000;
 const START_MS = 60_000;
 const MAX_JOB = 21 * 1024 * 1024;
 const MAX_LINE = 6 * 1024 * 1024;

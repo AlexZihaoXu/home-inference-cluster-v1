@@ -29,7 +29,7 @@ It picks them by itself; the user can also ask for one. Steps fold into a line a
 
 | Tool | For | Limits |
 |---|---|---|
-| **Python** | exact numbers, data in files, charts as pictures | numpy, pandas, sympy, matplotlib, Pillow; no internet, nothing to install; 30 seconds and 512 MB a run; each run starts empty |
+| **Python** | exact numbers, data in files, charts as pictures | numpy, pandas, sympy, matplotlib, Pillow; no internet, nothing to install; 15 seconds and 512 MB a run; each run starts empty |
 | **Web search** | recent facts, anything to check | 5 results a search; opens only pages from results or from the user's messages; no PDFs, logins or forms. Sources are listed under the answer |
 | **Photos** | showing what something looks like | from an image search, 1 to 4 at a time; the model doesn't see them |
 | **Widgets** | something to try or see in the answer: calculator, chart, function graph, diagram, checklist, timeline, quiz, flashcards | part of the answer, not a file; the model reads what was set in it with the next message |
@@ -45,4 +45,4 @@ It picks them by itself; the user can also ask for one. Steps fold into a line a
 - Understand, compare or play with something in the answer: a widget.
 - Keep, reopen or change it: a file. Keep it after the chat is deleted: an artifact.
 - News, prices, versions: web search.
-- Install packages, run programs, work in a project folder, or run longer than 30 seconds: pi on the user's computer.
+- Install packages, run programs, work in a project folder, or run longer than 15 seconds: pi on the user's computer.

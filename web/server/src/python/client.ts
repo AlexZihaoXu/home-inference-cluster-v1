@@ -65,8 +65,8 @@ export interface PythonTimes {
   /** For a turn, when others are running. */
   waitMs: number;
 }
-const TIMES: PythonTimes = { startMs: 65_000, runMs: 35_000, waitMs: 90_000 };
-const LIMIT_S = 30;
+const TIMES: PythonTimes = { startMs: 65_000, runMs: 20_000, waitMs: 90_000 };
+const LIMIT_S = 15;
 const MEMORY = "512 MB";
 /** For people who want to know. The version is the container's (web/python/Dockerfile). */
 export const HOW = "Python 3.14 in WebAssembly";
