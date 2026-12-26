@@ -104,7 +104,7 @@ test("a monitor on a command is in the list too: what one sees is how its looks 
   programs.background(p, "asked");
   const m: Monitor = monitors.add({ id: "bg-2", p, own: false, pattern: "error", minutes: 30, look: { where: "branch", prompt: "Not the-very-secret-key" } });
   watch.tell();
-  expect(said.at(-1)!.list).toEqual([expect.objectContaining({ id: "bg-1", watched: true }), { id: "bg-2", command: 'monitor "error": sleep 30', state: "running", ms: expect.any(Number) }]);
+  expect(said.at(-1)!.list).toEqual([expect.objectContaining({ id: "bg-1", watched: true }), { id: "bg-2", command: 'monitor "error": sleep 30', monitor: true, state: "running", ms: expect.any(Number) }]);
   watch.look("a", "bg-2");
   expect(said.at(-1)).toEqual({ t: "out", to: "a", fresh: true, text: "Watches bg-1: sleep 30\nFor: error\n\nA branch of the conversation looks at new lines first\n\nWhat counts: Not [hidden]" });
   Object.assign(m, { looks: 1, looked: { at: Date.now(), end: "nothing", line: "nothing new" }, note: "redis is known" });

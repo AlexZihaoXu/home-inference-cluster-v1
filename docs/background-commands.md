@@ -1,11 +1,11 @@
 # Commands in the background
 
-For pi with the package `hic-core` (1.3.0 and newer) and its extra **Background commands** (`hic-background-tasks`, a package of its own since 1.22.0), on Mac, Linux and Windows, whether a session is shared with HIC or not. pi can leave a dev
+For pi with the package `hic-core` (1.3.0 and newer) and its extra **Background commands** (`hic-background-tasks`, a package of its own since 1.22.0), on Mac, Linux and Windows, with remote control or without. pi can leave a dev
 server, a watcher or a long build running and go on working. It's told when one ends, or when it's ready, and then goes on by itself.
 
 - **`/ps`** shows what runs and what has ended in this session. Enter shows the output, `x` twice stops one. While something runs, the
   status line has `2 running`.
-- **On HIC's Code page,** in a shared session (since 1.4.0): the button **Activities** at the top right, with how many run beside it, opens a panel with the list. A click on a command
+- **On HIC's Code page,** with remote control (since 1.4.0): the button **Activities** at the top right, with how many run beside it, opens a panel with the list. A click on a command
   shows live what it writes, and Stop, pressed twice, ends it. The button is there once something ran. In the list of sessions a small terminal marks those in which something runs. HIC keeps none of it, and gets the output only while somebody
   has it open.
 - **A command that takes longer than 2.5 minutes** goes to the background by itself, and pi is asked to look whether it hangs. Nothing is
@@ -15,6 +15,7 @@ server, a watcher or a long build running and go on working. It's told when one 
   the errors of a dev server, or each line of a small script that looks for changes. New lines are [looked at beside your conversation](#who-looks-at-the-lines) first. It
   ends with the command, or after 30 minutes unless pi asked for longer (a day at most), and pi is told. Such a command has `pi watches it` in
   `/ps` and on the Code page. Since 1.24.0 the monitor is in both lists too, with how its last look went; stop it there or tell pi.
+  Since 1.25.0 the Code page has them under **Monitors**, with the pattern and the command that they watch.
 - **When a monitor finds a lot** (since 1.11.0) it isn't ended. All lines go to a file that can be searched, and there are summaries
   instead of single lines: how many there were of each kind, with an example, new kinds first.
 - **When pi closes,** all of them are stopped, with everything they started. Open the session again and it says what was stopped. `/reload`

@@ -1,4 +1,4 @@
-// The list of commands in the background and of pi's helpers. No React here, so it can be tested with bun test.
+// The list of commands and monitors in the background and of pi's helpers. No React here, so it can be tested with bun test.
 
 import type { Entry, Job, PlacedHelper, PlacedJob } from "./types";
 
@@ -7,12 +7,12 @@ type Known = Pick<Entry, "state">;
 export const runs = (p: Known) => p.state === "running" || p.state === "stopping" || p.state === "waiting";
 export const isHelper = (p: Entry): p is PlacedHelper => "task" in p;
 
-export type Kind = "subagent" | "workflow" | "command";
-export const kindOf = (p: Entry): Kind => (!isHelper(p) ? "command" : p.flow ? "workflow" : "subagent");
-/** What the strip says of one that isn't over. (A command stands there as it was typed, so it needs no name.) */
+export type Kind = "subagent" | "workflow" | "command" | "monitor";
+export const kindOf = (p: Entry): Kind => (!isHelper(p) ? (p.monitor ? "monitor" : "command") : p.flow ? "workflow" : "subagent");
+/** What the strip says of one that isn't over. (A command stands there as it was typed, so it needs no name, and only a monitor is watching.) */
 export function atWork(p: Entry): string {
-  const kind = kindOf(p), word = p.state === "stopping" ? "Stopping" : p.state === "waiting" ? "Waiting" : kind === "subagent" ? "Working" : "Running";
-  return kind === "command" ? word : `${kind === "subagent" ? "Subagent" : "Workflow"} ${word.toLowerCase()}`;
+  const kind = kindOf(p), word = p.state === "stopping" ? "Stopping" : p.state === "waiting" ? "Waiting" : kind === "subagent" ? "Working" : kind === "monitor" ? "Watching" : "Running";
+  return kind === "command" || kind === "monitor" ? word : `${kind === "subagent" ? "Subagent" : "Workflow"} ${word.toLowerCase()}`;
 }
 
 /** A command that seems to have begun so little earlier or later began when it was thought to: only the message took longer. */
@@ -46,12 +46,12 @@ export function ended(list: readonly Known[]): Array<{ words: string; bad?: bool
 /** The line that stands for several: "3 subagents working, 1 waiting", "2 subagents, 1 command", and how they went once none is at work. */
 export function several(list: readonly Entry[]): string {
   const on = list.filter(runs), count = (n: number, kind: Kind) => `${n} ${kind}${n === 1 ? "" : "s"}`;
-  const kinds = (["subagent", "workflow", "command"] as const).map((kind) => ({ kind, n: on.filter((p) => kindOf(p) === kind).length })).filter((k) => k.n > 0);
+  const kinds = (["subagent", "workflow", "command", "monitor"] as const).map((kind) => ({ kind, n: on.filter((p) => kindOf(p) === kind).length })).filter((k) => k.n > 0);
   if (kinds.length === 0) return ended(list).map((e) => e.words).join(", ");
   if (kinds.length > 1) return kinds.map((k) => count(k.n, k.kind)).join(", ");
   const { kind, n } = kinds[0]!, waiting = on.filter((p) => p.state === "waiting").length;
   if (waiting === n) return `${count(n, kind)} waiting`;
-  return `${count(n - waiting, kind)} ${kind === "subagent" ? "working" : "running"}${waiting ? `, ${waiting} waiting` : ""}`;
+  return `${count(n - waiting, kind)} ${kind === "subagent" ? "working" : kind === "monitor" ? "watching" : "running"}${waiting ? `, ${waiting} waiting` : ""}`;
 }
 
 /** More than this of an output isn't kept. */

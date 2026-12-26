@@ -96,7 +96,7 @@ const PROGRAM = ["running", "stopping", "done", "failed", "stopped", "time"] as 
 export const programs = (v: unknown): Json[] =>
   (Array.isArray(v) ? v.slice(0, 50) : []).flatMap((p) => {
     const [name, state] = isObject(p) ? [id(p.id, 40), oneOf(p.state, PROGRAM)] : [];
-    return name === undefined || !state ? [] : [{ id: name, command: shown((p as Json).command, 4000).text, state, ms: number((p as Json).ms) ?? 0, code: number((p as Json).code), left: (p as Json).left === true || undefined, watched: (p as Json).watched === true || undefined }];
+    return name === undefined || !state ? [] : [{ id: name, command: shown((p as Json).command, 4000).text, state, ms: number((p as Json).ms) ?? 0, code: number((p as Json).code), left: (p as Json).left === true || undefined, watched: (p as Json).watched === true || undefined, monitor: (p as Json).monitor === true || undefined }];
   });
 const HELPER = ["waiting", "running", "stopping", "done", "failed", "stopped"] as const;
 /** The helpers: agents that pi gave a task of its own. The newest are at the end, so those are kept. */

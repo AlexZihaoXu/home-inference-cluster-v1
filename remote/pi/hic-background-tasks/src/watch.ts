@@ -74,11 +74,11 @@ export class Watch implements Page {
     return {
       id: p.id, command: cut ? `${command.slice(0, COMMAND)}…` : command, ms: Math.max(0, (p.ended ?? Date.now()) - p.started),
       state: p.stopping ? "stopping" : p.ended === undefined ? "running" : p.why === "stopped" || p.why === "closed" ? "stopped" : p.why === "time" ? "time" : p.why === "exit" && p.code === 0 ? "done" : "failed",
-      ...(p.why === "exit" && p.code ? { code: p.code } : {}), ...(p.how === "left" ? { left: true } : {}), ...(p.watched ? { watched: true } : {}),
+      ...(p.why === "exit" && p.code ? { code: p.code } : {}), ...(p.how === "left" ? { left: true } : {}), ...(p.watched ? { watched: true } : {}), ...(p.monitor ? { monitor: true } : {}),
     };
   }
   /** Which there are, to every page. */
-  tell(): void { if (this.o.open()) this.o.say({ t: "programs", list: [...this.o.programs.list().map((p) => this.listed(p)), ...this.monitors.map((m): Listed => ({ id: m.id, command: this.hidden(`monitor "${m.pattern}": ${m.p.command}`, COMMAND), state: "running", ms: Math.max(0, Date.now() - m.until! + m.minutes * 60_000) }))] }); }
+  tell(): void { if (this.o.open()) this.o.say({ t: "programs", list: [...this.o.programs.list().map((p) => this.listed(p)), ...this.monitors.map((m): Listed => ({ id: m.id, command: this.hidden(`monitor "${m.pattern}": ${m.p.command}`, COMMAND), monitor: true, state: "running", ms: Math.max(0, Date.now() - m.until! + m.minutes * 60_000) }))] }); }
   private get monitors(): readonly Monitor[] { return this.o.monitors?.() ?? []; }
   private hidden(s: string, most: number): string { const t = hideSecrets(plain(s.slice(0, most * 2)).trim(), this.o.secrets()); return t.length > most ? `${t.slice(0, most)}…` : t; }
   private readonly seen = new Map<string, Monitor>();

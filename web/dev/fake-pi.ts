@@ -55,7 +55,7 @@ export interface FakeOptions {
   again?: number;
 }
 
-export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; started: number; ended?: number; code?: number; left?: boolean; watched?: boolean; out: string; cut?: boolean; /** Can't be stopped. */ stays?: boolean }
+export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; started: number; ended?: number; code?: number; left?: boolean; watched?: boolean; monitor?: boolean; out: string; cut?: boolean; /** Can't be stopped. */ stays?: boolean }
 
 /** Another agent with a task of its own, and what it did. */
 export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; started?: number; ended?: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: string; what: string }; background?: true; call?: string; workflow?: string; error?: string; items: Json[]; cut?: boolean }
@@ -1013,7 +1013,7 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
     const dev = p.program({ command: "npm run dev", state: "running", started: ago(1470), watched: true, out: "> shop@2.1.0 dev\n> vite\n\n  VITE v7.3.1  ready in 412 ms\n\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host to expose\n" });
     p.program({ command: "psql -f migrate.sql", state: "running", started: ago(200), left: true, stays: true, out: "Password for user shop: " });
     const noisy = p.program({ command: "tail -f logs/access.log | grep -v health", state: "running", started: ago(65), out: "", cut: true });
-    p.program({ command: 'monitor "error|failed": npm run dev', state: "running", started: ago(60), out: "Watches bg-3: npm run dev\nFor: error|failed\n\nA branch of the conversation looks at new lines first\n2 looks so far\n\nLast look 14:05: nothing new\n\nNote for the next look: ECONNREFUSED 6379 is known, redis isn't running here" });
+    p.program({ command: 'monitor "error|failed": npm run dev', monitor: true, state: "running", started: ago(60), out: "Watches bg-3: npm run dev\nFor: error|failed\n\nA branch of the conversation looks at new lines first\n2 looks so far\n\nLast look 14:05: nothing new\n\nNote for the next look: ECONNREFUSED 6379 is known, redis isn't running here" });
     p.item({ kind: "tool", tool: "other", name: "monitor", what: "error|failed (bg-3)", state: "ok", ms: 3, out: "" });
     p.item({ kind: "text", text: "The server runs at `localhost:5173`. While the log is watched, I look at the slow page.\n", open: false });
     p.is("idle", "done");

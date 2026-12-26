@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ended, place, written, several } from "./running.ts";
+import { atWork, ended, kindOf, place, written, several } from "./running.ts";
 import { EMPTY, follow } from "./session.ts";
 import type { Placed, Program } from "./types.ts";
 import { programWords } from "./words.ts";
@@ -45,4 +45,12 @@ test("several are counted while one runs, and then it says how they went", () =>
   const list = (...states: string[]) => states.map((state, i) => ({ id: `bg-${i}`, command: "x", state, ms: 1, began: 0 })) as unknown as Placed[];
   expect(several(list("running", "done", "stopping"))).toBe("2 commands running");
   expect(several(list("done", "done", "failed"))).toBe("2 finished, 1 failed");
+});
+
+test("monitors are none of the commands, and those of a package that doesn't say so are", () => {
+  const [m, n, c, old] = [p("a", "running", { monitor: true }), p("b", "running", { monitor: true, watched: true }), p("c"), p("d", "running", { command: 'monitor "x": y' })];
+  expect([m, c, old].map(kindOf)).toEqual(["monitor", "command", "command"]);
+  expect([atWork(m), atWork(c), atWork({ ...m, state: "stopping" })]).toEqual(["Watching", "Running", "Stopping"]);
+  expect([several([m, n]), several([m, c]), several([m, c, old])]).toEqual(["2 monitors watching", "1 command, 1 monitor", "2 commands, 1 monitor"]);
+  expect([programWords({ ...n, began: 0 }, 300_000), programWords({ ...n, state: "done", ms: 60_000 })]).toEqual(["Watching for 5 min", "Finished after 1 min"]);
 });

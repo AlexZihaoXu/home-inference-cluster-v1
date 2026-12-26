@@ -1,4 +1,4 @@
-// What pi has running in the background, in the panel beside the session: a list of its helpers, commands and scheduled jobs, and one of them with what
+// What pi has running in the background, in the panel beside the session: a list of its helpers, commands, monitors and scheduled jobs, and one of them with what
 // it does or writes. Only while that is open is it sent.
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -6,7 +6,7 @@ import { FOLD, RowChevron } from "@/components/WebSteps";
 import { Tool } from "@/files/FileView";
 import { useBackCloses, useBeforeEscape } from "@/files/panel-host";
 import { cn } from "@/lib/utils";
-import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, CircleStopIcon, ClockAlertIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, CircleStopIcon, ClockAlertIcon, EyeIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
 import { findIn, flowWords, helperOf, isFlow, type PlacedFlow } from "./flow";
@@ -42,7 +42,8 @@ export function StateIcon({ p, still, className }: { p: Entry; still: boolean; c
   const cls = cn("size-4", className);
   if (isHelper(p) && isFlow(p)) return <FlowStateIcon state={p.state} still={still} className={cls} />;
   if (isHelper(p)) return <HelperStateIcon h={p} still={still} className={cls} />;
-  const icon = runs(p) ? <RunsIcon on={p.state === "running" && !still} className={cls} />
+  const icon = runs(p) && p.monitor ? <EyeIcon className={cls} aria-hidden />
+    : runs(p) ? <RunsIcon on={p.state === "running" && !still} className={cls} />
     : p.state === "done" ? <CheckIcon className={cls} aria-hidden />
     : p.state === "stopped" ? <CircleStopIcon className={cls} aria-hidden />
     : p.state === "time" ? <ClockAlertIcon className={cn(cls, "text-destructive")} aria-hidden />
@@ -50,15 +51,17 @@ export function StateIcon({ p, still, className }: { p: Entry; still: boolean; c
   return <span key={runs(p) ? "runs" : p.state} className="remote-turns shrink-0">{icon}</span>;
 }
 
+/** A command as it was typed. Of a monitor on another one: `"error|failed": npm run dev`. */
+const typed = (p: Placed) => (p.monitor ? p.command.replace(/^monitor (?=")/, "") : p.command);
 /** A command's first line, or what a helper was asked. */
-export const firstLine = (p: Entry) => (isHelper(p) ? `${p.name ? `${p.name}: ` : ""}${p.task}` : p.command.trimStart().split("\n")[0]!);
+export const firstLine = (p: Entry) => (isHelper(p) ? `${p.name ? `${p.name}: ` : ""}${p.task}` : typed(p).trimStart().split("\n")[0]!);
 export const wordsOf = (p: Entry, now: number, detail?: Detail) => {
   if (!isHelper(p)) return programWords(p, now);
   // (In the strip a line has little room.)
   if (isFlow(p) && detail === "state") return runs(p) ? lasting(now - p.began) : helperWords(p, now, detail);
   return isFlow(p) ? flowWords(p, now, detail === "all" ? size : undefined) : helperWords(p, now, detail);
 };
-const whole = (p: Entry) => (isHelper(p) ? p.task : p.command);
+export const whole = (p: Entry) => (isHelper(p) ? p.task : typed(p));
 
 /** So long before a job's next run the seconds are counted. */
 const SOON_MS = 80_000;
@@ -109,7 +112,7 @@ function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen }: { id: str
   const planned = useGoing(jobs).reverse().sort((a, b) => Number(a.it.state === "over") - Number(b.it.state === "over"));
   const newest = [...list].reverse();
   const [top, over] = [newest.filter(above), newest.filter((p) => !above(p))];
-  const groups = ([["Subagents", "subagent"], ["Workflows", "workflow"], ["Commands", "command"]] as const).map(([name, kind]) => ({ name, list: top.filter((p) => kindOf(p) === kind) })).filter((g) => g.list.length > 0);
+  const groups = ([["Subagents", "subagent"], ["Workflows", "workflow"], ["Commands", "command"], ["Monitors", "monitor"]] as const).map(([name, kind]) => ({ name, list: top.filter((p) => kindOf(p) === kind) })).filter((g) => g.list.length > 0);
   /** Those that were there when it was opened just stand there. */
   const first = useRef(new Set([...list, ...jobs].map((p) => p.id)));
   const seen = useRef(new Set(over.map((p) => p.id)));
@@ -230,8 +233,8 @@ function One({ id, p, now, tells, off }: { id: string; p: Entry; now: number; te
 
 function Writes({ id, p, off }: { id: string; p: Placed; off: boolean }) {
   const { text, cut, trouble } = useOutput(id, p.id, !off);
-  // What the title can't show is above the output.
-  const long = firstLine(p).length < p.command.trim().length || firstLine(p).length > 40;
+  // What the title can't show is above the output. (That of a monitor on another command says it itself.)
+  const long = typed(p) === p.command && (firstLine(p).length < p.command.trim().length || firstLine(p).length > 40);
   if (trouble) return <p role="alert" className="px-[18px] py-3 text-[13px] leading-5 text-muted-foreground">{trouble}</p>;
   if (text === null) return <p className="remote-late flex px-[18px] py-4" role="status" aria-label="Loading"><span className="pending-dot" aria-hidden /></p>;
   return <Output text={text} cut={cut} live fill command={long ? p.command : undefined} empty={runs(p) ? "It has written nothing yet." : "Nothing was written."} />;

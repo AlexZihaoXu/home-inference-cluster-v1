@@ -407,9 +407,9 @@ describe("replies", () => {
     await until(() => page.of("programs").at(-1)!.list.length === 2);
     expect(page.of("programs").at(-1)!.list[1]).toMatchObject({ id: "bg-2", state: "failed", code: 3 });
     // Wrong ones are left out.
-    p.say({ t: "programs", list: [null, 5, { id: "x" }, { id: "a\u0000", state: "running" }, { id: "y", state: "<b>" }, { id: "ok", state: "done", ms: -1, code: "1", pid: 7, command: 5 }] });
+    p.say({ t: "programs", list: [null, 5, { id: "x" }, { id: "a\u0000", state: "running" }, { id: "y", state: "<b>" }, { id: "ok", state: "done", ms: -1, code: "1", pid: 7, command: 5, monitor: 1 }, { id: "m", state: "running", ms: 1, command: "x", monitor: true }] });
     await until(() => page.of("programs").length === 3);
-    expect(page.of("programs").at(-1)).toEqual({ list: [{ id: "ok", command: "", state: "done", ms: 0 }] });
+    expect(page.of("programs").at(-1)).toEqual({ list: [{ id: "ok", command: "", state: "done", ms: 0 }, { id: "m", command: "x", state: "running", ms: 1, monitor: true }] });
 
     const look = await ada.output(id, "bg-1");
     await until(() => look.of("out").length);
@@ -458,7 +458,7 @@ describe("replies", () => {
     expect([p.programs[0]!.state, old.got.some((m) => m.t === "end" || m.t === "look")]).toEqual(["stopped", false]);
   });
 
-  test("helpers: an open page is told of them, what one does goes only to who looks, and nothing is kept", async () => {
+  test("subagents: an open page is told of them, what one does goes only to who looks, and nothing is kept", async () => {
     const s = new Site();
     const ada = s.person("Ada");
     const p = await ada.pi("one", { allowed: true });
@@ -560,7 +560,7 @@ describe("replies", () => {
     expect(JSON.stringify(s.rows())).not.toMatch(/plan|a\.ts/);
   });
 
-  test("only the owner sees and stops helpers, and a package without them isn't asked or believed", async () => {
+  test("only the owner sees and stops subagents, and a package without them isn't asked or believed", async () => {
     const s = new Site();
     const [ada, eve] = [s.person("Ada"), s.person("Eve", "admin")];
     const [p, old, closed] = [await ada.pi("one", { allowed: true }), await ada.pi("two", { allowed: true, can: ["name", "programs"] }), await ada.pi("three")];
@@ -572,8 +572,8 @@ describe("replies", () => {
     expect((await ada.ask("GET", `/api/remote/${id}/agent`)).status).toBe(400);
     expect((await post(ada, rowOf(closed), "end", { agent: "a1" })).status).toBe(403); // replies are off there
     const said = async (row: string, agent: string) => { const r = await post(ada, row, "end", { agent }); return [r.status, r.body.error?.message]; };
-    expect(await said(id, "a7")).toEqual([409, "This helper isn't there any more."]);
-    expect(await said(rowOf(old), "a1")).toEqual([409, "This helper isn't there any more."]);
+    expect(await said(id, "a7")).toEqual([409, "This subagent isn't there any more."]);
+    expect(await said(rowOf(old), "a1")).toEqual([409, "This subagent isn't there any more."]);
     expect((await ada.ask("GET", `/api/remote/${rowOf(old)}/agent?agent=a1`)).status).toBe(409);
     expect([await said(id, "a1"), await said(id, "a2")]).toEqual([[200, undefined], [200, undefined]]);
     expect([p, closed].map((x) => x.helpers.map((h) => h.state))).toEqual([["stopped", "stopped"], ["running", "waiting"]]);
@@ -586,7 +586,7 @@ describe("replies", () => {
     expect(old.got.some((m) => m.t === "end" || m.t === "look")).toBe(false);
   });
 
-  test("a helper at work can be written to: it waits as an item at the end, and is one of the others once it's read", async () => {
+  test("a subagent at work can be written to: it waits as an item at the end, and is one of the others once it's read", async () => {
     const s = new Site();
     const ada = s.person("Ada");
     const p = await ada.pi("one", { allowed: true, pace: 0.02 });
@@ -610,11 +610,11 @@ describe("replies", () => {
     p.flow("Read all plans", (w) => w.agent("Read b.md", [["read", "b.md", 1e7]]).then(() => ""));
     await until(() => p.helpers.length === 2);
     expect((await post(ada, id, "tell", { agent: "a2", text: "x" })).status).toBe(200);
-    expect((await post(ada, id, "tell", { agent: "w1", text: "x" })).body.error.message).toBe("This helper isn't there any more.");
+    expect((await post(ada, id, "tell", { agent: "w1", text: "x" })).body.error.message).toBe("This subagent isn't there any more.");
     expect(JSON.stringify(s.rows())).not.toMatch(/secret|plan/);
   });
 
-  test("only the owner writes to helpers, where replies are on and the package can; and why it isn't taken is said", async () => {
+  test("only the owner writes to subagents, where replies are on and the package can; and why it isn't taken is said", async () => {
     const s = new Site();
     const [ada, eve] = [s.person("Ada"), s.person("Eve", "admin")];
     const [p, old, closed] = [await ada.pi("one", { allowed: true }), await ada.pi("two", { allowed: true, can: ["name", "agents"] }), await ada.pi("three")];
@@ -624,24 +624,24 @@ describe("replies", () => {
     const hello = { agent: "a1", text: "hello" };
     expect((await tell(id, hello, eve))[0]).toBe(404);
     expect(await tell(rowOf(closed), hello)).toEqual([403, "Replies are off on this computer."]);
-    expect(await tell(rowOf(old), hello)).toEqual([409, "To write to a helper from here, update HIC on Fake PC: run the command in Settings > API keys there again, then type /reload in pi."]);
+    expect(await tell(rowOf(old), hello)).toEqual([409, "To write to a subagent from here, update HIC on Fake PC: run the command in Settings > API keys there again, then type /reload in pi."]);
     for (const agent of [undefined, null, "", 12, "a\nb", "x".repeat(41), { id: "a1" }]) expect((await tell(id, { ...hello, agent }))[0]).toBe(400);
     for (const text of [undefined, null, "", " \n", 5, ["x"]]) expect((await tell(id, { ...hello, text }))[0]).toBe(400);
     expect((await tell(id, { ...hello, text: "x".repeat(64_001) }))[0]).toBe(413);
     expect([p, old, closed].some((x) => x.got.some((m) => m.t === "tell"))).toBe(false);
 
-    expect(await tell(id, { ...hello, agent: "a7" })).toEqual([409, "This helper isn't there any more."]);
+    expect(await tell(id, { ...hello, agent: "a7" })).toEqual([409, "This subagent isn't there any more."]);
     for (let i = 0; i < 10; i++) expect((await tell(id, hello))[0]).toBe(200);
-    expect(await tell(id, hello)).toEqual([409, "This helper hasn't read your last messages yet. Try again in a moment."]);
+    expect(await tell(id, hello)).toEqual([409, "This subagent hasn't read your last messages yet. Try again in a moment."]);
     p.helper(p.helpers[0]!, { state: "done" });
-    expect(await tell(id, hello)).toEqual([409, "This helper is done already, or is being stopped."]);
+    expect(await tell(id, hello)).toEqual([409, "This subagent is done already, or is being stopped."]);
     p["hear"] = (m: Json) => p.say({ t: "ack", id: m.id, ok: false, why: m.text });
     for (const [why, message] of [["empty", "The message is empty."], ["long", "The message is too long."], ["<b>x</b>", "pi didn't take this."]] as const) expect(await tell(id, { agent: "a1", text: why })).toEqual([409, message]);
     p.leave();
     await until(async () => (await tell(id, hello))[1] === "This session isn't connected right now.");
   });
 
-  test("looks at helpers count with those at commands", async () => {
+  test("looks at subagents count with those at commands", async () => {
     const s = new Site();
     const ada = s.person("Ada");
     const p = await ada.pi("one", { allowed: true });
@@ -1489,7 +1489,7 @@ describe("what pi says of scheduled jobs", () => {
   });
 });
 
-describe("what pi says of helpers", () => {
+describe("what pi says of subagents", () => {
   const clean = (x: unknown) => JSON.parse(JSON.stringify(x));
   test("only known fields, each with its type and length", () => {
     const ok = { id: "a1", state: "done" };

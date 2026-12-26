@@ -9,7 +9,7 @@ import { isFlow } from "./flow";
 import { Sketch } from "./FlowSteps";
 import { HelperView } from "./HelperView";
 import { Output } from "./Output";
-import { firstLine, StateIcon, Stop, wordsOf } from "./Programs";
+import { firstLine, StateIcon, Stop, whole, wordsOf } from "./Programs";
 import { atWork, isHelper, runs, several } from "./running";
 import { LINE } from "./strip-line";
 import type { Entry, Placed } from "./types";
@@ -71,7 +71,7 @@ function Line({ id, p, now, off, open, onOpen, onShow, alone }: { id: string; p:
   const on = runs(p), stop = on && (open || !alone);
   return (
     <Collapsible open={open} onOpenChange={onOpen} className="relative">
-      <CollapsibleTrigger className={LINE} title={isHelper(p) ? p.task : p.command}>
+      <CollapsibleTrigger className={LINE} title={whole(p)}>
         <StateIcon p={p} still={off} className={on ? "text-ring" : undefined} />
         {alone && on && <span className="shrink-0 text-foreground">{atWork(p)}</span>}
         <span className={cn("min-w-0 flex-1 truncate", !isHelper(p) && "font-mono")}>{firstLine(p)}</span>

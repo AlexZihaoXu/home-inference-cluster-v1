@@ -27,7 +27,7 @@ export interface Row {
 }
 
 /** A command in the background. `ms`: how long it runs, or ran. */
-export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean; /** pi has a monitor on it. */ watched?: boolean }
+export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean; /** pi has a monitor on it. */ watched?: boolean; /** It is one itself (since 1.25.0): a command of its own, or `monitor "PATTERN": COMMAND` on another one. */ monitor?: boolean }
 /** `began`: by the clock here. */
 export interface Placed extends Program { began: number }
 /** A helper: another agent that pi gave a task of its own. `name`: which kind. `waiting`: for its turn, as only a few work at once. `now`: its

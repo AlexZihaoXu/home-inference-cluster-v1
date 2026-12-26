@@ -17,8 +17,9 @@ export type Item = { id: string; at: number; cut?: boolean } & (
 );
 export type ItemOf<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 
-/** A command in the background. `ms`: how long it runs, or ran. `time`: its time was up. `left`: another command left it behind. `watched`: pi has a monitor on it. */
-export interface Listed { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean; watched?: boolean }
+/** A command in the background. `ms`: how long it runs, or ran. `time`: its time was up. `left`: another command left it behind. `watched`: pi has a monitor on it. `monitor`: it is one itself,
+ * a command of its own or `monitor "PATTERN": COMMAND` for one on another command. */
+export interface Listed { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean; watched?: boolean; monitor?: true }
 
 /** A helper: another agent with a context of its own, at work on one task. `name`: which kind, from an agent file. `waiting`: for its turn, as only a few run at once. `now`: its step at the moment. `ms`: how long it works, or worked. `tokens`: all it read and wrote. `model`, `level`: what thinks in it, and how much. `speed`: tokens a second that it writes, of HIC's models. `call`: the item of the step that started it. */
 export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: ToolKind; what: string }; background?: true; call?: string; /** The workflow that it belongs to. */ workflow?: string; /** This is a workflow itself, "w1", in the same list: `task` is what it's about, `steps` how many of its helpers are over. */ flow?: FlowNow }
