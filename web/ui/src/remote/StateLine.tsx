@@ -1,5 +1,5 @@
 // The line above the reply box: what pi is doing, with which model, how the server is doing that answers it, and how full its context is.
-// Signs more than words; a click or tap on it says all of it in words.
+// Signs more than words, on a phone with the least there can be; a click or tap on it says all of it in words.
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -7,7 +7,7 @@ import { Mark } from "./Mark";
 import { ServerLoad } from "./ServerLoad";
 import type { Live } from "./session";
 import { useNow } from "./use-now";
-import { size, slotWords, stateOf } from "./words";
+import { ago, size, slotWords, stateOf } from "./words";
 
 const int = (n: number) => n.toLocaleString("en-US");
 /** Steps in which what the server does gets shorter (remote.css); then the model's name does, as long as so much of it (px) can be read, then that's gone, and at last the server is. */
@@ -19,6 +19,7 @@ export function StateLine({ live, broken }: { live: Live; broken: boolean }) {
   const now = useNow();
   const line = useRef<HTMLDivElement>(null);
   const { tone, words } = stateOf(live, now);
+  const when = live.since ? ` ${ago(live.since, now)}` : "", timed = when !== "" && words.endsWith(when);
   const { used, size: most } = live.context ?? { used: null, size: null };
   const full = used !== null && most ? Math.min(1, used / most) : null;
   const model = [live.model, live.level && live.level !== "off" ? live.level : null].filter(Boolean).join(", ");
@@ -48,6 +49,7 @@ export function StateLine({ live, broken }: { live: Live; broken: boolean }) {
   const { slots = null, requests = null, watts = null, temp = null, speed = null } = server?.state === "ready" ? server : {};
   const facts: [string, string][] = [];
   const say = (name: string, what: string | null | false | undefined) => { if (what) facts.push([name, what]); };
+  say("State", !broken && words);
   say("Model", live.model);
   say("Thinking", live.model && live.level);
   say("Context", used !== null && (most ? `${int(used)} of ${int(most)} tokens` : `${int(used)} tokens`));
@@ -62,9 +64,9 @@ export function StateLine({ live, broken }: { live: Live; broken: boolean }) {
       <div ref={line} className="relative flex h-5 min-w-0 items-center gap-4 px-2 text-13 text-muted-foreground max-sm:gap-3">
         <span role="status" className="flex shrink-0 items-center gap-2">
           <Mark tone={broken ? "off" : tone} />
-          <span className={!broken && tone === "turn" ? "text-foreground" : undefined}>{broken ? "Reconnecting…" : words}</span>
+          <span className={!broken && tone === "turn" ? "text-foreground" : undefined}>{broken ? "Reconnecting…" : timed ? <>{words.slice(0, -when.length)}<span className="max-sm:hidden">{when}</span></> : words}</span>
         </span>
-        {model && <span data-model className="min-w-0 truncate">{model}</span>}
+        {model && <span data-model className="min-w-0 truncate max-sm:hidden">{model}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-4 max-sm:gap-3">
           {server && <ServerLoad server={server} />}
           {used !== null && (
@@ -75,7 +77,7 @@ export function StateLine({ live, broken }: { live: Live; broken: boolean }) {
           )}
         </span>
         {/* Over the whole line, and somewhat more, for a finger. */}
-        {facts.length > 0 && <PopoverTrigger aria-label="Details in words" className="remote-details" />}
+        {!broken && <PopoverTrigger aria-label="Details in words" className="remote-details" />}
       </div>
       <PopoverContent side="top" align="end" className="w-[min(20rem,calc(100vw-2rem))] p-3.5" aria-label="Details">
         <dl className="remote-facts">

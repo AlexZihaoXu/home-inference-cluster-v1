@@ -96,6 +96,7 @@
 :is([data-fit="3"], [data-fit="4"], [data-fit="5"]) [data-part="watts"],
 :is([data-fit="4"], [data-fit="5"]) [data-model],
 [data-fit="5"] .remote-server { display: none; }
+@media (max-width: 639px) { .remote-server > [data-part] { display: none; } }
 .remote-in { animation: remote-in 220ms ease-out; }
 @keyframes remote-in { from { opacity: 0; } }
 
