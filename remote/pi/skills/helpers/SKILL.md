@@ -1,6 +1,6 @@
 ---
 name: helpers
-description: When to give work to helpers (subagents) with agent, when to run several in steps with workflow, whether a helper starts fresh or as a branch of you (fork), and how to do it well. Read it before you use one of these two tools for the first time in a session.
+description: When to give work to helpers (subagents) with agent, when to run several in steps with workflow, whether a helper starts fresh or as a branch of you (fork), how many work at once and how to run more in parallel, and how to do it well. Read it before you use one of these two tools for the first time in a session.
 ---
 
 # Helpers and workflows
@@ -108,4 +108,4 @@ It runs in the background, and you get a message with the result. Then tell the 
 
 ## How many at once
 
-3 work at once, the rest wait by themselves: you never have to split the work up for that. More at once makes each one slower. If the user asks for a number for one workflow, such as "at least 6 in parallel", set `at_once`, from 1 to 8. For always, they type `/hic helpers 6`.
+3 work at once, the rest wait by themselves: you never have to split the work up for that. More at once makes each one slower. If the user asks for a number for one workflow, such as "at least 6 in parallel", or wants all of them in parallel, set `at_once`, from 1 to 8. If a workflow already runs with too few, stop it with `task_stop` and run it again with `at_once`. For always, they type `/hic helpers 6`.

@@ -207,7 +207,7 @@ export class WorkflowTool {
     if (flowOver(f)) return { content: [{ type: "text", text: tell.flowNews(f, this.shown(f)) }], details: details(look.flowSaid(f)), ...(f.state === "done" ? {} : { isError: true }) };
     // From here on somebody has to be told of its end.
     void work.over.then(() => { if (f.by === undefined && this.on) this.o.post(this.news(f)); });
-    return { content: [{ type: "text", text: tell.flowWorks(f) }], details: details(look.flowLine(f)) };
+    return { content: [{ type: "text", text: tell.flowWorks(f, atOnce ?? this.o.computer.atOnce(), atOnce !== undefined) }], details: details(look.flowLine(f)) };
   }
 
   private start(call: string, script: string, args: unknown, atOnce: number | undefined, c: Caller): Work {

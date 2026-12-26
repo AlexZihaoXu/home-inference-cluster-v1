@@ -56,7 +56,7 @@ test("steps in the background: 3 at a time, an object back, one message at the e
   let now = 0, most = 0;
   Pretend.model = async (s, p) => { most = Math.max(most, ++now); await sleep(30); if (p.startsWith("Check")) await s.calls("answer", { real: !p.includes("a2") }); else s.says(`found ${p}`); now--; };
   const r = await t.call({ args: ["a1", "a2", "a3", "a4", "a5"], script: '// Look for bugs\nphase("Find"); log("begins");\nreturn await pipeline(args, (f) => agent("Find " + f, { label: f }), async (r, f) => { phase("Check"); return { f, r, ...await agent("Check " + f, { schema: { type: "object", properties: { real: { type: "boolean" } } } }) }; });' });
-  expect(r.text).toStartWith("Workflow w1 runs in the background.\nYou get a message with its result.");
+  expect(r.text).toStartWith("Workflow w1 runs in the background. At most 3 of its helpers work at once, the rest wait for their turn. That is the user's setting (/hic helpers). If they asked for more in parallel, stop it with task_stop now and run it again with at_once, up to 8.\nYou get a message with its result.");
   expect(r.details.workflow).toEqual({ id: "w1", title: "Look for bugs", line: "● Works in the background as w1 (/ps)" });
   const { m, o } = await t.news();
   expect(o).toEqual({ triggerTurn: true, deliverAs: "steer" });
