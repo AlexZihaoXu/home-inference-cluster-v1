@@ -24,4 +24,8 @@ export const stopTool = (commands: boolean, helpers: boolean) => ({
   parameters: { type: "object", properties: { id: { type: "string", description: commands && !helpers ? 'The id of the background command or the monitor, for example "bg-1"' : `The id of what to stop, for example ${commands ? '"bg-1", "a1"' : '"a1"'} or "w1"` } }, required: ["id"] },
 });
 export const nothingToStop = (id: string) => `There is no helper or workflow "${id.slice(0, 40)}".`;
-export const allNews = (parts: readonly string[], commands = true, helpers = false) => `[This comes from ${[commands && "background commands", helpers && "your helpers"].filter(Boolean).join(" and ")}, not from the user]\n\n${parts.join("\n\n")}`;
+export const NO_ROOM = "(It wanted to add its steps too, but there is no room for them in this conversation any more.)";
+export const allNews = (parts: readonly string[], commands = true, helpers = false, jobs = false) => {
+  const from = [commands && "background commands", helpers && "your helpers", jobs && "a scheduled job"].filter((s) => s !== false);
+  return `[This comes from ${from.length > 2 ? `${from.slice(0, -1).join(", ")} and ${from.at(-1)}` : from.join(" and ")}, not from the user]\n\n${parts.join("\n\n")}`;
+};

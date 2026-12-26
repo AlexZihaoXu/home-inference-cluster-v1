@@ -70,11 +70,11 @@ export function server({ state, slots, requests, waiting = 0, speed, watts, temp
 
 export const running = (n: number): Part[] => [part("muted", `${n} running`), part("dim", " (/ps)")];
 /** Which there are, or can be here. */
-export interface Can { commands: boolean; helpers: boolean }
-export const psTitle = ({ commands, helpers }: Can): Block => [title(!commands ? "Helpers in the background" : helpers ? "Helpers and commands in the background" : "Commands in the background")];
+export interface Can { commands: boolean; helpers: boolean; jobs?: boolean }
+export const psTitle = ({ commands, helpers, jobs }: Can): Block => [title(jobs ? "Scheduled jobs, and what runs in the background" : !commands ? "Helpers in the background" : helpers ? "Helpers and commands in the background" : "Commands in the background")];
 export const nothingRuns = ({ commands }: Can): Block => [...psTitle({ commands, helpers: false }), null, muted("Nothing was started in the background in this session.")];
 /** What the two commands say about themselves. */
-export const aboutPs = ({ commands, helpers }: Can): string => (!helpers ? "Commands in the background: see what they write, stop them" : `${commands ? "Commands in the background, helpers" : "Helpers"} and workflows: see what they do, write to a helper, stop them`);
+export const aboutPs = ({ commands, helpers, jobs }: Can): string => (jobs ? `${commands ? "Commands in the background, helpers" : "Helpers"}, workflows and scheduled jobs: see what they do, write to a helper, stop them` : !helpers ? "Commands in the background: see what they write, stop them" : `${commands ? "Commands in the background, helpers" : "Helpers"} and workflows: see what they do, write to a helper, stop them`);
 export const aboutHic = (helpers: boolean): string => `HIC on this computer: sharing, ${helpers ? "how many helpers work at once, " : ""}remove`;
 export const noOutput = (): Block => [muted("It has written nothing yet.")];
 export const problem = (s: string): Block => [failed(s)];

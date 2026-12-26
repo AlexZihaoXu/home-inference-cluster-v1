@@ -27,10 +27,12 @@ export interface Base {
   ran: () => void; listed: () => void;
   /** A part is there. */
   joined: () => void;
+  /** Asks pi what its prompt is made of, which a helper needs, if no turn has said it yet. */
+  prompt: () => Promise<void>;
 }
 
 /** The parts that are there. The base calls them at pi's events, so that the order is always the same. */
-export interface Parts { background?: Background; agents?: Agents; todos?: Todos; artifacts?: Offer; notify?: Offer }
+export interface Parts { background?: Background; agents?: Agents; todos?: Todos; artifacts?: Offer; notify?: Offer; cron?: Cron }
 
 /** What goes on beside the conversation. */
 export interface Runner {
@@ -65,9 +67,23 @@ export interface Agents extends Runner {
   /** Some work, or wait for their turn. */
   readonly busy: boolean;
   prompted(options: unknown): void;
+  /** Whether `prompted` was called. */
+  readonly knows: boolean;
   /** More may work at once than before. */
   more(): void;
+  /** A helper for another part. It waits for its turn among all others, and nobody is told when it's over. */
+  work(w: Work, c: ExtensionContext): Promise<Working>;
+  wait(h: Working): Promise<void>;
   page: HelpersPage;
+}
+/** `label`: what the user reads instead of the task. `branch`: it goes on from the conversation as it is, and is told this first; without it, it begins fresh. `own`: tools that work differently in it, or that only it
+ * has. `more`: each time it has said all that it wanted to, what it's told then. `given`: what counts as its answer instead of its last words. */
+export interface Work { prompt: string; label: string; branch?: string | undefined; own: readonly object[]; more: () => string | undefined; given: () => string | undefined; signal: AbortSignal }
+export interface Working { readonly id: string; readonly state: string; readonly answer?: string; readonly error?: string; readonly memory?: { getEntries(): unknown[] }; /** So many entries of its memory are the conversation, with what it was told first. */ readonly shared?: number }
+/** Scheduled jobs. A run is one of the helpers, and counts there. */
+export interface Cron extends Runner {
+  readonly on: boolean;
+  is(id: unknown): boolean;
 }
 export interface Todos {
   readonly list: readonly Todo[];

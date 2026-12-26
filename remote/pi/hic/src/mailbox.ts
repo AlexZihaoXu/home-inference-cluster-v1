@@ -2,15 +2,20 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as look from "./look.ts";
-import { allNews } from "./tell.ts";
+import { fits, roomIn, type Merged } from "./merge.ts";
+import { allNews, NO_ROOM } from "./tell.ts";
 import { blockView, type Theme } from "./view.ts";
 import { awake, mayWake } from "./wake.ts";
 
 /** Our messages in the conversation. (The name is older than this file, and in the sessions that people have.) */
 export const NEWS = "hic-background";
-export interface Said { said: string[]; ids?: string[]; closed?: true }
+export interface Said { said: string[]; ids?: string[]; closed?: true; merged?: Merged }
 /** `said`: the lines for people; `text`: what the model reads. */
-export interface Post { id: string; said: string | string[]; text: string }
+export interface Post {
+  id: string; said: string | string[]; text: string;
+  /** Of a scheduled job: nothing that pi waits for, so it never comes in the middle of its work. `merged`: the steps too, if they still fit then. */
+  job?: true; merged?: Merged;
+}
 
 /** News that come together are one message. */
 const TOGETHER = 300;
@@ -65,7 +70,7 @@ export class Mailbox {
     if (!on && aborted) this.send(false); else if (!on) this.soon();
   }
   /** Between two answers of the model: a message from now is what it reads next. */
-  turn(aborted: boolean): void { if (!aborted) this.send(); }
+  turn(aborted: boolean): void { if (!aborted) this.send(true, true); }
 
   /** A helper is over. */
   post(p: Post): void { this.posts.push(p); this.soon(); }
@@ -75,12 +80,14 @@ export class Mailbox {
     this.timer ??= setTimeout(() => { this.timer = undefined; if (this.busy) return; if (this.ready()) this.send(); else this.soon(); }, ms);
   }
   private get any(): boolean { return this.posts.length > 0 || this.commands.any(); }
-  private send(wake = true): void {
+  private send(wake = true, between = false): void {
     if (!this.any || !this.live) return;
-    const commands = this.commands.take(), helpers = this.posts.splice(0), all = [...commands, ...helpers];
-    if (all.length === 0) return;
-    this.pi.sendMessage({
-      customType: NEWS, display: true, details: { said: all.flatMap((p) => p.said), ids: all.map((p) => p.id) } satisfies Said, content: allNews(all.map((p) => p.text), commands.length > 0, helpers.length > 0),
-    }, wake && mayWake(this.ctx) ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false });
+    const commands = this.commands.take(), now = this.posts.filter((p) => !between || !p.job), all = [...commands, ...now.filter((p) => !p.merged)];
+    this.posts = this.posts.filter((p) => between && p.job);
+    const out: { said: Said; content: string }[] = all.length > 0 ? [{ said: { said: all.flatMap((p) => p.said), ids: all.map((p) => p.id) }, content: allNews(all.map((p) => p.text), commands.length > 0, now.some((p) => !p.merged && !p.job), now.some((p) => !p.merged && p.job)) }] : [];
+    // One message for each branch: it stands where its steps are. pi doesn't count those before it yet.
+    let room = this.ctx && now.some((p) => p.merged) ? roomIn(this.ctx) : 0;
+    for (const p of now) if (p.merged) { const fit = fits(p.merged.size, room); if (fit) room -= p.merged.size; out.push({ said: { said: [p.said].flat(), ids: [p.id], ...(fit ? { merged: p.merged } : {}) }, content: allNews([fit ? p.text : `${p.text}\n\n${NO_ROOM}`], false, false, true) }); }
+    out.forEach((m, i) => this.pi.sendMessage({ customType: NEWS, display: true, details: m.said, content: m.content }, wake && i === out.length - 1 && mayWake(this.ctx) ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false }));
   }
 }

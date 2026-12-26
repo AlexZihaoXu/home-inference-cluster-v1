@@ -19,6 +19,7 @@ import { Trees } from "./tree.ts";
 import { Computer, MOST_AT_ONCE } from "./computer.ts";
 import { gather, versionOf, type Parts } from "./hub.ts";
 import { Mailbox } from "./mailbox.ts";
+import { summarized, whole } from "./merge.ts";
 import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
 import { provide } from "./provider.ts";
 import { openPs } from "./ps.ts";
@@ -54,6 +55,8 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   /** Whoever waits for pi to begin with a new session, and the one that this was begun from. */
   let renewing: ((why?: string) => void) | undefined;
   let after: string | undefined;
+  /** Whoever waits for what pi's prompt is made of. */
+  let asking: (() => void) | undefined;
   let shown: look.Block | undefined;
   /** The key: it's hidden wherever it turns up. */
   let hidden: string[] = [];
@@ -303,6 +306,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (!pick || pick === "no") return;
     show(undefined);
     await end("off");
+    await parts.cron?.stopAll();
     await parts.agents?.stopAll();
     await parts.background?.stopAll();
     await tellServer(plan);
@@ -333,6 +337,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     handler: async (args: string, c: ExtensionCommandContext) => {
       ctx = c;
       if (gone()) return;
+      if (args.trim() === "prompt" && asking) { parts.agents?.prompted(c.getSystemPromptOptions()); asking(); return; }
       if (args.trim() === "new" && renewing && share) {
         renewals[RENEWAL] = { session: c.sessionManager.getSessionId(), at: Date.now(), server: share.server, person: share.person.id, typed: true };
         const began = await c.newSession().then((r) => !r.cancelled, () => false);
@@ -361,13 +366,18 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   // ---- the parts, shared or not ----
 
   const parts: Parts = {}, say = (m: Parameters<Share["say"]>[0]) => share?.say(m), mail = new Mailbox(pi, () => !compacting), runs = new Runs(pi, parts, say);
-  const can = (): look.Can => ({ commands: parts.background !== undefined, helpers: parts.agents !== undefined });
+  const can = (): look.Can => ({ commands: parts.background !== undefined, helpers: parts.agents !== undefined, ...(parts.cron ? { jobs: true } : {}) });
   const base = {
     v: VERSION, parts, computer, agentDir, mail, runs, say,
     ours: () => here?.provider, access: async (c: ExtensionContext) => { const a = await access(c); return Array.isArray(a) ? undefined : a; }, secrets: () => hidden,
     open: () => feed?.open === true, itemOf: (call: string) => feed?.itemOf(call),
     ran: safe(() => { runs.count(); share?.sayRuns(); }), listed: safe(() => share?.sayTodos()),
     joined: () => { offerHic(); if (can().commands || can().helpers) offerPs(); },
+    // Only a command can ask for it, so it's one of ours, as for /new.
+    prompt: async () => {
+      if (parts.agents?.knows !== false || asking) return;
+      await new Promise<void>((done) => { const late = setTimeout(() => asking?.(), 3000); asking = () => { clearTimeout(late); asking = undefined; done(); }; pi.sendUserMessage("/hic prompt", { expandPromptTemplates: true }); });
+    },
   };
   const browse = new Browse({ root: () => ctx!.cwd, say: (m) => share?.say(m), secrets: () => hidden });
   const tree = new Trees({ root: () => ctx!.cwd, say: (m) => share?.say(m) }), finder = new Finder({ root: () => ctx!.cwd });
@@ -379,6 +389,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   // ---- requests to HIC's models, shared or not ----
 
   const here = readSetup(folder), threads = here && (await provide(pi, here, () => computer.threads()));
+
+  // A branch's steps that were put into the conversation. Here and not in the part that does it, so that they stay when that goes.
+  pi.on("context_with_system", ((e: { messages: object[] }) => { const all = whole(e.messages); return all && { messages: all }; }) as never);
 
   // ---- pi's events ----
 
@@ -396,6 +409,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     runs.ctx = c;
     try { parts.background?.begin(c, e.reason); } catch { /* pi's own bash stays */ }
     try { parts.agents?.begin(c, e.reason); } catch { /* pi works without helpers */ }
+    try { parts.cron?.begin(c, e.reason); } catch { /* and without jobs */ }
     try { parts.todos?.begin(c, true); } catch { /* and without a to-do list */ }
     const over = box[HANDOVER];
     box[HANDOVER] = undefined;
@@ -427,6 +441,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("session_shutdown", async (e) => {
     // The page hears that it's done before the connection ends.
     if (renewing) { renewing(); await new Promise((r) => setTimeout(r, 0)); }
+    try { await parts.cron?.close(e.reason); } catch { /* what it knew is in the session but for the last run */ }
     try { await parts.agents?.close(e.reason); } catch { /* they end with the process */ }
     try { await parts.background?.close(e.reason); } catch { /* what still runs ends with the process */ }
     mail.close(e.reason);
@@ -487,7 +502,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("agent_before_settle", ((e: never) => { try { return parts.todos?.settles(e); } catch { return undefined; } }) as never);
 
   const room = safe(() => { const was = compacting; compacting = false; if (was && !working) at(); feed?.sync(); share?.sayFacts(); if (was) share?.sayState(); setTimeout(safe(() => { if (!compacting) held.release(); }), 100).unref?.(); });
-  pi.on("session_before_compact", () => { compacting = true; madeSince = Date.now(); making?.(); share?.sayState(); });
+  pi.on("session_before_compact", (e) => { try { summarized(e.preparation); } catch { /* it has the report */ } compacting = true; madeSince = Date.now(); making?.(); share?.sayState(); });
   pi.on("session_compact", (e) => { parts.todos?.shortened(); if (e.reason === "manual" && !working) ended = "done"; room(); });
   pi.on("session_compact_failed", room);
   pi.on("session_tree", safe((_e, c) => { feed?.again(); parts.todos?.begin(c, false); }));
