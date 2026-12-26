@@ -23,6 +23,9 @@ import { readHex, readText } from "./files/reading.ts";
 import { fileNote, Files, type Upload } from "./files/state.ts";
 import { type Delta, delta, sum } from "./files/delta.ts";
 import { ArtifactFeed } from "./artifacts/feed.ts";
+import { askedIn, parseAnswer, readAnswer, saysWhere } from "./ask/answers.ts";
+import { askRoutes } from "./ask/routes.ts";
+import { makeAskTools } from "./ask/tools.ts";
 import { artifactKeyRoutes, artifactRoutes } from "./artifacts/routes.ts";
 import { Artifacts } from "./artifacts/store.ts";
 import { makeArtifactTools } from "./artifacts/tools.ts";
@@ -175,6 +178,8 @@ function securityHeaders(https: boolean, res: Response, framed: boolean): Respon
   if (!h.has("Content-Security-Policy")) h.set("Content-Security-Policy", CSP);
   h.set("X-Content-Type-Options", "nosniff");
   h.set("Referrer-Policy", "no-referrer");
+  // Only the app's own page may ask the browser where someone is (staticFile), and nothing in a frame.
+  if (!h.has("Permissions-Policy")) h.set("Permissions-Policy", "geolocation=()");
   // The widget frame says itself who may frame it (frame-ancestors); nothing else may be framed at all.
   if (!framed) h.set("X-Frame-Options", "DENY");
   return res;
@@ -346,9 +351,9 @@ export function createApp(
       if (!chat || chat.title || run.status !== "done") return;
       const msg = store.getMessage(run.messageId);
       const parent = msg?.parent_id ? store.getMessage(msg.parent_id) : null;
-      if (!msg || !parent) return;
+      if (!msg || !parent || saysWhere(parent)) return; // where someone is doesn't belong in a title; the next reply gives one
       try {
-        const title = await node.title(parent.content || `(${store.attachmentsOfMessage(parent.id).map((a) => a.name?.split("/").pop() ?? "an image").join(", ") || "nothing"})`, msg.content, { chat: run.chatId, person: chat.user_id, keep: chat.keep_id }, signal);
+        const title = await node.title(parent.content || `(${store.attachmentsOfMessage(parent.id).map((a) => a.name?.split("/").pop() ?? "an image").join(", ") || "nothing"})`, msg.content || askedIn(msg), { chat: run.chatId, person: chat.user_id, keep: chat.keep_id }, signal);
         if (title && store.chatOfAnyone(run.chatId)) {
           store.setTitle(run.chatId, title);
           run.emit("title", { title });
@@ -375,7 +380,7 @@ export function createApp(
   function chatSummary(c: ChatRow) {
     return {
       id: c.id, title: c.title, incognito: c.incognito === 1, pinned: c.pinned_at !== null,
-      createdAt: c.created_at, updatedAt: c.updated_at, expiresAt: c.expires_at, running: !!runs.active(c.id), searchAllowed: c.search_allowed_at !== null,
+      createdAt: c.created_at, updatedAt: c.updated_at, expiresAt: c.expires_at, running: !!runs.active(c.id), searchAllowed: c.search_allowed_at !== null, locationAllowed: c.location_allowed,
     };
   }
 
@@ -434,6 +439,7 @@ export function createApp(
           rounds: uiRounds(steps),
           sources: m.role === "assistant" ? sourcesOf(steps, m.content, before) : [],
           widgetValues: parseWidgetValues(m.widget_values),
+          answer: parseAnswer(m.answer),
           versions: { index: sib.findIndex((s) => s.id === m.id), ids: sib.map((s) => s.id) },
           attachments: (atts.get(m.id) ?? []).filter((a) => a.part !== MADE).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime, ...(a.name ? { path: a.name, size: a.size, upload: uploadView(uploadOf(a)) } : {}) })),
           files: (files.cards.get(m.id) ?? []).map((k) => (k.action === "edited" ? { ...k, ...sum(files.changesOf(k).map((id) => ({ added: 0, removed: 0, ...deltaOf(c.id, files.was.get(id), id) }))) } : k)),
@@ -561,6 +567,7 @@ export function createApp(
         }
         tools.push(...makeWebTools({ search: web.search, pages: web.pages, allowed, ids }));
       }
+      tools.push(...makeAskTools());
       tools.push(makeToolHelp(topicsFor([...tools.map((t) => t.name), ...(widgets ? ["widgets"] : [])])), makeKnowledge(() => rightNow({ pool: nodes, models, settings, person: chat.user_id })));
       return node.generate({ history, effort, sessionId: chat.id, keep: chat.keep_id, person: chat.user_id, since, signal, sink, pictures: picturesFor(sink), tools, widgets, maps: !!opts.maps?.now });
     };
@@ -692,9 +699,9 @@ export function createApp(
   function send(chat: ChatRow, { body, req }: Call) {
     assertIdle(chat.id);
     assertRoomForReply(chat.user_id);
-    const text = typeof body.text === "string" ? body.text : "";
+    let text = typeof body.text === "string" ? body.text : "";
     const attIds = Array.isArray(body.attachments) ? body.attachments.filter((x): x is string => typeof x === "string").slice(0, UPLOAD_LIMITS.message) : [];
-    if (!text.trim() && attIds.length === 0) throw new HttpError(400, "empty message");
+    if (!text.trim() && attIds.length === 0 && !body.answer) throw new HttpError(400, "empty message");
     if (text.length > 400_000) throw new HttpError(413, "message too long");
     const parentId = typeof body.parentId === "string" ? body.parentId : null;
     if (parentId) {
@@ -703,6 +710,14 @@ export function createApp(
       if (p.role !== "assistant") throw new HttpError(400, "a message must follow a reply");
     } else if (store.messagesOf(chat.id).length > 0 && body.edit !== true) {
       throw new HttpError(400, "parentId is required in a chat with messages");
+    }
+    let given: ReturnType<typeof readAnswer> | null = null;
+    if (body.answer) {
+      // Another page of this person may have answered it already.
+      if (body.edit !== true && new Tree(store.messagesOf(chat.id)).childrenOf(parentId).length) throw new HttpError(409, "This question was answered already.");
+      given = readAnswer(body.answer, text, parentId ? store.getMessage(parentId) : null, chat.location_allowed);
+      text = given.text;
+      if (!text.trim()) throw new HttpError(400, "empty message");
     }
     const added = [...new Set(attIds)].map((id) => {
       const a = store.getAttachment(id, chat.user_id);
@@ -724,8 +739,9 @@ export function createApp(
     const values = readWidgetValues(body.widgetValues);
     const u = store.insertMessage({
       chat_id: chat.id, parent_id: parentId, role: "user", content: text, thinking: "", thinking_ms: null,
-      status: "done", error: null, effort: null, usage: null, widget_values: values && JSON.stringify(values),
+      status: "done", error: null, effort: null, usage: null, widget_values: values && JSON.stringify(values), answer: given && JSON.stringify(given.answer),
     });
+    if (given?.allow !== undefined) store.setLocationAllowed(chat.id, given.allow);
     if (added.length) store.attachToMessage(added.map((a) => a.id), chat.user_id, chat.id, u.id, names);
     // Editing a message keeps its images and files.
     const from = typeof body.copyAttachmentsFrom === "string" ? store.getMessage(body.copyAttachmentsFrom) : null;
@@ -787,7 +803,7 @@ export function createApp(
           const row: MessageRow = store.insertMessage({
             chat_id: copy.id, parent_id: parent, role: src.role, content: src.content, thinking: src.thinking,
             thinking_ms: src.thinking_ms, status: src.status, error: src.error, effort: src.effort, usage: src.usage,
-            stats: src.stats, steps: stepsOf(src.steps), widget_values: src.widget_values, clock: src.clock,
+            stats: src.stats, steps: stepsOf(src.steps), widget_values: src.widget_values, clock: src.clock, answer: src.answer,
           });
           copied.push(...copyAttachments(src.id, copy.id, row.id, ids));
           // Those that were made in this very reply.
@@ -1111,6 +1127,7 @@ export function createApp(
     if (!(await index.exists())) return new Response("UI not built", { status: 503 });
     const headers: Record<string, string> = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" };
     if (config.google && pathname === SIGN_IN_PATH) headers["Content-Security-Policy"] = signInCsp(config.google.firebase.authDomain);
+    else if (!isLink(pathname)) headers["Permissions-Policy"] = "geolocation=(self)"; // a question for the location (ask/)
     return new Response(index, { headers });
   }
 
@@ -1241,6 +1258,7 @@ export function createApp(
     ownChat("POST", "/api/chats/:chat/files", (c, chat) => fileAction(chat, c.body)),
     ownChat("POST", "/api/chats/:chat/stop", (_c, chat) => json({ stopped: runs.stop(chat.id) })),
     ...approvalRoutes(approvals),
+    ...askRoutes(store.db),
     ...readAloudRoutes(opts.voice),
     ...mapRoutes({ maps: opts.maps, clock }),
     ownChat("GET", "/api/chats/:chat/stream", (c, chat, me) => stream(c.req, c.server, chat, me)),

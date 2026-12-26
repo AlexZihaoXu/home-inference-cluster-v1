@@ -31,7 +31,7 @@ afterEach(() => {
 const temp = () => (dirs.push(mkdtempSync(join(tmpdir(), "web-forget-"))), dirs.at(-1)!);
 const said = () => [...out.mock.calls, ...err.mock.calls].map((c) => c.join(" ")).filter((l) => l.startsWith("deleted chats"));
 
-/** A data folder with chats full of a word that is looked for later. */
+/** A data folder with chats full of a word that is looked for later, also where a location would be (ask/). */
 function data(dir = temp()) {
   mkdirSync(join(dir, "attachments"), { recursive: true });
   const store = new Store(join(dir, "web.sqlite"));
@@ -39,7 +39,7 @@ function data(dir = temp()) {
   const chat = (word: string, incognito = false): ChatRow & { file: string } => {
     const c = store.createChat(user.id, incognito, 600);
     const row = { chat_id: c.id, thinking: `${word} thinking`, thinking_ms: 1, status: "done" as const, error: null, effort: null, usage: null };
-    const q = store.insertMessage({ ...row, parent_id: null, role: "user", content: `${word} ${"x".repeat(9000)}` });
+    const q = store.insertMessage({ ...row, parent_id: null, role: "user", content: `${word} ${"x".repeat(9000)}`, answer: JSON.stringify({ step: "1", kind: "place", near: `near ${word}` }) });
     const a = store.insertMessage({ ...row, parent_id: q.id, role: "assistant", content: `${word} answer` });
     const id = newId();
     writeFileSync(join(dir, "attachments", `${id}.bin`), `${word} file`);

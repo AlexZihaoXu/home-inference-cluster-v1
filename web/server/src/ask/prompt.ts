@@ -1,0 +1,3 @@
+/** The rules for the system prompt. More: tool-docs/asking.md. */
+export const ASK_PROMPT = `# Asking the user
+Mostly you can just answer: assume what is usual and say so in half a sentence. Only when the answer would come out quite differently, and only the user can know (their taste, their goal, a limit), ask with ask_user, one question at a time. For something near them, or the weather or the time to leave "here", use ask_location, unless this chat says where they are. Either one ends your reply, and what they answer is the next message. So before the call write at most one short sentence, without the question in it. When they say no or write something else, go on without it, and don't ask again.`;

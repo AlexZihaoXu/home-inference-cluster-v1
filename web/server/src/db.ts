@@ -3,6 +3,7 @@
 import { Database } from "bun:sqlite";
 import { migrateAccounts, migrateAllowed, migrateClock, migrateEvenApi, migrateTemporaryPasswords } from "./accounts/migration.ts";
 import { migrateArtifacts } from "./artifacts/migration.ts";
+import { migrateAnswers } from "./ask/migration.ts";
 import { migrateChatFinds } from "./chat-search/migration.ts";
 import { migrateForgotten } from "./forget/migration.ts";
 import { migrateElectricity } from "./electricity/migration.ts";
@@ -40,6 +41,8 @@ export interface ChatRow {
   keep_id: string;
   /** Since when the model may search its owner's other chats from here without asking (chat-search/); null: it asks. */
   search_allowed_at: number | null;
+  /** What the page may answer by itself when the model asks for the location: "near" or "exact" (ask/); null: the person is asked. */
+  location_allowed: "near" | "exact" | null;
 }
 export interface MessageRow {
   id: string;
@@ -62,6 +65,8 @@ export interface MessageRow {
   widget_values: string | null;
   /** On a reply: what the model was told about the time in front of the message it answers (JSON, accounts/clock.ts); null: nothing new. */
   clock: string | null;
+  /** On the person's message: which question of the reply before it answers (JSON, ask/answers.ts); else null. */
+  answer: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -304,6 +309,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateTokenEnergy,
   // 29: links with an end: of shares, and to download a file (downloads/store.ts).
   migrateDownloads,
+  // 30: answers to questions of the model (ask/answers.ts).
+  migrateAnswers,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */
@@ -343,10 +350,10 @@ export class Store {
     const row: ChatRow = {
       id: newId(), user_id: userId, title: null, incognito: incognito ? 1 : 0,
       expires_at: incognito ? now + ttlS * 1000 : null, current_leaf_id: null, pinned_at: null,
-      created_at: now, updated_at: now, node_id: null, keep_id: newKeepId(), search_allowed_at: null,
+      created_at: now, updated_at: now, node_id: null, keep_id: newKeepId(), search_allowed_at: null, location_allowed: null,
     };
-    this.db.query(`INSERT INTO chats (id, user_id, title, incognito, expires_at, current_leaf_id, pinned_at, created_at, updated_at, node_id, keep_id, search_allowed_at)
-      VALUES ($id, $user_id, $title, $incognito, $expires_at, $current_leaf_id, $pinned_at, $created_at, $updated_at, $node_id, $keep_id, $search_allowed_at)`).run(named(row));
+    this.db.query(`INSERT INTO chats (id, user_id, title, incognito, expires_at, current_leaf_id, pinned_at, created_at, updated_at, node_id, keep_id, search_allowed_at, location_allowed)
+      VALUES ($id, $user_id, $title, $incognito, $expires_at, $current_leaf_id, $pinned_at, $created_at, $updated_at, $node_id, $keep_id, $search_allowed_at, $location_allowed)`).run(named(row));
     return row;
   }
 
@@ -402,6 +409,10 @@ export class Store {
     this.db.query("UPDATE chats SET node_id = (SELECT id FROM nodes WHERE id = ?) WHERE id = ?").run(nodeId, id);
   }
 
+  setLocationAllowed(id: string, allowed: "near" | "exact" | null) {
+    this.db.query("UPDATE chats SET location_allowed = ? WHERE id = ?").run(allowed, id);
+  }
+
   setPinned(id: string, pinned: boolean) {
     this.db.query("UPDATE chats SET pinned_at = ? WHERE id = ?").run(pinned ? Date.now() : null, id);
   }
@@ -455,13 +466,13 @@ export class Store {
     return this.db.query<MessageRow, [string]>("SELECT * FROM messages WHERE id = ?").get(id);
   }
 
-  insertMessage(m: Omit<MessageRow, "id" | "created_at" | "updated_at" | "selected_child_id" | "stats" | "steps" | "widget_values" | "clock"> & { id?: string; created_at?: number; stats?: string | null; steps?: string | null; widget_values?: string | null; clock?: string | null }): MessageRow {
+  insertMessage(m: Omit<MessageRow, "id" | "created_at" | "updated_at" | "selected_child_id" | "stats" | "steps" | "widget_values" | "clock" | "answer"> & { id?: string; created_at?: number; stats?: string | null; steps?: string | null; widget_values?: string | null; clock?: string | null; answer?: string | null }): MessageRow {
     // created_at must be strictly increasing within a chat so versions and paths sort stably.
     const last = this.db.query<{ t: number | null }, [string]>("SELECT MAX(created_at) AS t FROM messages WHERE chat_id = ?").get(m.chat_id)?.t ?? 0;
     const now = Math.max(m.created_at ?? Date.now(), last + 1);
-    const row: MessageRow = { ...m, id: m.id ?? newId(), selected_child_id: null, stats: m.stats ?? null, steps: m.steps ?? null, widget_values: m.widget_values ?? null, clock: m.clock ?? null, created_at: now, updated_at: now };
-    this.db.query(`INSERT INTO messages (id, chat_id, parent_id, selected_child_id, role, content, thinking, thinking_ms, status, error, effort, usage, stats, steps, widget_values, clock, created_at, updated_at)
-      VALUES ($id, $chat_id, $parent_id, $selected_child_id, $role, $content, $thinking, $thinking_ms, $status, $error, $effort, $usage, $stats, $steps, $widget_values, $clock, $created_at, $updated_at)`).run(named(row));
+    const row: MessageRow = { ...m, id: m.id ?? newId(), selected_child_id: null, stats: m.stats ?? null, steps: m.steps ?? null, widget_values: m.widget_values ?? null, clock: m.clock ?? null, answer: m.answer ?? null, created_at: now, updated_at: now };
+    this.db.query(`INSERT INTO messages (id, chat_id, parent_id, selected_child_id, role, content, thinking, thinking_ms, status, error, effort, usage, stats, steps, widget_values, clock, answer, created_at, updated_at)
+      VALUES ($id, $chat_id, $parent_id, $selected_child_id, $role, $content, $thinking, $thinking_ms, $status, $error, $effort, $usage, $stats, $steps, $widget_values, $clock, $answer, $created_at, $updated_at)`).run(named(row));
     return row;
   }
 

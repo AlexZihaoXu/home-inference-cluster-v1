@@ -322,5 +322,11 @@ export const FILE_PLANS: FilePlan[] = [
     { calls: [{ name: "copy", args: { path: "uploads/notes.md", to: "work/notes.md" } }, write("work/draft/summary.md", "# Summary\n\nThree errors, all in the evening.\n"), { name: "move", args: { path: "work/notes.md", to: "work/plan.md" } }] },
     { calls: [{ name: "delete", args: { path: "work/draft" } }] },
   ], answer: "Your log has a few errors, all in the evening. I put a copy of your notes in work/plan.md, and I'd delete the drafts folder." },
+  // Questions to the person (INF-38). What the mock says to the answer is in mock-node.ts (answered).
+  { key: "/ask", about: "asks a question with three short choices", rounds: [{ say: "Happy to plan that.", calls: [{ name: "ask_user", args: { question: "How many people are coming?", choices: ["2", "3 or 4", "More than 4"] } }] }], answer: "" },
+  { key: "/asklong", about: "a question with long choices, and nothing said before it", rounds: [{ calls: [{ name: "ask_user", args: { question: "The old bike needs a new chain, brakes and a wheel. What would you rather do with it?", choices: ["Repair it myself, step by step", "Take it to a shop and compare the prices first", "Sell it as it is and buy a used one"] } }] }], answer: "" },
+  { key: "/asktwice", about: "two questions and a search in one go: only the first is asked", rounds: [{ calls: [{ name: "ask_user", args: { question: "Tea or coffee?", choices: ["Tea", "Coffee"] } }, { name: "ask_user", args: { question: "With milk?", choices: ["Yes", "No"] } }, { name: "web_search", args: { query: "tea" } }] }], answer: "" },
+  { key: "/askbad", about: "a question with one choice (refused), then a right one", rounds: [{ calls: [{ name: "ask_user", args: { question: "Is it fine?", choices: ["Yes"] } }] }, { calls: [{ name: "ask_user", args: { question: "Which size?", choices: ["Small", "Large"] } }] }], answer: "" },
+  { key: "/location", about: "asks where the person is", rounds: [{ say: "Let me see what's close to you.", calls: [{ name: "ask_location", args: { reason: "To find pharmacies near you" } }] }], answer: "" },
   { key: "/silentfile", about: "makes a file and says nothing", rounds: [{ calls: [write("quiet.md", "# Quiet\n\nNo words with it.\n")] }], answer: "" },
 ];

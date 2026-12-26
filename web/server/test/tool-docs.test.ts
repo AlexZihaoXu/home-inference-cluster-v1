@@ -3,10 +3,11 @@ import { systemPrompt } from "../src/llm.ts";
 import { GUIDES, KNOWLEDGE, makeToolHelp, TOOL_HELP, TOPICS, topicsFor, type TopicName } from "../src/tool-docs/index.ts";
 import { findPages, makeKnowledge, PAGES } from "../src/tool-docs/knowledge.ts";
 import { ARTIFACT_TOOLS, FILE_TOOLS } from "../src/files/tools.ts";
+import { ASK_TOOL, LOCATION_TOOL } from "../src/ask/tools.ts";
 import { OPEN_TOOL, SEARCH_TOOL } from "../src/chat-search/tools.ts";
 import { PYTHON_TOOL } from "../src/python/tool.ts";
 
-const ALL = [...FILE_TOOLS, ...ARTIFACT_TOOLS, PYTHON_TOOL, "web_search", "open_page", SEARCH_TOOL, OPEN_TOOL, TOOL_HELP];
+const ALL = [...FILE_TOOLS, ...ARTIFACT_TOOLS, PYTHON_TOOL, "web_search", "open_page", SEARCH_TOOL, OPEN_TOOL, ASK_TOOL, LOCATION_TOOL, TOOL_HELP];
 const read = async (topics: TopicName[], topic: unknown) => {
   const r = await makeToolHelp(topics).execute("1", { topic } as never);
   return { text: (r.content[0] as { text: string }).text, error: (r as { isError?: boolean }).isError === true };
@@ -24,7 +25,7 @@ describe("the pages about the tools", () => {
   });
   test("only what can be used is named", async () => {
     expect(topicsFor(["web_search", "open_page"])).toEqual(["web"]);
-    expect(topicsFor(ALL)).toEqual(["files", "artifacts", "python", "web", "chats"]);
+    expect(topicsFor(ALL)).toEqual(["files", "artifacts", "python", "web", "chats", "asking"]);
     const now = new Date("2026-12-24T00:00:00Z");
     const some = systemPrompt(true, false, false, ["web_search", "open_page", TOOL_HELP]);
     expect(some).toContain("(topic: web)");
@@ -41,12 +42,13 @@ describe("the pages about the tools", () => {
     const all = topicsFor([...ALL, "widgets"]);
     expect((await read(all, "Files")).text).toBe(TOPICS.files.text);
     expect((await read(all, "run_python")).text).toBe(TOPICS.python.text);
-    expect(await read(all, "nothing")).toEqual({ text: "There is no page about that. Topics: widgets, files, artifacts, python, web, chats, teaching, research, writing, making.", error: true });
+    expect(await read(all, "nothing")).toEqual({ text: "There is no page about that. Topics: widgets, files, artifacts, python, web, chats, asking, teaching, research, writing, making.", error: true });
   });
   test("what people come with is in every prompt, and names only what there is to use", () => {
     const bare = systemPrompt(false, false, false), full = systemPrompt(true, true, true, ALL);
     for (const p of [bare, full]) for (const kind of ["Chatting", "A quick fact", "Explaining", "Teaching", "Deciding", "Finding out", "Numbers", "Writing something", "Making something", "Fixing something"]) expect(p).toContain(`- ${kind}`);
-    for (const word of ["widget", "run_python", "guide:", "Search if"]) expect(bare).not.toContain(word);
+    for (const word of ["widget", "run_python", "ask_user", "guide:", "Search if"]) expect(bare).not.toContain(word);
+    for (const kind of ["Teaching", "Deciding"]) expect(full.split("\n").find((l) => l.startsWith(`- ${kind}`))).toContain("ask_user");
     for (const g of Object.keys(GUIDES)) expect(full).toContain(`(guide: ${g})`);
   });
   test("a guide is opened like a topic, and stays short", async () => {

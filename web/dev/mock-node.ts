@@ -15,7 +15,7 @@
 // delta.tool_calls with finish_reason "tool_calls", like the real node), and "/read" searches, then
 // opens the first result with open_page; after the tool results come back it answers citing the
 // links it got. "/many" makes 26 calls in one go (one link not from results, two past the call limit).
-// The file scenarios ("/file", "/doc", "/deletefile", …) are in file-samples.ts. "/call NAME {json}" calls any tool of the
+// The file scenarios ("/file", "/doc", "/deletefile", …) and the questions to the person ("/ask", "/location", …) are in file-samples.ts. "/call NAME {json}" calls any tool of the
 // request with these arguments, then says what came back: for other programs (coding agents) with tools of their own.
 // Very long replies ("/big-code size=200 live=3000", …) are in long-samples.ts.
 // The tools themselves run in the web server (real or stub, per its web_tools).
@@ -223,6 +223,17 @@ function filePlan(messages: Msg[], userText: string): ToolPlan | null {
   return round ?? { answer: plan.answer.replace("{link}", () => /\S*\/d\/\w+/.exec(JSON.stringify(messages.at(-1)?.content ?? "").slice(1))?.[0] ?? "") };
 }
 
+/** After a question to the person (ask_user, ask_location) their message is the answer to it. */
+function answered(messages: Msg[], text: string): ToolPlan | null {
+  const at = messages.findLastIndex((m) => m.role === "user" && !fromTool(m));
+  const call = messages.slice(0, at).findLast((m) => m.role === "assistant")?.tool_calls?.[0]?.function?.name;
+  if (messages[at - 1]?.role !== "tool" || /(^|\s)\/\w/.test(text)) return null;
+  if (call === "ask_user") return { answer: `**${text}** it is. I'll plan with that.` };
+  if (call !== "ask_location") return null;
+  const near = /(?:near|from) ([^,]+),/.exec(text)?.[1];
+  return { answer: near ? `There are three pharmacies near **${near}**, and one of them is open until late.` : text.startsWith("I don't want") ? "No problem. Most towns have a pharmacy with night duty, and its address hangs on the door of every other one." : `In **${text}** there are two pharmacies in the centre.` };
+}
+
 /** Pictures that a tool showed come after its answer, in a message of their own (pi's words): not something a person said. */
 const fromTool = (m: Msg) => m.role === "user" && Array.isArray(m.content) && /^Attached image\(s\) from tool result/.test(m.content[0]?.text ?? "");
 
@@ -422,11 +433,11 @@ function chat(req: Request, body: Record<string, unknown>): Response {
   } else if (long) {
     sample = { key: "/big", about: "", titles: [], think: [], answer: "", rotate: false };
     ({ thinking, answer } = long);
-  } else if (Array.isArray(body.tools) && (plan = toolPlan(messages, text) ?? filePlan(messages, text) ?? anyPlan(messages, text))) {
+  } else if (Array.isArray(body.tools) && (plan = toolPlan(messages, text) ?? filePlan(messages, text) ?? anyPlan(messages, text) ?? answered(messages, text))) {
     sample = { key: "/search", about: "", titles: [], think: [], answer: "", rotate: false };
     thinking = level === "none" ? "" : "calls" in plan
       ? plan.calls[0]!.name !== "web_search" && plan.calls[0]!.name !== "open_page"
-        ? plan.calls[0]!.name === "run_python" ? "Better to calculate this than to guess." : "This is something to keep, so it goes into a file."
+        ? plan.calls[0]!.name.startsWith("ask_") ? "That depends on something only they know, so I'll ask." : plan.calls[0]!.name === "run_python" ? "Better to calculate this than to guess." : "This is something to keep, so it goes into a file."
         : `The user wants current information. I should use ${plan.calls[0]!.name === "web_search" ? "web_search to look it up" : "open_page to read the first result"}.`
       : !toolPlan(messages, text) ? "That's done." : "I have the tool results. Next:\n\n- **summarise** them\n- cite the links\n\nKeep it short.";
     answer = "answer" in plan ? plan.answer : (plan.say ?? "");

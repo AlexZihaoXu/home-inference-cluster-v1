@@ -687,6 +687,7 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "POST /api/chats/:chat/stop": { rule: "own-thing", body: {} },
   "POST /api/chats/:chat/approval": { rule: "own-thing", body: { id: "x", answer: "chat" } },
   "DELETE /api/chats/:chat/approval": { rule: "own-thing" },
+  "DELETE /api/chats/:chat/location": { rule: "own-thing" },
   "GET /api/chats/:chat/stream": { rule: "own-thing" },
   "DELETE /api/chats/:chat": { rule: "own-thing" },
   // Artifacts (artifacts.test.ts).

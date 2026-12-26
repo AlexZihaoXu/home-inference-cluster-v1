@@ -107,6 +107,22 @@ async function main() {
     await Bun.sleep(100);
   }
 
+  // A question for the location and its answer: the list of towns is a file next to the bundle.
+  const { chat: there } = await post("/api/chats", {});
+  const over = async (id: string) => {
+    for (const end = Date.now() + 20_000; Date.now() < end; await Bun.sleep(100)) {
+      const { messages } = (await (await fetch(`${base}/api/chats/${there.id}`, { headers: { cookie } })).json()) as any;
+      if (messages.at(-1).id === id && messages.at(-1).status !== "streaming") return messages;
+    }
+    throw new Error("the question timed out");
+  };
+  const question = await post(`/api/chats/${there.id}/messages`, { text: "/location", parentId: null });
+  const step = (await over(question.messageId)).at(-1).steps[0]?.id;
+  const given = await post(`/api/chats/${there.id}/messages`, { parentId: question.messageId, answer: { step, location: { lat: 64.15, lon: -21.94, accuracy: 1000 }, by: "once" } });
+  const where = (await over(given.messageId)).at(-2).content;
+  if (!where.includes("near Reykjavík")) throw new Error(`the nearest town after bundling: ${where}`);
+  console.log("bundle smoke: the nearest town ok");
+
   // Another program, with an API key.
   const { secret } = await post("/api/keys", { name: "Smoke" });
   const outside = await fetch(`${base}/v1/chat/completions`, {

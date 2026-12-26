@@ -19,6 +19,8 @@ import {
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { CLOCK_PROMPT } from "./accounts/clock.ts";
 import { ARTIFACTS_PROMPT } from "./artifacts/prompt.ts";
+import { ASK_PROMPT } from "./ask/prompt.ts";
+import { AFTER_QUESTION, ASK_TOOL } from "./ask/tools.ts";
 import type { Question } from "./chat-search/approvals.ts";
 import { CHATS_PROMPT } from "./chat-search/prompt.ts";
 import { SEARCH_TOOL } from "./chat-search/tools.ts";
@@ -172,7 +174,9 @@ export function toPiMessages(items: HistoryItem[], model: Model<"openai-completi
         out.push(result);
       }
     }
-    if (turns[turns.length - 1]!.calls.length > 0) out.push(assistant([{ type: "text", text: "(no reply)" }], m.timestamp));
+    // (After a question to the person their answer comes next, and nothing was left out.)
+    const end = turns[turns.length - 1]!;
+    if (end.calls.length > 0 && !end.results.some((r) => r.view?.kind === "ask")) out.push(assistant([{ type: "text", text: "(no reply)" }], m.timestamp));
   }
   return out;
 }
@@ -184,9 +188,9 @@ When a reply takes tools or long thinking, first write the user one short senten
 /** `web`, `widgets`, `files`, `maps` (in widgets): which of them this request can use. `names`: all its tools. */
 export function systemPrompt(web = false, widgets = false, files = false, names: readonly string[] = [], maps = false): string {
   const base = `You are a helpful assistant. ${STYLE_PROMPT}\n\n${CLOCK_PROMPT}`;
-  const purposes = purposesPrompt({ web, widgets, files, python: names.includes(PYTHON_TOOL), guides: names.includes(TOOL_HELP) });
+  const purposes = purposesPrompt({ web, widgets, files, python: names.includes(PYTHON_TOOL), ask: names.includes(ASK_TOOL), guides: names.includes(TOOL_HELP) });
   const have = names.includes(TOOL_HELP) ? [toolsPrompt(topicsFor([...names, ...(widgets ? ["widgets"] : [])]), names.includes(KNOWLEDGE))] : [];
-  return [base, purposes, ...have, ...(widgets ? [widgetsPrompt(files, maps)] : []), ...(files ? [FILES_PROMPT] : []), ...(names.includes("publish_artifact") ? [ARTIFACTS_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(names.includes(SEARCH_TOOL) ? [CHATS_PROMPT] : []), ...(web || files ? [firstPrompt(names.includes(TOOL_HELP))] : [])].join("\n\n");
+  return [base, purposes, ...have, ...(widgets ? [widgetsPrompt(files, maps)] : []), ...(files ? [FILES_PROMPT] : []), ...(names.includes("publish_artifact") ? [ARTIFACTS_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(names.includes(SEARCH_TOOL) ? [CHATS_PROMPT] : []), ...(names.includes(ASK_TOOL) ? [ASK_PROMPT] : []), ...(web || files ? [firstPrompt(names.includes(TOOL_HELP))] : [])].join("\n\n");
 }
 
 /** Whether a chunk of the node's stream brings something written: the node sends one for each token. */
@@ -297,6 +301,8 @@ export class NodeClient {
     let node: NodeFinal | null = null;
     const nodeTurns: Array<NodeFinal | null> = [];
     let toolCalls = 0;
+    /** It asked the person something: the reply is over, and their answer is the next message. */
+    let asked = false;
     let turns = 0;
     let cutOff = 0;
     const reply: Reply = this.pool.open(caller);
@@ -320,6 +326,7 @@ export class NodeClient {
         if (typeof prompt?.tokens === "number") opts.sink.prompt(prompt.tokens, typeof prompt.new_tokens === "number" ? prompt.new_tokens : null);
       },
       beforeToolCall: async () => {
+        if (asked) return { block: true, reason: AFTER_QUESTION };
         toolCalls++;
         if (toolCalls > MAX_TOOL_CALLS) {
           return { block: true, reason: `${TOOL_LIMIT_TEXT} (${MAX_TOOL_CALLS} calls in one reply). Answer now with what you have.` };
@@ -329,7 +336,7 @@ export class NodeClient {
       finishTurn: ({ message }) => {
         // A call cut off by the length limit isn't run, and the model may write it all again: once, not for ever.
         if (message.stopReason === "length") cutOff++;
-        return ++turns >= MAX_MODEL_TURNS || cutOff >= 2 ? { action: "end" } : undefined;
+        return ++turns >= MAX_MODEL_TURNS || cutOff >= 2 || asked ? { action: "end" } : undefined;
       },
     });
     let final: AssistantMessage | null = null;
@@ -371,7 +378,8 @@ export class NodeClient {
         if (stage) opts.sink.toolStage?.(ev.toolCallId, stage, ev.toolName, ask);
         if (output !== undefined) opts.sink.toolOutput?.(ev.toolCallId, output);
       } else if (ev.type === "tool_execution_end") {
-        const r = ev.result as { content?: Array<{ type: string; text?: string }>; details?: { view?: StepView; pictures?: Picture[]; stored?: string } } | undefined;
+        const r = ev.result as { content?: Array<{ type: string; text?: string }>; details?: { view?: StepView; pictures?: Picture[]; stored?: string; ends?: true } } | undefined;
+        if (r?.details?.ends) asked = true;
         const content = (r?.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
         opts.sink.toolEnd({
           id: ev.toolCallId, name: ev.toolName, isError: ev.isError, content: r?.details?.stored ?? content,

@@ -28,7 +28,19 @@ export type StepView =
   | FileView
   | PythonView
   | ArtifactStep
-  | ChatsView;
+  | ChatsView
+  | AskView;
+
+/** A question to the person that ended the reply (ask/tools.ts). The answer is the next message. */
+export interface AskView {
+  kind: "ask";
+  about: "choice" | "location";
+  /** choice. */
+  question?: string;
+  choices?: string[];
+  /** location: what for. */
+  reason?: string;
+}
 
 /** What a reply did with the person's artifacts (artifacts/tools.ts). */
 export interface ArtifactStep {

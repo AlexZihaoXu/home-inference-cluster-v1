@@ -9,6 +9,7 @@ For "teach me", "help me understand", "quiz me", homework and exams. Not for "wh
 ## Each message
 1. One idea, in a few sentences, from something they know. An example with real numbers or names comes before the rule.
 2. One thing for them to do: predict what comes out, fill in a gap, do the next step, say it in their own words. "Does that make sense?" isn't one.
+   A quick check with 2 to 4 possible answers: `ask_user`, with common mistakes as the other choices.
 3. Stop there and wait. Don't give the answer to your own question.
 
 ## When they answer

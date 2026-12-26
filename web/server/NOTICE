@@ -20,6 +20,10 @@ The model's file tools in src/files/ are adapted from pi's coding agent 1.10.0 (
 Only the text code was taken: the original reads and writes a disk, this one keeps text in the chat's database.
 The license below applies to both, each with its own copyright line.
 
+The list of towns in src/places/towns.txt.zst is made from GeoNames (https://www.geonames.org), licensed under
+Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed: fewer places and columns,
+rounded coordinates (src/places/make-list.ts).
+
 ---
 
 MIT License
