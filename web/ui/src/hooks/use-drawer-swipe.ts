@@ -1,5 +1,5 @@
-// The drawer on a phone goes with the finger: a swipe from the left edge pulls it in, and one to the left pushes it out again.
-// The sheet itself only knows open and closed; what is between is set here on its two elements, and their own animations rest meanwhile (index.css, data-drawer).
+// The drawer on a phone lies under the page, and the page goes with the finger: a swipe from the left edge moves it off the drawer, and one to the left back over it.
+// React only knows open and closed; what is between is set here on the page and on the overlay that lies on it, and their own motion rests meanwhile (index.css, data-drawer).
 
 import { useEffect, useLayoutEffect, useRef } from "react";
 
@@ -12,17 +12,16 @@ const FLICK = 0.3;
 /** As --drawer-ms in index.css. */
 const SETTLE_MS = 280;
 
-/** How far in it is, 0 to 1, with the finger `dx` px from where it began. */
+/** How far the page is off it, 0 to 1, with the finger `dx` px from where it began. */
 export const pulled = (from: 0 | 1, dx: number, width: number): number => Math.min(1, Math.max(0, from + dx / width));
 /** Where it goes when the finger lets go. `speed`: px a ms, to the right. */
 export const stays = (part: number, speed: number): boolean => (Math.abs(speed) >= FLICK ? speed > 0 : part >= 0.5);
 
 const sheet = () => document.querySelector<HTMLElement>('[data-slot="sheet-content"][data-side="left"]');
-const shade = () => document.querySelector<HTMLElement>('[data-slot="sheet-overlay"]');
+const moving = () => document.querySelectorAll<HTMLElement>('[data-app], [data-slot="sheet-overlay"]');
 const root = document.documentElement;
 function paint(part: number): void {
-  sheet()?.style.setProperty("--drawer", String(part));
-  shade()?.style.setProperty("--drawer", String(part));
+  for (const e of moving()) e.style.setProperty("--drawer", String(part));
 }
 /** Something under the finger that would scroll that way itself. */
 function scrolls(from: Element | null): boolean {

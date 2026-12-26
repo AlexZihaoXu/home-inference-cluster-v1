@@ -108,6 +108,16 @@ function Shell() {
   }, [choosing]);
   const onChat = useCallback((c: ChatSummary | null) => setChat(c), []);
 
+  // Behind the clock of an installed app is the colour of what is at the top left: the drawer's while the page is off it.
+  useEffect(() => {
+    if (!mobile || !drawer) return;
+    const meta = document.querySelector('meta[name="theme-color"]'), was = meta?.getAttribute("content");
+    const now = getComputedStyle(document.documentElement).getPropertyValue("--sidebar").trim();
+    if (!meta || !was || !now) return;
+    meta.setAttribute("content", now);
+    return () => void (meta.getAttribute("content") === now && meta.setAttribute("content", was));
+  }, [mobile, drawer]);
+
   // Opening and closing slides (index.css .slide-*); only then, so dragging the edge follows the pointer.
   const [sliding, setSliding] = useState(false);
   const slideTo = (next: boolean) => {
@@ -118,7 +128,7 @@ function Shell() {
   return (
     <>
     {/* Under open settings the chat stays as it is, with its draft and place, but can't be reached. */}
-    <div data-app className="flex h-dvh w-full overflow-hidden" inert={settings !== null}>
+    <div data-app data-aside={mobile && drawer} className="flex h-dvh w-full overflow-hidden" inert={settings !== null}>
       {!mobile && (
         <aside
           className={cn("relative shrink-0", sliding && "slide-width")}
@@ -139,7 +149,7 @@ function Shell() {
         <Sheet open={drawer} onOpenChange={setDrawer}>
           <SheetContent
             side="left"
-            className="w-[85vw] max-w-[320px] gap-0 border-r-0 p-0 outline-none dark:border-r [&>button.absolute]:hidden"
+            className="w-[85vw] max-w-[320px] gap-0 border-r-0 bg-sidebar p-0 outline-none [&>button.absolute]:hidden"
             onOpenAutoFocus={(e) => {
               // Focus the drawer, not its first button, whose tooltip would pop up.
               e.preventDefault();

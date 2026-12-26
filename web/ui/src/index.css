@@ -407,21 +407,36 @@
   .slide-width, .slide-buttons { transition: none; }
 }
 
-/* The drawer on a phone moves as those of iOS do: off at once, and softly to its place. (The sheet's own way takes half a second and begins slowly.) */
-:root { --drawer-ms: 280ms; --drawer-curve: cubic-bezier(0.32, 0.72, 0, 1); }
-[data-slot="sheet-content"][data-side="left"][data-state],
-[data-slot="sheet-overlay"][data-state] { animation-duration: var(--drawer-ms); animation-timing-function: var(--drawer-curve); }
-/* While a finger has it and after (hooks/use-drawer-swipe.ts). Then the sheet's own animations rest, or it would slide in a second time. */
-[data-drawer] [data-slot="sheet-content"][data-side="left"],
-[data-drawer] [data-slot="sheet-overlay"] { animation: none; transition: none; }
-[data-drawer] [data-slot="sheet-content"][data-side="left"] { transform: translateX(calc((var(--drawer, 0) - 1) * 100%)); }
-[data-drawer] [data-slot="sheet-overlay"] { opacity: var(--drawer, 0); }
-[data-drawer="settles"] [data-slot="sheet-content"][data-side="left"] { transition: transform var(--drawer-ms) var(--drawer-curve); }
-[data-drawer="settles"] [data-slot="sheet-overlay"] { transition: opacity var(--drawer-ms) var(--drawer-curve); }
-/* Closed with a tap after that, it slides out as always. */
-[data-drawer="still"] [data-slot^="sheet-"][data-state="closed"] { animation: revert-layer; transform: none; opacity: 1; }
-@media (prefers-reduced-motion: reduce) {
-  [data-drawer="settles"] [data-slot^="sheet-"] { transition: none; }
+/* The drawer on a phone lies still under the page, and the page moves off it, with all that is on it: as in apps for iOS, off at once and softly to its place.
+   Three things take part: the page ([data-app]), the sheet with the chats, and its overlay, which lies on the page, goes with it, and closes the drawer when tapped.
+   All of it is below 40, where the menus and windows begin. */
+:root { --drawer-ms: 280ms; --drawer-curve: cubic-bezier(0.32, 0.72, 0, 1); --drawer-width: min(85vw, 320px); }
+/* How far off the page is, 0 to 1, while a finger has it. Not inherited: else each move would touch every element of the chat. */
+@property --drawer { syntax: "<number>"; inherits: false; initial-value: 0; }
+@keyframes drawer-stays { from { visibility: visible; } to { visibility: visible; } }
+@keyframes shade-comes { from { transform: none; opacity: 0; border-radius: 0; } }
+@keyframes shade-goes { to { transform: none; opacity: 0; border-radius: 0; } }
+@media (max-width: 767px) {
+  /* What is behind the page's round corners, and on an iPhone behind the clock. */
+  body:has(> [data-slot="sheet-content"][data-side="left"]) { background: var(--sidebar); }
+  #root { overflow-x: clip; }
+  [data-app] { position: relative; z-index: 31; background: var(--background); transition: transform var(--drawer-ms) var(--drawer-curve), border-radius var(--drawer-ms) var(--drawer-curve), box-shadow var(--drawer-ms) var(--drawer-curve); }
+  [data-app][data-aside="true"], [data-slot="sheet-overlay"] { transform: translateX(var(--drawer-width)); border-radius: 40px; }
+  [data-app][data-aside="true"] { box-shadow: 0 0 0 1px var(--border), 0 0 28px rgb(0 0 0 / 0.12); }
+  [data-slot="sheet-content"][data-side="left"] { z-index: 30; box-shadow: none; animation: drawer-stays var(--drawer-ms); }
+  [data-slot="sheet-overlay"] { z-index: 32; background: color-mix(in srgb, var(--background) 45%, transparent); animation: shade-comes var(--drawer-ms) var(--drawer-curve); }
+  [data-slot="sheet-overlay"][data-state="closed"] { animation: shade-goes var(--drawer-ms) var(--drawer-curve) forwards; }
+
+  /* While a finger has it, and until it has settled (hooks/use-drawer-swipe.ts). */
+  [data-drawer] :is([data-slot="sheet-content"][data-side="left"], [data-slot="sheet-overlay"][data-state="open"]) { animation: none; }
+  :is([data-drawer="drags"], [data-drawer="settles"], [data-drawer="gone"]) :is([data-app], [data-slot="sheet-overlay"]) { transform: translateX(calc(var(--drawer) * var(--drawer-width))); border-radius: calc(min(1, var(--drawer) * 8) * 40px); transition: none; }
+  :is([data-drawer="drags"], [data-drawer="settles"], [data-drawer="gone"]) [data-slot="sheet-overlay"] { opacity: var(--drawer); }
+  [data-drawer="settles"] [data-app] { transition: transform var(--drawer-ms) var(--drawer-curve), border-radius var(--drawer-ms) var(--drawer-curve); }
+  [data-drawer="settles"] [data-slot="sheet-overlay"] { transition: transform var(--drawer-ms) var(--drawer-curve), border-radius var(--drawer-ms) var(--drawer-curve), opacity var(--drawer-ms) var(--drawer-curve); }
+}
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  [data-app][data-app], [data-drawer] [data-app][data-app], [data-drawer] [data-slot="sheet-overlay"][data-slot] { transition: none; }
+  [data-slot="sheet-content"][data-side="left"][data-state], [data-slot="sheet-overlay"][data-state] { animation-duration: 1ms; }
 }
 
 /* The effort slider glides from stop to stop once the reader moves it (Radix sets the positions inline). */
