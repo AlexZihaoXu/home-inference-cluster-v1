@@ -4,7 +4,6 @@ import { Conversation, ConversationContent, ConversationScrollButton } from "@/c
 import { SourcesContext } from "@/components/SourceChip";
 import { cn } from "@/lib/utils";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStickToBottomContext } from "use-stick-to-bottom";
 import { unreadOf } from "./helpers";
 import { HasHelpersContext } from "./HelperSteps";
 import { AnsweringContext } from "./Question";
@@ -64,28 +63,6 @@ export function HelperView({ id, h, off, small }: { id: string; h: PlacedHelper;
         {works && !off && <Thinks items={read} />}
       </ConversationContent>
       <ConversationScrollButton />
-      <StaysAtEnd />
     </Conversation>
   );
-}
-
-/** Whoever is at the end stays there when the view gets lower or higher: with the box below it, or a phone's keyboard. (A view that gets higher
- * would count as scrolled up, and what comes next wouldn't be seen.) */
-function StaysAtEnd() {
-  const { scrollRef, state } = useStickToBottomContext();
-  useEffect(() => {
-    if (!scrollRef.current) return;
-    const size = new ResizeObserver(() => {
-      if (!state.isAtBottom) return;
-      state.scrollTop = state.calculatedTargetScrollTop;
-      // So the library doesn't look at the scroll event of it, which comes in this frame or the next one.
-      state.resizeDifference ||= 1;
-      requestAnimationFrame(() => setTimeout(() => {
-        if (state.resizeDifference === 1) state.resizeDifference = 0;
-      }, 1));
-    });
-    size.observe(scrollRef.current);
-    return () => size.disconnect();
-  }, [scrollRef, state]);
-  return null;
 }

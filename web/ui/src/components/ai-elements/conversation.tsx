@@ -1,7 +1,8 @@
 // Copied from vercel/ai-elements@3f8282d packages/elements/src/conversation.tsx
 // (registry sha256 ac2589ea88b2a231…, Apache-2.0, see ./LICENSE).
 // Changes: import paths; ConversationEmptyState, ConversationDownload and the `ai` UIMessage type removed;
-// the scroll button restyled; `initial` scroll is instant, and so is the one of a page that is behind (lib/behind.ts); soft fades at the top and bottom edge (EdgeFades).
+// the scroll button restyled; `initial` scroll is instant, and so is the one of a page that is behind (lib/behind.ts); soft fades at the top and bottom edge (EdgeFades);
+// at its end it stays there when its box gets smaller or larger (StaysAtEnd).
 
 import { Button } from "@/components/ui/button";
 import { useBehind } from "@/lib/behind";
@@ -25,10 +26,32 @@ export const Conversation = ({ className, children, resize = "smooth", ...props 
       <>
         {typeof children === "function" ? children(context) : children}
         <EdgeFades />
+        <StaysAtEnd />
       </>
     )}
   </StickToBottom>
 );
+
+/** Whoever is at the end stays there when the view gets lower or higher: with what unfolds below it, or a phone's keyboard. The library only
+ * looks at how high the content is, and a view that gets higher would count as scrolled up, so what comes next wouldn't be seen. */
+function StaysAtEnd() {
+  const { scrollRef, state } = useStickToBottomContext();
+  useEffect(() => {
+    if (!scrollRef.current) return;
+    const size = new ResizeObserver(() => {
+      if (!state.isAtBottom) return;
+      state.scrollTop = state.calculatedTargetScrollTop;
+      // So the library doesn't look at the scroll event of it, which comes in this frame or the next one.
+      state.resizeDifference ||= 1;
+      requestAnimationFrame(() => setTimeout(() => {
+        if (state.resizeDifference === 1) state.resizeDifference = 0;
+      }, 1));
+    });
+    size.observe(scrollRef.current);
+    return () => size.disconnect();
+  }, [scrollRef, state]);
+  return null;
+}
 
 /** Pixels of hidden text over which a fade comes in fully, so it never pops in or out. */
 const FADE_IN_PX = 32;
