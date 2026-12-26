@@ -24,9 +24,11 @@ export function covered(page: number, v: { height: number; offsetTop: number; sc
 export const arrived = (px: number, now: { above: number; below: number } | null): boolean => (px === 0 ? now === null : now !== null && now.above + now.below >= px * 0.9);
 
 const WRITES = 'textarea, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="url"], [type="tel"], [type="number"])';
+/** What is as high as the space above the keyboard. */
+const PAGE = "[data-app], .file-cover";
 /** The field of the page itself, not of a window over it: those have their own place beside the keyboard. */
 const fieldOf = (e: EventTarget | null) => (e instanceof Element ? e.closest<HTMLTextAreaElement | HTMLInputElement>(WRITES) : null);
-const onPage = (e: Element | null) => !!e?.closest("[data-app]");
+const onPage = (e: Element | null) => !!e?.closest(PAGE);
 
 export function followKeyboard(): void {
   const v = window.visualViewport, root = document.documentElement;
@@ -92,7 +94,7 @@ export function followKeyboard(): void {
   // With the keyboard there iOS lets a finger push the page about, wherever nothing under it scrolls.
   document.addEventListener("touchmove", (e) => {
     if (!e.cancelable || e.touches.length !== 1 || !root.hasAttribute("data-keyboard") || !(e.target instanceof Element) || !onPage(e.target)) return;
-    for (let el: Element | null = e.target; el && !el.hasAttribute("data-app"); el = el.parentElement) {
+    for (let el: Element | null = e.target; el && !el.matches(PAGE); el = el.parentElement) {
       const s = getComputedStyle(el);
       if ((el.scrollHeight > el.clientHeight && /auto|scroll/.test(s.overflowY)) || (el.scrollWidth > el.clientWidth && /auto|scroll/.test(s.overflowX)) || el.matches('input[type="range"], [role="slider"]')) return;
     }

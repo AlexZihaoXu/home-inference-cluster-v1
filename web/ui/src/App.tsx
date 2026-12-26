@@ -108,7 +108,7 @@ function Shell() {
   }, [choosing]);
   const onChat = useCallback((c: ChatSummary | null) => setChat(c), []);
 
-  // Behind the clock of an installed app is the colour of what is at the top left: the drawer's while the page is off it.
+  // Behind the clock of an installed app is the colour of what is at the top: the drawer's while the page is off it.
   useEffect(() => {
     if (!mobile || !drawer) return;
     const meta = document.querySelector('meta[name="theme-color"]'), was = meta?.getAttribute("content");

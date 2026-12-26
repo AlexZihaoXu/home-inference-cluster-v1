@@ -366,9 +366,10 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
           // On a phone it covers the page, so it isn't a panel at the right, and a single file opens at once.
           icon={mobile ? <FolderIcon className="size-[18px] shrink-0" aria-hidden /> : undefined}
           onClick={() => (panelOpen ? closePanel() : mobile && there.length === 1 ? filesApi.toggle({ path: there[0]!.path, id: null }) : setFileList(true))}
+          onList={() => setFileList(true)}
         />
       </InTopBar>
-      <PanelHost open={panelOpen} label={shown ? nameOf(shown.path) : "Files"} onClose={closePanel}>
+      <PanelHost open={panelOpen} deep={!listed.current} label={shown ? nameOf(shown.path) : "Files"} onClose={closePanel}>
         {(compact) => {
           const it = inPanel.current;
           if (listed.current || !it) return <FilesPanel chatId={chatId} api={filesApi} folders={folders} compact={compact} busy={busy} onClose={closePanel} />;

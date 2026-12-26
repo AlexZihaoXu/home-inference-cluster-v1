@@ -118,7 +118,7 @@ function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen }: { id: str
   const seen = useRef(new Set(over.map((p) => p.id)));
   const row = (p: Entry) => <Row key={p.id} id={id} p={p} now={now} off={off} onOpen={() => onOpen(p.id)} />;
   return (
-    <div className="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] [scrollbar-gutter:stable]">
+    <div className="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-2 pb-[max(0.5rem,var(--home))] [scrollbar-gutter:stable]">
       {groups.map((g) => (
         <Group key={g.name} name={g.name}>
           {g.list.map((p) => <Fold key={p.id} folds={folds(p)} fresh={!first.current.has(p.id)}>{row(p)}</Fold>)}

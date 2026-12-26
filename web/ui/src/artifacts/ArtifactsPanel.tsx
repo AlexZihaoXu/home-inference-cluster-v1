@@ -64,7 +64,7 @@ export function ArtifactsPanel() {
   const artifact = shown ? (list?.find((a) => a.id === shown.id) ?? null) : null;
   return (
     <>
-      <PanelHost open={panel.open} label={artifact?.title ?? "Artifacts"} onClose={closeArtifacts}>
+      <PanelHost open={panel.open} deep={!!shown} label={artifact?.title ?? "Artifacts"} onClose={closeArtifacts}>
         {(compact) => shown
           ? <ArtifactView key={shown.id} id={shown.id} n={shown.n} artifact={artifact} known={list !== null} compact={compact} start={startDoing} onGo={(to) => go(to, compact)} onList={onPage ? undefined : openList} onClose={compact && panel.listed ? toList : closeArtifacts} />
           : <List list={list} compact={compact} />}

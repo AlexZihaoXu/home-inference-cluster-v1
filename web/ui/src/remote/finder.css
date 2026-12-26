@@ -37,7 +37,7 @@
 .finder[data-compact] .finder-search > svg { left: 12px; width: 16px; height: 16px; }
 .finder[data-compact] .finder-search > button { top: 0; right: 0; width: 40px; height: 40px; }
 
-.finder-scroll { height: 100%; overflow: hidden auto; overscroll-behavior: contain; padding: 6px 0 calc(24px + env(safe-area-inset-bottom)) 10px; scrollbar-gutter: stable; container-type: inline-size; }
+.finder-scroll { height: 100%; overflow: hidden auto; overscroll-behavior: contain; padding: 6px 0 calc(24px + var(--home)) 10px; scrollbar-gutter: stable; container-type: inline-size; }
 /* The place of the scrollbar is as wide as the space at the left. Where it lies above the rows, they need their own. */
 .finder[data-compact] .finder-scroll { padding-inline: 8px; scrollbar-gutter: auto; }
 /* Its first line is as high as the path beside it. */
@@ -148,7 +148,7 @@
 @media (hover: hover) { .finder-beside > button:hover { background: var(--accent); } }
 .finder-beside > button:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
 .finder-beside svg { flex-shrink: 0; width: 16px; height: 16px; color: var(--muted-foreground); }
-.finder[data-compact] .finder-beside { height: calc(56px + env(safe-area-inset-bottom)); padding: 0 6px env(safe-area-inset-bottom); }
+.finder[data-compact] .finder-beside { height: calc(56px + var(--home)); padding: 0 6px var(--home); }
 .finder[data-compact] .finder-beside > button { height: 44px; font-size: 14px; }
 
 @media (prefers-reduced-motion: reduce) {

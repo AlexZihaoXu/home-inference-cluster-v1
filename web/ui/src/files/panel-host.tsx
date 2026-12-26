@@ -5,8 +5,9 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { onHomeScreen } from "@/lib/installed";
 import { cn } from "@/lib/utils";
 import { Dialog } from "radix-ui";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { type CSSProperties, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { addCover, useAsides } from "./asides";
 
 const WIDTH_KEY = "panel-width";
 const MIN = 360;
@@ -104,7 +105,7 @@ function useOnlyOne(open: boolean, close: () => void) {
   }, [open]);
 }
 
-export function PanelHost({ open, label, onClose, children }: { open: boolean; label: string; onClose: () => void; children: (compact: boolean) => ReactNode }) {
+export function PanelHost({ open, label, deep = false, onClose, children }: { open: boolean; label: string; /** Something of its list is open in front of it. */ deep?: boolean; onClose: () => void; children: (compact: boolean) => ReactNode }) {
   const place = useContext(Place);
   const mobile = useIsMobile();
   const [room, setRoom] = useState(0);
@@ -120,6 +121,10 @@ export function PanelHost({ open, label, onClose, children }: { open: boolean; l
   const compact = mobile || (room > 0 && room < MIN + MIN_CHAT);
   useOnlyOne(open, onClose);
   useBackCloses(compact && open, onClose);
+  // On a phone the page slides off it (index.css, data-cover).
+  const closes = useRef(onClose);
+  closes.current = onClose;
+  useLayoutEffect(() => (mobile && open ? addCover(() => closes.current()) : undefined), [mobile, open]);
   if (!place) return null;
   if (compact) {
     return (
@@ -128,6 +133,7 @@ export function PanelHost({ open, label, onClose, children }: { open: boolean; l
           <Dialog.Content
             aria-describedby={undefined}
             className="file-cover"
+            data-under={mobile || undefined}
             onEscapeKeyDown={(e) => before.at(-1)?.() && e.preventDefault()}
             onOpenAutoFocus={(e) => {
               // The panel itself, not its first button, whose tooltip would pop up.
@@ -136,13 +142,48 @@ export function PanelHost({ open, label, onClose, children }: { open: boolean; l
             }}
           >
             <Dialog.Title className="sr-only">{label}</Dialog.Title>
-            {children(true)}
+            {mobile ? <Tabbed deep={deep}>{children(true)}</Tabbed> : children(true)}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
     );
   }
   return createPortal(<Side open={open} label={label} room={room}>{children(false)}</Side>, place);
+}
+
+/** The tab that was open last: a cover that takes the place of another begins there, and its raised part glides from it. */
+let lastTab = 0;
+
+/** With tabs that float at the bottom, for what else is at the right end of the top bar. `deep`: something of it is open in front of its list. */
+function Tabbed({ deep, children }: { deep: boolean; children: ReactNode }) {
+  const tabs = useAsides();
+  const open = tabs.findIndex((t) => t.open);
+  const some = tabs.length > 1 && open >= 0;
+  const [at, setAt] = useState(() => (document.querySelector(".cover-tabs") ? lastTab : -1));
+  useEffect(() => {
+    if (open < 0) return;
+    const t = requestAnimationFrame(() => setAt((lastTab = open)));
+    return () => cancelAnimationFrame(t);
+  }, [open]);
+  return (
+    <div className="cover-in" data-tabs={some || undefined} data-deep={deep || undefined}>
+      <div className="h-full">{children}</div>
+      {some && (
+        <nav aria-label="Panels" className="cover-tabs" style={{ "--of": tabs.length, "--at": Math.min(at < 0 ? open : at, tabs.length - 1) } as CSSProperties}>
+          <i aria-hidden />
+          {tabs.map((t) => (
+            <button key={t.label} type="button" aria-current={t.open ? "page" : undefined} onClick={() => !t.open && t.toggle()}>
+              <span className="flex h-5 items-center gap-1.5 [&_svg]:size-5" aria-hidden>
+                {t.icon}
+                {t.mark > 0 && <span className="text-[13px] tabular-nums">{t.mark}</span>}
+              </span>
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+    </div>
+  );
 }
 
 /** Slides open and closed like the sidebar: the panel keeps its width and hangs on its left edge. */

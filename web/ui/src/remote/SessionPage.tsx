@@ -210,7 +210,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
           )}
         </div>
         {known.current && <RemoteOff row={known.current} open={asksOff} onOpenChange={setAsksOff} />}
-        <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : ACTIVITIES} onClose={closePanel}>
+        <PanelHost open={panel !== null} deep={view.current === "commands" && one !== null} label={view.current === "files" ? "Files" : ACTIVITIES} onClose={closePanel}>
           {(compact) => view.current === "files"
             ? <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
             : <ProgramsPanel id={id} list={beside ?? []} jobs={jobs ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={tells} off={broken || offline} compact={compact} onClose={closePanel} />}
