@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Computer } from "../hic/src/computer.ts";
-import { NOTIFY, NotifyTools, SETTINGS } from "../hic/src/notify.ts";
+import { NOTIFY, NotifyTools, SETTINGS } from "../hic-notify/src/notify.ts";
 
 type Json = Record<string, any>;
 const KEY = "the-very-secret-key";
@@ -57,7 +57,7 @@ test("a message, on one line, without secrets, and with the session it's from", 
   expect(asked).toEqual([{ method: "POST", path: "/v1/notifications", key: `Bearer ${KEY}`, body: { message: expect.stringMatching(/^The tests fail: 2 in login, key /), session: { id: "s1", device: t.computer.device() } } }]);
   expect(asked[0]!.body.message).not.toContain(KEY);
   answer = { sent: true, devices: 1 };
-  expect(await t.run("notify", { message: "Done" })).toBe("Sent to 1 device.");
+  expect(await t.run("notify", { message: "Done", anyway: true })).toBe("Sent to 1 device.");
 });
 
 test("too long or empty isn't sent, and says so", async () => {
@@ -72,7 +72,7 @@ test("too long or empty isn't sent, and says so", async () => {
 
 test("not sent isn't an error: the reason in words", async () => {
   const t = await make();
-  for (const [why, words] of [["off", "turned off messages from pi"], ["no_device", "no device of the user"], ["open", "has this session open"], ["failed", "none of the user's devices"], ["new_reason", "HIC didn't say why"]] as const) {
+  for (const [why, words] of [["off", "turned off messages from pi"], ["no_device", "no device of the user"], ["open", "anyway: true"], ["failed", "none of the user's devices"], ["new_reason", "HIC didn't say why"]] as const) {
     answer = { sent: false, why };
     const said = await t.run("notify", { message: "Done" });
     expect(said).toStartWith("Not sent: ");

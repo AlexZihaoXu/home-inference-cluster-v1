@@ -1,0 +1,276 @@
+{
+ "tools": [
+  {
+   "name": "bash",
+   "description": "Execute a bash command. A command that is still running after 2.5 minutes goes on in the background, and you are told.",
+   "promptSnippet": "Execute bash commands",
+   "parameters": {
+    "type": "object",
+    "required": [
+     "command"
+    ],
+    "properties": {
+     "command": {
+      "type": "string"
+     },
+     "timeout": {
+      "type": "number"
+     },
+     "run_in_background": {
+      "type": "boolean",
+      "description": "Set to true for a command that keeps running (dev server, watcher) or takes minutes (big build, long tests). Returns at once with an id and a log file, and you get a message when it ends. Use this instead of &, nohup or sleep."
+     },
+     "notify_on": {
+      "type": "string",
+      "description": "Only with run_in_background: a text or regular expression in the output to wait for, for example \"Local:\" or \"ready|error\". You get a message when it appears."
+     }
+    }
+   }
+  },
+  {
+   "name": "todo_write",
+   "description": "Your to-do list for work with three or more steps. The user sees it, in pi and on HIC's page. Each call gives the whole list, which replaces the one before.\n\n- Write it before you begin with such work, or when the user asks for several things. Not for a question or one small change.\n- Mark an item in_progress before you begin with it, only one at a time, and completed as soon as it's done, not several at the end.\n- completed means really done: with failing tests or an open error it stays in_progress. Add what you find on the way, and leave out what is no longer needed.\n- An empty list clears it.",
+   "promptSnippet": "Keep a to-do list for work with three or more steps",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "todos": {
+      "type": "array",
+      "description": "The whole list, in the order of the work",
+      "items": {
+       "type": "object",
+       "properties": {
+        "content": {
+         "type": "string",
+         "description": "What is to do, in a few words: \"Add a test for the login\""
+        },
+        "activeForm": {
+         "type": "string",
+         "description": "The same for while you're at it: \"Adding a test for the login\""
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "pending",
+          "in_progress",
+          "completed"
+         ]
+        }
+       },
+       "required": [
+        "content",
+        "status"
+       ]
+      }
+     }
+    },
+    "required": [
+     "todos"
+    ]
+   }
+  },
+  {
+   "name": "artifact",
+   "description": "The user's artifacts in HIC: pages, documents and other texts that they keep in one list on HIC's web page, with every version, from all their chats and pi sessions. publish puts a text file of this project there, and the same file again as its next version. list shows which there are. get gives the text of one, or saves it as a new file with path. Write a new one into a folder of its own, .artifacts/<name>/<name>.html or .md, unless the user or AGENTS.md names another place. Publish when the user asks for it, or to update one that they mean. The skill artifacts has the details.",
+   "promptSnippet": "Publish a file to the user's artifacts in HIC, list them, get one",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "publish",
+       "list",
+       "get"
+      ],
+      "description": "What to do"
+     },
+     "path": {
+      "type": "string",
+      "description": "publish: the file. get: save the text as this new file"
+     },
+     "title": {
+      "type": "string",
+      "description": "publish: its name for people, in a few words"
+     },
+     "note": {
+      "type": "string",
+      "description": "publish: what changed, in a few words"
+     },
+     "artifact": {
+      "type": "string",
+      "description": "The artifact's id. get: which one. publish: only to update one from a file that wasn't published in this session"
+     },
+     "version": {
+      "type": "number",
+      "description": "get: an older version. publish with artifact: the version that the file is based on"
+     },
+     "query": {
+      "type": "string",
+      "description": "list: only those with these words"
+     }
+    },
+    "required": [
+     "action"
+    ]
+   }
+  },
+  {
+   "name": "notify",
+   "description": "Send a notification to the user's phone and computers, through HIC, which they see also when they aren't looking at pi. It takes them away from what they're doing, so send one only for something they'd want to know now. Start with what they'd act on: \"The tests fail: 2 in login\" says more than \"Task finished\". Plain text on one line, no Markdown, and no secrets, as it can be read on a locked screen. The answer says if it was sent. If it wasn't, go on without it: that's never a mistake to fix, and nothing to try another way. While the user is at this session in HIC none is sent, unless you say `anyway`.",
+   "promptSnippet": "Send a notification to the user's phone and computers",
+   "promptGuidelines": [
+    "When you want the user's attention, use notify: you can't go on without their decision or answer, something failed that they have to know about, work that took minutes is done, or they asked to be told. Send it before you ask or finish, and still write everything in your answer too.",
+    "Don't use notify for progress, for quick answers, or twice for the same thing: each one interrupts the user."
+   ],
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "message": {
+      "type": "string",
+      "description": "What to tell them, at most 200 characters"
+     },
+     "anyway": {
+      "type": "boolean",
+      "description": "Send it also while the user is at this session in HIC. Only if they asked for a notification, for example to try it"
+     }
+    },
+    "required": [
+     "message"
+    ]
+   }
+  },
+  {
+   "name": "notification_settings",
+   "description": "Which notifications the user gets from HIC, and on how many devices, as it is at this moment. They change this whenever they like, so an earlier answer may no longer be true: call it again each time before you rely on it or say something about it. You don't need it before notify, which says itself if nothing was sent. It only reads: the user changes it in HIC, under Settings, Notifications.",
+   "promptSnippet": "See which notifications the user gets from HIC right now",
+   "promptGuidelines": [
+    "Call notification_settings before you say anything about whether or when the user will be notified. They can change it at any time, so call it again each time instead of relying on what it said earlier."
+   ],
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "task_stop",
+   "description": "Stop a command that runs in the background, with everything it started. Also ends a monitor, a helper or a workflow.",
+   "promptSnippet": "Stop a background command, a monitor, a helper or a workflow",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The id of what to stop, for example \"bg-1\", \"a1\" or \"w1\""
+     }
+    },
+    "required": [
+     "id"
+    ]
+   }
+  },
+  {
+   "name": "monitor",
+   "description": "Get a message each time something happens, for example each error of a dev server. Either give task and pattern: each new line of that background command that matches is sent to you. Or give command: it runs in the background, and each line it writes is sent to you. If there are too many, you get summaries, and a file has all lines. Ends with the command, when its time is up, or with task_stop. To wait for one thing only, use bash with notify_on instead.",
+   "promptSnippet": "Get a message each time something happens",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "task": {
+      "type": "string",
+      "description": "The id of a running background command, for example \"bg-1\". Needs pattern."
+     },
+     "pattern": {
+      "type": "string",
+      "description": "A regular expression to look for in each line, upper and lower case ignored, for example \"error|failed\". Put \\ before signs meant as text. Include what a failure looks like, not only success."
+     },
+     "command": {
+      "type": "string",
+      "description": "Instead of task: a command that writes a line only when something happens, for example a loop with sleep that checks and prints changes."
+     },
+     "minutes": {
+      "type": "number",
+      "description": "How long to watch. Default: 30"
+     },
+     "every": {
+      "type": "number",
+      "description": "At most one message in this many seconds, 60 or more, for lines that come often. Default: each line at once while there are few."
+     }
+    }
+   }
+  },
+  {
+   "name": "agent",
+   "description": "Give a piece of work to a helper (subagent): another agent that works on its own and gives back only its answer. It starts fresh and knows only its task, or with `fork` as a branch of you that knows this whole conversation. Use it for wide searches through many files, and for independent pieces of work, which can run at the same time (call it several times at once; a few work, the rest wait). Not for what you can do in a few calls. Never let two helpers, or a helper and you, change the same files. Before you use it the first time, read the skill `helpers`: when it's worth it, fresh or branch, and how to write the task.",
+   "promptSnippet": "Give a wide search or an independent piece of work to a helper",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "prompt": {
+      "type": "string",
+      "description": "The whole task. Without `fork` the helper knows nothing of this conversation: say what it's about, which folders or files, and what its answer must have in it."
+     },
+     "fork": {
+      "type": "boolean",
+      "description": "Set to true to branch off: the helper knows all of this conversation. For work that depends on much of it. Not with `system` or `agent`."
+     },
+     "system": {
+      "type": "string",
+      "description": "For a fresh helper: a system prompt that says who it is and how it works, such as a strict judge or a new user. Leave it out for ordinary work on files."
+     },
+     "agent": {
+      "type": "string",
+      "description": "Which kind of helper, if one fits. scout: finds where something is in the code and how it hangs together, changes nothing. reviewer: checks a change, a plan or code for real mistakes, changes nothing. second-opinion: thinks a decision or a hard problem through again and says what speaks against it, changes nothing"
+     },
+     "model": {
+      "type": "string",
+      "description": "Another model, only if the user asks for it"
+     },
+     "run_in_background": {
+      "type": "boolean",
+      "description": "Set to true to go on with something else meanwhile. You get a message with its answer."
+     },
+     "id": {
+      "type": "string",
+      "description": "To ask an earlier helper more, or to correct one that is still at work, for example \"a1\". It still knows its work."
+     }
+    },
+    "required": [
+     "prompt"
+    ]
+   }
+  },
+  {
+   "name": "workflow",
+   "description": "Run a JavaScript script that hands work to helpers (subagents) in steps and combines their answers. For work with several parts or steps; for a single piece of work use `agent`. Before you use it the first time, read the skill `helpers`: when it's worth it, fresh or branch, and scripts that work well. It runs in the background: you get a message with what it returns.\n\nThe script is the body of an async function. It can't read files, run commands, import or wait: only helpers can. Return the result, not everything.\n\n- `agent(prompt, { label, schema, agent, system, fork })`: a helper does the task and answers with text. It knows nothing of this conversation or of other helpers: put all it needs into `prompt`. `system`: a system prompt that says who it is, for roles. `fork: true`: a branch of you that knows this whole conversation; not with `system` or `agent`. `agent`: a kind of helper, such as \"scout\" to search or \"reviewer\" to check. With `schema` (JSON Schema, type object) the answer is such an object. Throws if the helper fails.\n- `parallel([() => agent(...), ...])`: together; answers in order, null for a failed one.\n- `pipeline(items, step1, step2, ...)`: each item goes through the steps on its own; a step gets (previous answer, item, index). null for a failed item.\n- `phase(title)`, `log(text)`: tell the user where it is.\n\nA few helpers work at a time (3, unless the user changed it), the rest wait. If the user wants more at once, or all of them in parallel, set `at_once`. `await` every call. Never let two helpers change the same file. Prefer `pipeline`, and keep an answer together with its item, as here:\n\n// Bugs in two files, each checked\nconst bugs = { type: \"object\", properties: { bugs: { type: \"array\", items: { type: \"string\" } } }, required: [\"bugs\"] };\nconst real = { type: \"object\", properties: { real: { type: \"boolean\" } }, required: [\"real\"] };\nreturn await pipeline([\"src/a.ts\", \"src/b.ts\"],\n  (file) => agent(`Look for bugs in ${file}.`, { label: file, schema: bugs }),\n  (r, file) => parallel(r.bugs.map((bug) => async () => ({ file, bug, ...await agent(`Is this bug in ${file} real? ${bug}`, { schema: real }) }))));",
+   "promptSnippet": "Run a script that gives work to several helpers in steps",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "script": {
+      "type": "string",
+      "description": "The JavaScript. Its first line is a comment that says in a few words what it does"
+     },
+     "args": {
+      "description": "Data for the script, which has it as `args`"
+     },
+     "at_once": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8,
+      "description": "How many helpers work at a time, 1 to 8. Only if the user asks for more or fewer, such as \"at least 6 in parallel\" or \"all in parallel\" (then as many as there are). Otherwise their setting counts, which is 3 at first; they change it with /hic helpers"
+     }
+    },
+    "required": [
+     "script"
+    ]
+   }
+  }
+ ],
+ "commands": {
+  "remote-control": "Share this session with HIC, to follow it and reply from there: /remote-control [session name]",
+  "remote-control-off": "Stop sharing this session with HIC",
+  "hic": "HIC on this computer: sharing, how many helpers work at once, remove",
+  "ps": "Commands in the background, helpers and workflows: see what they do, write to a helper, stop them"
+ }
+}

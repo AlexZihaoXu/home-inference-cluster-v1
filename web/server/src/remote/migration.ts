@@ -21,7 +21,7 @@ export function migrateRemote(db: Database) {
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       device_id TEXT NOT NULL,
       first_seen_at INTEGER NOT NULL,
-      paired_at INTEGER, -- not used any more: replies once needed a code
+      paired_at INTEGER, -- when its person first wrote to it from the page (once: when it got a code)
       PRIMARY KEY (user_id, device_id)
     );
   `);

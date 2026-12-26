@@ -1,0 +1,134 @@
+// The base and its parts: how they find each other, what each does without the others, and that together they're what one package was.
+
+import { afterEach, expect, test } from "bun:test";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { Json } from "./pi.ts";
+import { ALL, installed, PARTS, Whole } from "./whole.ts";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
+const all: Whole[] = [], dirs: string[] = [];
+afterEach(async () => {
+  for (const w of all.splice(0)) await w.close();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const p of PARTS) delete (globalThis as Json)[Symbol.for(`${p}.told`)];
+});
+const folder = (names: readonly string[], old: readonly string[] = []) => { const d = installed(names, old); dirs.push(d); return d; };
+async function pi(names: readonly string[], o: { old?: string[]; mode?: string } = {}) {
+  const w = await new Whole(o.mode).packages(folder(names, o.old), names);
+  all.push(w);
+  await w.begin();
+  if (names.includes("hic") && names.includes("hic-agents") && !o.old && (o.mode ?? "rpc") === "rpc") await until(() => w.tools.has("workflow"));
+  return w;
+}
+const added = (w: Whole) => w.active.slice(4);
+const about = (w: Whole, name: string): string => w.commands.get(name)!.description;
+const OFF = (n: string) => `${n} is off: it needs the package hic in the same version. HIC's setup command puts both right`;
+
+// (tools.json was made by 1.21.3, the last version that was one package. A tool or a word that changes on purpose changes it there too.)
+test("all of them together: the tools of the one package, word for word and in its order, and its commands", async () => {
+  const w = await pi(ALL), was = JSON.parse(readFileSync(join(import.meta.dir, "tools.json"), "utf8")) as Json;
+  // As text: a branch helper repeats the tools as they were sent, so also the order of what is in them counts.
+  expect(w.said().map((t) => JSON.stringify(t))).toEqual(was.tools.map((t: Json) => JSON.stringify(t)));
+  expect(Object.fromEntries([...w.commands].map(([n, c]) => [n, c.description]))).toEqual(was.commands);
+  expect(w.commands.get("hic")!.getArgumentCompletions("").map((x: Json) => x.value)).toEqual(["helpers", "remove"]);
+  expect([w.notes, w.wrong]).toEqual([[], []]);
+});
+
+test("they find each other whichever comes first", async () => {
+  const names = ["hic", "hic-agents", "hic-background"], orders = names.flatMap((a) => names.filter((b) => b !== a).map((b) => [a, b, names.find((c) => c !== a && c !== b)!]));
+  for (const order of [...orders, [...PARTS, "hic"], [...PARTS.slice(0, 2), "hic", ...PARTS.slice(2)].reverse()]) {
+    const w = await pi(order), ends = ["task_stop", "monitor", "agent", "workflow"];
+    expect([order, added(w).slice(-4), w.notes, w.wrong]).toEqual([order, ends, [], []]);
+    expect(about(w, "ps")).toBe("Commands in the background, helpers and workflows: see what they do, write to a helper, stop them");
+  }
+});
+
+test("the base alone: no tools, no /ps, nothing of the parts in /hic, and nothing goes wrong", async () => {
+  const w = await pi(["hic"]);
+  expect([added(w), [...w.commands.keys()], w.notes, about(w, "hic")]).toEqual([[], ["remote-control", "remote-control-off", "hic"], [], "HIC on this computer: sharing, remove"]);
+  expect(w.commands.get("hic")!.getArgumentCompletions("").map((x: Json) => x.value)).toEqual(["remove"]);
+  for (const e of ["input", "agent_start", "turn_end", "session_compact", "session_tree", "agent_settled"]) await w.emit(e, { source: "interactive", streamingBehavior: "steer", message: {} });
+  await w.emit("before_agent_start", {});
+  await w.emit("tool_call", { toolCallId: "1" });
+  await w.emit("agent_before_settle", {});
+  expect(w.wrong).toEqual([]);
+});
+
+test("each part alone with the base: its tools, task_stop by what there is, and /ps if there's something to see", async () => {
+  const stop = (w: Whole) => { const t = w.tools.get("task_stop"); return t && [t.description, t.parameters.properties.id.description]; };
+  const back = await pi(["hic", "hic-background"]), agents = await pi(["hic", "hic-agents"]);
+  expect(added(back)).toEqual(["task_stop", "monitor"]);
+  expect(back.tools.get("bash")!.parameters.properties).toHaveProperty("run_in_background");
+  expect(stop(back)).toEqual(["Stop a command that runs in the background, with everything it started. Also ends a monitor.", 'The id of the background command or the monitor, for example "bg-1"']);
+  expect(about(back, "ps")).toBe("Commands in the background: see what they write, stop them");
+  expect(added(agents)).toEqual(["agent", "task_stop", "workflow"]);
+  expect([agents.tools.has("bash"), stop(agents), about(agents, "hic")]).toEqual([false, ["Stop a helper or a workflow.", 'The id of what to stop, for example "a1" or "w1"'], "HIC on this computer: sharing, how many helpers work at once, remove"]);
+  expect(about(agents, "ps")).toBe("Helpers and workflows: see what they do, write to a helper, stop them");
+  expect(agents.call("task_stop", { id: "bg-1" })).rejects.toThrow('There is no helper or workflow "bg-1".');
+  for (const [part, tools] of [["hic-todos", ["todo_write"]], ["hic-artifacts", ["artifact"]], ["hic-notify", ["notify", "notification_settings"]]] as const) {
+    const w = await pi(["hic", part]);
+    expect([added(w), w.commands.has("ps"), w.notes, w.wrong]).toEqual([[...tools], false, [], []]);
+  }
+});
+
+test("news and task_stop work with helpers alone, and with commands alone", async () => {
+  const agents = await pi(["hic", "hic-agents"]);
+  expect(await agents.call("agent", { prompt: "Look", run_in_background: true })).toContain("Helper a1 works in the background.");
+  await until(() => agents.sent.length === 1);
+  expect(agents.sent[0]!.m).toMatchObject({ customType: "hic-background", content: expect.stringMatching(/^\[This comes from your helpers, not from the user\]\n\nHelper a1/) });
+  expect(await agents.call("task_stop", { id: "a1" })).toStartWith("Helper a1 isn't at work any more");
+  const back = await pi(["hic", "hic-background"]);
+  await back.call("bash", { command: "sleep 1.7", run_in_background: true });
+  expect(back.status.get("hic-background")).toBe("1 running (/ps)");
+  await until(() => back.sent.length === 1);
+  expect([back.sent[0]!.m.content.split("\n")[0], back.status.get("hic-background")]).toEqual(["[This comes from background commands, not from the user]", undefined]);
+});
+
+test("without the base, or with one of another version, a part has no tools and says so once", async () => {
+  for (const p of PARTS) {
+    const alone = await pi([p]), base = await pi([p, "hic"], { old: ["hic"] });
+    expect([added(alone), alone.commands.size, alone.notes, alone.wrong]).toEqual([[], 0, [OFF(p)], []]);
+    // (It was said in this process.)
+    expect([added(base), base.commands.has("ps"), base.notes, base.wrong]).toEqual([[], false, [], []]);
+  }
+  const w = await pi(["hic", ...PARTS], { old: ["hic-todos"] });
+  expect([w.tools.has("todo_write"), w.tools.has("agent"), w.notes]).toEqual([false, true, []]); // said above
+  delete (globalThis as Json)[Symbol.for("hic-todos.told")];
+  expect((await pi(["hic", "hic-todos"], { old: ["hic-todos"] })).notes).toEqual([OFF("hic-todos")]);
+});
+
+test("in print mode nothing runs beside the conversation, and what needs only the key is there", async () => {
+  const w = await pi(ALL, { mode: "print" }), none = await pi(["hic-agents"], { mode: "print" });
+  expect(added(w)).toEqual(["todo_write", "artifact", "notify", "notification_settings"]);
+  expect([w.wrong, none.notes]).toEqual([[], []]);
+});
+
+test("over /reload a command goes on and news aren't lost, also those of the other part", async () => {
+  const w = await pi(ALL), dir = folder(ALL);
+  await w.call("bash", { command: "sleep 2.5; echo done", run_in_background: true });
+  // It ends while pi works, so nobody has been told when the packages are loaded again.
+  await w.emit("agent_start");
+  await w.call("agent", { prompt: "Look", run_in_background: true });
+  await sleep(300);
+  expect(w.sent).toEqual([]);
+  await w.reload(dir, [...ALL].reverse());
+  expect(w.status.get("hic-background")).toBe("1 running (/ps)");
+  await until(() => w.sent.length === 2);
+  expect(w.sent.map((s) => s.m.details.ids)).toEqual([["a1"], ["bg-1"]]);
+  expect([w.notes, w.wrong]).toEqual([[], []]);
+});
+
+test("two sessions, one after the other, in the same process", async () => {
+  const dir = folder(ALL), one = await new Whole().packages(dir, ALL);
+  await one.begin();
+  await one.call("bash", { command: "sleep 99", run_in_background: true });
+  await one.close("new");
+  expect(one.entries.map((e) => e.customType)).toEqual(["hic-background-closed"]);
+  const two = await new Whole().packages(dir, ALL);
+  all.push(two);
+  await two.begin("new");
+  await until(() => two.tools.has("workflow"));
+  expect([two.status.get("hic-background"), two.said().length, two.notes, two.wrong]).toEqual([undefined, 9, [], []]);
+});

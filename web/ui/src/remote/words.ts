@@ -138,6 +138,17 @@ export function todoWords({ state, what }: Pick<ToolItem, "state" | "what">): { 
   return about ? { verb: "Done", about } : { verb: what || "Updated the to-do list", about: "" };
 }
 
+/** The skill that a file belongs to: `file` is null for the skill itself (SKILL.md), else one that comes with it. null: it's no skill's. */
+export function skillOf(path: string): { name: string; file: string | null } | null {
+  const parts = path.split(/[/\\]+/);
+  if (parts.at(-1) === "SKILL.md") return parts.length > 1 ? { name: parts.at(-2)!, file: null } : null;
+  // A project can have a folder `skills` of its own: only those where agents keep theirs.
+  const at = parts.lastIndexOf("skills");
+  const known = parts.slice(0, Math.max(at, 0)).some((p) => /^\.(?:pi|agents|claude|codex)$/.test(p));
+  return known && parts.length > at + 2 ? { name: parts[at + 1]!, file: parts.slice(at + 2).join("/") } : null;
+}
+export const skillWords = ({ name, file }: { name: string; file: string | null }) => (file ? `${name}, ${file}` : name);
+
 /** A path in the part that may be cut and the name that may not. */
 export function pathParts(path: string): { dir: string; name: string } {
   const clean = path.replace(/[/\\]+$/, "") || path;

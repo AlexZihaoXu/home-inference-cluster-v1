@@ -1,12 +1,12 @@
 // How helpers look: in the conversation, and in /ps beside the commands.
 
 import { expect, test } from "bun:test";
-import "./pi.ts";
-import type { Helper } from "../hic/src/helpers.ts";
-import * as look from "../hic/src/look.ts";
-import type { Program } from "../hic/src/programs.ts";
-import { result } from "../hic/src/tell.ts";
-const { psView } = await import("../hic/src/ps.ts");
+import { SCREEN } from "./base.ts";
+import type { Helper } from "../hic-agents/src/helpers.ts";
+import * as look from "../hic-agents/src/look.ts";
+import type { Program } from "../hic-background/src/programs.ts";
+import { result } from "../hic-agents/src/tell.ts";
+const { psView } = await import("../hic/src/ps.ts"), { helperShown } = await import("../hic-agents/src/part.ts"), { programShown } = await import("../hic-background/src/part.ts");
 
 const now = Date.now();
 const helper = (more: Partial<Helper> = {}): Helper => ({ id: "a1", prompt: "Find where a session is\nread", state: "running", asked: now - 42_000, started: now - 42_000, before: 0, steps: 4, read: { before: 20_000, now: 31_400 }, now: { name: "bash", tool: "shell", what: "grep -rn session src | head -n 50 and so on and so on and so on and so on" }, trail: [{ name: "read", what: "src/a.ts" }, { name: "bash", what: "ls none", failed: true }], call: "c", ...more });
@@ -29,14 +29,14 @@ test("in the conversation: one or two quiet lines, opened its last steps and wha
 
 test("/ps has both, the newest that is at work first; opened it shows the steps, and x twice ends it", async () => {
   const program: Program = { id: "bg-1", command: "npm run dev", cwd: "/", started: now - 60_000, log: "/tmp/x.log", child: undefined as never };
-  const h = helper(), wrote: string[] = [], done = over({ id: "a2", state: "done", prompt: "Other" }), stopped: string[] = [], read: string[] = [];
+  const h = helper(), wrote: string[] = [], done = over({ id: "a2", state: "done", prompt: "Other" }), stopped: string[] = [];
   let closed = false;
-  const view = psView({
-    theme: { fg: (_: string, t: string) => t, bold: (t: string) => t } as never, rows: () => 40, list: () => [program, h, done], redraw: () => {}, done: () => { closed = true; }, stop: async (x) => { stopped.push(x.id); return true; },
-    read: (x) => { read.push(x.id); return look.stepsText([{ kind: "user", id: "u", at: 1, text: "The task", images: 0, from: "pi" }, { kind: "tool", id: "t", at: 2, name: "read", tool: "read", what: "a.ts", state: "ok" }, { kind: "text", id: "x", at: 3, text: "Found" }]); },
-    tree: () => [], steps: () => undefined, stopPart: async () => true, write: (id, text) => { wrote.push(`${id} ${text}`); return text === "xm" ? "over" : undefined; },
-    keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) },
-  });
+  const stopByUser = async (x: { id: string }) => { stopped.push(x.id); return true; };
+  const agents = {
+    stopByUser, tellByUser: (x: Helper, text: string) => { wrote.push(`${x.id} ${text}`); return text === "xm" ? "over" : undefined; },
+    helpers: { get: () => h, items: () => [{ kind: "user", id: "u", at: 1, text: "The task", images: 0, from: "pi" }, { kind: "tool", id: "t", at: 2, name: "read", tool: "read", what: "a.ts", state: "ok" }, { kind: "text", id: "x", at: 3, text: "Found" }] },
+  };
+  const view = psView({ ...SCREEN, rows: () => 40, list: () => [programShown(program, { stopByUser } as never), helperShown(h, agents as never), helperShown(done, agents as never)], done: () => { closed = true; } });
   const shown = () => view.render(100).join("\n");
   expect(shown()).toContain("Helpers and commands in the background");
   expect(shown().match(/(a1|bg-1|a2) /g)).toEqual(["a1 ", "bg-1 ", "a2 "]);

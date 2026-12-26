@@ -4,9 +4,9 @@ import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { kindOf, Monitors, type Monitor, type Told } from "../hic/src/monitor.ts";
-import type { Program } from "../hic/src/programs.ts";
-import * as tell from "../hic/src/tell.ts";
+import { kindOf, Monitors, type Monitor, type Told } from "../hic-background/src/monitor.ts";
+import type { Program } from "../hic-background/src/programs.ts";
+import * as tell from "../hic-background/src/tell.ts";
 
 let dir = "", told: { at: number; t: Told; text: string }[] = [], slow: Monitor[] = [], all: Monitors;
 const T0 = Date.parse("2026-12-24T10:00:00Z");

@@ -1,11 +1,12 @@
 // The helpers and workflows as HIC's pages see them: which there are and how far each is, and what one does while somebody has it open.
 // Steps are sent whole each time: there are few of them, and they change in the middle.
 
-import { seal } from "./feed.ts";
+import { seal } from "../../hic/src/feed.ts";
+import type { HelpersPage } from "../../hic/src/hub.ts";
 import { countOf, flowOver, flowTokens, isFlow, partNow, treeOf, type Flow } from "./flows.ts";
 import { isOver, tokensOf, workedFor, type Helper, type Helpers } from "./helpers.ts";
-import { oneLine, PART_BYTES, sizeOf, type Helper as Listed, type Item, type Said } from "./protocol.ts";
-import { hideSecrets } from "./secrets.ts";
+import { oneLine, PART_BYTES, sizeOf, type Helper as Listed, type Item, type Said } from "../../hic/src/protocol.ts";
+import { hideSecrets } from "../../hic/src/secrets.ts";
 
 /** Pages are told so often at most; that one began or is over, at once. */
 const EVERY = 1000;
@@ -36,7 +37,7 @@ interface Past { id: string; items: Item[] }
 type One = Helper | Flow | Past;
 const isPast = (x: One): x is Past => "items" in x;
 
-export class Follow {
+export class Follow implements HelpersPage {
   private readonly o: FollowOptions;
   /** Who looks at which, and what it was told last. */
   private readonly looks = new Map<string, { h: One; told: string; /** Not before: a large tree goes out less often. */ next?: number }>();
@@ -85,7 +86,7 @@ export class Follow {
   get running(): number { return this.o.helpers.running().filter((h) => !h.workflow).length + this.flows.filter((f) => !flowOver(f)).length; }
   /** Only one of ours, by the whole name that it has here. */
   private find(id: unknown): One | undefined { return this.o.helpers.list().find((h) => h.id === id) ?? this.flows.find((f) => f.id === id) ?? this.o.kept?.(id); }
-  static is(id: unknown): boolean { return typeof id === "string" && /^[aw]\d+$/.test(id); }
+  is(id: unknown): boolean { return typeof id === "string" && /^[aw]\d+$/.test(id); }
   async end(id: unknown): Promise<string | undefined> {
     const h = this.find(id);
     return !h ? "unknown" : isPast(h) ? undefined : (await (isFlow(h) ? this.o.stopFlow?.(h) : this.o.stop(h))) ? undefined : "stays";

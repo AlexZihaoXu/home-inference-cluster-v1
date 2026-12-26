@@ -4,7 +4,7 @@
 import { StringDecoder } from "node:string_decoder";
 import { known } from "./pattern.ts";
 import { append, shut, type Program } from "./programs.ts";
-import { plain } from "./protocol.ts";
+import { plain } from "../../hic/src/protocol.ts";
 
 /** In one message; more of them are a summary. */
 export const SHOWN = 20;

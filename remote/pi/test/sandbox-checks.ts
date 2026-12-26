@@ -1,7 +1,7 @@
 // What a script may and what it can't, tried with the real pi: in sandbox.test.ts under Bun, and as an extension of a pi in a container
 // under Node and in the standalone build (docs/workflows.md). Nothing here needs a model.
 
-import { capture, check, HELPERS, morePlaces, run, type Asked, type Codemode, type Note, type Outcome, type RunOptions } from "../hic/src/sandbox.ts";
+import { capture, check, HELPERS, morePlaces, run, type Asked, type Codemode, type Note, type Outcome, type RunOptions } from "../hic-agents/src/sandbox.ts";
 
 const sleep = (ms: number, s?: AbortSignal) => new Promise<void>((r, no) => { const t = setTimeout(r, ms); s?.addEventListener("abort", () => { clearTimeout(t); no(new Error("aborted")); }, { once: true }); });
 const same = (a: unknown, b: unknown) => { const [x, y] = [JSON.stringify(a), JSON.stringify(b)]; if (x !== y) throw new Error(`${x?.slice(0, 900)}\n  instead of ${y?.slice(0, 900)}`); };

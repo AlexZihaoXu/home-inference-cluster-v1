@@ -6,13 +6,14 @@ import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { hideIn, keepsSecrets, placeIn, readStart, type Why } from "./browse.ts";
-import type { Computer } from "./computer.ts";
-import type { Entry } from "./items.ts";
-import { oneLine } from "./protocol.ts";
-import type { Setup } from "./remove.ts";
-import { hideSecrets, HIDDEN } from "./secrets.ts";
-import { shortFolder } from "./share.ts";
+import { askHic, type Access } from "../../hic/src/ask.ts";
+import { hideIn, keepsSecrets, placeIn, readStart, type Why } from "../../hic/src/browse.ts";
+import type { Computer } from "../../hic/src/computer.ts";
+import { joinHic, versionOf } from "../../hic/src/hub.ts";
+import type { Entry } from "../../hic/src/items.ts";
+import { oneLine } from "../../hic/src/protocol.ts";
+import { hideSecrets, HIDDEN } from "../../hic/src/secrets.ts";
+import { shortFolder } from "../../hic/src/share.ts";
 
 /** Where drafts go unless the user wants them elsewhere: a folder for each artifact. */
 export const DRAFTS = ".artifacts";
@@ -20,7 +21,7 @@ export const DRAFTS = ".artifacts";
 export const LINK = "hic-artifact";
 interface Linked { path: string; artifact: string; version: number }
 
-const TEXT = 2 * 1024 * 1024, SHOWN = 50 * 1024, LINES = 2000, LISTED = 50, ASK_MS = 30_000;
+const TEXT = 2 * 1024 * 1024, SHOWN = 50 * 1024, LINES = 2000, LISTED = 50;
 
 export const ARTIFACT = {
   name: "artifact", label: "artifact",
@@ -60,26 +61,8 @@ function from(s: Json | undefined): string {
 }
 const about = (a: Json) => `"${oneLine(a.title)}" (${oneLine(a.name)}), artifact ${oneLine(a.id)}, version ${Number(a.version)} of ${day(a.updated_at)} from ${from(a.source)}${a.note ? `: ${oneLine(a.note)}` : ""}`;
 
-export interface Access { setup: Setup; key: string }
-
-/** One request to HIC with the user's key. What went wrong is thrown, in words for the model; `old`: the server doesn't know this address yet. */
-export async function askHic({ setup, key }: Access, method: string, path: string, body: Json | undefined, o: { fetch?: typeof fetch | undefined; signal?: AbortSignal | undefined; stopped: string; old: string }): Promise<{ status: number; body: Json }> {
-  const late = AbortSignal.timeout(ASK_MS);
-  let r: Response, said: Json;
-  try {
-    r = await (o.fetch ?? fetch)(`${setup.address}${path}`, {
-      method, headers: { authorization: `Bearer ${key}`, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), redirect: "error", signal: o.signal ? AbortSignal.any([o.signal, late]) : late,
-    });
-    const v: unknown = await r.json();
-    said = v !== null && typeof v === "object" ? (v as Json) : {};
-  } catch {
-    if (o.signal?.aborted) throw new Error(o.stopped);
-    throw new Error(`HIC (${setup.address}) couldn't be reached. Try again later.`);
-  }
-  if (r.status === 404 && said.error?.code === "unknown_url") throw new Error(o.old);
-  if (!r.ok && r.status !== 409) throw new Error(oneLine(said.error?.message, 500) || `HIC answered with ${r.status}.`);
-  return { status: r.status, body: said };
-}
+const VERSION = versionOf(import.meta.url);
+export default (pi: ExtensionAPI): (() => boolean) => joinHic(pi, "artifacts", VERSION, (base) => new ArtifactTool(pi, base));
 
 export interface ArtifactOptions { computer: Computer; access: (c: ExtensionContext) => Promise<Access | undefined>; fetch?: typeof fetch }
 

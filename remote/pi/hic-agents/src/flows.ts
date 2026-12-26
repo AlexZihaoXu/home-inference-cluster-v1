@@ -2,7 +2,7 @@
 // far it is. Its tree is phase > parallel or pipeline > item > helper, as the script called them (sandbox.ts says where a call stands).
 
 import { tokensOf, workedFor, type Helper, type Mind } from "./helpers.ts";
-import { oneLine, sizeOf, type FlowCount, type FlowNow, type TreeNode } from "./protocol.ts";
+import { oneLine, sizeOf, type FlowCount, type FlowNow, type TreeNode } from "../../hic/src/protocol.ts";
 import type { Place } from "./sandbox.ts";
 
 /** One helper of a workflow, also after helpers.ts has forgotten it. */

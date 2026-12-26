@@ -314,23 +314,23 @@ describe("the ledger", () => {
     expect(q.tokensPerS).toBeCloseTo(100);
   });
 
-  test("the speed now: the last 3 s of all replies, by what the node counted, and 0 soon after the last one", () => {
+  test("the speed now: the last half second of all replies, by what the node counted, and 0 soon after the last one", () => {
     let at = 0;
     const p = new Pace(() => at);
     expect(p.perS).toBe(0);
     // Two replies at once, each a piece of 8 characters every 40 ms: 2 tokens at first, so 50 a second.
     const write = (ms: number, chars = 8) => { for (const end = at + ms; at < end;) { at += 40; p.wrote(chars, 40); p.wrote(chars, 40); } };
-    write(1000);
+    write(240);
     expect(p.perS).toBeCloseTo(50);
-    write(1000, 16);
+    write(240, 16);
     expect(p.perS).toBeCloseTo(75);
-    write(3000, 16);
+    write(520, 16);
     expect(p.perS).toBeCloseTo(100); // the slow beginning is forgotten
     for (let i = 0; i < 5; i++) p.learn(4000, 32_000);
     expect(p.perS).toBeCloseTo(50, 0); // a token has 8 characters here
-    at += 2000;
-    expect(p.perS).toBeCloseTo(50, 0); // a short pause between two steps
-    at += 1000;
+    at += 400;
+    expect(p.perS).toBeCloseTo(50, 0);
+    at += 100;
     expect(p.perS).toBe(0);
   });
 

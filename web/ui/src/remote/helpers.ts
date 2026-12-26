@@ -3,6 +3,7 @@
 import { runs } from "./running";
 import { merge } from "./session";
 import type { Helper, Item, PlacedHelper, Tool, ToolItem, UserItem } from "./types";
+import { skillOf, skillWords } from "./words";
 
 /** What pi does, in words: while it runs, done, and when it didn't work. */
 export const VERBS: Record<Exclude<Tool, "search" | "page">, [string, string, string]> = {
@@ -14,6 +15,9 @@ export const VERBS: Record<Exclude<Tool, "search" | "page">, [string, string, st
   find: ["Looking for", "Looked for", "Couldn't look for"],
   other: ["Using", "Used", "Didn't work"],
 };
+
+/** The same for reading a skill. */
+export const SKILL: [string, string, string] = ["Reading the skill", "Read the skill", "Couldn't read the skill"];
 
 /** The step that gives a task to a helper. Only asked where pi's package has them: another tool could have this name. */
 export const isAsking = (i: Item): i is ToolItem => i.kind === "tool" && i.tool === "other" && i.name === "agent";
@@ -59,6 +63,8 @@ export function nowWords(h: Pick<Helper, "state" | "now">): { verb: string; what
   if (h.state === "stopping") return { verb: "Stopping", what: "" };
   if (!h.now) return { verb: "Thinking", what: "" };
   const { tool, what } = h.now;
+  const skill = tool === "read" ? skillOf(what) : null;
+  if (skill) return { verb: SKILL[0], what: skillWords(skill) };
   return { verb: tool === "search" ? "Searching" : tool === "page" ? "Reading" : VERBS[tool][0], what };
 }
 

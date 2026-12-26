@@ -3,11 +3,12 @@
 // summarized. The reminders are messages that only the model sees; they come after what is there, so what the server has read stays valid.
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { Entry } from "./items.ts";
+import { joinHic, versionOf } from "../../hic/src/hub.ts";
+import type { Entry } from "../../hic/src/items.ts";
 import * as look from "./look.ts";
-import { oneLine, type Todo } from "./protocol.ts";
+import { oneLine, type Todo } from "../../hic/src/protocol.ts";
 import * as tell from "./tell.ts";
-import { blockView, type Theme } from "./view.ts";
+import { blockView, linesView, type Theme } from "../../hic/src/view.ts";
 
 export const TODO = "todo_write";
 /** The reminders in the session's file. */
@@ -19,6 +20,10 @@ const MOST = 50, LONG = 200;
 type Json = Record<string, unknown>;
 const record = (v: unknown): Json => (v !== null && typeof v === "object" ? (v as Json) : {});
 const STATES: Record<string, Todo["state"]> = { pending: "open", in_progress: "now", completed: "done" };
+
+const VERSION = versionOf(import.meta.url);
+/** (Not for a command that runs: it can be a server that runs all day.) */
+export default (pi: ExtensionAPI): (() => boolean) => joinHic(pi, "todos", VERSION, (base) => new TodoList(pi, { waits: () => base.parts.agents?.busy === true, changed: base.listed }));
 
 /** The list as the model wrote it, or why it's none. */
 export function listOf(v: unknown): Todo[] | string {
@@ -72,6 +77,9 @@ export class TodoList {
   /** The list that it was asked about at the end. */
   private asked = "";
   private readonly o: TodoOptions;
+  private ctx: ExtensionContext | undefined;
+  /** Draws the list above the input again. */
+  private widget: (() => void) | undefined;
   /** The tool is there at once: after /reload pi draws the steps, and puts the tools in order, before the session begins. */
   constructor(pi: ExtensionAPI, o: TodoOptions) {
     this.o = o;
@@ -89,10 +97,23 @@ export class TodoList {
   get open(): boolean { return isOpen(this.list); }
 
   /** When a session begins, and after pi went to another place of it. */
-  begin(c: ExtensionContext): void {
+  begin(c: ExtensionContext, fresh = true): void {
+    this.ctx = c;
+    if (fresh) this.widget = undefined;
     this.list = lastList(c.sessionManager.getBranch() as unknown as Entry[]);
     [this.steps, this.worked, this.asked] = [0, false, ""];
-    this.o.changed();
+    this.changed();
+  }
+
+  private changed(): void { this.o.changed(); try { this.show(); } catch { /* only the terminal */ } }
+  /** Above the input. */
+  private show(): void {
+    const { ctx } = this;
+    if (ctx?.mode !== "tui") return;
+    if (this.list.length === 0) { if (this.widget) ctx.ui.setWidget("hic-todo", undefined); this.widget = undefined; return; }
+    if (this.widget) { this.widget(); return; }
+    this.widget = () => {};
+    ctx.ui.setWidget("hic-todo", ((tui: { requestRender(): void }, theme: unknown) => { this.widget = () => tui.requestRender(); return linesView(() => look.todoLines(this.list), theme as Theme, 1); }) as never);
   }
 
   private write(todos: unknown) {
@@ -101,13 +122,13 @@ export class TodoList {
     const said = changeOf(this.list, list);
     this.list = list;
     this.steps = 0;
-    this.o.changed();
+    this.changed();
     // As it was given: so it's read again.
     return { content: [{ type: "text", text: tell.todoSaved(list) }], details: { todos: list.map((t) => ({ content: t.text, ...(t.now ? { activeForm: t.now } : {}), status: Object.keys(STATES).find((k) => STATES[k] === t.state) })), said } };
   }
 
   /** The user goes on after all was done: that list is over. */
-  prompted(): void { if (this.list.length > 0 && !this.open) { this.list = []; this.o.changed(); } }
+  prompted(): void { if (this.list.length > 0 && !this.open) { this.list = []; this.changed(); } }
 
   /** After each answer with its steps. What is given back goes to pi. */
   turn(e: Boundary): { entries: unknown[] } | undefined {

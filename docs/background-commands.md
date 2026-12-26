@@ -53,4 +53,4 @@ Since 1.11.0 the pattern of a monitor, and the text that pi waits for after a st
 - To change it, in `~/.pi/agent/hic/state.json`: `"background": false` turns all of it off, `"background": { "after": 300 }` gives commands 5 minutes.
   Then `/reload`.
 
-What the model knows of it is in the tools' descriptions (`remote/pi/hic/src/tell.ts`) and in the skill `remote/pi/hic-background/skills/background-commands/`.
+What the model knows of it is in the tools' descriptions (`remote/pi/hic-background/src/tell.ts`) and in the skill `remote/pi/hic-background/skills/background-commands/`.

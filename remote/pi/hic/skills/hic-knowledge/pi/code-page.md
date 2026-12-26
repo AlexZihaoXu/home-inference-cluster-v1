@@ -10,7 +10,7 @@ It needs HIC's package (`pi/setup.md`). pi must keep running.
 
 **Stop:** `/remote-control-off` in pi, or "Stop sharing" in the session's menu in the list (right click or long press).
 
-- Nothing is shared before that command, and a new session isn't shared by itself. Only `/new` typed on the Code page starts one that is shared too.
+- Nothing is shared before that command, and a session isn't shared by itself. Only `/new` in a shared session, typed in pi or on the Code page, goes on sharing: the new one is shared too, and the page goes there.
 - A shared session is shared again when it is reopened (`pi -r`, `pi -c`, `/resume`), until sharing is stopped.
 - At most 10 sessions of one person can be live at a time.
 

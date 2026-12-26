@@ -3,9 +3,9 @@
 import { expect, test } from "bun:test";
 import "./pi.ts";
 import { Mapping } from "../hic/src/items.ts";
-import { todoLines } from "../hic/src/look.ts";
+import { todoLines } from "../hic-todos/src/look.ts";
 
-const { EVERY, lastList, listOf, REMINDER, TODO, TodoList } = await import("../hic/src/todo.ts");
+const { EVERY, lastList, listOf, REMINDER, TODO, TodoList } = await import("../hic-todos/src/todo.ts");
 
 type Json = Record<string, any>;
 const item = (content: string, status = "pending", activeForm?: string): Json => ({ content, status, ...(activeForm ? { activeForm } : {}) });
@@ -134,4 +134,15 @@ test("in the terminal: what is around the current item, in at most six lines", (
   expect(lines(9, 0)).toEqual(["0 of 9 done", "■ doing t1", "□ t2", "□ t3", "□ t4", "  and 5 more"]);
   expect(lines(9, 4)).toEqual(["4 of 9 done", "✓ t4", "■ doing t5", "□ t6", "□ t7", "  and 2 more"]);
   expect(lines(9, 8)).toEqual(["8 of 9 done", "✓ t6", "✓ t7", "✓ t8", "■ doing t9"]);
+});
+
+test("above the input: drawn while there is a list, again when it's different, and gone with it", () => {
+  let changes = 0, drawn = 0;
+  const widgets: unknown[] = [], t = new TodoList({ registerTool: () => {} } as never, { waits: () => false, changed: () => { changes++; } }), branch = [{ type: "message", message: { role: "toolResult", toolName: TODO, isError: false, details: { todos: [item("Find it", "completed")] } } }];
+  const ctx = { mode: "tui", sessionManager: { getBranch: () => branch }, ui: { setWidget: (_: string, w: unknown) => { widgets.push(w); if (typeof w === "function") w({ requestRender: () => { drawn++; } }, {}); } } } as never;
+  t.begin(ctx);
+  t.begin(ctx, false);
+  expect([widgets.length, drawn]).toEqual([1, 1]);
+  t.prompted();
+  expect([widgets.length, widgets.at(-1), changes]).toEqual([2, undefined, 3]);
 });

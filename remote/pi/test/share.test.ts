@@ -6,15 +6,16 @@ import { Browse } from "../hic/src/browse.ts";
 import { Finder } from "../hic/src/find.ts";
 import { Trees } from "../hic/src/tree.ts";
 import { Feed } from "../hic/src/feed.ts";
-import { Follow } from "../hic/src/follow.ts";
-import { Helpers } from "../hic/src/helpers.ts";
+import { Follow } from "../hic-agents/src/follow.ts";
+import { Helpers } from "../hic-agents/src/helpers.ts";
 import { Link, type Socket } from "../hic/src/link.ts";
 import { plainText, type Block } from "../hic/src/look.ts";
 import type { Todo } from "../hic/src/protocol.ts";
 import { Computer } from "../hic/src/computer.ts";
-import { Programs } from "../hic/src/programs.ts";
+import { Programs } from "../hic-background/src/programs.ts";
+import { Runs } from "../hic/src/runs.ts";
 import { Share, type Host } from "../hic/src/share.ts";
-import { Watch } from "../hic/src/watch.ts";
+import { Watch } from "../hic-background/src/watch.ts";
 import { Standin } from "./standin.ts";
 
 const KEY = "sk-inf-0123456789abcdef";
@@ -30,6 +31,7 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
   let s!: Share;
   const feed = new Feed({ say: (m) => s.say(m), branch: () => [{ type: "message", id: "1", parentId: null, timestamp: "", message: { role: "user", timestamp: 1, content: "hi" } }], secrets: () => [KEY] });
   const programs = new Programs(), watch = new Watch({ programs, say: (m) => s.say(m), open: () => feed.open, secrets: () => [KEY], stop: (p) => programs.stop(p, "stopped") });
+  const runs = new Runs({} as never, { background: { page: watch } } as never, (m) => s.say(m));
   const browse = new Browse({ root: () => dir, say: (m) => s.say(m), secrets: () => [KEY], every: 20, pace: 5 });
   const tree = new Trees({ root: () => dir, say: (m) => s.say(m), every: 20, pace: 5 }), finder = new Finder({ root: () => dir });
   const host: Host = {
@@ -39,9 +41,9 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
     run: (t) => { if (!t.startsWith("/")) return undefined; did.push(`run ${t}`); return t === "/bad" ? Promise.reject(new Error("x")) : Promise.resolve(t === "/settings" ? { why: "inpi" } : {}); }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, interrupt: () => { did.push("interrupt"); }, rename: (n) => { did.push(`name ${n}`); }, line: true,
     show: (b: Block | undefined) => { seen.push(b ? plainText(b) : "-"); }, changed: () => {}, ended: (b) => { did.push("ended"); seen.push(plainText(b)); void s.close("off"); },
   };
-  s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, watch, browse, tree, finder, host, ...more });
+  s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, runs, browse, tree, finder, host, ...more });
   open.push(s);
-  return { s, todos, waits, did, seen, folders, computer, feed, programs, answer: async (m: Record<string, unknown>) => { const a = server.until((x) => x.t === "ack"); server.say(m); return a; } };
+  return { s, todos, waits, did, seen, folders, computer, feed, programs, watch, answer: async (m: Record<string, unknown>) => { const a = server.until((x) => x.t === "ack"); server.say(m); return a; } };
 }
 
 test("what waits is told to a page that opens, and when it changes", async () => {
@@ -133,7 +135,7 @@ test("helpers: said that there can be some, and their list to a page that opens"
   const helpers = new Helpers(), programs = new Programs();
   let s!: Share;
   const say = (m: any) => s.say(m), follow = new Follow({ helpers, say, open: () => true, secrets: () => [KEY], itemOf: () => undefined, stop: (h) => helpers.stop(h, "user"), write: (h, text) => helpers.tell(h, text, "hic") });
-  const made = share({ watch: new Watch({ programs, say, open: () => true, secrets: () => [KEY], stop: async () => true, follow, helpers: () => true }) });
+  const made = share({ runs: new Runs({} as never, { background: { page: new Watch({ programs, say, open: () => true, secrets: () => [KEY], stop: async () => true }) }, agents: { on: true, page: follow } } as never, say) });
   s = made.s;
   const hello = await server.until((m) => m.t === "hello");
   expect(hello.can).toContain("agents");
@@ -143,7 +145,7 @@ test("helpers: said that there can be some, and their list to a page that opens"
   expect(await first).toEqual({ t: "agents", list: [] });
   helpers.start({ prompt: `use ${KEY}`, call: "c", make: () => new Promise(() => {}) });
   const state = server.until((m) => m.t === "state");
-  s.sayHelpers();
+  s.sayRuns();
   expect(await state).toMatchObject({ running: 1 });
   const steps = server.until((m) => m.t === "agent");
   server.say({ t: "look", id: "L", program: "a1" });
@@ -352,8 +354,8 @@ test("how far the server is, and that it doesn't answer", async () => {
 
 const shell = { shell: "/bin/bash", args: ["-c"] };
 test("commands in the background: how many is always told, which only to a page, and one is ended from there by its own name", async () => {
-  const { s, programs, answer } = share();
-  programs.on = { changed: () => s.sayPrograms() };
+  const { s, programs, watch, answer } = share();
+  programs.on = { changed: () => { s.sayRuns(); watch.changed(); } };
   while (!s.up) await sleep(5);
   const p = programs.start({ command: `API_KEY=${KEY} serve`, run: "echo up; sleep 30", cwd: tmpdir(), env: process.env, shell });
   const told = server.until((m) => m.t === "state");
@@ -374,8 +376,8 @@ test("commands in the background: how many is always told, which only to a page,
 });
 
 test("after a break the server hears again what runs, and what a page looked at isn't sent on", async () => {
-  const { s, programs } = share();
-  programs.on = { changed: () => s.sayPrograms() };
+  const { s, programs, watch } = share();
+  programs.on = { changed: () => { s.sayRuns(); watch.changed(); } };
   while (!s.up) await sleep(5);
   const p = programs.start({ command: "x", run: "while true; do echo tick; sleep 0.05; done", cwd: tmpdir(), env: process.env, shell });
   programs.background(p, "asked");
@@ -417,7 +419,7 @@ test("how the server is doing: only what makes sense, and not for longer than it
   expect(await say({ slots: 4, requests: 6, waiting: 2, speed: 62, watts: 310, temp: 78, name: "x" })).toEqual({ slots: 4, requests: 6, waiting: 2, speed: 62, watts: 310, temp: 78 });
   expect(await say({ slots: 0, requests: 1, watts: 50 })).toEqual({ watts: 50 });
   expect([await say({ state: "offline", slots: null, requests: null, watts: null }), await say({ state: "starting", watts: 50 }), await say({ state: "ready", slots: 4, requests: 0 }), await say({ state: "\u001b[31m", slots: 4, requests: 0 })]).toEqual([{ state: "offline" }, { state: "starting" }, { slots: 4, requests: 0 }, { slots: 4, requests: 0 }]);
-  for (const bad of [{ slots: 4, requests: "\u001b[31m", watts: -1 }, { slots: 1e9, requests: 2, speed: 0, watts: 1.5, temp: 500 }, { slots: null, requests: null, watts: null }, {}]) expect(await say(bad)).toBeUndefined();
+  for (const bad of [{ slots: 4, requests: "\u001b[31m", watts: -1 }, { slots: 1e9, requests: 2, speed: -1, watts: 1.5, temp: 500 }, { slots: null, requests: null, watts: null }, {}]) expect(await say(bad)).toBeUndefined();
   await say({ slots: 4, requests: 0 });
   await sleep(80);
   expect(s.load).toBeUndefined();

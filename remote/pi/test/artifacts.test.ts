@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ARTIFACT, ArtifactTool } from "../hic/src/artifacts.ts";
+import { ARTIFACT, ArtifactTool } from "../hic-artifacts/src/artifacts.ts";
 import { Computer } from "../hic/src/computer.ts";
 
 type Json = Record<string, any>;

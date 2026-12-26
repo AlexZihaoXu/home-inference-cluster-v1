@@ -1,11 +1,12 @@
 // What pages are told of helpers, and what one does while somebody has it open.
 
 import { expect, test } from "bun:test";
-import { Follow } from "../hic/src/follow.ts";
-import { Helpers, type Helper, type Session } from "../hic/src/helpers.ts";
-import { Programs } from "../hic/src/programs.ts";
+import { Follow } from "../hic-agents/src/follow.ts";
+import { Helpers, type Helper, type Session } from "../hic-agents/src/helpers.ts";
+import { Runs } from "../hic/src/runs.ts";
+import { Programs } from "../hic-background/src/programs.ts";
 import { PART_BYTES, sizeOf, type Said } from "../hic/src/protocol.ts";
-import { Watch } from "../hic/src/watch.ts";
+import { Watch } from "../hic-background/src/watch.ts";
 import { Memory, Pretend, type Json } from "./pi.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -13,17 +14,17 @@ function make() {
   const helpers = new Helpers(), said: Json[] = [], all: Pretend[] = [], page = { open: true };
   const say = (m: Said) => { said.push(m as Json); };
   const follow = new Follow({ helpers, say, open: () => page.open, secrets: () => ["the-very-secret-key"], itemOf: (c) => (c === "c1" ? "m5.0" : undefined), stop: (h) => helpers.stop(h, "user"), write: (h, text) => helpers.tell(h, text, "hic") });
-  const programs = new Programs(), watch = new Watch({ programs, say, open: () => page.open, secrets: () => [], stop: async () => true, follow, helpers: () => true });
+  const runs = new Runs({} as never, { background: { page: new Watch({ programs: new Programs(), say, open: () => page.open, secrets: () => [], stop: async () => true }) }, agents: { on: true, page: follow } } as never, say);
   helpers.on = { changed: (h, s) => follow.changed(h, s) };
   const make = async (h: Helper) => { const s = new Pretend({ sessionManager: (h.memory ??= new Memory()), customTools: ["read", "bash"].map((name) => ({ name, execute: async () => ({ content: [{ type: "text", text: "with the-very-secret-key in it" }] }) })) }); s.prompt = async () => { s.o.sessionManager.add({ role: "user", content: h.prompt }); await s.waits(); }; all.push(s); return s as unknown as Session; };
   let n = 0;
   const start = (prompt: string) => helpers.start({ prompt, call: `c${++n}`, make });
-  return { helpers, follow, watch, said, all, page, start, lists: () => said.filter((m) => m.t === "agents"), steps: (to: string) => said.filter((m) => m.t === "agent" && m.to === to) };
+  return { helpers, follow, runs, said, all, page, start, lists: () => said.filter((m) => m.t === "agents"), steps: (to: string) => said.filter((m) => m.t === "agent" && m.to === to) };
 }
 
 test("the list: at once when one begins or ends, else once a second; to a page that comes, also when it's empty", async () => {
   const t = make();
-  t.watch.all();
+  t.runs.tell();
   expect(t.said).toEqual([{ t: "programs", list: [] }, { t: "agents", list: [] }]);
   const h = t.start(`Look for\nthe-very-secret-key ${"x".repeat(300)}`);
   await sleep(200);
@@ -38,11 +39,11 @@ test("the list: at once when one begins or ends, else once a second; to a page t
   expect(t.lists()).toHaveLength(before + 1);
   expect(t.lists().at(-1)!.list[0]).toMatchObject({ steps: 11, tokens: 500, now: { tool: "read" } });
   expect(JSON.stringify(t.said)).not.toContain("very-secret");
-  expect(t.watch.running).toBe(1);
-  expect(await t.watch.end("a1")).toBeUndefined();
+  expect(t.runs.running).toBe(1);
+  expect(await t.runs.end("a1")).toBeUndefined();
   await sleep(200);
   expect(t.lists().at(-1)!.list[0]).toMatchObject({ state: "stopped" });
-  expect([await t.watch.end("a7"), t.watch.running]).toEqual(["unknown", 0]);
+  expect([await t.runs.end("a7"), t.runs.running]).toEqual(["unknown", 0]);
   expect(h.by).toBe("user");
   t.page.open = false;
   const so = t.said.length;
@@ -50,38 +51,38 @@ test("the list: at once when one begins or ends, else once a second; to a page t
   await sleep(5);
   expect(t.said).toHaveLength(so);
   await t.helpers.stopAll("closed");
-  t.watch.close();
+  t.runs.close();
 });
 
 test("its steps: the whole list each time, only when it's different, until the page leaves", async () => {
   const t = make();
   t.start("Look");
   await sleep(5);
-  t.watch.look("L1", "a1");
-  t.watch.look("L2", "a1");
-  t.watch.look("L3", "a9");
+  t.runs.look("L1", "a1");
+  t.runs.look("L2", "a1");
+  t.runs.look("L3", "a9");
   expect(t.steps("L1")).toMatchObject([{ id: "a1", items: [{ kind: "user", text: "Look" }] }]);
   expect(t.steps("L3")).toEqual([{ t: "agent", to: "L3", gone: true }]);
   await t.all[0]!.calls("bash", { command: "cat a.ts" });
-  t.watch.unlook("L2");
+  t.runs.unlook("L2");
   await sleep(1100);
   expect(t.steps("L1").at(-1)!.items).toMatchObject([{ kind: "user" }, { kind: "tool", name: "bash", state: "ok", out: expect.not.stringContaining("very-secret") }]);
   expect(t.steps("L2")).toHaveLength(1);
   t.follow.changed(t.helpers.get("a1")!, false);
   await sleep(1100);
   expect(t.steps("L1")).toHaveLength(2);
-  t.watch.again();
+  t.runs.again();
   expect(t.steps("L1")).toHaveLength(3);
   // Never more than fits, and it says that there was more.
   for (let i = 0; i < 120; i++) await t.all[0]!.calls("read", { path: `${i}` });
-  t.watch.look("L4", "a1");
+  t.runs.look("L4", "a1");
   expect(t.steps("L4")[0]).toMatchObject({ cut: true });
   expect(t.steps("L4")[0]!.items).toHaveLength(100);
   for (let i = 0; i < 20; i++) t.all[0]!.says("y".repeat(20_000));
-  t.watch.look("L5", "a1");
+  t.runs.look("L5", "a1");
   expect(sizeOf(t.steps("L5")[0]!.items)).toBeLessThan(PART_BYTES + 500);
   expect(t.steps("L5")[0]!.items.length).toBeGreaterThan(2);
-  t.watch.close();
+  t.runs.close();
   const n = t.said.length;
   await t.helpers.stopAll("closed");
   await sleep(1100);
@@ -91,12 +92,12 @@ test("its steps: the whole list each time, only when it's different, until the p
 test("written to from a page: seen there at once, with secrets hidden; not one that is over, a command or one that isn't there", async () => {
   const t = make(), h = t.start("look");
   await sleep(5);
-  t.watch.look("L", "a1");
-  expect(t.watch.write("a1", "use the-very-secret-key")).toBeUndefined();
+  t.runs.look("L", "a1");
+  expect(t.runs.write("a1", "use the-very-secret-key")).toBeUndefined();
   const { items } = t.steps("L").at(-1)!;
   expect(items.at(-1)).toMatchObject({ kind: "user", from: "hic", waits: true, text: expect.not.stringContaining("the-very-secret-key") });
-  expect([t.watch.write("a9", "x"), t.watch.write("w1", "x"), t.watch.write("bg-1", "x"), t.watch.write({}, "x")]).toEqual(["unknown", "unknown", "unknown", "unknown"]);
+  expect([t.runs.write("a9", "x"), t.runs.write("w1", "x"), t.runs.write("bg-1", "x"), t.runs.write({}, "x")]).toEqual(["unknown", "unknown", "unknown", "unknown"]);
   await t.helpers.stop(h, "user");
-  expect(t.watch.write("a1", "x")).toBe("over");
-  t.watch.close();
+  expect(t.runs.write("a1", "x")).toBe("over");
+  t.runs.close();
 });

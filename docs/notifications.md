@@ -18,7 +18,7 @@ your devices, and at once. At first all three kinds and the names are on.
 
 **When none comes, although pi asked or is done:**
 
-- You have that session open on some screen: you see it anyway. (A page in the background doesn't count.)
+- You are at that session on some screen: you see it anyway. A page in the background doesn't count, nor one where nobody moved the mouse, typed or touched the screen for 2 minutes. If you ask pi for a notification, it can send that one all the same.
 - You stopped pi yourself, or it worked for less than a minute. The time it waited for your answers doesn't count as work.
 - pi goes on by itself within 5 seconds. You hear of it when all of it is done.
 - pi's agent sent you a message less than a minute before. One is enough.
@@ -54,7 +54,7 @@ curl https://YOUR-SERVER/v1/notifications -H "Authorization: Bearer YOUR_KEY" -H
 | | |
 |---|---|
 | `GET /v1/notifications` | `{devices: N, kinds: {pi_question, pi_done, pi_message}, names, can_send, why}`: whether a message would go out now; if not, `why` is `off` or `no_device`. It can change at any time |
-| `POST /v1/notifications` | `message`: one line of 1 to 200 characters. `session: {id, device}`, only for pi: its own ids, as in `hello` ([remote-sessions.md](remote-sessions.md)) |
+| `POST /v1/notifications` | `message`: one line of 1 to 200 characters. `session: {id, device}`, only for pi: its own ids, as in `hello` ([remote-sessions.md](remote-sessions.md)). `anyway: true`: also while they are at that session |
 
 The answer is `{"sent": true, "devices": N}`, or `{"sent": false, "why": …}`: `off` (this kind is turned off), `no_device`, `open` (they look at that session
 right now) or `failed` (no device could be reached). Nothing is wrong with the program then, and trying again doesn't help.
@@ -99,7 +99,7 @@ site. `tag` is one for each session and kind.
 5 s after it. All of it is in memory. A question is known by when it came up, so a connection that broke off and is back causes nothing twice. After a restart of the server a session's
 work until then counts, and a question that is open already isn't told, as it probably was before.
 
-**Who looks at what:** a page says what it shows, when that changes and every 30 s while it's visible. It's in memory only and forgotten after 75 s.
+**Who looks at what:** a page says what it shows, when that changes and every 30 s while it's visible and somebody is at it: the last movement of the mouse, key or touch is less than 2 minutes ago (`web/ui/src/notifications/page.ts`; the server only hears whether, not what). It's in memory only and forgotten after 75 s.
 
 **Sending never holds up a session:** 8 go out at the same time and 200 wait; what is more is dropped. The log only says which service refused one and with which status.
 

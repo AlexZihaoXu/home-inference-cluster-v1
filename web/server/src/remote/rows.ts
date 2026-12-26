@@ -17,6 +17,8 @@ export interface RemoteRow {
   seen_at: number;
   /** Of the computer. */
   first_seen_at: number;
+  /** When this person first wrote to a session there, from the page. */
+  paired_at: number | null;
 }
 export interface Device { id: string; name: string; os: string }
 export interface Session { id: string; name: string; folder: string }
@@ -27,7 +29,7 @@ export const MAX_ROWS = 200;
 /** Our id of a computer. The same computer of two people has two, and pi's own is known only to pi. */
 export const deviceId = (userId: string, id: string) => new Bun.CryptoHasher("sha256").update(JSON.stringify([userId, id])).digest("hex").slice(0, 32);
 
-/** A computer counts as new for so long. */
+/** A computer counts as new for so long, or until its person writes to it. */
 export const NEW_MS = 24 * 60 * 60_000;
 
 const ROWS = "SELECT * FROM remote_sessions JOIN remote_devices USING (user_id, device_id)";
@@ -66,9 +68,14 @@ export class RemoteRows {
     }).immediate();
   }
 
-  isNew = (row: RemoteRow) => this.now() - row.first_seen_at < NEW_MS;
+  isNew = (row: RemoteRow) => row.paired_at === null && this.now() - row.first_seen_at < NEW_MS;
 
-  /** The next time it's a new computer. */
+  /** Its person wrote to it, so it's theirs. Whether that is news. */
+  known(row: RemoteRow): boolean {
+    return row.paired_at === null && this.db.query("UPDATE remote_devices SET paired_at = ? WHERE user_id = ? AND device_id = ? AND paired_at IS NULL").run(this.now(), row.user_id, row.device_id).changes > 0;
+  }
+
+  /** HIC was removed from it: the next time it's a new computer. Without rows alone it isn't, or it would be one each time the list was empty. */
   forget(userId: string, device: string) {
     this.db.query("DELETE FROM remote_devices WHERE user_id = ? AND device_id = ?").run(userId, device);
   }
@@ -92,7 +99,6 @@ export class RemoteRows {
     if (!ids.length) return;
     this.db.transaction(() => {
       for (const id of ids) this.db.query("DELETE FROM remote_sessions WHERE user_id = ? AND id = ?").run(userId, id);
-      this.db.query("DELETE FROM remote_devices WHERE user_id = ?1 AND device_id NOT IN (SELECT device_id FROM remote_sessions WHERE user_id = ?1)").run(userId);
     }).immediate();
   }
 }

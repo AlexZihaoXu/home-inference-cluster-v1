@@ -1,7 +1,7 @@
-// How fast one reply is written at a node now: the average of the last few seconds, over all replies there.
+// How fast one reply is written at a node now: the average of the last half second, over all replies there.
 
-/** So far back. Long enough that the short pauses between two steps of an agent don't show. */
-const WINDOW_MS = 3000;
+/** So far back: what is seen is what happens now, and soon after the last token it's 0. */
+const WINDOW_MS = 500;
 /** What was counted before weighs about so many tokens at most, so that another language or kind of text soon counts. */
 const LEARN_OVER = 5000;
 

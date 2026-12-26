@@ -1,24 +1,23 @@
-// Commands in the background: pi's bash with two more options, monitor, task_stop, and the messages that wake pi. programs.ts runs
-// them, monitor.ts takes out the lines that are watched for, tell.ts has what the model reads, ps.ts what the user sees.
+// Commands in the background: pi's bash with two more options, and monitor. programs.ts runs them, monitor.ts takes out the lines that are
+// watched for, tell.ts has what the model reads, look.ts what the user sees. The messages that wake pi go out by the base's mailbox.ts.
 
 import { homedir } from "node:os";
 import { accessSync } from "node:fs";
 import { createBashToolDefinition, getShellConfig, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { Entry } from "./items.ts";
+import type { Computer } from "../../hic/src/computer.ts";
+import { clearFiles } from "../../hic/src/files.ts";
+import type { Entry } from "../../hic/src/items.ts";
+import { NEWS, type Mailbox, type Post, type Said } from "../../hic/src/mailbox.ts";
+import { clearLogs } from "../../hic/src/programs.ts";
+import { blockView, type Theme } from "../../hic/src/view.ts";
 import * as look from "./look.ts";
 import { Monitors, type Monitor } from "./monitor.ts";
-import { clearFiles } from "./files.ts";
 import { finder, TooSlow } from "./pattern.ts";
-import { clearLogs, Programs, sleep, type Handed, type How, type Program, type Shell } from "./programs.ts";
+import { Programs, sleep, type Handed, type How, type Program, type Shell } from "./programs.ts";
 import * as tell from "./tell.ts";
-import { blockView, type Theme } from "./view.ts";
-import { awake, mayWake } from "./wake.ts";
 
-/** Our messages in the conversation. */
-export const NEWS = "hic-background";
 /** What ran when pi was closed. */
 const CLOSED = "hic-background-closed";
-export interface Said { said: string[]; ids?: string[]; closed?: true }
 
 /** So long a start waits, to say at once that it failed or is ready. */
 const GRACE = 1500;
@@ -27,8 +26,6 @@ const SOON = 3000;
 /** One that went to the background by itself and says nothing for so long. */
 const SILENT = 10 * 60_000;
 const MOST = 8;
-/** News that come together are one message. */
-const TOGETHER = 300;
 /** The lines of a monitor: an error is often many. */
 const LINES = 1000;
 /** Minutes that one runs, and at most; and the shortest time between two messages that pi can ask for, in seconds. */
@@ -37,9 +34,7 @@ const OLD_LOGS = 3 * 24 * 3600_000;
 
 /** What /reload would lose: the package is loaded again, the process stays. */
 type New = [tell.News, Program] | [tell.MonitorNews, Program, Monitor];
-/** News of a helper (agent.ts): what the model reads of it, and what people do. */
-export interface Post { id: string; said: string; text: string }
-interface Box { session: string; at: number; handed: Handed; news: New[]; /** Since 1.7.0. */ monitors?: Monitor[]; /** Since 1.15.0. */ posts?: Post[] }
+interface Box { session: string; at: number; handed: Handed; news: New[]; /** Since 1.7.0. */ monitors?: Monitor[]; /** From before 1.22.0. */ posts?: Post[] }
 const BOX = Symbol.for("hic.background.handover"), TOLD = Symbol.for("hic.background.told");
 const global = globalThis as unknown as { [BOX]?: Box | undefined; [TOLD]?: boolean };
 
@@ -51,40 +46,32 @@ const record = (v: unknown): Record<string, unknown> => (v !== null && typeof v 
 const forOurs = (context: unknown) => { const c = record(context), last = c.lastComponent as { addChild?: unknown } | undefined; return last && !last.addChild ? Object.assign(Object.create(Object.getPrototypeOf(c)), c, { lastComponent: undefined }) : c; };
 
 export interface BackgroundOptions {
-  /** After how many ms a command goes to the background; undefined: pi's bash stays as it is. */
-  after: () => number | undefined;
+  computer: Computer; mail: Mailbox;
   /** The skill's file. */
   guide: string;
+  /** Our tools are there: so is task_stop. */
+  there: () => void;
+  /** One began, ends or is over. */
+  changed: () => void;
   /** For tests: after how many ms without a word one is asked about. */
   silent?: number;
-  /** Whether pi can take a message now. */
-  ready: () => boolean;
-  /** One began, ends or is over. */
-  changed?: () => void;
-  /** The helpers and workflows: how many there are at work, and ending one by its id. Undefined: it's none of them. */
-  helpers?: { count: () => number; stop: (id: string) => Promise<string> | undefined };
 }
 
 export class Background {
   readonly programs = new Programs();
   private readonly monitors = new Monitors({
     line: (m) => { if (!this.news.some(([what, , x]) => what === "lines" && x === m)) this.tell("lines", m.p, m); },
-    slow: (m) => { this.tell("slow", m.p, m); if (m.own) void this.programs.stop(m.p, "stopped", true); else this.status(); },
-    expired: (m) => { this.tell("expired", m.p, m); this.status(); },
+    slow: (m) => { this.tell("slow", m.p, m); if (m.own) void this.programs.stop(m.p, "stopped", true); else this.changed(); },
+    expired: (m) => { this.tell("expired", m.p, m); this.changed(); },
   });
   private readonly pi: ExtensionAPI;
   private readonly o: BackgroundOptions;
   private ctx: ExtensionContext | undefined;
-  /** Our bash is there; and this session is one in which somebody can be told something. */
+  /** Our bash is there. */
   private on = false;
-  private live = false;
-  private stops = false;
   private after = 150_000;
   private readonly silent: number;
-  private busy = false;
   private news: New[] = [];
-  private posts: Post[] = [];
-  private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly watches = new Set<ReturnType<typeof setTimeout>>();
   /** Started a moment ago: what happens to them now is in the tool's result. */
   private readonly fresh = new Set<Program>();
@@ -93,13 +80,12 @@ export class Background {
   /** Calls that another tool made, like a codemode script: they need the exit code. */
   private readonly nested = new Set<string>();
   private shell: { path: string | undefined; found: Shell } | undefined;
-  /** /ps is open. */
-  redraw: (() => void) | undefined;
 
   constructor(pi: ExtensionAPI, o: BackgroundOptions) {
     this.pi = pi;
     this.o = o;
     this.silent = o.silent ?? SILENT;
+    o.mail.commands = { any: () => this.news.length > 0, take: () => this.take() };
     this.programs.on = {
       ended: (p) => {
         const others = this.monitors.ended(p).filter((m) => !m.slow), more = others.some((m) => !m.own);
@@ -111,7 +97,7 @@ export class Background {
       wrote: (p, b, which) => this.monitors.wrote(p, b, which),
       seen: (p) => this.tell("seen", p),
       slow: (p) => this.tell("slow", p),
-      changed: () => this.status(),
+      changed: () => this.changed(),
     };
   }
 
@@ -124,15 +110,13 @@ export class Background {
     const mine = box && box.handed.v === 1 && reason === "reload" && box.session === c.sessionManager.getSessionId();
     if (box) {
       const { on } = this.programs;
-      if (!mine) this.programs.on = {}; else { this.news = box.news; this.posts = box.posts ?? []; this.monitors.again(box.monitors ?? []); }
+      if (!mine) this.programs.on = {}; else { this.news = box.news; for (const p of box.posts ?? []) this.o.mail.post(p); this.monitors.again(box.monitors ?? []); }
       this.programs.take(box.handed);
       if (mine) { for (const p of this.programs.running()) this.silence(p); }
       else void this.programs.stopAll("closed").finally(() => { this.programs.on = on; });
     }
-    this.live = c.mode === "tui" || c.mode === "rpc";
-    const after = this.o.after();
-    // Helpers and scripts (print and JSON mode) end when they're done, and what they'd leave running with them.
-    if (after === undefined || !this.live || !this.pi.getActiveTools().includes("bash")) return;
+    const after = this.o.computer.background();
+    if (after === undefined || !this.pi.getActiveTools().includes("bash")) return;
     if (this.pi.getAllTools().find((t) => t.name === "bash")?.sourceInfo.source !== "builtin") {
       if (!global[TOLD] && c.hasUI) c.ui.notify(look.plainText(look.otherBash()), "info");
       global[TOLD] = true;
@@ -143,8 +127,8 @@ export class Background {
     this.register();
     setTimeout(() => { clearLogs(OLD_LOGS); clearFiles(OLD_LOGS); }, 5000).unref?.();
     if (!mine) this.again(c);
-    this.status();
-    this.soon();
+    this.changed();
+    this.o.mail.soon();
   }
 
   /** The session was open before: its numbers go on, and what was stopped with it is said once. */
@@ -163,14 +147,12 @@ export class Background {
 
   /** `reload`: all goes on. Else it ends with the session, and the session keeps what it was. */
   async close(reason: string): Promise<void> {
-    clearTimeout(this.timer);
-    this.timer = undefined;
     for (const t of this.watches) clearTimeout(t);
-    this.on = this.live = false;
+    this.on = false;
     const c = this.ctx;
     this.ctx = undefined;
     if (reason === "reload" && c) {
-      global[BOX] = { session: c.sessionManager.getSessionId(), at: Date.now(), handed: this.programs.hand(), news: this.news, monitors: this.monitors.hand(), posts: this.posts };
+      global[BOX] = { session: c.sessionManager.getSessionId(), at: Date.now(), handed: this.programs.hand(), news: this.news, monitors: this.monitors.hand() };
       return;
     }
     const all = this.programs.running(), watched = this.monitors.hand().filter((m) => !m.own);
@@ -184,14 +166,6 @@ export class Background {
   wrote(): void {
     for (const p of this.programs.waited()) this.watch(SOON - (Date.now() - p.started), () => this.move.get(p)?.("message"));
   }
-  working(on: boolean, aborted = false): void {
-    this.busy = on;
-    if (on) awake(this.ctx);
-    // Who has just stopped pi doesn't want it to begin again at once.
-    if (!on && aborted) this.send(false); else if (!on) this.soon();
-  }
-  /** Between two answers of the model: a message from now is what it reads next. */
-  turn(aborted: boolean): void { if (!aborted) this.send(); }
 
   private watch(ms: number, f: () => void): void {
     const t = setTimeout(() => { this.watches.delete(t); f(); }, Math.max(0, ms));
@@ -204,38 +178,18 @@ export class Background {
   private tell(...n: New): void {
     if (this.fresh.has(n[1])) return;
     this.news.push(n);
-    this.soon(n[0] === "lines" ? LINES : TOGETHER);
+    this.o.mail.soon(n[0] === "lines" ? LINES : undefined);
   }
-  /** A helper is over. */
-  post(p: Post): void { this.posts.push(p); this.soon(); }
-  /** Not later for what comes meanwhile: one that writes all the time would never be heard. */
-  private soon(ms = TOGETHER): void {
-    if (this.news.length + this.posts.length === 0 || this.busy || !this.live) return;
-    this.timer ??= setTimeout(() => { this.timer = undefined; if (this.busy) return; if (this.o.ready()) this.send(); else this.soon(); }, ms);
-  }
-  private send(wake = true): void {
-    if (this.news.length + this.posts.length === 0 || !this.live) return;
-    const said: string[] = [], ids: string[] = [], parts: string[] = [];
-    for (const n of this.news.splice(0)) {
+  /** As it is when it goes out. */
+  private take(): Post[] {
+    return this.news.splice(0).flatMap((n): Post[] => {
       if (n.length === 3) {
         const [what, , m] = n, told = this.monitors.told(m, what === "lines");
-        if (what === "lines" && told.n === 0) continue;
-        said.push(...look.monitorLines(what, m, told));
-        ids.push(m.id);
-        parts.push(tell.monitorNews(what, m, told));
-      } else {
-        const [what, p] = n;
-        said.push(look.newsLine(what, p));
-        ids.push(p.id);
-        parts.push(tell.news(what, p, this.programs.last(p, what === "ended" && p.code !== 0 ? 20 : 8), this.silent));
+        return what === "lines" && told.n === 0 ? [] : [{ id: m.id, said: look.monitorLines(what, m, told), text: tell.monitorNews(what, m, told) }];
       }
-    }
-    const commands = parts.length > 0, posts = this.posts.splice(0);
-    for (const p of posts) { said.push(p.said); ids.push(p.id); parts.push(p.text); }
-    if (parts.length === 0) return;
-    this.pi.sendMessage({
-      customType: NEWS, display: true, details: { said, ids } satisfies Said, content: tell.allNews(parts, commands, posts.length > 0),
-    }, wake && mayWake(this.ctx) ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false });
+      const [what, p] = n;
+      return [{ id: p.id, said: look.newsLine(what, p), text: tell.news(what, p, this.programs.last(p, what === "ended" && p.code !== 0 ? 20 : 8), this.silent) }];
+    });
   }
   /** One that wasn't meant for the background and has nothing to say: once it's asked whether it hangs. */
   private silence(p: Program): void {
@@ -285,34 +239,24 @@ export class Background {
         return (a.run_in_background ?? !!a.notify_on) ? this.apart(id, { ...a, note }, asked, cwd, own, signal, c) : this.here(id, a, asked, cwd, own, signal, update, c);
       },
     } as never);
-    this.registerStop();
+    this.o.there();
     this.registerMonitor(own as never);
   }
 
-  /** Also without our bash, if there are helpers. */
-  registerStop(): void {
-    if (this.stops) return;
-    this.stops = true;
-    this.pi.registerTool({
-      ...(this.o.helpers ? tell.STOP_ANY : tell.STOP),
-      prepareArguments: (a: unknown) => { const r = record(a); return r.id === undefined && r.task_id !== undefined ? { id: String(r.task_id) } : a; },
-      execute: async (_id: string, a: { id: string }) => {
-        const helper = this.o.helpers?.stop(a.id);
-        if (helper) return say(await helper);
-        const number = /(\d+)\s*$/.exec(a.id)?.[1], m = this.monitors.list().find((x) => !x.own && x.id === `bg-${number}`);
-        if (m) {
-          this.monitors.drop(m);
-          this.news = this.news.filter((n) => n[2] !== m);
-          this.status();
-          return say(tell.monitorStopped(m), { id: m.id, command: tell.monitorOf(m) });
-        }
-        const p = this.programs.get(a.id);
-        if (!p) throw new Error(tell.unknown(a.id, this.programs.running()));
-        if (p.ended !== undefined) return say(tell.over(p));
-        if (!(await this.programs.stop(p, "stopped"))) throw new Error(tell.notStopped(p));
-        return say(tell.stopped(p), p);
-      },
-    } as never);
+  /** By the model. */
+  async stop(id: string): Promise<Result> {
+    const number = /(\d+)\s*$/.exec(id)?.[1], m = this.monitors.list().find((x) => !x.own && x.id === `bg-${number}`);
+    if (m) {
+      this.monitors.drop(m);
+      this.news = this.news.filter((n) => n[2] !== m);
+      this.changed();
+      return say(tell.monitorStopped(m), { id: m.id, command: tell.monitorOf(m) });
+    }
+    const p = this.programs.get(id);
+    if (!p) throw new Error(tell.unknown(id, this.programs.running()));
+    if (p.ended !== undefined) return say(tell.over(p));
+    if (!(await this.programs.stop(p, "stopped"))) throw new Error(tell.notStopped(p));
+    return say(tell.stopped(p), p);
   }
 
   /** Another package may have a tool of this name. */
@@ -340,7 +284,7 @@ export class Background {
         let before: string[];
         try { before = find!.find(last).map((i) => last[i]!.trim()); } catch (e) { throw e instanceof TooSlow ? new Error(tell.slowPattern(pattern!)) : e; }
         const m = this.monitors.add({ id: this.programs.number(), p, own: false, pattern, minutes, every });
-        this.status();
+        this.changed();
         return say(tell.monitoring(m, { n: before.length, lines: before.slice(-3), rest: 0, ms: 0 }, find!.note), { id: m.id, command: tell.monitorOf(m) }, false, look.watchingLine(m));
       },
     } as never);
@@ -424,7 +368,7 @@ export class Background {
     if (signal?.aborted && is.ended === undefined) { await this.programs.stop(is, "stopped", true); this.fresh.delete(is); throw new Error("Command aborted"); }
     if (m?.slow) { await this.programs.stop(is, "stopped", true); this.fresh.delete(is); throw new Error(tell.monitorNews("slow", m, this.monitors.told(m, false))); }
     this.fresh.delete(is);
-    if (m && is.ended === undefined) { this.status(); return say(tell.monitoring(m, this.monitors.told(m, false), watch!.note), is, false, look.watchingLine(m)); }
+    if (m && is.ended === undefined) { this.changed(); return say(tell.monitoring(m, this.monitors.told(m, false), watch!.note), is, false, look.watchingLine(m)); }
     if (is.ended === undefined) return say(tell.started(is, this.programs.last(is, 10), a.note), is, false, look.movedLine(is));
     if (is.why === "failed") throw new Error(is.error);
     if (m) return say(tell.monitorOver(is, this.programs.last(is, 50, 500)), is, is.code !== 0);
@@ -437,20 +381,7 @@ export class Background {
     return this.programs.start({ command: o.command, run: o.run, cwd: o.at, env: o.env ?? process.env, shell: this.config(), ...(o.data ? { data: o.data } : {}), ...(o.limit === undefined ? {} : { limit: o.limit }), ...(o.watch ? { watch: o.watch } : {}) });
   }
 
-  // ---- what the user sees and does ----
-
-  private status(): void {
-    try { this.o.changed?.(); } catch { /* only those who watch from HIC */ }
-    this.count();
-  }
-  /** How many are at work, in the status line. */
-  count(): void {
-    try {
-      const n = this.programs.running().length + (this.o.helpers?.count() ?? 0), theme = this.ctx?.ui.theme as unknown as { fg(c: string, t: string): string } | undefined;
-      this.ctx?.ui.setStatus("hic-background", n > 0 && theme ? look.running(n).map((p) => theme.fg(p.role, p.text)).join("") : undefined);
-      this.redraw?.();
-    } catch { /* only the status line */ }
-  }
+  private changed(): void { try { this.o.changed(); } catch { /* only those who watch */ } }
 
   /** The user ends one. The model is told, but not woken. */
   async stopByUser(p: Program): Promise<boolean> {

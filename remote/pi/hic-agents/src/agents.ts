@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG_DIR_NAME, parseFrontmatter } from "@earendil-works/pi-coding-agent";
-import { oneLine } from "./protocol.ts";
+import { oneLine } from "../../hic/src/protocol.ts";
 
 export interface Kind { name: string; about: string; /** Undefined: all that a helper can have. */ tools?: string[]; model?: string; thinking?: string; text: string }
 

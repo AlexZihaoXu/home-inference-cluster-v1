@@ -37,7 +37,7 @@ test("programs are ended by taskkill, by its whole path, and the end is when the
   writeFileSync(exe, '#!/bin/bash\n[ "$1 $2 $3" = "/F /T /PID" ] || exit 1\ntree() { echo "$1"; for c in $(ps -A -o pid=,ppid= | awk -v p="$1" \'$2 == p { print $1 }\'); do tree "$c"; done; }\nkill -9 $(tree "$4")\n');
   chmodSync(exe, 0o755);
   writeFileSync(join(root, "inside.ts"), INSIDE);
-  const p = Bun.spawn([process.execPath, join(root, "inside.ts")], { env: { ...process.env, SystemRoot: root, PROGRAMS: join(import.meta.dir, "../hic/src/programs.ts") }, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn([process.execPath, join(root, "inside.ts")], { env: { ...process.env, SystemRoot: root, PROGRAMS: join(import.meta.dir, "../hic-background/src/programs.ts") }, stdout: "pipe", stderr: "pipe" });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   rmSync(root, { recursive: true });
   expect(err).toBe("");

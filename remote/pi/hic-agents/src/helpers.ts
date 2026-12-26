@@ -1,12 +1,10 @@
 // Helpers: other agents, each with a context of its own, at work on one task inside this pi. Which there are, whose turn it is, how far
 // each is, and ending one. What a session is made of is agent.ts' business, what is said about them tell.ts'.
 
-import { Mapping, stepOf, textOf, type Entry, type Message } from "./items.ts";
-import { oneLine, type Item, type ItemOf, type ToolKind } from "./protocol.ts";
+import { AT_ONCE } from "../../hic/src/computer.ts";
+import { Mapping, stepOf, textOf, type Entry, type Message } from "../../hic/src/items.ts";
+import { oneLine, type Item, type ItemOf, type ToolKind } from "../../hic/src/protocol.ts";
 
-/** So many work at once, unless the user chose another number (`/hic helpers 6`): with more, all of them are slower (INF-18). At most `MOST_AT_ONCE`, as a key of HIC may
- * have 10 requests at the same time, and pi needs one itself. */
-export const AT_ONCE = 3, MOST_AT_ONCE = 8;
 /** Those that work or wait, at most; and those that are over and can still be asked. */
 const MOST = 20, OVER = 20;
 /** The last steps, for the terminal. */
