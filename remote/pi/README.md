@@ -40,14 +40,15 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/notify.ts` | the tools `notify` and `notification_settings` (`docs/notifications.md`) |
 | `src/secrets.ts` | hides passwords and keys, also in a text that is still written |
 | `src/questions.ts` | dialogs of extensions, answered in pi or in HIC |
-| `src/computer.ts` | what is kept on the computer: its id, which sessions are shared, and a switch for `threads.ts` |
+| `src/computer.ts` | what is kept on the computer: its id, which sessions are shared, how many helpers work at once, and a switch for `threads.ts` |
 | `src/footer.ts` | what is changed in pi's own lines below the editor: that the session is shared, how the server is doing, the model's name |
 | `src/load.ts` | how the server is doing: over the connection of a shared session, or a stream of its own |
 | `src/glide.ts` | numbers that go to their new value instead of jumping |
 | `src/look.ts`, `view.ts` | every text in the terminal, and its drawing in pi's colors |
 | `src/remove.ts`, `json.ts`, `remove.mjs` | taking it out, from pi and from a command line |
 | `skills/hic/` | so that pi can do it when asked |
-| `skills/background-commands/`, `skills/artifacts/` | the guides for the model, short; tests hold their examples against the tools |
+| `skills/hic-knowledge/` | all about HIC, for questions: a page for each area, and `SKILL.md`, the index made from them (`bun test/knowledge.ts`). The web chat's model looks things up in the same pages (`web/server/src/tool-docs/knowledge.ts`) |
+| `skills/background-commands/`, `skills/helpers/`, `skills/artifacts/` | the guides for the model, short; tests hold their examples against the tools |
 
 No dependencies, no build: pi loads the TypeScript, and `remove.mjs` needs Node 22.19 or newer, or Bun. Only syntax that can be stripped.
 

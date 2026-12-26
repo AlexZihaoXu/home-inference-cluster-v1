@@ -1,17 +1,18 @@
 // What the model can look up about its own tools: one page for each topic, read with `tool_help`. The system prompt says in a line
 // what each tool is for (toolsPrompt); the rules that always count stay in the prompt parts of the tools themselves.
 //
-// A new tool needs a line here and, if there is more to say, a page.
+// A new tool needs a line here and, if there is more to say, a page. What the app itself is and does is in knowledge.ts.
 
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import app from "./app.md" with { type: "text" };
 import artifacts from "./artifacts.md" with { type: "text" };
 import chats from "./chat-search.md" with { type: "text" };
 import files from "./files.md" with { type: "text" };
 import python from "./python.md" with { type: "text" };
 import web from "./web.md" with { type: "text" };
 import widgets from "./widgets.md" with { type: "text" };
+import { KNOWLEDGE, KNOWLEDGE_LINE } from "./knowledge.ts";
 
+export { KNOWLEDGE };
 export const TOOL_HELP = "tool_help";
 
 interface Topic {
@@ -29,24 +30,24 @@ export const TOPICS = {
   python: { tools: ["run_python"], line: "run_python: calculate, check numbers, work through data, plot", text: python },
   web: { tools: ["web_search", "open_page"], line: "web_search, open_page: look up what is recent or may have changed. <photos>, a tag in your answer: show pictures", text: web },
   chats: { tools: ["search_chats", "open_chat"], line: "search_chats, open_chat: look something up in the user's other chats, when they allow it", text: chats },
-  app: { tools: [TOOL_HELP], line: "HIC, the app this chat is in: what the user can do here, when they ask about it", text: app },
 } as const satisfies Record<string, Topic>;
 export type TopicName = keyof typeof TOPICS;
 
 /** Those about what this request can use. `names`: its tools, and "widgets" if the answer can hold them. */
 export const topicsFor = (names: Iterable<string>): TopicName[] => {
-  const there = new Set<string>([...names, TOOL_HELP]);
+  const there = new Set<string>(names);
   return (Object.keys(TOPICS) as TopicName[]).filter((t) => TOPICS[t].tools.some((n) => there.has(n)));
 };
 
-export const toolsPrompt = (topics: readonly TopicName[]) => `# What you have
-${topics.map((t) => `- ${TOPICS[t].line}. (topic: ${t})`).join("\n")}
-Each topic has a page with details, examples, limits and what to do when something fails. Open it with ${TOOL_HELP} before you do something unusual with a tool, after a call failed for a reason you don't understand, or when the user asks what you or the app can do. For ordinary use you know enough from here: don't open it first.`;
+/** `about`: it can look up HIC itself, too. */
+export const toolsPrompt = (topics: readonly TopicName[], about = false) => `# What you have
+${[...topics.map((t) => `- ${TOPICS[t].line}. (topic: ${t})`), ...(about ? [KNOWLEDGE_LINE] : [])].join("\n")}
+Each topic has a page with details, examples, limits and what to do when something fails. Open it with ${TOOL_HELP} before you do something unusual with a tool, after a call failed for a reason you don't understand, or when the user asks what you can do. For ordinary use you know enough from here: don't open it first.`;
 
 export function makeToolHelp(topics: readonly TopicName[]): AgentTool {
   return {
     name: TOOL_HELP, label: "Look up a tool", executionMode: "sequential",
-    description: "Read the page about one of your tools, or about the app: details, examples, limits, what to do when something fails.",
+    description: "Read the page about one of your tools: details, examples, limits, what to do when something fails.",
     parameters: { type: "object", properties: { topic: { type: "string", description: `One of: ${topics.join(", ")}` } }, required: ["topic"] },
     async execute(_id, params) {
       const asked = String((params as { topic?: unknown }).topic ?? "").trim().toLowerCase();

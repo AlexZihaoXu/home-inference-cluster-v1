@@ -32,7 +32,7 @@ import { PYTHON_TOOL } from "./python/tool.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
 import { type Picture, TOOL_LIMIT_TEXT, type StepView, type StoredSteps, type ToolStage } from "./steps.ts";
-import { TOOL_HELP, toolsPrompt, topicsFor } from "./tool-docs/index.ts";
+import { KNOWLEDGE, TOOL_HELP, toolsPrompt, topicsFor } from "./tool-docs/index.ts";
 import { TOOLS_PROMPT } from "./web/tools.ts";
 import { widgetsPrompt } from "./widgets.ts";
 
@@ -191,7 +191,7 @@ When a reply takes tools or long thinking, first write the user one short senten
 /** `web`, `widgets`, `files`: which of them this request can use. `names`: all its tools. */
 export function systemPrompt(web = false, widgets = false, files = false, names: readonly string[] = []): string {
   const base = `You are a helpful assistant. ${STYLE_PROMPT}\n\n${CLOCK_PROMPT}`;
-  const have = names.includes(TOOL_HELP) ? [toolsPrompt(topicsFor([...names, ...(widgets ? ["widgets"] : [])]))] : [];
+  const have = names.includes(TOOL_HELP) ? [toolsPrompt(topicsFor([...names, ...(widgets ? ["widgets"] : [])]), names.includes(KNOWLEDGE))] : [];
   return [base, ...have, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(names.includes("publish_artifact") ? [ARTIFACTS_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(names.includes(SEARCH_TOOL) ? [CHATS_PROMPT] : []), ...(web || files ? [FIRST_PROMPT] : [])].join("\n\n");
 }
 

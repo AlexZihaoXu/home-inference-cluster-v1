@@ -1,0 +1,48 @@
+# Files and tools in the web chat
+Uploads (which files, size limits), files the model makes, Python, web search, pictures and widgets.
+
+## Files the user adds
+
+With "+", by dropping them on the chat, or by pasting.
+
+- **Limits:** 30 MB a file, pictures 10 MB (the server's setup can change that one), 20 files a message, 200 files a chat, 1 GB for all chats of a person. When that is full, delete old chats with files.
+- **Read:** PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), OpenDocument (.odt, .ods, .odp), .rtf, .epub, .eml, .ipynb, .zip, pictures, code, CSV and every other text.
+- **Not read:** .doc, .xls, .ppt (save as .docx, .xlsx, .pptx), files with a password, .7z, .rar, .tar, .gz, audio, video, programs. They are kept, but the model only sees their name, kind and size.
+- **Very large documents** are read in part: at most 2,000 PDF pages, 1,000 files in a zip. The model is told what is missing. Long files are searched and read piece by piece.
+- **How it looks:** the model can look at PDF pages as pictures, so scans work. Of Word, Excel, PowerPoint and e-books it reads the text (with a presentation's notes) and can look at the pictures inside, but doesn't see the layout: save them as PDF if that matters. Looking needs a model that takes images.
+- Comments, macros and the attachments of a mail aren't read.
+- The user's file is never changed. The model edits a copy, and only of texts.
+
+## Files the model makes
+
+Ask for a page, an app, a document, a table as CSV, a drawing as SVG, or code. A card under the answer opens the file beside the chat: "Preview" or "Code", Copy, Download and Share. Older versions are there only if the model kept them for this file: ask for that.
+
+- Only texts, up to 256 KB written at once. No Word, Excel, PowerPoint or PDF, and no generated images.
+- An `.html` page is one file and runs closed off: no network, no outside scripts. 3D works, and it can keep data in that browser.
+- The button **Files** at the top right lists all files of the chat. Right click, long press or "…" has Rename, Move to…, Delete, Save to artifacts and more.
+- The model can't delete a file by itself: a card asks "Keep" or "Delete".
+- Files are deleted with their chat. To keep one, use "Save to artifacts" (`chat/artifacts-and-sharing.md`).
+
+## Tools of the model in the web chat
+
+It picks them by itself; the user can also ask for one. Steps fold into a line above the answer, and a click shows them.
+
+| Tool | For | Limits |
+|---|---|---|
+| **Python** | exact numbers, data in files, charts as pictures | numpy, pandas, sympy, matplotlib, Pillow; no internet, nothing to install; 30 seconds and 512 MB a run; each run starts empty |
+| **Web search** | recent facts, anything to check | 5 results a search; opens only pages from results or from the user's messages; no PDFs, logins or forms. Sources are listed under the answer |
+| **Photos** | showing what something looks like | from an image search, 1 to 4 at a time; the model doesn't see them |
+| **Widgets** | something to try or see in the answer: calculator, chart, function graph, diagram, checklist, timeline, quiz, flashcards | part of the answer, not a file; the model reads what was set in it with the next message |
+
+- Python runs on HIC's server, not on the user's computer. Python or web search can be missing if the server isn't set up for it.
+- pi's web search is another one, from the package `pi-web-access` (`pi/setup.md`).
+- The words of a web search go to an outside search service. Files and Python stay on the server.
+- Widgets can be turned off in Settings, General, "Widgets", for this browser.
+
+## Which one when
+
+- A number has to be right: Python.
+- Understand, compare or play with something in the answer: a widget.
+- Keep, reopen or change it: a file. Keep it after the chat is deleted: an artifact.
+- News, prices, versions: web search.
+- Install packages, run programs, work in a project folder, or run longer than 30 seconds: pi on the user's computer.

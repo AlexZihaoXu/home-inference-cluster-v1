@@ -42,9 +42,14 @@ export type What = "all" | "plugin";
 
 /** What this package consists of; anything else in its folder isn't ours to delete. */
 const OURS = [
-  "package.json", "hic.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", "skills/artifacts/SKILL.md", "skills/background-commands/SKILL.md", "state.json",
+  "package.json", "hic.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", "skills/helpers/SKILL.md", "skills/hic-knowledge/SKILL.md", "skills/artifacts/SKILL.md", "skills/background-commands/SKILL.md", "state.json",
   ...["agent", "agents", "artifacts", "background", "browse", "commands", "computer", "feed", "files", "find", "flows", "follow", "footer", "glide", "helpers", "ignore", "index", "items", "json", "link", "load", "look", "monitor", "notify", "pattern", "permission", "programs", "protocol", "provider", "ps", "questions", "remove", "sandbox", "search", "secrets", "share", "tell", "threads", "todo", "tree", "treeview", "view", "waiting", "wake", "watch", "workflow"].map((n) => `src/${n}.ts`),
 ];
+
+/** Folders with pages, any number: all Markdown in them is ours. */
+const AREAS = ["basics", "chat", "pi", "api", "account", "problems"].map((a) => join("skills", "hic-knowledge", a));
+/** From the inside out. */
+const FOLDERS = ["src", ...AREAS, ...["hic", "hic-knowledge", "helpers", "artifacts", "background-commands"].map((s) => join("skills", s)), "skills"];
 
 const real = (p: string): string => { try { return realpathSync(p); } catch { return resolve(p); } };
 const same = (a: string, b: string): boolean => (process.platform === "win32" ? real(a).toLowerCase() === real(b).toLowerCase() : real(a) === real(b));
@@ -147,10 +152,11 @@ function unlink(p: string): void { try { unlinkSync(p); } catch (e) { if (proces
 function removeFolder(folder: string): void {
   if (isLink(folder)) { unlink(folder); return; }
   if (!existsSync(folder)) return;
-  const folders = ["src", "skills", join("skills", "hic"), join("skills", "artifacts"), join("skills", "background-commands")], linked = folders.filter((d) => isLink(join(folder, d)));
+  const linked = [...FOLDERS].reverse().filter((d) => isLink(join(folder, d)));
   for (const d of linked) if (isLink(join(folder, d))) unlink(join(folder, d));
   for (const f of OURS) if (!linked.some((d) => f.startsWith(`${d.replaceAll("\\", "/")}/`))) rmSync(join(folder, f), { force: true });
-  for (const d of ["src", join("skills", "hic"), join("skills", "artifacts"), join("skills", "background-commands"), "skills", ""]) { const p = join(folder, d); if (existsSync(p) && readdirSync(p).length === 0) rmdirSync(p); }
+  for (const d of AREAS) if (existsSync(join(folder, d))) for (const f of readdirSync(join(folder, d))) if (f.endsWith(".md")) rmSync(join(folder, d, f), { force: true });
+  for (const d of [...FOLDERS, ""]) { const p = join(folder, d); if (existsSync(p) && readdirSync(p).length === 0) rmdirSync(p); }
 }
 
 /** Tells the server that this computer is gone, so that its rows go too. It works without. */

@@ -1,0 +1,71 @@
+# Problems in the web chat and browser
+No answer, waiting, cut off, files, broken links, signing in, the Code page and missing notifications.
+
+## Waiting, no model
+
+- "In line, 2 people ahead…": each node answers 4 people at the same time (starting value), others wait. It goes on by itself. Admins: Settings, Server, "People at the same time".
+- "The model is offline right now", "The model is paused right now": the message is saved. Press "Retry" when it's back. If it stays so, tell an admin.
+- "The model is being loaded right now": press "Retry" in a minute or two.
+- "There is no model here yet": an admin has to add a node.
+- "5 replies are being written for you already": wait or stop one.
+- Text comes in bursts: replies take turns. Look if Settings, General, "Even pace" was turned off.
+
+## Answer cut off, stopped in the middle or failed
+
+- "Cut off: the node lost the rest", "Interrupted: the server restarted", "The reply failed": press "Retry".
+- "the reply reached the length limit": ask it to go on. If cut off while thinking, choose a lower effort.
+- "the prompt is longer than the model's context window": the chat is too long, "Retry" doesn't help. Start a new chat with a short summary, or use "Branch in new chat" under an earlier answer.
+- "This chat doesn't exist": a wrong link or an expired incognito chat. Those are removed after 10 minutes without activity (starting value), for good.
+
+## Files
+
+- The send button stays grey: a file is uploading or failed. Wait or remove it.
+- Limits: 30 MB a file, 10 MB a picture (starting value), 20 files a message, 200 a chat, 1 GB a person. Deleting old chats makes room.
+- "A file isn't here any more": unsent files are removed after an hour. Add it again.
+- "It's in an older Office format": save it as .docx, .xlsx or .pptx.
+- "It has no text, only pictures of its pages": a scan. The model can look at the pages.
+- "only the first part could be read": upload the part that matters.
+
+## Python and web
+
+- "Python stopped: it took too long": code may run for 30 seconds. It has no internet.
+- "the site refused the request": paste the text or upload the page.
+
+## Shared links
+
+- "This isn't available": the link is wrong or turned off, the file is gone, or it's for chosen people. Sign in with the right account, or ask the owner.
+- "The admin has turned off links for anyone": share with "Chosen people", who sign in.
+- A shared file shows an old state: press "Update" in its share window.
+
+## Signing in (login)
+
+A server uses either passwords or Google.
+
+- "Your session has ended": after 30 days without use, 180 days at most, a changed password, or "Sign out everywhere".
+- Forgotten password: an admin makes a temporary one in Settings, People.
+- "Too many wrong tries": wait, up to 15 minutes.
+- "You're not on the list": an admin adds the exact Google address in Settings, People.
+- Google's window doesn't open: allow pop-ups and cookies, turn off the ad blocker.
+
+## Code page
+
+- A session is missing: type `/remote-control` in pi. The API key in pi must belong to this account.
+- "The connection to … is gone": the computer sleeps or is offline.
+- "pi was closed on …": open the session again there (`pi -r`). It is shared again by itself.
+- "This may not have arrived": look at the conversation before sending again.
+- "update HIC on …": run the command in Settings, API keys there again, choose "Update", then `/reload` in pi.
+- "This file isn't shown here, as it may hold passwords or keys": open it on the computer.
+- `localhost` doesn't open on a phone: ask pi for a screenshot or an artifact.
+
+## Notifications don't come
+
+They are for pi, not for chat answers.
+
+1. Turn on Settings, Notifications, "This device", on each device. Then "Send a test".
+2. "They're blocked here": allow them in the browser's and device's settings.
+3. iPhone, iPad: iOS 16.4 or newer. Use Share, "Add to Home Screen", and open HIC from there.
+4. Check "Questions", "Finished work" and "Messages from pi". The first two need remote control on (`/remote-control` in pi).
+
+None comes while the session is open on a screen, for a question answered within 10 seconds, or for work under a minute.
+
+**Still wrong:** reload the page, then tell the admin the exact message and the time.

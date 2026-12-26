@@ -1143,8 +1143,8 @@ drop_package() {
   local file
   [ ! -L "$HIC_DIR" ] || { rm -f "$HIC_DIR"; return; }
   [ -d "$HIC_DIR" ] || return 0
-  for file in "$HIC_DIR"/package.json "$HIC_DIR"/hic.json "$HIC_DIR"/state.json "$HIC_DIR"/remove.mjs "$HIC_DIR"/README.md "$HIC_DIR"/skills/hic/SKILL.md "$HIC_DIR"/skills/background-commands/SKILL.md "$HIC_DIR"/skills/artifacts/SKILL.md "$HIC_DIR"/src/*.ts; do rm -f "$file" || return 1; done
-  rmdir "$HIC_DIR/src" "$HIC_DIR/skills/hic" "$HIC_DIR/skills/background-commands" "$HIC_DIR/skills/artifacts" "$HIC_DIR/skills" "$HIC_DIR" 2>/dev/null
+  for file in "$HIC_DIR"/package.json "$HIC_DIR"/hic.json "$HIC_DIR"/state.json "$HIC_DIR"/remove.mjs "$HIC_DIR"/README.md "$HIC_DIR"/skills/hic/SKILL.md "$HIC_DIR"/skills/helpers/SKILL.md "$HIC_DIR"/skills/background-commands/SKILL.md "$HIC_DIR"/skills/artifacts/SKILL.md "$HIC_DIR"/skills/hic-knowledge/SKILL.md "$HIC_DIR"/skills/hic-knowledge/{basics,chat,pi,api,account,problems}/*.md "$HIC_DIR"/src/*.ts; do rm -f "$file" || return 1; done
+  rmdir "$HIC_DIR/src" "$HIC_DIR/skills/hic" "$HIC_DIR/skills/helpers" "$HIC_DIR/skills/background-commands" "$HIC_DIR/skills/artifacts" "$HIC_DIR"/skills/hic-knowledge/{basics,chat,pi,api,account,problems} "$HIC_DIR/skills/hic-knowledge" "$HIC_DIR/skills" "$HIC_DIR" 2>/dev/null
   return 0
 }
 
