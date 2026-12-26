@@ -18,7 +18,7 @@ import { HelperView } from "./HelperView";
 import { JobRow } from "./JobRow";
 import { Output } from "./Output";
 import { showHelper, showOne } from "./panel";
-import { ended, isHelper, runs } from "./running";
+import { ended, isHelper, kindOf, runs } from "./running";
 import { TellBox } from "./TellBox";
 import { Twice } from "./Twice";
 import type { Entry, Placed, PlacedHelper, PlacedJob } from "./types";
@@ -109,9 +109,7 @@ function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen }: { id: str
   const planned = useGoing(jobs).reverse().sort((a, b) => Number(a.it.state === "over") - Number(b.it.state === "over"));
   const newest = [...list].reverse();
   const [top, over] = [newest.filter(above), newest.filter((p) => !above(p))];
-  const groups = [{ name: "Helpers", list: top.filter(isHelper) }, { name: "Commands", list: top.filter((p) => !isHelper(p)) }].filter((g) => g.list.length > 0);
-  /** One kind alone says itself what it is. */
-  const named = groups.length + (planned.length > 0 ? 1 : 0) > 1;
+  const groups = ([["Subagents", "subagent"], ["Workflows", "workflow"], ["Commands", "command"]] as const).map(([name, kind]) => ({ name, list: top.filter((p) => kindOf(p) === kind) })).filter((g) => g.list.length > 0);
   /** Those that were there when it was opened just stand there. */
   const first = useRef(new Set([...list, ...jobs].map((p) => p.id)));
   const seen = useRef(new Set(over.map((p) => p.id)));
@@ -119,12 +117,12 @@ function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen }: { id: str
   return (
     <div className="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] [scrollbar-gutter:stable]">
       {groups.map((g) => (
-        <Group key={g.name} name={g.name} named={named}>
+        <Group key={g.name} name={g.name}>
           {g.list.map((p) => <Fold key={p.id} folds={folds(p)} fresh={!first.current.has(p.id)}>{row(p)}</Fold>)}
         </Group>
       ))}
       {planned.length > 0 && (
-        <Group name="Scheduled jobs" named={named}>
+        <Group name="Scheduled jobs">
           {planned.map(({ it: j, goes }) => {
             const h = j.state === "running" ? all.find((p) => p.id === j.helper) : undefined;
             return <Fold key={j.id} folds={goes} fresh={!first.current.has(j.id)}><JobRow id={id} j={j} h={h && isHelper(h) ? h : null} now={now} off={off || goes} onOpen={onOpen} /></Fold>;
@@ -150,9 +148,9 @@ function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen }: { id: str
   );
 }
 
-const Group = ({ name, named, children }: { name: string; named: boolean; children: ReactNode }) => (
+const Group = ({ name, children }: { name: string; children: ReactNode }) => (
   <section aria-label={name}>
-    {named && <h3 className="remote-in px-2.5 pt-2 pb-1.5 text-[13px] leading-[18px] text-muted-foreground">{name}</h3>}
+    <h3 className="remote-in px-2.5 pt-2 pb-1.5 text-[13px] leading-[18px] text-muted-foreground">{name}</h3>
     <ul>{children}</ul>
   </section>
 );
