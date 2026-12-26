@@ -23,6 +23,7 @@ enters the folder in pi's `settings.json`. An update replaces the files, but not
 | `src/hub.ts` | how the packages find each other, and what they know of each other (below) |
 | `src/runs.ts`, `ps.ts` | what runs beside the conversation, of all packages: the number in the status line, the tool `task_stop`, what HIC's page asks for; and `/ps` |
 | `src/mailbox.ts`, `wake.ts` | news of commands and helpers as one message that wakes pi; and who wakes it, so that two packages don't do it at once |
+| `src/merge.ts` | the steps of a branch that become part of the conversation: where they stand, whether they fit, and what a summary makes of them |
 | `src/tell.ts`, `programs.ts`, `ask.ts` | what several packages need: words for the model, output as people read it, a request to HIC with the key |
 | `src/browse.ts` | the files of the session's folder for HIC's page: lists, texts in pieces, pictures; only to look at |
 | `src/tree.ts` | the open folders of the page's tree: many at once, and only what changes is told |
@@ -51,6 +52,7 @@ Each is a folder beside this one, has the same version, and brings one thing. Wi
 | | `agents.ts`, `search.ts` | the kinds of helpers, three of ours and those from files; and grep, find and ls for them, as commands that the main session's bash runs |
 | | `workflow.ts`, `sandbox.ts`, `flows.ts`, `treeview.ts` | workflows ([docs](../../../docs/workflows.md)): the tool `workflow`; the script in pi's own sandbox; how far each is, with its tree; and that tree in the terminal |
 | | `follow.ts` | the same for HIC's page: the list, and the steps of one |
+| `hic-cron` | `cron.ts`, `jobs.ts`, `times.ts` | scheduled jobs ([docs](../../../docs/scheduled-jobs.md)): the tools `schedule`, `job_context` and `job_decide`, and a run from its script to its decision; the list and the clock; and when a job is due. The runs are helpers, so it needs `hic-agents` too |
 | `hic-todos` | `todo.ts` | the model's to-do list: the tool `todo_write`, the list above the input, and the reminders to keep it current |
 | `hic-artifacts` | `artifacts.ts` | the tool for the user's artifacts in HIC (`docs/artifacts.md`): publish a file of the folder, list, get |
 | `hic-notify` | `notify.ts` | the tools `notify` and `notification_settings` (`docs/notifications.md`) |

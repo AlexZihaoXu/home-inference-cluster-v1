@@ -7,7 +7,7 @@ import type { Json } from "./pi.ts";
 import "./pi.ts";
 
 export const ROOT = join(import.meta.dir, "..");
-export const PARTS = ["hic-background", "hic-agents", "hic-todos", "hic-artifacts", "hic-notify"], ALL = ["hic", ...PARTS];
+export const PARTS = ["hic-background", "hic-agents", "hic-todos", "hic-artifacts", "hic-notify", "hic-cron"], ALL = ["hic", ...PARTS];
 
 /** The packages as they're installed, in a new folder. `old`: those that are of another version. */
 export function installed(names: readonly string[], old: readonly string[] = []): string {
@@ -36,7 +36,7 @@ export class Whole {
     this.ctx = {
       mode, hasUI: mode !== "print" && mode !== "json", cwd: dir, isIdle: () => true, isProjectTrusted: () => true, model, thinkingLevel: "low", getContextUsage: () => undefined, abort: () => {},
       modelRegistry: { runtime: { streamSimple: () => {} }, find: () => model, getAvailable: () => [model], getProvider: () => ({ baseUrl: "http://127.0.0.1:1/v1" }), getProviderAuth: async () => ({ auth: { apiKey: "sk-inf-0123456789abcdef" } }) },
-      sessionManager: { getSessionId: () => "s1", getBranch: () => branch, getHeader: () => ({ type: "session", version: 3 }) },
+      sessionManager: { getSessionId: () => "s1", getBranch: () => branch, getEntries: () => [...branch, ...this.entries], getHeader: () => ({ type: "session", version: 3 }) },
       ui: { theme: { fg: (_: string, t: string) => t }, setStatus: (k: string, t?: string) => this.status.set(k, t), setWidget: () => {}, notify: (t: string) => this.notes.push(t), select: async () => undefined, confirm: async () => false },
     };
   }

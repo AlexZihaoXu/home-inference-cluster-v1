@@ -26,7 +26,7 @@ const added = (w: Whole) => w.active.slice(4);
 const about = (w: Whole, name: string): string => w.commands.get(name)!.description;
 const OFF = (n: string) => `${n} is off: it needs the package hic in the same version. Try /reload, or run HIC's setup command again`;
 
-// (tools.json was made by 1.21.3, the last version that was one package. A tool or a word that changes on purpose changes it there too.)
+// (tools.json was made by 1.21.3, the last version that was one package, and has the three of hic-cron since. A tool or a word that changes on purpose changes it there too.)
 test("all of them together: the tools of the one package, word for word and in its order, and its commands", async () => {
   const w = await pi(ALL), was = JSON.parse(readFileSync(join(import.meta.dir, "tools.json"), "utf8")) as Json;
   // As text: a branch helper repeats the tools as they were sent, so also the order of what is in them counts.
@@ -39,9 +39,9 @@ test("all of them together: the tools of the one package, word for word and in i
 test("they find each other whichever comes first", async () => {
   const names = ["hic", "hic-agents", "hic-background"], orders = names.flatMap((a) => names.filter((b) => b !== a).map((b) => [a, b, names.find((c) => c !== a && c !== b)!]));
   for (const order of [...orders, [...PARTS, "hic"], [...PARTS.slice(0, 2), "hic", ...PARTS.slice(2)].reverse()]) {
-    const w = await pi(order), ends = ["task_stop", "monitor", "agent", "workflow"];
-    expect([order, added(w).slice(-4), w.notes, w.wrong]).toEqual([order, ends, [], []]);
-    expect(about(w, "ps")).toBe("Commands in the background, helpers and workflows: see what they do, write to a helper, stop them");
+    const w = await pi(order), jobs = order.includes("hic-cron") ? ["schedule", "job_context", "job_decide"] : [], ends = ["task_stop", "monitor", "agent", ...jobs, "workflow"];
+    expect([order, added(w).slice(-ends.length), w.notes, w.wrong]).toEqual([order, ends, [], []]);
+    expect(about(w, "ps")).toBe(`Commands in the background, helpers${jobs.length > 0 ? ", workflows and scheduled jobs" : " and workflows"}: see what they do, write to a helper, stop them`);
   }
 });
 
@@ -99,6 +99,13 @@ test("without the base, or with one of another version, a part has no tools and 
   expect((await pi(["hic", "hic-todos"], { old: ["hic-todos"] })).notes).toEqual([OFF("hic-todos")]);
 });
 
+test("scheduled jobs need helpers: with them their three tools, before that of workflows, and without them one line that says so", async () => {
+  const w = await pi(["hic", "hic-cron", "hic-agents"]), alone = await pi(["hic", "hic-cron"]);
+  expect([added(w), w.notes, w.wrong]).toEqual([["agent", "task_stop", "schedule", "job_context", "job_decide", "workflow"], [], []]);
+  expect([added(alone), alone.commands.has("ps"), alone.notes, alone.wrong]).toEqual([[], false, ["hic-cron is off: it needs the package hic-agents in the same version. Run HIC's setup command again and choose Helpers too"], []]);
+  expect((await pi(["hic", "hic-cron", "hic-agents"], { old: ["hic-agents"] })).tools.has("schedule")).toBe(false);
+});
+
 test("in print mode nothing runs beside the conversation, and what needs only the key is there", async () => {
   const w = await pi(ALL, { mode: "print" }), none = await pi(["hic-agents"], { mode: "print" });
   expect(added(w)).toEqual(["todo_write", "artifact", "notify", "notification_settings"]);
@@ -130,5 +137,5 @@ test("two sessions, one after the other, in the same process", async () => {
   all.push(two);
   await two.begin("new");
   await until(() => two.tools.has("workflow"));
-  expect([two.status.get("hic-background"), two.said().length, two.notes, two.wrong]).toEqual([undefined, 9, [], []]);
+  expect([two.status.get("hic-background"), two.said().length, two.notes, two.wrong]).toEqual([undefined, 12, [], []]);
 });

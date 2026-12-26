@@ -241,6 +241,140 @@
    }
   },
   {
+   "name": "schedule",
+   "description": "Scheduled jobs: a prompt that is run at set times while this session is open, beside the conversation. Each run is a branch of you or a new agent, and decides at its end whether anything comes back to you. For what nobody tells you: a page, another system, a time of the day. Not to wait for a command (run_in_background tells you) or a line in a log (monitor). Before you create or change one, read the skill `scheduled-jobs`, and look at the list: change a job rather than make a second one.",
+   "promptSnippet": "Check something at set times, beside the conversation",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "create",
+       "list",
+       "change",
+       "remove"
+      ]
+     },
+     "id": {
+      "type": "string",
+      "description": "For change and remove: the id of the job, like \"j1\""
+     },
+     "name": {
+      "type": "string",
+      "description": "A few words that the user knows it by: \"CI of PR 42\""
+     },
+     "prompt": {
+      "type": "string",
+      "description": "What each run does, for somebody who comes later: what to look at with exact commands and paths, what counts as news, what to do then, and when the job is over"
+     },
+     "at": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Times of the day, on the user's computer: [\"08:30\", \"17:00\"]. Either this or every"
+     },
+     "days": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat",
+        "sun"
+       ]
+      },
+      "description": "Only with at: on these days. Without it, every day"
+     },
+     "every": {
+      "type": "string",
+      "description": "\"45s\", \"10m\" or \"2h\". At least 45 seconds. As seldom as is useful"
+     },
+     "repeat": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1
+       },
+       {
+        "type": "string",
+        "enum": [
+         "forever"
+        ]
+       }
+      ],
+      "description": "How many runs, or \"forever\". Needed for create"
+     },
+     "where": {
+      "type": "string",
+      "enum": [
+       "branch",
+       "fresh"
+      ],
+      "description": "branch (default): a copy of you that knows this conversation. fresh: a new agent that knows only the prompt and the note; smaller and quicker, so take it for short intervals"
+     },
+     "script": {
+      "type": "string",
+      "description": "A command that is run first. If it writes nothing, that's the end of the run and no model is asked; what it writes, the run gets"
+     },
+     "note": {
+      "type": "string",
+      "description": "What the first run needs to know what is new. Each run replaces it for the next one"
+     }
+    },
+    "required": [
+     "action"
+    ]
+   }
+  },
+  {
+   "name": "job_context",
+   "description": "Only for a run of a scheduled job, as the step before job_decide: says how large the run's own steps are, how much room the main conversation has left, whether it has moved on, and whether a merge fits.",
+   "promptSnippet": "In a run of a scheduled job: what the decision needs",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "job_decide",
+   "description": "Only for a run of a scheduled job: ends it, and decides what goes back to the main agent. Call job_context right before it, always: without that it's an error. nothing: all as before, the normal end. report: a few lines, when the result matters. merge: all steps of the run, only if the main agent needs the steps themselves.",
+   "promptSnippet": "In a run of a scheduled job: end it, and decide what goes back",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "end": {
+      "type": "string",
+      "enum": [
+       "nothing",
+       "report",
+       "merge"
+      ]
+     },
+     "report": {
+      "type": "string",
+      "description": "For report and merge: what happened first, then what follows from it, in a few lines"
+     },
+     "note": {
+      "type": "string",
+      "description": "For the next run, which remembers nothing else: what was seen last, and when. Replaces the old note; without it the old one stays"
+     },
+     "done": {
+      "type": "boolean",
+      "description": "true: the job is over for good"
+     }
+    },
+    "required": [
+     "end"
+    ]
+   }
+  },
+  {
    "name": "workflow",
    "description": "Run a JavaScript script that hands work to helpers (subagents) in steps and combines their answers. For work with several parts or steps; for a single piece of work use `agent`. Before you use it the first time, read the skill `helpers`: when it's worth it, fresh or branch, and scripts that work well. It runs in the background: you get a message with what it returns.\n\nThe script is the body of an async function. It can't read files, run commands, import or wait: only helpers can. Return the result, not everything.\n\n- `agent(prompt, { label, schema, agent, system, fork })`: a helper does the task and answers with text. It knows nothing of this conversation or of other helpers: put all it needs into `prompt`. `system`: a system prompt that says who it is, for roles. `fork: true`: a branch of you that knows this whole conversation; not with `system` or `agent`. `agent`: a kind of helper, such as \"scout\" to search or \"reviewer\" to check. With `schema` (JSON Schema, type object) the answer is such an object. Throws if the helper fails.\n- `parallel([() => agent(...), ...])`: together; answers in order, null for a failed one.\n- `pipeline(items, step1, step2, ...)`: each item goes through the steps on its own; a step gets (previous answer, item, index). null for a failed item.\n- `phase(title)`, `log(text)`: tell the user where it is.\n\nA few helpers work at a time (3, unless the user changed it), the rest wait. If the user wants more at once, or all of them in parallel, set `at_once`. `await` every call. Never let two helpers change the same file. Prefer `pipeline`, and keep an answer together with its item, as here:\n\n// Bugs in two files, each checked\nconst bugs = { type: \"object\", properties: { bugs: { type: \"array\", items: { type: \"string\" } } }, required: [\"bugs\"] };\nconst real = { type: \"object\", properties: { real: { type: \"boolean\" } }, required: [\"real\"] };\nreturn await pipeline([\"src/a.ts\", \"src/b.ts\"],\n  (file) => agent(`Look for bugs in ${file}.`, { label: file, schema: bugs }),\n  (r, file) => parallel(r.bugs.map((bug) => async () => ({ file, bug, ...await agent(`Is this bug in ${file} real? ${bug}`, { schema: real }) }))));",
    "promptSnippet": "Run a script that gives work to several helpers in steps",
@@ -271,6 +405,6 @@
   "remote-control": "Share this session with HIC, to follow it and reply from there: /remote-control [session name]",
   "remote-control-off": "Stop sharing this session with HIC",
   "hic": "HIC on this computer: sharing, how many helpers work at once, remove",
-  "ps": "Commands in the background, helpers and workflows: see what they do, write to a helper, stop them"
+  "ps": "Commands in the background, helpers, workflows and scheduled jobs: see what they do, write to a helper, stop them"
  }
 }
