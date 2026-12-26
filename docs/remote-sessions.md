@@ -142,7 +142,7 @@ from (`session.after`, pi's id); its row has `after`, that one's row, and the pa
 What a command of an extension shows only in pi's window isn't seen in HIC; its questions are.
 
 `commands` has what the page suggests: `name`, `kind: "pi" | "extension" | "prompt" | "skill"`, `about`, `takes` (what can come after it), `needs: true` if something has to, `options [{value, label}]` and
-`now`, the one in use. It goes to every page when one opens the session, and when the model or the level changes; at most 200 commands and 200 models, descriptions cut and without secrets. Each that was done is marked
+`now`, the one in use. It goes to every page when one opens the session, and when the model or the level changes; at most 200 commands and 1,000 models (HIC's own first, then the one in use), descriptions cut and without secrets. Each that was done is marked
 in pi's conversation: `From HIC: /thinking high`.
 
 **A snapshot** is how things stood when its first part (`n: 0`) was sent, with the items in order over all parts; `last` ends it. pi goes on

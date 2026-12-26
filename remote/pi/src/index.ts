@@ -12,7 +12,7 @@ import { Feed, isWhole } from "./feed.ts";
 import { isImage, note, type Saved } from "./files.ts";
 import { MARK, textOf, type Entry, type Mark, type Message, type Result } from "./items.ts";
 import * as look from "./look.ts";
-import { Coming, Commands } from "./commands.ts";
+import { Coming, Commands, wholeNames, type Suggests } from "./commands.ts";
 import { NotifyTools } from "./notify.ts";
 import { Browse } from "./browse.ts";
 import { Finder } from "./find.ts";
@@ -127,6 +127,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     others: () => pi.getCommands(), model: () => ctx?.model, level: () => ctx?.thinkingLevel ?? pi.getThinkingLevel(),
     // Those that were chosen for this session, as in pi's own list.
     models: () => { const chosen = ctx?.scopedModels ?? []; return chosen.length > 0 ? chosen.map((s) => s.model) : (ctx?.modelRegistry.getAvailable() ?? []); },
+    ours: () => here?.provider,
     setModel: (m) => pi.setModel(m), setLevel: (l) => pi.setThinkingLevel(l as Parameters<typeof pi.setThinkingLevel>[0]),
     rename: (name) => { pi.setSessionName(name); share?.sayFacts(); status(); },
     run: (text) => pi.sendUserMessage(text, { deliverAs: "steer", expandPromptTemplates: true }),
@@ -455,6 +456,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (c.mode !== "tui" && c.mode !== "rpc") return;
     ctx = c;
     if (c.mode === "tui" && here) try { footer.begin(c.ui as never); } catch { /* pi's own stays */ }
+    if (c.mode === "tui" && here) try { c.ui.addAutocompleteProvider((current) => wholeNames(current as unknown as Suggests, here.provider) as unknown as typeof current); } catch { /* pi's own names stay */ }
     try { background.begin(c, e.reason); } catch { /* pi's own bash stays */ }
     try { agents.begin(c, e.reason); } catch { /* pi works without helpers */ }
     try { workflows.begin(c, e.reason); } catch { /* and without workflows */ }

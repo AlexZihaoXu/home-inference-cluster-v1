@@ -184,7 +184,7 @@ export const commands = (v: unknown): Json[] => {
     if (!isObject(c)) return [];
     const [name, kind] = [plain(c.name, 100), oneOf(c.kind, COMMAND)];
     if (name === undefined || /\s/.test(name) || !kind) return [];
-    const options = Array.isArray(c.options) ? c.options.slice(0, 200).flatMap((o) => {
+    const options = Array.isArray(c.options) ? c.options.slice(0, 1000).flatMap((o) => {
       const value = isObject(o) ? plain(o.value, 300) : undefined;
       return value === undefined ? [] : [{ value, label: line((o as Json).label, 100) || undefined }];
     }) : undefined;

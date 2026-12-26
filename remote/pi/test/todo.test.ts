@@ -129,9 +129,9 @@ test("a list that is done goes with the user's next word", async () => {
 test("in the terminal: what is around the current item, in at most six lines", () => {
   const lines = (n: number, done: number) => todoLines(Array.from({ length: n }, (_, i) => ({ text: `t${i + 1}`, ...(i === done ? { now: `doing t${i + 1}` } : {}), state: i < done ? "done" as const : i === done ? "now" as const : "open" as const }))).map((l) => l.map((p) => p.text).join(""));
   expect(lines(0, 0)).toEqual([]);
-  expect(lines(3, 3)).toEqual(["✔ 3 of 3 done"]);
-  expect(lines(3, 1)).toEqual(["1 of 3 done", "✔ t1", "◼ doing t2", "◻ t3"]);
-  expect(lines(9, 0)).toEqual(["0 of 9 done", "◼ doing t1", "◻ t2", "◻ t3", "◻ t4", "  and 5 more"]);
-  expect(lines(9, 4)).toEqual(["4 of 9 done", "✔ t4", "◼ doing t5", "◻ t6", "◻ t7", "  and 2 more"]);
-  expect(lines(9, 8)).toEqual(["8 of 9 done", "✔ t6", "✔ t7", "✔ t8", "◼ doing t9"]);
+  expect(lines(3, 3)).toEqual(["✓ 3 of 3 done"]);
+  expect(lines(3, 1)).toEqual(["1 of 3 done", "✓ t1", "■ doing t2", "□ t3"]);
+  expect(lines(9, 0)).toEqual(["0 of 9 done", "■ doing t1", "□ t2", "□ t3", "□ t4", "  and 5 more"]);
+  expect(lines(9, 4)).toEqual(["4 of 9 done", "✓ t4", "■ doing t5", "□ t6", "□ t7", "  and 2 more"]);
+  expect(lines(9, 8)).toEqual(["8 of 9 done", "✓ t6", "✓ t7", "✓ t8", "■ doing t9"]);
 });

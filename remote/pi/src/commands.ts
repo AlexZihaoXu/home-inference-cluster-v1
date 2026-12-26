@@ -13,6 +13,8 @@ export interface Pi<M extends Model = Model> {
   others: () => readonly { name: string; description?: string; source: string }[];
   model: () => M | undefined;
   models: () => readonly M[];
+  /** HIC's provider. */
+  ours?: () => string | undefined;
   level: () => string;
   setModel: (m: M) => Promise<boolean>;
   setLevel: (level: string) => void;
@@ -45,7 +47,8 @@ const THERE: Record<string, boolean> = {
 const OURS = new Set(["remote-control", "remote-control-off", "hic", "ps"]);
 const DONE = ["compact", "thinking", "model", "name", "new"];
 
-const MOST = 200, BYTES = 150_000;
+/** Models: someone with keys for a few large providers has hundreds. */
+const MOST = 200, MODELS = 1000, MODEL_BYTES = 100_000, BYTES = 150_000;
 const parse = (text: string): { name: string; rest: string } | undefined => { const m = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim()); return m ? { name: m[1]!, rest: (m[2] ?? "").trim() } : undefined; };
 
 export class Commands<M extends Model = Model> {
@@ -58,11 +61,11 @@ export class Commands<M extends Model = Model> {
   /** What the page suggests. */
   list(secrets: readonly string[] = []): Command[] {
     const say = (s: string | undefined, most: number) => oneLine(hideSecrets((s ?? "").slice(0, 2000), secrets), most);
-    const now = this.pi.model(), models = this.pi.models().slice(0, MOST);
+    const now = this.pi.model(), models = this.models(say);
     const out: Command[] = [
       { name: "compact", kind: "pi", about: "Summarize the conversation to make room", takes: "what to keep" },
       { name: "thinking", kind: "pi", about: "How much the model thinks", takes: "level", needs: true, now: this.pi.level(), options: levelsOf(now).map((value) => ({ value })) },
-      { name: "model", kind: "pi", about: "Choose another model", takes: "model", needs: true, ...(now ? { now: `${now.provider}/${now.id}` } : {}), options: models.map((m) => ({ value: `${m.provider}/${m.id}`, label: say(m.name || m.id, 100) })) },
+      { name: "model", kind: "pi", about: "Choose another model", takes: "model", needs: true, ...(now ? { now: `${now.provider}/${now.id}` } : {}), options: models },
       { name: "name", kind: "pi", about: "Give this session a name", takes: "name", needs: true },
       { name: "new", kind: "pi", about: "Start a new session, shared here too" },
     ];
@@ -75,6 +78,16 @@ export class Commands<M extends Model = Model> {
     // One message has to hold all of it.
     while (sizeOf(out) > BYTES && out.length > DONE.length) out.pop();
     return out;
+  }
+
+  /** HIC's own come first, then the one in use: an older server only takes 200, and one message has to hold them all. */
+  private models(say: (s: string | undefined, most: number) => string): { value: string; label: string }[] {
+    const now = this.pi.model(), ours = this.pi.ours?.(), all = this.pi.models();
+    const place = (m: M) => (ours !== undefined && m.provider === ours ? 0 : now && m.provider === now.provider && m.id === now.id ? 1 : 2);
+    const out = [0, 1, 2].flatMap((p) => all.filter((m) => place(m) === p)).slice(0, MODELS).map((m) => ({ value: `${m.provider}/${m.id}`, label: say(m.name || m.id, 100) }));
+    let bytes = 0;
+    const end = out.findIndex((o) => (bytes += sizeOf(o) + 1) > MODEL_BYTES);
+    return end < 0 ? out : out.slice(0, end);
   }
 
   /** Does it, if it's a command. Undefined: it's a message, also "/home/me/x is broken", as in pi. */
@@ -125,6 +138,26 @@ export class Commands<M extends Model = Model> {
     }
   }
 }
+
+/** What pi needs to suggest something while one types; only what is used of it. */
+export interface Suggests {
+  triggerCharacters?: string[];
+  getSuggestions(lines: string[], line: number, column: number, options: unknown): Promise<{ items: { value: string; label: string; description?: string }[]; prefix: string } | null>;
+  applyCompletion(...a: unknown[]): unknown;
+  shouldTriggerFileCompletion?(...a: unknown[]): boolean;
+}
+/** After "/model " in pi, HIC's models have their whole name, with the provider: as people type it, and as it's called on HIC's page.
+ * (Without a description, as pi cuts the name off when there is one.) */
+export const wholeNames = (pis: Suggests, provider: string): Suggests => ({
+  ...(pis.triggerCharacters ? { triggerCharacters: pis.triggerCharacters } : {}),
+  async getSuggestions(lines, line, column, options) {
+    const all = await pis.getSuggestions(lines, line, column, options);
+    if (!all || !(lines[line] ?? "").slice(0, column).startsWith("/model ")) return all;
+    return { ...all, items: all.items.map((i) => { if (!i.value.startsWith(`${provider}/`)) return i; const { description: _, ...rest } = i; return { ...rest, label: i.value }; }) };
+  },
+  applyCompletion: (...a) => pis.applyCompletion(...a),
+  ...(pis.shouldTriggerFileCompletion ? { shouldTriggerFileCompletion: (...a: unknown[]) => pis.shouldTriggerFileCompletion!(...a) } : {}),
+});
 
 /** `files`: names of those that came along (Mark in items.ts). */
 interface Sent { text: string; typed?: string; skill?: string; files?: string[] }

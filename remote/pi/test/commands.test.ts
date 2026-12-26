@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Coming, Commands, levelsOf, type Model, type Pi } from "../src/commands.ts";
+import { Coming, Commands, levelsOf, wholeNames, type Model, type Pi } from "../src/commands.ts";
 import { Mapping } from "../src/items.ts";
 
 const SMALL: Model = { id: "small", name: "Small", provider: "a", reasoning: true }, BIG: Model = { id: "org/big", provider: "b", reasoning: true, thinkingLevelMap: { off: null, xhigh: "x" } }, TWIN: Model = { id: "small", provider: "c" };
@@ -23,6 +23,26 @@ test("what is offered: pi's own that work from afar, then others; none of ours, 
   expect(list.at(-1)!.about.length).toBeLessThanOrEqual(160);
   const many = make({ others: () => Array.from({ length: 5000 }, (_, i) => ({ name: `c${i}`, description: "é".repeat(500), source: "prompt" })) }).c.list();
   expect(Buffer.byteLength(JSON.stringify(many))).toBeLessThan(200_000);
+});
+
+test("HIC's models are always among those offered, however many there are, and then the one in use", () => {
+  const many: Model[] = Array.from({ length: 5000 }, (_, i) => ({ id: `some-vendor/model-${i}`, provider: "router" })), ours: Model = { id: "example-nano", name: "Example Nano", provider: "hic.example" };
+  const { options } = make({ models: () => [...many, ours], model: () => many[4000], ours: () => "hic.example" }).c.list().find((x) => x.name === "model")!;
+  expect(options!.slice(0, 3).map((o) => o.value)).toEqual(["hic.example/example-nano", "router/some-vendor/model-4000", "router/some-vendor/model-0"]);
+  expect(options!.length).toBe(1000);
+  const long = make({ models: () => [...many.map((m) => ({ ...m, name: "é".repeat(90) })), ours], ours: () => "hic.example" }).c.list();
+  expect(long.find((x) => x.name === "model")!.options![0]!.value).toBe("hic.example/example-nano");
+  expect(Buffer.byteLength(JSON.stringify(long))).toBeLessThan(110_000);
+});
+
+test("in pi HIC's models have their whole name after /model, and nothing else is different", async () => {
+  const items = [{ value: "hic.example/nano", label: "nano", description: "hic.example" }, { value: "router/v/x", label: "v/x", description: "router" }], calls: unknown[][] = [];
+  const pis = { getSuggestions: async () => ({ items, prefix: "n" }), applyCompletion(...a: unknown[]) { calls.push([this === pis, ...a]); return "done"; } };
+  const s = wholeNames(pis, "hic.example");
+  expect(await s.getSuggestions(["/model n"], 0, 8, {})).toEqual({ prefix: "n", items: [{ value: "hic.example/nano", label: "hic.example/nano" }, items[1]!] });
+  expect((await s.getSuggestions(["/mod"], 0, 4, {}))!.items).toEqual(items);
+  expect([s.applyCompletion(1, 2), calls, "shouldTriggerFileCompletion" in s]).toEqual(["done", [[true, 1, 2]], false]);
+  expect(await wholeNames({ ...pis, getSuggestions: async () => null }, "hic.example").getSuggestions(["/model n"], 0, 8, {})).toBe(null);
 });
 
 test("levels by pi's rule", () => {

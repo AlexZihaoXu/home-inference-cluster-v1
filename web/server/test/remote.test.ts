@@ -318,6 +318,9 @@ describe("replies", () => {
     p.say({ t: "commands", list: [null, { name: "a b", kind: "pi" }, { name: "x\u202e", kind: "pi" }, { name: "x", kind: "?" }, { name: "ok", kind: "prompt", about: "a\nb", more: 1, options: [5, { value: "" }, { value: "v", label: 5 }] }] });
     await until(() => page.of("commands").at(-1)!.list.length === 1);
     expect(page.of("commands").at(-1)).toEqual({ list: [{ name: "ok", kind: "prompt", about: "a b", options: [{ value: "v" }] }] });
+    p.say({ t: "commands", list: [{ name: "model", kind: "pi", options: Array.from({ length: 1200 }, (_, i) => ({ value: `a/${i}` })) }] });
+    await until(() => page.of("commands").at(-1)!.list[0].name === "model");
+    expect(page.of("commands").at(-1)!.list[0].options.length).toBe(1000);
   });
 
   test("/new: the row says which one it was begun from, but only one of the same person and computer", async () => {
