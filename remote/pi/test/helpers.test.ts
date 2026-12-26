@@ -1,10 +1,11 @@
 // Helpers by themselves: whose turn it is, how each ends, and what is known of it.
 
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { AT_ONCE } from "../hic-core/src/computer.ts";
 import { Helpers, isOver, Pace, tokensOf, type Helper, type Session } from "../hic-subagents/src/helpers.ts";
 import { Memory, Pretend, type Json } from "./pi.ts";
 
+afterEach(() => { Pretend.all = []; }); // for the files after this one
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function make(model: (s: Pretend, task: string) => Promise<void>) {
   const helpers = new Helpers(), ended: string[] = [], states: string[] = [], sessions: Pretend[] = [];

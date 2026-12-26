@@ -1,6 +1,6 @@
 // What pages are told of helpers, and what one does while somebody has it open.
 
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { Follow } from "../hic-subagents/src/follow.ts";
 import { Helpers, type Helper, type Session } from "../hic-subagents/src/helpers.ts";
 import { Runs } from "../hic-core/src/runs.ts";
@@ -9,6 +9,7 @@ import { PART_BYTES, sizeOf, type Said } from "../hic-core/src/protocol.ts";
 import { Watch } from "../hic-background-tasks/src/watch.ts";
 import { Memory, Pretend, type Json } from "./pi.ts";
 
+afterEach(() => { Pretend.all = []; }); // for the files after this one
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function make() {
   const helpers = new Helpers(), said: Json[] = [], all: Pretend[] = [], page = { open: true };
