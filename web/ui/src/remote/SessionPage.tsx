@@ -26,6 +26,7 @@ import { type Attached, type Live, type Turn, turnsOf, withWaits } from "./sessi
 import { StopSharing } from "./SessionMenu";
 import { Strip } from "./Strip";
 import { StateLine } from "./StateLine";
+import { SkillsContext } from "./Steps";
 import { Thinks } from "./Thinks";
 import { TodoStrip } from "./TodoStrip";
 import { Turns } from "./Turns";
@@ -107,6 +108,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
   }, [there]);
 
   const commands = useMemo(() => withOff(live.commands), [live.commands]);
+  const skills = useMemo(() => new Map((live.commands ?? []).flatMap((c) => (c.kind === "skill" && c.about ? [[c.name.replace(/^skill:/, ""), c.about] as const] : []))), [live.commands]);
   const [asksOff, setAsksOff] = useState(false);
   /** Commands aren't messages: what they do is seen in pi's state, or said here. */
   const submit = useStable(async (text: string, files: readonly Attached[]) => {
@@ -147,71 +149,73 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
   }));
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {items === null ? (
-        <Waiting where={where} trouble={trouble} />
-      ) : (
-        <Conversation resize={landed ? "smooth" : "instant"} className="remote-in" data-still={offline || broken || live.state === "idle" || undefined}>
-          <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-6 pb-10 md:px-6">
-            {live.more && <p className="pb-4 text-center text-[13px] text-muted-foreground">The beginning is only in pi: this session is too long to show all of it.</p>}
-            {items.length === 0 && !sent.length && <p className="pt-[18vh] text-center text-[15px] text-muted-foreground">Nothing was said in this session yet.</p>}
-            <SourcesContext.Provider value={sources}>
-              <AnsweringContext.Provider value={answering}>
-                <PicturesContext.Provider value={live.browse ? id : null}>
-                  <HasHelpersContext.Provider value={live.agents}>
-                    <HelpersContext.Provider value={helping}>
-                      <Turns turns={turns} landed={landed} busy={live.state === "working"} />
-                    </HelpersContext.Provider>
-                  </HasHelpersContext.Provider>
-                </PicturesContext.Provider>
-              </AnsweringContext.Provider>
-            </SourcesContext.Provider>
-            {sent.map((m, i) => (
-              <SentMessage
-                key={m.key} m={m} waits={live.state === "idle" ? null : live.room ? "room" : "step"} onInterrupt={i === sent.length - 1 && open && live.interrupt ? interrupt : null}
-                again={open ? () => (drop(m.key, true), send(m.text, m.files)) : null} onDrop={() => drop(m.key)}
-              />
-            ))}
-            {!offline && !broken && <Works live={live} />}
-          </ConversationContent>
-          <ConversationScrollButton />
-        </Conversation>
-      )}
-      <div className="mx-auto w-full max-w-[810px] px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
-        {offline && renews ? (
-          <p role="status" className="remote-in flex h-14 items-center gap-3 px-2 text-[15px] text-muted-foreground">
-            <span className="pending-dot shrink-0" aria-hidden />
-            Starting a new session…
-          </p>
-        ) : offline ? (
-          <Offline where={where} why={live.gone} onLeave={() => navigate("/code")} />
+    <SkillsContext.Provider value={skills}>
+      <div className="flex min-h-0 flex-1 flex-col">
+        {items === null ? (
+          <Waiting where={where} trouble={trouble} />
         ) : (
-          items !== null && (
-            <div className="remote-in flex flex-col gap-2.5">
-              <StateLine live={live} broken={broken} />
-              {/* false: the package from when replies needed a code. */}
-              {live.replies === false ? (
-                <p className="px-2 pb-2 text-[14px] leading-5 text-pretty text-muted-foreground">
-                  To reply from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /remote-control in pi.
-                </p>
-              ) : live.replies ? (
-                <div>
-                  <TodoStrip list={live.todos} still={broken || live.state === "idle"} />
-                  <Strip id={id} list={beside ?? []} off={broken} onOpen={showHelper} />
-                  <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={commands} files={live.files} onSend={submit} onStop={stop} />
-                </div>
-              ) : null}
-            </div>
-          )
+          <Conversation resize={landed ? "smooth" : "instant"} className="remote-in" data-still={offline || broken || live.state === "idle" || undefined}>
+            <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-6 pb-10 md:px-6">
+              {live.more && <p className="pb-4 text-center text-[13px] text-muted-foreground">The beginning is only in pi: this session is too long to show all of it.</p>}
+              {items.length === 0 && !sent.length && <p className="pt-[18vh] text-center text-[15px] text-muted-foreground">Nothing was said in this session yet.</p>}
+              <SourcesContext.Provider value={sources}>
+                <AnsweringContext.Provider value={answering}>
+                  <PicturesContext.Provider value={live.browse ? id : null}>
+                    <HasHelpersContext.Provider value={live.agents}>
+                      <HelpersContext.Provider value={helping}>
+                        <Turns turns={turns} landed={landed} busy={live.state === "working"} />
+                      </HelpersContext.Provider>
+                    </HasHelpersContext.Provider>
+                  </PicturesContext.Provider>
+                </AnsweringContext.Provider>
+              </SourcesContext.Provider>
+              {sent.map((m, i) => (
+                <SentMessage
+                  key={m.key} m={m} waits={live.state === "idle" ? null : live.room ? "room" : "step"} onInterrupt={i === sent.length - 1 && open && live.interrupt ? interrupt : null}
+                  again={open ? () => (drop(m.key, true), send(m.text, m.files)) : null} onDrop={() => drop(m.key)}
+                />
+              ))}
+              {!offline && !broken && <Works live={live} />}
+            </ConversationContent>
+            <ConversationScrollButton />
+          </Conversation>
         )}
+        <div className="mx-auto w-full max-w-[810px] px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
+          {offline && renews ? (
+            <p role="status" className="remote-in flex h-14 items-center gap-3 px-2 text-[15px] text-muted-foreground">
+              <span className="pending-dot shrink-0" aria-hidden />
+              Starting a new session…
+            </p>
+          ) : offline ? (
+            <Offline where={where} why={live.gone} onLeave={() => navigate("/code")} />
+          ) : (
+            items !== null && (
+              <div className="remote-in flex flex-col gap-2.5">
+                <StateLine live={live} broken={broken} />
+                {/* false: the package from when replies needed a code. */}
+                {live.replies === false ? (
+                  <p className="px-2 pb-2 text-[14px] leading-5 text-pretty text-muted-foreground">
+                    To reply from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /remote-control in pi.
+                  </p>
+                ) : live.replies ? (
+                  <div>
+                    <TodoStrip list={live.todos} still={broken || live.state === "idle"} />
+                    <Strip id={id} list={beside ?? []} off={broken} onOpen={showHelper} />
+                    <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={commands} files={live.files} onSend={submit} onStop={stop} />
+                  </div>
+                ) : null}
+              </div>
+            )
+          )}
+        </div>
+        {known.current && <StopSharing row={known.current} open={asksOff} onOpenChange={setAsksOff} />}
+        <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : panelTitle(some.helpers, some.commands)} onClose={closePanel}>
+          {(compact) => view.current === "files"
+            ? <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
+            : <ProgramsPanel id={id} list={beside ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={open && live.steer} off={broken || offline} compact={compact} onClose={closePanel} />}
+        </PanelHost>
       </div>
-      {known.current && <StopSharing row={known.current} open={asksOff} onOpenChange={setAsksOff} />}
-      <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : panelTitle(some.helpers, some.commands)} onClose={closePanel}>
-        {(compact) => view.current === "files"
-          ? <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
-          : <ProgramsPanel id={id} list={beside ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={open && live.steer} off={broken || offline} compact={compact} onClose={closePanel} />}
-      </PanelHost>
-    </div>
+    </SkillsContext.Provider>
   );
 }
 

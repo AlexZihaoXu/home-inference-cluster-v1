@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { byComputer, change } from "./list.ts";
 import type { Row } from "./types.ts";
 import { sourcesOf, webStep } from "./web-items.ts";
-import { ago, artifactWords, notifyWords, offline, pathParts, plain, size, stateOf, lastingExact } from "./words.ts";
+import { ago, artifactWords, notifyWords, offline, pathParts, plain, size, stateOf, lastingExact, skillOf } from "./words.ts";
 
 const now = new Date(2026, 11, 23, 15, 0).getTime();
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -90,4 +90,11 @@ test("notifications that pi sends", () => {
 
 test("how long one waits, with the seconds", () => {
   expect([0, 1000, 59_900, 60_000, 83_000, 3_661_000].map(lastingExact)).toEqual(["1 s", "1 s", "59 s", "1 min 0 s", "1 min 23 s", "1 h 1 min 1 s"]);
+});
+
+test("a skill by its name, also a file that comes with it, but no other folder that's called skills", () => {
+  expect(skillOf("C:\\Users\\Ada\\.pi\\agent\\hic\\skills\\hic-knowledge\\SKILL.md")).toEqual({ name: "hic-knowledge", file: null });
+  expect(skillOf("/home/ada/.pi/agent/hic/skills/hic-knowledge/pi/setup.md")).toEqual({ name: "hic-knowledge", file: "pi/setup.md" });
+  expect(skillOf("shop/skills/pdf/SKILL.md")).toEqual({ name: "pdf", file: null });
+  for (const p of ["src/skills/user/index.ts", "SKILL.md", "/home/ada/.pi/agent/skills/README.md", "/home/ada/.pi/agent/a/b/c.ts", ""]) expect([p, skillOf(p)]).toEqual([p, null]);
 });
