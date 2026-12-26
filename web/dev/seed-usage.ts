@@ -179,7 +179,7 @@ if (measured < now - QUARTER) {
   const more = { added: 2.4, losses: 4, tax: 8, rebate: 0 };
   const night = (cheap: number, dear: number, middle: number) => [{ from: "00:00", price: cheap }, { from: "07:00", price: dear }, { from: "11:00", price: middle }, { from: "17:00", price: dear }, { from: "19:00", price: cheap }];
   db.query("INSERT OR IGNORE INTO settings (id, value) VALUES ('electricity', ?)").run(JSON.stringify({
-    machine: { idleW: 30, workingW: 75, efficiency: 90 },
+    machine: { idleW: 20, workingW: 45, efficiency: 90 },
     price: {
       tz: "America/New_York", currency: "USD", holidays: [day(20)],
       sheets: [{ from: day(90), weekday: night(9, 19, 14), weekend: [{ from: "00:00", price: 9 }], ...more }, { from: day(35), weekday: night(10, 24, 16), weekend: [{ from: "00:00", price: 10 }], ...more }],

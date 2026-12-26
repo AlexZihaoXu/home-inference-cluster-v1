@@ -20,12 +20,12 @@ Each node says by itself what its graphics cards draw ([node-api.md](node-api.md
 request begins or ends, once a second while replies are written evenly, and every 2 to 4 s after 5 and 10 minutes of quiet. An older node, or one whose stream just broke off, is
 asked instead: every 2 seconds while something runs, else every 12. The rest of the machine has no meter, so an admin sets an estimate:
 
-    power = (cards + rest of the machine) / efficiency of the power supply
+    power = (cards + processor + rest of the machine) / efficiency of the power supply
 
 | In the settings of the server | At first |
 |---|---|
-| The rest while nothing runs | 30 W |
-| The rest while something runs | 75 W |
+| The rest while nothing runs | 20 W |
+| The rest while something runs | 45 W |
 | Efficiency of the power supply | 90% |
 
 These count from when they're changed. A power meter at the socket shows how well they fit.
@@ -33,8 +33,8 @@ These count from when they're changed. A power meter at the socket shows how wel
 - Between two answers the power is taken as the average of both. If they are more than a minute apart, that time isn't counted: better too little than made up.
 - What an idle card draws is learned from the quiet times (at most 60 W). While nothing runs, all of it is idle.
 - A node that doesn't say its power isn't counted.
-- **The chip in the processor counts as a graphics card.** On AMD's its sensor covers the whole processor, and the estimate for the rest of the machine may cover that too. Which of the two
-  counts is decided in one place (`drawn` in `nodes/node.ts`).
+- **The processor** is measured where it has a graphics chip of AMD's: that one's sensor covers the whole processor. So it isn't in the estimate for the rest. Where it doesn't say its power,
+  add it to the two estimates.
 
 ## The price
 

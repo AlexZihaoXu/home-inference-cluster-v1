@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { HttpError } from "../http.ts";
 import { type Day, isDay, Zone } from "../usage/calendar.ts";
 
-/** What the node doesn't measure: the rest of the machine, in watts, and how much of what it draws its power supply passes on (percent). */
+/** What the node doesn't measure: all but the graphics cards and a processor that says its power, in watts, and how much of what it draws its power supply passes on (percent). */
 export interface Machine { idleW: number; workingW: number; efficiency: number }
 /** From this time of day on ("07:00"), until the next piece. In hundredths of the currency for a kWh, like all prices here. */
 export interface Piece { from: string; price: number }
@@ -30,7 +30,7 @@ export interface Price {
 }
 export interface Plan { machine: Machine; price: Price | null }
 
-export const FIRST_PLAN: Plan = { machine: { idleW: 30, workingW: 75, efficiency: 90 }, price: null };
+export const FIRST_PLAN: Plan = { machine: { idleW: 20, workingW: 45, efficiency: 90 }, price: null };
 const [PIECES, SHEETS, HOLIDAYS] = [24, 60, 200];
 
 /** Minutes since 0:00 of "07:15". */

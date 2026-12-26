@@ -38,7 +38,7 @@ export interface Machine {
 export interface Power { card: number; busy: boolean | null; temp?: number | null }
 
 /** What a machine draws besides the admin's estimate, from the graphics cards' power and that of a chip in the processor. The latter
- * is the whole processor's on AMD's, so a part of it may be in the estimate too: whether it counts is decided here and nowhere else. */
+ * is the whole processor's on AMD's, so the estimate is without it (electricity/plan.ts). */
 const drawn = (cards: number | null, processor: number | null): number | null => (cards === null && processor === null ? null : (cards ?? 0) + (processor ?? 0));
 const watts = (v: unknown): number | null => { const w = num(v); return w !== null && w >= 0 ? w : null; };
 const highest = (temps: unknown[]): number | null => temps.map(num).reduce((a, b) => (a === null || (b !== null && b > a) ? b : a), null);

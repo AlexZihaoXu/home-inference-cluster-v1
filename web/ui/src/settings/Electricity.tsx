@@ -355,8 +355,8 @@ function Holidays({ days, onChange }: { days: string[]; onChange: (days: string[
 }
 
 const MACHINE_TEXT: Record<(typeof MACHINE)[number], { name: string; unit: string; about: string }> = {
-  idleW: { name: "Idle, without the cards", unit: "W", about: "What everything but the graphics cards draws with nothing to do. The cards say theirs." },
-  workingW: { name: "Working, without the cards", unit: "W", about: "The same while replies are being written." },
+  idleW: { name: "Idle, everything else", unit: "W", about: "What all but the graphics cards and the processor draws with nothing to do. Those two say theirs. If the processor doesn't, as on Intel, add it here." },
+  workingW: { name: "Working, everything else", unit: "W", about: "The same while replies are being written." },
   efficiency: { name: "Power supply", unit: "%", about: "How much of what it takes from the wall it passes on. The rest is heat." },
 };
 
