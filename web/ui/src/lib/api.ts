@@ -369,6 +369,8 @@ export interface ChatSummary {
   running: boolean;
   /** The model may search one's other chats from this one without asking. */
   searchAllowed?: boolean;
+  /** The model gets the location without a tap when it asks for it here: rounded, or exact. */
+  locationAllowed?: "near" | "exact" | null;
 }
 
 export interface Attachment {
@@ -448,7 +450,39 @@ export type StepView =
   | FileStepView
   | PythonStepView
   | ArtifactStepView
-  | ChatsStepView;
+  | ChatsStepView
+  | AskView;
+
+/** A question to the person: with choices, or for where they are. It ended the reply (server: ask/). */
+export interface AskView {
+  kind: "ask";
+  about: "choice" | "location";
+  question?: string;
+  choices?: string[];
+  reason?: string;
+}
+/** A message that answers such a question. Its content is all that the model gets. */
+export interface AnswerInfo {
+  /** The step that asked. */
+  step: string;
+  kind: "choice" | "words" | "place" | "town" | "no";
+  choice?: number;
+  /** "near Reykjavík" */
+  near?: string;
+  exact?: true;
+  /** Shared for all of the chat. */
+  always?: true;
+}
+export interface GivenLocation {
+  lat: number;
+  lon: number;
+  /** In metres. */
+  accuracy: number;
+  exact?: true;
+}
+/** The answer as it's sent; own words and a town are the message's text. `by`: a tap for this time or for the chat, or the
+ * chat's permission from before. */
+export type GivenAnswer = { step: string } & ({ choice: number } | { no: true } | { location: GivenLocation; by: "once" | "always" | "chat" } | object);
 
 /** What a reply did with the person's artifacts (server: steps.ts). */
 export interface ArtifactStepView {
@@ -665,6 +699,8 @@ export interface ChatMessage {
   sources?: Source[];
   /** User messages: the widget values that went to the model with it. */
   widgetValues?: WidgetValues[] | null;
+  /** User messages: it answers the question of the reply before it. */
+  answer?: AnswerInfo | null;
   versions: { index: number; ids: string[] };
   attachments: Attachment[];
   /** Answers: the files it made, changed or asked to delete. */
@@ -874,7 +910,7 @@ export const api = {
   deleteChat: (id: string, artifacts = false) => call<{ ok: true }>("DELETE", `/api/chats/${id}${artifacts ? "?artifacts=1" : ""}`),
   send: (
     id: string,
-    body: { text: string; parentId: string | null; attachments: string[]; effort: string; edit?: boolean; copyAttachmentsFrom?: string; widgets: boolean; widgetValues?: WidgetValues[] },
+    body: { text: string; parentId: string | null; attachments: string[]; effort: string; edit?: boolean; copyAttachmentsFrom?: string; widgets: boolean; widgetValues?: WidgetValues[]; answer?: GivenAnswer },
   ) =>
     call<{ userMessageId: string; messageId: string; runId: string }>("POST", `/api/chats/${id}/messages`, { ...body, timeZone: timeZone() }),
   retry: (id: string, messageId: string, effort: string, widgets: boolean) =>
@@ -890,6 +926,7 @@ export const api = {
   /** The person's word on searching their other chats. */
   answerSearch: (id: string, question: string, answer: SearchAnswer) => call<{ ok: true }>("POST", `/api/chats/${id}/approval`, { id: question, answer }),
   /** From now on it asks again in this chat. */
+  askBeforeLocation: (id: string) => call<{ ok: true }>("DELETE", `/api/chats/${id}/location`),
   askBeforeSearch: (id: string) => call<{ ok: true }>("DELETE", `/api/chats/${id}/approval`),
   stop: (id: string) => call<{ stopped: boolean }>("POST", `/api/chats/${id}/stop`, {}),
   upload: (file: File) => {

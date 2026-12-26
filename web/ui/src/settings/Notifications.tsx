@@ -1,6 +1,7 @@
 // Settings, "Notifications": whether this device gets them, which ones, what they say, and one's other devices.
 
 import { FormError } from "@/components/fields";
+import { Toggle } from "@/components/Toggle";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { ApiError } from "@/lib/api";
@@ -9,7 +10,6 @@ import { type Device, type Kind, type Notifications, notifications } from "@/not
 import { abilityOf, type Facts, facts, isFor, nameOf, subscribe, subscription, unsubscribe } from "@/notifications/device";
 import { useApp } from "@/state";
 import { MonitorIcon, SmartphoneIcon } from "lucide-react";
-import { Switch } from "radix-ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { aboutDevice, aboutHere, testSent } from "./device-text";
 import { Item, List, Sign } from "./List";
@@ -95,14 +95,6 @@ export function NotificationSettings() {
         }}
       />
     </div>
-  );
-}
-
-function Toggle({ on, onChange, labelledBy, disabled }: { on: boolean; onChange: (on: boolean) => void; labelledBy: string; disabled?: boolean }) {
-  return (
-    <Switch.Root checked={on} onCheckedChange={onChange} disabled={disabled} aria-labelledby={labelledBy} className="wg-switch disabled:opacity-50">
-      <Switch.Thumb className="wg-switch-thumb" />
-    </Switch.Root>
   );
 }
 

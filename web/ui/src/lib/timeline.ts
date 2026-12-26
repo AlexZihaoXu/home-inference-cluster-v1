@@ -3,7 +3,7 @@
 // into one line ("Thought for 6 s · 3 searches · 1 page") once the reply is done.
 // No React here, so it can be tested with bun test.
 
-import type { ArtifactStepView, FileStepView, Round, Step } from "./api";
+import type { ArtifactStepView, AskView, FileStepView, Round, Step } from "./api";
 import { segments } from "./steps";
 
 export type TimelineItem =
@@ -93,10 +93,21 @@ export function buildTimeline(p: TimelineInput): Timeline {
   return { items, answer: { text: "", offset: p.text.length } };
 }
 
+/** The question that ended a reply, and the steps without it: it's shown under the text (components/Asking.tsx). What was called
+ * after it didn't run. `writing`: one that is still being written. */
+export function askedIn(steps: Step[]): { steps: Step[]; question: { step: string; view: AskView } | null; writing: Step | null } {
+  const at = steps.findIndex((s) => s.view?.kind === "ask");
+  if (at >= 0) return { steps: steps.slice(0, at), question: { step: steps[at]!.id, view: steps[at]!.view as AskView }, writing: null };
+  const last = steps.at(-1);
+  const writing = last?.status === "running" && ASK_TOOLS.has(last.name) ? last : null;
+  return { steps: writing ? steps.slice(0, -1) : steps, question: null, writing };
+}
+const ASK_TOOLS = new Set(["ask_user", "ask_location"]);
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** A step that ran and worked (not skipped, no error). */
-export const worked = (s: Step) => s.status === "done" && !s.skipped && !s.view?.error;
+export const worked = (s: Step) => s.status === "done" && !s.skipped && !(s.view && "error" in s.view && s.view.error);
 
 /** The kind of row a step makes: searches, page reads ("Read" and "Couldn't read" alike), others. */
 export const stepKind = (s: Step): "search" | "page" | "file" | "python" | "chats" | "other" =>

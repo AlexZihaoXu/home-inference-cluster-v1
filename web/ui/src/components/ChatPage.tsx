@@ -8,7 +8,7 @@ import { Conversation, ConversationContent, ConversationScrollButton } from "@/c
 import { Message, MessageActions, MessageContent } from "@/components/ai-elements/message";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { Button } from "@/components/ui/button";
-import { api, type Attachment, type FileAction, type FileCardInfo, type FileDraft, type ChatMessage, type SearchAnswer, type ChatSummary, type ChatView, type Source, type Step } from "@/lib/api";
+import { api, type Attachment, type FileAction, type FileCardInfo, type FileDraft, type ChatMessage, type SearchAnswer, type ChatSummary, type ChatView, type GivenAnswer, type Source, type Step } from "@/lib/api";
 import { needsSeparator, separatorLabel } from "@/lib/time";
 import { useRun, type LiveRun } from "@/lib/use-run";
 import { useSmoothText } from "@/lib/use-smooth-text";
@@ -19,11 +19,12 @@ import { ChevronLeftIcon, ChevronRightIcon, FolderIcon, PencilIcon } from "lucid
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Face } from "./Face";
 import { AnswerActions } from "./AnswerActions";
+import { Asked, type Asking, AskingContext, answerTo } from "./Asking";
 import { Composer } from "./Composer";
 import { ImagePreview } from "./ImagePreview";
 import { PanelButton } from "./PanelButton";
 import { type PhotoSource, PhotosContext } from "./Photos";
-import { buildTimeline, foldSummary, groupRows, type SummaryPart, type TimelineItem } from "@/lib/timeline";
+import { askedIn, buildTimeline, foldSummary, groupRows, type SummaryPart, type TimelineItem } from "@/lib/timeline";
 import { IN_CHAT, sharpen } from "@/lib/tiny";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -71,7 +72,7 @@ async function mathFor(v: ChatView) {
 }
 
 export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatSummary | null) => void }) {
-  const { effort, navigate, refreshChats, patchChat, askBeforeSearch, notify, chatVersion } = useApp();
+  const { effort, navigate, refreshChats, patchChat, askBeforeSearch, askBeforeLocation, notify, chatVersion } = useApp();
   const [view, setView] = useState<ChatView | null>(null);
   const [missing, setMissing] = useState(false);
   /** The run being followed: 0 for none, else its number. */
@@ -241,6 +242,23 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     [searchAllowed, answerSearch, askBeforeSearch, chatId, navigate],
   );
 
+  const giveAnswer = useStable(async (reply: ChatMessage, answer: GivenAnswer, text: string, other: boolean) => {
+    if (!view) return false;
+    const before = view.messages.slice(0, view.messages.findIndex((x) => x.id === reply.id) + 1);
+    try {
+      await api.send(chatId, { text, attachments: [], parentId: reply.id, effort, ...(other ? { edit: true } : {}), answer, widgets: prefs().widgets, widgetValues: valuesToSend(before, view.chat.incognito) });
+      await afterStart();
+      return true;
+    } catch (err) {
+      // Another page of the chat was quicker: nothing to say.
+      if ((err as { status?: number }).status !== 409) notify((err as Error).message);
+      else await load();
+      return false;
+    }
+  });
+  const locationAllowed = view?.chat.locationAllowed ?? null;
+  const asking = useMemo<Asking>(() => ({ allowed: locationAllowed, give: giveAnswer, askAgain: () => void askBeforeLocation({ id: chatId }) }), [locationAllowed, giveAnswer, askBeforeLocation, chatId]);
+
   // A widget's follow-up button: the same as typing its question.
   const ask = useStable((text: string) => void onSend(text, []));
 
@@ -348,12 +366,15 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
 
   return (
     <ChatSearchContext.Provider value={search}>
+    <AskingContext.Provider value={asking}>
     <FileActions chatId={chatId} incognito={view?.chat.incognito ?? false} api={filesApi} folders={folders} busy={busy}>
     <div className="flex min-h-0 flex-1 flex-col">
       <Conversation resize={landed === chatId ? "smooth" : "instant"}>
         <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-[calc(var(--head)+1.25rem)] pb-10 md:px-6 md:pt-6">
           {view?.messages.map((m, i) => {
             const prev = i > 0 ? view.messages[i - 1]! : null;
+            // An answer to the model's question is drawn with the question.
+            if (m.role === "user" && prev && answerTo(askedIn(prev.steps ?? []).question?.step, m)) return null;
             const sep = m.role === "user" && needsSeparator(prev?.createdAt ?? null, m.createdAt);
             return (
               <Fragment key={m.id}>
@@ -371,6 +392,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
                       live={live && live.messageId === m.id ? live : null}
                       following={follow > 0}
                       last={i === view.messages.length - 1}
+                      next={view.messages[i + 1] ?? null}
                       disabled={busy}
                       onRetry={onRetry}
                       onBranch={onBranch}
@@ -410,6 +432,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
       </PanelHost>
     </div>
     </FileActions>
+    </AskingContext.Provider>
     </ChatSearchContext.Provider>
   );
 }
@@ -583,7 +606,7 @@ const UserMessage = memo(function UserMessage({
 });
 
 const AssistantMessage = memo(function AssistantMessage({
-  m, chatId, chatIds, live, following, last, disabled, onRetry, onBranch, onSwitch, widgets, ask, files,
+  m, chatId, chatIds, live, following, last, next, disabled, onRetry, onBranch, onSwitch, widgets, ask, files,
 }: {
   m: ChatMessage;
   chatId: string;
@@ -592,6 +615,8 @@ const AssistantMessage = memo(function AssistantMessage({
   following: boolean;
   /** The last message of the chat. */
   last: boolean;
+  /** The message after it. */
+  next: ChatMessage | null;
   disabled: boolean;
   onRetry: (m: ChatMessage) => void;
   onBranch: (m: ChatMessage) => void;
@@ -607,7 +632,8 @@ const AssistantMessage = memo(function AssistantMessage({
   const status = live ? (live.status === "running" ? "streaming" : live.status) : m.status;
   const error = live?.error ?? m.error;
   const running = !!live && live.status === "running";
-  const allSteps = live ? live.steps : (m.steps ?? []);
+  const stepList = live ? live.steps : (m.steps ?? NO_STEPS);
+  const { steps: allSteps, question, writing } = useMemo(() => askedIn(stepList), [stepList]);
   const roundList = live ? live.rounds : m.rounds;
   const rounds = roundList && roundList.length ? roundList : null;
 
@@ -700,7 +726,7 @@ const AssistantMessage = memo(function AssistantMessage({
       <PhotosContext.Provider value={photos}>
       <MessageContent className="relative">
         {items.length > 0 && (
-          <ReplySteps folded={folded} summary={summary} className={answer.text.trim() || streaming ? "mb-3" : "mb-1"}>
+          <ReplySteps folded={folded} summary={summary} className={answer.text.trim() || streaming || question ? "mb-3" : "mb-1"}>
             {groupRows(items).map((g) => (
               <div key={g.key} className="flex min-w-0 flex-col gap-0.5">
                 {g.rows.map((r) => {
@@ -726,7 +752,7 @@ const AssistantMessage = memo(function AssistantMessage({
           </ReplySteps>
         )}
         <SearchCard steps={live?.steps ?? NO_STEPS} />
-        <RunPictures steps={allSteps} live={wasLive.current} className={answer.text.trim() || streaming ? "mb-3" : "mb-1"} />
+        <RunPictures steps={allSteps} live={wasLive.current} className={answer.text.trim() || streaming || question ? "mb-3" : "mb-1"} />
         {dot && (
           <div className="relative my-2">
             <div className="pending-dot" data-hides={waits || reads || undefined} aria-label="Writing" />
@@ -743,9 +769,16 @@ const AssistantMessage = memo(function AssistantMessage({
           />
         )}
         {sources.length > 0 && <SourceList sources={sources} />}
+        {writing && !revealing && <StepLine step={writing} live />}
+        {question && !streaming && (
+          <Asked
+            reply={m} step={question.step} view={question.view} next={next} seen={wasLive.current} disabled={disabled}
+            versions={next && <Versions m={next} onSwitch={onSwitch} disabled={disabled} />}
+          />
+        )}
         <FileCards cards={cards} drafts={live?.drafts ?? NO_DRAFTS} live={wasLive.current} busy={disabled} api={files} />
         <ArtifactCards cards={published} live={wasLive.current} />
-        {!revealing && <EndNotes m={m} live={live} status={status} error={error} text={text} />}
+        {!revealing && !question && <EndNotes m={m} live={live} status={status} error={error} text={text} />}
       </MessageContent>
       </PhotosContext.Provider>
       </SourceIdsContext.Provider>

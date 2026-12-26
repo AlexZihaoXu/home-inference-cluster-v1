@@ -30,7 +30,7 @@ HIC (Home Inference Cluster) is a small **self-hosted platform for language mode
 | 🔌&nbsp;**API** | [OpenAI-compatible](docs/api.md), with personal keys. One command sets up pi or opencode. |
 | 📊&nbsp;**Usage** | Tokens, speed, cache and cost by day, chat and key, for yourself and, as an admin, for everyone. |
 | 🧩&nbsp;**Nodes** | Add, pause and [configure machines from the browser](docs/web-nodes.md). A watchdog stops the engine when memory runs low or it gets too hot. |
-| 🔒&nbsp;**Privacy** | pi sessions with remote control are never stored. What you delete also goes [out of the backups](docs/web-backups.md). The model only looks into your other chats [when you allow it](docs/chat-search.md). |
+| 🔒&nbsp;**Privacy** | pi sessions with remote control are never stored. What you delete also goes [out of the backups](docs/web-backups.md). The model only looks into [your other chats](docs/chat-search.md), or learns [where you are](docs/asking.md), when you allow it. |
 
 ## Screenshots
 
@@ -142,7 +142,7 @@ It listens on `127.0.0.1:8480` only, for a tunnel or a reverse proxy with HTTPS 
 
 | Topic | Document |
 |---|---|
-| Chat | [Documents](docs/web-documents.md), [Python](docs/python.md), [Reading aloud](docs/read-aloud.md), [Searching other chats](docs/chat-search.md), [Artifacts](docs/artifacts.md) |
+| Chat | [Documents](docs/web-documents.md), [Python](docs/python.md), [Reading aloud](docs/read-aloud.md), [Searching other chats](docs/chat-search.md), [Questions and the location](docs/asking.md), [Artifacts](docs/artifacts.md) |
 | Coding with pi | [Remote sessions](docs/remote-sessions.md), [Background commands](docs/background-commands.md), [Subagents](docs/subagents.md), [Workflows](docs/workflows.md), [Scheduled jobs](docs/scheduled-jobs.md) |
 | For programs | [The API](docs/api.md) |
 | Running it | [The node](docs/running-the-node.md), [Nodes in the web app](docs/web-nodes.md), [Signing in](docs/web-sign-in.md), [Backups](docs/web-backups.md) |

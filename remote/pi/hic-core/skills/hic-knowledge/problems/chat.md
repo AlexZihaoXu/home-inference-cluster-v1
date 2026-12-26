@@ -1,5 +1,5 @@
 # Problems in the web chat and browser
-No answer, waiting, cut off, files, broken links, signing in, the Code page and missing notifications.
+No answer, waiting, cut off, files, the location, broken links, signing in, the Code page and missing notifications.
 
 ## Waiting, no model
 
@@ -36,6 +36,14 @@ No answer, waiting, cut off, files, broken links, signing in, the Code page and 
 - "Maps aren't set up on this server": whoever runs the server has to add the map files (`docs/maps.md` in HIC's code).
 - "This browser can't draw the map": it needs WebGL. Turn on graphics acceleration in the browser's settings, or use another browser.
 - "Not on the map: …": the model gave no usable place for it. Ask it to look the place up.
+
+## The location isn't shared
+
+- "The browser wasn't allowed to share it": allow it for HIC's address in the browser's settings, and the location for the browser in the device's settings. Then tap again.
+- "couldn't tell where it is", "took too long": try again, outside or with Wi-Fi on.
+- "only share the location over https": open HIC at its https address.
+- An iPhone may ask each time when HIC is on the home screen. That's normal.
+- Always possible: write the town's name in the card.
 
 ## Shared links
 

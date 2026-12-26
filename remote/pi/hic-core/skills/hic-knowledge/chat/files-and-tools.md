@@ -36,6 +36,7 @@ It picks them by itself; the user can also ask for one. Steps fold into a line a
 | **Python** | exact numbers, data in files, charts as pictures, making and changing Excel, Word, PowerPoint and PDF files | numpy, pandas, sympy, matplotlib, Pillow, openpyxl, XlsxWriter, python-docx, python-pptx, pypdf, fpdf2; no internet, nothing to install; 15 seconds and about 350 MB a run; each run starts empty |
 | **Web search** | recent facts, anything to check | 5 results a search; opens only pages from results or from the user's messages; no PDFs, logins or forms. Sources are listed under the answer |
 | **Photos** | showing what something looks like | from an image search, 1 to 4 at a time; the model doesn't see them |
+| **Questions** | what only the user knows: 2 to 4 choices, or where they are | one at a time, and it ends the answer; the location only after a tap (`chat/using-the-chat.md`) |
 | **Widgets** | something to try or see in the answer: calculator, chart, function graph, diagram, checklist, timeline, quiz, flashcards, map | part of the answer, not a file; the model reads what was set in it with the next message |
 
 - While the model writes Python and while it runs, the step shows the code and what it prints, live. A click on the step makes the box taller, and later opens it again.

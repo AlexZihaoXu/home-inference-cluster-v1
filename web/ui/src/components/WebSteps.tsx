@@ -95,7 +95,7 @@ function StepDetails({ step }: { step: Step }) {
   if (!v) return <p>{step.status === "running" ? "Working…" : stepKind(step) === "file" ? "Stopped before it was finished, so nothing was changed." : "No details."}</p>;
   if (v.kind === "file") return <FileDetails v={v} />;
   if (v.kind === "artifact") return <ArtifactDetails v={v} />;
-  if (v.kind === "python" || v.kind === "chats") return null; // (PythonDetails, ChatsDetails)
+  if (v.kind === "python" || v.kind === "chats" || v.kind === "ask") return null; // (PythonDetails, ChatsDetails, Asked)
   if (v.error) {
     if (v.kind === "search") return <p className="break-words">{`The search didn't work: ${v.error}.`}</p>;
     return (

@@ -1,5 +1,5 @@
 # Using the web chat
-Send, stop, edit, branch, effort, search, incognito, read aloud, delete, memory, phone app, what it can't do.
+Send, stop, edit, branch, effort, search, incognito, its questions, location, read aloud, delete, memory, phone, what it can't do.
 
 ## Messages and answers
 
@@ -33,6 +33,11 @@ The hat at the top right of a new chat, before the first message. The chat isn't
 ## Looking into other chats
 
 The model in the web chat can search other chats by words, but a card asks first: "Allow once", "Allow in this chat" or "Deny". "Ask before searching chats" in the chat's "…" takes the permission back. It never finds incognito chats, deleted chats, files, or chats of other people. pi can't search web chats.
+
+## Questions of the model, and the location
+
+- The model can ask something with a few choices to tap, or "Something else…" for own words. That ends its answer; it goes on after the reply. Who writes something else instead just passes the question over. The pencil on an answered question answers it again.
+- **Location:** when it matters, a card asks "Share your location?": "Once", "Always in this chat" or "No". Only the area of about 1 km is sent, unless "Exact place" is on. A click on "Shared your location" shows exactly what was sent. "Ask before sharing location" in the chat's "…" takes "always" back. Without a location, the name of a town does too. Pages, widgets and pi can't ask for it.
 
 ## Read aloud
 

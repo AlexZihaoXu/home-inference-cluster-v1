@@ -1,5 +1,5 @@
 # Privacy: what is kept, who sees what, deleting
-What is stored and how long, can admins read chats, training, deleting, backups, what data is sent out of HIC.
+What is stored and how long, can admins read chats, training, deleting, backups, what data is sent out of HIC, the location.
 
 The models run on HIC's own machines. HIC sends conversations to no AI company such as OpenAI, and trains no models with them.
 
@@ -37,9 +37,13 @@ Backups, if they are set up, are made daily. One for each of the last 7 days and
 - **Whoever runs the server** controls the machine and could read all that is stored, backups too. They could also use pi on a computer with a session that has remote control.
 - **The model in the web chat** can search the person's other chats only after they allow it. It never finds incognito chats.
 
+## The location
+
+The chat's model only learns it when the user taps "Once" or "Always in this chat". The browser rounds it to about 1 km before it is sent, unless "Exact place" was on. It is kept only in that message and goes with the chat, from the backups too. No outside service is asked for the town's name.
+
 ## What leaves HIC
 
-- **Web search:** the search words go to a search service (Parallel, Keenable or Exa). Opened pages and photos are fetched by HIC, so the sites see HIC's address, not the person's.
+- **Web search:** the search words go to a search service (Parallel, Keenable or Exa). Opened pages and photos are fetched by HIC, so the sites see HIC's address, not the person's. If the model searches for something near a shared location, the search service learns the area.
 - **Notifications** go through the browser's maker (Google, Apple, Mozilla, Microsoft), encrypted. It can't read the text. On a locked screen others can read them: Settings > Notifications > "Show session names".
 - **Google sign-in,** if the server uses it: Google knows who signed in.
 - **pi** itself runs on the user's computer. What its web tools or other providers send doesn't go through HIC.

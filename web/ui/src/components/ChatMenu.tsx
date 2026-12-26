@@ -15,14 +15,14 @@ import { api, type ChatSummary, type SearchResult } from "@/lib/api";
 import { lastUsedLabel, separatorLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
-import { LinkIcon, MessageCircleQuestionMarkIcon, PencilIcon, PinIcon, PinOffIcon, SearchIcon, Trash2Icon } from "lucide-react";
+import { LinkIcon, MapPinOffIcon, MessageCircleQuestionMarkIcon, PencilIcon, PinIcon, PinOffIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 /** How an entry of a menu looks. */
 export const MENU_ITEM = "cursor-pointer gap-3 rounded-lg px-2.5 py-2 text-14 [&_svg:not([class*='size-'])]:size-[17px]";
 
 export function ChatMenuItems({ chat }: { chat: ChatSummary }) {
-  const { togglePin, askBeforeSearch, setDialog } = useApp();
+  const { togglePin, askBeforeSearch, askBeforeLocation, setDialog } = useApp();
   const item = MENU_ITEM;
   return (
     <>
@@ -40,11 +40,17 @@ export function ChatMenuItems({ chat }: { chat: ChatSummary }) {
         <LinkIcon />
         Copy link
       </DropdownMenuItem>
-      {/* Only where it was allowed for good: takes that back. */}
+      {/* Only where it was allowed for good: these take that back. */}
       {chat.searchAllowed && (
         <DropdownMenuItem className={item} onSelect={() => void askBeforeSearch(chat)}>
           <MessageCircleQuestionMarkIcon />
           Ask before searching chats
+        </DropdownMenuItem>
+      )}
+      {chat.locationAllowed && (
+        <DropdownMenuItem className={item} onSelect={() => void askBeforeLocation(chat)}>
+          <MapPinOffIcon />
+          Ask before sharing location
         </DropdownMenuItem>
       )}
       <DropdownMenuSeparator />

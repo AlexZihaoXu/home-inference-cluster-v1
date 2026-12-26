@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import type { Round, Step } from "./api";
-import { buildTimeline, foldSummary, groupRows, seconds, type TimelineItem } from "./timeline";
+import { askedIn, buildTimeline, foldSummary, groupRows, seconds, type TimelineItem } from "./timeline";
 
 const step = (id: string, turn: number, at: number, name = "web_search"): Step => ({ id, name, args: {}, at, status: "done", view: null, turn });
 const show = (items: TimelineItem[]) =>
@@ -126,4 +126,14 @@ describe("groupRows", () => {
     const b = groupRows([th(0), st(0, step("a", 0, 0), step("b", 0, 0))]).map((g) => g.key);
     expect(b).toEqual(a);
   });
+});
+
+test("a question that ended the reply isn't one of its steps, nor what was called after it", () => {
+  const step = (id: string, name: string, more: Partial<Step> = {}): Step => ({ id, name, args: {}, at: 0, status: "done", view: null, ...more });
+  const view = { kind: "ask" as const, about: "choice" as const, question: "Which?", choices: ["A", "B"] };
+  const search = step("1", "web_search"), bad = step("2", "ask_user", { status: "error" });
+  expect(askedIn([search, bad, step("3", "ask_user", { view }), step("4", "web_search", { status: "error" })])).toEqual({ steps: [search, bad], question: { step: "3", view }, writing: null });
+  const writing = step("3", "ask_location", { status: "running" });
+  expect(askedIn([search, writing])).toEqual({ steps: [search], question: null, writing });
+  expect(askedIn([search, bad])).toEqual({ steps: [search, bad], question: null, writing: null });
 });

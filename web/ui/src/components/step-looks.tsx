@@ -5,7 +5,7 @@ import type { ArtifactStepView, ChatsStepView, FileStepView, PythonStepView, Ste
 import { hostOf } from "@/lib/steps";
 import { cn } from "@/lib/utils";
 import {
-  BookOpenIcon, CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, LibraryIcon, LinkIcon, MessageCircleQuestionMarkIcon, MessagesSquareIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
+  BookOpenIcon, CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, LibraryIcon, LinkIcon, MapPinIcon, MessageCircleQuestionMarkIcon, MessagesSquareIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -90,6 +90,9 @@ const LOOKS: Record<string, Look> = {
   open_artifact: { words: ["Opening", "Opened", "Couldn't open"], Icon: LibraryIcon, motion: "step-looks", what: (s) => artifact(s)?.title ?? "an artifact" },
   search_chats: { words: ["Searching your chats for", "Searched your chats for", "Couldn't search your chats for"], Icon: MessagesSquareIcon, motion: asks(SearchIcon, "searching"), what: words, says: chatWords("Asking to search your chats for", "Didn't search your chats for", words) },
   open_chat: { words: ["Reading the chat", "Read the chat", "Couldn't read a chat"], Icon: MessagesSquareIcon, motion: (p, s) => (s.stage === "asking" ? asks(SearchIcon, "")(p, s) : <ScanTextIcon on {...p} />), what: chatTitle, says: chatWords("Asking to read the chat", "Didn't read the chat", chatTitle) },
+  // While they are written, or when they were called wrongly: a question that was asked has its own card (Asking.tsx).
+  ask_user: { words: ["Asking you something", "Asked you something", ""], Icon: MessageCircleQuestionMarkIcon, motion: "step-asks", says: (s) => (s.status === "error" ? { verb: "Couldn't ask you something", what: "" } : null) },
+  ask_location: { words: ["Asking where you are", "Asked where you are", ""], Icon: MapPinIcon, motion: "step-asks", says: (s) => (s.status === "error" ? { verb: "Couldn't ask where you are", what: "" } : null) },
   tool_help: { words: ["Reading up on", "Read up on", "Couldn't read up on"], Icon: BookOpenIcon, motion: (p) => <ScanTextIcon on {...p} />, what: (s) => TOPICS[String(s.args.topic ?? "")] ?? "its tools" },
   hic_knowledge: { words: ["Reading up on", "Read up on", "Couldn't read up on"], Icon: BookOpenIcon, motion: (p) => <ScanTextIcon on {...p} />, what: (s) => { const q = String(s.args.search ?? "").trim(), p = String(s.args.page ?? "").split("/").pop()!.replace(/\.md$/, "").replaceAll("-", " "); return q ? `HIC: ${q}` : p ? `HIC: ${p}` : "HIC"; } },
   run_python: {
@@ -98,7 +101,7 @@ const LOOKS: Record<string, Look> = {
   },
 };
 /** The pages and guides of tool_help (server: tool-docs/). */
-const TOPICS: Record<string, string> = { widgets: "widgets", files: "files", artifacts: "artifacts", python: "Python", web: "web search", chats: "your other chats", app: "this app", teaching: "teaching", research: "research", writing: "writing", making: "making things" };
+const TOPICS: Record<string, string> = { widgets: "widgets", files: "files", artifacts: "artifacts", python: "Python", web: "web search", chats: "your other chats", asking: "asking you", app: "this app", teaching: "teaching", research: "research", writing: "writing", making: "making things" };
 const OTHER: Look = { words: ["Running", "Ran", "Couldn't run"], Icon: WrenchIcon, motion: "step-asks", what: (s) => s.name };
 export const lookOf = (name: string): Look => LOOKS[name] ?? OTHER;
 
