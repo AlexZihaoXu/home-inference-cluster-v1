@@ -45,6 +45,13 @@ export interface PlacedNode extends FlowNode { ms: number; began: number }
 /** Whatever is at work beside the conversation. */
 export type Entry = Placed | PlacedHelper;
 
+/** A scheduled job: what pi looks at now and then. `when`: in words. `next`: ms until its next run, only while it waits. `runs`: how many are over,
+ * of `most` (without it: no end). `where`: in a branch of the conversation, or by a new agent. `helper`: the one at work on it, while it runs.
+ * `last`: how its last run ended, in one line, and how many ms ago. */
+export interface Job { id: string; name: string; when: string; where: "branch" | "fresh"; state: "waiting" | "running" | "over"; next?: number; runs: number; most?: number; helper?: string; last?: { ago: number; end: "nothing" | "report" | "merge" | "failed"; line: string } }
+/** With both times by the clock here. */
+export interface PlacedJob extends Job { nextAt?: number; lastAt?: number }
+
 /** A slash command that pi takes from here. */
 export interface Command {
   name: string;
@@ -127,7 +134,8 @@ export type SessionEvent =
   | { t: "todos"; list: Todo[] }
   | { t: "programs"; list: Program[] }
   | { t: "agents"; list: Helper[] }
+  | { t: "jobs"; list: Job[] }
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string; /** The model is one of HIC's. */ own?: boolean }
   | ({ t: "server" } & ServerLoad)
-  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; interrupt?: boolean; agents?: boolean; steer?: boolean }
+  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; interrupt?: boolean; agents?: boolean; steer?: boolean; jobs?: boolean }
   | { t: "gone"; why?: Gone };

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { FakePi, type FakeOptions, normal } from "../../dev/fake-pi.ts";
 import { createApp, type App } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
-import { address, agent, agents, folders, found, isPath, item, line, tree } from "../src/remote/check.ts";
+import { address, agent, agents, folders, found, isPath, item, jobs, line, tree } from "../src/remote/check.ts";
 import type { Times } from "../src/remote/hub.ts";
 import { HELPERS, MAX_FINDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_TREES, Meter, TREE } from "../src/remote/limits.ts";
 import { type Load, loads, steady } from "../src/remote/load.ts";
@@ -500,6 +500,33 @@ describe("replies", () => {
     p.drop();
     await until(() => cut.ended);
     expect(JSON.stringify(s.rows())).not.toMatch(/plan|reviewer/);
+  });
+
+  test("scheduled jobs: an open page is told of them, only the owner removes one, and nothing is kept", async () => {
+    const s = new Site();
+    const [ada, eve] = [s.person("Ada"), s.person("Eve", "admin")];
+    const [p, old, closed] = [await ada.pi("one", { allowed: true }), await ada.pi("two", { allowed: true, can: ["name", "programs", "agents"] }), await ada.pi("three")];
+    const id = rowOf(p);
+    for (const x of [p, closed]) x.job({ name: "Watch the\n secret build", when: "every 10 minutes", where: "branch", state: "waiting", at: Date.now() + 60_000, runs: 3, most: 10, last: { at: Date.now() - 5000, end: "nothing", line: "still runs" } });
+    const page = await ada.page(id);
+    await until(() => page.of("jobs").length);
+    expect(page.of("jobs")[0]!.list).toEqual([{ id: "j1", name: "Watch the secret build", when: "every 10 minutes", where: "branch", state: "waiting", next: expect.any(Number), runs: 3, most: 10, last: { ago: expect.any(Number), end: "nothing", line: "still runs" } }]);
+    expect((await ada.rows()).find((r) => r.id === id)!.running).toBe(0); // it isn't at work
+    const said = async (row: string, job: unknown, who = ada) => { const r = await post(who, row, "end", { job }); return [r.status, r.body.error?.message]; };
+    expect([(await said(id, "j1", eve))[0], (await said(rowOf(closed), "j1"))[0]]).toEqual([404, 403]);
+    for (const job of [null, "", 12, "a\nb", "x".repeat(41), { id: "j1" }]) expect((await said(id, job))[0]).toBe(400);
+    expect(await said(id, "j7")).toEqual([409, "This job isn't there any more."]);
+    expect(await said(id, "j1")).toEqual([200, undefined]);
+    expect(p.got.at(-1)).toEqual({ t: "end", id: expect.any(String), program: "j1" });
+    await until(() => page.of("jobs").at(-1)!.list.length === 0);
+    // A package without them isn't asked or believed.
+    const other = await ada.page(rowOf(old));
+    expect(await said(rowOf(old), "j1")).toEqual([409, "This job isn't there any more."]);
+    old.say({ t: "jobs", list: [{ id: "j1", state: "waiting" }] });
+    old.say({ t: "waits", list: [] });
+    await until(() => other.of("waits").length >= 2);
+    expect([other.of("jobs"), "jobs" in other.of("replies")[0]!, old.got.some((m) => m.t === "end")]).toEqual([[], false, false]);
+    expect(JSON.stringify(s.rows())).not.toMatch(/build|still runs/);
   });
 
   test("a workflow: an entry with its counts, and its tree only for who opens it, until it's stopped as a whole", async () => {
@@ -1402,7 +1429,7 @@ describe("files for pi", () => {
     const bob = s.person("Bob");
     const page = await ada.page(rowOf(pi));
     await until(() => page.of("replies").length);
-    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true, browse: true, interrupt: true, agents: true, steer: true });
+    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true, browse: true, interrupt: true, agents: true, steer: true, jobs: true });
     const r = await send(ada, form("look", new File([PNG], "a.png", { type: "image/png" }), new File(["hello"], "../n\u202eotes.md", { type: "text/markdown" }), new File(["x"], "fake.png", { type: "image/png" })));
     expect([r.status, r.body]).toEqual([200, { ok: true }]);
     expect(pi.files.map((f) => [f.name, f.type, f.size])).toEqual([["a.png", "image/png", 15], ["notes.md", "text/markdown", 5], ["fake.png", "application/octet-stream", 1]]);
@@ -1446,6 +1473,20 @@ describe("files for pi", () => {
     const old = await ada.pi("old", { can: ["name", "programs", "commands"] });
     const r = await ada.form(`/api/remote/${rowOf(old)}/send`, form("a", x));
     expect([r.status, r.body.error.message]).toEqual([409, expect.stringContaining("update HIC on Fake PC")]);
+  });
+});
+
+describe("what pi says of scheduled jobs", () => {
+  const clean = (x: unknown) => JSON.parse(JSON.stringify(x));
+  test("only known fields, each with its type and length", () => {
+    const ok = { id: "j1", state: "waiting" }, bare = { id: "j1", name: "j1", when: "", where: "branch", state: "waiting", runs: 0 };
+    expect(clean(jobs([null, 5, [], { id: "a" }, { id: "a\u0000", state: "over" }, { id: "x".repeat(41), state: "over" }, { id: "a", state: "done" }, ok, { ...ok, state: "over" }]))).toEqual([bare]);
+    expect(clean(jobs([{ ...ok, name: 5, when: {}, where: "main", next: -1, runs: "3", most: 0, helper: 7, last: { ago: 1, end: "fine", line: "x" }, pid: 9 }]))).toEqual([bare]);
+    const [j] = clean(jobs([{ ...ok, name: `one\ntwo\u202e ${"x".repeat(300)}`, when: "w".repeat(300), where: "fresh", next: 5.4, runs: 2, most: 3, helper: "a1", last: { ago: -1, end: "failed", line: `a\nb${"y".repeat(900)}`, more: 1 } }]));
+    expect([j.name.length, j.name.startsWith("one two x"), j.when.length, j.where, j.next, j.runs, j.most, j.helper, j.last.line.length, Object.keys(j.last), j.last.ago]).toEqual([100, true, 200, "fresh", 5, 2, 3, "a1", 300, ["ago", "end", "line"], 0]);
+    expect(clean(jobs([{ ...ok, state: "running", next: 5 }, { ...ok, id: "j2", state: "over", next: 5 }])).map((x: Json) => "next" in x)).toEqual([false, false]);
+    for (const v of [undefined, null, "x", { length: 3 }]) expect(jobs(v)).toEqual([]);
+    expect(jobs(Array.from({ length: 80 }, (_, i) => ({ id: `j${i}`, state: "over" }))).length).toBe(50);
   });
 });
 

@@ -7,6 +7,24 @@ import type { Entry } from "./types";
 type Known = Pick<Entry, "id" | "state">;
 /** One that ends stays where it is for a moment, to see how it went, and then goes to the others that have ended. */
 const STAYS_MS = 2000, FOLDS_MS = 220;
+/** A list where one that is gone stays in its place for as long as it folds away. */
+export function useGoing<T extends { id: string }>(list: readonly T[]): Array<{ it: T; goes: boolean }> {
+  const kept = useRef(list);
+  const [, again] = useState(0);
+  const now = new Map(list.map((x) => [x.id, x]));
+  const had = new Set(kept.current.map((x) => x.id));
+  kept.current = [...kept.current.map((x) => now.get(x.id) ?? x), ...list.filter((x) => !had.has(x.id))];
+  useEffect(() => {
+    if (kept.current.length === list.length) return;
+    const t = setTimeout(() => {
+      kept.current = list;
+      again((n) => n + 1);
+    }, FOLDS_MS);
+    return () => clearTimeout(t);
+  }, [list]);
+  return kept.current.map((it) => ({ it, goes: !now.has(it.id) }));
+}
+
 export function useLeaving(list: readonly Known[]) {
   const ran = useRef(new Set(list.filter(runs).map((p) => p.id)));
   const [left, setLeft] = useState<Record<string, "stays" | "folds">>({});

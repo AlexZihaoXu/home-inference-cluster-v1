@@ -6,8 +6,8 @@ import { byCall } from "./helpers.ts";
 import { HasHelpersContext, HelpersContext } from "./HelperSteps.tsx";
 import type { FlowNode, Item, PlacedHelper, PlacedNode, ToolItem } from "./types.ts";
 
-// (What a page keeps of its settings listens to the browser as soon as it's read.)
-const W = globalThis as Record<string, unknown>, added = ["window", "document"].filter((k) => !(k in W));
+// (What a page keeps of its settings listens to the browser as soon as it's read. Another test may have left `window` there, but empty.)
+const W = globalThis as Record<string, unknown>, added = ["window", "document"].filter((k) => W[k] === undefined);
 for (const k of added) W[k] = { addEventListener: () => {} };
 const { FlowStep } = await import("./FlowSteps.tsx");
 for (const k of added) delete W[k];

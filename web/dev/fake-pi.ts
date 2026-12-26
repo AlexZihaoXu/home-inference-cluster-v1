@@ -17,11 +17,13 @@
 //   helpers   other agents that pi gave a task: some that ended, then four at once, of which one waits for its turn, and one in the background
 //   workflow  a script that has helpers work in steps: phases, a pipeline whose items ask several at once, one that fails, one that is stopped; again and again
 //   many      the same with 200 helpers, of which most are done
+//   jobs      scheduled jobs in all states: one that runs now and again, others that wait, one that failed, one that is over
+//   alone     a single job, and nothing at work
 // --no-replies: like the package before 1.1.0, which took none without a code. --no-tree: like the one before 1.14.0, which could only
-// look at one folder at a time. --no-helpers: like the one before helpers. --no-steer: like the one before they could be written to.
+// look at one folder at a time. --no-helpers: like the one before helpers. --no-steer: like the one before they could be written to. --no-jobs: like the one before jobs.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "files" (it writes
 // files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
-// error), "bye" (leaves), "renew" (/new, as if typed in pi), "skill" (reads one), "start" (one more in the background), "helper" (one), "help" (two), "workflow" (a short one), anything else a normal answer. Stop works while it writes.
+// error), "bye" (leaves), "renew" (/new, as if typed in pi), "skill" (reads one), "start" (one more in the background), "helper" (one), "help" (two), "workflow" (a short one), "jobs" (jobs in all states), anything else a normal answer. Stop works while it writes.
 // A helper at work can be written to, too: it reads it after its step.
 
 import { deflateSync } from "node:zlib";
@@ -57,6 +59,8 @@ export interface Program { id: string; command: string; state: "running" | "stop
 
 /** Another agent with a task of its own, and what it did. */
 export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; started?: number; ended?: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: string; what: string }; background?: true; call?: string; workflow?: string; error?: string; items: Json[]; cut?: boolean }
+/** A scheduled job. `at`: its next run. */
+export interface Job { id: string; name: string; when: string; where: "branch" | "fresh"; state: "waiting" | "running" | "over"; at?: number; runs: number; most?: number; helper?: string; last?: { at: number; end: "nothing" | "report" | "merge" | "failed"; line: string } }
 /** A script that has helpers work in steps. `nodes`: its tree, without how far each is. */
 export interface Flow { id: string; title: string; state: Helper["state"]; started: number; ended?: number; call: string; phase?: string; nodes: Branch[]; items: Json[] }
 export interface Branch { id: string; parent?: string; kind: "phase" | "parallel" | "pipeline" | "item" | "helper"; title: string; step?: number; steps?: number; /** How many parts it was given. */ n?: number; /** Why a part went wrong. */ error?: string; h?: Helper; /** It was begun, and it's over. */ begun?: boolean; over?: boolean }
@@ -65,7 +69,7 @@ const works = (h: Helper) => h.state === "waiting" || h.state === "running" || h
 const AT_ONCE = 3;
 
 /** What this package can do. */
-const CAN = ["name", "programs", "commands", "files", "browse", "tree", "interrupt", "agents", "steer"];
+const CAN = ["name", "programs", "commands", "files", "browse", "tree", "interrupt", "agents", "steer", "jobs"];
 const SNAP_BYTES = 200 * 1024;
 const SNAPSHOT_BYTES = 3 * 1024 * 1024;
 
@@ -103,6 +107,7 @@ export class FakePi {
   readonly looks = new Map<string, string>();
   readonly helpers: Helper[] = [];
   readonly flows: Flow[] = [];
+  readonly jobs: Job[] = [];
   /** The session's folder: texts and pictures by their path. And who looks at what in it. */
   readonly folder = new Map<string, string | Uint8Array<ArrayBuffer>>();
   readonly watched = new Map<string, string>();
@@ -178,6 +183,7 @@ export class FakePi {
         this.snapshot(m.viewer);
         this.list();
         this.tellHelpers();
+        this.tellJobs();
         this.tellWaits();
         this.tellTodos();
         return this.offer();
@@ -227,6 +233,8 @@ export class FakePi {
       return ack(true);
     }
     if (m.t === "end") {
+      const j = this.jobs.findIndex((j) => j.id === m.program);
+      if (j >= 0) return void (this.jobs.splice(j, 1), this.tellJobs(), ack(true));
       const f = this.flows.find((f) => f.id === m.program);
       if (f) {
         if (f.state !== "running") return ack(true);
@@ -485,6 +493,19 @@ export class FakePi {
     this.tellHelpers();
     return now;
   }
+  // ---- scheduled jobs ----
+  tellJobs() {
+    const now = Date.now();
+    if (this.viewers.size && (this.o.can ?? CAN).includes("jobs")) this.say({ t: "jobs", list: this.jobs.map(({ at, last, ...j }) => ({ ...j, next: at && Math.max(0, at - now), last: last && { ago: now - last.at, end: last.end, line: last.line } })) });
+  }
+  /** A new one, or something else about one. */
+  private jobsYet = 0;
+  job(j: Job | Omit<Job, "id">, change: Partial<Job> = {}): Job {
+    const now = Object.assign("id" in j ? j : { id: `j${++this.jobsYet}`, ...j }, change);
+    if (!("id" in j)) this.jobs.push(now);
+    this.tellJobs();
+    return now;
+  }
   /** Messages that helpers haven't read yet, by helper. */
   private readonly told = new Map<string, Json[]>();
   /** It reads them, which it does between two steps. False: there were none. */
@@ -596,7 +617,7 @@ export class FakePi {
         this.does(h, { ...i, open: false, ms });
         continue;
       }
-      const i = this.does(h, { kind: "tool", tool, name: NAMES[tool] ?? tool, what, state: "running" });
+      const i = this.does(h, { kind: "tool", tool, name: end.name ?? NAMES[tool] ?? tool, what, state: "running" });
       this.helper(h, { now: { tool, what }, steps: h.steps + 1, tokens: h.tokens + 1900 + what.length * 40 });
       await sleep(ms);
       this.does(h, { ...i, ms, state: over() ? "error" : "ok", ...(over() ? {} : end) });
@@ -835,6 +856,27 @@ const checksTheShop = async (w: Script): Promise<string> => {
   w.end();
   return "**2 of 3 bugs are real.**\n\n1. `src/basket`: the price is rounded once for each item and once more for the sum.\n2. `src/vouchers`: a voucher counts again after going back.\n\nThe sign-in couldn't be looked at: the provider didn't answer.";
 };
+/** Jobs in all states. The first one runs now and again; each time it ends in another way. */
+async function schedules(p: FakePi) {
+  const now = Date.now(), min = 60_000, hour = 60 * min;
+  p.job({ name: "Wait for the release", when: "every hour", where: "branch", state: "over", runs: 6, most: 6, last: { at: now - 3 * hour, end: "merge", line: "Version 2.2.0 is out, and its notes name the bug" } });
+  p.job({ name: "Ask the payment service for its sums", when: "every 2 hours", where: "fresh", state: "waiting", at: now + 95 * min, runs: 4, last: { at: now - 25 * min, end: "failed", line: "The provider didn't answer: 503 model_unavailable" } });
+  p.job({ name: "Plan of the week", when: "every Monday and Thursday at 09:00", where: "branch", state: "waiting", at: now + 50 * hour, runs: 0, most: 8 });
+  p.job({ name: "Look through the reports of the night", when: "every day at 08:30", where: "fresh", state: "waiting", at: now + 14 * hour + 20 * min, runs: 12, last: { at: now - 9 * hour, end: "report", line: "Two new reports: a sum that is a cent off, and a voucher that counted twice after somebody went back a page" } });
+  p.job({ name: "Queue of the image service", when: "every 10 minutes", where: "fresh", state: "waiting", at: now + 4 * min + 5000, runs: 3, most: 10, last: { at: now - 6 * min, end: "nothing", line: "18 pictures wait, 21 last time" } });
+  const build = p.job({ name: "Watch the build", when: "every 45 seconds", where: "branch", state: "waiting", at: now + 14_000, runs: 0, most: 40 });
+  const ends = [["nothing", "Build 412 still runs, 6 of 9 steps are done"], ["report", "Build 412 passed after 7 min"], ["merge", "Build 413 fails in the sign-in"]] as const;
+  for (let n = 0; p.jobs.includes(build); n++) {
+    while (Date.now() < build.at!) await Bun.sleep(100);
+    if (!p.jobs.includes(build)) return;
+    const [end, line] = ends[n % 3]!, at = Date.now(), bad = n % 3 === 2;
+    const h = p.helper({ task: "Look at the newest build of the shop and say whether it passed", state: "waiting" });
+    p.job(build, { state: "running", helper: h.id, at: undefined });
+    await p.works(h, [["run", "gh run list --limit 1", 3500, { out: bad ? "failed  Build 413  main" : "running  Build 412  main" }], ["thinking", "I compare it with the note of the last run.", 2500], ["other", "", 900, { name: "job_context", out: "Your own steps: 1,900 tokens. A merge fits." }], ["other", end, 700, { name: "job_decide", out: "It's over." }]], () => false);
+    p.job(build, { state: "waiting", helper: undefined, at: at + 45_000, runs: build.runs + 1, last: { at: Date.now(), end: h.state === "stopped" ? "failed" : end, line: h.state === "stopped" ? "It was stopped" : line } });
+    if (h.state !== "stopped" && end !== "nothing") p.item({ kind: "note", sort: "other", text: `Scheduled job "${build.name}": ${line}` });
+  }
+}
 const again = (n: number, play: Play): Play => Array.from({ length: n }, () => play).flat();
 
 export function answers(p: FakePi) {
@@ -858,6 +900,10 @@ export function answers(p: FakePi) {
     } else if (/\bworkflow\b/.test(t)) {
       p.flow("Find bugs in the shop and check each one", checksTheShop);
       await p.write("text", "It works in the background. I'll tell you what it finds.\n");
+    } else if (/\bjobs\b/.test(t)) {
+      await p.tool("other", "create Watch the build", 400, { out: "j6: every 45 seconds, at most 40 runs." }, { name: "schedule" });
+      void schedules(p);
+      await p.write("text", "I look at the build every 45 seconds, at most 40 times. You can stop it in the panel, or tell me to.\n");
     } else if (/\bhelp\b/.test(t)) {
       await Promise.all([p.help("Look for places where a price is rounded twice", LOOKS_AT_PRICES), p.help("Read the tests of the basket", LOOKS_AT_TESTS, { name: "reviewer" })]);
       await p.write("text", "Both are back: prices are rounded twice in one place.");
@@ -1067,6 +1113,28 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
     });
     p.is("idle", "done");
   } },
+  jobs: { name: "Keep an eye on the build", folder: "~/projects/shop", play: async (p) => {
+    history(p, "Tell me when the build is through, and look at the reports every morning.");
+    const did = (what: string, name = "schedule", more: Json = {}) => p.item({ kind: "tool", tool: "other", name, what, state: "ok", ms: 5, out: "Done.", ...more });
+    did("list");
+    did("create Watch the build");
+    did("create Look through the reports of the night");
+    did("change j5");
+    did("remove Old reports");
+    did("create Watch the log", "schedule", { state: "error", out: "The shortest time between two runs is 45 seconds." });
+    p.item({ kind: "text", text: "I look at the build every 45 seconds, at most 40 times, and at the reports every day at 08:30. You can remove both in the panel, or tell me to.\n", open: false });
+    for (const end of ["nothing", "report", "merge"]) { did("", "job_context"); did(end, "job_decide"); }
+    did("merge", "job_decide", { state: "error", out: "Call job_context first: it says how much a merge would add and whether it fits. Then call job_decide again." });
+    p.item({ kind: "text", text: "Those were the steps of a check.\n", open: false });
+    p.program({ command: "npm run dev", state: "running", started: Date.now() - 1_470_000, out: "  VITE v7.3.1  ready in 412 ms\n" });
+    p.is("idle", "done");
+    await schedules(p);
+  } },
+  alone: { name: "Only a job", folder: "~/projects/notes", play: async (p) => {
+    history(p, "Look at the queue now and then.");
+    p.is("idle", "done");
+    p.job({ name: "Queue of the image service", when: "every 10 minutes", where: "fresh", state: "waiting", at: Date.now() + 70_000, runs: 3, most: 10, last: { at: Date.now() - 520_000, end: "nothing", line: "18 pictures wait, 21 last time" } });
+  } },
   gone: { name: "Yesterday's session", folder: "~/projects/old", play: async (p) => { await Bun.sleep(3000); p.leave("closed"); } },
 };
 
@@ -1076,14 +1144,14 @@ if (import.meta.main) {
   const key = (process.env.HIC_KEY_FILE ? await Bun.file(process.env.HIC_KEY_FILE).text() : (process.env.HIC_KEY ?? "")).trim();
   const names = flag("only")?.split(",") ?? Object.keys(SESSIONS);
   if (!url || !/^https?:\/\//.test(url) || !key || names.some((n) => !SESSIONS[n])) {
-    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--no-replies] [--no-tree] [--no-helpers] [--no-steer] [--device NAME]`);
+    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--no-replies] [--no-tree] [--no-helpers] [--no-steer] [--no-jobs] [--device NAME]`);
     process.exit(2);
   }
   const device = flag("device") ?? "Fake PC";
   const all = names.map((n) => {
     const s = SESSIONS[n]!;
     const p = new FakePi({
-      url, key, allowed: !rest.includes("--no-replies"), can: CAN.filter((c) => !(c === "tree" && rest.includes("--no-tree")) && !(c === "agents" && rest.includes("--no-helpers")) && !(c === "steer" && rest.includes("--no-steer"))), again: n === "drops" ? 5 : 2, log: console.log,
+      url, key, allowed: !rest.includes("--no-replies"), can: CAN.filter((c) => !(c === "tree" && rest.includes("--no-tree")) && !(c === "agents" && rest.includes("--no-helpers")) && !(c === "steer" && rest.includes("--no-steer")) && !(c === "jobs" && rest.includes("--no-jobs"))), again: n === "drops" ? 5 : 2, log: console.log,
       device: { id: `fake-${device}`, name: device, os: "linux" }, session: { id: `fake-${n}`, name: s.name, folder: s.folder },
     });
     p.facts.own = true;

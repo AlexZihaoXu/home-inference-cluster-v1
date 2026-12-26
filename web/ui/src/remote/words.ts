@@ -1,6 +1,6 @@
 // The words of the Code page. No React here, so it can be tested with bun test.
 
-import type { Placed, PlacedHelper, Row, ToolItem } from "./types";
+import type { Placed, PlacedHelper, PlacedJob, Row, ToolItem } from "./types";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const startOfDay = (ts: number) => {
@@ -86,6 +86,21 @@ export function programWords(p: Placed, now = Date.now()): string {
   }
 }
 
+/** How long something is away: "in 38 s", "in 4 min", "in 2 days". */
+export function until(ms: number): string {
+  const days = Math.round(ms / DAY);
+  return `in ${ms < DAY ? lasting(ms) : days === 1 ? "1 day" : `${days} days`}`;
+}
+/** When a job runs, and when next: "Every 10 minutes, next in 4 min". */
+export function jobWords(j: PlacedJob, now = Date.now()): string {
+  const next = j.state === "over" ? "finished" : j.state === "running" ? "running now" : j.nextAt === undefined ? "" : j.nextAt <= now ? "due now" : `next ${until(j.nextAt - now)}`;
+  return [j.when && j.when[0]!.toUpperCase() + j.when.slice(1), next].filter(Boolean).join(", ");
+}
+export const runsOf = ({ runs, most }: Pick<PlacedJob, "runs" | "most">): string => (most ? `${runs} of ${most} runs` : runs === 0 ? "No run yet" : runs === 1 ? "1 run" : `${runs} runs`);
+const ENDED = { nothing: "nothing new", report: "reported", merge: "added to the conversation", failed: "failed" };
+/** How its last run ended: "nothing new 6 min ago". */
+export const lastWords = (j: PlacedJob, now = Date.now()): string => (j.last && j.lastAt !== undefined ? `${ENDED[j.last.end]} ${ago(j.lastAt, now)}` : "");
+
 const stepsOf = (n: number) => (n === 1 ? "1 step" : `${n} steps`);
 /** What thinks in a helper: "NemoChonk Nano (high)". */
 export const mindOf = (h: Pick<PlacedHelper, "model" | "level">): string => (h.model ? `${h.model}${h.level ? ` (${h.level})` : ""}` : "");
@@ -129,6 +144,25 @@ export function notifyWords(i: Pick<ToolItem, "name" | "state" | "out">): [strin
   if (i.name !== "notify") return ["Checking your notification settings", "Checked your notification settings", "Couldn't check your notification settings"];
   const not = "Didn't notify you";
   return ["Notifying you", wasNotSent(i) ? not : "Notified you", not];
+}
+
+/** The package's tools for scheduled jobs: `schedule` ("create Watch the build", "list"), and the two at the end of a run, `job_context` and
+ * `job_decide` ("nothing", "report", "merge"). The words for running, done and failed, and what it was about. Null: it's another tool. */
+export function jobStep({ tool, name, what = "" }: Pick<ToolItem, "tool" | "name" | "what">): { words: [string, string, string]; about: string } | null {
+  if (tool !== "other") return null;
+  if (name === "job_context") return { words: ["Checking how much room there is", "Checked how much room there is", "Couldn't check how much room there is"], about: "" };
+  if (name === "job_decide") return { words: ["Deciding", "Decided", "Couldn't decide"], about: { nothing: "nothing new", report: "report it", merge: "add its steps to the conversation" }[what] ?? "" };
+  if (name !== "schedule") return null;
+  const [, action = "", about = ""] = /^(\S*)\s*([^]*)$/.exec(what) ?? [];
+  // (An id says nothing to a person.)
+  const named = /^j\d+$/.test(about) ? "" : about, job = named ? "" : " a scheduled job";
+  switch (action) {
+    case "create": return { words: [`Scheduling${named ? "" : " a job"}`, `Scheduled${named ? "" : " a job"}`, `Couldn't schedule${named ? "" : " a job"}`], about: named };
+    case "change": return { words: [`Changing${job}`, `Changed${job}`, `Couldn't change${job}`], about: named };
+    case "remove": return { words: [`Removing${job}`, `Removed${job}`, `Couldn't remove${job}`], about: named };
+    case "list": return { words: ["Looking at the scheduled jobs", "Looked at the scheduled jobs", "Couldn't look at the scheduled jobs"], about: "" };
+    default: return { words: ["Using the schedule", "Used the schedule", "Couldn't use the schedule"], about: "" };
+  }
 }
 
 /** The package's to-do list. `what` is what changed: "Wrote a to-do list", or "Done: Fix the form", whose second part may be cut. */

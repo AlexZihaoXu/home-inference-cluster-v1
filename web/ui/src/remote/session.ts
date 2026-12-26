@@ -1,7 +1,7 @@
 // A followed session: what its stream says, put together. No React here, so it can be tested with bun test.
 
-import { place } from "./running";
-import type { Command, Context, Ended, Gone, Item, NoteItem, Placed, PlacedHelper, ServerLoad, SessionEvent, SessionState, Todo, UserItem, Waiting } from "./types";
+import { place, placeJobs } from "./running";
+import type { Command, Context, Ended, Gone, Item, NoteItem, Placed, PlacedHelper, PlacedJob, ServerLoad, SessionEvent, SessionState, Todo, UserItem, Waiting } from "./types";
 
 export interface Live {
   /** Null until the first snapshot is complete. */
@@ -30,6 +30,8 @@ export interface Live {
   programs: Placed[] | null;
   /** Its helpers; null: not known, or pi's package has none. */
   helpers: PlacedHelper[] | null;
+  /** Its scheduled jobs; null: not known, or pi's package has none. */
+  jobs: PlacedJob[] | null;
   /** pi's package has helpers. */
   agents: boolean;
   /** Those at work can be written to. */
@@ -48,7 +50,7 @@ export interface Live {
 }
 
 export const EMPTY: Live = {
-  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, server: null, replies: null, files: false, browse: null, interrupt: false, programs: null, helpers: null, agents: false, steer: false, commands: null, waits: [], todos: [], gone: null, snaps: 0, coming: null,
+  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, server: null, replies: null, files: false, browse: null, interrupt: false, programs: null, helpers: null, jobs: null, agents: false, steer: false, commands: null, waits: [], todos: [], gone: null, snaps: 0, coming: null,
 };
 
 /** The newest are asked for most. */
@@ -150,6 +152,9 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
       case "agents":
         s = { ...s, helpers: place(e.list ?? [], s.helpers) };
         return;
+      case "jobs":
+        s = { ...s, jobs: placeJobs(e.list ?? [], s.jobs) };
+        return;
       case "commands":
         s = { ...s, commands: e.list ?? [] };
         return;
@@ -168,7 +173,7 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
         return;
       }
       case "replies":
-        s = { ...s, replies: e.allowed, files: e.files === true, browse: e.browse === true, interrupt: e.interrupt === true, agents: e.agents === true, steer: e.steer === true, helpers: e.agents === true ? s.helpers : null };
+        s = { ...s, replies: e.allowed, files: e.files === true, browse: e.browse === true, interrupt: e.interrupt === true, agents: e.agents === true, steer: e.steer === true, helpers: e.agents === true ? s.helpers : null, jobs: e.jobs === true ? s.jobs : null };
         return;
       case "gone":
         s = { ...s, gone: e.why ?? "lost", coming: null, waits: [], server: null };

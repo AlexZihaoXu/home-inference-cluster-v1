@@ -1,13 +1,11 @@
-// What pi has running in the background, in the panel beside the session: a list of its helpers and commands, and one of them with what
+// What pi has running in the background, in the panel beside the session: a list of its helpers, commands and scheduled jobs, and one of them with what
 // it does or writes. Only while that is open is it sent.
 
-import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { FOLD, RowChevron } from "@/components/WebSteps";
 import { Tool } from "@/files/FileView";
 import { useBackCloses, useBeforeEscape } from "@/files/panel-host";
 import { cn } from "@/lib/utils";
-import { useApp } from "@/state";
 import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, CircleStopIcon, ClockAlertIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
@@ -17,13 +15,15 @@ import { FlowTree } from "./FlowTree";
 import { panelTitle } from "./helpers";
 import { HelperStateIcon } from "./HelperStateIcon";
 import { HelperView } from "./HelperView";
+import { JobRow } from "./JobRow";
 import { Output } from "./Output";
 import { showHelper, showOne } from "./panel";
 import { ended, isHelper, runs } from "./running";
 import { TellBox } from "./TellBox";
-import type { Entry, Placed, PlacedHelper } from "./types";
+import { Twice } from "./Twice";
+import type { Entry, Placed, PlacedHelper, PlacedJob } from "./types";
 import { useFlow } from "./use-flow";
-import { useLeaving } from "./use-leaving";
+import { useGoing, useLeaving } from "./use-leaving";
 import { useNow } from "./use-now";
 import { useOutput } from "./use-output";
 import { type Detail, helperWords, lasting, programWords, size } from "./words";
@@ -60,11 +60,13 @@ export const wordsOf = (p: Entry, now: number, detail?: Detail) => {
 };
 const whole = (p: Entry) => (isHelper(p) ? p.task : p.command);
 
-interface PanelProps { id: string; list: readonly Entry[]; /** All of them, also those of workflows. */ helpers: readonly PlacedHelper[] | null; /** The helper of the open workflow whose steps are open. */ inside: string | null; /** The one that is open. */ shown: string | null; /** It was opened from the conversation: there is no list to go back to on a phone. */ direct: boolean; /** Helpers at work can be written to. */ tells: boolean; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
-export function ProgramsPanel({ id, list, helpers, shown, inside, direct, tells, off, compact, onClose }: PanelProps) {
+/** So long before a job's next run the seconds are counted. */
+const SOON_MS = 80_000;
+interface PanelProps { id: string; list: readonly Entry[]; jobs: readonly PlacedJob[]; /** All of them, also those of workflows. */ helpers: readonly PlacedHelper[] | null; /** The helper of the open workflow whose steps are open. */ inside: string | null; /** The one that is open. */ shown: string | null; /** It was opened from the conversation: there is no list to go back to on a phone. */ direct: boolean; /** Helpers at work can be written to. */ tells: boolean; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
+export function ProgramsPanel({ id, list, jobs, helpers, shown, inside, direct, tells, off, compact, onClose }: PanelProps) {
   /** Whether those that have ended are unfolded; null: nobody chose yet. Kept here, for the way back from one of them. */
   const [over, setOver] = useState<boolean | null>(null);
-  const now = useNow(list.some(runs) ? 1000 : 20_000);
+  const now = useNow(list.some(runs) || jobs.some((j) => j.nextAt !== undefined && j.nextAt - Date.now() < SOON_MS) ? 1000 : 20_000);
   // One that isn't in the list any more has nothing to show.
   const one = list.find((p) => p.id === shown);
   const flow = one && isHelper(one) && isFlow(one) ? one : null;
@@ -86,23 +88,29 @@ export function ProgramsPanel({ id, list, helpers, shown, inside, direct, tells,
       <header className="file-head">
         {back && <Tool label="Back" big={compact} onClick={within ? () => showHelper(null) : toList ? () => showOne(null) : onClose}><ArrowLeftIcon className={compact ? "size-5" : "size-[18px]"} /></Tool>}
         <div className={cn("file-name", title && "remote-in")} key={title?.id ?? ""}>
-          <h2 className={cn("file-name-title", title && !isHelper(title) && "font-mono !text-[13px] !font-normal")} title={title && whole(title)}>{title ? firstLine(title) : panelTitle(list.some(isHelper), list.some((p) => !isHelper(p)))}</h2>
+          <h2 className={cn("file-name-title", title && !isHelper(title) && "font-mono !text-[13px] !font-normal")} title={title && whole(title)}>{title ? firstLine(title) : panelTitle({ helpers: list.some(isHelper), commands: list.some((p) => !isHelper(p)), jobs: jobs.length > 0 })}</h2>
         </div>
         {!compact && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
       </header>
-      {flow ? <FlowOne key={flow.id} id={id} f={flow} grown={grown} within={within} now={now} tells={tells} off={off} compact={compact} /> : one ? <One key={one.id} id={id} p={one} now={now} tells={tells} off={off} /> : <List id={id} list={list} now={now} off={off} unfolded={over} onUnfold={setOver} onOpen={showOne} />}
+      {flow ? <FlowOne key={flow.id} id={id} f={flow} grown={grown} within={within} now={now} tells={tells} off={off} compact={compact} /> : one ? <One key={one.id} id={id} p={one} now={now} tells={tells} off={off} /> : <List id={id} all={list} jobs={jobs} now={now} off={off} unfolded={over} onUnfold={setOver} onOpen={showOne} />}
     </div>
   );
 }
 
 // ---- the list ----
 
-function List({ id, list, now, off, unfolded, onUnfold, onOpen }: { id: string; list: readonly Entry[]; now: number; off: boolean; unfolded: boolean | null; onUnfold: (open: boolean) => void; onOpen: (program: string) => void }) {
+function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen }: { id: string; all: readonly Entry[]; jobs: readonly PlacedJob[]; now: number; off: boolean; unfolded: boolean | null; onUnfold: (open: boolean) => void; onOpen: (program: string) => void }) {
+  /** A helper that is at work on a job is that job's row. */
+  const list = useMemo(() => {
+    const busy = new Set(jobs.map((j) => (j.state === "running" ? j.helper : undefined)));
+    return all.filter((p) => !(busy.has(p.id) && runs(p)));
+  }, [all, jobs]);
   const { above, folds } = useLeaving(list);
+  const planned = useGoing(jobs).reverse().sort((a, b) => Number(a.it.state === "over") - Number(b.it.state === "over"));
   const newest = [...list].reverse();
   const [top, over] = [newest.filter(above), newest.filter((p) => !above(p))];
   /** Those that were there when it was opened just stand there. */
-  const first = useRef(new Set(list.map((p) => p.id)));
+  const first = useRef(new Set([...list, ...jobs].map((p) => p.id)));
   const seen = useRef(new Set(over.map((p) => p.id)));
   const row = (p: Entry) => <Row key={p.id} id={id} p={p} now={now} off={off} onOpen={() => onOpen(p.id)} />;
   return (
@@ -110,8 +118,16 @@ function List({ id, list, now, off, unfolded, onUnfold, onOpen }: { id: string; 
       <ul>
         {top.map((p) => <Fold key={p.id} folds={folds(p)} fresh={!first.current.has(p.id)}>{row(p)}</Fold>)}
       </ul>
+      {planned.length > 0 && (
+        <ul aria-label="Scheduled jobs">
+          {planned.map(({ it: j, goes }) => {
+            const h = j.state === "running" ? all.find((p) => p.id === j.helper) : undefined;
+            return <Fold key={j.id} folds={goes} fresh={!first.current.has(j.id)}><JobRow id={id} j={j} h={h && isHelper(h) ? h : null} now={now} off={off || goes} onOpen={onOpen} /></Fold>;
+          })}
+        </ul>
+      )}
       {over.length > 0 && (
-        <Collapsible open={unfolded ?? !top.length} onOpenChange={onUnfold} className="remote-in">
+        <Collapsible open={unfolded ?? !(top.length || planned.length)} onOpenChange={onUnfold} className="remote-in">
           <CollapsibleTrigger className="group/row flex h-9 w-full items-center gap-1.5 rounded-lg px-2.5 text-left text-[13px] text-muted-foreground tabular-nums transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset">
             <span>
               {ended(over).map(({ words, bad }, i) => (
@@ -211,28 +227,6 @@ function Writes({ id, p, off }: { id: string; p: Placed; off: boolean }) {
   return <Output text={text} cut={cut} live fill command={long ? p.command : undefined} empty={runs(p) ? "It has written nothing yet." : "Nothing was written."} />;
 }
 
-/** So long the second press counts. */
-const SURE_MS = 4000;
-/** Pressed twice, as in pi's /ps: it's beside what one touches to open the row. */
 export function Stop({ id, p, off, small }: { id: string; p: Entry; off: boolean; small?: boolean }) {
-  const { notify } = useApp();
-  const [sure, setSure] = useState(false);
-  useEffect(() => {
-    if (!sure) return;
-    const t = setTimeout(() => setSure(false), SURE_MS);
-    return () => clearTimeout(t);
-  }, [sure]);
-  const press = () => {
-    if (sure) (isHelper(p) ? remote.endHelper : remote.end)(id, p.id).catch((err: Error) => notify(err.message));
-    setSure(!sure);
-  };
-  return (
-    <Button variant="ghost" size="sm" disabled={off || p.state === "stopping"} onClick={press} onBlur={() => setSure(false)} className={cn("shrink-0 rounded-full text-[13px]", small ? "h-7 px-2" : "h-8 px-3", sure ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-foreground")}>
-      {/* As wide as the longer word all the time. */}
-      <span className="grid">
-        <span className={cn("col-start-1 row-start-1", sure && "invisible")}>Stop</span>
-        <span className={cn("col-start-1 row-start-1", !sure && "invisible")}>Stop it?</span>
-      </span>
-    </Button>
-  );
+  return <Twice word="Stop" off={off || p.state === "stopping"} small={small} does={() => (isHelper(p) ? remote.endHelper : remote.end)(id, p.id)} />;
 }
