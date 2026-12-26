@@ -29,7 +29,7 @@ Sharing a session is like giving someone the keyboard while pi runs there: pi ca
 - **So can whoever controls the server.** pi believes the server that a message comes from you.
 - **Hiding secrets catches common forms, not all.** Passwords and keys that look like ordinary words go to your open pages. Don't
   share a session that shows what nobody else may see.
-- **A computer that HIC sees for the first time** is marked "New computer" for a day. If you didn't share anything
+- **A computer that HIC sees for the first time** is marked "New computer" for a day, or until you write to it from the page. If you didn't share anything
   from it, someone may have your key: write nothing there, and delete the key in Settings, API keys.
 
 **To turn it off:** `/remote-control-off`, in pi or in the message box of the page, ends one session; so does "Stop sharing" in the menu of its row in the list (right click, or a long press). `/hic remove` takes everything out of pi.
@@ -65,7 +65,7 @@ pi says:
 | `tree` | `to`, `folders [{path, fresh, list, gone, more, none}]` | what is in the open folders of a tree, then what changes ([below](#tree)) |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
 | `ack` | `id`, `ok`, `ran` (it was a slash command), `hits` and `more` (for `find`), `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays" \| "files" \| "disk" \| "plain" \| "over" \| "many"` | what became of a command; the server has the words for people |
-| `bye` | `why: "off" \| "closed"` | before leaving |
+| `bye` | `why: "off" \| "closed" \| "new"` (another session begins in its place) | before leaving |
 
 The server says:
 
@@ -137,8 +137,8 @@ and no `user` item comes of it. `/compact [what to keep]`, `/thinking LEVEL`, `/
 commands from extensions; commands of other extensions are given to pi. Prompt templates and skills are messages that pi writes out: their `user` item has `typed`,
 which is what was sent. pi's other commands (`/settings`, `/tree`, `/fork` ...) and the package's own are refused with `inpi`: they need pi's screen, or would end the sharing. Anything else
 that begins with `/` is a message, as in pi. `/compact` stops what pi is doing, as there; its `ack` comes once pi has begun, or after 10 s, and meanwhile the state is `working` with `room: true`.
-`/new` ends this session, with what pi does and its commands in the background, as it does in pi. The new one is shared for the same person and says in `hello` which one it was begun
-from (`session.after`, pi's id); its row has `after`, that one's row, and the page that sent `/new` goes there.
+`/new` ends this session, with what pi does and its commands in the background, as it does in pi (`bye` with `why: "new"`). The new one is shared for the same person, also when `/new` was typed in pi, and says in `hello` which one it was begun
+from (`session.after`, pi's id); its row has `after`, that one's row, and every page that has the old one open goes there.
 What a command of an extension shows only in pi's window isn't seen in HIC; its questions are.
 
 `commands` has what the page suggests: `name`, `kind: "pi" | "extension" | "prompt" | "skill"`, `about`, `takes` (what can come after it), `needs: true` if something has to, `options [{value, label}]` and
@@ -246,7 +246,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
   count as well, also when they reached the node without this server. More than 8 slots are only counted.
 - **Power and heat:** what the node draws from the wall ([electricity.md](electricity.md)), and the hottest of what its graphics cards say of themselves: memory, hotspot, edge.
   The temperature is orange above 85 °C and red above 90 °C.
-- **Speed:** how fast one reply is written there, whoever it's for: the average of the last 3 seconds, without waiting and reading, and `0` when nothing is written (`web/server/src/pace.ts`).
+- **Speed:** how fast one reply is written there, whoever it's for: the average of the last half second, without waiting and reading, and `0` when nothing is written (`web/server/src/pace.ts`).
   The node says its tokens only at the end of a part, so until then they are reckoned from the characters.
 - **No replies:** instead of all that it's `model offline` in red or `model starting` in yellow (`state`).
 - They are the numbers of the node that this person's requests are at, else of the one that the next would go to. Which one that is isn't said, nor whose the requests are or what they cost.
@@ -315,8 +315,8 @@ is a hash of what tells the machine from others (host name, home folder and mach
 which is never sent. On another one the file gives a new id. Files: `remote/pi/hic/README.md`.
 
 After `/reload` a shared session goes on, and also when it's opened again (`pi -r`, `pi -c`, `/resume`): `state.json` has the ids of the last 200,
-with the server and the person. Stopped in pi or on the page it's forgotten, and with the key of someone else it isn't shared. A new session
-(`/new`, `/fork`) never is by itself, but for a `/new` that was typed in HIC. What was done from HIC is marked in the
+with the server and the person. Stopped in pi or on the page it's forgotten, and with the key of someone else it isn't shared. `/new` in a
+shared session goes on with the sharing in the new one; one that begins otherwise (`/fork`, pi started anew) never is shared by itself. What was done from HIC is marked in the
 conversation with entries of type `hic`, which the model doesn't get. Slash commands from HIC work as if they were typed in pi ([which](#slash-commands)).
 
 **Requests to HIC's models** go out with only what's new in the conversation, packed, whether a session is shared or not

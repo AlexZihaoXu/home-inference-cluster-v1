@@ -12,14 +12,14 @@ import { Changes } from "@/files/Changes";
 import "@/files/files.css";
 import { seconds } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
-import { BellOffIcon, EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, GlobeIcon, LibraryIcon, ListTodoIcon, LoaderCircleIcon, SearchIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
-import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { BellOffIcon, BookOpenIcon, EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, GlobeIcon, LibraryIcon, ListTodoIcon, LoaderCircleIcon, SearchIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
+import { createContext, memo, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { flowVerb } from "./flow";
-import { askedWords, VERBS } from "./helpers";
+import { askedWords, SKILL, VERBS } from "./helpers";
 import { Draft, Output } from "./Output";
 import type { Tool, ToolItem } from "./types";
 import { webStep } from "./web-items";
-import { artifactWords, notifyWords, pathParts, todoWords, wasNotSent } from "./words";
+import { artifactWords, notifyWords, pathParts, skillOf, skillWords, todoWords, wasNotSent } from "./words";
 
 /** Our own tool that tells pi what a command in the background writes. */
 const MONITOR: [string, string, string] = ["Beginning to watch", "Watching", "Couldn't watch"];
@@ -33,6 +33,11 @@ const isNotifySettings = (item: ToolItem) => item.tool === "other" && item.name 
 const isTodo = (item: ToolItem) => item.tool === "other" && item.name === "todo_write";
 const ASKS: Record<Asks, [string, string, string]> = { agent: [askedWords("running"), askedWords("done"), askedWords("failed")], workflow: [flowVerb("running"), flowVerb("done"), flowVerb("failed")] };
 const PATHS: ReadonlySet<Tool> = new Set(["read", "edit", "write", "list"]);
+
+/** Reading a skill, or a file that comes with it. */
+const skillIn = (item: ToolItem) => (item.tool === "read" ? skillOf(item.what ?? "") : null);
+/** What each skill of this pi is for, by its name. */
+export const SkillsContext = createContext<ReadonlyMap<string, string>>(new Map());
 
 /** A command that runs this long shows what it writes; one that is done goes on showing it this long. */
 const OPENS_MS = 500;
@@ -92,6 +97,7 @@ function Icon({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
   if (isArtifact(item)) return <LibraryIcon className={cn(cls, on && "searching")} aria-hidden />;
   if (isNotify(item)) return wasNotSent(item) ? <BellOffIcon className={cls} aria-hidden /> : <BellIcon on={on} className={cls} />;
   if (isNotifySettings(item)) return <BellIcon className={cls} />;
+  if (!on && skillIn(item)) return <BookOpenIcon className={cls} aria-hidden />;
   return <ToolIcon tool={item.tool} on={on} fresh={fresh} className={cls} />;
 }
 
@@ -99,6 +105,8 @@ export function What({ item, asks }: { item: ToolItem; asks?: Asks }): ReactNode
   const artifact = isArtifact(item) ? artifactWords(item.what ?? "") : null;
   const what = artifact?.about ?? item.what ?? "";
   if (item.tool === "run" || isMonitor(item)) return <span className="min-w-0 truncate font-mono text-[13px]">{what.trimStart().split("\n")[0]}</span>;
+  const skill = skillIn(item);
+  if (skill) return <span className="min-w-0 truncate" title={what}>{skillWords(skill)}</span>;
   if (artifact ? artifact.path : PATHS.has(item.tool)) {
     // What is cut off is the folder, not the file's name.
     const { dir, name } = pathParts(what);
@@ -132,8 +140,10 @@ function Line({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
   const tool = item.tool as keyof typeof VERBS;
   const artifact = isArtifact(item) ? artifactWords(item.what ?? "") : null;
   const notice = isNotify(item) || isNotifySettings(item) ? notifyWords(item) : null;
+  const skill = skillIn(item);
+  const about = useContext(SkillsContext).get((skill && !skill.file && skill.name) || "");
   // A command that is still being written doesn't run yet.
-  const verb = item.writing && tool === "run" ? (item.what ? "Writing" : "Writing a command") : item.writing && asks === "workflow" ? "Writing a workflow" : (artifact ? artifact.words : isMonitor(item) ? MONITOR : notice ? notice : asks ? ASKS[asks] : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
+  const verb = item.writing && tool === "run" ? (item.what ? "Writing" : "Writing a command") : item.writing && asks === "workflow" ? "Writing a workflow" : (artifact ? artifact.words : isMonitor(item) ? MONITOR : notice ? notice : asks ? ASKS[asks] : skill ? SKILL : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
   const what = artifact ? artifact.about : item.what || (tool === "other" && !asks && !notice ? item.name : "");
   const { out, cut, draft } = useWritten(item);
   const long = !!item.what && (item.what.length > LONG || item.what.includes("\n"));
@@ -189,6 +199,7 @@ function Line({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
           <div className={cn("pt-1 pb-1", CAP)}>
             <div className="ml-[7px] border-l-2 border-border pl-4 text-[13px] text-muted-foreground">
               {long && <p className={cn("break-words whitespace-pre-wrap", path && "sm:hidden")}>{item.what}</p>}
+              {about && <p className="pb-1 break-words">{about}</p>}
               {item.lines !== undefined && <p>{item.lines === 1 ? "1 line" : `${int(item.lines)} lines`}</p>}
             </div>
           </div>

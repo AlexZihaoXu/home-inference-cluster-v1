@@ -21,7 +21,7 @@
 // look at one folder at a time. --no-helpers: like the one before helpers. --no-steer: like the one before they could be written to.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "files" (it writes
 // files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
-// error), "bye" (leaves), "start" (one more in the background), "helper" (one), "help" (two), "workflow" (a short one), anything else a normal answer. Stop works while it writes.
+// error), "bye" (leaves), "renew" (/new, as if typed in pi), "skill" (reads one), "start" (one more in the background), "helper" (one), "help" (two), "workflow" (a short one), anything else a normal answer. Stop works while it writes.
 // A helper at work can be written to, too: it reads it after its step.
 
 import { deflateSync } from "node:zlib";
@@ -155,7 +155,7 @@ export class FakePi {
   }
   /** The connection breaks off, without a word. */
   drop = () => this.ws?.close();
-  leave(why: "off" | "closed" = "closed") {
+  leave(why: "off" | "closed" | "new" = "closed") {
     this.leaving = true;
     this.stopped?.abort();
     this.say({ t: "bye", why });
@@ -426,8 +426,8 @@ export class FakePi {
   }
   /** The one that /new made. */
   next?: FakePi;
-  private async renew() {
-    this.leave("closed");
+  async renew() {
+    this.leave("new");
     await Bun.sleep(1500 * (this.o.pace ?? 1));
     const { id, folder } = this.o.session;
     this.next = new FakePi({ ...this.o, session: { id: `${id}-${Date.now()}`, name: "", folder, after: id } });
@@ -870,6 +870,14 @@ export function answers(p: FakePi) {
       p.item({ kind: "note", text: "The provider didn't answer: 503 model_unavailable", sort: "error" });
       throw new Error("failed");
     } else if (/\bbye\b/.test(t)) p.leave("closed");
+    else if (/\brenew\b/.test(t)) void p.renew();
+    else if (/\bskill\b/.test(t)) {
+      const read = (what: string, lines: number) => p.item({ kind: "tool", tool: "read", name: "read", what, state: "ok", ms: 30, lines });
+      read("C:\\Users\\Ada\\.pi\\agent\\skills\\pdf\\SKILL.md", 48);
+      read("C:\\Users\\Ada\\.pi\\agent\\skills\\pdf\\pages\\forms.md", 120);
+      read("src/skills/list.ts", 12);
+      await p.write("text", "I know how to do it now.\n");
+    }
     else await normal(p);
   });
 }
@@ -930,7 +938,7 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
     p.item({ kind: "tool", tool: "other", name: "artifact", what: "publish .env", state: "error", ms: 4, out: ".env is a file for passwords or keys, so it can't be published" });
     p.item({ kind: "tool", tool: "other", name: "notification_settings", what: "", state: "ok", ms: 60, out: "Right now (the user can change it at any time, in HIC, under Settings, Notifications):\n- Devices that get notifications: 2\nA message with notify would be sent." });
     p.item({ kind: "tool", tool: "other", name: "notify", what: "The build fails: 2 tests in login", state: "ok", ms: 240, out: "Sent to 2 devices." });
-    p.item({ kind: "tool", tool: "other", name: "notify", what: "The build is done", state: "ok", ms: 90, out: "Not sent: the user has this session open in HIC right now, so they see what you write." });
+    p.item({ kind: "tool", tool: "other", name: "notify", what: "The build is done", state: "ok", ms: 90, out: "Not sent: the user is at this session in HIC right now, so they see what you write." });
     p.item({ kind: "text", text: "The old folder is gone. Shall I write the new config?", open: false });
     p.is("idle", "done");
   } },

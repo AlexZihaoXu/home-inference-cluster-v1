@@ -41,11 +41,11 @@ Web search comes from another package, which the setup script offers.
 ## Sharing and RC OFFLINE
 
 - `RC OFFLINE`: no connection to HIC for 30 seconds. pi goes on working and keeps trying.
-- The session isn't on the Code page: type `/remote-control`. A new session isn't shared by itself. The browser must use the account of the API key in pi.
+- The session isn't on the Code page: type `/remote-control`. A session isn't shared by itself, except after `/new` in a shared one. The browser must use the account of the API key in pi.
 - "Too many sessions are shared already": 10 at most. Type `/remote-control-off` in one, then `/remote-control` here.
 - "Another pi has this session open and shares it now": use that one, or type `/remote-control` here to take it over.
 - "This package is too old for HIC", "HIC doesn't take this API key any more": run "Update", then `/reload`.
-- No notification: turn on Settings, Notifications, "This device" on each device and share the session. None comes while it's open on a screen, or for work under a minute, also if it failed.
+- No notification: turn on Settings, Notifications, "This device" on each device and share the session. None comes while the user is at it on a screen (mouse, key or touch in the last 2 minutes) unless they ask pi for one, or for work under a minute, also if it failed.
 
 ## Long conversations
 

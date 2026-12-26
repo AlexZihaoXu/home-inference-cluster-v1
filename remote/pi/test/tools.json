@@ -117,7 +117,7 @@
   },
   {
    "name": "notify",
-   "description": "Send a notification to the user's phone and computers, through HIC, which they see also when they aren't looking at pi. It takes them away from what they're doing, so send one only for something they'd want to know now. Start with what they'd act on: \"The tests fail: 2 in login\" says more than \"Task finished\". Plain text on one line, no Markdown, and no secrets, as it can be read on a locked screen. The answer says if it was sent. If it wasn't, go on without it: that's never a mistake to fix, and nothing to try another way.",
+   "description": "Send a notification to the user's phone and computers, through HIC, which they see also when they aren't looking at pi. It takes them away from what they're doing, so send one only for something they'd want to know now. Start with what they'd act on: \"The tests fail: 2 in login\" says more than \"Task finished\". Plain text on one line, no Markdown, and no secrets, as it can be read on a locked screen. The answer says if it was sent. If it wasn't, go on without it: that's never a mistake to fix, and nothing to try another way. While the user is at this session in HIC none is sent, unless you say `anyway`.",
    "promptSnippet": "Send a notification to the user's phone and computers",
    "promptGuidelines": [
     "When you want the user's attention, use notify: you can't go on without their decision or answer, something failed that they have to know about, work that took minutes is done, or they asked to be told. Send it before you ask or finish, and still write everything in your answer too.",
@@ -129,6 +129,10 @@
      "message": {
       "type": "string",
       "description": "What to tell them, at most 200 characters"
+     },
+     "anyway": {
+      "type": "boolean",
+      "description": "Send it also while the user is at this session in HIC. Only if they asked for a notification, for example to try it"
      }
     },
     "required": [

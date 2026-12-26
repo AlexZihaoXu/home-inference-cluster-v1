@@ -109,7 +109,7 @@ export function notificationKeyRoutes({ notifications, store, rows, live, clock,
     sent.set(user, [...times, now]);
   }
 
-  async function read(c: Call, key: KeyRow): Promise<{ message: string; session: { id: string; device: string } | null }> {
+  async function read(c: Call, key: KeyRow): Promise<{ message: string; anyway: boolean; session: { id: string; device: string } | null }> {
     const text = await readText(c.req, 16 * 1024);
     const why = refused(key.id); // the body can take a while
     if (why !== null) throw new ApiError(401, "invalid_api_key", why);
@@ -123,10 +123,11 @@ export function notificationKeyRoutes({ notifications, store, rows, live, clock,
     if (!isObject(body)) throw new ApiError(400, "invalid_json", "The body has to be a JSON object.");
     const message = line(body.message, 16 * 1024);
     if (!message || [...message].length > MESSAGES.chars) throw bad("message", `message is needed: one line of at most ${MESSAGES.chars} characters.`);
-    if (body.session === undefined || body.session === null) return { message, session: null };
+    const anyway = body.anyway === true;
+    if (body.session === undefined || body.session === null) return { message, anyway, session: null };
     const [id, device] = isObject(body.session) ? [idOf(body.session.id), idOf(body.session.device)] : [];
     if (id === undefined || device === undefined) throw bad("session", "session needs an id and a device.");
-    return { message, session: { id, device } };
+    return { message, anyway, session: { id, device } };
   }
 
   return [
@@ -137,10 +138,11 @@ export function notificationKeyRoutes({ notifications, store, rows, live, clock,
     }),
     withKey("POST", "/v1/notifications", async (c, key) => {
       mayAsk(key);
-      const { message, session } = await read(c, key);
+      const { message, anyway, session } = await read(c, key);
       const user = key.user_id;
       const row = session && rows.find(user, deviceId(user, session.device), session.id);
-      const why = notifications.why(user, "pi_message", row && live(row) ? row.id : null);
+      // `anyway`: also when they look at the session. What they turned off stays off.
+      const why = notifications.why(user, "pi_message", !anyway && row && live(row) ? row.id : null);
       if (why) return answer({ sent: false, why });
       count(user);
       // (Of a session that was never shared, a name that says nothing about it.)

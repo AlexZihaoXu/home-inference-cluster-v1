@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isPath, reporter, type Seen } from "./page.ts";
+import { isPath, presence, reporter, type Seen } from "./page.ts";
 
 test("says what is seen when it changes, and again only while it's visible", async () => {
   const said: string[] = [];
@@ -22,6 +22,27 @@ test("says what is seen when it changes, and again only while it's visible", asy
   r.end();
   await Bun.sleep(50);
   expect(said.slice(2)).toEqual(["/code/b true"]);
+});
+
+test("nobody is there without a mouse, a key or a finger for a while", async () => {
+  const on = new EventTarget();
+  let changes = 0;
+  const p = presence(on, () => changes++, 60);
+  const move = (x: number) => on.dispatchEvent(Object.assign(new Event("pointermove"), { screenX: x, screenY: 1 }));
+  move(1);
+  await Bun.sleep(40);
+  on.dispatchEvent(new Event("keydown"));
+  await Bun.sleep(40);
+  expect([p.here, changes]).toEqual([true, 0]);
+  await Bun.sleep(40);
+  expect([p.here, changes]).toEqual([false, 1]);
+  move(1); // something moved below the mouse
+  expect(p.here).toBe(false);
+  move(2);
+  expect([p.here, changes]).toEqual([true, 2]);
+  p.end();
+  await Bun.sleep(80);
+  expect(changes).toBe(2);
 });
 
 test("only addresses of this site", () => {

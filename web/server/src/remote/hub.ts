@@ -37,7 +37,7 @@ const KEEP_MS = 60_000;
 
 /** Why the server ends a connection. */
 type No = "key" | "version" | "limit" | "busy" | "off";
-type Gone = "lost" | "off" | "closed" | "removed";
+type Gone = "lost" | "off" | "closed" | "new" | "removed";
 /** What became of a command. "lost": the connection broke off, "late": no answer. */
 export type Outcome = { ok: boolean; why?: string; /** It was a slash command, which pi did itself. */ ran?: boolean; /** What a search found. */ found?: check.Found } | "lost" | "late" | "many";
 
@@ -400,7 +400,7 @@ export class Hub {
         if (typeof m.id === "string") room.commands.get(m.id)?.({ ok: m.ok === true, why: check.line(m.why, 300), ran: m.ran === true, found: check.found(m) });
         return;
       case "bye":
-        return this.end(c, m.why === "off" ? "off" : "closed");
+        return this.end(c, m.why === "off" || m.why === "new" ? m.why : "closed");
     }
   }
 
@@ -720,6 +720,7 @@ export class Hub {
     const room = this.rooms.get(row.id);
     if (!room?.conn) return Promise.resolve("lost");
     if (room.commands.size >= MAX_COMMANDS) return Promise.resolve("many");
+    if ((m.t === "send" || m.t === "answer") && this.d.rows.known(row)) this.touch(room, this.d.rows.ofDevice(row.user_id, row.device_id).map((r) => r.id)); // no new computer any more, in all its rows
     const id = newId(16);
     const conn = room.conn;
     return new Promise((resolve) => {

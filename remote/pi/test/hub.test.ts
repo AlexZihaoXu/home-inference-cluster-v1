@@ -26,7 +26,7 @@ const added = (w: Whole) => w.active.slice(4);
 const about = (w: Whole, name: string): string => w.commands.get(name)!.description;
 const OFF = (n: string) => `${n} is off: it needs the package hic in the same version. HIC's setup command puts both right`;
 
-// (tools.json was made by 1.21.1, the last version that was one package. A tool or a word that changes on purpose changes it there too.)
+// (tools.json was made by 1.21.3, the last version that was one package. A tool or a word that changes on purpose changes it there too.)
 test("all of them together: the tools of the one package, word for word and in its order, and its commands", async () => {
   const w = await pi(ALL), was = JSON.parse(readFileSync(join(import.meta.dir, "tools.json"), "utf8")) as Json;
   // As text: a branch helper repeats the tools as they were sent, so also the order of what is in them counts.

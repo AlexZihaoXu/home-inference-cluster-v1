@@ -14,7 +14,7 @@ export const NOTIFY = {
   name: "notify", label: "notify",
   description: "Send a notification to the user's phone and computers, through HIC, which they see also when they aren't looking at pi. It takes them away from what they're doing, so send one only for something they'd want to know now. "
     + "Start with what they'd act on: \"The tests fail: 2 in login\" says more than \"Task finished\". Plain text on one line, no Markdown, and no secrets, as it can be read on a locked screen. "
-    + "The answer says if it was sent. If it wasn't, go on without it: that's never a mistake to fix, and nothing to try another way.",
+    + "The answer says if it was sent. If it wasn't, go on without it: that's never a mistake to fix, and nothing to try another way. While the user is at this session in HIC none is sent, unless you say `anyway`.",
   promptSnippet: "Send a notification to the user's phone and computers",
   // In pi's system prompt, for as long as the tool is there.
   promptGuidelines: [
@@ -23,7 +23,7 @@ export const NOTIFY = {
   ],
   parameters: {
     type: "object",
-    properties: { message: { type: "string", description: `What to tell them, at most ${LONGEST} characters` } },
+    properties: { message: { type: "string", description: `What to tell them, at most ${LONGEST} characters` }, anyway: { type: "boolean", description: "Send it also while the user is at this session in HIC. Only if they asked for a notification, for example to try it" } },
     required: ["message"],
   },
 } as const;
@@ -42,7 +42,7 @@ const WHERE = "in HIC, under Settings, Notifications";
 const NOT_SENT: Record<string, string> = {
   off: `the user has turned off messages from pi. That's their choice; they can turn them on again ${WHERE}`,
   no_device: `no device of the user gets notifications. If they'd like them, they turn them on ${WHERE}, on each device`,
-  open: "the user has this session open in HIC right now, so they see what you write",
+  open: "the user is at this session in HIC right now, so they see what you write. If they asked for a notification, call notify again with anyway: true",
   failed: "none of the user's devices could be reached",
 };
 const KINDS: Record<string, string> = {
@@ -77,7 +77,7 @@ export class NotifyTools {
     const message = hideSecrets(oneLine(a.message, 4000), [(await this.to(c)).key]);
     if (!message) throw new Error("message is needed: what to tell the user.");
     if (message.length > LONGEST) throw new Error(`Not sent: the message has ${message.length} characters. Say it in at most ${LONGEST}.`);
-    const said = await this.ask(c, "POST", { message, session: { id: c.sessionManager.getSessionId(), device: this.o.computer.device() } }, signal);
+    const said = await this.ask(c, "POST", { message, ...(a.anyway === true ? { anyway: true } : {}), session: { id: c.sessionManager.getSessionId(), device: this.o.computer.device() } }, signal);
     if (said.sent === true) return `Sent to ${devices(said.devices)}.`;
     return `Not sent: ${NOT_SENT[String(said.why)] ?? "HIC didn't say why"}.`;
   }

@@ -227,22 +227,34 @@ describe("a new computer", () => {
     expect(await news(bo)).toEqual({ "Session one": true });
   });
 
-  test("one without rows is forgotten", async () => {
+  test("isn't new any more once its person has written to it", async () => {
     const s = new Site();
     const ada = s.person("Ada");
-    const devices = () => s.app.store.db.query<{ n: number }, []>("SELECT count(*) AS n FROM remote_devices").get()!.n;
-    const [a, b] = [await ada.pi("a", pc("a")), await ada.pi("b", pc("b"))];
-    a.leave();
-    await until(async () => (await ada.rows()).filter((r) => r.live).length === 1);
-    expect((await ada.ask("DELETE", `/api/remote/${rowOf(a)}`)).status).toBe(200);
-    expect(devices()).toBe(1);
-    s.day = NEW_MS * 2;
-    await ada.pi("a", pc("a"));
-    expect(await news(ada)).toEqual({ "Session a": true, "Session b": false });
-    expect((await s.key(ada.key, "/v1/remote/device?id=b")).status).toBe(200);
-    await until(() => !b.live);
-    expect(devices()).toBe(1);
+    const [a] = [await ada.pi("one", { ...pc("a"), allowed: true }), await ada.pi("two", pc("b"))];
+    const beside = await ada.pi("beside", pc("a")), list = await ada.list();
+    expect((await post(ada, rowOf(a), "stop")).status).toBe(200);
+    expect(await news(ada)).toEqual({ "Session one": true, "Session two": true, "Session beside": true });
+    expect((await post(ada, rowOf(a), "send", { text: "hello" })).status).toBe(200);
+    expect(await news(ada)).toEqual({ "Session one": false, "Session two": true, "Session beside": false });
+    await until(() => list.of("row").some((e) => e.row.id === rowOf(beside) && !e.row.device.new)); // open pages hear it for all of the computer
   });
+
+  test("is known without rows too, until HIC is removed from it", async () => {
+    const s = new Site();
+    const ada = s.person("Ada");
+    const a = await ada.pi("a", pc("a"));
+    a.leave();
+    await until(async () => (await ada.rows()).every((r) => !r.live));
+    expect((await ada.ask("DELETE", `/api/remote/${rowOf(a)}`)).status).toBe(200);
+    s.day = NEW_MS * 2;
+    const again = await ada.pi("a", pc("a"));
+    expect(await news(ada)).toEqual({ "Session a": false });
+    expect((await s.key(ada.key, "/v1/remote/device?id=a")).status).toBe(200);
+    await until(() => !again.live);
+    await ada.pi("a", pc("a"));
+    expect(await news(ada)).toEqual({ "Session a": true });
+  });
+
 });
 
 describe("replies", () => {
@@ -329,7 +341,7 @@ describe("replies", () => {
     const p = await ada.pi("one", { allowed: true });
     const page = await ada.page(rowOf(p));
     expect((await post(ada, rowOf(p), "send", { text: "/new" })).body).toEqual({ ok: true, ran: true });
-    await until(() => page.of("gone").at(-1)?.why === "closed");
+    await until(() => page.of("gone").at(-1)?.why === "new");
     await until(() => p.next?.live);
     pis.add(p.next!);
     const row = async (me: Person, id: string) => (await me.rows()).find((r) => r.id === id)!;
