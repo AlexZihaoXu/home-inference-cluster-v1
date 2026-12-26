@@ -2,7 +2,7 @@
 // nodes that HIC's page gets (flows.ts), so also of those that a conversation has kept. view.ts gives the roles their colors.
 
 import { mindOf, type Part } from "./look.ts";
-import type { TreeNode } from "./protocol.ts";
+import type { TreeNode } from "../../hic/src/protocol.ts";
 import { flowCount, short, span } from "./tell.ts";
 
 /** A line of it, and what it stands for. */

@@ -2,10 +2,11 @@
 // shared sessions and others. Only the message is sent, and which session it's from; the server keeps neither.
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type Access, askHic } from "./artifacts.ts";
-import type { Computer } from "./computer.ts";
-import { oneLine } from "./protocol.ts";
-import { hideSecrets } from "./secrets.ts";
+import { type Access, askHic } from "../../hic/src/ask.ts";
+import type { Computer } from "../../hic/src/computer.ts";
+import { joinHic, versionOf } from "../../hic/src/hub.ts";
+import { oneLine } from "../../hic/src/protocol.ts";
+import { hideSecrets } from "../../hic/src/secrets.ts";
 
 const LONGEST = 200;
 
@@ -47,6 +48,9 @@ const NOT_SENT: Record<string, string> = {
 const KINDS: Record<string, string> = {
   pi_question: "When pi asks a question or for permission, in a session shared with HIC", pi_done: "When pi is done after a minute or more, or stopped with an error, in a session shared with HIC", pi_message: "Your own messages, with notify",
 };
+
+const VERSION = versionOf(import.meta.url);
+export default (pi: ExtensionAPI): (() => boolean) => joinHic(pi, "notify", VERSION, (base) => new NotifyTools(pi, base));
 
 export interface NotifyOptions { computer: Computer; access: (c: ExtensionContext) => Promise<Access | undefined>; fetch?: typeof fetch }
 

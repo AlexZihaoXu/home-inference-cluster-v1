@@ -75,7 +75,7 @@ mock.module("@earendil-works/pi-tui", () => ({ Input, visibleWidth: (s: string) 
 export class FooterComponent { render(_width: number) { return ["~/shop", "0%", "● RC ON"]; } }
 mock.module("@earendil-works/pi-coding-agent", () => ({
   FooterComponent,
-  CONFIG_DIR_NAME: ".pi", VERSION: "1.0.0-test",
+  CONFIG_DIR_NAME: ".pi", VERSION: "1.0.0-test", getAgentDir: () => process.env.PI_CODING_AGENT_DIR,
   createCodemodeExtension: () => (pi: Json) => { pi.on("session_start", () => {}); pi.registerTool({ name: "codemode", execute: codemode.execute }); },
   parseFrontmatter: (t: string) => { const [, head, body] = /^---\n([^]*?)\n---\n?([^]*)$/.exec(t) ?? [, "", t]; return { frontmatter: (head ? Bun.YAML.parse(head!) : {}) ?? {}, body }; },
   SettingsManager: { inMemory: (s: Json) => s },

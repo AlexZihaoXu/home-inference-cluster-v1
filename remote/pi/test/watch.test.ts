@@ -2,10 +2,10 @@
 
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
-import { Programs, sleep, type Program } from "../hic/src/programs.ts";
+import { Programs, sleep, type Program } from "../hic-background/src/programs.ts";
 import type { Said } from "../hic/src/protocol.ts";
 import { Hider } from "../hic/src/secrets.ts";
-import { Cleaner, Watch } from "../hic/src/watch.ts";
+import { Cleaner, Watch } from "../hic-background/src/watch.ts";
 
 const until = async (f: () => unknown, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
 const all: Programs[] = [];

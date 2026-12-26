@@ -11,8 +11,8 @@ import type { Trees } from "./tree.ts";
 import type { Computer } from "./computer.ts";
 import { fit, loadOf, oneLine, OUT_BYTES, plain, webAddress, type Command, type Ended, type Facts, type Load, type State, type Todo } from "./protocol.ts";
 import type { Setup } from "./remove.ts";
+import type { Runs } from "./runs.ts";
 import { hideSecrets } from "./secrets.ts";
-import type { Watch } from "./watch.ts";
 
 /** A folder as people write it. */
 export const shortFolder = (f: string): string => { const h = homedir(); return f === h || (f.startsWith(h) && /^[\\/]/.test(f.slice(h.length))) ? `~${f.slice(h.length)}` : f; };
@@ -47,8 +47,8 @@ export interface Host {
 }
 export interface ShareOptions {
   setup: Setup; key: string; computer: Computer; feed: Feed; host: Host;
-  /** The commands in the background. */
-  watch: Watch;
+  /** The commands in the background, the helpers and the workflows. */
+  runs: Runs;
   /** The files of its folder. */
   browse: Browse; tree: Trees; finder: Finder;
   /** After /reload: nobody has to be told that it goes on. */
@@ -114,12 +114,12 @@ export class Share {
         return {
           t: "hello", v: 1, key: o.key, device: { id: device, name: oneLine(hostname(), 100), os: OS[process.platform] ?? process.platform },
           session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()), ...(o.after ? { after: o.after } : {}) },
-          ...state, facts, replies: true, can: ["name", "programs", "commands", "files", "browse", "tree", ...(this.o.watch.helpers ? ["agents", "steer"] : []), ...(o.host.interrupt ? ["interrupt"] : []), ...(o.host.line ? ["server"] : [])],
+          ...state, facts, replies: true, can: ["name", ...o.runs.can, "commands", "files", "browse", "tree", ...(o.host.interrupt ? ["interrupt"] : []), ...(o.host.line ? ["server"] : [])],
         };
       },
       hear: (m) => this.hear(m),
       up: (on) => this.connected(on),
-      lost: () => { o.feed.again(); o.watch.again(); o.browse.again(); o.tree.again(); },
+      lost: () => { o.feed.again(); o.runs.again(); o.browse.again(); o.tree.again(); },
       beat: (ms) => { this.slow = ms === null; if (ms !== null) this.ms = ms; o.host.changed(); },
     });
     this.first = setTimeout(() => { if (!this.up && !this.told) o.host.show(look.notReached()); }, 4000);
@@ -150,7 +150,7 @@ export class Share {
       this.gone = false;
       // It may have changed since the first message, before the server took anything.
       if (JSON.stringify(this.state()) !== this.stated) this.sayState();
-    } else { this.ms = undefined; this.pages = 0; this.loaded(undefined); this.o.feed.close(); this.o.watch.close(); this.unseen(); this.leave(); }
+    } else { this.ms = undefined; this.pages = 0; this.loaded(undefined); this.o.feed.close(); this.o.runs.close(); this.unseen(); this.leave(); }
     this.o.host.changed();
   }
 
@@ -171,12 +171,10 @@ export class Share {
   forget(): void { try { this.o.computer.forget(this.o.host.session.id); } catch { /* the file can't be written */ } }
 
   say(m: { t: string } & Record<string, unknown>): void { this.link.send(m); }
-  private state() { const n = this.o.host.now(); return { state: n.state, since: n.since, ...(n.ended ? { ended: n.ended } : {}), ...(n.room ? { room: true } : {}), running: this.o.watch.running }; }
+  private state() { const n = this.o.host.now(); return { state: n.state, since: n.since, ...(n.ended ? { ended: n.ended } : {}), ...(n.room ? { room: true } : {}), running: this.o.runs.running }; }
   sayState(): void { const s = this.state(); this.stated = JSON.stringify(s); this.say({ t: "state", ...s }); }
-  /** A command in the background began, ends or is over. */
-  sayPrograms(): void { if (JSON.stringify(this.state()) !== this.stated) this.sayState(); this.o.watch.changed(); }
-  /** The same of a helper: only that one works or doesn't is in the state. */
-  sayHelpers(): void { if (JSON.stringify(this.state()) !== this.stated) this.sayState(); }
+  /** A command in the background or a helper began, ends or is over: how many there are is in the state. */
+  sayRuns(): void { if (JSON.stringify(this.state()) !== this.stated) this.sayState(); }
   /** Only when one is different. */
   sayFacts(): void {
     const facts = this.facts(), now = JSON.stringify(facts);
@@ -217,7 +215,7 @@ export class Share {
   // ---- the server ----
 
   private hear(m: Heard): void {
-    const { host, feed, watch, browse, tree, finder } = this.o;
+    const { host, feed, runs, browse, tree, finder } = this.o;
     switch (m.t) {
       case "welcome": {
         clearTimeout(this.first);
@@ -234,11 +232,11 @@ export class Share {
         break;
       }
       case "no": if (m.code === "off") this.forget(); if (typeof m.retry !== "number") host.ended(look.refused(String(m.code))); break;
-      case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) { feed.view(m.viewer); watch.all(); this.sayCommands(true); this.sayWaits(true); this.sayTodos(true); } break;
-      case "look": if (typeof m.id === "string" && m.id.length <= 200) { if (m.path !== undefined) browse.look(m.id, m.path); else watch.look(m.id, m.program); } break;
+      case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) { feed.view(m.viewer); runs.tell(); this.sayCommands(true); this.sayWaits(true); this.sayTodos(true); } break;
+      case "look": if (typeof m.id === "string" && m.id.length <= 200) { if (m.path !== undefined) browse.look(m.id, m.path); else runs.look(m.id, m.program); } break;
       case "tree": if (typeof m.id === "string" && m.id.length <= 200) tree.look(m.id, m.open); break;
       case "find": if (typeof m.id === "string" && m.id.length <= 200) void this.find(m.id, m.words); break;
-      case "unlook": if (typeof m.id === "string") { watch.unlook(m.id); browse.unlook(m.id); tree.unlook(m.id); finder.unlook(m.id); } break;
+      case "unlook": if (typeof m.id === "string") { runs.unlook(m.id); browse.unlook(m.id); tree.unlook(m.id); finder.unlook(m.id); } break;
       case "close": if (typeof m.viewer === "string") feed.unview(m.viewer); break;
       case "watching": this.pages = typeof m.n === "number" && m.n > 0 ? Math.min(999, Math.floor(m.n)) : 0; host.changed(); break;
       case "server": this.loaded(loadOf(m)); host.changed(); break;
@@ -256,7 +254,7 @@ export class Share {
     if (m.t === "end") {
       // It's answered when it has ended, which can take some seconds.
       this.done(m.id);
-      void this.o.watch.end(m.program).catch(() => "stays").then((why) => this.ack(m, why));
+      void this.o.runs.end(m.program).catch(() => "stays").then((why) => this.ack(m, why));
       return;
     }
     if (m.t === "give") {
@@ -273,7 +271,7 @@ export class Share {
     if (m.t === "stop") host.stop();
     else if (m.t === "interrupt") host.interrupt?.();
     else if (m.t === "name") { const name = oneLine(m.text, 100); if (name) host.rename(name); else why = "empty"; }
-    else if (m.t === "tell") { const text = typeof m.text === "string" ? plain(m.text.slice(0, MESSAGE + 1)) : ""; why = text.trim() === "" ? "empty" : text.length > MESSAGE ? "long" : this.o.watch.write(m.program, text); }
+    else if (m.t === "tell") { const text = typeof m.text === "string" ? plain(m.text.slice(0, MESSAGE + 1)) : ""; why = text.trim() === "" ? "empty" : text.length > MESSAGE ? "long" : this.o.runs.write(m.program, text); }
     else if (m.t === "answer") why = host.answer(String(m.item), { ...(typeof m.choice === "number" ? { choice: m.choice } : {}), ...(typeof m.text === "string" ? { text: plain(m.text.slice(0, MESSAGE)) } : {}) });
     else if (typeof m.text !== "string" || m.text.length > MESSAGE) why = typeof m.text === "string" ? "long" : "empty";
     else {
@@ -328,7 +326,7 @@ export class Share {
     this.up = false;
     this.loaded(undefined);
     this.o.feed.close();
-    this.o.watch.close();
+    this.o.runs.close();
     this.unseen();
     return this.link.stop(why ? { t: "bye", why } : undefined);
   }

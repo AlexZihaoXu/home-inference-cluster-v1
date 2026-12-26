@@ -4,11 +4,12 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { baseOf } from "./base.ts";
 import { Pretend, usage, type Json } from "./pi.ts";
 import { Computer } from "../hic/src/computer.ts";
-const { Background, NEWS } = await import("../hic/src/background.ts");
-const { AgentTool } = await import("../hic/src/agent.ts");
-const tell = await import("../hic/src/tell.ts");
+const { NEWS } = await import("../hic/src/mailbox.ts"), { Background } = await import("../hic-background/src/background.ts");
+const { AgentTool } = await import("../hic-agents/src/agent.ts");
+const tell = await import("../hic-agents/src/tell.ts");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
@@ -32,14 +33,15 @@ function make(o: { mode?: string; tools?: string[]; other?: boolean; block?: (na
     ui: { theme: { fg: (_: string, t: string) => t }, setStatus: (_: string, t: string | undefined) => status.push(t), notify: (t: string) => notes.push(t), confirm: async (t: string) => { asked.push(t); return o.confirm === true; } },
   };
   const computer = new Computer(join(dir, "agent", "hic", "state.json"));
-  let b!: InstanceType<typeof Background>;
+  const base = baseOf(pi, { background: { count: () => b.programs.running().length, stop: (id: string) => b.stop(id) }, agents: { count: () => agents.helpers.running().length, stop: (id: string) => agents.stopById(id) } }), { mail, runs } = base;
   const states: string[] = [];
-  const agents = new AgentTool(pi as never, { computer, agentDir: join(dir, "agent"), post: (p) => b.post(p), there: () => b.registerStop(), changed: (h, s) => { if (s) { states.push(`${h.id} ${h.state}`); b.count(); } } });
-  b = new Background(pi as never, { after: () => 60_000, guide: "g", ready: () => true, helpers: { count: () => agents.helpers.running().length, stop: (id) => agents.stopById(id) } });
+  const agents = new AgentTool(pi as never, { computer, agentDir: join(dir, "agent"), post: (p) => mail.post(p), there: () => runs.offerStop(), changed: (h, s) => { if (s) { states.push(`${h.id} ${h.state}`); runs.count(); } } });
+  const b = new Background(pi as never, { computer: { background: () => 60_000 } as never, mail, guide: "g", there: () => runs.offerStop(), changed: () => runs.count() });
+  base.begin(ctx, o.reason ?? "startup");
   b.begin(ctx as never, o.reason ?? "startup");
   agents.begin(ctx as never, o.reason ?? "startup");
   agents.prompted({ contextFiles: [{ path: "/AGENTS.md", content: "rules" }], skills: [{ name: "theirs" }, { name: "artifacts" }], toolSnippets: { read: "Read files" }, toolGuidelines: { read: ["Read first"] } });
-  const close = async (reason: string) => { await agents.close(reason); await b.close(reason); };
+  const close = async (reason: string) => { await agents.close(reason); await b.close(reason); base.close(reason); };
   all.push({ close });
   let n = 0;
   const call = async (a: Json, more: { signal?: AbortSignal; update?: (r: Json) => void; name?: string } = {}): Promise<Json> => {

@@ -1,18 +1,18 @@
 // The pi side of commands in the background, with real programs and a pretend pi: its bash tool does here what pi's does with the
 // way it's given to run a command (the real one is tried in containers).
 
-import "./pi.ts";
+import { baseOf } from "./base.ts";
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Computer } from "../hic/src/computer.ts";
 import { Mapping } from "../hic/src/items.ts";
-import { sleep } from "../hic/src/programs.ts";
-import * as tell from "../hic/src/tell.ts";
+import { sleep } from "../hic-background/src/programs.ts";
+import * as tell from "../hic-background/src/tell.ts";
 
 type Json = Record<string, any>;
-const { Background, NEWS } = await import("../hic/src/background.ts");
+const { NEWS } = await import("../hic/src/mailbox.ts"), { Background } = await import("../hic-background/src/background.ts");
 
 const all: { close: () => Promise<void> }[] = [];
 afterEach(async () => { for (const x of all.splice(0)) await x.close(); });
@@ -24,12 +24,15 @@ function make(o: { after?: number | undefined; mode?: string; bash?: string; act
     sendMessage: (m: Json, how: Json) => sent.push({ m, o: how }), appendEntry: (customType: string, data: Json) => entries.push({ type: "custom", customType, data }),
   };
   const ctx: Json = { mode: o.mode ?? "tui", hasUI: true, cwd: tmpdir(), sessionManager: { getSessionId: () => o.session ?? "s1", getBranch: () => o.branch ?? [] }, ui: { theme: { fg: (_: string, t: string) => t }, setStatus: (_: string, t: string | undefined) => status.push(t), notify: (t: string) => notes.push(t) } };
-  const b = new Background(pi as never, { after: () => ("after" in o ? o.after : 60_000), guide: "/hic/skills/background-commands/SKILL.md", ready: () => true, ...(o.silent ? { silent: o.silent } : {}) });
+  const base = baseOf(pi, { background: { count: () => b.programs.running().length, stop: (id: string) => b.stop(id) } }), { mail, runs } = base;
+  const b = new Background(pi as never, { computer: { background: () => ("after" in o ? o.after : 60_000) } as never, mail, guide: "/hic/skills/background-commands/SKILL.md", there: () => runs.offerStop(), changed: () => runs.count(), ...(o.silent ? { silent: o.silent } : {}) });
+  base.begin(ctx, o.reason ?? "startup");
   b.begin(ctx as never, o.reason ?? "startup");
-  all.push({ close: () => b.close("quit") });
+  const close = async (reason: string) => { await b.close(reason); base.close(reason); };
+  all.push({ close: () => close("quit") });
   let n = 0;
   const call = async (name: string, a: Json, more: { signal?: AbortSignal; id?: string; update?: (r: Json) => void } = {}): Promise<Json> => { const r = await tools.get(name)!.execute(more.id ?? `call-${++n}`, a, more.signal, more.update, ctx); return { ...r, text: r.content[0].text }; };
-  return { b, tools, sent, entries, status, notes, call, bash: (command: string, a: Json = {}, more = {}) => call("bash", { command, ...a }, more) };
+  return { b, mail, close, tools, sent, entries, status, notes, call, bash: (command: string, a: Json = {}, more = {}) => call("bash", { command, ...a }, more) };
 }
 const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
 
@@ -121,17 +124,17 @@ test("stopping: by the model quietly, by the user with a word that doesn't wake 
 test("news that come while pi works are one message at the next chance; after Esc they don't wake it", async () => {
   const t = make();
   await Promise.all([1, 2].map(() => t.bash("sleep 1.8", { run_in_background: true })));
-  t.b.working(true);
+  t.mail.working(true);
   await until(() => t.b.programs.running().length === 0);
   await sleep(400);
   expect(t.sent).toEqual([]);
-  t.b.turn(true);
+  t.mail.turn(true);
   expect(t.sent).toEqual([]);
-  t.b.turn(false);
+  t.mail.turn(false);
   expect([t.sent.length, t.sent[0]!.m.details.ids.sort()]).toEqual([1, ["bg-1", "bg-2"]]);
   await t.bash("sleep 1.7", { run_in_background: true });
   await until(() => t.b.programs.running().length === 0);
-  t.b.working(false, true);
+  t.mail.working(false, true);
   expect(t.sent.at(-1)!.o).toEqual({ triggerTurn: false });
 }, 10_000);
 
@@ -220,12 +223,12 @@ test("ending a monitor, and what it watches: nothing more is said", async () => 
   const t = make();
   await t.bash("sleep 1.6; echo error; trap 'echo error at the end; exit' TERM; sleep 99 & wait", { run_in_background: true });
   await t.call("monitor", { task: "bg-1", pattern: "error" });
-  t.b.working(true);
+  t.mail.working(true);
   await sleep(700);
   expect((await t.call("task_stop", { id: "bg-2" })).text).toMatch(/^Ended the monitor bg-2\. bg-1 goes on running\. The one line is in \S+\/bg-2\.matches\.log$/);
   await t.call("monitor", { task: "bg-1", pattern: "error" });
   expect((await t.call("task_stop", { id: "bg-1" })).text).toEndWith("/bg-3.matches.log) on it ended with it.");
-  t.b.working(false);
+  t.mail.working(false);
   await sleep(1300);
   expect(t.sent).toEqual([]);
   await t.call("monitor", { command: "sleep 99" });
@@ -237,11 +240,11 @@ test("over /reload a monitor goes on; when pi closes it's named", async () => {
   const one = make();
   await one.bash("sleep 3; echo error; sleep 99", { run_in_background: true });
   await one.call("monitor", { task: "bg-1", pattern: "error" });
-  await one.b.close("reload");
+  await one.close("reload");
   const two = make({ reason: "reload" });
   await until(() => two.sent.length === 1);
   expect(two.sent[0]!.m.content).toContain('Monitor bg-2 on bg-1: 1 new line with "error"');
-  await two.b.close("quit");
+  await two.close("quit");
   expect(two.entries[0]!.data.programs.map((p: Json) => [p.id, p.command])).toEqual([["bg-1", "sleep 3; echo error; sleep 99"], ["bg-2", 'monitor of bg-1: "error"']]);
 }, 10_000);
 
@@ -280,7 +283,7 @@ test("closing ends all and keeps what it was; opened again it's said once, and t
   const t = make();
   await t.bash("npm() { sleep 99; }; npm run dev", { run_in_background: true });
   const p = t.b.programs.running()[0]!;
-  await t.b.close("quit");
+  await t.close("quit");
   expect([p.why, () => process.kill(p.child.pid!, 0)]).toEqual(["closed", expect.any(Function)]);
   expect(t.entries).toEqual([{ type: "custom", customType: "hic-background-closed", data: { programs: [{ id: "bg-1", command: "npm() { sleep 99; }; npm run dev" }] } }]);
   const old = [{ type: "message", message: { role: "toolResult", details: { background: { id: "bg-4" } } } }, ...t.entries], again = make({ branch: old });
@@ -292,21 +295,21 @@ test("closing ends all and keeps what it was; opened again it's said once, and t
 test("over /reload all goes on with its news; another session ends it", async () => {
   const one = make();
   await one.bash("sleep 2; echo done", { run_in_background: true });
-  await one.b.close("reload");
+  await one.close("reload");
   const two = make({ reason: "reload" });
   expect(two.status.at(-1)).toBe("1 running (/ps)");
   await until(() => two.sent.length === 1);
   expect(two.sent[0]!.m.content).toContain("Background command bg-1 ended with exit code 0");
   await two.bash("sleep 99", { run_in_background: true });
   const p = two.b.programs.running()[0]!;
-  await two.b.close("reload");
+  await two.close("reload");
   const three = make({ reason: "reload", session: "s2" });
   await until(() => p.ended !== undefined);
   expect([p.why, three.sent]).toEqual(["closed", []]);
 }, 10_000);
 
-test("it stays off in helpers, when it's switched off, without bash, and beside another package's bash", () => {
-  for (const o of [{ mode: "print" }, { mode: "json" }, { after: undefined }, { active: ["read"] }]) expect([o, make(o).tools.size]).toEqual([o, 0]);
+test("it stays off when it's switched off, without bash, and beside another package's bash", () => {
+  for (const o of [{ after: undefined }, { active: ["read"] }]) expect([o, make(o).tools.size]).toEqual([o, 0]);
   const other = [make({ bash: "npm:pi-other" }), make({ bash: "npm:pi-other" })];
   expect(other.map((x) => [x.tools.size, x.notes.length])).toEqual([[0, 1], [0, 0]]);
   expect(other[0]!.notes[0]).toStartWith("○ Commands in the background are off");

@@ -4,7 +4,7 @@
 // all of it before the tool `workflow` is offered (docs/workflows.md).
 
 import * as installed from "@earendil-works/pi-coding-agent";
-import { oneLine } from "./protocol.ts";
+import { oneLine } from "../../hic/src/protocol.ts";
 
 type Json = Record<string, any>;
 /** What a script asks for. */

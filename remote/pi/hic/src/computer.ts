@@ -5,7 +5,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, homedir, hostname, totalmem } from "node:os";
 import { dirname } from "node:path";
-import { AT_ONCE, MOST_AT_ONCE } from "./helpers.ts";
+
+/** So many helpers work at once, unless the user chose another number (`/hic helpers 6`): with more, all of them are slower (INF-18). At most `MOST_AT_ONCE`, as a key of HIC may
+ * have 10 requests at the same time, and pi needs one itself. */
+export const AT_ONCE = 3, MOST_AT_ONCE = 8;
 
 /** `person`: whose HIC it was, by the server's number of them; "" when it was never reached. */
 export interface Shared { id: string; server: string; person: string }

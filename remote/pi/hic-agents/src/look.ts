@@ -1,0 +1,103 @@
+// What people see in the terminal of helpers and workflows. The words that all parts share: hic/src/look.ts.
+
+import { dim, many, muted, newsBlock, notNow, part, row, text, type Block, type Part } from "../../hic/src/look.ts";
+import { oneLine, type Item, type TreeNode } from "../../hic/src/protocol.ts";
+import { countOf, flowOver, partNow, type Flow, type FlowCopy, type Part as FlowPart } from "./flows.ts";
+import { isOver, type Helper, type HelperState } from "./helpers.ts";
+import { effort, flowCount, flowEffort, short, span, taskOf, tokens } from "./tell.ts";
+
+export * from "../../hic/src/look.ts";
+
+// ---- helpers ----
+
+/** "NemoChonk Nano (high)" */
+export const mindOf = (m: { model?: string | undefined; level?: string | undefined } | undefined): string => (m?.model ? `${m.model}${m.level ? ` (${m.level})` : ""}` : "");
+/** What the user reads of how much one did; the model gets it without what thinks in it (tell.ts). */
+export const much = (h: Helper, read?: number): string => [mindOf(h.mind), effort(h, undefined, read), h.speed && `${h.speed} tok/s`].filter(Boolean).join(", ");
+/** One as it's kept in the result of its step: what is drawn of it, also when the session is opened again. */
+export interface Drawn { id: string; name?: string; state: HelperState; effort: string; now?: string; trail: { step: string; failed?: true }[]; error?: string; line?: string }
+export const drawn = (h: Helper, line?: string): Drawn => ({
+  id: h.id, ...(h.name ? { name: h.name } : {}), state: h.state, effort: h.state === "waiting" ? mindOf(h.mind) : much(h), ...(h.now ? { now: stepLine(h.now) } : {}), trail: h.trail.map((t) => ({ step: stepLine(t), ...(t.failed ? { failed: true as const } : {}) })), ...(h.error ? { error: h.error } : {}), ...(line ? { line } : {}),
+});
+const stepLine = (s: { name: string; what: string }) => oneLine(`${s.name} ${s.what}`, 200);
+const helperMark = (state: HelperState): Part => (state === "done" ? part("success", "✓") : state === "failed" ? part("error", "✗") : state === "running" ? part("success", "●") : part("muted", "○"));
+/** One line, however long the step is. */
+const helperNow = (h: Pick<Drawn, "state" | "now">, room = 68) => short(h.state === "waiting" ? "Waits for its turn" : h.state === "stopping" ? "Stopping…" : (h.now ?? "Thinking"), room);
+const helperEnd = (h: Pick<Drawn, "state" | "effort" | "error">) => (h.state === "done" ? `Done: ${h.effort}` : h.state === "failed" ? `Failed: ${short(h.error ?? "", 200)} (${h.effort})` : `Stopped: ${h.effort}`);
+/** The call: which kind, and its task, whole when it's opened. */
+export const agentCall = (a: { prompt?: unknown; agent?: unknown; id?: unknown; fork?: unknown }, open: boolean): Block => {
+  const who = oneLine(a.id, 20) || oneLine(a.agent, 40) || (a.fork === true ? "branch" : ""), prompt = typeof a.prompt === "string" ? a.prompt : "";
+  return [row(part("text", "agent", true), ...(who ? [part("accent", ` ${who}`)] : []), ...(open ? [] : [part("text", ` ${oneLine(prompt, 120)}`)])), ...(open ? prompt.trim().split("\n").map((l) => (l.trim() ? text(l) : null)) : [])];
+};
+/** Its result: a line or two; opened, its last steps and what it gave back. */
+export function agentResult(d: Drawn, open: boolean, answer: string): Block {
+  const said = answer.replace(/\n\n\[Helper a\d+: [^\n]*\]$/, "").trim(); // the last line is for the model, and above in short
+  const steps: Block = d.trail.map((t) => ({ mark: part(t.failed ? "error" : "dim", t.failed ? "✗" : "-"), parts: [part("dim", t.step)] }));
+  const over = isOver(d), head: Block = d.line ? newsBlock([d.line]) : over ? [{ mark: helperMark(d.state), parts: [part("muted", `${helperEnd(d)} (${d.id})`)] }] : [{ mark: helperMark(d.state), parts: [part("muted", helperNow(d))] }, dim(d.state === "waiting" && !d.effort ? d.id : `${d.id}: ${d.effort}`)];
+  if (!open) return head;
+  return [...(over && steps.length > 0 ? [...steps, null] : steps), ...head, ...(over && said ? [null, ...said.split("\n").map((l) => (l.trim() ? text(l) : null))] : [])];
+}
+export const helperLine = (h: Helper): string => (h.state === "waiting" ? `○ Waits for its turn, in the background as ${h.id} (/ps)` : `● Works in the background as ${h.id} (/ps)`);
+export const helperTold = (h: Helper): string => `○ Told ${h.id}: ${h.state === "waiting" ? "it reads it when its turn comes" : "it reads it after this step"} (/ps)`;
+export const helperMoved = (h: Helper): string => `○ Goes on in the background as ${h.id}, so that pi reads your message (/ps)`;
+export const helperSaid = (h: Helper): string => `${helperMark(h.state).text} ${h.id}, ${taskOf(h, 60)}: ${helperEnd(drawn(h)).replace(/^./, (l) => l.toLowerCase())}`;
+export const helpersClosedLines = (all: readonly { id: string; task: string }[]): string[] => all.map((h) => `○ ${h.id}, ${oneLine(h.task, 60)}: stopped when pi closed`);
+/** Two rows in /ps, as a command has them. */
+export const helperRow = (h: Helper, chosen: boolean, room: number, did = much(h)): Part[][] => [
+  [part("accent", chosen ? "→ " : "  "), helperMark(h.state), part("muted", ` ${h.id.padEnd(5)} `), part(chosen ? "accent" : "text", taskOf(h, room))],
+  [part("muted", `${" ".repeat(10)}${isOver(h) ? short(helperEnd(drawn(h)), room) : h.state === "waiting" ? short([helperNow(drawn(h)), mindOf(h.mind)].filter(Boolean).join(": "), room) : short(`${did}: ${helperNow(drawn(h))}`, room)}`)],
+];
+export const oneHelper = (h: Helper, up: number, room = 60, did = much(h)): Block => [{ mark: helperMark(h.state), parts: [part("muted", `${h.id}  `), part("text", taskOf(h, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : isOver(h) ? helperEnd(drawn(h)) : h.state === "waiting" ? [helperNow(drawn(h)), mindOf(h.mind)].filter(Boolean).join(": ") : `Works: ${did}`), ...(h.name ? [dim(h.name)] : [])];
+/** What it did, as text: for /ps. */
+export function stepsText(items: readonly Item[]): string {
+  return items.flatMap((i, n) => {
+    switch (i.kind) {
+      case "user": return [...(n > 0 ? [""] : []), `${i.waits ? "Not read" : n > 0 ? "Told" : "Task"}: ${i.text}`, ""];
+      case "text": return [i.text.trim(), ""];
+      case "note": return [i.text, ""];
+      case "tool": return [`${i.state === "error" ? "✗" : i.state === "ok" ? "✓" : "●"} ${stepLine(i)}`];
+      default: return [];
+    }
+  }).join("\n");
+}
+export const otherAgent = (): Block => [notNow("Helpers of HIC are off"), muted("Another package has its own tool named agent, which stays as it is")];
+export const askKinds = (folder: string, names: readonly string[]): { title: string; text: string } => ({
+  title: "Use this project's own kinds of helpers?",
+  text: `The files in ${folder} say what these helpers are told and which tools they have: ${names.map((n) => oneLine(n, 40)).slice(0, 12).join(", ")}${names.length > 12 ? `, and ${names.length - 12} more` : ""}. Whoever wrote the project wrote them. You're asked again when one of them changes.`,
+});
+
+// ---- workflows ----
+
+const flowEnd = (f: Flow) => (f.state === "done" ? `Done: ${flowEffort(f)}${f.failures.length > 0 ? `, ${f.failures.length} without a result` : ""}` : f.state === "failed" ? `Failed: ${short(f.error ?? "", 200)} (${flowEffort(f)})` : `Stopped: ${flowEffort(f)}`);
+/** "Check: 4 done, 3 running, 2 waiting, 2 min" */
+export const flowNow = (f: Flow, now = Date.now()): string => (f.state === "stopping" ? "Stopping…" : `${f.phase ? `${short(f.phase, 40)}: ` : ""}${flowCount(countOf(f))}, ${span(now - f.started)}`);
+/** The status line, while one runs. */
+export const flowStatus = (f: Flow): Part[] => [part("muted", `workflow ${flowNow(f)}`), part("dim", " (/ps)")];
+export const flowCall = (name: string, script: string, open: boolean): Block => [row(part("text", "workflow", true), part("text", ` ${name}`)), ...(open ? script.trim().split("\n").map((l) => (l.trim() ? dim(l) : null)) : [])];
+/** The line above its tree, which has the numbers. */
+export const flowHead = (f: Flow): Part[] => [helperMark(f.state), part("muted", ` ${flowOver(f) ? flowEnd(f) : f.state === "stopping" || countOf(f).total === 0 ? flowNow(f) : `Works: ${span(Date.now() - f.started)}`} (${f.id})`), ...(flowOver(f) ? [] : [part("dim", " (/ps)")])];
+export const flowLine = (f: Flow): string => `● Works in the background as ${f.id} (/ps)`;
+export const flowSaid = (f: Flow): string => `${helperMark(f.state).text} ${f.id}, ${short(f.title, 60)}: ${flowEnd(f).replace(/^./, (l) => l.toLowerCase())}`;
+export const flowClosed = (f: FlowCopy): string => `○ ${f.id}, ${oneLine(f.title, 60)}: stopped when pi closed, ${f.count.done} of ${f.count.total} helpers were done`;
+export const flowStuck = (f: Flow): string => `○ The script of ${f.id} is still computing and can't be interrupted. It uses one processor core until it's finished, or until you close pi`;
+export const flowRow = (f: Flow, chosen: boolean, room: number): Part[][] => [
+  [part("accent", chosen ? "→ " : "  "), helperMark(f.state), part("muted", ` ${f.id.padEnd(5)} `), part(chosen ? "accent" : "text", short(f.title, room))],
+  [part("muted", `${" ".repeat(10)}${short(flowOver(f) ? flowEnd(f) : flowNow(f), room)}`)],
+];
+export const oneFlow = (f: Flow, up: number, room = 60): Block => [{ mark: helperMark(f.state), parts: [part("muted", `${f.id}  `), part("text", short(f.title, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : flowOver(f) ? flowEnd(f) : flowNow(f))];
+/** One of its helpers in a line. */
+export function partLine(x: FlowPart): string {
+  const p = partNow(x), now = p.helper?.now, much = `${many(p.steps, "step")}, ${span(p.ms)}${p.speed ? `, ${p.speed} tok/s` : ""}`, mind = mindOf(p.mind);
+  return `${helperMark(p.state).text} ${p.label}${mind && `, ${mind}`}${p.state === "waiting" ? "" : p.state === "running" ? `: ${now ? stepLine(now) : "thinking"} (${much})` : p.error ? `: ${short(p.error, 200)}` : `: ${much}`}`;
+}
+/** All that happened in it, as text: for /ps. */
+/** A helper of a workflow, opened: also one that this pi only knows from its tree. */
+export const oneNode = (n: TreeNode, up: number, room = 60): Block => [{ mark: helperMark(n.state), parts: [part("muted", n.helper ? `${n.helper}  ` : ""), part("text", short(n.title, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : `${n.state === "waiting" ? "Waits for its turn" : n.state === "running" ? "Works" : n.state === "stopping" ? "Stopping…" : n.state === "done" ? "Done" : n.state === "failed" ? "Failed" : "Stopped"}${n.steps === undefined ? "" : `: ${n.steps} ${n.steps === 1 ? "step" : "steps"}, ${span(n.ms ?? 0)}${n.tokens ? `, ${tokens(n.tokens)} tokens` : ""}${n.speed ? `, ${n.speed} tok/s` : ""}`}`), ...(n.model ? [dim(mindOf(n))] : []), ...(n.error && n.error !== "stopped" ? [muted(n.error)] : [])];
+export const notBegun = (): Block => [muted("It has done nothing yet: it waits for its turn."), muted("/hic helpers changes how many work at once.")];
+export const stepsGone = (): Block => [muted("Its steps aren't kept any more.")];
+export const flowText = (f: Flow): string => [
+  ...f.events.flatMap((e, i) => ("phase" in e ? [...(i > 0 ? [""] : []), e.phase] : "log" in e ? [`- ${e.log}`] : [partLine(e.part)])),
+  ...(f.failures.length > 0 ? ["", "Without a result:", ...f.failures.map((x) => `✗ ${x}`)] : []), ...(f.result !== undefined ? ["", "Result:", f.result] : f.error ? ["", f.error] : []),
+].join("\n");
+export const otherWorkflow = (): Block => [notNow("Workflows of HIC are off"), muted("Another package has its own tool named workflow, which stays as it is")];
+export const noWorkflow = (): Block => [notNow("Workflows are off: they don't work with this version of pi. All else of HIC does")];

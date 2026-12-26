@@ -9,16 +9,16 @@ import {
   type ExtensionAPI, type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Kinds, type Kind } from "./agents.ts";
-import { NEWS, type Post, type Said } from "./background.ts";
-import type { Computer } from "./computer.ts";
+import { NEWS, type Post, type Said } from "../../hic/src/mailbox.ts";
+import type { Computer } from "../../hic/src/computer.ts";
 import { Helpers, isOver, type HandedHelpers, type Helper, type Mind, type Order, type Session, type Told } from "./helpers.ts";
-import type { Entry } from "./items.ts";
+import type { Entry } from "../../hic/src/items.ts";
 import * as look from "./look.ts";
-import { oneLine } from "./protocol.ts";
+import { oneLine } from "../../hic/src/protocol.ts";
 import * as tell from "./tell.ts";
 import { SEARCH } from "./search.ts";
-import { shortFolder } from "./share.ts";
-import { blockView, type Theme } from "./view.ts";
+import { shortFolder } from "../../hic/src/share.ts";
+import { blockView, type Theme } from "../../hic/src/view.ts";
 
 const NAME = "agent";
 /** What a helper doesn't get: ours for the main session, those that begin other agents or run other tools, and those that ask the user. */
@@ -58,7 +58,7 @@ export interface Wanted extends Pick<Order, "prompt" | "call" | "label" | "workf
 
 export interface AgentOptions {
   computer: Computer; agentDir: string;
-  /** Tells pi that one is over (background.ts). */
+  /** Tells pi that one is over (mailbox.ts). */
   post: (p: Post) => void;
   /** Our tools are there: so is task_stop. */
   there: () => void;

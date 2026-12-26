@@ -8,7 +8,7 @@ A chat's files are something else: they belong to the chat, are drafts, and go w
 |---|---|
 | `web/server/src/artifacts/` | tables, limits, the chat's tools, the addresses for the page and for keys |
 | `web/ui/src/artifacts/` | the page `/artifacts`, the button with the list beside a chat, the viewer, the card in a reply, "Save to artifacts" |
-| `remote/pi/hic/src/artifacts.ts` | pi's tool `artifact`; its details for pi are in `remote/pi/hic-artifacts/skills/artifacts/` |
+| `remote/pi/hic-artifacts/src/artifacts.ts` | pi's tool `artifact`; its details for pi are in `remote/pi/hic-artifacts/skills/artifacts/` |
 | `web/server/src/tool-docs/artifacts.md` | what the chat's model is told |
 
 ## Where they are

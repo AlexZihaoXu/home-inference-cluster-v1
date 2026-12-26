@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import "./pi.ts";
+import * as agents from "../hic-agents/src/look.ts";
+import * as background from "../hic-background/src/look.ts";
 import * as look from "../hic/src/look.ts";
-import type { Program } from "../hic/src/programs.ts";
+import type { Program } from "../hic-background/src/programs.ts";
 import type { Plan } from "../hic/src/remove.ts";
 import type { Load } from "../hic/src/protocol.ts";
 
@@ -15,7 +17,7 @@ const plan: Plan = {
 };
 const program = (more: Partial<Program> = {}): Program => ({ id: "bg-1", command: "npm run dev -- --host", cwd: "/", started: 0, how: "asked", log: "/tmp/hic-bg-Ab12Cd/bg-1.log", child: undefined as never, ...more });
 const blocks: Record<string, look.Block> = {
-  ps: look.psTitle(), nothing: look.nothingRuns(), silent: look.noOutput(), problem: look.problem("bg-1 couldn't be stopped"), more: look.moreOf(1, 2), otherBash: look.otherBash(), otherAgent: look.otherAgent(), psBoth: look.psTitle(true), one: look.oneProgram(program({ ended: 41_000, why: "exit", code: 0 }), 3), someone: look.otherPerson("Sam"),
+  ps: look.psTitle({ commands: true, helpers: false }), psHelpers: look.psTitle({ commands: false, helpers: true }), nothing: look.nothingRuns({ commands: true, helpers: true }), silent: look.noOutput(), problem: look.problem("bg-1 couldn't be stopped"), more: look.moreOf(1, 2), otherBash: background.otherBash(), otherAgent: agents.otherAgent(), psBoth: look.psTitle({ commands: true, helpers: true }), one: background.oneProgram(program({ ended: 41_000, why: "exit", code: 0 }), 3), someone: look.otherPerson("Sam"),
   first: look.sharing(url, "Sam"), bare: look.sharing(url, ""), notShared: look.notShared(), cantWrite: look.cantWrite("/a/state.json"),
   notReached: look.notReached(), stopped: look.stopped(), stoppedThere: look.stoppedThere(), elsewhere: look.removedElsewhere(), notSetUp: look.notSetUp(), noKey: look.noKey(host), other: look.otherServer(host), write: look.cantWrite("/a/hic/state.json"),
   ...Object.fromEntries(["key", "version", "limit", "busy", "off", "what"].map((c) => [c, look.refused(c)])), from: look.fromHic(), answered: look.answeredThere("In Redis"), halted: look.stoppedByHic(), removed: look.removed(plan, "all", [], true), plugin: look.removed({ ...plan, files: [] }, "plugin", [], false),
@@ -70,11 +72,11 @@ test("the dialog of removing says it all, with the newest copies by name", () =>
 
 test("a command in the background: how it is, in one line of the conversation and two of the list", () => {
   const over = { ended: 170_000 } as const, now = 200_000;
-  expect([program(), program({ wrote: 195_000, how: "left" }), program({ stopping: "stopped" }), program({ ...over, why: "exit", code: 0 }), program({ ...over, why: "exit", code: 1 }), program({ ...over, why: "stopped", code: 143 }), program({ ...over, why: "time", code: 137 })].map((p) => look.stateOf(p, now))).toEqual([
+  expect([program(), program({ wrote: 195_000, how: "left" }), program({ stopping: "stopped" }), program({ ...over, why: "exit", code: 0 }), program({ ...over, why: "exit", code: 1 }), program({ ...over, why: "stopped", code: 143 }), program({ ...over, why: "time", code: 137 })].map((p) => background.stateOf(p, now))).toEqual([
     "Running for 3 min, no output yet", "Running for 3 min, last output 5 s ago, left behind by a command", "Stopping…", "Done after 3 min", "Failed after 3 min, exit code 1", "Stopped after 3 min", "Ended after 3 min, its time was up"]);
-  expect(look.newsLine("ended", program({ ...over, why: "exit", code: 1, command: "npm test\necho x" }))).toBe("✗ bg-1, npm test …: failed after 3 min, exit code 1");
+  expect(background.newsLine("ended", program({ ...over, why: "exit", code: 1, command: "npm test\necho x" }))).toBe("✗ bg-1, npm test …: failed after 3 min, exit code 1");
   expect(look.newsBlock(["✗ a", "✓ b", "○ c"]).map((r) => r!.mark!.role)).toEqual(["error", "success", "warning"]);
-  const rows = look.programRow(program({ ...over, why: "exit", code: 0 }), true, 12).map((r) => r.map((p) => p.text).join(""));
+  const rows = background.programRow(program({ ...over, why: "exit", code: 0 }), true, 12).map((r) => r.map((p) => p.text).join(""));
   expect(rows).toEqual(["→ ✓ bg-1  npm run dev…", "          Done after 3 min"]);
 });
 

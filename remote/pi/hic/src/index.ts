@@ -5,38 +5,29 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { AgentTool } from "./agent.ts";
-import { MOST_AT_ONCE } from "./helpers.ts";
-import { ArtifactTool } from "./artifacts.ts";
-import { Background, NEWS, type Said } from "./background.ts";
 import { Feed, isWhole } from "./feed.ts";
 import { isImage, note, type Saved } from "./files.ts";
 import { MARK, textOf, type Entry, type Mark, type Message, type Result } from "./items.ts";
 import * as look from "./look.ts";
 import { Coming, Commands, wholeNames, type Suggests } from "./commands.ts";
-import { NotifyTools } from "./notify.ts";
 import { Browse } from "./browse.ts";
 import { Finder } from "./find.ts";
-import { flowOver, isFlow, treeOf, type Flow } from "./flows.ts";
 import { Footer } from "./footer.ts";
-import { Follow } from "./follow.ts";
 import { Glide } from "./glide.ts";
 import { ServerLoad } from "./load.ts";
-import { tokens } from "./tell.ts";
 import { Trees } from "./tree.ts";
-import { Computer } from "./computer.ts";
+import { Computer, MOST_AT_ONCE } from "./computer.ts";
+import { gather, versionOf, type Parts } from "./hub.ts";
+import { Mailbox } from "./mailbox.ts";
 import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
 import { provide } from "./provider.ts";
-import { isHelper, psView, type Shown } from "./ps.ts";
+import { openPs } from "./ps.ts";
 import { Questions } from "./questions.ts";
 import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from "./remove.ts";
+import { Runs } from "./runs.ts";
 import { Share, type Now } from "./share.ts";
-import { TodoList } from "./todo.ts";
 import { Waiting, without } from "./waiting.ts";
-import { Watch } from "./watch.ts";
-import { shortTree } from "./treeview.ts";
-import { WorkflowTool } from "./workflow.ts";
-import { blockView, linesView, dialogView, draw, type Theme } from "./view.ts";
+import { blockView, dialogView, draw, type Theme } from "./view.ts";
 
 /** What /reload would lose: the module is loaded again, the process stays. */
 interface Handover { session: string; at: number; ms: Map<string, number>; questions: ItemOf<"question">[] }
@@ -46,7 +37,7 @@ const box = globalThis as unknown as Record<symbol, Handover | undefined>;
 /** A message from HIC, as it came. */
 interface FromHic { text: string; files?: Saved[] }
 interface Renewal { session: string; at: number; server: string; person: string }
-const RENEWAL = Symbol.for("hic.remote.renewal");
+const RENEWAL = Symbol.for("hic.remote.renewal"), VERSION = versionOf(import.meta.url);
 const next = globalThis as unknown as Record<symbol, Renewal | undefined>;
 
 export default async function (pi: ExtensionAPI): Promise<void> {
@@ -193,7 +184,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     });
     questions.wrap(c.ui as never);
     share = new Share({
-      setup, key, computer, feed: f, watch, browse, tree, finder, quiet: over !== undefined, again, ...(after ? { after } : {}),
+      setup, key, computer, feed: f, runs, browse, tree, finder, quiet: over !== undefined, again, ...(after ? { after } : {}),
       host: {
         session: { id: c.sessionManager.getSessionId(), name: () => pi.getSessionName() ?? "", folder: c.cwd },
         now,
@@ -211,7 +202,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           share?.sayWaits();
           return undefined;
         },
-        todos: () => todo.list,
+        todos: () => parts.todos?.list ?? [],
         waits: () => [...next, ...coming.waits(), ...held.waits()].map((m) => ({ text: m.text, files: (m.files ?? []).map((f) => f.name) })),
         run, commands: () => commands.list(hidden),
         answer: (item, a) => (questions ? questions.answer(item, a) : "answered"),
@@ -312,9 +303,8 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (!pick || pick === "no") return;
     show(undefined);
     await end("off");
-    await workflows.stopAll();
-    await agents.helpers.stopAll("closed");
-    await background.programs.stopAll("stopped");
+    await parts.agents?.stopAll();
+    await parts.background?.stopAll();
     await tellServer(plan);
     const what = pick === "plugin" ? "plugin" : "all", problems = carryOut(plan, what, pick === "all");
     const block = look.removed(plan, what, problems, pick === "keep-copies"), ui = c.ui, tui = c.mode === "tui";
@@ -332,15 +322,14 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (!asked && Number.isNaN(n)) return;
     if (!Number.isInteger(n) || n < 1 || n > MOST_AT_ONCE) { show(look.helpersNumber(MOST_AT_ONCE)); return; }
     try { computer.setAtOnce(n); } catch { show(look.cantWrite(computer.file, "This setting")); return; }
-    agents.helpers.next();
-    workflows.more();
+    parts.agents?.more();
     show(look.helpersSet(n));
   }
 
   const HIC = [{ value: "helpers", label: "helpers", description: "How many helpers work at once: /hic helpers 6" }, { value: "remove", label: "remove", description: "Remove HIC from pi" }];
-  pi.registerCommand("hic", {
-    description: "HIC on this computer: sharing, how many helpers work at once, remove",
-    getArgumentCompletions: (prefix: string) => { const all = HIC.filter((x) => x.value.startsWith(prefix)); return all.length > 0 ? all : null; },
+  const offerHic = () => pi.registerCommand("hic", {
+    description: look.aboutHic(parts.agents !== undefined),
+    getArgumentCompletions: (prefix: string) => { const all = HIC.filter((x) => x.value.startsWith(prefix) && (x.value !== "helpers" || parts.agents)); return all.length > 0 ? all : null; },
     handler: async (args: string, c: ExtensionCommandContext) => {
       ctx = c;
       if (gone()) return;
@@ -352,10 +341,10 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       }
       if (args.trim().toLowerCase() === "remove") { await remove(c); return; }
       const helpers = /^helpers?(?:\s+(.*))?$/i.exec(args.trim());
-      if (helpers) { await atOnce(c, helpers[1] ?? ""); return; }
+      if (helpers && parts.agents) { await atOnce(c, helpers[1] ?? ""); return; }
       const setup = readSetup(folder);
       if (!setup) { show(look.notSetUp()); return; }
-      const pick = await choose(c, look.hicDialog({ provider: setup.provider, shared: share !== undefined, up: share?.up ?? false, pages: share?.pages ?? 0, ms: share?.ms, helpers: agents.on ? computer.atOnce() : undefined }));
+      const pick = await choose(c, look.hicDialog({ provider: setup.provider, shared: share !== undefined, up: share?.up ?? false, pages: share?.pages ?? 0, ms: share?.ms, helpers: parts.agents?.on ? computer.atOnce() : undefined }));
       if (pick === "helpers") await atOnce(c, "");
       if (pick === "share" && !share) { show(undefined); await start(c); }
       if (pick === "stop" && share) stop();
@@ -369,93 +358,23 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     return block ? (blockView(block, theme as unknown as Theme, 1, false) as never) : undefined;
   });
 
-  // ---- commands in the background, shared or not ----
+  // ---- the parts, shared or not ----
 
-  const agents = new AgentTool(pi, { computer, agentDir, ours: () => here?.provider, post: (p) => background.post(p), there: () => background.registerStop(), changed: (h, state) => { if (state) { background.count(); share?.sayHelpers(); } follow.changed(h, state); if (h.workflow) workflows.helperChanged(h, state); } });
-  /** Without the full screen, a line that changes above what is on the screen makes pi write everything again and clear the terminal's scrollback:
-   * the tree of a workflow is above the editor then. */
-  const regular = (): boolean => { const said = /--tui-mode[ =](\w+)/.exec(process.argv.join(" "))?.[1]; try { return (said ?? (pi as unknown as { getSettings(): { tuiMode?: string } }).getSettings().tuiMode) === "regular"; } catch { return false; } };
-  const workflows = new WorkflowTool(pi, { computer, agents, post: (p) => background.post(p), changed: (f, state) => { if (state) { background.count(); share?.sayHelpers(); } flowStatus(f); follow.changed(f, state); }, secrets: () => hidden, above: regular });
-  const background = new Background(pi, {
-    after: () => computer.background(), guide: join(dirname(folder), "hic-background", "skills", "background-commands", "SKILL.md").replaceAll("\\", "/"), ready: () => !compacting,
-    changed: () => share?.sayPrograms(),
-    // A workflow has a line of its own.
-    helpers: { count: () => agents.helpers.running().filter((h) => !h.workflow).length, stop: (id) => workflows.stopById(id) ?? agents.stopById(id) },
-  });
-  const follow = new Follow({ helpers: agents.helpers, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, itemOf: (call) => feed?.itemOf(call), stop: (h) => agents.stopByUser(h), write: (h, text) => agents.tellByUser(h, text, "hic"), flows: () => workflows.list(), stopFlow: (f) => workflows.stopByUser(f), kept: (id) => workflows.steps(id) });
-  const watch = new Watch({ programs: background.programs, say: (m) => share?.say(m), open: () => feed?.open === true, secrets: () => hidden, stop: (p) => background.stopByUser(p), follow, helpers: () => agents.on });
+  const parts: Parts = {}, say = (m: Parameters<Share["say"]>[0]) => share?.say(m), mail = new Mailbox(pi, () => !compacting), runs = new Runs(pi, parts, say);
+  const can = (): look.Can => ({ commands: parts.background !== undefined, helpers: parts.agents !== undefined });
+  const base = {
+    v: VERSION, parts, computer, agentDir, mail, runs, say,
+    ours: () => here?.provider, access: async (c: ExtensionContext) => { const a = await access(c); return Array.isArray(a) ? undefined : a; }, secrets: () => hidden,
+    open: () => feed?.open === true, itemOf: (call: string) => feed?.itemOf(call),
+    ran: safe(() => { runs.count(); share?.sayRuns(); }), listed: safe(() => share?.sayTodos()),
+    joined: () => { offerHic(); if (can().commands || can().helpers) offerPs(); },
+  };
   const browse = new Browse({ root: () => ctx!.cwd, say: (m) => share?.say(m), secrets: () => hidden });
   const tree = new Trees({ root: () => ctx!.cwd, say: (m) => share?.say(m) }), finder = new Finder({ root: () => ctx!.cwd });
-  let flowTick: ReturnType<typeof setInterval> | undefined, flowSaid = "", flowWidget: (() => void) | undefined;
-  /** How far it is, while one runs. */
-  const flowStatus = safe((f: Flow) => {
-    const draw = safe(() => {
-      const above = flowWidget !== undefined || (!flowOver(f) && regular());
-      if (above && ctx) {
-        if (flowOver(f)) { clearInterval(flowTick); flowTick = undefined; flowWidget = undefined; ctx.ui.setWidget("hic-workflow", undefined); return; }
-        if (flowWidget) { flowWidget(); return; }
-        flowWidget = () => {};
-        ctx.ui.setWidget("hic-workflow", ((tui: { requestRender(): void }, theme: unknown) => { flowWidget = () => tui.requestRender(); return linesView(() => [look.flowHead(f), ...shortTree(treeOf(f).tree).map((l) => l.parts)], theme as Theme, 1); }) as never);
-        return;
-      }
-      const parts = flowOver(f) ? [] : look.flowStatus(f), now = parts.map((p) => p.text).join("");
-      if (parts.length === 0) { clearInterval(flowTick); flowTick = undefined; }
-      if (now === flowSaid || !ctx) return;
-      flowSaid = now;
-      const theme = ctx.ui.theme as unknown as Theme;
-      ctx.ui.setStatus("hic-workflow", now ? parts.map((p) => theme.fg(p.role, p.text)).join("") : undefined);
-    });
-    if (!flowTick && !flowOver(f)) { flowTick = setInterval(draw, 1000); flowTick.unref?.(); }
-    if (flowOver(f) || (flowSaid === "" && !flowWidget)) draw();
-  });
-  let todoWidget: (() => void) | undefined;
-  /** The model's to-do list, above the input. */
-  const todo = new TodoList(pi, {
-    // (Not for a command: it can be a server that runs all day.)
-    waits: () => agents.helpers.running().length > 0 || workflows.running !== undefined,
-    changed: safe(() => {
-      share?.sayTodos();
-      if (!ctx || ctx.mode !== "tui") return;
-      if (todo.list.length === 0) { if (todoWidget) ctx.ui.setWidget("hic-todo", undefined); todoWidget = undefined; return; }
-      if (todoWidget) { todoWidget(); return; }
-      todoWidget = () => {};
-      ctx.ui.setWidget("hic-todo", ((tui: { requestRender(): void }, theme: unknown) => { todoWidget = () => tui.requestRender(); return linesView(() => look.todoLines(todo.list), theme as Theme, 1); }) as never);
-    }),
-  });
-  pi.registerMessageRenderer(NEWS, (m, options, theme) => {
-    const said = (m.details as Said | undefined)?.said ?? [], more = options.expanded && typeof m.content === "string" ? m.content.split("\n") : [];
-    return blockView([...look.newsBlock(said), ...(more.length > 0 ? [null, ...more.map((l) => (l ? { parts: [{ text: l, role: "dim" as const }] } : null))] : [])], theme as unknown as Theme) as never;
-  });
-  pi.registerCommand("ps", {
-    description: "Commands in the background, helpers and workflows: see what they do, write to a helper, stop them",
-    handler: async (_args: string, c: ExtensionCommandContext) => {
-      ctx = c;
-      const began = (x: Shown) => (!isFlow(x) && isHelper(x) ? x.asked : x.started);
-      const list = (): Shown[] => [...background.programs.list(), ...agents.helpers.list().filter((h) => !h.workflow), ...workflows.list()].sort((a, b) => began(a) - began(b)), stop = (x: Shown) => (isFlow(x) ? workflows.stopByUser(x) : isHelper(x) ? agents.stopByUser(x) : background.stopByUser(x));
-      if (c.mode === "tui") {
-        let tick: ReturnType<typeof setInterval> | undefined;
-        await c.ui.custom<void>((tui, theme, keys, done) => {
-          const redraw = () => tui.requestRender();
-          tick = setInterval(redraw, 1000);
-          background.redraw = redraw;
-          return psView({ theme: theme as unknown as Theme, keys: keys as never, rows: () => tui.terminal.rows, list, read: (x) => (isFlow(x) ? look.flowText(x) : isHelper(x) ? look.stepsText(agents.helpers.items(x)) : background.programs.read(x)), stop, redraw, done: () => done(), count: (name, n) => glide.show(`ps ${name}`, n, redraw, { say: tokens, rest: 3000 }) ?? n,
-            tree: (f) => treeOf(f, undefined, 5000, 10_000_000).tree, stopPart: (f, node) => workflows.stopPart(f, node), write: (id, text) => { const h = agents.helpers.get(id); return h ? agents.tellByUser(h, text, "pi") : "over"; },
-            steps: (id) => { const h = agents.helpers.list().find((x) => x.id === id), items = h ? agents.helpers.items(h) : workflows.steps(id)?.items; return items && look.stepsText(items); } }) as never;
-        }).finally(() => { clearInterval(tick); background.redraw = undefined; });
-        return;
-      }
-      const all: Shown[] = [...background.programs.running(), ...agents.helpers.running().filter((h) => !h.workflow), ...(workflows.running ? [workflows.running] : [])];
-      if (all.length === 0) { c.ui.notify(look.plainText(look.nothingRuns()), "info"); return; }
-      const labels = all.map((x) => (isFlow(x) ? `${x.id}, ${x.title}: ${look.flowNow(x)}` : isHelper(x) ? look.helperSaid(x) : look.newsLine("ended", x))), at = labels.indexOf((await c.ui.select(`Stop one of the ${all.some((x) => isFlow(x) || isHelper(x)) ? "helpers and commands" : "commands in the background"}?`, labels)) ?? "");
-      if (at >= 0 && !(await stop(all[at]!))) c.ui.notify(`${all[at]!.id} couldn't be stopped`, "error");
-    },
-  });
+  const offerPs = () => pi.registerCommand("ps", { description: look.aboutPs(can()), handler: async (_args: string, c: ExtensionCommandContext) => { ctx = c; await openPs(c, runs, can(), glide); } });
 
-  // ---- the user's artifacts in HIC and their notifications, shared or not ----
-
-  const own = { computer, access: async (c: ExtensionContext) => { const a = await access(c); return Array.isArray(a) ? undefined : a; } }, artifacts = new ArtifactTool(pi, own), notify = new NotifyTools(pi, own);
   // Before anything is asked of the model, also with `pi -p`.
-  pi.on("session_start", async (_e, c) => { try { await artifacts.begin(c); await notify.begin(c); } catch { /* pi goes on without them */ } });
+  pi.on("session_start", async (_e, c) => { try { await parts.artifacts?.begin(c); await parts.notify?.begin(c); } catch { /* pi goes on without them */ } });
 
   // ---- requests to HIC's models, shared or not ----
 
@@ -473,10 +392,11 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     ctx = c;
     if (c.mode === "tui" && here) try { footer.begin(c.ui as never); } catch { /* pi's own stays */ }
     if (c.mode === "tui" && here) try { c.ui.addAutocompleteProvider((current) => wholeNames(current as unknown as Suggests, here.provider) as unknown as typeof current); } catch { /* pi's own names stay */ }
-    try { background.begin(c, e.reason); } catch { /* pi's own bash stays */ }
-    try { agents.begin(c, e.reason); } catch { /* pi works without helpers */ }
-    try { workflows.begin(c, e.reason); } catch { /* and without workflows */ }
-    try { todoWidget = undefined; todo.begin(c); } catch { /* and without a to-do list */ }
+    mail.begin(c, e.reason);
+    runs.ctx = c;
+    try { parts.background?.begin(c, e.reason); } catch { /* pi's own bash stays */ }
+    try { parts.agents?.begin(c, e.reason); } catch { /* pi works without helpers */ }
+    try { parts.todos?.begin(c, true); } catch { /* and without a to-do list */ }
     const over = box[HANDOVER];
     box[HANDOVER] = undefined;
     const mine = e.reason === "reload" && over && over.session === c.sessionManager.getSessionId() && Date.now() - over.at < 120_000 ? over : undefined;
@@ -507,10 +427,10 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("session_shutdown", async (e) => {
     // The page hears that it's done before the connection ends.
     if (renewing) { renewing(); await new Promise((r) => setTimeout(r, 0)); }
-    clearInterval(flowTick);
-    try { await workflows.close(e.reason); } catch { /* its thread ends with the process */ }
-    try { await agents.close(e.reason); } catch { /* they end with the process */ }
-    try { await background.close(e.reason); } catch { /* what still runs ends with the process */ }
+    try { await parts.agents?.close(e.reason); } catch { /* they end with the process */ }
+    try { await parts.background?.close(e.reason); } catch { /* what still runs ends with the process */ }
+    mail.close(e.reason);
+    runs.ctx = undefined;
     try {
       if (e.reason === "reload" && share && ctx) box[HANDOVER] = { session: ctx.sessionManager.getSessionId(), at: Date.now(), ms: feed?.ms ?? new Map(), questions: feed?.questions ?? [] };
       clearInterval(bashWatch);
@@ -521,11 +441,11 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     ctx = undefined;
   });
 
-  pi.on("input", safe((e) => { if (e.source !== "extension") tidy(); if (e.streamingBehavior === "steer") { background.wrote(); agents.wrote(); } }));
+  pi.on("input", safe((e) => { if (e.source !== "extension") tidy(); if (e.streamingBehavior === "steer") for (const x of runs.all) x.wrote(); }));
   // Nothing is given back: that would change the prompt.
-  pi.on("before_agent_start", ((e: { systemPromptOptions?: unknown }) => { agents.prompted(e.systemPromptOptions); try { todo.prompted(); } catch { /* it stays */ } }) as never);
-  pi.on("tool_call", ((e: { toolCallId: string; parentToolCallId?: string }) => { background.called(e.toolCallId, e.parentToolCallId); }) as never);
-  pi.on("agent_start", safe((_e, c) => { ctx = c; background.working(true); if (!working) { working = true; at(); feed?.working(true); share?.sayState(); } tidy(); }));
+  pi.on("before_agent_start", ((e: { systemPromptOptions?: unknown }) => { parts.agents?.prompted(e.systemPromptOptions); try { parts.todos?.prompted(); } catch { /* it stays */ } }) as never);
+  pi.on("tool_call", ((e: { toolCallId: string; parentToolCallId?: string }) => { parts.background?.called(e.toolCallId, e.parentToolCallId); }) as never);
+  pi.on("agent_start", safe((_e, c) => { ctx = c; mail.working(true); if (!working) { working = true; at(); feed?.working(true); share?.sayState(); } tidy(); }));
   pi.on("agent_settled", safe((e, c) => {
     ctx = c;
     working = false;
@@ -538,7 +458,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (next.length > 0) goOn(); else { share?.sayState(); share?.sayWaits(); }
     share?.sayFacts();
     if (share) gone();
-    background.working(false, e.aborted === true);
+    mail.working(false, e.aborted === true);
   }));
   pi.on("message_start", safe((e) => {
     const m = known(e.message);
@@ -559,17 +479,17 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("tool_execution_update", safe((e) => feed?.toolUpdate(e.toolCallId, e.partialResult as Result)));
   pi.on("tool_execution_end", safe((e) => feed?.toolEnd(e.toolCallId, e.result as Result, e.isError, (e as { durationMs?: number }).durationMs)));
   // These give nothing back: that would change what pi does next.
-  pi.on("turn_end", ((e: { message?: Message }) => { try { feed?.sync(); share?.sayFacts(); } catch { /* as above */ } try { background.turn(e.message?.stopReason === "aborted"); } catch { /* it comes later */ } }) as never);
+  pi.on("turn_end", ((e: { message?: Message }) => { try { feed?.sync(); share?.sayFacts(); } catch { /* as above */ } try { mail.turn(e.message?.stopReason === "aborted"); } catch { /* it comes later */ } }) as never);
 
   // But for the to-do list: a reminder that only the model sees, after a step or before it's done.
-  pi.on("turn_end", ((e: never) => { try { return todo.turn(e); } catch { return undefined; } }) as never);
-  pi.on("agent_before_settle", ((e: never) => { try { return todo.settles(e); } catch { return undefined; } }) as never);
+  pi.on("turn_end", ((e: never) => { try { return parts.todos?.turn(e); } catch { return undefined; } }) as never);
+  pi.on("agent_before_settle", ((e: never) => { try { return parts.todos?.settles(e); } catch { return undefined; } }) as never);
 
   const room = safe(() => { const was = compacting; compacting = false; if (was && !working) at(); feed?.sync(); share?.sayFacts(); if (was) share?.sayState(); setTimeout(safe(() => { if (!compacting) held.release(); }), 100).unref?.(); });
   pi.on("session_before_compact", () => { compacting = true; madeSince = Date.now(); making?.(); share?.sayState(); });
-  pi.on("session_compact", (e) => { todo.shortened(); if (e.reason === "manual" && !working) ended = "done"; room(); });
+  pi.on("session_compact", (e) => { parts.todos?.shortened(); if (e.reason === "manual" && !working) ended = "done"; room(); });
   pi.on("session_compact_failed", room);
-  pi.on("session_tree", safe((_e, c) => { feed?.again(); todo.begin(c); }));
+  pi.on("session_tree", safe((_e, c) => { feed?.again(); parts.todos?.begin(c, false); }));
   pi.on("model_select", safe((_e, c) => { ctx = c; status(); feed?.sync(); share?.sayFacts(); share?.sayCommands(); }));
   pi.on("thinking_level_select", safe((_e, c) => { ctx = c; feed?.sync(); share?.sayFacts(); share?.sayCommands(); }));
   pi.on("session_info_changed", safe((_e, c) => { ctx = c; share?.sayFacts(); status(); }));
@@ -583,4 +503,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     bashWatch = setInterval(safe(() => { if (++n > 600 || !share) clearInterval(bashWatch); else if (!working) feed?.sync(); }), 1000);
     bashWatch.unref?.();
   });
+
+  offerHic();
+  gather(pi, base);
 }

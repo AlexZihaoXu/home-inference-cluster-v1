@@ -337,7 +337,7 @@ A folder outside of pi's own isn't deleted, nor files in it that aren't ours; of
 
 ### To-do list
 
-For work with three or more steps the model keeps a to-do list with the tool `todo_write` (`remote/pi/hic/src/todo.ts`). Each call gives the whole list: `todos [{content, activeForm, status}]`, with `pending`, `in_progress` or
+For work with three or more steps the model keeps a to-do list with the tool `todo_write` (`remote/pi/hic-todos/src/todo.ts`). Each call gives the whole list: `todos [{content, activeForm, status}]`, with `pending`, `in_progress` or
 `completed`, at most 50 items. The list is in the `details` of the tool's results, so in pi's session file and nowhere else: after `/reload`, `/tree` and `pi -r` it's the one that the branch ends with, and it stays when the
 conversation is summarized.
 

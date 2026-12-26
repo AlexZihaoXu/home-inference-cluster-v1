@@ -4,14 +4,15 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { baseOf, SCREEN } from "./base.ts";
 import { codemode, Pretend, type Json } from "./pi.ts";
 import { Computer } from "../hic/src/computer.ts";
-import * as look from "../hic/src/look.ts";
-const { Background, NEWS } = await import("../hic/src/background.ts");
-const { AgentTool } = await import("../hic/src/agent.ts");
-const { Follow } = await import("../hic/src/follow.ts");
-const { psView } = await import("../hic/src/ps.ts");
-const { WorkflowTool } = await import("../hic/src/workflow.ts"), { isFlow, treeOf } = await import("../hic/src/flows.ts"), { shortTree, wholeTree } = await import("../hic/src/treeview.ts");
+import * as look from "../hic-agents/src/look.ts";
+const { NEWS } = await import("../hic/src/mailbox.ts"), { Background } = await import("../hic-background/src/background.ts");
+const { AgentTool } = await import("../hic-agents/src/agent.ts");
+const { Follow } = await import("../hic-agents/src/follow.ts");
+const { psView } = await import("../hic/src/ps.ts"), { flowShown } = await import("../hic-agents/src/part.ts");
+const { WorkflowTool } = await import("../hic-agents/src/workflow.ts"), { isFlow, treeOf } = await import("../hic-agents/src/flows.ts"), { shortTree, wholeTree } = await import("../hic-agents/src/treeview.ts");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
@@ -33,14 +34,16 @@ function make(o: { dir?: string; branch?: Json[]; reason?: string; other?: boole
     sessionManager: { getSessionId: () => "s1", getBranch: () => o.branch ?? [], getHeader: () => ({ type: "session", version: 3 }) }, getContextUsage: () => undefined, ui: { theme: { fg: (_: string, t: string) => t }, setStatus: () => {}, notify: (t: string) => notes.push(t) },
   };
   const computer = new Computer(join(dir, "hic", "state.json"));
-  let b!: InstanceType<typeof Background>, flows!: InstanceType<typeof WorkflowTool>, follow!: InstanceType<typeof Follow>;
-  const agents = new AgentTool(pi as never, { computer, agentDir: dir, ours: () => "hic", post: (p) => b.post(p), there: () => b.registerStop(), changed: (h, s) => { follow.changed(h, s); if (h.workflow) flows.helperChanged(h, s); } });
-  flows = new WorkflowTool(pi as never, { computer, agents, post: (p) => b.post(p), changed: (f, s) => { if (s) states.push(look.flowNow(f).replace(/, [^,]*$/, "")); follow.changed(f, s); } });
-  b = new Background(pi as never, { after: () => 60_000, guide: "g", ready: () => true, helpers: { count: () => 0, stop: (id) => flows.stopById(id) ?? agents.stopById(id) } });
+  let flows!: InstanceType<typeof WorkflowTool>, follow!: InstanceType<typeof Follow>;
+  const base = baseOf(pi, { background: { count: () => 0, stop: (id: string) => b.stop(id) }, agents: { count: () => 0, stop: (id: string) => flows.stopById(id) ?? agents.stopById(id) } }), { mail, runs } = base;
+  const agents = new AgentTool(pi as never, { computer, agentDir: dir, ours: () => "hic", post: (p) => mail.post(p), there: () => runs.offerStop(), changed: (h, s) => { follow.changed(h, s); if (h.workflow) flows.helperChanged(h, s); } });
+  flows = new WorkflowTool(pi as never, { computer, agents, post: (p) => mail.post(p), changed: (f, s) => { if (s) states.push(look.flowNow(f).replace(/, [^,]*$/, "")); follow.changed(f, s); } });
+  const b = new Background(pi as never, { computer: { background: () => 60_000 } as never, mail, guide: "g", there: () => runs.offerStop(), changed: () => runs.count() });
   follow = new Follow({ helpers: agents.helpers, say: (m) => said.push(m), open: () => true, secrets: () => [], itemOf: (c) => `t.${c}`, stop: (h) => agents.stopByUser(h), flows: () => flows.list(), stopFlow: (f) => flows.stopByUser(f), kept: (id) => flows.steps(id) });
+  base.begin(ctx, o.reason ?? "startup");
   for (const x of [b, agents, flows]) x.begin(ctx as never, o.reason ?? "startup");
   agents.prompted({});
-  const close = async (reason: string) => { await flows.close(reason); await agents.close(reason); await b.close(reason); follow.close(); };
+  const close = async (reason: string) => { await flows.close(reason); await agents.close(reason); await b.close(reason); base.close(reason); follow.close(); };
   all.push({ close });
   const caller = { ...ctx, tools: [tools.get("read")!], executeTool: async (name: string, a: Json) => ({ isError: false, result: await tools.get(name)!.execute("x", a) }) };
   let n = 0;
@@ -203,7 +206,7 @@ test("on the page: an entry with its phase, its helpers under it, its steps; in 
   const f = t.flows.running!, text = look.flowText(f);
   expect(isFlow(f)).toBe(true);
   expect(text).toBe("Find\n- a line\n✓ first, Ours: 0 steps, 0 s\n\nCheck\n● n1, Ours: thinking (0 steps, 0 s)\n● n2, Ours: thinking (0 steps, 0 s)\n● n3, Ours: thinking (0 steps, 0 s)\n○ n4, Ours");
-  const view = psView({ theme: { fg: (_: string, x: string) => x, bold: (x: string) => x } as never, rows: () => 40, list: () => [f], redraw: () => {}, done: () => {}, stop: async () => true, read: () => text, tree: () => [], steps: () => undefined, stopPart: async () => true, keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) } });
+  const view = psView({ ...SCREEN, rows: () => 40, list: () => [flowShown(f, t.agents, t.flows)], done: () => {} });
   expect(view.render(100).join("\n")).toMatch(/→ ● w1 {4}Try it\n {11}Check: 1 done, 3 running, 1 waiting, 0 s/);
   expect(look.flowStatus(f).map((p) => p.text).join("")).toBe("workflow Check: 1 done, 3 running, 1 waiting, 0 s (/ps)");
   for (const x of free) x();
@@ -303,8 +306,8 @@ test("/ps: the tree, a helper of it with its steps, back again, and x for the on
   await until(() => free.length === 3);
   const f = t.flows.running!, stopped: string[] = [];
   for (const width of [60, 100]) {
-    const view = psView({ theme: { fg: (_: string, x: string) => x, bold: (x: string) => x } as never, rows: () => 24, list: () => [f], redraw: () => {}, done: () => {}, stop: async (x) => { stopped.push(x.id); return true; }, read: () => look.flowText(f), tree: (x) => treeOf(x).tree,
-      steps: (id) => { const h = t.agents.helpers.list().find((x) => x.id === id); return h && look.stepsText(t.agents.helpers.items(h)); }, stopPart: async (_, n) => { stopped.push(n); return true; }, write: () => undefined, keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) } });
+    const flows = { stopByUser: async (x: { id: string }) => { stopped.push(x.id); return true; }, stopPart: async (_: unknown, n: string) => { stopped.push(n); return true; }, steps: () => undefined };
+    const view = psView({ ...SCREEN, rows: () => 24, list: () => [flowShown(f, t.agents, flows as never)], done: () => {} });
     const shown = () => { const all = view.render(width); expect(all.length).toBeLessThanOrEqual(24); expect(all.every((l) => Bun.stringWidth(l) <= width)).toBe(true); return all.join("\n"); };
     expect(shown()).toContain("confirm tree");
     view.handleInput("confirm");

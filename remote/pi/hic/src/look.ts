@@ -1,13 +1,9 @@
-// Every text people see in the terminal, and how it's laid out: docs/remote-sessions.md, "How it looks in a terminal". Pure: a
-// block is a list of rows with roles instead of colors; view.ts gives them pi's theme, remove.mjs plain text.
+// The texts people see in the terminal, and how they're laid out: docs/remote-sessions.md, "How it looks in a terminal". Pure: a
+// block is a list of rows with roles instead of colors; view.ts gives them pi's theme, remove.mjs plain text. Those of a part are in its own look.ts.
 
-import type { Program } from "./programs.ts";
 import type { Plan } from "./remove.ts";
-import { effort, flowCount, flowEffort, short, span, tokens, taskOf, type MonitorNews, type News } from "./tell.ts";
-import { AT_ONCE, isOver, type Helper, type HelperState } from "./helpers.ts";
-import { countOf, flowOver, partNow, type Flow, type FlowCopy, type Part as FlowPart } from "./flows.ts";
-import type { Monitor, Told } from "./monitor.ts";
-import { oneLine, type Item, type Load, type Todo, type TreeNode } from "./protocol.ts";
+import { AT_ONCE } from "./computer.ts";
+import { oneLine, type Load } from "./protocol.ts";
 
 /** "orange" isn't one of pi's: view.ts knows it. */
 export type Role = "accent" | "text" | "muted" | "dim" | "success" | "warning" | "orange" | "error";
@@ -17,17 +13,17 @@ export interface Row { mark?: Part; name?: string; parts: Part[] }
 /** null is an empty line. */
 export type Block = (Row | null)[];
 
-const part = (role: Role, text: string, bold = false): Part => (bold ? { text, role, bold } : { text, role });
-const row = (...parts: Part[]): Row => ({ parts });
-const text = (s: string) => row(part("text", s)), muted = (s: string) => row(part("muted", s)), dim = (s: string) => row(part("dim", s));
-const title = (s: string) => row(part("text", s, true));
-const marked = (mark: Part, s: string): Row => ({ mark, parts: [part("text", s)] });
-const done = (s: string) => marked(part("success", "✓"), s);
-const failed = (s: string) => marked(part("error", "✗"), s);
-const notNow = (s: string) => marked(part("warning", "○"), s);
+export const part = (role: Role, text: string, bold = false): Part => (bold ? { text, role, bold } : { text, role });
+export const row = (...parts: Part[]): Row => ({ parts });
+export const text = (s: string) => row(part("text", s)), muted = (s: string) => row(part("muted", s)), dim = (s: string) => row(part("dim", s));
+export const title = (s: string) => row(part("text", s, true));
+export const marked = (mark: Part, s: string): Row => ({ mark, parts: [part("text", s)] });
+export const done = (s: string) => marked(part("success", "✓"), s);
+export const failed = (s: string) => marked(part("error", "✗"), s);
+export const notNow = (s: string) => marked(part("warning", "○"), s);
 const named = (name: string, value: string, role: Role = "text"): Row => ({ name, parts: [part(role, value)] });
 
-const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
 // ---- that it's shared: whether it's on, which session, how far HIC is ----
 
@@ -70,156 +66,24 @@ export function server({ state, slots, requests, waiting = 0, speed, watts, temp
   return [...(waiting > 0 ? [line(all, marks, `${count} slots (time slicing)`)] : []), line(all, marks, `${count} slots`), ...facts.map((f) => line(f, marks, count))];
 }
 
-// ---- commands in the background ----
+// ---- /ps, and what runs ----
 
 export const running = (n: number): Part[] => [part("muted", `${n} running`), part("dim", " (/ps)")];
-export const psTitle = (helpers = false): Block => [title(helpers ? "Helpers and commands in the background" : "Commands in the background")];
-export const nothingRuns = (): Block => [title("Commands in the background"), null, muted("Nothing was started in the background in this session.")];
+/** Which there are, or can be here. */
+export interface Can { commands: boolean; helpers: boolean }
+export const psTitle = ({ commands, helpers }: Can): Block => [title(!commands ? "Helpers in the background" : helpers ? "Helpers and commands in the background" : "Commands in the background")];
+export const nothingRuns = ({ commands }: Can): Block => [...psTitle({ commands, helpers: false }), null, muted("Nothing was started in the background in this session.")];
+/** What the two commands say about themselves. */
+export const aboutPs = ({ commands, helpers }: Can): string => (!helpers ? "Commands in the background: see what they write, stop them" : `${commands ? "Commands in the background, helpers" : "Helpers"} and workflows: see what they do, write to a helper, stop them`);
+export const aboutHic = (helpers: boolean): string => `HIC on this computer: sharing, ${helpers ? "how many helpers work at once, " : ""}remove`;
 export const noOutput = (): Block => [muted("It has written nothing yet.")];
 export const problem = (s: string): Block => [failed(s)];
 export const moreOf = (above: number, below: number): Block => [dim([above > 0 ? `${above} more above` : "", below > 0 ? `${below} more below` : ""].filter(Boolean).join(", "))];
 export const keys = (all: readonly [string, string][]): Block => [row(...all.flatMap(([k, what], i) => [part("dim", `${i > 0 ? "  " : ""}${k}`), part("muted", ` ${what}`)]))];
-const markOf = (p: Program): Part => (p.ended === undefined ? part("success", "●") : p.why === "stopped" || p.why === "closed" ? part("muted", "○") : p.why === "exit" && p.code === 0 ? part("success", "✓") : part("error", "✗"));
-/** How it is or how it ended, for people. */
-export function stateOf(p: Program, now = Date.now()): string {
-  const after = span((p.ended ?? now) - p.started);
-  if (p.stopping) return "Stopping…";
-  if (p.ended === undefined) return `Running for ${after}, ${p.wrote ? `last output ${span(now - p.wrote)} ago` : "no output yet"}${p.how === "left" ? ", left behind by a command" : ""}${p.watched ? ", pi watches it" : ""}`;
-  switch (p.why) {
-    case "stopped": case "closed": return `Stopped after ${after}`;
-    case "time": return `Ended after ${after}, its time was up`;
-    case "failed": return "Couldn't be started";
-    default: return p.code === 0 ? `Done after ${after}` : `Failed after ${after}, exit code ${p.code}`;
-  }
-}
-/** Two rows of the list: the arrow in the first column, the mark in the third. */
-export const programRow = (p: Program, chosen: boolean, room: number): Part[][] => [
-  [part("accent", chosen ? "→ " : "  "), markOf(p), part("muted", ` ${p.id.padEnd(5)} `), part(chosen ? "accent" : "text", short(p.command, room))],
-  [part("muted", `${" ".repeat(10)}${stateOf(p)}`)],
-];
-export const oneProgram = (p: Program, up: number, room = 60): Block => [{ mark: markOf(p), parts: [part("muted", `${p.id}  `), part("text", short(p.command, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : stateOf(p)), dim(p.log)];
-/** In the result of bash, while it's folded: what the model reads there is long. */
-export function movedLine(p: Program): string {
-  if (p.how === "late") return `○ Still running after ${span(p.moved! - p.started)}, so it goes on in the background as ${p.id} (/ps)`;
-  if (p.how === "message") return `○ Goes on in the background as ${p.id}, so that pi reads your message (/ps)`;
-  return p.seen ? `● Runs in the background as ${p.id} (/ps): ${p.seen}` : `● Runs in the background as ${p.id} (/ps)`;
-}
-/** In the conversation, one line for each. */
-export function newsLine(what: News, p: Program): string {
-  const which = `${p.id}, ${short(p.command, 60)}`;
-  if (what === "seen") return `● ${which}: ${p.seen}`;
-  if (what === "silent") return `○ ${which}: running, but silent`;
-  if (what === "slow") return `○ ${which}: "${short(p.watch!, 40)}" isn't looked for any more, it takes too long`;
-  return `${markOf(p).text} ${which}: ${stateOf(p).replace(/^./, (l) => l.toLowerCase())}`;
-}
-/** What a monitor has: the last of its lines, as each may be long. */
-export function monitorLines(what: MonitorNews, m: Monitor, t: Told): string[] {
-  if (what === "expired") return [`○ ${m.id}, monitor of ${m.p.id}: its time is up`];
-  if (what !== "lines") return [`○ ${m.id}, monitor${m.own ? "" : ` of ${m.p.id}`}: ended, as ${what === "slow" ? "its pattern takes too long" : "it sent too much"}`];
-  const more = t.n - Math.min(t.lines.length, 3);
-  return [...(more > 0 ? [`● ${m.id}: ${more.toLocaleString("en-US")} more ${more === 1 ? "line" : "lines"} and`] : []), ...t.lines.slice(-3).map((l) => `● ${m.id}: ${short(l)}`)];
-}
-export const watchingLine = (m: Monitor): string => `● ${m.id} watches ${m.own ? "" : `${m.p.id} `}for ${m.pattern ? `"${short(m.pattern, 60)}"` : "each line"} (/ps)`;
-export const closedLines = (all: readonly { id: string; command: string }[]): string[] => all.map((p) => `○ ${p.id}, ${short(p.command, 60)}: stopped when pi closed`);
-/** Those lines with their marks in color. */
-export const newsBlock = (said: readonly string[]): Block => said.map((l) => ({ mark: part(l[0] === "✗" ? "error" : l[0] === "○" ? "warning" : "success", l[0] ?? " "), parts: [part("muted", l.slice(2))] }));
-export const otherBash = (): Block => [notNow("Commands in the background are off"), muted("Another package has brought its own bash. HIC leaves it as it is")];
-
-// ---- helpers ----
-
-/** "NemoChonk Nano (high)" */
-export const mindOf = (m: { model?: string | undefined; level?: string | undefined } | undefined): string => (m?.model ? `${m.model}${m.level ? ` (${m.level})` : ""}` : "");
-/** What the user reads of how much one did; the model gets it without what thinks in it (tell.ts). */
-export const much = (h: Helper, read?: number): string => [mindOf(h.mind), effort(h, undefined, read), h.speed && `${h.speed} tok/s`].filter(Boolean).join(", ");
-/** One as it's kept in the result of its step: what is drawn of it, also when the session is opened again. */
-export interface Drawn { id: string; name?: string; state: HelperState; effort: string; now?: string; trail: { step: string; failed?: true }[]; error?: string; line?: string }
-export const drawn = (h: Helper, line?: string): Drawn => ({
-  id: h.id, ...(h.name ? { name: h.name } : {}), state: h.state, effort: h.state === "waiting" ? mindOf(h.mind) : much(h), ...(h.now ? { now: stepLine(h.now) } : {}), trail: h.trail.map((t) => ({ step: stepLine(t), ...(t.failed ? { failed: true as const } : {}) })), ...(h.error ? { error: h.error } : {}), ...(line ? { line } : {}),
-});
-const stepLine = (s: { name: string; what: string }) => oneLine(`${s.name} ${s.what}`, 200);
-const helperMark = (state: HelperState): Part => (state === "done" ? part("success", "✓") : state === "failed" ? part("error", "✗") : state === "running" ? part("success", "●") : part("muted", "○"));
-/** One line, however long the step is. */
-const helperNow = (h: Pick<Drawn, "state" | "now">, room = 68) => short(h.state === "waiting" ? "Waits for its turn" : h.state === "stopping" ? "Stopping…" : (h.now ?? "Thinking"), room);
-const helperEnd = (h: Pick<Drawn, "state" | "effort" | "error">) => (h.state === "done" ? `Done: ${h.effort}` : h.state === "failed" ? `Failed: ${short(h.error ?? "", 200)} (${h.effort})` : `Stopped: ${h.effort}`);
-/** The call: which kind, and its task, whole when it's opened. */
-export const agentCall = (a: { prompt?: unknown; agent?: unknown; id?: unknown; fork?: unknown }, open: boolean): Block => {
-  const who = oneLine(a.id, 20) || oneLine(a.agent, 40) || (a.fork === true ? "branch" : ""), prompt = typeof a.prompt === "string" ? a.prompt : "";
-  return [row(part("text", "agent", true), ...(who ? [part("accent", ` ${who}`)] : []), ...(open ? [] : [part("text", ` ${oneLine(prompt, 120)}`)])), ...(open ? prompt.trim().split("\n").map((l) => (l.trim() ? text(l) : null)) : [])];
-};
-/** Its result: a line or two; opened, its last steps and what it gave back. */
-export function agentResult(d: Drawn, open: boolean, answer: string): Block {
-  const said = answer.replace(/\n\n\[Helper a\d+: [^\n]*\]$/, "").trim(); // the last line is for the model, and above in short
-  const steps: Block = d.trail.map((t) => ({ mark: part(t.failed ? "error" : "dim", t.failed ? "✗" : "-"), parts: [part("dim", t.step)] }));
-  const over = isOver(d), head: Block = d.line ? newsBlock([d.line]) : over ? [{ mark: helperMark(d.state), parts: [part("muted", `${helperEnd(d)} (${d.id})`)] }] : [{ mark: helperMark(d.state), parts: [part("muted", helperNow(d))] }, dim(d.state === "waiting" && !d.effort ? d.id : `${d.id}: ${d.effort}`)];
-  if (!open) return head;
-  return [...(over && steps.length > 0 ? [...steps, null] : steps), ...head, ...(over && said ? [null, ...said.split("\n").map((l) => (l.trim() ? text(l) : null))] : [])];
-}
-export const helperLine = (h: Helper): string => (h.state === "waiting" ? `○ Waits for its turn, in the background as ${h.id} (/ps)` : `● Works in the background as ${h.id} (/ps)`);
-export const helperTold = (h: Helper): string => `○ Told ${h.id}: ${h.state === "waiting" ? "it reads it when its turn comes" : "it reads it after this step"} (/ps)`;
-export const helperMoved = (h: Helper): string => `○ Goes on in the background as ${h.id}, so that pi reads your message (/ps)`;
-export const helperSaid = (h: Helper): string => `${helperMark(h.state).text} ${h.id}, ${taskOf(h, 60)}: ${helperEnd(drawn(h)).replace(/^./, (l) => l.toLowerCase())}`;
-export const helpersClosedLines = (all: readonly { id: string; task: string }[]): string[] => all.map((h) => `○ ${h.id}, ${oneLine(h.task, 60)}: stopped when pi closed`);
 export const writeTo = (id: string): Block => [muted(`Message to ${id}. It reads it after the step it's at.`)];
 export const notWritten = (id: string, why: string): string => (why === "many" ? `${id} hasn't read your last messages yet` : `${id} isn't at work any more, so nothing was sent`);
-/** Two rows in /ps, as a command has them. */
-export const helperRow = (h: Helper, chosen: boolean, room: number, did = much(h)): Part[][] => [
-  [part("accent", chosen ? "→ " : "  "), helperMark(h.state), part("muted", ` ${h.id.padEnd(5)} `), part(chosen ? "accent" : "text", taskOf(h, room))],
-  [part("muted", `${" ".repeat(10)}${isOver(h) ? short(helperEnd(drawn(h)), room) : h.state === "waiting" ? short([helperNow(drawn(h)), mindOf(h.mind)].filter(Boolean).join(": "), room) : short(`${did}: ${helperNow(drawn(h))}`, room)}`)],
-];
-export const oneHelper = (h: Helper, up: number, room = 60, did = much(h)): Block => [{ mark: helperMark(h.state), parts: [part("muted", `${h.id}  `), part("text", taskOf(h, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : isOver(h) ? helperEnd(drawn(h)) : h.state === "waiting" ? [helperNow(drawn(h)), mindOf(h.mind)].filter(Boolean).join(": ") : `Works: ${did}`), ...(h.name ? [dim(h.name)] : [])];
-/** What it did, as text: for /ps. */
-export function stepsText(items: readonly Item[]): string {
-  return items.flatMap((i, n) => {
-    switch (i.kind) {
-      case "user": return [...(n > 0 ? [""] : []), `${i.waits ? "Not read" : n > 0 ? "Told" : "Task"}: ${i.text}`, ""];
-      case "text": return [i.text.trim(), ""];
-      case "note": return [i.text, ""];
-      case "tool": return [`${i.state === "error" ? "✗" : i.state === "ok" ? "✓" : "●"} ${stepLine(i)}`];
-      default: return [];
-    }
-  }).join("\n");
-}
-export const otherAgent = (): Block => [notNow("Helpers of HIC are off"), muted("Another package has its own tool named agent, which stays as it is")];
-export const askKinds = (folder: string, names: readonly string[]): { title: string; text: string } => ({
-  title: "Use this project's own kinds of helpers?",
-  text: `The files in ${folder} say what these helpers are told and which tools they have: ${names.map((n) => oneLine(n, 40)).slice(0, 12).join(", ")}${names.length > 12 ? `, and ${names.length - 12} more` : ""}. Whoever wrote the project wrote them. You're asked again when one of them changes.`,
-});
-
-// ---- workflows ----
-
-const flowEnd = (f: Flow) => (f.state === "done" ? `Done: ${flowEffort(f)}${f.failures.length > 0 ? `, ${f.failures.length} without a result` : ""}` : f.state === "failed" ? `Failed: ${short(f.error ?? "", 200)} (${flowEffort(f)})` : `Stopped: ${flowEffort(f)}`);
-/** "Check: 4 done, 3 running, 2 waiting, 2 min" */
-export const flowNow = (f: Flow, now = Date.now()): string => (f.state === "stopping" ? "Stopping…" : `${f.phase ? `${short(f.phase, 40)}: ` : ""}${flowCount(countOf(f))}, ${span(now - f.started)}`);
-/** The status line, while one runs. */
-export const flowStatus = (f: Flow): Part[] => [part("muted", `workflow ${flowNow(f)}`), part("dim", " (/ps)")];
-export const flowCall = (name: string, script: string, open: boolean): Block => [row(part("text", "workflow", true), part("text", ` ${name}`)), ...(open ? script.trim().split("\n").map((l) => (l.trim() ? dim(l) : null)) : [])];
-/** The line above its tree, which has the numbers. */
-export const flowHead = (f: Flow): Part[] => [helperMark(f.state), part("muted", ` ${flowOver(f) ? flowEnd(f) : f.state === "stopping" || countOf(f).total === 0 ? flowNow(f) : `Works: ${span(Date.now() - f.started)}`} (${f.id})`), ...(flowOver(f) ? [] : [part("dim", " (/ps)")])];
-export const flowLine = (f: Flow): string => `● Works in the background as ${f.id} (/ps)`;
-export const flowSaid = (f: Flow): string => `${helperMark(f.state).text} ${f.id}, ${short(f.title, 60)}: ${flowEnd(f).replace(/^./, (l) => l.toLowerCase())}`;
-export const flowClosed = (f: FlowCopy): string => `○ ${f.id}, ${oneLine(f.title, 60)}: stopped when pi closed, ${f.count.done} of ${f.count.total} helpers were done`;
-export const flowStuck = (f: Flow): string => `○ The script of ${f.id} is still computing and can't be interrupted. It uses one processor core until it's finished, or until you close pi`;
-export const flowRow = (f: Flow, chosen: boolean, room: number): Part[][] => [
-  [part("accent", chosen ? "→ " : "  "), helperMark(f.state), part("muted", ` ${f.id.padEnd(5)} `), part(chosen ? "accent" : "text", short(f.title, room))],
-  [part("muted", `${" ".repeat(10)}${short(flowOver(f) ? flowEnd(f) : flowNow(f), room)}`)],
-];
-export const oneFlow = (f: Flow, up: number, room = 60): Block => [{ mark: helperMark(f.state), parts: [part("muted", `${f.id}  `), part("text", short(f.title, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : flowOver(f) ? flowEnd(f) : flowNow(f))];
-/** One of its helpers in a line. */
-export function partLine(x: FlowPart): string {
-  const p = partNow(x), now = p.helper?.now, much = `${many(p.steps, "step")}, ${span(p.ms)}${p.speed ? `, ${p.speed} tok/s` : ""}`, mind = mindOf(p.mind);
-  return `${helperMark(p.state).text} ${p.label}${mind && `, ${mind}`}${p.state === "waiting" ? "" : p.state === "running" ? `: ${now ? stepLine(now) : "thinking"} (${much})` : p.error ? `: ${short(p.error, 200)}` : `: ${much}`}`;
-}
-/** All that happened in it, as text: for /ps. */
-/** A helper of a workflow, opened: also one that this pi only knows from its tree. */
-export const oneNode = (n: TreeNode, up: number, room = 60): Block => [{ mark: helperMark(n.state), parts: [part("muted", n.helper ? `${n.helper}  ` : ""), part("text", short(n.title, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : `${n.state === "waiting" ? "Waits for its turn" : n.state === "running" ? "Works" : n.state === "stopping" ? "Stopping…" : n.state === "done" ? "Done" : n.state === "failed" ? "Failed" : "Stopped"}${n.steps === undefined ? "" : `: ${n.steps} ${n.steps === 1 ? "step" : "steps"}, ${span(n.ms ?? 0)}${n.tokens ? `, ${tokens(n.tokens)} tokens` : ""}${n.speed ? `, ${n.speed} tok/s` : ""}`}`), ...(n.model ? [dim(mindOf(n))] : []), ...(n.error && n.error !== "stopped" ? [muted(n.error)] : [])];
-export const notBegun = (): Block => [muted("It has done nothing yet: it waits for its turn."), muted("/hic helpers changes how many work at once.")];
-export const stepsGone = (): Block => [muted("Its steps aren't kept any more.")];
-export const flowText = (f: Flow): string => [
-  ...f.events.flatMap((e, i) => ("phase" in e ? [...(i > 0 ? [""] : []), e.phase] : "log" in e ? [`- ${e.log}`] : [partLine(e.part)])),
-  ...(f.failures.length > 0 ? ["", "Without a result:", ...f.failures.map((x) => `✗ ${x}`)] : []), ...(f.result !== undefined ? ["", "Result:", f.result] : f.error ? ["", f.error] : []),
-].join("\n");
-export const otherWorkflow = (): Block => [notNow("Workflows of HIC are off"), muted("Another package has its own tool named workflow, which stays as it is")];
-export const noWorkflow = (): Block => [notNow("Workflows are off: they don't work with this version of pi. All else of HIC does")];
+/** Those lines with their marks in color. */
+export const newsBlock = (said: readonly string[]): Block => said.map((l) => ({ mark: part(l[0] === "✗" ? "error" : l[0] === "○" ? "warning" : "success", l[0] ?? " "), parts: [part("muted", l.slice(2))] }));
 
 // ---- above the editor, until the next message ----
 
@@ -325,25 +189,4 @@ export function plainText(block: Block): string {
   const wide = Math.max(0, ...block.map((r) => r?.name?.length ?? 0));
   const none = block.some((r) => r?.mark) ? "  " : "";
   return block.map((r) => (r ? `${r.mark ? `${r.mark.text} ` : none}${r.name === undefined ? "" : `${r.name.padEnd(wide)}  `}${r.parts.map((p) => p.text).join("")}` : "")).join("\n");
-}
-
-// ---- the to-do list ----
-
-/** The step that writes it: the list itself is above the input. */
-export const todoCall = (): Block => [row(part("text", "to-do list", true))];
-export const todoSaid = (said: string): Block => [dim(said)];
-/** So many items at once. (Only signs that aren't emoji too: Windows draws those twice as wide, over what comes next.) */
-const TODOS = 4;
-/** Above the input: how far it is, and the items around the one it's at. All done, it's one line. */
-export function todoLines(list: readonly Todo[]): Part[][] {
-  const done = list.filter((t) => t.state === "done").length;
-  if (list.length === 0) return [];
-  if (done === list.length) return [[part("success", "✓"), part("muted", ` ${done} of ${list.length} done`)]];
-  const now = list.findIndex((t) => t.state === "now"), at = now >= 0 ? now : list.findIndex((t) => t.state === "open");
-  const from = Math.max(0, Math.min(at - 1, list.length - TODOS)), shown = list.slice(from, from + TODOS), more = list.slice(from + TODOS).length;
-  return [
-    [part("dim", `${done} of ${list.length} done`)],
-    ...shown.map((t) => (t.state === "done" ? [part("success", "✓"), part("dim", ` ${t.text}`)] : t.state === "now" ? [part("accent", "■"), part("accent", ` ${t.now ?? t.text}`, true)] : [part("dim", "□"), part("text", ` ${t.text}`)])),
-    ...(more > 0 ? [[part("dim", `  and ${more} more`)]] : []),
-  ];
 }

@@ -8,19 +8,19 @@ import { join } from "node:path";
 import * as installed from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { AgentTool, Caller } from "./agent.ts";
-import { NEWS, type Post, type Said } from "./background.ts";
-import type { Computer } from "./computer.ts";
+import { NEWS, type Post, type Said } from "../../hic/src/mailbox.ts";
+import { MOST_AT_ONCE, type Computer } from "../../hic/src/computer.ts";
 import { copyOf, flowFrom, flowOver, Tree, treeOf, type Flow, type FlowCopy, type Part } from "./flows.ts";
-import { isOver, MOST_AT_ONCE, tokensOf, type Helper } from "./helpers.ts";
-import { seal } from "./feed.ts";
-import { textOf, titleOf, type Entry } from "./items.ts";
+import { isOver, tokensOf, type Helper } from "./helpers.ts";
+import { seal } from "../../hic/src/feed.ts";
+import { textOf, titleOf, type Entry } from "../../hic/src/items.ts";
 import * as look from "./look.ts";
-import { oneLine, sizeOf, type Item } from "./protocol.ts";
+import { oneLine, sizeOf, type Item } from "../../hic/src/protocol.ts";
 import { ARGS, capture, check, run, SCRIPT, type Asked, type Codemode, type Note, type Outcome } from "./sandbox.ts";
-import { hideSecrets } from "./secrets.ts";
+import { hideSecrets } from "../../hic/src/secrets.ts";
 import * as tell from "./tell.ts";
 import { shortTree, wholeTree } from "./treeview.ts";
-import { blockView, linesView, stillView, type Theme } from "./view.ts";
+import { blockView, linesView, stillView, type Theme } from "../../hic/src/view.ts";
 
 const NAME = "workflow";
 /** What the script gets of one answer, in characters: long texts are what a sandbox can compute on without end. */
@@ -52,7 +52,7 @@ export interface WorkflowOptions {
   post: (p: Post) => void;
   /** `state`: one began or is over, or a helper of it; without it only how far it is. */
   changed: (f: Flow, state: boolean) => void;
-  /** Whether its tree is shown above the editor: then its step stays as it is (index.ts). */
+  /** Whether its tree is shown above the editor: then its step stays as it is (part.ts). */
   above?: () => boolean;
   /** What must not be kept or shown. */
   secrets?: () => readonly string[];
