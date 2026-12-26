@@ -28,13 +28,14 @@ No answer, waiting, cut off, files, broken links, signing in, the Code page and 
 
 ## Python and web
 
-- "Python stopped: it took too long": code may run for 15 seconds. It has no internet.
+- "Python stopped: it took too long": code may run for 15 seconds. It has no internet. Large Excel files take longest: about 20,000 rows are the most.
 - "the site refused the request": paste the text or upload the page.
 
 ## Shared links
 
 - "This isn't available": the link is wrong or turned off, the file is gone, or it's for chosen people. Sign in with the right account, or ask the owner.
 - "The admin has turned off links for anyone": share with "Chosen people", who sign in.
+- "This link has ended, or isn't yours" (an address with `/d/`): download links work for 24 hours and only for the account they were made for. Download the file from its card in the chat, or ask for a new link.
 - A shared file shows an old state: press "Update" in its share window.
 
 ## Signing in (login)

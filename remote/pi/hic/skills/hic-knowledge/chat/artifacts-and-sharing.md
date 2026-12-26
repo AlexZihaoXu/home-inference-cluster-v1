@@ -48,7 +48,9 @@ Open the file or artifact and press **Share**, or use its menu. It counts at onc
 - **Chosen people:** up to 50, added by the mail address of their HIC account. They have to sign in.
 - **Anyone with the link:** no account needed. An admin can turn this off for everyone (Settings, Server, "Public links"); such links then open only for their owner.
 
-"Copy link" gives an address like `YOUR-SERVER/s/…`.
+"Copy link" gives an address like `YOUR-SERVER/s/…`. With **"Turn off after 24 hours"** the link ends by itself; switch it off again to keep the link.
+
+A link like `YOUR-SERVER/d/…` is something else: the model made it to download one file. It ends after 24 hours and opens only for the user it was made for, signed in.
 
 | | What the link shows |
 |---|---|
@@ -57,7 +59,7 @@ Open the file or artifact and press **Share**, or use its menu. It counts at onc
 
 Visitors see the title, file name and text, and can copy and download it. They don't see the chat or other versions.
 
-**Can't be shared:** whole chats, files the user uploaded, pictures, files of incognito chats. For an uploaded text, ask the model to make a copy and share that.
+**Can't be shared:** whole chats, files the user uploaded, pictures, Excel, Word, PowerPoint and PDF files, files of incognito chats. For an uploaded text, ask the model to make a copy and share that.
 
 ## Stop sharing: turn a link off
 

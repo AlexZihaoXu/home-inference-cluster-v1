@@ -8,13 +8,14 @@ import { type AttachmentRow, newId, type Store } from "../db.ts";
 import { type Bytes, decode, letterEnd, LineCounter } from "../files/bytes.ts";
 import { binaryLabel, separatorOf, tableRows, textLabel } from "../files/kind.ts";
 import { uploadName } from "../files/paths.ts";
-import { type Encoding, Scanner } from "../files/scan.ts";
+import { type Encoding, type Scanned, Scanner } from "../files/scan.ts";
 import { looksSecret } from "../files/secret.ts";
 import type { PartPlace, Unit } from "../files/parts.ts";
 import type { Upload, UploadInfo } from "../files/state.ts";
 import type { FileLog } from "../files/tools.ts";
 import { HttpError, type Me } from "../http.ts";
 import { sniffImage } from "../images.ts";
+import { MAX_PIXELS, readImage } from "../photos/image.ts";
 import type { Picture } from "../steps.ts";
 import { type Area, type Documents, type DocumentText, NotNow, Unreadable } from "./documents.ts";
 import { Searches } from "./find.ts";
@@ -38,9 +39,15 @@ export const UPLOAD_LIMITS = {
 };
 /** What is kept with the row of how a text begins. */
 const HEAD = 16 * 1024;
+/** Of a file that a run made: as large as the pictures that people send, and how long reading it may keep the reply waiting. */
+const PICTURE = 10 * MIB;
+const MADE_MS = 20_000;
 const ENCODINGS: Record<Encoding, string> = { "utf-8": "UTF-8", "utf-16le": "UTF-16", "utf-16be": "UTF-16", "windows-1252": "Windows-1252" };
 
-export const uploadOf = (a: AttachmentRow): Upload => ({ id: a.id, message_id: a.message_id, path: a.name ?? a.id, mime: a.mime, size: a.size, info: JSON.parse(a.info ?? "null") ?? { way: "picture", label: "Picture" }, created_at: a.created_at });
+/** `part` of a file that a run of Python made. It belongs to the reply, and nothing is above it. */
+export const MADE = "made";
+
+export const uploadOf = (a: AttachmentRow): Upload => ({ id: a.id, message_id: a.message_id, path: a.name ?? a.id, mime: a.mime, size: a.size, info: JSON.parse(a.info ?? "null") ?? { way: "picture", label: "Picture" }, ...(a.part === MADE ? { made: true } : {}), created_at: a.created_at });
 export const pictureInfo = (mime: string): UploadInfo => ({ way: "picture", label: mime === "image/png" ? "PNG picture" : "JPEG picture" });
 
 const UNITS: readonly Unit[] = ["page", "sheet", "slide", "chapter", "file", "document"];
@@ -231,37 +238,8 @@ export class Uploads {
         await out.end();
       }
       if (!size) throw new HttpError(400, "This file is empty.");
-      const seen = scanner.end();
-      const parts: AttachmentRow[] = [];
-      const starts = (s: string) => Buffer.from(seen.first.subarray(0, s.length)).toString("latin1") === s;
       const row: AttachmentRow = { id, user_id: me.user.id, chat_id: null, message_id: null, mime: "application/octet-stream", size, file, created_at: Date.now(), position: 0, name, info: null, parent_id: null, part: null };
-      let info: UploadInfo;
-      const label = seen.encoding && !starts("%PDF-") ? (starts("{\\rtf") ? "Text document" : textLabel(name)) : binaryLabel(seen.first, name);
-      // Some are written as text, but not to be read like that.
-      const plain = seen.encoding !== null && !starts("%PDF-");
-      const read = !plain || ["Text document", "Notebook", "Mail"].includes(label) ? await this.document(file, name, label, me.user.id, req.signal) : null;
-      if (read?.text !== undefined) {
-        const text = `${newId()}.bin`;
-        made.push(text);
-        await Bun.write(join(this.dir, text), read.text);
-        info = { ...read.info, ...(seen.encoding === "utf-8" && plain ? { plain: true } : {}) };
-        parts.push({ ...row, id: newId(), size: info.textSize!, file: text, name: null, parent_id: id, part: "text" });
-      } else if (read && !plain) info = read.info;
-      else {
-        info = { way: "text", label, how: `Text in ${ENCODINGS[seen.encoding!]}` };
-        let text = file;
-        if (seen.index && !seen.oldMac) info.index = seen.index;
-        else {
-          text = `${newId()}.bin`;
-          made.push(text);
-          Object.assign(info, { apart: true, ...(await this.toUtf8(file, text, seen.encoding!)) });
-          parts.push({ ...row, id: newId(), size: info.textSize!, file: text, name: null, parent_id: id, part: "text" });
-        }
-        const head = await this.bytes(text).read(0, HEAD + 4);
-        info.head = decode(head.subarray(0, head.length <= HEAD ? head.length : letterEnd(head, HEAD))).replace(/^\uFEFF/, "");
-        const separator = separatorOf(name, info.head);
-        if (separator) info.columns = tableRows(info.head, separator, 1)[0]?.length;
-      }
+      const { info, parts } = await this.lookInto(row, name, scanner.end(), made, req.signal);
       row.info = JSON.stringify(info);
       me.check();
       this.checkRoom(me.user.id, size);
@@ -275,11 +253,84 @@ export class Uploads {
     }
   }
 
+  /** What a file that has just come is, with the text that was made of it as a row of its own. `made`: files written here. */
+  private async lookInto(row: AttachmentRow, name: string, seen: Scanned, made: string[], signal: AbortSignal, ms?: number): Promise<{ info: UploadInfo; parts: AttachmentRow[] }> {
+    const { id, file } = row;
+    const parts: AttachmentRow[] = [];
+    const starts = (s: string) => Buffer.from(seen.first.subarray(0, s.length)).toString("latin1") === s;
+    let info: UploadInfo;
+    const label = seen.encoding && !starts("%PDF-") ? (starts("{\\rtf") ? "Text document" : textLabel(name)) : binaryLabel(seen.first, name);
+    // Some are written as text, but not to be read like that.
+    const plain = seen.encoding !== null && !starts("%PDF-");
+    const read = !plain || ["Text document", "Notebook", "Mail"].includes(label) ? await this.document(file, name, label, row.user_id, signal, ms) : null;
+    if (read?.text !== undefined) {
+      const text = `${newId()}.bin`;
+      made.push(text);
+      await Bun.write(join(this.dir, text), read.text);
+      info = { ...read.info, ...(seen.encoding === "utf-8" && plain ? { plain: true } : {}) };
+      parts.push({ ...row, id: newId(), size: info.textSize!, file: text, name: null, parent_id: id, part: "text" });
+    } else if (read && !plain) info = read.info;
+    else {
+      info = { way: "text", label, how: `Text in ${ENCODINGS[seen.encoding!]}` };
+      let text = file;
+      if (seen.index && !seen.oldMac) info.index = seen.index;
+      else {
+        text = `${newId()}.bin`;
+        made.push(text);
+        Object.assign(info, { apart: true, ...(await this.toUtf8(file, text, seen.encoding!)) });
+        parts.push({ ...row, id: newId(), size: info.textSize!, file: text, name: null, parent_id: id, part: "text" });
+      }
+      const head = await this.bytes(text).read(0, HEAD + 4);
+      info.head = decode(head.subarray(0, head.length <= HEAD ? head.length : letterEnd(head, HEAD))).replace(/^\uFEFF/, "");
+      const separator = separatorOf(name, info.head);
+      if (separator) info.columns = tableRows(info.head, separator, 1)[0]?.length;
+    }
+    return { info, parts };
+  }
+
+  /** Something that a run of Python made for a reply (python/tool.ts): looked at like an upload, and it goes with that message. */
+  async keepMade(path: string, bytes: Uint8Array, userId: string, messageId: string, signal: AbortSignal): Promise<Upload> {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    if (!bytes.length) throw new Error("it is empty");
+    if (bytes.length > this.limits.file) throw new Error(`it is over ${this.limits.file / MIB} MB`);
+    const room = (size: number) => {
+      if (this.store.attachmentUse(userId).bytes + size > this.limits.person) throw new Error("the user's files take up all the space they have");
+    };
+    room(bytes.length);
+    // As a picture only what a browser and the model can take: a small file can hold a huge one.
+    const kind = sniffImage(bytes), size = kind && readImage(bytes);
+    const picture = kind && size && size.width * size.height <= MAX_PIXELS && bytes.length <= PICTURE ? kind : null;
+    const id = newId();
+    const file = `${id}.${picture ? picture.ext : "bin"}`;
+    const made = [file];
+    try {
+      await Bun.write(join(this.dir, file), bytes);
+      const row: AttachmentRow = { id, user_id: userId, chat_id: null, message_id: messageId, mime: picture?.mime ?? "application/octet-stream", size: bytes.length, file, created_at: Date.now(), position: 0, name: path, info: null, parent_id: null, part: MADE };
+      const scanner = new Scanner();
+      for (let i = 0; i < bytes.length && !picture; i += MIB) scanner.add(bytes.subarray(i, i + MIB));
+      const { info, parts } = picture ? { info: pictureInfo(picture.mime), parts: [] } : kind ? { info: { way: "binary" as const, label: pictureInfo(kind.mime).label }, parts: [] }
+        : await this.lookInto(row, name, scanner.end(), made, signal, MADE_MS);
+      if (signal.aborted) throw new Error("Operation aborted");
+      row.info = JSON.stringify(info);
+      room([row, ...parts].reduce((n, r) => n + r.size, 0));
+      this.store.db.transaction(() => {
+        // The chat may be gone by now.
+        const chat = this.store.getMessage(messageId)?.chat_id;
+        if (!chat) throw new Error("the chat is gone");
+        for (const r of [row, ...parts]) this.store.insertAttachment({ ...r, chat_id: chat });
+      })();
+      return uploadOf(row);
+    } catch (err) {
+      this.remove(made);
+      throw err;
+    }
+  }
+
   /** What a file that isn't text says. What comes back is checked like anything from outside. */
-  private async document(file: string, name: string, label: string, person: string, signal: AbortSignal): Promise<{ info: UploadInfo; text?: string }> {
+  private async document(file: string, name: string, label: string, person: string, signal: AbortSignal, ms = 60_000): Promise<{ info: UploadInfo; text?: string }> {
     let read: DocumentText | null;
     try {
-      read = await this.documents.read({ bytes: Bun.file(join(this.dir, file)), name, label, person }, AbortSignal.any([signal, AbortSignal.timeout(60_000)]));
+      read = await this.documents.read({ bytes: Bun.file(join(this.dir, file)), name, label, person }, AbortSignal.any([signal, AbortSignal.timeout(ms)]));
     } catch (err) {
       if (signal.aborted) throw err;
       if (!(err instanceof Unreadable)) console.error("uploads: reading a document failed:", err instanceof Error ? err.message.slice(0, 200) : "unknown");

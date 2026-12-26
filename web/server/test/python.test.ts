@@ -61,7 +61,7 @@ describe("a run", () => {
     const stages: Array<[Stage, Ended?]> = [];
     const files: PythonFile[] = [{ name: "ä.csv", content: "x\n1é" }, { name: "b", content: new Uint8Array([0, 10, 255]) }];
     const r = await p.run("u1", "print('a')", files, { onStage: (...s) => stages.push(s) });
-    expect({ ...r, pictures: r.pictures.length }).toEqual({ ended: "done", output: "a\nb\n", value: "3", pictures: 1, ms: 1, notes: [] });
+    expect({ ...r, pictures: r.pictures.length }).toEqual({ ended: "done", output: "a\nb\n", value: "3", pictures: 1, files: [], ms: 1, notes: [] });
     expect(stages).toEqual([["starting"], ["running"], ["done", "done"]]);
     expect(job!.code).toBe("print('a')");
     expect(job!.files.map((f) => [f.name, [...f.bytes]])).toEqual([["ä.csv", [...new TextEncoder().encode("x\n1é")]], ["b", [0, 10, 255]]]);
@@ -73,7 +73,7 @@ describe("a run", () => {
     expect([r.ended, r.error, r.notes]).toEqual(["error", "ZeroDivisionError: x", []]);
     expect(stages.at(-1)).toEqual(["done", "error"]);
   });
-  for (const [why, said] of [["time", /15 s/], ["memory", /512 MB/], ["output", /printed far too much/], ["broken", /broke down/]] as const) {
+  for (const [why, said] of [["time", /15 s/], ["memory", /350 MB/], ["output", /printed far too much/], ["broken", /broke down/]] as const) {
     test(`ended for ${why}: what was printed, and why, in words`, async () => {
       const stages: unknown[] = [];
       const r = await runner((_, say) => (start(say), say({ k: "out", s: "so far" }), end(say, why))).run("u", "x", [], { onStage: (...s) => stages.push(s) });
@@ -135,7 +135,7 @@ describe("a runner that isn't trusted", () => {
     expect(line.ended).toBe("output");
     const all = await runner(async (_, say) => {
       start(say);
-      for (let i = 0; i < 40; i++) (say({ k: "out", s: "x".repeat(1024 * 1024) }), await Bun.sleep(1));
+      for (let i = 0; i < 70; i++) (say({ k: "out", s: "x".repeat(1024 * 1024) }), await Bun.sleep(1));
     }).run("u", "x");
     expect([all.ended, all.output.length < 60_000]).toEqual(["output", true]);
   });
@@ -233,3 +233,55 @@ describe("whose turn it is", () => {
   });
 });
 
+
+describe("files that a run saves", () => {
+  const b64 = (n: number, c = 65) => Buffer.alloc(n, c).toString("base64");
+  const files = async (reply: Reply) => {
+    const r = await runner((q, say) => (start(say), reply(q, say, new Request("http://x")))).run("u", "x");
+    return { ...r, files: r.files.map((f) => [f.name, f.bytes.length]) };
+  };
+
+  test("in pieces, one after the other; an empty one, too", async () => {
+    const r = await runner((_, say) => {
+      start(say);
+      say({ k: "file", s: "a.xlsx", n: 5 }), say({ k: "part", s: b64(3) }), say({ k: "part", s: b64(2, 66) });
+      say({ k: "file", s: "../b", n: 0 });
+      end(say);
+    }).run("u", "x");
+    expect(r.files.map((f) => [f.name, Buffer.from(f.bytes).toString()])).toEqual([["a.xlsx", "AAABB"], ["../b", ""]]);
+    expect(r.notes).toEqual([]);
+  });
+
+  test("one that isn't what it said is left out: too short, too long, no base64, no name, and pieces of nothing", async () => {
+    const r = await files((_, say) => {
+      say({ k: "part", s: b64(3) });
+      say({ k: "file", s: "short", n: 5 }), say({ k: "part", s: b64(3) });
+      say({ k: "file", s: "long", n: 5 }), say({ k: "part", s: b64(6) }), say({ k: "part", s: b64(5) });
+      say({ k: "file", s: "odd", n: 3 }), say({ k: "part", s: "a b!" });
+      say({ k: "file", n: 3 }), say({ k: "part", s: b64(3) });
+      say({ k: "file", s: "x".repeat(1001), n: 3 }), say({ k: "part", s: b64(3) });
+      say({ k: "file", s: "fine", n: 3 }), say({ k: "part", s: b64(3) });
+      end(say);
+    });
+    expect(r.files).toEqual([["fine", 3]]);
+    expect(r.notes).toEqual(["5 files in out/ were left out: a run gives at most 10, 30 MB together."]);
+  });
+
+  test("not more than ten, not more than 30 MB, whatever the runner says", async () => {
+    const many = await files((_, say) => {
+      for (let i = 0; i < 12; i++) say({ k: "file", s: `f${i}`, n: 3 }), say({ k: "part", s: b64(3) });
+      say({ k: "over", n: 3 }), end(say);
+    });
+    expect([many.files.length, many.notes[0]]).toEqual([10, "5 files in out/ were left out: a run gives at most 10, 30 MB together."]);
+    const large = await files((_, say) => {
+      say({ k: "file", s: "huge", n: 31 * 1024 * 1024 }), say({ k: "part", s: b64(3) });
+      say({ k: "file", s: "never", n: 2 ** 60 }), say({ k: "part", s: b64(3) });
+      end(say);
+    });
+    expect([large.files, large.notes.length]).toEqual([[], 1]);
+  });
+
+  test("none of a run that failed or was stopped", async () => {
+    for (const why of ["error", "time", "memory"]) expect((await files((_, say) => (say({ k: "file", s: "a", n: 3 }), say({ k: "part", s: b64(3) }), end(say, why)))).files).toEqual([]);
+  });
+});

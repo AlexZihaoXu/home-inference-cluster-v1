@@ -14,7 +14,7 @@ import type { Documents } from "../src/uploads/documents.ts";
 import { fetchAs } from "./helpers.ts";
 
 const KEY = "test-key-0123456789abcdef";
-type Job = { code: string; files: Array<{ name: string; size: number; content: string }> };
+type Job = { code: string; files: Array<{ name: string; size: number; as?: string; content: string }> };
 let [mock, dir, base] = [null as unknown as Subprocess, "", ""];
 let app: App;
 let server: ReturnType<typeof Bun.serve>;
@@ -34,7 +34,11 @@ async function answer(job: Job, say: (f: object) => void) {
     case "fail": return say(picture), say({ k: "error", s: "Traceback (most recent call last):\nKeyError: 'b'" }), end("error");
     case "slow": return await Bun.sleep(300), end();
     case "nothing": return end();
-    default: return say({ k: "out", s: job.files.map((f) => `${f.name}: ${f.content}`).join("|") }), say({ k: "value", s: "42" }), end();
+    // save [["name", "content in base64"], …]
+    case "save":
+      for (const [name, data] of JSON.parse(job.code.slice(5)) as string[][]) say({ k: "file", s: name, n: Buffer.from(data!, "base64").length }), data && say({ k: "part", s: data });
+      return end();
+    default: return say({ k: "out", s: job.files.map((f) => `${f.name}${f.as ? ` as ${f.as}` : ""}: ${f.content}`).join("|") }), say({ k: "value", s: "42" }), end();
   }
 }
 
@@ -116,7 +120,7 @@ describe("run_python", () => {
     const id = await newChat();
     const ups = [await upload("t.csv", new Uint8Array([0x63, 0x61, 0x66, 0xe9])), await upload("s.xlsx", "PK\x03\x04\0\0")];
     let m = await say(id, { code: "x", files: ["uploads/t.csv", "uploads/s.xlsx"] }, ups);
-    expect(m.content).toContain("uploads/t.csv: café|uploads/s.xlsx!One: a\tb\n1\t2|uploads/s.xlsx!Two: c\n3");
+    expect(m.content).toContain("uploads/t.csv as text: café|uploads/t.csv as file: caf\ufffd|uploads/s.xlsx!One as text: a\tb\n1\t2|uploads/s.xlsx!Two as text: c\n3|uploads/s.xlsx as file: PK");
     expect(m.steps[0].view.files).toEqual(["uploads/t.csv", "uploads/s.xlsx"]);
     // One sheet named, or the name as plain text: models do that.
     m = await say(id, { code: "x", files: "uploads/s.xlsx!Two" });
@@ -124,12 +128,14 @@ describe("run_python", () => {
     // Not named, but plain from the code.
     m = await say(id, { code: `x files["t.csv"] files.get('uploads/s.xlsx!One') files["no.csv"]` });
     expect(m.steps[0].view.files).toEqual(["uploads/t.csv", "uploads/s.xlsx"]);
+    m = await say(id, { code: `x open("uploads/t.csv")` });
+    expect(m.steps[0].view.files).toEqual(["uploads/t.csv"]);
     const before = jobs.length;
     m = await say(id, { code: "x", files: ["sales.csv"] });
     expect(m.content).toContain("File not found: sales.csv. Files in this chat: uploads/s.xlsx, uploads/t.csv.");
     expect(m.steps[0]).toMatchObject({ status: "error", view: { ended: "not run" } });
-    m = await say(id, { code: "x", files: ["uploads/big.txt"] }, [await upload("big.txt", "x".repeat(21 * 1024 * 1024))]);
-    expect(m.content).toContain("uploads/big.txt is over 20.0MB");
+    m = await say(id, { code: "x", files: ["uploads/big.txt", "uploads/big2.txt"] }, [await upload("big.txt", "x".repeat(17 * 1024 * 1024)), await upload("big2.txt", "y".repeat(17 * 1024 * 1024))]);
+    expect(m.content).toContain("These files are together over 32.0MB");
     m = await say(id, { code: " " });
     expect(m.steps[0].status).toBe("error");
     expect(jobs.length).toBe(before); // none of these ran
@@ -170,6 +176,93 @@ describe("run_python", () => {
     expect(m.steps[0]).toMatchObject({ status: "error", view: { ended: "error", error: expect.stringContaining("KeyError") } });
     expect(m.steps[0].view.pictures).toBeUndefined();
     expect(onDisk()).toBe(before);
+  });
+
+  describe("files that the code saves", () => {
+    const b64 = (s: string | Uint8Array) => Buffer.from(s as string).toString("base64");
+    const save = (...files: Array<[string, string | Uint8Array]>) => ({ code: `save ${JSON.stringify(files.map(([n, d]) => [n, b64(d)]))}` });
+    const XLSX = "PK\x03\x04\0\0";
+    const files = async (id: string) => (await api(`/api/chats/${id}`)).files as any[];
+
+    test("a workbook and a text: files of the chat with cards, and versions when they come again", async () => {
+      const before = onDisk();
+      const id = await newChat();
+      let m = await say(id, save(["budget.xlsx", XLSX], ["notes/a.md", "# Hi\n"]));
+      expect(m.content).toContain("[budget.xlsx (Excel workbook, 6B, 2 sheets: One (2 rows, 2 columns), Two (2 rows, 1 columns)) is a new file of this chat now.]");
+      expect(m.content).toContain("[The user has a card for each to open and download them.]");
+      expect(m.steps[0].view.made).toMatchObject([{ path: "budget.xlsx", created: true, v: 1, label: "Excel workbook", upload: expect.any(String) }, { path: "notes/a.md", created: true, lines: 1 }]);
+      expect(m.files).toMatchObject([{ path: "budget.xlsx", action: "created" }, { path: "notes/a.md", action: "created" }]);
+      expect(m.attachments).toEqual([]);
+      m = await say(id, save(["budget.xlsx", `${XLSX}2`], ["notes/a.md", "# Hi\n"]));
+      expect(m.content).toContain("is changed: version 2.]");
+      expect(m.content).toContain("[notes/a.md is the same as before.]");
+      expect(m.files).toMatchObject([{ path: "budget.xlsx", action: "edited", v: 2 }]);
+      const [x, a] = await files(id);
+      expect([x.path, x.versions, x.v, x.size, x.upload.label, x.history.map((h: any) => [h.size, h.upload.way])]).toEqual(["budget.xlsx", true, 2, 7, "Excel workbook", [[6, "document"], [7, "document"]]]);
+      expect([a.path, a.upload, a.history.length]).toEqual(["notes/a.md", undefined, 1]);
+      // To be saved, never to be opened here.
+      const r = await me(`${base}/api/attachments/${x.upload.id}`);
+      expect([r.headers.get("content-type"), r.headers.get("content-disposition"), r.headers.get("x-content-type-options"), await r.text()]).toEqual(["application/octet-stream", "attachment; filename*=UTF-8''budget.xlsx", "nosniff", `${XLSX}2`]);
+      // The first version back, and what the next run gets then.
+      const v = await api(`/api/chats/${id}/files`, { messageId: m.id, action: "restore", path: "budget.xlsx", id: x.history[0].id });
+      expect(v.files[0]).toMatchObject({ v: 3, size: 6, upload: { id: x.history[0].upload.id }, history: [{}, {}, { restored: 1 }] });
+      await say(id, { code: "x budget", files: ["budget.xlsx"] });
+      expect(jobs.at(-1)!.files.at(-1)).toMatchObject({ name: "budget.xlsx", size: 6, as: "file" });
+      // It goes along to a branch, and stays there when this chat is gone.
+      const copy = (await api(`/api/chats/${id}/branch`, { messageId: m.id })).chat.id;
+      const [there] = await files(copy);
+      expect([there.v, there.size, there.upload.id === x.upload.id]).toEqual([3, 6, false]);
+      expect(app.store.messagesOf(copy).at(-1)!.steps).not.toContain(x.upload.id);
+      await me(`${base}/api/chats/${id}`, { method: "DELETE" });
+      expect((await me(`${base}/api/attachments/${there.upload.id}`)).status).toBe(200);
+      await me(`${base}/api/chats/${copy}`, { method: "DELETE" });
+      expect(onDisk()).toBe(before);
+    });
+
+    test("odd names: a plain path inside the chat, never in uploads/, never over what the user has there", async () => {
+      const id = await newChat();
+      const up = await upload("a.xlsx", XLSX);
+      const m = await say(id, save(["uploads/a.xlsx", `${XLSX}!`], ["../../etc/passwd", "x"], ["/abs/b.bin", "\0"], ["c\u202e\n\u0000gpj.exe", "MZ\0"], ["uploads", "y"], ["a/b/c/d/e/f/g/h.txt", "deep"], ["C:\\x\\d.txt", "w"]), [up]);
+      expect(m.files.map((f: any) => f.path)).toEqual(["a.xlsx", "passwd", "abs/b.bin", "cgpj.exe", "file", "h.txt", "d.txt"]);
+      const all = await files(id);
+      expect(all.find((f) => f.path === "uploads/a.xlsx")).toMatchObject({ size: 6, versions: false });
+      expect(readdirSync(join(dir, "attachments")).every((f) => /^[A-Za-z0-9]{16}\.(bin|png|jpg)$/.test(f))).toBe(true);
+    });
+
+    test("what isn't what its name says, a huge picture, an empty workbook, two of the same name, a folder in the way", async () => {
+      const huge = new Uint8Array(PNG);
+      huge.set([0, 0, 0xff, 0xff, 0, 0, 0xff, 0xff], 16);
+      const id = await newChat();
+      const m = await say(id, save(["p.png", PNG], ["huge.png", huge], ["page.html", "<script>1</script>"], ["not.png", "<html>"], ["empty.xlsx", ""], ["é.txt", "1"], ["e\u0301.txt", "2"], ["d/x.txt", "1"], ["d", "2"]));
+      const ways = Object.fromEntries((await files(id)).map((f) => [f.path, f.upload?.way ?? "text of ours"]));
+      expect(ways).toEqual({ "p.png": "picture", "huge.png": "binary", "page.html": "text of ours", "not.png": "text", "é.txt": "text of ours", "é (2).txt": "text of ours", "d/x.txt": "text of ours" });
+      expect(m.content).toContain("empty.xlsx couldn't be kept: it is empty");
+      expect(m.content).toContain("d can't be made: there is a folder with that name.");
+      const of = async (path: string) => me(`${base}/api/attachments/${(await files(id)).find((f) => f.path === path).upload.id}`);
+      expect((await of("p.png")).headers.get("content-disposition")).toBe("inline");
+      for (const p of ["huge.png", "not.png"]) expect((await of(p)).headers.get("content-disposition")).toStartWith("attachment");
+    });
+
+    test("when the user's space is full, it says so and nothing is left on the disk", async () => {
+      const id = await newChat();
+      const before = onDisk();
+      const real = app.store.attachmentUse.bind(app.store);
+      app.store.attachmentUse = (u) => ({ ...real(u), bytes: 1024 ** 3 });
+      try {
+        const m = await say(id, save(["b.xlsx", XLSX]));
+        expect(m.content).toContain("b.xlsx couldn't be kept: the user's files take up all the space they have");
+        expect([m.files, onDisk()]).toEqual([[], before]);
+      } finally {
+        app.store.attachmentUse = real;
+      }
+    });
+
+    test("edit can't change one, and says what can", async () => {
+      const id = await newChat();
+      await say(id, save(["b.xlsx", XLSX]));
+      await api(`/api/chats/${id}/messages`, { text: `/call edit ${JSON.stringify({ path: "b.xlsx", edits: [{ oldText: "a", newText: "b" }] })}`, parentId: (await api(`/api/chats/${id}`)).messages.at(-1).id });
+      expect((await idle(id)).messages.at(-1).content).toContain("With run_python, if you have it, you can");
+    });
   });
 
   test("the page hears of the stages, and doesn't of a start that takes no time", async () => {

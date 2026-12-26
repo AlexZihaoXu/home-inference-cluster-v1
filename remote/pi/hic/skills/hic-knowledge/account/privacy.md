@@ -31,7 +31,7 @@ Backups, if they are set up, are made daily. One for each of the last 7 days and
 
 ## Who sees what
 
-- **Other people** see nothing, except what is shared by a link.
+- **Other people** see nothing, except what is shared by a link. Only the user can share; links that the model makes to download a file work for nobody else.
 - **Admins** see: name, address, role, last visit, names of API keys and their last 4 characters, usage, kWh, and each request in numbers. HIC shows them no chats, titles, files, artifacts or pi sessions of others.
 - **But:** on a server with passwords, an admin can set a new temporary password and sign in with it as that person. The person would notice: the old password stops working and all devices are signed out. With Google sign-in that isn't possible.
 - **Whoever runs the server** controls the machine and could read all that is stored, backups too. They could also use pi on a computer that shares a session.

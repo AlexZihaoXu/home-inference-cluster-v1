@@ -25,9 +25,9 @@ interface Topic {
 /** In the order in which the prompt has them. */
 export const TOPICS = {
   widgets: { tools: ["widgets"], line: "Widgets, tags in your answer: small interactive or drawn parts that explain something", text: widgets },
-  files: { tools: ["read", "ls", "view", "search", "write", "edit", "move", "copy", "delete"], line: "read, ls, view, search: look into this chat's files, also the user's own (they can add files of up to 30 MB). write, edit, move, copy, delete: make and change files for the user", text: files },
+  files: { tools: ["read", "ls", "view", "search", "write", "edit", "move", "copy", "delete", "download_link"], line: "read, ls, view, search: look into this chat's files, also the user's own (they can add files of up to 30 MB). write, edit, move, copy, delete: make and change text files for the user. download_link: a link to download one", text: files },
   artifacts: { tools: ["publish_artifact", "list_artifacts", "open_artifact"], line: "publish_artifact, list_artifacts, open_artifact: texts that the user keeps for good, in one list for all their chats and pi sessions", text: artifacts },
-  python: { tools: ["run_python"], line: "run_python: calculate, check numbers, work through data, plot", text: python },
+  python: { tools: ["run_python"], line: "run_python: calculate, check numbers, work through data, plot, and make or change Excel, Word, PowerPoint and PDF files", text: python },
   web: { tools: ["web_search", "open_page"], line: "web_search, open_page: look up what is recent or may have changed. <photos>, a tag in your answer: show pictures", text: web },
   chats: { tools: ["search_chats", "open_chat"], line: "search_chats, open_chat: look something up in the user's other chats, when they allow it", text: chats },
 } as const satisfies Record<string, Topic>;

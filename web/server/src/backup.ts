@@ -122,6 +122,8 @@ async function make(dataDir: string, folder: string, now: Date): Promise<string>
       copy.exec("PRAGMA journal_mode = DELETE; PRAGMA foreign_keys = ON");
       // Everything of these chats goes with them. Uploads that weren't sent yet can belong to one too.
       copy.exec("DELETE FROM chats WHERE incognito = 1; DELETE FROM attachments WHERE message_id IS NULL");
+      // A link that ends today has no place in a copy.
+      if (copy.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'downloads'").get()) copy.exec("DELETE FROM downloads; DELETE FROM shares WHERE expires_at IS NOT NULL");
       forgetNotes(copy);
       copy.exec("VACUUM"); // nothing of it stays in free pages
       const said = copy.query<{ integrity_check: string }, []>("PRAGMA integrity_check").all().map((r) => r.integrity_check);

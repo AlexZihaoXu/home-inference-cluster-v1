@@ -31,8 +31,9 @@ export function cleanPath(raw: unknown): string {
 
 export function checkTextName(path: string) {
   const m = BINARY.exec(path);
-  if (m) throw new PathError(`Only text files can be written, not ${m[0].toLowerCase()}. Use .md for a document, .html for a page or .svg for a drawing.`);
+  if (m) throw new PathError(`Only text files can be written, not ${m[0].toLowerCase()}. With run_python, if you have it, you can make one: save it in out/. Else use .md for a document, .html for a page or .svg for a drawing.`);
 }
+export const isTextName = (path: string) => !BINARY.test(path);
 
 /** Where the user's own files are. Only they put something in there, and it stays as it came. */
 export const UPLOADS = "uploads";
@@ -48,6 +49,20 @@ export function uploadName(raw: string): string {
     name = name.slice(0, MAX_NAME - 6 - ext.length).toWellFormed().replace(/\uFFFD$/, "").trim() + ext;
   }
   return name;
+}
+
+/** The path in the chat for a file that a program named: it can be called anything. Never in uploads/. */
+export function madePath(raw: string): string {
+  let path: string;
+  try {
+    path = cleanPath(raw);
+  } catch {
+    path = uploadName(raw.slice(-1000));
+  }
+  const parts = path.split("/");
+  while (parts.length > 1 && parts[0] === UPLOADS) parts.shift();
+  path = parts.join("/");
+  return path === UPLOADS ? "file" : path;
 }
 
 /** `path`, or with a number when that name is taken: "report (2).pdf". */

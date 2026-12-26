@@ -59,6 +59,7 @@ test("next to the running app: whole, private, without incognito chats, the phot
   const unsent = a.image(null, null);
   a.store.db.query("INSERT INTO runs (id, chat_id, message_id, status, started_at) SELECT 'r1', chat_id, id, 'done', 0 FROM messages WHERE chat_id = ?").run(secret.id);
   a.store.saveRunEvents("r1", [{ seq: 1, seq_to: 1, type: "text", data: "whispered in private" }], 1);
+  a.store.db.query("INSERT INTO downloads (id, token, user_id, chat_id, path, upload_id, expires_at) SELECT 'd1', 'only-for-a-day', user_id, chat_id, 'a.pdf', id, ?1 FROM attachments WHERE file = ?2").run(Date.now() + 1e6, kept.file);
   // The app goes on writing meanwhile.
   let n = 0;
   const writing = setInterval(() => a.store.setTitle(kept.id, `title ${n++}`), 1);
@@ -70,7 +71,7 @@ test("next to the running app: whole, private, without incognito chats, the phot
   for (const f of ["db-2026-12-23T091700Z.images", "db-2026-12-23T091700Z.sqlite.gz", `attachments/${kept.file}`]) expect([f, statSync(join(folder, f)).mode & 0o777]).toEqual([f, 0o600]);
   const bytes = unpack(folder);
   expect(bytes.includes("words to keep")).toBe(true);
-  for (const s of ["whispered in private", secret.id, secret.file, unsent, "the-secret-server-key"]) expect([s, bytes.includes(s)]).toEqual([s, false]);
+  for (const s of ["whispered in private", secret.id, secret.file, unsent, "the-secret-server-key", "only-for-a-day"]) expect([s, bytes.includes(s)]).toEqual([s, false]);
   expect(said()).toEqual([expect.stringMatching(/^backup: done: db-2026-12-23T091700Z\.sqlite\.gz \(0\.\d MiB\), 1 new of 1 images; 1 copies kept$/)]);
   // The app's own data is as it was.
   expect(a.store.messagesOf(secret.id)).toHaveLength(1);

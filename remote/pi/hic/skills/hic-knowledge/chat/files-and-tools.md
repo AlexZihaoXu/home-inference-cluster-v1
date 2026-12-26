@@ -11,13 +11,17 @@ With "+", by dropping them on the chat, or by pasting.
 - **Very large documents** are read in part: at most 2,000 PDF pages, 1,000 files in a zip. The model is told what is missing. Long files are searched and read piece by piece.
 - **How it looks:** the model can look at PDF pages as pictures, so scans work. Of Word, Excel, PowerPoint and e-books it reads the text (with a presentation's notes) and can look at the pictures inside, but doesn't see the layout: save them as PDF if that matters. Looking needs a model that takes images.
 - Comments, macros and the attachments of a mail aren't read.
-- The user's file is never changed. The model edits a copy, and only of texts.
+- The user's file is never changed. The model works on a copy: of a text, or with Python of an Excel, Word, PowerPoint or PDF file.
 
 ## Files the model makes
 
 Ask for a page, an app, a document, a table as CSV, a drawing as SVG, or code. A card under the answer opens the file beside the chat: "Preview" or "Code", Copy, Download and Share. Older versions are there only if the model kept them for this file: ask for that.
 
-- Only texts, up to 256 KB written at once. No Word, Excel, PowerPoint or PDF, and no generated images.
+- Texts up to 256 KB written at once. No generated images.
+- **Excel, Word, PowerPoint, PDF and other files** come from Python (below), if the server has it: up to 10 files and 30 MB a run. The card has Download, and opens a preview of the content. A changed file is a new version, and the older ones can be brought back.
+- **What that can't do:** formulas show their results only once Excel or LibreOffice opens the file. Changing a workbook can lose shapes, some charts and pivot tables, so keep the original. Office files can't be turned into PDF, the text on a PDF's page can't be rewritten, and the model doesn't see how the result looks.
+- **Link to download:** ask for one. It works for 24 hours, only for the user and only signed in. To give a file to someone else, download it and send it.
+- Everything happens in the chat. The model can't reach files on the user's computer or the server; for that there is pi.
 - An `.html` page is one file and runs closed off: no network, no outside scripts. 3D works, and it can keep data in that browser.
 - The button **Files** at the top right lists all files of the chat. Right click, long press or "…" has Rename, Move to…, Delete, Save to artifacts and more.
 - The model can't delete a file by itself: a card asks "Keep" or "Delete".
@@ -29,7 +33,7 @@ It picks them by itself; the user can also ask for one. Steps fold into a line a
 
 | Tool | For | Limits |
 |---|---|---|
-| **Python** | exact numbers, data in files, charts as pictures | numpy, pandas, sympy, matplotlib, Pillow; no internet, nothing to install; 15 seconds and 512 MB a run; each run starts empty |
+| **Python** | exact numbers, data in files, charts as pictures, making and changing Excel, Word, PowerPoint and PDF files | numpy, pandas, sympy, matplotlib, Pillow, openpyxl, XlsxWriter, python-docx, python-pptx, pypdf, fpdf2; no internet, nothing to install; 15 seconds and about 350 MB a run; each run starts empty |
 | **Web search** | recent facts, anything to check | 5 results a search; opens only pages from results or from the user's messages; no PDFs, logins or forms. Sources are listed under the answer |
 | **Photos** | showing what something looks like | from an image search, 1 to 4 at a time; the model doesn't see them |
 | **Widgets** | something to try or see in the answer: calculator, chart, function graph, diagram, checklist, timeline, quiz, flashcards | part of the answer, not a file; the model reads what was set in it with the next message |

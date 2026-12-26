@@ -19,6 +19,20 @@ export function json(data: unknown, status = 200, headers: Record<string, string
   return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...headers } });
 }
 
+/** To be saved, whatever is in it: never a page of ours. */
+export function asDownload(name: string, body: string | Blob): Response {
+  const plain = name.replace(/[^\w.-]/g, "_");
+  const full = encodeURIComponent(name.toWellFormed()).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return new Response(body, {
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "Content-Disposition": `attachment; filename="${plain}"; filename*=UTF-8''${full}`,
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cross-Origin-Resource-Policy": "same-origin",
+    },
+  });
+}
+
 export function fail(status: number, message: string, field?: string, headers?: Record<string, string>): Response {
   return json({ error: { message, field } }, status, headers);
 }

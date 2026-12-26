@@ -219,7 +219,8 @@ function filePlan(messages: Msg[], userText: string): ToolPlan | null {
   let i = messages.length - 1;
   while (i >= 0 && (messages[i]!.role !== "user" || fromTool(messages[i]!))) i--;
   const round = plan.rounds[messages.slice(i + 1).filter((m) => m.role === "assistant").length];
-  return round ?? { answer: plan.answer };
+  // ({link}: the one that the last tool gave.)
+  return round ?? { answer: plan.answer.replace("{link}", () => /\S*\/d\/\w+/.exec(JSON.stringify(messages.at(-1)?.content ?? "").slice(1))?.[0] ?? "") };
 }
 
 /** Pictures that a tool showed come after its answer, in a message of their own (pi's words): not something a person said. */

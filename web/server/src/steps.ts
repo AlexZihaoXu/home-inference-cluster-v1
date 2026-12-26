@@ -4,6 +4,7 @@
 // tool results, so the exact conversation can be sent to the node again later (follow-ups, retry,
 // branch, edit) and the UI can show the steps.
 
+import type { Way } from "./files/kind.ts";
 import { shortArgs } from "./files/tools.ts";
 import { linkKey, urlsInText } from "./web/links.ts";
 import { citedIds, numberedSources } from "./web/source-ids.ts";
@@ -97,6 +98,8 @@ export interface PythonView {
   value?: string;
   /** The traceback, or why it wasn't run. */
   error?: string;
+  /** Files of the chat that it made or changed. `upload`: the attachment, of one that isn't a text of the chat's own, and how that is read. */
+  made?: Array<{ path: string; id: string; size: number; lines: number; versions: boolean; v: number; created: boolean; title?: string; upload?: string; label?: string; way?: Way }>;
   /** Attachments, with their sizes. */
   pictures?: Array<{ id: string; width: number; height: number }>;
   /** What was cut, left out or stopped, in plain words. */
@@ -114,7 +117,7 @@ export interface Picture {
 /** A file tool's step (INF-6, INF-19): what it did, never the text. */
 export interface FileView {
   kind: "file";
-  op: "read" | "ls" | "view" | "search" | "write" | "edit" | "move" | "copy" | "delete";
+  op: "read" | "ls" | "view" | "search" | "write" | "edit" | "move" | "copy" | "delete" | "link";
   path: string;
   /** What part it was, or how much was found, for people: "Lines 1 to 2,000 of 48,210". */
   note?: string;

@@ -12,7 +12,7 @@ import { migrate, MIGRATIONS } from "../src/db.ts";
 import type { NodeClient } from "../src/llm.ts";
 import { Artifacts } from "../src/artifacts/store.ts";
 import { RateLimit } from "../src/shares/limit.ts";
-import { isShared, withoutToken } from "../src/shares/routes.ts";
+import { isLink, withoutToken } from "../src/shares/routes.ts";
 import { addUser } from "./helpers.ts";
 
 const EVIL = `<script>fetch("/api/chats")</script><h1>Hi</h1>`;
@@ -120,6 +120,29 @@ describe("who can open a link", () => {
     // Off the list: at once.
     await ada.ask("DELETE", `/api/shares/${link.id}/people/${r.body.share.people[0].id}`);
     await closed(bo, link);
+  });
+
+  test("for 24 hours: then it's as if it had been turned off, also for the owner", async () => {
+    const s = site();
+    const ada = s.person("Ada");
+    const [c, other] = [s.chat(ada), s.chat(ada)];
+    const [link, stays] = [await s.share(ada, c, "anyone"), await s.share(ada, other, "anyone")];
+    const from = Date.now();
+    const r = await ada.ask("PATCH", `/api/shares/${link.id}`, { hours: 24 });
+    expect(r.body.share.until - from).toBeWithin(24 * 3600_000 - 1, 24 * 3600_000 + 5_000);
+    for (const hours of [0, 1, "24", 1e9]) expect((await ada.ask("PATCH", `/api/shares/${link.id}`, { hours })).status).toBe(400);
+    // Nobody else's to change, and it can be taken back.
+    expect((await s.person("Bo").ask("PATCH", `/api/shares/${link.id}`, { hours: null })).status).toBe(404);
+    expect((await ada.ask("PATCH", `/api/shares/${link.id}`, { hours: null })).body.share.until).toBe(null);
+    await ada.ask("PATCH", `/api/shares/${link.id}`, { hours: 24 });
+    await opens(s.visitor, link);
+    s.app.store.db.query("UPDATE shares SET expires_at = ? WHERE id = ?").run(Date.now() - 1, link.id);
+    for (const who of [s.visitor, ada]) await closed(who, link);
+    expect(s.count("shares")).toBe(1);
+    expect((await ada.get("/api/shares")).body.shares.map((x: { id: string }) => x.id)).toEqual([stays.id]);
+    expect((await ada.get(`/api/chats/${c.id}/shares`)).body.shares).toEqual([]);
+    // The file can be shared anew, with another link.
+    expect((await s.share(ada, c, "anyone")).token).not.toBe(link.token);
   });
 
   test("the answer says whether the visitor is signed in, not whether the link exists", async () => {
@@ -398,7 +421,7 @@ test("no token goes into the log, also when something breaks", async () => {
   expect(withoutToken("/api/shared/abc/download")).toBe("/api/shared/…/download");
   expect(withoutToken("/s/abc")).toBe("/s/…");
   expect(withoutToken("/api/shares/abc")).toBe("/api/shares/abc"); // an id: useless to others
-  expect([isShared("/s/"), isShared("/settings/shared"), isShared("/api/shares")]).toEqual([true, false, false]);
+  expect([isLink("/s/"), isLink("/settings/shared"), isLink("/api/shares")]).toEqual([true, false, false]);
   const lines: string[] = [];
   const spies = (["log", "warn", "error"] as const).map((k) => spyOn(console, k).mockImplementation((...x) => void lines.push(x.join(" "))));
   const s = site();
@@ -453,7 +476,7 @@ describe("artifacts", () => {
     const a = await artifact(s, ada, 2);
     expect((await ada.get(`/api/artifacts/${a.id}/share`)).body).toEqual({ share: null, publicLinks: true });
     const link = await shareIt(ada, a.id);
-    expect(link).toEqual({ id: expect.any(String), token: expect.stringMatching(/^[A-Za-z0-9]{32}$/), access: "anyone", people: [], createdAt: expect.any(Number), artifact: { id: a.id, title: "My plan", name: "plan.md", version: 2 }, version: null, title: "My plan" } as never);
+    expect(link).toEqual({ id: expect.any(String), token: expect.stringMatching(/^[A-Za-z0-9]{32}$/), access: "anyone", people: [], createdAt: expect.any(Number), until: null, artifact: { id: a.id, title: "My plan", name: "plan.md", version: 2 }, version: null, title: "My plan" } as never);
     const r = await s.visitor.get(at(link));
     expect(r.body).toEqual({ name: "plan.md", title: "My plan", content: "2" });
     // Another kind of text by now: the name says so.
@@ -543,7 +566,7 @@ describe("artifacts", () => {
     const { shares } = (await ada.get("/api/shares")).body;
     expect(shares).toHaveLength(2);
     expect(shares.find((x: { id: string }) => x.id === link.id)).toMatchObject({ artifact: { id: a.id, name: "plan.md" }, version: null });
-    expect(shares.find((x: { id: string }) => x.id === file.id)).toEqual({ id: file.id, token: file.token, chatId: c.id, path: "docs/page.html", title: null, file: c.file, access: "anyone", people: [], createdAt: expect.any(Number), chat: null });
+    expect(shares.find((x: { id: string }) => x.id === file.id)).toEqual({ id: file.id, token: file.token, chatId: c.id, path: "docs/page.html", title: null, file: c.file, access: "anyone", people: [], createdAt: expect.any(Number), until: null, chat: null });
     expect((await ada.ask("PATCH", `/api/shares/${file.id}`, { version: 1 })).status).toBe(400);
     expect((await ada.ask("DELETE", `/api/shares/${link.id}`)).status).toBe(200);
     await closed(s.visitor, link);

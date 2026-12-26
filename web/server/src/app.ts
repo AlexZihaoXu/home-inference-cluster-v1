@@ -32,7 +32,7 @@ import { TokenEnergy } from "./electricity/tokens.ts";
 import { Meter } from "./electricity/meter.ts";
 import { Plans } from "./electricity/plan.ts";
 import { electricityRoutes } from "./electricity/routes.ts";
-import { fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
+import { type Call, fail, HttpError, json, matchRoute, type Me, ownChat, readJson, type Route, signedIn } from "./http.ts";
 import { cameOverHttp, toHttps } from "./https.ts";
 import { checkImages, ImageRoom, leftOutNote, newestThatFit, REQUEST_IMAGES, sniffImage } from "./images.ts";
 import { keyRoutes } from "./keys/routes.ts";
@@ -62,17 +62,20 @@ import { Hub, type Times } from "./remote/hub.ts";
 import { Loads, loads, LoadStreams, type LoadTimes } from "./remote/load.ts";
 import { REMOTE_PATH, remoteKeyRoutes, remoteRoutes } from "./remote/routes.ts";
 import { RemoteRows } from "./remote/rows.ts";
+import { downloadRoutes } from "./downloads/routes.ts";
+import { Downloads } from "./downloads/store.ts";
+import { makeLinkTool } from "./downloads/tool.ts";
 import type { Python } from "./python/client.ts";
 import { makePythonTool } from "./python/tool.ts";
 import { readAloudRoutes } from "./read-aloud/routes.ts";
 import type { Voice } from "./read-aloud/voice.ts";
 import { Settings } from "./settings.ts";
-import { isShared, shareRoutes, unlisted, withoutToken } from "./shares/routes.ts";
+import { isLink, shareRoutes, unlisted, withoutToken } from "./shares/routes.ts";
 import { Shares } from "./shares/store.ts";
 import { deriveStats, parseStats } from "./stats.ts";
 import { type Backups, Forgotten } from "./forget/forgotten.ts";
 import { type Documents, noDocuments } from "./uploads/documents.ts";
-import { pictureInfo, UPLOAD_LIMITS, uploadOf, Uploads } from "./uploads/uploads.ts";
+import { MADE, pictureInfo, UPLOAD_LIMITS, uploadOf, Uploads } from "./uploads/uploads.ts";
 import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type StepView, type UiSource } from "./steps.ts";
 import { selectionsForPath, Tree } from "./tree.ts";
 import { Ledger } from "./usage/ledger.ts";
@@ -240,6 +243,7 @@ export function createApp(
   const models = new Models(store.db);
   const settings = new Settings(store.db, config);
   const shares = new Shares(store.db, opts.now);
+  const downloads = new Downloads(store.db, opts.now);
   const finder = new Finder(store.db);
   const approvals = new Approvals(store.db, opts.askMs);
   const { box, made } = KeyBox.open(config.serverKeyFile);
@@ -427,7 +431,7 @@ export function createApp(
           sources: m.role === "assistant" ? sourcesOf(steps, m.content, before) : [],
           widgetValues: parseWidgetValues(m.widget_values),
           versions: { index: sib.findIndex((s) => s.id === m.id), ids: sib.map((s) => s.id) },
-          attachments: (atts.get(m.id) ?? []).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime, ...(a.name ? { path: a.name, size: a.size, upload: uploadView(uploadOf(a)) } : {}) })),
+          attachments: (atts.get(m.id) ?? []).filter((a) => a.part !== MADE).map((a) => ({ id: a.id, url: attachmentUrl(a), mime: a.mime, ...(a.name ? { path: a.name, size: a.size, upload: uploadView(uploadOf(a)) } : {}) })),
           files: (files.cards.get(m.id) ?? []).map((k) => (k.action === "edited" ? { ...k, ...sum(files.changesOf(k).map((id) => ({ added: 0, removed: 0, ...deltaOf(c.id, files.was.get(id), id) }))) } : k)),
           photos: pictures.get(m.id) ?? [],
         };
@@ -435,7 +439,7 @@ export function createApp(
       files: [...files.all.values()].map((f) => ({
         path: f.path, title: f.title, id: f.id, size: f.size, lines: f.lines, versions: f.versions, v: f.history.length, ask: f.ask, deleted: f.deleted,
         at: f.history[f.history.length - 1]!.at, ...(f.upload ? { upload: uploadView(f.upload) } : {}),
-        history: f.versions ? f.history.map((h, i) => ({ id: h.id, at: h.at, ...deltaOf(c.id, f.history[i - 1]?.id, h.id), ...(h.restored ? { restored: h.restored } : {}) })) : [],
+        history: f.versions ? f.history.map((h, i) => ({ id: h.id, at: h.at, ...deltaOf(c.id, f.history[i - 1]?.id, h.id), ...(h.restored ? { restored: h.restored } : {}), ...(h.upload ? { size: h.upload.size, lines: h.upload.info.index?.lines ?? 0, upload: uploadView(h.upload) } : {}) })) : [],
       })),
       folders: files.folders(),
       run: run && !run.closed ? snapshotOf(run) : null,
@@ -488,8 +492,10 @@ export function createApp(
       ...uploads.forUser(chat.user_id),
       add: (c) => {
         const row = store.addFileRow(chatId, messageId, c);
-        if (row.op === "delete") shares.endFiles(chatId, row.path);
-        if (row.op === "move") shares.moveFiles(chatId, row.path, row.to_path!);
+        for (const links of [shares, downloads]) {
+          if (row.op === "delete") links.endFiles(chatId, row.path);
+          if (row.op === "move") links.moveFiles(chatId, row.path, row.to_path!);
+        }
         return row;
       },
       content: (id) => store.fileText(chatId, id)?.content ?? null,
@@ -504,7 +510,7 @@ export function createApp(
   }
 
   /** Start writing the reply `a` (already stored with status streaming). */
-  function beginRun(chat: ChatRow, a: MessageRow, effort: NodeLevel, widgets: boolean): Run {
+  function beginRun(chat: ChatRow, a: MessageRow, effort: NodeLevel, widgets: boolean, address: string | null): Run {
     const path = new Tree(store.messagesOf(chat.id)).pathTo(a.parent_id);
     const generate: Generate = async (signal, sink) => {
       return write(signal, sink, performance.now(), imagesOf(path));
@@ -528,9 +534,9 @@ export function createApp(
       // open_page may only open links from the user's messages and the search results on this path
       // (and from this reply's own searches, added as they come in).
       const seen = { pictures: node.status().images, room: { left: REQUEST_IMAGES - images.size } };
-      const tools = makeFileTools(space, seen);
+      const tools = [...makeFileTools(space, seen), makeLinkTool({ downloads, space, person: chat.user_id, chat: chat.id, address })];
       if (!chat.incognito) tools.push(...makeArtifactTools({ artifacts, space, person: chat.user_id, chat: chat.id, message: a.id }));
-      if (opts.python) tools.push(makePythonTool({ python: opts.python, space, person: chat.user_id, ...seen, keep: (png) => uploads.keepPicture(png, chat.user_id, a.id) }));
+      if (opts.python) tools.push(makePythonTool({ python: opts.python, space, person: chat.user_id, ...seen, keep: (png) => uploads.keepPicture(png, chat.user_id, a.id), keepFile: (path, bytes, stop) => uploads.keepMade(path, bytes, chat.user_id, a.id, stop) }));
       if (!chat.incognito) tools.push(...makeChatTools({ finder, approvals, person: chat.user_id, chat: chat.id, message: a.id }));
       if (web) {
         const allowed = new AllowedLinks();
@@ -679,7 +685,7 @@ export function createApp(
   const clockAfter = (chat: ChatRow, id: string | null, device: unknown) =>
     clockFor(new Tree(store.messagesOf(chat.id)).pathTo(id), accounts.user(chat.user_id)?.time_zone ?? null, device);
 
-  function send(chat: ChatRow, body: Record<string, unknown>) {
+  function send(chat: ChatRow, { body, req }: Call) {
     assertIdle(chat.id);
     assertRoomForReply(chat.user_id);
     const text = typeof body.text === "string" ? body.text : "";
@@ -726,11 +732,11 @@ export function createApp(
     });
     showLeaf(chat.id, a.id);
     store.touchChat(chat.id, ttl);
-    const run = beginRun(chat, a, effort, body.widgets === true);
+    const run = beginRun(chat, a, effort, body.widgets === true, addressOf(req, config.https));
     return json({ userMessageId: u.id, messageId: a.id, runId: run.id }, 202);
   }
 
-  function retry(chat: ChatRow, body: Record<string, unknown>) {
+  function retry(chat: ChatRow, { body, req }: Call) {
     assertIdle(chat.id);
     assertRoomForReply(chat.user_id);
     const target = typeof body.messageId === "string" ? store.getMessage(body.messageId) : null;
@@ -744,7 +750,7 @@ export function createApp(
     });
     showLeaf(chat.id, a.id);
     store.touchChat(chat.id, ttl);
-    const run = beginRun(chat, a, effort, body.widgets === true);
+    const run = beginRun(chat, a, effort, body.widgets === true, addressOf(req, config.https));
     return json({ messageId: a.id, runId: run.id }, 202);
   }
 
@@ -771,8 +777,8 @@ export function createApp(
         let parent: string | null = null;
         const messages = new Map<string, string>();
         const ids = new Map<string, string>();
-        // The pictures that tools showed are known by their ids.
-        const stepsOf = (steps: string | null) => (steps?.includes('"pictures"') ? [...ids].reduce((s, [from, to]) => s.replaceAll(from, to), steps) : steps);
+        // The pictures that tools showed, and the files that a run made, are known by their ids.
+        const stepsOf = (steps: string | null) => (steps?.includes('"pictures"') || steps?.includes('"upload"') ? [...ids].reduce((s, [from, to]) => s.replaceAll(from, to), steps) : steps);
         for (const src of path) {
           const row: MessageRow = store.insertMessage({
             chat_id: copy.id, parent_id: parent, role: src.role, content: src.content, thinking: src.thinking,
@@ -1164,6 +1170,7 @@ export function createApp(
         return () => void streams.delete(close);
       },
     }),
+    ...downloadRoutes({ store, downloads, file: (name) => Bun.file(join(filesDir, name)) }),
     ...shareRoutes({ config, store, shares, artifacts, accounts, cookie, settings, clock }),
     ...remoteRoutes({
       hub: remote, carry, rows: remoteRows, clock,
@@ -1221,8 +1228,8 @@ export function createApp(
       deleteChat(chat.id);
       return json({ ok: true });
     }),
-    ownChat("POST", "/api/chats/:chat/messages", (c, chat) => send(chat, c.body)),
-    ownChat("POST", "/api/chats/:chat/retry", (c, chat) => retry(chat, c.body)),
+    ownChat("POST", "/api/chats/:chat/messages", (c, chat) => send(chat, c)),
+    ownChat("POST", "/api/chats/:chat/retry", (c, chat) => retry(chat, c)),
     ownChat("POST", "/api/chats/:chat/switch", (c, chat) => switchVersion(chat, c.body)),
     ownChat("POST", "/api/chats/:chat/branch", (c, chat) => branch(chat, c.body)),
     ownChat("GET", "/api/chats/:chat/files", (c, chat) => fileText(chat, c.url.searchParams.get("id") ?? "")),
@@ -1303,7 +1310,7 @@ export function createApp(
       }
       const blocked = guard(req);
       if (blocked) return withSecurityHeaders(blocked);
-      const secured = (r: Response) => withSecurityHeaders(isShared(url.pathname) ? unlisted(r) : r);
+      const secured = (r: Response) => withSecurityHeaders(isLink(url.pathname) ? unlisted(r) : r);
       if (url.pathname === "/widget-frame" && req.method === "GET") return withSecurityHeaders(frameResponse(), true);
       const script = req.method === "GET" || req.method === "HEAD" ? connectScript(req, url.pathname, config) : null;
       if (script) return withSecurityHeaders(script);
@@ -1333,6 +1340,8 @@ export function createApp(
       }
       removeFiles(store.deleteOrphanAttachments(now - 3600_000));
       accounts.sweep();
+      shares.sweep();
+      downloads.sweep();
       removeLeftFiles();
       forgotten.sweep();
       if (opts.documents) void uploads.readAgain(ending.signal);

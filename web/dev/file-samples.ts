@@ -213,6 +213,35 @@ ax.grid(alpha=0.3)
 plt.show()
 `;
 const python = (code: string, files?: string[]): FileCall => ({ name: "run_python", args: { code, ...(files ? { files } : {}) } });
+const BUDGET = `import openpyxl
+from openpyxl.styles import Font
+
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.title = "Budget"
+for row in [("Item", "Cost"), ("Rent", 1200), ("Food", 400), ("Travel", 150)]:
+    ws.append(row)
+ws.append(("Total", "=SUM(B2:B4)"))
+for cell in ws[1] + ws[5]:
+    cell.font = Font(bold=True)
+ws.column_dimensions["A"].width = 24
+wb.save("out/budget.xlsx")
+`;
+const LETTER = `import docx
+from fpdf import FPDF
+
+d = docx.Document()
+d.add_heading("Moving in March", 0)
+d.add_paragraph("Dear neighbours, we move in on Saturday. It may be loud until noon.")
+d.save("out/letter.docx")
+
+pdf = FPDF()
+for n in range(1, 4):
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=28)
+    pdf.cell(text=f"Page {n}")
+pdf.output("out/plans/moving.pdf")
+`;
 
 export const FILE_PLANS: FilePlan[] = [
   { key: "/python", about: "runs Python: numbers and a plot", rounds: [{ say: "I'll work it out for three rates and draw it.", calls: [python(PLOT)] }], answer: "After 30 years you'd have about **$116,500** at 3% a year, **$166,500** at 5% and **$244,000** at 7%. You'd have paid in $72,000 yourself, so the rate matters more the longer you wait." },
@@ -228,6 +257,9 @@ export const FILE_PLANS: FilePlan[] = [
   { key: "/hotel", about: "reads and edits trip.md", rounds: [{ calls: [{ name: "read", args: { path: "trip.md" } }] }, { calls: [edit("trip.md", ["$380", "$420"], ["**$970**", "**$1,010**"])] }], answer: "The hotel is $420 now, and the total $1,010." },
   { key: "/note", about: "makes shopping.md without versions", rounds: [{ calls: [write("shopping.md", NOTE, false)] }], answer: "Here's a short shopping list." },
   { key: "/eggs", about: "edits shopping.md (no versions)", rounds: [{ calls: [edit("shopping.md", ["- [ ] Bread\n", "- [ ] Bread\n- [ ] Eggs\n"])] }], answer: "I added eggs." },
+  { key: "/office", about: "Python makes an Excel workbook, a Word document and a PDF", rounds: [{ say: "I'll make the workbook first.", calls: [python(BUDGET)] }, { calls: [python(`import os\nos.makedirs("out/plans", exist_ok=True)\n${LETTER}`)] }], answer: "The budget, the letter and the plan are ready. The total is worked out when Excel opens the file." },
+  { key: "/raise", about: "Python changes two cells of budget.xlsx (needs /office first)", rounds: [{ calls: [python("import openpyxl\n\nwb = openpyxl.load_workbook(\"budget.xlsx\")\nws = wb[\"Budget\"]\nws[\"B2\"] = 1300\nws[\"B3\"] = 450\nwb.save(\"out/budget.xlsx\")", ["budget.xlsx"])] }], answer: "Rent is 1,300 and food 450 now. Everything else is as it was." },
+  { key: "/link", about: "a link to download budget.xlsx (needs /office first)", rounds: [{ calls: [{ name: "download_link", args: { path: "budget.xlsx" } }] }], answer: "Here it is: [budget.xlsx]({link}). It works for 24 hours, and only for you." },
   { key: "/manyfiles", about: "five files of different kinds in one go", rounds: [{ say: "I'll put this together.", calls: [write("site/index.html", PLAIN, true), write("logo.svg", LOGO, false), write("data/prices.csv", "item,price\ntea,3.50\ncoffee,4.25\n", false), write("tools/pipeline.py", code(60), true), write("a-file-with-quite-a-long-name-that-has-to-be-shortened-on-a-phone.txt", "Plain text.\nTwo lines.\n")] }], answer: "I made a page, a logo, a price list, a script and a note." },
   { key: "/plainpage", about: "a page with no colours of its own, links and a form", rounds: [{ calls: [write("reading.html", PLAIN, true)] }], answer: "Your reading list is a page now." },
   { key: "/longfile", about: "a long document, then reads it back in parts", rounds: [{ calls: [write("long.md", LONG)] }, { calls: [{ name: "read", args: { path: "long.md" } }] }, { calls: [{ name: "read", args: { path: "long.md", offset: 700, limit: 20 } }, { name: "ls", args: {} }] }], answer: "The document is there, and I checked it." },

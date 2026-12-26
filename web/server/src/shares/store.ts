@@ -13,6 +13,8 @@ interface Row {
   user_id: string;
   access: Access;
   created_at: number;
+  /** The link ends then; null: when it's turned off. */
+  expires_at: number | null;
 }
 export interface FileShare extends Row {
   chat_id: string;
@@ -49,24 +51,40 @@ export function forgetSharePerson(db: Database, userId: string) {
 export class Shares {
   constructor(private readonly db: Database, private readonly now: () => number = Date.now) {}
 
+  /** Links whose time is over are gone like those that were turned off. Each way to a row asks this first. */
+  sweep() {
+    this.db.query("DELETE FROM shares WHERE expires_at <= ?").run(this.now());
+  }
+
+  inHours(hours: number): number {
+    return this.now() + hours * 3600_000;
+  }
+  setEnd(id: string, at: number | null) {
+    this.db.query("UPDATE shares SET expires_at = ? WHERE id = ?").run(at, id);
+  }
+
   // ---- for the owner ----
 
   /** Newest first. */
   of(userId: string): ShareRow[] {
+    this.sweep();
     return this.db.query<ShareRow, [string]>("SELECT * FROM shares WHERE user_id = ? ORDER BY created_at DESC, rowid DESC").all(userId);
   }
 
   ofChat(chatId: string): FileShare[] {
+    this.sweep();
     return this.db.query<FileShare, [string]>("SELECT * FROM shares WHERE chat_id = ? ORDER BY path").all(chatId);
   }
 
   /** One of this person's own. */
   get(id: string, userId: string): ShareRow | null {
+    this.sweep();
     return this.db.query<ShareRow, [string, string]>("SELECT * FROM shares WHERE id = ? AND user_id = ?").get(id, userId);
   }
 
   /** Null: this file is shared already. */
   add(s: Pick<FileShare, "user_id" | "chat_id" | "path" | "title" | "file_id" | "access">): FileShare | null {
+    this.sweep();
     return this.db.query<FileShare, [string, string, string, string, string, string | null, string, string, number]>(`
       INSERT INTO shares (id, token, user_id, chat_id, path, title, file_id, access, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (chat_id, path) DO NOTHING RETURNING *`)
@@ -74,11 +92,13 @@ export class Shares {
   }
 
   ofArtifact(artifactId: string): ArtifactShare | null {
+    this.sweep();
     return this.db.query<ArtifactShare, [string]>("SELECT * FROM shares WHERE artifact_id = ?").get(artifactId);
   }
 
   /** Null: this artifact is shared already. */
   addArtifact(userId: string, artifactId: string, access: Access): ArtifactShare | null {
+    this.sweep();
     return this.db.query<ArtifactShare, [string, string, string, string, string, number]>(`
       INSERT INTO shares (id, token, user_id, artifact_id, access, created_at) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (artifact_id) DO NOTHING RETURNING *`)
@@ -135,6 +155,7 @@ export class Shares {
   /** What is behind a link, if this visitor may see it now. Every other case is the same null. */
   open(token: string, visitor: { id: string; email_key: string | null } | null, publicLinks: boolean): { path: string; title: string | null; content: string } | null {
     if (!TOKEN.test(token)) return null;
+    this.sweep();
     const s = this.db.query<ShareRow, [string]>("SELECT s.* FROM shares s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND u.disabled = 0").get(token);
     if (!s) return null;
     const allowed = visitor?.id === s.user_id || (s.access === "anyone" ? publicLinks : !!visitor?.email_key && this.isChosen(s.id, visitor.email_key));

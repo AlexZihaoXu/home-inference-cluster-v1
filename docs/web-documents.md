@@ -4,7 +4,7 @@ People can put PDF, Word, Excel and other documents into a chat. The web server 
 **converter**, a second container beside it (`web/convert`, Go), and gets back text and pictures.
 
 `web/scripts/web.sh start` builds and starts both. Without the converter the app goes on: documents are kept, and the person
-reads that they can't be read right now.
+reads that they can't be read right now. What a run of Python makes for the chat (`python.md`) is read the same way, for its preview.
 
 ## What it reads
 

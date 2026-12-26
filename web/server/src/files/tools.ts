@@ -11,7 +11,7 @@ import { applyEdits, prepareEditArguments, type Edit } from "./edit-diff.ts";
 import { type Found, hexBytes, type Hit, MODES, type Mode, patternOf, type Query } from "./find.ts";
 import { about, TELL } from "./intro.ts";
 import { byteLength, countLines, formatSize, int, READ_MAX_BYTES, READ_MAX_LINES } from "./lines.ts";
-import { checkTextName, cleanPath, fits, inUploads, UPLOADS } from "./paths.ts";
+import { checkTextName, cleanPath, fits, inUploads, isTextName, UPLOADS } from "./paths.ts";
 import { cellRange, pageRange, type Parted, partText, readCells, readParts, sheetList, sheetNames } from "./parts.ts";
 import { HEX_BYTES, readHex, readStrings, readText, said } from "./reading.ts";
 import { Files, versionOf, type FileOp, type FileRow, type FileState, type Upload } from "./state.ts";
@@ -93,9 +93,10 @@ export class FileSpace {
     const f = this.need(path);
     if (!f.upload) return f;
     const size = textSizeOf(f.upload);
-    if (!isText(f.upload)) throw new Error(`${path} isn't a text file, so it can't be edited.${f.upload.info.way === "document" ? " Write what you need into a new file." : ""}`);
+    if (!isText(f.upload)) throw new Error(`${path} isn't a text file, so edit can't change it. With run_python, if you have it, you can: open it there and save it in out/.${f.upload.info.way === "document" ? " Or write what you need into a new file." : ""}`);
     if (size > this.limits.edited) throw new Error(`${path} is ${formatSize(size)}. Files over ${formatSize(this.limits.edited)} can be read and searched, but not edited. Write a new file with the part you need.`);
     const name = path.slice(path.lastIndexOf("/") + 1);
+    if (!inUploads(path)) throw new Error(`${path} can't be edited as it is. Copy it to another name first, then edit the copy.`);
     throw new Error(`${path} is the user's own file and stays as it is. Copy it first (copy with path "${path}" and to "${name}"), then edit ${name}.`);
   }
 
@@ -188,6 +189,26 @@ export class FileSpace {
     return this.need(path);
   }
 
+  /** What a program made (python/tool.ts), under a path from `madePath`: the next version of what is there, or a new file. A text
+   * that can be edited is kept as one; `keep` stores anything else. Null: it's the same as before. */
+  async save(path: string, bytes: Uint8Array, keep: (path: string, bytes: Uint8Array) => Promise<Upload>): Promise<FileState | null> {
+    const old = this.files.get(path);
+    if (!old) this.room(path);
+    else if (inUploads(path)) throw new Error(`${path} is the user's own file and stays as it is.`);
+    else if (old.size === bytes.length && Buffer.compare(await this.open(old).original.read(0, old.size), bytes) === 0) return null;
+    const versions = old && !old.upload ? null : true;
+    const text = textIn(path, bytes, this.limits.edited);
+    if (text !== null) {
+      this.fitsIn(bytes.length);
+      this.change({ path, op: "write", content: text, versions }, bytes.length, countLines(text));
+    } else {
+      const u = await keep(path, bytes);
+      this.files.know(u);
+      this.change({ path, op: "write", content: null, versions, blob_id: u.id }, u.size, u.info.index?.lines ?? 0);
+    }
+    return this.need(path);
+  }
+
   /** The states that a file's text came from, the newest first, as far back as it goes on this path. */
   statesOf(id: string): string[] {
     const out = [id];
@@ -225,7 +246,8 @@ export class FileSpace {
     if (!f || versionOf(f, id) === 0) throw new Error("That version isn't here any more.");
     if (!f.deleted && f.id === id) throw new Error("That is the current version.");
     this.clash(path);
-    if (f.upload && f.deleted) return this.change({ path, op: "restore", content: null, ref: id, blob_id: f.upload.id, by_user: true }, f.size, f.lines);
+    const u = f.history.find((v) => v.id === id)!.upload;
+    if (u) return this.change({ path, op: "restore", content: null, ref: id, blob_id: u.id, by_user: true }, u.size, u.info.index?.lines ?? 0);
     const content = this.log.content(id);
     if (content === null) throw new Error("That version isn't here any more.");
     if (this.log.stored() + byteLength(content) > this.limits.stored) throw new Error("The storage for this chat's files is full.");
@@ -261,6 +283,18 @@ export class FileSpace {
     const row = this.log.add({ ...c, size, lines });
     this.files.apply(row);
     return row;
+  }
+}
+
+/** The text of a file, if it's one that can be written and edited here; else null. */
+function textIn(path: string, bytes: Uint8Array, most: number): string | null {
+  // (RTF is written as text, but it's a document.)
+  if (bytes.length > most || !isTextName(path) || /\.rtf$/i.test(path) || bytes.includes(0)) return null;
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    return /^(%PDF-|\{\\rtf)/.test(text) ? null : text;
+  } catch {
+    return null;
   }
 }
 

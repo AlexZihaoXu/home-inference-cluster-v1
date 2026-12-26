@@ -9,15 +9,19 @@ import { Turns } from "./turns.ts";
 const MIB = 1024 * 1024;
 export const MAX_CODE = 200_000;
 export const MAX_FILES = 100;
-/** All files of one run together. The runner takes a little more than that and the code. */
-export const MAX_FILE_BYTES = 20 * MIB;
+/** All files of one run together: one that was uploaded can be 30 MB. The runner takes a little more than that and the code. */
+export const MAX_FILE_BYTES = 32 * MIB;
+/** What one run can save for the chat: files, and bytes of them together. (box.py stops there, too.) */
+export const MAX_SAVED = 10;
+export const MAX_SAVED_BYTES = 30 * MIB;
+const MAX_NAME = 1000;
 export const MAX_PICTURES = 4;
 const MAX_PICTURE = 4 * MIB;
 /** The runner makes them at most 1600 wide or high. */
 const MAX_SIDE = 2000;
-/** One line of the answer: a picture as base64. And all of it. */
+/** One line of the answer: a picture or a piece of a file, as base64. And all of it. */
 const MAX_LINE = 6 * MIB;
-const MAX_ANSWER = 32 * MIB;
+const MAX_ANSWER = 64 * MIB;
 
 /** What a run is doing, for the page. From the queue here and the runner's own process, never from what the code says. */
 export type Stage = "waiting" | "starting" | "running" | "done" | "stopped";
@@ -32,6 +36,13 @@ export interface PythonPicture {
 export interface PythonFile {
   name: string;
   content: string | Uint8Array;
+  /** text: only under this name in `files`. file: only as a file at this path. Neither: both. */
+  as?: "text" | "file";
+}
+/** What the code saved for the chat. The name is whatever it chose: nobody has checked it yet. */
+export interface SavedFile {
+  name: string;
+  bytes: Uint8Array;
 }
 
 export interface PythonResult {
@@ -44,6 +55,7 @@ export interface PythonResult {
   error?: string;
   /** PNG, checked. */
   pictures: PythonPicture[];
+  files: SavedFile[];
   /** How long the code ran, without waiting and starting. */
   ms: number;
   /** What was cut, left out or stopped, in plain words, for the model and the page. */
@@ -67,7 +79,8 @@ export interface PythonTimes {
 }
 const TIMES: PythonTimes = { startMs: 65_000, runMs: 20_000, waitMs: 90_000 };
 const LIMIT_S = 15;
-const MEMORY = "512 MB";
+/** What is left for the code of the 1.25 GB that its process may have (web/python/box.sh). */
+const MEMORY = "350 MB";
 /** For people who want to know. The version is the container's (web/python/Dockerfile). */
 export const HOW = "Python 3.14 in WebAssembly";
 
@@ -151,10 +164,10 @@ export class Python {
 function pack(code: string, files: readonly PythonFile[]): Blob {
   if (code.length > MAX_CODE) throw new PythonFailed(`The code is too long: ${code.length} characters, and at most ${MAX_CODE} can run.`, "too_large");
   if (files.length > MAX_FILES) throw new PythonFailed(`Too many files: at most ${MAX_FILES} can be handed in at once.`, "too_large");
-  const parts = files.map((f) => ({ name: f.name.toWellFormed(), bytes: typeof f.content === "string" ? new TextEncoder().encode(f.content) : f.content }));
+  const parts = files.map((f) => ({ name: f.name.toWellFormed(), as: f.as, bytes: typeof f.content === "string" ? new TextEncoder().encode(f.content) : f.content }));
   const size = parts.reduce((n, p) => n + p.bytes.length, 0);
   if (size > MAX_FILE_BYTES) throw new PythonFailed(`The files are too large together: ${Math.ceil(size / MIB)} MB, and at most ${MAX_FILE_BYTES / MIB} MB can be handed in.`, "too_large");
-  const head = JSON.stringify({ code: code.toWellFormed(), files: parts.map((p) => ({ name: p.name, size: p.bytes.length })) });
+  const head = JSON.stringify({ code: code.toWellFormed(), files: parts.map((p) => ({ name: p.name, size: p.bytes.length, as: p.as })) });
   return new Blob([`${head}\n`, ...parts.map((p) => p.bytes as Uint8Array<ArrayBuffer>)]);
 }
 
@@ -183,6 +196,11 @@ class Answer {
   private error?: string;
   private readonly pictures: PythonPicture[] = [];
   private left = 0;
+  private readonly files: SavedFile[] = [];
+  /** The file whose pieces are coming. */
+  private open: { name: string; size: number; got: number; pieces: Uint8Array[] } | null = null;
+  private saved = 0;
+  private notSaved = 0;
   private ms?: number;
   /** How much was printed, as the runner counts: it stops sending at some point. */
   private printed = { chars: 0, lines: 0 };
@@ -219,12 +237,46 @@ class Answer {
       case "left":
         this.left += count(f.n);
         break;
+      case "file": {
+        this.close();
+        const size = count(f.n);
+        if (!s || s.length > MAX_NAME || this.files.length >= MAX_SAVED || this.saved + size > MAX_SAVED_BYTES) this.notSaved++;
+        else {
+          this.saved += size;
+          this.open = { name: s, size, got: 0, pieces: [] };
+        }
+        break;
+      }
+      case "part": {
+        const piece = this.open && fromBase64(s);
+        if (!this.open) break;
+        if (!piece || this.open.got + piece.length > this.open.size) {
+          this.open = null;
+          this.notSaved++;
+        } else {
+          this.open.got += piece.length;
+          this.open.pieces.push(piece);
+        }
+        break;
+      }
+      case "over":
+        this.notSaved += count(f.n);
+        break;
       case "end":
+        this.close();
         this.ended = ENDS.has(f.why as Ended) ? (f.why as Ended) : "broken";
         this.ms = count(f.ms);
         this.printed = { chars: count(f.chars), lines: count(f.lines) };
     }
     return null;
+  }
+
+  /** The file is whole, or it isn't there. */
+  private close() {
+    if (!this.open) return;
+    if (this.open.got === this.open.size) this.files.push({ name: this.open.name, bytes: Buffer.concat(this.open.pieces) });
+    else this.notSaved++;
+    this.open = null;
   }
 
   result(waited: number): PythonResult {
@@ -240,8 +292,10 @@ class Answer {
       notes.push(`The output was cut: this is its start${of}. Print less, or only what matters.`);
     }
     if (this.left > 0) notes.push(`${this.left} ${this.left === 1 ? "picture was" : "pictures were"} left out: a run gives at most ${MAX_PICTURES}, each up to ${MAX_PICTURE / MIB} MB.`);
+    const files = ended === "done" ? this.files : [];
+    if (ended === "done" && this.notSaved > 0) notes.push(`${this.notSaved === 1 ? "A file" : `${Math.min(this.notSaved, 1000)} files`} in out/ ${this.notSaved === 1 ? "was" : "were"} left out: a run gives at most ${MAX_SAVED}, ${MAX_SAVED_BYTES / MIB} MB together.`);
     return {
-      ended, output: text, pictures: this.pictures, notes,
+      ended, output: text, pictures: this.pictures, files, notes,
       ...(this.value !== undefined ? { value: short(this.value) } : {}), ...(this.error !== undefined ? { error: short(this.error) } : {}),
       ms: Math.round(Math.min(this.ms ?? waited, waited)),
     };
@@ -269,6 +323,8 @@ function short(s: string): string {
   const { text, cut } = head(clean(s), READ_MAX_LINES, READ_MAX_BYTES / 2);
   return cut ? `${text}\n[cut]` : text;
 }
+
+const fromBase64 = (s: string) => (s && s.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(s) ? new Uint8Array(Buffer.from(s, "base64")) : null);
 
 /** A PNG of a size that a browser can take, or null. */
 function picture(base64: string): PythonPicture | null {

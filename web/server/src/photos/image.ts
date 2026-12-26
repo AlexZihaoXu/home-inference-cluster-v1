@@ -70,7 +70,7 @@ function avifSize(b: Uint8Array, v: DataView): [number, number] | null {
 const MIN_SIDE = 160;
 const MIN_LONG_SIDE = 300;
 /** Showing a picture takes 4 bytes for each pixel: 100 MB here. */
-const MAX_PIXELS = 25_000_000;
+export const MAX_PIXELS = 25_000_000;
 /** Banners and strips. */
 const MAX_RATIO = 3;
 

@@ -9,7 +9,7 @@ import type { PartPlace, Unit } from "./parts.ts";
 import { UPLOADS } from "./paths.ts";
 
 /** By the model: write, edit, copy, ask (to delete). By the user: delete, keep (both answer an ask), restore, folder. By
- * both: move. A copy of something that isn't text to work on is a write with `blob_id`. */
+ * both: move. A copy of something that isn't text to work on is a write with `blob_id`, and so is what a run of Python made. */
 export type FileOp = "write" | "edit" | "ask" | "delete" | "keep" | "restore" | "move" | "folder";
 
 /** One change, without the text. */
@@ -73,6 +73,8 @@ export interface Upload {
   mime: string;
   size: number;
   info: UploadInfo;
+  /** Not the user's: a run of Python made it (python/tool.ts). It has a place in the chat only through a change with its `blob_id`. */
+  made?: boolean;
   created_at: number;
 }
 
@@ -83,6 +85,8 @@ export interface FileVersion {
   message: string;
   /** The version it brought back. */
   restored?: number;
+  /** It isn't a text of the chat's own, but this. */
+  upload?: Upload;
 }
 
 export interface FileState {
@@ -153,13 +157,18 @@ export class Files {
     }
   }
 
-  private upload(u: Upload) {
+  /** Something that a change can point at from now on. */
+  know(u: Upload) {
     this.uploads.set(u.id, u);
+  }
+  private upload(u: Upload) {
+    this.know(u);
+    if (u.made) return;
     this.stale(u.path);
     this.all.set(u.path, this.asUploaded(u, u.path, u.id, u.created_at, u.message_id ?? ""));
   }
   private asUploaded(u: Upload, path: string, id: string, at: number, message: string): FileState {
-    return { path, title: null, id, size: u.size, lines: u.info.index?.lines ?? 0, versions: false, history: [{ id, at, message }], ask: null, deleted: false, upload: u };
+    return { path, title: null, id, size: u.size, lines: u.info.index?.lines ?? 0, versions: false, history: [{ id, at, message, upload: u }], ask: null, deleted: false, upload: u };
   }
 
   /** What a reply did to a file, change by change. */
@@ -207,7 +216,7 @@ export class Files {
     if (hasText(r.op)) {
       const isNew = !f || f.deleted;
       const s: FileState = f ?? { path: r.path, title: null, id: r.id, size: 0, lines: 0, versions: true, history: [], ask: null, deleted: false, upload: null };
-      if (!isNew && !s.upload) this.was.set(r.id, s.id);
+      if (!isNew && !s.upload && !r.blob_id) this.was.set(r.id, s.id);
       if (r.versions !== null) s.versions = r.versions === 1;
       if (r.title !== null || (isNew && r.op !== "restore")) s.title = r.title;
       this.stale(r.path);
@@ -215,9 +224,10 @@ export class Files {
       const upload = (r.blob_id && this.uploads.get(r.blob_id)) || null;
       Object.assign(s, { id: r.id, size: r.size, lines: r.lines, deleted: false, upload });
       const last = s.history[s.history.length - 1];
-      if (r.op === "restore") s.history.push({ id: r.id, at: r.created_at, message: r.message_id, restored: versionOf(s, r.ref ?? "") || undefined });
-      else if (last && last.message === r.message_id && last.restored === undefined) Object.assign(last, { id: r.id, at: r.created_at });
-      else s.history.push({ id: r.id, at: r.created_at, message: r.message_id });
+      const now = { id: r.id, at: r.created_at, message: r.message_id, upload: upload ?? undefined };
+      if (r.op === "restore") s.history.push({ ...now, restored: versionOf(s, r.ref ?? "") || undefined });
+      else if (last && last.message === r.message_id && last.restored === undefined) Object.assign(last, now);
+      else s.history.push(now);
       this.all.set(r.path, s);
       this.holders.set(r.id, s);
       if (r.op !== "restore") {

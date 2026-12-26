@@ -8,18 +8,18 @@ import type { Config } from "../config.ts";
 import type { Artifacts } from "../artifacts/store.ts";
 import type { ChatRow, Store } from "../db.ts";
 import { Files } from "../files/state.ts";
-import { anyone, type Call, HttpError, json, type Me, ownChat, type Route, signedIn } from "../http.ts";
+import { anyone, asDownload, type Call, HttpError, json, type Me, ownChat, type Route, signedIn } from "../http.ts";
 import type { Settings } from "../settings.ts";
 import { Tree } from "../tree.ts";
 import { RateLimit } from "./limit.ts";
 import { type Access, type ArtifactShare, type FileShare, LIMITS, type ShareRow, type Shares } from "./store.ts";
 
-const PAGE = "/s/";
 const API = "/api/shared/";
-/** The page of a link, or what it loads. */
-export const isShared = (path: string) => path.startsWith(PAGE) || path.startsWith(API);
+/** The page of a link, or what it loads: a shared file, or a download of one's own (downloads/). */
+const LINK = /^(\/s|\/api\/shared|\/d|\/api\/downloads)\/[^/]*/;
+export const isLink = (path: string) => LINK.test(path);
 /** For the log: whoever has the token can open the file. */
-export const withoutToken = (path: string) => (isShared(path) ? path.replace(/^(\/s|\/api\/shared)\/[^/]*/, "$1/…") : path);
+export const withoutToken = (path: string) => path.replace(LINK, "$1/…");
 /** Nobody keeps a copy: no cache, no search engine. */
 export function unlisted(res: Response): Response {
   res.headers.set("Cache-Control", "no-store");
@@ -28,20 +28,6 @@ export function unlisted(res: Response): Response {
 }
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-
-/** A download, whatever is in it. */
-function download(name: string, text: string): Response {
-  const plain = name.replace(/[^\w.-]/g, "_");
-  const full = encodeURIComponent(name.toWellFormed()).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-  return new Response(text, {
-    headers: {
-      "Content-Type": "application/octet-stream",
-      "Content-Disposition": `attachment; filename="${plain}"; filename*=UTF-8''${full}`,
-      "Content-Security-Policy": "default-src 'none'; sandbox",
-      "Cross-Origin-Resource-Policy": "same-origin",
-    },
-  });
-}
 
 export interface ShareDeps {
   config: Config;
@@ -58,7 +44,7 @@ export interface ShareDeps {
 export function shareRoutes({ config, store, shares, artifacts, accounts, cookie, settings, clock }: ShareDeps): Route[] {
   const publicLinks = () => settings.get("publicLinks") === 1;
 
-  const both = (s: ShareRow) => ({ id: s.id, token: s.token, access: s.access, people: shares.people(s.id), createdAt: s.created_at });
+  const both = (s: ShareRow) => ({ id: s.id, token: s.token, access: s.access, people: shares.people(s.id), createdAt: s.created_at, until: s.expires_at });
   const fileView = (s: FileShare) => ({ ...both(s), chatId: s.chat_id, path: s.path, title: s.title, file: s.file_id });
   /** `version`: the one that the link stays on, with the title it has there. */
   const artifactView = (s: ArtifactShare) => {
@@ -86,6 +72,12 @@ export function shareRoutes({ config, store, shares, artifacts, accounts, cookie
     if (raw !== "people" && raw !== "anyone") throw new HttpError(400, "unknown access");
     if (raw === "anyone" && !publicLinks()) throw new HttpError(403, "The admin has turned off links for anyone.");
     return raw;
+  }
+
+  /** `hours`: the link ends so long from now; null: it stays until it's turned off. */
+  function untilOf(raw: unknown): number | null {
+    if (raw !== null && raw !== 24) throw new HttpError(400, "unknown time");
+    return raw && shares.inHours(raw);
   }
 
   /** The chat's files as it shows them now. */
@@ -122,7 +114,7 @@ export function shareRoutes({ config, store, shares, artifacts, accounts, cookie
   return [
     // ---- whoever has the link ----
     anyone("GET", `${API}:token`, (c) => visit(c, (f) => json(f))),
-    anyone("GET", `${API}:token/download`, (c) => visit(c, (f) => download(f.name, f.content))),
+    anyone("GET", `${API}:token/download`, (c) => visit(c, (f) => asDownload(f.name, f.content))),
 
     // ---- the owner ----
     signedIn("GET", "/api/shares", (_c, me) => json({ shares: shares.of(me.user.id).map((s) => (s.artifact_id === null ? { ...fileView(s), chat: store.getChat(s.chat_id, me.user.id)?.title ?? null } : artifactView(s))), publicLinks: publicLinks() })),
@@ -160,7 +152,11 @@ export function shareRoutes({ config, store, shares, artifacts, accounts, cookie
 
     signedIn("PATCH", "/api/shares/:id", (c, me) => {
       const s = own(c, me);
-      const { access, file, version } = c.body;
+      const { access, file, version, hours } = c.body;
+      if (hours !== undefined && [access, file, version].every((x) => x === undefined)) {
+        shares.setEnd(s.id, untilOf(hours));
+        return answer(s);
+      }
       const to = access === undefined ? null : accessOf(access);
       if (s.artifact_id !== null) {
         if (file !== undefined || (to === null && version === undefined)) throw new HttpError(400, "nothing to change");

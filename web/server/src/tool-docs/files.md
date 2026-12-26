@@ -13,6 +13,8 @@ Each chat has files of its own: what the user added (in `uploads/`) and what you
 | change parts of a file | `edit` |
 | rename or put into a folder | `move` |
 | get a version of the user's file that can be edited | `copy` |
+| make or change an Excel, Word, PowerPoint or PDF file, or a picture | `run_python`, if you have it (topic: python) |
+| give a link that downloads a file | `download_link` |
 | have something removed | `delete`: the user is asked, and it stays until they approve |
 
 ## Reading large files
@@ -28,9 +30,13 @@ Each chat has files of its own: what the user added (in `uploads/`) and what you
 - The user's own files stay as they are. `copy` one to a name outside `uploads/`, then edit the copy.
 - `versions: true` lets the user go back to older states. Use it for pages, apps and longer documents.
 - `title` is the name people see, such as "Snake Game".
+- `write` and `edit` are for text only. Never put words into a file called .docx, .xlsx or .pdf: it won't open.
+
+## Links to download
+The user can download each file from its card, so usually there is no need for a link. When they ask for one, `download_link` gives it, for the file as it is at that moment. It works for 24 hours, only for them and only while they are signed in, so it's no way to give a file to someone else: say so. It ends with the file or the chat. After a change, make a new one.
 
 ## Limits
-The user can add files of up to 30 MB each (pictures 10 MB), 20 with one message, 1 GB in all their chats. A larger one: ask for the part that matters, such as the last lines of a log. One file you write: 256 KB. One you edit: 2 MB. 200 files in a chat.
+The user can add files of up to 30 MB each (pictures 10 MB), 20 with one message, 1 GB in all their chats. A larger one: ask for the part that matters, such as the last lines of a log. One file you write: 256 KB. One you edit: 2 MB. What `run_python` makes: 10 files and 30 MB a run. 200 files in a chat.
 
 ## Pages (.html)
 - One complete file: CSS and JavaScript inline. It runs closed off: no network, no fonts or scripts from elsewhere, no access to HIC. `localStorage` works for small things such as a high score.
@@ -38,4 +44,4 @@ The user can add files of up to 30 MB each (pictures 10 MB), 20 with one message
 - `THREE` (r187) is there for 3D without loading anything.
 
 ## Afterwards
-The user gets a card for each file you touched, and opens it there. Say in a sentence or two what you made. They can share a file with a link from its page, but you can't.
+The user gets a card for each file you touched, and opens it there. Say in a sentence or two what you made. They can share a text file with other people from its page, but you can't, and an Excel, Word or PDF file can only be downloaded.
