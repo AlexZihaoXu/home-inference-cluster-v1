@@ -14,7 +14,7 @@ In **Settings, Notifications**, on each device that should get them: turn on the
 once whether it works. On an iPhone or iPad, HIC has to be on the Home Screen first (Share, Add to Home Screen) and be opened from there.
 
 The same page has the list of your devices, a switch for each of the three kinds, and one for names. What you change there holds for all of
-your devices, and at once. At first all three kinds are on and names are off.
+your devices, and at once. At first all three kinds and the names are on.
 
 **When none comes, although pi asked or is done:**
 
@@ -32,7 +32,7 @@ back: questions and messages for 4 hours, "done" for a day.
 
 ## What others can see
 
-- **On a locked screen** stands what the notification says. So it says "pi needs your answer" and not which session, unless you turn names on.
+- **On a locked screen** stands what the notification says. That is also what the session is called, unless you turn names off: then it only says "pi needs your answer".
   A message from pi's agent is shown as it was written; pi is told not to put secrets into it. If you don't want that, turn that kind off.
 - **The browser's maker** brings the notifications to your device (Google, Apple, Mozilla or Microsoft). They can't read them. They
   see that something came for this browser, when, about how long it is, how urgent, and from which HIC.

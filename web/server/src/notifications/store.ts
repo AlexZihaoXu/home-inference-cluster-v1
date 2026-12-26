@@ -34,7 +34,7 @@ export class NotificationStore {
 
   wanted(userId: string): Wanted {
     const r = this.db.query<Record<Kind | "names", number>, [string]>("SELECT pi_question, pi_done, pi_message, names FROM notification_settings WHERE user_id = ?").get(userId);
-    return { kinds: { pi_question: r?.pi_question !== 0, pi_done: r?.pi_done !== 0, pi_message: r?.pi_message !== 0 }, names: r?.names === 1 };
+    return { kinds: { pi_question: r?.pi_question !== 0, pi_done: r?.pi_done !== 0, pi_message: r?.pi_message !== 0 }, names: r?.names !== 0 };
   }
 
   want(userId: string, { kinds, names }: Wanted) {

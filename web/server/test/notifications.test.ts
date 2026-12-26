@@ -450,10 +450,10 @@ let nth = 0;
 const browser = () => new Browser(`https://fcm.googleapis.com/fcm/send/b${nth++}`);
 
 describe("devices and settings", () => {
-  test("at first: everything on but the names, no device", async () => {
+  test("at first: everything on, no device", async () => {
     const s = new Site();
     const { body } = await s.person("Ada").login().ask("GET");
-    expect(body).toEqual({ key: expect.stringMatching(/^B[\w-]{86}$/), kinds: { pi_question: true, pi_done: true, pi_message: true }, names: false, devices: [] });
+    expect(body).toEqual({ key: expect.stringMatching(/^B[\w-]{86}$/), kinds: { pi_question: true, pi_done: true, pi_message: true }, names: true, devices: [] });
   });
 
   test("a device is this login's; the switches change one at a time", async () => {
@@ -464,10 +464,10 @@ describe("devices and settings", () => {
     const on = await phone.turnOn(b, " My\nphone\u202e ");
     expect(on.body.devices).toEqual([{ id: expect.stringMatching(/^\w{16}$/), name: "My phone", added: expect.any(Number), last_ok: null, here: true }]);
     expect((await laptop.ask("GET")).body.devices).toEqual([{ ...on.body.devices[0], here: false }]);
-    expect((await laptop.ask("PATCH", "", { kinds: { pi_done: false } })).body).toMatchObject({ kinds: { pi_question: true, pi_done: false, pi_message: true }, names: false, devices: [{}] });
-    expect((await laptop.ask("PATCH", "", { names: true })).body).toMatchObject({ kinds: { pi_done: false }, names: true });
+    expect((await laptop.ask("PATCH", "", { kinds: { pi_done: false } })).body).toMatchObject({ kinds: { pi_question: true, pi_done: false, pi_message: true }, names: true, devices: [{}] });
+    expect((await laptop.ask("PATCH", "", { names: false })).body).toMatchObject({ kinds: { pi_done: false }, names: false });
     for (const wrong of [{ kinds: { other: true } }, { kinds: { pi_done: 1 } }, { kinds: [] }, { names: "yes" }, { kinds: { constructor: true } }]) expect((await laptop.ask("PATCH", "", wrong)).status).toBe(400);
-    expect((await phone.ask("GET")).body).toMatchObject({ kinds: { pi_question: true, pi_done: false, pi_message: true }, names: true });
+    expect((await phone.ask("GET")).body).toMatchObject({ kinds: { pi_question: true, pi_done: false, pi_message: true }, names: false });
   });
 
   test("the test button, and what the service said", async () => {
@@ -592,6 +592,7 @@ describe("from shared sessions", () => {
     const [b, other] = [browser(), browser()];
     const me = ada.login();
     await me.turnOn(b);
+    await me.ask("PATCH", "", { names: false });
     await s.person("Bo").login().turnOn(other);
     const { is, row, p } = await ada.pi();
     await is("working");
@@ -716,12 +717,12 @@ describe("from pi's agent, with a key", () => {
     const s = new Site();
     const ada = s.person("Ada");
     const kinds = { pi_question: true, pi_done: true, pi_message: true };
-    expect(await ada.v1("GET")).toEqual({ status: 200, body: { devices: 0, kinds, names: false, can_send: false, why: "no_device" } });
+    expect(await ada.v1("GET")).toEqual({ status: 200, body: { devices: 0, kinds, names: true, can_send: false, why: "no_device" } });
     const me = ada.login();
     await me.turnOn(browser());
-    expect((await ada.v1("GET")).body).toEqual({ devices: 1, kinds, names: false, can_send: true, why: null });
-    await me.ask("PATCH", "", { kinds: { pi_message: false }, names: true });
-    expect((await ada.v1("GET")).body).toEqual({ devices: 1, kinds: { ...kinds, pi_message: false }, names: true, can_send: false, why: "off" });
+    expect((await ada.v1("GET")).body).toEqual({ devices: 1, kinds, names: true, can_send: true, why: null });
+    await me.ask("PATCH", "", { kinds: { pi_message: false }, names: false });
+    expect((await ada.v1("GET")).body).toEqual({ devices: 1, kinds: { ...kinds, pi_message: false }, names: false, can_send: false, why: "off" });
     expect((await ada.v1("POST", { message: "x" })).body).toEqual({ sent: false, why: "off" });
     expect((await ada.v1("GET", undefined, "sk-inf-wrong")).status).toBe(401);
     expect(s.pushed).toEqual([]);
@@ -744,6 +745,7 @@ describe("from pi's agent, with a key", () => {
     await ada.v1("POST", { message: "x", session: { id: "elsewhere", device: "pc" } });
     expect(s.got(b)[1]).toMatchObject({ title: "pi", path: "/code", tag: expect.stringMatching(/^pi_message:[0-9a-f]{16}$/) });
     const { row, leave } = await ada.pi();
+    await me.ask("PATCH", "", { names: false });
     await ada.v1("POST", { message: "x", session });
     expect(s.got(b)[2]).toMatchObject({ title: "pi", path: `/code/${row}`, tag: `pi_message:${row}` });
     await me.ask("PATCH", "", { names: true });
