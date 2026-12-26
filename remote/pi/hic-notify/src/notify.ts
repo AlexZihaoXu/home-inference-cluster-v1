@@ -2,11 +2,11 @@
 // shared sessions and others. Only the message is sent, and which session it's from; the server keeps neither.
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type Access, askHic } from "../../hic/src/ask.ts";
-import type { Computer } from "../../hic/src/computer.ts";
-import { joinHic, versionOf } from "../../hic/src/hub.ts";
-import { oneLine } from "../../hic/src/protocol.ts";
-import { hideSecrets } from "../../hic/src/secrets.ts";
+import { type Access, askHic } from "../../hic-core/src/ask.ts";
+import type { Computer } from "../../hic-core/src/computer.ts";
+import { joinHic, versionOf } from "../../hic-core/src/hub.ts";
+import { oneLine } from "../../hic-core/src/protocol.ts";
+import { hideSecrets } from "../../hic-core/src/secrets.ts";
 
 const LONGEST = 200;
 

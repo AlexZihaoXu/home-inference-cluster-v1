@@ -1,6 +1,6 @@
 # Commands in the background
 
-For pi with the package `hic` (1.3.0 and newer) and its extra **Background commands** (`hic-background`, a package of its own since 1.22.0), on Mac, Linux and Windows, whether a session is shared with HIC or not. pi can leave a dev
+For pi with the package `hic-core` (1.3.0 and newer) and its extra **Background commands** (`hic-background-tasks`, a package of its own since 1.22.0), on Mac, Linux and Windows, whether a session is shared with HIC or not. pi can leave a dev
 server, a watcher or a long build running and go on working. It's told when one ends, or when it's ready, and then goes on by itself.
 
 - **`/ps`** shows what runs and what has ended in this session. Enter shows the output, `x` twice stops one. While something runs, the
@@ -23,7 +23,7 @@ server, a watcher or a long build running and go on working. It's told when one 
 
 ## Who looks at the lines
 
-Since 1.24.0, with the extra **Helpers** (`hic-agents`). Before, and without it, each line goes to pi, and the conversation fills with them.
+Since 1.24.0, with the extra **Subagents** (`hic-subagents`). Before, and without it, each line goes to pi, and the conversation fills with them.
 
 | | Who looks | For |
 |---|---|---|
@@ -72,8 +72,8 @@ Since 1.11.0 the pattern of a monitor, and the text that pi waits for after a st
 - `npm run dev &` in a command: on Mac and Linux what is left behind is found and listed; on Windows it isn't. A program that goes into a session
   of its own (`setsid`, `docker run -d`, services) isn't followed anywhere.
 - Windows has no way to ask a program to end, so it's ended at once, by `taskkill`.
-- Helper agents (as of pi-subagents), scripts and `pi -p` keep pi's own `bash`. So does a pi in which another package has brought its own.
+- Agents of other packages (as of pi-subagents), scripts and `pi -p` keep pi's own `bash`. So does a pi in which another package has brought its own.
 - To change it, in `~/.pi/agent/hic/state.json`: `"background": false` turns all of it off, `"background": { "after": 300 }` gives commands 5 minutes.
   Then `/reload`.
 
-What the model knows of it is in the tools' descriptions (`remote/pi/hic-background/src/tell.ts`) and in the skill `remote/pi/hic-background/skills/background-commands/`.
+What the model knows of it is in the tools' descriptions (`remote/pi/hic-background-tasks/src/tell.ts`) and in the skill `remote/pi/hic-background-tasks/skills/background-commands/`.

@@ -41,7 +41,7 @@ export function FlowTree({ f, grown, off, compact, inside, onOpen }: TreeProps) 
   return (
     <div className="thin-scroll flow-scroll" data-compact={compact || undefined}>
       {tree?.length ? <Tree tree={tree} f={f} much={nodes!.length > MUCH} off={off} compact={compact} inside={inside} onOpen={onOpen} />
-        : <p role="status" className="px-2 py-3 text-[13px] leading-5 text-muted-foreground">{trouble ?? (came || off ? (over ? "No helper was asked." : "No helper was asked yet.") : <span className="remote-late flex py-1"><span className="pending-dot" aria-label="Loading" /></span>)}</p>}
+        : <p role="status" className="px-2 py-3 text-[13px] leading-5 text-muted-foreground">{trouble ?? (came || off ? (over ? "No subagent was asked." : "No subagent was asked yet.") : <span className="remote-late flex py-1"><span className="pending-dot" aria-label="Loading" /></span>)}</p>}
       {cut && <p className="px-2 pt-2 text-[13px] leading-[18px] text-pretty text-muted-foreground">This workflow is too large to show all of it here.</p>}
       {over && said.error && f.state === "failed" && <p className="remote-in px-2 pt-4 text-[15px] leading-6 break-words whitespace-pre-wrap text-destructive">{said.error}</p>}
       {said.log.length > 0 && (

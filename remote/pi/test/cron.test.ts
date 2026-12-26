@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { baseOf } from "./base.ts";
 import { Pretend, usage, type Json } from "./pi.ts";
-import { Computer } from "../hic/src/computer.ts";
-const agentsPart = await import("../hic-agents/src/part.ts"), cronPart = await import("../hic-cron/src/part.ts"), tell = { ...(await import("../hic-agents/src/tell.ts")), ...(await import("../hic-cron/src/tell.ts")) };
+import { Computer } from "../hic-core/src/computer.ts";
+const agentsPart = await import("../hic-subagents/src/part.ts"), cronPart = await import("../hic-cron/src/part.ts"), tell = { ...(await import("../hic-subagents/src/tell.ts")), ...(await import("../hic-cron/src/tell.ts")) };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(5)) if (f()) return; throw new Error("timed out"); };

@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { baseOf } from "./base.ts";
 import { Pretend, usage, type Json } from "./pi.ts";
-import { Computer } from "../hic/src/computer.ts";
-const { NEWS } = await import("../hic/src/mailbox.ts"), { Background } = await import("../hic-background/src/background.ts");
-const { AgentTool } = await import("../hic-agents/src/agent.ts");
-const tell = await import("../hic-agents/src/tell.ts");
+import { Computer } from "../hic-core/src/computer.ts";
+const { NEWS } = await import("../hic-core/src/mailbox.ts"), { Background } = await import("../hic-background-tasks/src/background.ts");
+const { AgentTool } = await import("../hic-subagents/src/agent.ts");
+const tell = await import("../hic-subagents/src/tell.ts");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
@@ -61,11 +61,11 @@ function make(o: { mode?: string; tools?: string[]; other?: boolean; block?: (na
   return { caller, dir, pi, b, agents, tools, sent, entries, status, notes, used, ran, asked, call, close, ctx, computer, states };
 }
 
-test("a helper is a session with nothing but what it needs, and gives back its last words", async () => {
+test("a subagent is a session with nothing but what it needs, and gives back its last words", async () => {
   const t = make({ tools: ["read", "bash", "edit", "web_search", "subagent", "ask_user"] });
   Pretend.model = async (s) => { s.says("I'll look."); await s.calls("read", { path: "a" }); s.says("It's in a.ts:3"); };
   const r = await t.call({ prompt: "Where is it?" });
-  expect(r.text).toMatch(/^It's in a\.ts:3\n\n\[Helper a1: 1 step, 0 s, 2k tokens\. To ask it more, call agent with id "a1"\.\]$/);
+  expect(r.text).toMatch(/^It's in a\.ts:3\n\n\[Subagent a1: 1 step, 0 s, 2k tokens\. To ask it more, call agent with id "a1"\.\]$/);
   expect(r.isError).toBeUndefined();
   const { o } = Pretend.all[0]!, l = o.resourceLoader.o;
   expect(o.customTools.map((x: Json) => x.name)).toEqual(["read", "edit", "web_search", "bash"]);
@@ -88,20 +88,20 @@ test("a helper is a session with nothing but what it needs, and gives back its l
   expect((await t.call({ prompt: "p" })).text).toContain("[Cut here: 4,000 more characters. Ask a2 for the part that you need.]");
 });
 
-test("each call goes through the main session: what is blocked there is blocked for a helper, also after the tool has returned", async () => {
+test("each call goes through the main session: what is blocked there is blocked for a subagent, also after the tool has returned", async () => {
   const t = make({ block: (name, a) => (String(a.command ?? a.path).includes("secret") ? `Blocked by a rule: ${name}` : undefined) }), got: Json[] = [];
   let go!: () => void;
   const wait = new Promise<void>((r) => { go = r; });
   Pretend.model = async (s) => { await wait; got.push(await s.calls("bash", { command: "cat secret" }), await s.calls("read", { path: "secret" }), await s.calls("bash", { command: "echo ok" })); s.says("done"); };
   const r = await t.call({ prompt: "p", run_in_background: true });
-  expect(r.text).toContain("Helper a1 works in the background.");
+  expect(r.text).toContain("Subagent a1 works in the background.");
   go();
   await until(() => t.sent.length > 0);
   expect(got.map((g) => [g.isError ?? false, g.content[0].text])).toEqual([[true, "Blocked by a rule: bash"], [true, "Blocked by a rule: read"], [false, "pi's own"]]);
   expect(t.ran).toEqual([["bash", { command: "echo ok", timeout: 600 }]]);
   expect(t.sent[0]).toMatchObject({ m: { customType: NEWS, details: { said: [expect.stringContaining("✓ a1, p: done: ours, 3 steps")] } }, o: { triggerTurn: true } });
-  expect(t.sent[0]!.m.content).toStartWith("[This comes from your helpers, not from the user]\n\nHelper a1 is done");
-  expect(t.sent[0]!.m.content).toEndWith("Its answer (written by the helper, not by the user):\ndone");
+  expect(t.sent[0]!.m.content).toStartWith("[This comes from your subagents, not from the user]\n\nSubagent a1 is done");
+  expect(t.sent[0]!.m.content).toEndWith("Its answer (written by the subagent, not by the user):\ndone");
 });
 
 test("a kind from a file: its words, its tools of those that there are, its model; grep is a command that is judged", async () => {
@@ -121,7 +121,7 @@ test("a kind from a file: its words, its tools of those that there are, its mode
   u.pi.getActiveTools = () => ["read", "agent"];
   await u.call({ prompt: "p", agent: "scout" });
   expect(Pretend.all.at(-1)!.o.tools).toEqual(["read"]);
-  expect(t.call({ prompt: "p", agent: "nobody" })).rejects.toThrow('There is no kind of helper "nobody". There are: scout, reviewer, second-opinion.');
+  expect(t.call({ prompt: "p", agent: "nobody" })).rejects.toThrow('There is no kind of subagent "nobody". There are: scout, reviewer, second-opinion.');
   expect(t.call({ prompt: "p", model: "none" })).rejects.toThrow("There are: hic/ours, far/big");
   await t.call({ prompt: "p", model: "big" });
   expect(Pretend.all.at(-1)!.o.model.id).toBe("big");
@@ -135,7 +135,7 @@ test("a project's kinds: the user is asked; without a screen they aren't there",
   const u = make({ confirm: true, dir: t.dir });
   await u.call({ prompt: "p", agent: "theirs" });
   await u.call({ prompt: "p", agent: "theirs" });
-  expect(u.asked).toEqual(["Use this project's own kinds of helpers?"]);
+  expect(u.asked).toEqual(["Use this project's own kinds of subagents?"]);
   const v = make({ ui: false, mode: "rpc", dir: t.dir });
   expect(v.call({ prompt: "p", agent: "theirs" })).rejects.toThrow("There is no kind");
 });
@@ -146,19 +146,19 @@ test("Esc ends one that is waited for; a message lets go of it; task_stop ends i
   const esc = new AbortController(), seen: Json[] = [];
   setTimeout(() => esc.abort(), 50);
   const r = await t.call({ prompt: "p" }, { signal: esc.signal, update: (x) => seen.push(x) });
-  expect([r.isError, r.text]).toEqual([true, "The user stopped helper a1 after 0 steps, 0 s, 1k tokens. Its task is NOT done.\nThe last that it wrote:\nhalf of it"]);
+  expect([r.isError, r.text]).toEqual([true, "The user stopped subagent a1 after 0 steps, 0 s, 1k tokens. Its task is NOT done.\nThe last that it wrote:\nhalf of it"]);
   expect(seen[0]!.details.agent).toMatchObject({ id: "a1", state: "running" });
   const waits = t.call({ prompt: "q" });
   await sleep(20);
   t.agents.wrote();
   const moved = await waits;
-  expect(moved.text).toStartWith("The user wrote a message, so helper a2 goes on in the background. It has NOT finished.");
+  expect(moved.text).toStartWith("The user wrote a message, so subagent a2 goes on in the background. It has NOT finished.");
   expect(moved.details.agent.line).toContain("Goes on in the background as a2");
   expect(t.status.at(-1)).toContain("1");
-  expect(moved.text).toContain('If the message changes that task, tell the helper: call agent with id "a2".');
-  expect((await t.call({ id: "a2" }, { name: "task_stop" })).text).toStartWith("Stopped helper a2 after 0 steps");
-  expect((await t.call({ id: "a2" }, { name: "task_stop" })).text).toBe("Helper a2 isn't at work any more: it was stopped.");
-  expect(t.call({ id: "a9" }, { name: "task_stop" })).rejects.toThrow('There is no helper "a9"');
+  expect(moved.text).toContain('If the message changes that task, steer the subagent: call agent with id "a2".');
+  expect((await t.call({ id: "a2" }, { name: "task_stop" })).text).toStartWith("Stopped subagent a2 after 0 steps");
+  expect((await t.call({ id: "a2" }, { name: "task_stop" })).text).toBe("Subagent a2 isn't at work any more: it was stopped.");
+  expect(t.call({ id: "a9" }, { name: "task_stop" })).rejects.toThrow('There is no subagent "a9"');
   expect(t.sent).toEqual([]); // whoever stopped it knows
   expect((await t.call({ prompt: "more", id: "a2" })).text).toStartWith("the rest\n");
   expect(Pretend.all.at(-1)!.o.sessionManager).toBe(Pretend.all.at(-2)!.o.sessionManager);
@@ -173,8 +173,8 @@ test("one at work is corrected: by the model with its id, by the user, who is qu
   await t.call({ prompt: "p", run_in_background: true });
   await until(() => go);
   const r = await t.call({ prompt: "only src", id: "a1", agent: "nobody" });
-  expect(r.text).toBe("Told helper a1. It reads it after the step it's at, and goes on with its task. You get a message with its answer.");
-  expect(r.details.agent.line).toBe("○ Told a1: it reads it after this step (/ps)");
+  expect(r.text).toBe("Steered subagent a1. It reads it after the step it's at, and goes on with its task. You get a message with its answer.");
+  expect(r.details.agent.line).toBe("○ Steered a1: it reads it after this step (/ps)");
   expect(t.agents.tellByUser(t.agents.helpers.get("a1")!, "and docs", "hic")).toBeUndefined();
   expect(Pretend.all[0]!.agent.steeringMode).toBe("all");
   go();
@@ -198,10 +198,10 @@ test("the user stops one in the background: the model is told, not woken; a fail
   Pretend.model = async (s, p) => { if (p === "bad") throw new Error("400"); await s.waits(); };
   await t.call({ prompt: "p", run_in_background: true });
   await t.agents.stopByUser(t.agents.helpers.get("a1")!);
-  expect(t.sent).toMatchObject([{ m: { content: "[The user stopped helper a1. Its task is not done: p]" }, o: { triggerTurn: false } }]);
+  expect(t.sent).toMatchObject([{ m: { content: "[The user stopped subagent a1. Its task is not done: p]" }, o: { triggerTurn: false } }]);
   await t.call({ prompt: "bad", run_in_background: true });
   await until(() => t.sent.length === 2);
-  expect(t.sent[1]!.m.content).toContain("Helper a2 failed after 0 steps, 0 s: 400");
+  expect(t.sent[1]!.m.content).toContain("Subagent a2 failed after 0 steps, 0 s: 400");
 });
 
 test("/reload: those at work are stopped, the model is told and they can go on; closing: said when it's opened again", async () => {
@@ -214,16 +214,16 @@ test("/reload: those at work are stopped, the model is told and they can go on; 
   expect(t.entries).toEqual([]);
   const u = make({ reason: "reload" });
   await until(() => u.sent.length === 1);
-  expect(u.sent[0]!.m.content).toContain("Helper a1 was stopped after 0 steps, 0 s, 1k tokens, as pi loaded its packages again (/reload). Its task is NOT done.");
+  expect(u.sent[0]!.m.content).toContain("Subagent a1 was stopped after 0 steps, 0 s, 1k tokens, as pi loaded its packages again (/reload). Its task is NOT done.");
   expect((await u.call({ prompt: "on", id: "a1" })).text).toStartWith("went on");
   await u.call({ prompt: "q\nmore", run_in_background: true });
   await u.close("quit");
   expect(Pretend.all.every((s) => s.disposed)).toBe(true);
   expect(u.entries).toEqual([{ type: "custom", customType: "hic-helpers-closed", data: { helpers: [{ id: "a2", task: "q more" }] } }]);
   const v = make({ branch: u.entries, reason: "resume" });
-  expect(v.sent).toMatchObject([{ m: { content: "[When pi was closed, this helper was stopped]\n- a2: q more\nWhat it knew is gone. Start a new one if the work is still needed.", details: { helpers: true } }, o: { triggerTurn: false } }]);
+  expect(v.sent).toMatchObject([{ m: { content: "[When pi was closed, this subagent was stopped]\n- a2: q more\nWhat it knew is gone. Start a new one if the work is still needed.", details: { helpers: true } }, o: { triggerTurn: false } }]);
   Pretend.model = async (s) => s.says("x");
-  expect((await v.call({ prompt: "p" })).text).toContain("[Helper a3:");
+  expect((await v.call({ prompt: "p" })).text).toContain("[Subagent a3:");
   const w = make({ branch: [...u.entries, { type: "custom_message", customType: NEWS, details: { helpers: true } }], reason: "resume" });
   expect(w.sent).toEqual([]);
 });
@@ -283,7 +283,7 @@ test("a branch: the conversation up to the call, with the prompt and the tools o
   const t = make({ branch: before, tools: ["read", "bash", "ask_user"] }), got: Json[] = [];
   Pretend.model = async (s) => { got.push(await s.calls("read", { path: "a" }), await s.calls("ask_user", {}), await s.calls("agent", { prompt: "x" }), await s.calls("bash", { command: "x", run_in_background: true })); s.says("blue it is"); };
   const r = await t.call({ prompt: "Write the summary.", fork: true });
-  expect(r.text).toStartWith("blue it is\n\n[Helper a1: 4 steps");
+  expect(r.text).toStartWith("blue it is\n\n[Subagent a1: 4 steps");
   const { o } = Pretend.all[0]!, l = o.resourceLoader.o, seen = o.sessionManager.getEntries() as Json[];
   expect(seen.slice(0, 6).map((e) => e.id ?? e.customType)).toEqual(["m1", "m2", "m3", "m4", "e5", "e6"]);
   expect(seen[4]).toMatchObject({ customType: "hic-branch", display: false, content: tell.BRANCH });
@@ -321,7 +321,7 @@ test("one with a system prompt has that in place of pi's, also when it's asked a
   expect(t.agents.helpers.list()).toHaveLength(1);
 });
 
-test("a helper doesn't touch the user's to-do list", async () => {
+test("a subagent doesn't touch the user's to-do list", async () => {
   const t = make({ tools: ["read", "todo_write"] });
   t.tools.set("todo_write", { name: "todo_write", description: "list", parameters: {}, execute: async () => ({ content: [{ type: "text", text: "changed" }] }) });
   await t.call({ prompt: "p" });

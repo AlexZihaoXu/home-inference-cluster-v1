@@ -6,7 +6,7 @@ import { areas, FOLDER, pages, skill } from "./knowledge.ts";
 
 test("the index of hic-knowledge is current (bun test/knowledge.ts writes it), and setup and removal know its folders", () => {
   expect(readFileSync(join(FOLDER, "SKILL.md"), "utf8")).toBe(skill());
-  const at = join(import.meta.dir, ".."), remove = readFileSync(join(at, "hic/src/remove.ts"), "utf8");
+  const at = join(import.meta.dir, ".."), remove = readFileSync(join(at, "hic-core/src/remove.ts"), "utf8");
   expect([.../const AREAS = \[([^\]]*)\]/.exec(remove)![1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1]!).sort()).toEqual(areas());
   // The setup scripts get the folders from the packages themselves.
   expect(piPackage().folders.filter((f) => f.startsWith("skills/hic-knowledge/")).map((f) => f.split("/")[2]!).sort()).toEqual(areas());

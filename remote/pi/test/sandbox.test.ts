@@ -5,7 +5,7 @@ import { test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import "./pi.ts";
-const { capture } = await import("../hic-agents/src/sandbox.ts"), { checks } = await import("./sandbox-checks.ts");
+const { capture } = await import("../hic-subagents/src/sandbox.ts"), { checks } = await import("./sandbox-checks.ts");
 
 const place = process.env.PI_PACKAGE ?? "", there = place !== "" && existsSync(join(place, "dist", "index.js"));
 const tool = there ? capture(await import(join(place, "dist", "index.js"))) : undefined;

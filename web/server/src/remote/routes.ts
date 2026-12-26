@@ -45,10 +45,10 @@ const WHY: Record<string, string> = {
   large: "This picture is too large to show here.",
   other: "This isn't a picture.",
   stays: "It couldn't be stopped. Look at it on the computer.",
-  over: "This helper is done already, or is being stopped.",
-  many: "This helper hasn't read your last messages yet. Try again in a moment.",
+  over: "This subagent is done already, or is being stopped.",
+  many: "This subagent hasn't read your last messages yet. Try again in a moment.",
 };
-const NO_HELPER = "This helper isn't there any more.";
+const NO_HELPER = "This subagent isn't there any more.";
 const NO_JOB = "This job isn't there any more.";
 const BROKE_OFF = "The connection to the computer broke off. This may not have arrived.";
 
@@ -99,7 +99,7 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
     return name;
   }
 
-  /** A path in the session's folder; "" is that folder. pi decides where it leads (remote/pi/hic/src/browse.ts). */
+  /** A path in the session's folder; "" is that folder. pi decides where it leads (remote/pi/hic-core/src/browse.ts). */
   function pathOf(c: Call): string {
     const path = c.url.searchParams.get("path");
     if (path === null || path.length > 2000 || /\p{C}/u.test(path)) throw new HttpError(400, "unknown path");
@@ -115,7 +115,7 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
       const out = hub.look(row, what, closed);
       if (out !== "many") return out;
       closed();
-      throw new HttpError(429, "Too many commands, helpers and files of this session are open. Close some of them first.", undefined, { "Retry-After": "5" });
+      throw new HttpError(429, "Too many commands, subagents and files of this session are open. Close some of them first.", undefined, { "Retry-After": "5" });
     });
   }
   const mayBrowse = (row: RemoteRow) => {
@@ -307,7 +307,7 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
     post("tell", async (c, me) => {
       const { row, body } = await sent(c, me);
       const [agent, text] = [program(body.agent, "helper"), words(body.text, "message")];
-      if (!hub.can(row, "steer")) throw new HttpError(409, `To write to a helper from here, update HIC on ${row.device_name}: run the command in Settings > API keys there again, then type /reload in pi.`);
+      if (!hub.can(row, "steer")) throw new HttpError(409, `To write to a subagent from here, update HIC on ${row.device_name}: run the command in Settings > API keys there again, then type /reload in pi.`);
       return answerOfHelper(await hub.command(row, { t: "tell", program: agent, text }));
     }),
     post("name", async (c, me) => {

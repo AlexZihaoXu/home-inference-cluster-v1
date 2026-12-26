@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Waiting, without } from "../hic/src/waiting.ts";
+import { Waiting, without } from "../hic-core/src/waiting.ts";
 
 test("what waited is given to pi only if replies are still allowed, asked again for each", () => {
   const got: string[] = [];

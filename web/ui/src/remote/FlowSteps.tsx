@@ -54,7 +54,7 @@ function Flow({ f, helping }: { f: PlacedFlow; helping: Helping }) {
             <span className="min-w-0 truncate">{f.task}</span>
             {!live && (
               <span className="remote-in shrink-0 pl-1 text-[13px] tabular-nums">
-                <span className="max-sm:hidden">{total} {total === 1 ? "helper" : "helpers"}, </span>{f.state === "done" && failed > 0 && <span className="text-destructive">{failed} failed, </span>}{seconds(f.ms)}
+                <span className="max-sm:hidden">{total} {total === 1 ? "subagent" : "subagents"}, </span>{f.state === "done" && failed > 0 && <span className="text-destructive">{failed} failed, </span>}{seconds(f.ms)}
               </span>
             )}
           </span>
@@ -89,7 +89,7 @@ interface Of { f: PlacedFlow; still: boolean; onOpen: Opens }
 /** The tree in short: of many beside each other only those at work, and what is over folds to a line. */
 export function Sketch({ session, ...o }: Of & { session: string }) {
   const { tree, trouble, came } = useFlow(session, o.f.id, !o.still);
-  if (!tree?.length) return <p className="flow-sketch py-1 pl-3 text-[13px] leading-5 text-muted-foreground" role="status">{trouble ?? (came ? (runs(o.f) ? "No helper was asked yet." : "No helper was asked.") : <span className="remote-late flex h-5 items-center"><span className="pending-dot" aria-label="Loading" /></span>)}</p>;
+  if (!tree?.length) return <p className="flow-sketch py-1 pl-3 text-[13px] leading-5 text-muted-foreground" role="status">{trouble ?? (came ? (runs(o.f) ? "No subagent was asked yet." : "No subagent was asked.") : <span className="remote-late flex h-5 items-center"><span className="pending-dot" aria-label="Loading" /></span>)}</p>;
   return <div className="flow-sketch"><Twigs kids={tree} {...o} /></div>;
 }
 

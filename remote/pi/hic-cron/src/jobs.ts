@@ -1,9 +1,9 @@
 // The jobs of a session: which there are, when each is due, one run at a time, and what is kept of them. What a run does is cron.ts' business.
 
-import type { Clock } from "../../hic/src/hub.ts";
+import type { Clock } from "../../hic-core/src/hub.ts";
 import { after, type When } from "./times.ts";
 
-export { CLOCK, type Clock } from "../../hic/src/hub.ts";
+export { CLOCK, type Clock } from "../../hic-core/src/hub.ts";
 
 export type End = "nothing" | "report" | "merge" | "failed";
 export interface Job {

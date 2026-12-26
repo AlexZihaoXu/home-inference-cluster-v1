@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { Feed, isWhole, seal } from "../hic/src/feed.ts";
-import { countPatch, Mapping, sourcesIn, type Entry, type Message } from "../hic/src/items.ts";
-import { fit, isPlain, plain, SNAP_BYTES, sizeOf, type Item, type Said } from "../hic/src/protocol.ts";
+import { Feed, isWhole, seal } from "../hic-core/src/feed.ts";
+import { countPatch, Mapping, sourcesIn, type Entry, type Message } from "../hic-core/src/items.ts";
+import { fit, isPlain, plain, SNAP_BYTES, sizeOf, type Item, type Said } from "../hic-core/src/protocol.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

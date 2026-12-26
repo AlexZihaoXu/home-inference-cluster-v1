@@ -1,6 +1,6 @@
 // What the model reads about its to-do list: the tool's description, its results, and the reminders.
 
-import type { Todo } from "../../hic/src/protocol.ts";
+import type { Todo } from "../../hic-core/src/protocol.ts";
 
 export const TODO = {
   description: "Your to-do list for work with three or more steps. The user sees it, in pi and on HIC's page. Each call gives the whole list, which replaces the one before.\n\n"

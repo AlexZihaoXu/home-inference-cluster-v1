@@ -4,7 +4,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { quoted, SEARCH } from "../hic-agents/src/search.ts";
+import { quoted, SEARCH } from "../hic-subagents/src/search.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "hic-search-"));
 for (const d of ["src/deep", "node_modules/x", ".git", "it's here"]) mkdirSync(join(dir, d), { recursive: true });

@@ -1,4 +1,4 @@
-// What pi loads. All else of this package needs the package `hic` beside it, in the same version: without it there are no tools, and one line says so.
+// What pi loads. All else of this package needs the package `hic-core` beside it, in the same version: without it there are no tools, and one line says so.
 // (Read at once, so that nothing of it is from another version when pi begins a new session after an update.)
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -12,6 +12,6 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("session_start", (_e, c) => {
     if (found() || global[TOLD] || !c.hasUI) return;
     global[TOLD] = true;
-    c.ui.notify(`${NAME} is off: it needs the package hic in the same version. Try /reload, or run HIC's setup command again`, "warning");
+    c.ui.notify(`${NAME} is off: it needs the package hic-core in the same version. Try /reload, or run HIC's setup command again`, "warning");
   });
 }

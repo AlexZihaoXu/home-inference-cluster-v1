@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HIDDEN, Hider, hideSecrets } from "../hic/src/secrets.ts";
+import { HIDDEN, Hider, hideSecrets } from "../hic-core/src/secrets.ts";
 
 // Put together here, so that no scanner takes them for real ones.
 const A = "Ab3dE6gH1jK4mN7pQ0sT2vW5";

@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { baseOf, SCREEN } from "./base.ts";
 import { codemode, Pretend, type Json } from "./pi.ts";
-import { Computer } from "../hic/src/computer.ts";
-import * as look from "../hic-agents/src/look.ts";
-const { NEWS } = await import("../hic/src/mailbox.ts"), { Background } = await import("../hic-background/src/background.ts");
-const { AgentTool } = await import("../hic-agents/src/agent.ts");
-const { Follow } = await import("../hic-agents/src/follow.ts");
-const { psView } = await import("../hic/src/ps.ts"), { flowShown } = await import("../hic-agents/src/part.ts");
-const { WorkflowTool } = await import("../hic-agents/src/workflow.ts"), { isFlow, treeOf } = await import("../hic-agents/src/flows.ts"), { shortTree, wholeTree } = await import("../hic-agents/src/treeview.ts");
+import { Computer } from "../hic-core/src/computer.ts";
+import * as look from "../hic-subagents/src/look.ts";
+const { NEWS } = await import("../hic-core/src/mailbox.ts"), { Background } = await import("../hic-background-tasks/src/background.ts");
+const { AgentTool } = await import("../hic-subagents/src/agent.ts");
+const { Follow } = await import("../hic-subagents/src/follow.ts");
+const { psView } = await import("../hic-core/src/ps.ts"), { flowShown } = await import("../hic-subagents/src/part.ts");
+const { WorkflowTool } = await import("../hic-subagents/src/workflow.ts"), { isFlow, treeOf } = await import("../hic-subagents/src/flows.ts"), { shortTree, wholeTree } = await import("../hic-subagents/src/treeview.ts");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
@@ -59,14 +59,14 @@ test("steps in the background: 3 at a time, an object back, one message at the e
   let now = 0, most = 0;
   Pretend.model = async (s, p) => { most = Math.max(most, ++now); await sleep(30); if (p.startsWith("Check")) await s.calls("answer", { real: !p.includes("a2") }); else s.says(`found ${p}`); now--; };
   const r = await t.call({ args: ["a1", "a2", "a3", "a4", "a5"], script: '// Look for bugs\nphase("Find"); log("begins");\nreturn await pipeline(args, (f) => agent("Find " + f, { label: f }), async (r, f) => { phase("Check"); return { f, r, ...await agent("Check " + f, { schema: { type: "object", properties: { real: { type: "boolean" } } } }) }; });' });
-  expect(r.text).toStartWith("Workflow w1 runs in the background. At most 3 of its helpers work at once, the rest wait for their turn. That is the user's setting (/hic helpers). If they asked for more in parallel, stop it with task_stop now and run it again with at_once, up to 8.\nYou get a message with its result.");
+  expect(r.text).toStartWith("Workflow w1 runs in the background. At most 3 of its subagents work at once, the rest wait for their turn. That is the user's setting (/hic subagents). If they asked for more in parallel, stop it with task_stop now and run it again with at_once, up to 8.\nYou get a message with its result.");
   expect(r.details.workflow).toEqual({ id: "w1", title: "Look for bugs", line: "● Works in the background as w1 (/ps)" });
   const { m, o } = await t.news();
   expect(o).toEqual({ triggerTurn: true, deliverAs: "steer" });
   expect(m.customType).toBe(NEWS);
-  expect(m.content).toStartWith("[This comes from your helpers, not from the user]\n\nWorkflow w1 is done (10 helpers, ");
+  expect(m.content).toStartWith("[This comes from your subagents, not from the user]\n\nWorkflow w1 is done (10 subagents, ");
   expect(JSON.parse(m.content.split("\n").at(-1)!)).toEqual(["a1", "a2", "a3", "a4", "a5"].map((f) => ({ f, r: `found Find ${f}`, real: f !== "a2" })));
-  expect(m.details.said[0]).toMatch(/^✓ w1, Look for bugs: done: 10 helpers, \d+ s, \d+k tokens$/);
+  expect(m.details.said[0]).toMatch(/^✓ w1, Look for bugs: done: 10 subagents, \d+ s, \d+k tokens$/);
   expect(most).toBe(3);
   expect(t.states).toContain("Find: 3 running, 2 waiting");
   expect(t.sent).toHaveLength(1);
@@ -86,7 +86,7 @@ test("an answer in a form: asked three times, checked for its size, and any form
   expect(Pretend.all[0]!.o.sessionManager.entries.filter((e: Json) => e.message.role === "user").map((e: Json) => e.message.content[0].text.slice(0, 40))).toEqual(["late\n\nWhen you're done, give your result by", "You ended without calling the tool `answe", "You ended without calling the tool `answe"].map((x) => x.slice(0, 40)));
   Pretend.model = async (s) => s.says("never");
   await t.call({ script: `return await agent("never", ${S})` });
-  expect((await t.news(1)).m.content).toContain("Workflow w2 failed after 1 helper, 0 s, 1k tokens: Error: it gave no answer in the form of the schema");
+  expect((await t.news(1)).m.content).toContain("Workflow w2 failed after 1 subagent, 0 s, 1k tokens: Error: it gave no answer in the form of the schema");
   expect(Pretend.all).toHaveLength(2);
   Pretend.model = async (s) => { const r = await s.calls("answer", { answer: ["x".repeat(70_000)] }); expect(r.content[0].text).toStartWith("That is too long: 70"); await s.calls("answer", { answer: ["x"] }); };
   await t.call({ script: 'return await agent("list", { schema: { type: "array", items: { type: "string" } } })' });
@@ -100,7 +100,7 @@ test("what went wrong is said: mistakes at once, null with its reason, calls tha
   const t = make();
   await t.ready();
   const bad = await t.call({ script: "const a = 1;\nreturn a.b.c;" });
-  expect([bad.isError, bad.text.split("\n")[0]]).toEqual([true, expect.stringMatching(/^Workflow w1 failed after 0 helpers, 0 s: TypeError: .* \(line \d+ of the script\)$/)]);
+  expect([bad.isError, bad.text.split("\n")[0]]).toEqual([true, expect.stringMatching(/^Workflow w1 failed after 0 subagents, 0 s: TypeError: .* \(line \d+ of the script\)$/)]);
   expect((await t.call({ script: "return 1" })).text).toEndWith("not by the user):\n1");
   expect(t.call({ script: " " })).rejects.toThrow("script is empty");
   expect(t.call({ script: "return 1", args: "x".repeat(300_000) })).rejects.toThrow("too long");
@@ -115,14 +115,14 @@ test("what went wrong is said: mistakes at once, null with its reason, calls tha
   expect(t.sent).toHaveLength(1);
 });
 
-test("one at a time, and ended by the model, by the user, or a single helper of it", async () => {
+test("one at a time, and ended by the model, by the user, or a single subagent of it", async () => {
   const t = make(), free = slow();
   await t.ready();
   const script = 'phase("All"); return await parallel([1, 2, 3, 4, 5].map((n) => () => agent("n" + n)))';
   await t.call({ script });
   await until(() => free.length === 3);
   expect(t.call({ script })).rejects.toThrow(/^Workflow w1 \(All\) still runs: 3 running, 2 waiting\. Only one can run at a time\./);
-  expect((await t.call({ id: "w1" }, "task_stop")).text).toStartWith("Stopped workflow w1 and all its helpers after 5 helpers, ");
+  expect((await t.call({ id: "w1" }, "task_stop")).text).toStartWith("Stopped workflow w1 and all its subagents after 5 subagents, ");
   expect(t.agents.helpers.running()).toEqual([]);
   expect(Pretend.all).toHaveLength(3);
   expect((await t.call({ id: "w1" }, "task_stop")).text).toBe("Workflow w1 doesn't run any more: it was stopped.");
@@ -135,7 +135,7 @@ test("one at a time, and ended by the model, by the user, or a single helper of 
   expect(look.flowNow(t.flows.running!)).toStartWith("All: 1 failed, 3 running, 1 waiting");
   expect(await t.follow.end("w2")).toBeUndefined();
   await sleep(400);
-  expect(t.sent.map((s) => [s.m.content, s.o.triggerTurn])).toEqual([["[The user stopped workflow w2 and all its helpers. Its task is not done: All]", false]]);
+  expect(t.sent.map((s) => [s.m.content, s.o.triggerTurn])).toEqual([["[The user stopped workflow w2 and all its subagents. Its task is not done: All]", false]]);
   expect(t.flows.running).toBeUndefined();
   // Another one can begin at once.
   expect((await t.call({ script: "return 2" })).text).toEndWith("\n2");
@@ -152,7 +152,7 @@ test("it ends with the session, and the next one says so; after /reload it's sai
   expect(t.entries[0]!.data.tree.map((n: Json) => n.id)).toEqual(["g1", "g1.1", "h1", "g1.2", "h2"]);
   const again = make({ dir: t.dir, branch: t.entries, reason: "resume" });
   expect(again.flows.on).toBe(true); // this pi is known by now
-  expect(again.sent.map((s) => [s.m.content.split("\n")[1], s.m.details.said, s.o.triggerTurn])).toEqual([["- w1: Long work (0 of 2 helpers were done)", ["○ w1, Long work: stopped when pi closed, 0 of 2 helpers were done"], false]]);
+  expect(again.sent.map((s) => [s.m.content.split("\n")[1], s.m.details.said, s.o.triggerTurn])).toEqual([["- w1: Long work (0 of 2 subagents were done)", ["○ w1, Long work: stopped when pi closed, 0 of 2 subagents were done"], false]]);
   // What is left of it is in the list again, with its tree.
   expect(again.flows.list().map((f) => [f.id, f.state])).toEqual([["w1", "stopped"]]);
   again.follow.tell();
@@ -165,11 +165,11 @@ test("it ends with the session, and the next one says so; after /reload it's sai
   expect(again.flows.running!.id).toBe("w2");
   await again.close("reload");
   const after = make({ dir: t.dir, reason: "reload" });
-  expect((await after.news()).m.content).toContain("Workflow w2 was stopped after 1 helper, 0 s, 1k tokens, as pi loaded its packages again (/reload). 0 of 1 helpers were done, and their answers are gone.");
+  expect((await after.news()).m.content).toContain("Workflow w2 was stopped after 1 subagent, 0 s, 1k tokens, as pi loaded its packages again (/reload). 0 of 1 subagents were done, and their answers are gone.");
   expect(after.flows.list().map((f) => [f.id, f.state])).toEqual([["w1", "stopped"], ["w2", "stopped"]]);
 });
 
-test("not there: with a pi in which scripts don't work, beside another package's, without helpers, or turned off", async () => {
+test("not there: with a pi in which scripts don't work, beside another package's, without subagents, or turned off", async () => {
   codemode.broken = true;
   const t = make();
   await until(() => t.notes.length > 0);
@@ -189,7 +189,7 @@ test("not there: with a pi in which scripts don't work, beside another package's
   expect(make({ mode: "print" }).tools.has("workflow")).toBe(false);
 });
 
-test("on the page: an entry with its phase, its helpers under it, its steps; in /ps two rows", async () => {
+test("on the page: an entry with its phase, its subagents under it, its steps; in /ps two rows", async () => {
   const t = make(), free = slow();
   await t.ready();
   await t.call({ script: '// Try it\nphase("Find"); log("a line"); await agent("one", { label: "first" }); phase("Check"); return await parallel([1, 2, 3, 4].map((n) => () => agent("n" + n)))' });
@@ -244,10 +244,10 @@ test("the tree: groups inside of steps, two pipelines at once, and a call after 
   const { tree } = treeOf(t.flows.list()[0]!);
   expect(tree.find((n) => n.kind === "pipeline")).toMatchObject({ n: 2, steps: 2, count: { total: 6, done: 6 } });
   expect(new Set(tree.map((n) => n.id)).size).toBe(tree.length);
-  expect(wholeTree(tree).map((l) => l.parts.map((p) => p.text).join("")).slice(0, 7).map((l) => l.replace(/ \d+ s$/, " 0 s"))).toEqual(["├ ✓ Look: 8 helpers", "│ ├ ✓ pipeline, 2 items, 2 steps: 6 helpers", "│ │ ├ ✓ a: 3 helpers", "│ │ │ ├ ✓ read a, Ours: 0 steps, 0 s", "│ │ │ └ ✓ parallel, 2 parts: 2 helpers", "│ │ │   ├ ✓ p a, Ours: 0 steps, 0 s", "│ │ │   └ ✓ q a, Ours: 0 steps, 0 s"]);
+  expect(wholeTree(tree).map((l) => l.parts.map((p) => p.text).join("")).slice(0, 7).map((l) => l.replace(/ \d+ s$/, " 0 s"))).toEqual(["├ ✓ Look: 8 subagents", "│ ├ ✓ pipeline, 2 items, 2 steps: 6 subagents", "│ │ ├ ✓ a: 3 subagents", "│ │ │ ├ ✓ read a, Ours: 0 steps, 0 s", "│ │ │ └ ✓ parallel, 2 parts: 2 subagents", "│ │ │   ├ ✓ p a, Ours: 0 steps, 0 s", "│ │ │   └ ✓ q a, Ours: 0 steps, 0 s"]);
 });
 
-test("ending one helper of it, at work or waiting: null in its place, and the rest goes on; its steps can be opened later", async () => {
+test("ending one subagent of it, at work or waiting: null in its place, and the rest goes on; its steps can be opened later", async () => {
   const t = make(), free = slow();
   await t.ready();
   await t.call({ script: 'return await parallel([1, 2, 3, 4, 5].map((n) => () => agent("n" + n)))' });
@@ -257,11 +257,11 @@ test("ending one helper of it, at work or waiting: null in its place, and the re
   expect(await t.flows.stopPart(f, "h1")).toBe(true);
   await until(() => free.length === 4);
   expect(treeOf(f).tree.filter((n) => n.kind !== "helper").map((n) => n.state)).toEqual(["running", "stopped", "running", "running", "running", "stopped"]);
-  expect(treeOf(f).tree.find((n) => n.id === "g1.5")!.error).toBe("the user stopped this helper");
+  expect(treeOf(f).tree.find((n) => n.id === "g1.5")!.error).toBe("the user stopped this subagent");
   for (const x of free) x();
   const { content } = (await t.news()).m;
   expect(content).toEndWith('\n[null,"did: n2","did: n3","did: n4",null]');
-  expect(content).toContain("- parallel, 5: the user stopped this helper");
+  expect(content).toContain("- parallel, 5: the user stopped this subagent");
   expect(t.flows.steps("a2")!.items).toMatchObject([{ kind: "user" }, { kind: "text", text: "did: n2" }]);
   // Also on the page, when the list no longer has it.
   (t.agents.helpers as Json).list = () => [];
@@ -271,7 +271,7 @@ test("ending one helper of it, at work or waiting: null in its place, and the re
   expect(t.said.at(-1)).toEqual({ t: "agent", to: "M", gone: true });
 });
 
-test("200 helpers: a few lines in short, all of them opened, and what a page gets fits in one message", async () => {
+test("200 subagents: a few lines in short, all of them opened, and what a page gets fits in one message", async () => {
   const t = make();
   await t.ready();
   Pretend.model = async (s) => s.says("x".repeat(3000));
@@ -279,7 +279,7 @@ test("200 helpers: a few lines in short, all of them opened, and what a page get
   await until(() => t.sent.length > 0, 20_000);
   const f = t.flows.list()[0]!, { tree } = treeOf(f), text = (ls: Json[]) => ls.map((l) => l.parts.map((p: Json) => p.text).join(""));
   expect(tree).toHaveLength(402);
-  expect(text(shortTree(tree))).toEqual(["├ ✓ Many: 199 helpers", "└ ✓ Then: 1 helper"]);
+  expect(text(shortTree(tree))).toEqual(["├ ✓ Many: 199 subagents", "└ ✓ Then: 1 subagent"]);
   expect(wholeTree(tree)).toHaveLength(203);
   // As it was in the middle: two phases of the past, a hundred parts, three at work.
   const mid = tree.map((n) => (["h100", "h101", "h102", "g1.100", "g1.101", "g1.102", "g1", "p1"].includes(n.id) ? { ...n, state: "running" as const } : n));
@@ -299,7 +299,7 @@ test("200 helpers: a few lines in short, all of them opened, and what a page get
   expect(Buffer.byteLength(JSON.stringify(t.entries.at(-1)))).toBeLessThan(60_000);
 }, 30_000);
 
-test("/ps: the tree, a helper of it with its steps, back again, and x for the one that is marked", async () => {
+test("/ps: the tree, a subagent of it with its steps, back again, and x for the one that is marked", async () => {
   const t = make(), free = slow();
   await t.ready();
   await t.call({ script: '// Try it\nphase("Find"); return await parallel([1, 2, 3, 4].map((n) => () => agent("n" + n)))' });
@@ -328,11 +328,11 @@ test("/ps: the tree, a helper of it with its steps, back again, and x for the on
     view.handleInput("confirm");
     expect(shown()).toContain("● n3, Ours: thinking");
     view.handleInput("cancel"); view.handleInput("cancel");
-    expect(shown()).toContain("Helpers and commands in the background");
+    expect(shown()).toContain("Subagents and commands in the background");
   }
 });
 
-test("more at once if the user wants it, up to 8; another helper isn't let in for that", async () => {
+test("more at once if the user wants it, up to 8; another subagent isn't let in for that", async () => {
   for (const [asked, runs] of [[6, 6], [50, 8], [1, 1], ["x", 3]] as const) {
     const t = make();
     await t.ready();
@@ -374,7 +374,7 @@ test("the user's number: kept on this computer, counts at once also for a workfl
   for (const [kept, is] of [["{\"at_once\":50}", 8], ["{\"at_once\":0}", 1], ["{\"at_once\":\"6\"}", 3], ["true", 3], ["{}", 3]] as const) { writeFileSync(t.computer.file, `{"helpers":${kept}}`); expect([kept, t.computer.atOnce(), t.computer.helpers()]).toEqual([kept, is, true]); }
 });
 
-test("what thinks in each helper is in the tree from the beginning, by the name of our model and as much as it can think; also after pi was opened again", async () => {
+test("what thinks in each subagent is in the tree from the beginning, by the name of our model and as much as it can think; also after pi was opened again", async () => {
   const t = make({ model: { ...MODEL, reasoning: true } });
   await t.ready();
   const free = slow();
@@ -392,16 +392,16 @@ test("what thinks in each helper is in the tree from the beginning, by the name 
 });
 
 test("the guide: its examples are what the tools take, and both tools tell to read it first", async () => {
-  const text = readFileSync(join(import.meta.dir, "../hic-agents/skills/helpers/SKILL.md"), "utf8"), t = make();
+  const text = readFileSync(join(import.meta.dir, "../hic-subagents/skills/subagents/SKILL.md"), "utf8"), t = make();
   await t.ready();
   const { properties, required } = t.tools.get("agent")!.parameters, examples = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!) as Json);
   expect(examples.length).toBe(4);
   for (const e of examples) { for (const need of required) expect(e).toHaveProperty(need); for (const [k, v] of Object.entries(e)) expect([k, properties[k]?.type]).toEqual([k, typeof v]); }
   await t.call({ script: /```js\n([\s\S]*?)```/.exec(text)![1]!, args: { matter: "the parser" } });
   const { m } = await t.news();
-  expect(m.content).toContain("Workflow w1 is done (4 helpers");
+  expect(m.content).toContain("Workflow w1 is done (4 subagents");
   expect(m.content).toContain("against a rewrite:\ndid: The matter: the parser");
-  for (const name of ["agent", "workflow"]) expect(t.tools.get(name)!.description).toContain("read the skill `helpers`");
+  for (const name of ["agent", "workflow"]) expect(t.tools.get(name)!.description).toContain("read the skill `subagents`");
   expect(text.split("\n").length).toBeLessThan(130);
 });
 
@@ -421,7 +421,7 @@ test("in a workflow: roles with a system prompt, and branches that share the con
   };
   await t.call({ script: 'const a = await agent("Judge it", { system: "You are a judge." }); const [b, c] = await parallel([() => agent("Go on", { fork: true }), () => agent("Is it", { fork: true, schema: { type: "object", properties: { real: { type: "boolean" } }, required: ["real"] } })]); let no; try { await agent("x", { fork: true, system: "y" }); } catch (e) { no = e.message; } return { a, b, c, no };' });
   const { m } = await t.news();
-  expect(m.content).toContain(JSON.stringify({ a: "did: Judge it", b: "did: Go on", c: { real: true }, no: "A branch (fork) keeps your own system prompt and tools. Leave out `system` and `agent`, or leave out `fork` for a fresh helper." }));
+  expect(m.content).toContain(JSON.stringify({ a: "did: Judge it", b: "did: Go on", c: { real: true }, no: "A branch (fork) keeps your own system prompt and tools. Leave out `system` and `agent`, or leave out `fork` for a fresh subagent." }));
   expect(all[0]!.slice(0, 2)).toEqual(["Judge it", "You are a judge."]);
   for (const x of all.slice(1)) { expect(x[1]).toBeUndefined(); expect(x[2].slice(0, 2)).toEqual(["m1", "e2"]); expect(x[2].join()).not.toContain("later"); }
   // No tool that the conversation didn't have.

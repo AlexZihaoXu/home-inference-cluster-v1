@@ -2,8 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clearLogs, lines } from "../hic/src/programs.ts";
-import { groupAlive, Programs, sleep, type Order, type Program } from "../hic-background/src/programs.ts";
+import { clearLogs, lines } from "../hic-core/src/programs.ts";
+import { groupAlive, Programs, sleep, type Order, type Program } from "../hic-background-tasks/src/programs.ts";
 
 const shell = { shell: "/bin/bash", args: ["-c"] };
 const open: Programs[] = [];

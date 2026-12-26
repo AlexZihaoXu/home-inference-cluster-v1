@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ARTIFACT, ArtifactTool } from "../hic-artifacts/src/artifacts.ts";
-import { Computer } from "../hic/src/computer.ts";
+import { Computer } from "../hic-core/src/computer.ts";
 
 type Json = Record<string, any>;
 const KEY = "the-very-secret-key";

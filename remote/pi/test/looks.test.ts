@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { baseOf } from "./base.ts";
 import { Pretend, usage, type Json } from "./pi.ts";
-import { Computer } from "../hic/src/computer.ts";
-import type { Monitor } from "../hic-background/src/monitor.ts";
-const agentsPart = await import("../hic-agents/src/part.ts"), backPart = await import("../hic-background/src/part.ts"), cronPart = await import("../hic-cron/src/part.ts"), said = await import("../hic-agents/src/tell.ts"), tell = await import("../hic-background/src/tell.ts");
+import { Computer } from "../hic-core/src/computer.ts";
+import type { Monitor } from "../hic-background-tasks/src/monitor.ts";
+const agentsPart = await import("../hic-subagents/src/part.ts"), backPart = await import("../hic-background-tasks/src/part.ts"), cronPart = await import("../hic-cron/src/part.ts"), said = await import("../hic-subagents/src/tell.ts"), tell = await import("../hic-background-tasks/src/tell.ts");
 
 setDefaultTimeout(30_000); // each starts a program, which takes 1.5 s, and each look waits a second for more lines
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -285,12 +285,12 @@ test("a monitor from 1.23.1 goes on over /reload as it was: each line to pi", as
   expect([Pretend.all.length, q.sent[0]!.m.content]).toEqual([0, expect.stringContaining("  error 1")]);
 });
 
-test("without helpers the fields aren't there, and lines come directly; one that asks for a look is told so", async () => {
+test("without subagents the fields aren't there, and lines come directly; one that asks for a look is told so", async () => {
   const p = make({ helpers: false });
   expect(Object.keys(p.tools.get("monitor")!.parameters.properties)).toEqual(["task", "pattern", "command", "minutes", "every"]);
   expect([p.tools.has("run_context"), p.tools.has("run_decide")]).toEqual([false, false]);
-  expect(await p.serve({ where: "fresh", prompt: "All" })).toContain("(This pi has no helpers, so nobody looks at the lines first: they come to you directly.)");
-  expect(await p.call("monitor", { task: "bg-1", pattern: "x" })).not.toContain("no helpers");
+  expect(await p.serve({ where: "fresh", prompt: "All" })).toContain("(This pi has no subagents, so nobody looks at the lines first: they come to you directly.)");
+  expect(await p.call("monitor", { task: "bg-1", pattern: "x" })).not.toContain("no subagents");
   p.write("error 1");
   await until(() => p.sent.length === 1);
   expect(p.sent[0]!.m.content).toContain("  error 1");
@@ -345,7 +345,7 @@ test("the user stops one, in /ps or on the page: the model is told, but not woke
   expect([p.row("bg-2"), p.parts.background.count()]).toEqual([[], 1]);
 });
 
-const GUIDE = join(import.meta.dir, "../hic-background/skills/background-commands/monitor.md");
+const GUIDE = join(import.meta.dir, "../hic-background-tasks/skills/background-commands/monitor.md");
 test("the guide: its monitors are ones that the tool takes, each way is there, and so are the words for the end of a look", () => {
   const p = make(), text = readFileSync(GUIDE, "utf8"), all = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!) as Json), { properties } = p.tools.get("monitor")!.parameters;
   expect(all.length).toBe(5);

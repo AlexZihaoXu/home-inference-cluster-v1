@@ -2,11 +2,11 @@
 
 import { expect, test } from "bun:test";
 import { SCREEN } from "./base.ts";
-import type { Helper } from "../hic-agents/src/helpers.ts";
-import * as look from "../hic-agents/src/look.ts";
-import type { Program } from "../hic-background/src/programs.ts";
-import { result } from "../hic-agents/src/tell.ts";
-const { psView } = await import("../hic/src/ps.ts"), { helperShown } = await import("../hic-agents/src/part.ts"), { programShown } = await import("../hic-background/src/part.ts");
+import type { Helper } from "../hic-subagents/src/helpers.ts";
+import * as look from "../hic-subagents/src/look.ts";
+import type { Program } from "../hic-background-tasks/src/programs.ts";
+import { result } from "../hic-subagents/src/tell.ts";
+const { psView } = await import("../hic-core/src/ps.ts"), { helperShown } = await import("../hic-subagents/src/part.ts"), { programShown } = await import("../hic-background-tasks/src/part.ts");
 
 const now = Date.now();
 const helper = (more: Partial<Helper> = {}): Helper => ({ id: "a1", prompt: "Find where a session is\nread", state: "running", asked: now - 42_000, started: now - 42_000, before: 0, steps: 4, read: { before: 20_000, now: 31_400 }, now: { name: "bash", tool: "shell", what: "grep -rn session src | head -n 50 and so on and so on and so on and so on" }, trail: [{ name: "read", what: "src/a.ts" }, { name: "bash", what: "ls none", failed: true }], call: "c", ...more });
@@ -38,7 +38,7 @@ test("/ps has both, the newest that is at work first; opened it shows the steps,
   };
   const view = psView({ ...SCREEN, rows: () => 40, list: () => [programShown(program, { stopByUser } as never), helperShown(h, agents as never), helperShown(done, agents as never)], done: () => { closed = true; } });
   const shown = () => view.render(100).join("\n");
-  expect(shown()).toContain("Helpers and commands in the background");
+  expect(shown()).toContain("Subagents and commands in the background");
   expect(shown().match(/(a1|bg-1|a2) /g)).toEqual(["a1 ", "bg-1 ", "a2 "]);
   expect(shown()).toContain("4 steps, 42 s, 51k tokens: bash grep");
   expect(shown()).toContain("steps");

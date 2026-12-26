@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cleanName, firstWords, remoteName } from "../hic/src/named.ts";
+import { cleanName, firstWords, remoteName } from "../hic-core/src/named.ts";
 
 const ID = "01234567-89ab-7cde-8f01-23456789abcd", none = () => "";
 

@@ -2,20 +2,20 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Browse } from "../hic/src/browse.ts";
-import { Finder } from "../hic/src/find.ts";
-import { Trees } from "../hic/src/tree.ts";
-import { Feed } from "../hic/src/feed.ts";
-import { Follow } from "../hic-agents/src/follow.ts";
-import { Helpers } from "../hic-agents/src/helpers.ts";
-import { Link, type Socket } from "../hic/src/link.ts";
-import { plainText, type Block } from "../hic/src/look.ts";
-import type { Todo } from "../hic/src/protocol.ts";
-import { Computer } from "../hic/src/computer.ts";
-import { Programs } from "../hic-background/src/programs.ts";
-import { Runs } from "../hic/src/runs.ts";
-import { Share, type Host } from "../hic/src/share.ts";
-import { Watch } from "../hic-background/src/watch.ts";
+import { Browse } from "../hic-core/src/browse.ts";
+import { Finder } from "../hic-core/src/find.ts";
+import { Trees } from "../hic-core/src/tree.ts";
+import { Feed } from "../hic-core/src/feed.ts";
+import { Follow } from "../hic-subagents/src/follow.ts";
+import { Helpers } from "../hic-subagents/src/helpers.ts";
+import { Link, type Socket } from "../hic-core/src/link.ts";
+import { plainText, type Block } from "../hic-core/src/look.ts";
+import type { Todo } from "../hic-core/src/protocol.ts";
+import { Computer } from "../hic-core/src/computer.ts";
+import { Programs } from "../hic-background-tasks/src/programs.ts";
+import { Runs } from "../hic-core/src/runs.ts";
+import { Share, type Host } from "../hic-core/src/share.ts";
+import { Watch } from "../hic-background-tasks/src/watch.ts";
 import { Standin } from "./standin.ts";
 
 const KEY = "sk-inf-0123456789abcdef";
@@ -131,7 +131,7 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   expect(did.at(-1)).toBe("ended");
 });
 
-test("helpers: said that there can be some, and their list to a page that opens", async () => {
+test("subagents: said that there can be some, and their list to a page that opens", async () => {
   const helpers = new Helpers(), programs = new Programs();
   let s!: Share;
   const say = (m: any) => s.say(m), follow = new Follow({ helpers, say, open: () => true, secrets: () => [KEY], itemOf: () => undefined, stop: (h) => helpers.stop(h, "user"), write: (h, text) => helpers.tell(h, text, "hic") });

@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import "./pi.ts";
-import { Mapping } from "../hic/src/items.ts";
+import { Mapping } from "../hic-core/src/items.ts";
 import { todoLines } from "../hic-todos/src/look.ts";
 
 const { EVERY, lastList, listOf, REMINDER, TODO, TodoList } = await import("../hic-todos/src/todo.ts");

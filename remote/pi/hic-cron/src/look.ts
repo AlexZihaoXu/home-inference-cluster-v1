@@ -1,14 +1,14 @@
-// What people see in the terminal of scheduled jobs. The words that all parts share: hic/src/look.ts.
+// What people see in the terminal of scheduled jobs. The words that all parts share: hic-core/src/look.ts.
 
-import { many, muted, part, type Block, type Part } from "../../hic/src/look.ts";
-import { oneLine } from "../../hic/src/protocol.ts";
-import { short, span } from "../../hic/src/tell.ts";
+import { many, muted, part, type Block, type Part } from "../../hic-core/src/look.ts";
+import { oneLine } from "../../hic-core/src/protocol.ts";
+import { short, span } from "../../hic-core/src/tell.ts";
 import type { End, Job } from "./jobs.ts";
 import { clock, words } from "./times.ts";
 
-export * from "../../hic/src/look.ts";
+export * from "../../hic-core/src/look.ts";
 
-export const needsHelpers = (): string => "hic-cron is off: it needs the package hic-agents in the same version. Run HIC's setup command again and choose Helpers too";
+export const needsHelpers = (): string => "hic-cron is off: it needs the package hic-subagents in the same version. Run HIC's setup command again and choose Subagents too";
 export const goOn = (n: number): string => `${many(n, "scheduled job goes", "scheduled jobs go")} on in this session (/ps)`;
 /** Renewed by each run that found nothing: the only thing that is seen of it. */
 export const quiet = (j: Job, at: number): Part[] => [part("dim", `${oneLine(j.name, 40)}: nothing new at ${clock(at)}`)];

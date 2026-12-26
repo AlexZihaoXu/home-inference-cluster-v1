@@ -2,7 +2,7 @@
 
 import type { Json } from "./pi.ts";
 import "./pi.ts";
-const { Mailbox } = await import("../hic/src/mailbox.ts"), { Runs } = await import("../hic/src/runs.ts");
+const { Mailbox } = await import("../hic-core/src/mailbox.ts"), { Runs } = await import("../hic-core/src/runs.ts");
 
 /** `parts`: count and stop of those that the test has. */
 export function baseOf(pi: Json, parts: Json) {

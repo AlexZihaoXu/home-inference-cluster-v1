@@ -1,11 +1,11 @@
-// The tool of scheduled jobs, and what a run is: its script, then a branch of the conversation or a new agent, which decides itself what of it goes back (hic-agents/src/beside.ts).
+// The tool of scheduled jobs, and what a run is: its script, then a branch of the conversation or a new agent, which decides itself what of it goes back (hic-subagents/src/beside.ts).
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { Base, Ran } from "../../hic/src/hub.ts";
-import { oneLine } from "../../hic/src/protocol.ts";
-import { textOf } from "../../hic/src/items.ts";
-import { NEWS } from "../../hic/src/mailbox.ts";
-import { drawSteps, type Theme } from "../../hic/src/view.ts";
+import type { Base, Ran } from "../../hic-core/src/hub.ts";
+import { oneLine } from "../../hic-core/src/protocol.ts";
+import { textOf } from "../../hic-core/src/items.ts";
+import { NEWS } from "../../hic-core/src/mailbox.ts";
+import { drawSteps, type Theme } from "../../hic-core/src/view.ts";
 import { CLOCK, Jobs, KEPT, MOST_JOBS, type Clock, type Job, type Outcome } from "./jobs.ts";
 import * as look from "./look.ts";
 import * as tell from "./tell.ts";

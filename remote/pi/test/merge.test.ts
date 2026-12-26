@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import type { Json } from "./pi.ts";
-import { fits, MOST, roomIn, stepsOf, summarized, whole, wholeEntries } from "../hic/src/merge.ts";
+import { fits, MOST, roomIn, stepsOf, summarized, whole, wholeEntries } from "../hic-core/src/merge.ts";
 
 const at = (n: number) => new Date(1_800_000_000_000 + n * 1000).toISOString(), user = (text: string) => ({ role: "user", content: [{ type: "text", text }], timestamp: 1_800_000_000_000 });
 const own: Json[] = [

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Questions } from "../hic/src/questions.ts";
+import { Questions } from "../hic-core/src/questions.ts";
 
 const tick = (ms = 1) => new Promise((r) => setTimeout(r, ms));
 function setup(whole = true) {

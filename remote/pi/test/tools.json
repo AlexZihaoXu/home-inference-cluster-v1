@@ -154,26 +154,26 @@
   },
   {
    "name": "agent",
-   "description": "Give a piece of work to a helper (subagent): another agent that works on its own and gives back only its answer. It starts fresh and knows only its task, or with `fork` as a branch of you that knows this whole conversation. Use it for wide searches through many files, and for independent pieces of work, which can run at the same time (call it several times at once; a few work, the rest wait). Not for what you can do in a few calls. Never let two helpers, or a helper and you, change the same files. Before you use it the first time, read the skill `helpers`: when it's worth it, fresh or branch, and how to write the task.",
-   "promptSnippet": "Give a wide search or an independent piece of work to a helper",
+   "description": "Give a piece of work to a subagent: another agent that works on its own and gives back only its answer. It starts fresh and knows only its task, or with `fork` as a branch of you that knows this whole conversation. Use it for wide searches through many files, and for independent pieces of work, which can run at the same time (call it several times at once; a few work, the rest wait). Not for what you can do in a few calls. Never let two subagents, or a subagent and you, change the same files. Before you use it the first time, read the skill `subagents`: when it's worth it, fresh or branch, and how to write the task.",
+   "promptSnippet": "Give a wide search or an independent piece of work to a subagent",
    "parameters": {
     "type": "object",
     "properties": {
      "prompt": {
       "type": "string",
-      "description": "The whole task. Without `fork` the helper knows nothing of this conversation: say what it's about, which folders or files, and what its answer must have in it."
+      "description": "The whole task. Without `fork` the subagent knows nothing of this conversation: say what it's about, which folders or files, and what its answer must have in it."
      },
      "fork": {
       "type": "boolean",
-      "description": "Set to true to branch off: the helper knows all of this conversation. For work that depends on much of it. Not with `system` or `agent`."
+      "description": "Set to true to branch off: the subagent knows all of this conversation. For work that depends on much of it. Not with `system` or `agent`."
      },
      "system": {
       "type": "string",
-      "description": "For a fresh helper: a system prompt that says who it is and how it works, such as a strict judge or a new user. Leave it out for ordinary work on files."
+      "description": "For a fresh subagent: a system prompt that says who it is and how it works, such as a strict judge or a new user. Leave it out for ordinary work on files."
      },
      "agent": {
       "type": "string",
-      "description": "Which kind of helper, if one fits. scout: finds where something is in the code and how it hangs together, changes nothing. reviewer: checks a change, a plan or code for real mistakes, changes nothing. second-opinion: thinks a decision or a hard problem through again and says what speaks against it, changes nothing"
+      "description": "Which kind of subagent, if one fits. scout: finds where something is in the code and how it hangs together, changes nothing. reviewer: checks a change, a plan or code for real mistakes, changes nothing. second-opinion: thinks a decision or a hard problem through again and says what speaks against it, changes nothing"
      },
      "model": {
       "type": "string",
@@ -185,7 +185,7 @@
      },
      "id": {
       "type": "string",
-      "description": "To ask an earlier helper more, or to correct one that is still at work, for example \"a1\". It still knows its work."
+      "description": "To ask an earlier subagent more, or to steer one that is still at work, for example \"a1\". It still knows its work."
      }
     },
     "required": [
@@ -195,8 +195,8 @@
   },
   {
    "name": "task_stop",
-   "description": "Stop a command that runs in the background, with everything it started. Also ends a monitor, a helper or a workflow.",
-   "promptSnippet": "Stop a background command, a monitor, a helper or a workflow",
+   "description": "Stop a command that runs in the background, with everything it started. Also ends a monitor, a subagent or a workflow.",
+   "promptSnippet": "Stop a background command, a monitor, a subagent or a workflow",
    "parameters": {
     "type": "object",
     "properties": {
@@ -393,8 +393,8 @@
   },
   {
    "name": "workflow",
-   "description": "Run a JavaScript script that hands work to helpers (subagents) in steps and combines their answers. For work with several parts or steps; for a single piece of work use `agent`. Before you use it the first time, read the skill `helpers`: when it's worth it, fresh or branch, and scripts that work well. It runs in the background: you get a message with what it returns.\n\nThe script is the body of an async function. It can't read files, run commands, import or wait: only helpers can. Return the result, not everything.\n\n- `agent(prompt, { label, schema, agent, system, fork })`: a helper does the task and answers with text. It knows nothing of this conversation or of other helpers: put all it needs into `prompt`. `system`: a system prompt that says who it is, for roles. `fork: true`: a branch of you that knows this whole conversation; not with `system` or `agent`. `agent`: a kind of helper, such as \"scout\" to search or \"reviewer\" to check. With `schema` (JSON Schema, type object) the answer is such an object. Throws if the helper fails.\n- `parallel([() => agent(...), ...])`: together; answers in order, null for a failed one.\n- `pipeline(items, step1, step2, ...)`: each item goes through the steps on its own; a step gets (previous answer, item, index). null for a failed item.\n- `phase(title)`, `log(text)`: tell the user where it is.\n\nA few helpers work at a time (3, unless the user changed it), the rest wait. If the user wants more at once, or all of them in parallel, set `at_once`. `await` every call. Never let two helpers change the same file. Prefer `pipeline`, and keep an answer together with its item, as here:\n\n// Bugs in two files, each checked\nconst bugs = { type: \"object\", properties: { bugs: { type: \"array\", items: { type: \"string\" } } }, required: [\"bugs\"] };\nconst real = { type: \"object\", properties: { real: { type: \"boolean\" } }, required: [\"real\"] };\nreturn await pipeline([\"src/a.ts\", \"src/b.ts\"],\n  (file) => agent(`Look for bugs in ${file}.`, { label: file, schema: bugs }),\n  (r, file) => parallel(r.bugs.map((bug) => async () => ({ file, bug, ...await agent(`Is this bug in ${file} real? ${bug}`, { schema: real }) }))));",
-   "promptSnippet": "Run a script that gives work to several helpers in steps",
+   "description": "Run a JavaScript script that hands work to subagents in steps and combines their answers. For work with several parts or steps; for a single piece of work use `agent`. Before you use it the first time, read the skill `subagents`: when it's worth it, fresh or branch, and scripts that work well. It runs in the background: you get a message with what it returns.\n\nThe script is the body of an async function. It can't read files, run commands, import or wait: only subagents can. Return the result, not everything.\n\n- `agent(prompt, { label, schema, agent, system, fork })`: a subagent does the task and answers with text. It knows nothing of this conversation or of other subagents: put all it needs into `prompt`. `system`: a system prompt that says who it is, for roles. `fork: true`: a branch of you that knows this whole conversation; not with `system` or `agent`. `agent`: a kind of subagent, such as \"scout\" to search or \"reviewer\" to check. With `schema` (JSON Schema, type object) the answer is such an object. Throws if the subagent fails.\n- `parallel([() => agent(...), ...])`: together; answers in order, null for a failed one.\n- `pipeline(items, step1, step2, ...)`: each item goes through the steps on its own; a step gets (previous answer, item, index). null for a failed item.\n- `phase(title)`, `log(text)`: tell the user where it is.\n\nA few subagents work at a time (3, unless the user changed it), the rest wait. If the user wants more at once, or all of them in parallel, set `at_once`. `await` every call. Never let two subagents change the same file. Prefer `pipeline`, and keep an answer together with its item, as here:\n\n// Bugs in two files, each checked\nconst bugs = { type: \"object\", properties: { bugs: { type: \"array\", items: { type: \"string\" } } }, required: [\"bugs\"] };\nconst real = { type: \"object\", properties: { real: { type: \"boolean\" } }, required: [\"real\"] };\nreturn await pipeline([\"src/a.ts\", \"src/b.ts\"],\n  (file) => agent(`Look for bugs in ${file}.`, { label: file, schema: bugs }),\n  (r, file) => parallel(r.bugs.map((bug) => async () => ({ file, bug, ...await agent(`Is this bug in ${file} real? ${bug}`, { schema: real }) }))));",
+   "promptSnippet": "Run a script that gives work to several subagents in steps",
    "parameters": {
     "type": "object",
     "properties": {
@@ -409,7 +409,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 8,
-      "description": "How many helpers work at a time, 1 to 8. Only if the user asks for more or fewer, such as \"at least 6 in parallel\" or \"all in parallel\" (then as many as there are). Otherwise their setting counts, which is 3 at first; they change it with /hic helpers"
+      "description": "How many subagents work at a time, 1 to 8. Only if the user asks for more or fewer, such as \"at least 6 in parallel\" or \"all in parallel\" (then as many as there are). Otherwise their setting counts, which is 3 at first; they change it with /hic subagents"
      }
     },
     "required": [
@@ -421,7 +421,7 @@
  "commands": {
   "remote-control": "Share this session with HIC, to follow it and reply from there: /remote-control [session name]",
   "remote-control-off": "Stop sharing this session with HIC",
-  "hic": "HIC on this computer: sharing, how many helpers work at once, remove",
-  "ps": "Commands in the background, helpers, workflows and scheduled jobs: see what they do, write to a helper, stop them"
+  "hic": "HIC on this computer: sharing, how many subagents work at once, remove",
+  "ps": "Commands in the background, subagents, workflows and scheduled jobs: see what they do, write to a subagent, stop them"
  }
 }

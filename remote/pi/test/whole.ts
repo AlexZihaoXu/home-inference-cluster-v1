@@ -7,7 +7,7 @@ import type { Json } from "./pi.ts";
 import "./pi.ts";
 
 export const ROOT = join(import.meta.dir, "..");
-export const PARTS = ["hic-background", "hic-agents", "hic-todos", "hic-artifacts", "hic-notify", "hic-cron"], ALL = ["hic", ...PARTS];
+export const PARTS = ["hic-background-tasks", "hic-subagents", "hic-todos", "hic-artifacts", "hic-notify", "hic-cron"], ALL = ["hic-core", ...PARTS];
 
 /** The packages as they're installed, in a new folder. `old`: those that are of another version. */
 export function installed(names: readonly string[], old: readonly string[] = []): string {
@@ -15,7 +15,7 @@ export function installed(names: readonly string[], old: readonly string[] = [])
   for (const n of names) {
     cpSync(join(ROOT, n), join(dir, n), { recursive: true });
     if (old.includes(n)) { const p = JSON.parse(readFileSync(join(dir, n, "package.json"), "utf8")) as Json; writeFileSync(join(dir, n, "package.json"), JSON.stringify({ ...p, version: "1.0.0" })); }
-    if (n === "hic") writeFileSync(join(dir, n, "hic.json"), '{"provider":"chat.example.com","address":"http://127.0.0.1:1"}');
+    if (n === "hic-core") writeFileSync(join(dir, n, "hic.json"), '{"provider":"chat.example.com","address":"http://127.0.0.1:1"}');
   }
   return dir;
 }

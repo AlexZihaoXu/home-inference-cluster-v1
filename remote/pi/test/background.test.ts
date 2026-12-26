@@ -6,13 +6,13 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Computer } from "../hic/src/computer.ts";
-import { Mapping } from "../hic/src/items.ts";
-import { sleep } from "../hic-background/src/programs.ts";
-import * as tell from "../hic-background/src/tell.ts";
+import { Computer } from "../hic-core/src/computer.ts";
+import { Mapping } from "../hic-core/src/items.ts";
+import { sleep } from "../hic-background-tasks/src/programs.ts";
+import * as tell from "../hic-background-tasks/src/tell.ts";
 
 type Json = Record<string, any>;
-const { NEWS } = await import("../hic/src/mailbox.ts"), { Background } = await import("../hic-background/src/background.ts");
+const { NEWS } = await import("../hic-core/src/mailbox.ts"), { Background } = await import("../hic-background-tasks/src/background.ts");
 
 const all: { close: () => Promise<void> }[] = [];
 afterEach(async () => { for (const x of all.splice(0)) await x.close(); });
@@ -328,7 +328,7 @@ test("the switch in the package's file", () => {
 });
 
 test("the guide's examples are what the tools take, and it stays short", () => {
-  const text = readFileSync(join(import.meta.dir, "../hic-background/skills/background-commands/SKILL.md"), "utf8"), t = make();
+  const text = readFileSync(join(import.meta.dir, "../hic-background-tasks/skills/background-commands/SKILL.md"), "utf8"), t = make();
   const bash = t.tools.get("bash")!.parameters, stop = t.tools.get("task_stop")!.parameters, monitor = t.tools.get("monitor")!.parameters, examples = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!) as Json);
   expect(examples.length).toBeGreaterThan(3);
   for (const e of examples) {

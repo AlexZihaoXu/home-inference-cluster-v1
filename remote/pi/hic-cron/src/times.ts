@@ -1,8 +1,8 @@
 // When a job runs: read from what the model wrote, the next time, and both in words. In the computer's own time zone, by its calendar: 09:00 is 09:00 also after the clocks change.
 
-import { stamp } from "../../hic/src/tell.ts";
+import { stamp } from "../../hic-core/src/tell.ts";
 
-export { clock, stamp } from "../../hic/src/tell.ts";
+export { clock, stamp } from "../../hic-core/src/tell.ts";
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 type Day = (typeof DAYS)[number];

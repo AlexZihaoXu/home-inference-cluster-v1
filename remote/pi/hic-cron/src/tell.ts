@@ -1,12 +1,12 @@
-// What the model reads about scheduled jobs: the tool, its results and errors, and what a run is told. How a run ends: hic-agents/src/tell.ts.
+// What the model reads about scheduled jobs: the tool, its results and errors, and what a run is told. How a run ends: hic-subagents/src/tell.ts.
 // For small models too: what happened comes first, then what to do.
 
-import { oneLine } from "../../hic/src/protocol.ts";
-import { backAgain, join, number } from "../../hic/src/tell.ts";
+import { oneLine } from "../../hic-core/src/protocol.ts";
+import { backAgain, join, number } from "../../hic-core/src/tell.ts";
 import type { Job } from "./jobs.ts";
 import { clock, nextRuns, stamp, words } from "./times.ts";
 
-export { long, NOTE, PROMPT } from "../../hic/src/tell.ts";
+export { long, NOTE, PROMPT } from "../../hic-core/src/tell.ts";
 /** Characters. */
 export const NAME = 60, SCRIPT = 2000, OUTPUT = 8000;
 /** Below so many minutes a branch is a lot. */

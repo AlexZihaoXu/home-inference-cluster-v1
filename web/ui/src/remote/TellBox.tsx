@@ -57,14 +57,14 @@ export function TellBox({ id, h, off }: { id: string; h: PlacedHelper; off: bool
     <div className="remote-fold shrink-0" data-folds={!shown || undefined} inert={!shown}>
       <div>
         <div className="px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          {left && <p role="status" className="remote-in px-2 pb-2 text-[13px] leading-5 text-muted-foreground">{h.state === "stopping" ? "This helper is being stopped" : "This helper has ended"}, so this can't be sent any more.</p>}
+          {left && <p role="status" className="remote-in px-2 pb-2 text-[13px] leading-5 text-muted-foreground">{h.state === "stopping" ? "This subagent is being stopped" : "This subagent has ended"}, so this can't be sent any more.</p>}
           <div className="flex items-end gap-1 rounded-[25px] border bg-card p-1.5">
             <textarea
               ref={area}
               value={text}
               rows={1}
               readOnly={!reads}
-              aria-label="Message for the helper"
+              aria-label="Message for the subagent"
               placeholder={h.state === "waiting" ? "It reads this when it begins" : "It reads this after its step"}
               onChange={(e) => write(e.target.value)}
               onKeyDown={(e) => {
@@ -79,7 +79,7 @@ export function TellBox({ id, h, off }: { id: string; h: PlacedHelper; off: bool
                 type="button"
                 onClick={send}
                 disabled={!can}
-                aria-label="Send to the helper"
+                aria-label="Send to the subagent"
                 className={cn("relative flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-icon transition-opacity hover:opacity-90 [@media(hover:none)]:after:absolute [@media(hover:none)]:after:-inset-2", !can && "bg-disabled text-disabled-foreground hover:opacity-100")}
               >
                 <ArrowUpIcon className="size-4" strokeWidth={2.25} />

@@ -5,8 +5,8 @@ import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync
 import { rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Browse, isPicture, keepsSecrets } from "../hic/src/browse.ts";
-import { sizeOf, type Said } from "../hic/src/protocol.ts";
+import { Browse, isPicture, keepsSecrets } from "../hic-core/src/browse.ts";
+import { sizeOf, type Said } from "../hic-core/src/protocol.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(3)) if (f()) return; throw new Error("timed out"); };

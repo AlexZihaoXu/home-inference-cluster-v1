@@ -3,12 +3,12 @@
 // summarized. The reminders are messages that only the model sees; they come after what is there, so what the server has read stays valid.
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { joinHic, versionOf } from "../../hic/src/hub.ts";
-import type { Entry } from "../../hic/src/items.ts";
+import { joinHic, versionOf } from "../../hic-core/src/hub.ts";
+import type { Entry } from "../../hic-core/src/items.ts";
 import * as look from "./look.ts";
-import { oneLine, type Todo } from "../../hic/src/protocol.ts";
+import { oneLine, type Todo } from "../../hic-core/src/protocol.ts";
 import * as tell from "./tell.ts";
-import { blockView, linesView, type Theme } from "../../hic/src/view.ts";
+import { blockView, linesView, type Theme } from "../../hic-core/src/view.ts";
 
 export const TODO = "todo_write";
 /** The reminders in the session's file. */

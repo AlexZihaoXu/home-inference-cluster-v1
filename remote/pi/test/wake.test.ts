@@ -1,7 +1,7 @@
 // Two packages don't both wake pi.
 
 import { expect, test } from "bun:test";
-import { awake, mayWake } from "../hic/src/wake.ts";
+import { awake, mayWake } from "../hic-core/src/wake.ts";
 
 test("one turn at a time is begun, whoever begins it", () => {
   let idle = true;

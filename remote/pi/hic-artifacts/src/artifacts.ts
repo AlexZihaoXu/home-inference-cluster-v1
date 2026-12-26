@@ -6,15 +6,15 @@ import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { askHic, type Access } from "../../hic/src/ask.ts";
-import { hideIn, keepsSecrets, placeIn, readStart, type Why } from "../../hic/src/browse.ts";
-import type { Computer } from "../../hic/src/computer.ts";
-import { joinHic, versionOf } from "../../hic/src/hub.ts";
-import type { Entry } from "../../hic/src/items.ts";
-import { cleanName } from "../../hic/src/named.ts";
-import { oneLine } from "../../hic/src/protocol.ts";
-import { hideSecrets, HIDDEN } from "../../hic/src/secrets.ts";
-import { shortFolder } from "../../hic/src/share.ts";
+import { askHic, type Access } from "../../hic-core/src/ask.ts";
+import { hideIn, keepsSecrets, placeIn, readStart, type Why } from "../../hic-core/src/browse.ts";
+import type { Computer } from "../../hic-core/src/computer.ts";
+import { joinHic, versionOf } from "../../hic-core/src/hub.ts";
+import type { Entry } from "../../hic-core/src/items.ts";
+import { cleanName } from "../../hic-core/src/named.ts";
+import { oneLine } from "../../hic-core/src/protocol.ts";
+import { hideSecrets, HIDDEN } from "../../hic-core/src/secrets.ts";
+import { shortFolder } from "../../hic-core/src/share.ts";
 
 /** Where drafts go unless the user wants them elsewhere: a folder for each artifact. */
 export const DRAFTS = ".artifacts";

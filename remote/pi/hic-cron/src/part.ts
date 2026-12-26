@@ -1,10 +1,10 @@
-// This package as the base sees it (hic/src/hub.ts): the jobs in /ps, and for HIC's page.
+// This package as the base sees it (hic-core/src/hub.ts): the jobs in /ps, and for HIC's page.
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { joinHic, versionOf, type Base, type Cron as Part } from "../../hic/src/hub.ts";
-import type { Shown } from "../../hic/src/ps.ts";
-import { oneLine, type Job as Listed } from "../../hic/src/protocol.ts";
-import { hideSecrets } from "../../hic/src/secrets.ts";
+import { joinHic, versionOf, type Base, type Cron as Part } from "../../hic-core/src/hub.ts";
+import type { Shown } from "../../hic-core/src/ps.ts";
+import { oneLine, type Job as Listed } from "../../hic-core/src/protocol.ts";
+import { hideSecrets } from "../../hic-core/src/secrets.ts";
 import { Cron } from "./cron.ts";
 import { CLOCK, type Clock, type Job } from "./jobs.ts";
 import * as look from "./look.ts";

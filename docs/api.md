@@ -206,15 +206,15 @@ A script adds the models here to [pi](https://pi.dev) or [opencode](https://open
 takes it out again. It asks for a key, shows which models there are with their context, and asks which of the two to set up and
 which model to begin with. For pi it asks two things more:
 
-- **Follow pi from HIC?** Yes installs the package `hic`, which adds `/remote-control` to pi: it shows a session on the Code page. Nothing
+- **Follow pi from HIC?** Yes installs the package `hic-core`, which adds `/remote-control` to pi: it shows a session on the Code page. Nothing
   is shared before you type it. [remote-sessions.md](remote-sessions.md) says how it works. Then it asks **which extras** you want. All are chosen at first, and
-  each is a small package of its own beside `hic`:
+  each is a small package of its own beside `hic-core`:
 
   | Extra | Package | |
   |---|---|---|
-  | Background commands | `hic-background` | [long commands go on](background-commands.md) while pi does something else, and monitors |
-  | Helpers | `hic-agents` | [agents that pi gives work to](subagents.md), also in [workflows](workflows.md) |
-  | Scheduled jobs | `hic-cron` | pi [checks something](scheduled-jobs.md) at set times or every few minutes. Needs Helpers |
+  | Background commands | `hic-background-tasks` | [long commands go on](background-commands.md) while pi does something else, and monitors |
+  | Subagents | `hic-subagents` | [agents that pi gives work to](subagents.md), also in [workflows](workflows.md) |
+  | Scheduled jobs | `hic-cron` | pi [checks something](scheduled-jobs.md) at set times or every few minutes. Needs Subagents |
   | To-do list | `hic-todos` | pi keeps [one](remote-sessions.md#to-do-list) for longer work, and you see it |
   | Artifacts | `hic-artifacts` | pi publishes files to your [artifacts](artifacts.md) when you ask |
   | Notifications | `hic-notify` | pi can [notify](notifications.md) your phone and computers |
@@ -242,9 +242,10 @@ the script shows what to add.
 |---|---|---|
 | pi | `~/.pi/agent/auth.json` | the key, as `YOUR-SERVER` |
 | | `~/.pi/agent/models.json` | the models, as `YOUR-SERVER` under `providers` |
-| | `~/.pi/agent/settings.json` | `defaultProvider` and `defaultModel`, only when asked for, and `hic` with its extras in `packages` |
-| | `~/.pi/agent/hic/` | the package, from [`/connect-pi.txt`](https://YOUR-SERVER/connect-pi.txt), and in `hic.json` this address and your answers. The package keeps its id of the computer in `state.json` |
-| | `~/.pi/agent/hic-agents/` and so on | the extras, a folder for each. They need `hic` beside them, in the same version |
+| | `~/.pi/agent/settings.json` | `defaultProvider` and `defaultModel`, only when asked for, and `hic-core` with its extras in `packages` |
+| | `~/.pi/agent/hic-core/` | the package, from [`/connect-pi.txt`](https://YOUR-SERVER/connect-pi.txt), and in `hic.json` this address and your answers |
+| | `~/.pi/agent/hic/state.json` | what the package itself keeps: its id of the computer, which sessions are shared, a few switches |
+| | `~/.pi/agent/hic-subagents/` and so on | the extras, a folder for each. They need `hic-core` beside them, in the same version |
 | | `~/.pi/agent/web-search.json` | the settings of pi-web-access, if the script installed it and there were none |
 | opencode | `~/.local/share/opencode/YOUR-SERVER.key` | the key, readable only by you |
 | | `~/.config/opencode/opencode.json` (or `.jsonc`) | the models, as `YOUR-SERVER` under `provider`; `model`, only when asked for |

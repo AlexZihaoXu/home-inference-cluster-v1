@@ -1,9 +1,9 @@
 // What people see in the terminal of the to-do list.
 
-import { dim, part, row, type Block, type Part } from "../../hic/src/look.ts";
-import type { Todo } from "../../hic/src/protocol.ts";
+import { dim, part, row, type Block, type Part } from "../../hic-core/src/look.ts";
+import type { Todo } from "../../hic-core/src/protocol.ts";
 
-export { problem } from "../../hic/src/look.ts";
+export { problem } from "../../hic-core/src/look.ts";
 
 /** The step that writes it: the list itself is above the input. */
 export const todoCall = (): Block => [row(part("text", "to-do list", true))];

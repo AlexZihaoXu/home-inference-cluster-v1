@@ -163,7 +163,7 @@ function PathMenu({ path, onClosed, children }: { path: string | null; onClosed:
 
 // ---- what a search finds ----
 
-/** pi tells no more than these (remote/pi/hic/src/find.ts). */
+/** pi tells no more than these (remote/pi/hic-core/src/find.ts). */
 const SHOWN = 100;
 
 function Results({ found: { hits, words, more, trouble }, off, file, onOpen }: SideProps) {

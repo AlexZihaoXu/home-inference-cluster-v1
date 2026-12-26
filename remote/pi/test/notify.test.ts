@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Computer } from "../hic/src/computer.ts";
+import { Computer } from "../hic-core/src/computer.ts";
 import { NOTIFY, NotifyTools, SETTINGS } from "../hic-notify/src/notify.ts";
 
 type Json = Record<string, any>;

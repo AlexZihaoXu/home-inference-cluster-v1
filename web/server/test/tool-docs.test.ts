@@ -65,6 +65,6 @@ describe("what can be looked up about HIC itself", () => {
   });
   test("questions find their page", () => {
     const first = (q: string) => findPages(q).slice(0, 2).map((x) => x.page.path);
-    for (const [q, path] of [["time slicing", "basics/speed"], ["which model is this", "basics/models"], ["delete a chat for good", "account/privacy"], ["/remote-control", "pi/code-page"], ["how many helpers at once", "pi/helpers-and-workflows"], ["share an artifact", "chat/artifacts-and-sharing"], ["429 too many requests", "api/errors-and-limits"], ["read aloud", "chat/using-the-chat"], ["upload a PDF", "chat/files-and-tools"], ["electricity kWh", "account/usage-and-electricity"], ["remove hic from pi", "pi/setup"], ["python openai client", "api/using-the-api"]] as const) expect([q, first(q)]).toEqual([q, expect.arrayContaining([path])]);
+    for (const [q, path] of [["time slicing", "basics/speed"], ["which model is this", "basics/models"], ["delete a chat for good", "account/privacy"], ["/remote-control", "pi/code-page"], ["how many helpers at once", "pi/subagents-and-workflows"], ["share an artifact", "chat/artifacts-and-sharing"], ["429 too many requests", "api/errors-and-limits"], ["read aloud", "chat/using-the-chat"], ["upload a PDF", "chat/files-and-tools"], ["electricity kWh", "account/usage-and-electricity"], ["remove hic from pi", "pi/setup"], ["python openai client", "api/using-the-api"]] as const) expect([q, first(q)]).toEqual([q, expect.arrayContaining([path])]);
   });
 });

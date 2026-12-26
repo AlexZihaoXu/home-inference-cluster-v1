@@ -140,7 +140,7 @@ export function nameOf({ n }: Twig, at: number): string {
     case "pipeline": return "Step by step";
     case "phase": return `Phase ${at}`;
     case "item": return `Part ${at}`;
-    default: return "A helper";
+    default: return "A subagent";
   }
 }
 const some = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

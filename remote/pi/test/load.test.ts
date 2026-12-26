@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { ServerLoad } from "../hic/src/load.ts";
+import { ServerLoad } from "../hic-core/src/load.ts";
 
 const KEY = "sk-inf-made-up", sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 3000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(3)) if (f()) return; throw new Error("timed out"); };

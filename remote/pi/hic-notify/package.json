@@ -1,7 +1,7 @@
 {
   "name": "hic-notify",
-  "version": "1.24.0",
-  "description": "Notifications from pi to the user's devices, by HIC. Needs the package hic",
+  "version": "1.25.0",
+  "description": "Notifications from pi to the user's devices, by HIC. Needs the package hic-core",
   "private": true,
   "type": "module",
   "keywords": ["pi-package"],

@@ -1,7 +1,7 @@
 // What a script may and what it can't, tried with the real pi: in sandbox.test.ts under Bun, and as an extension of a pi in a container
 // under Node and in the standalone build (docs/workflows.md). Nothing here needs a model.
 
-import { capture, check, HELPERS, morePlaces, run, type Asked, type Codemode, type Note, type Outcome, type RunOptions } from "../hic-agents/src/sandbox.ts";
+import { capture, check, HELPERS, morePlaces, run, type Asked, type Codemode, type Note, type Outcome, type RunOptions } from "../hic-subagents/src/sandbox.ts";
 
 const sleep = (ms: number, s?: AbortSignal) => new Promise<void>((r, no) => { const t = setTimeout(r, ms); s?.addEventListener("abort", () => { clearTimeout(t); no(new Error("aborted")); }, { once: true }); });
 const same = (a: unknown, b: unknown) => { const [x, y] = [JSON.stringify(a), JSON.stringify(b)]; if (x !== y) throw new Error(`${x?.slice(0, 900)}\n  instead of ${y?.slice(0, 900)}`); };
@@ -12,7 +12,7 @@ async function go(tool: Codemode, script: string, o: Partial<RunOptions> & { ms?
   const p: Pretend = { now: 0, most: 0, notes: [] };
   const r = await run(script, { tool, note: (n) => p.notes.length < 8 && p.notes.push(n), ...o, ask: o.ask ?? (async (a: Asked, s) => {
     p.most = Math.max(p.most, ++p.now);
-    try { await sleep(o.ms ?? 20, s); if (/^bad/.test(a.prompt)) throw new Error(`the helper failed: ${a.prompt}`); return a.schema ? { got: a.prompt } : `did ${a.prompt}`; } finally { p.now--; }
+    try { await sleep(o.ms ?? 20, s); if (/^bad/.test(a.prompt)) throw new Error(`the subagent failed: ${a.prompt}`); return a.schema ? { got: a.prompt } : `did ${a.prompt}`; } finally { p.now--; }
   }) });
   return Object.assign(r, p);
 }
@@ -30,7 +30,7 @@ export const checks: [string, (tool: Codemode) => Promise<unknown>][] = [
     const r = await go(t, 'agent("lost"); return parallel([() => agent("a"), () => agent("bad"), () => null.x])');
     same([r.ok && r.value, r.notes.filter((n) => n.group === undefined).map((n) => n.failed)], [["did a", null, null], ["parallel, 3", "parallel, 2"]]);
     const alone = await go(t, "const a = 1;\nawait agent('bad');\nreturn a");
-    same([alone.ok, !alone.ok && alone.error], [false, "Error: the helper failed: bad"]);
+    same([alone.ok, !alone.ok && alone.error], [false, "Error: the subagent failed: bad"]);
     same((await go(t, 'agent("lost"); return "done"', { ms: 3000 } as never)).lost, 1);
   }],
   ["where each call stands, and none after an await", async (t) => {
@@ -60,14 +60,14 @@ export const checks: [string, (tool: Codemode) => Promise<unknown>][] = [
       holds(took < 1500, `${s}: ended after ${took} ms`);
     }
   }],
-  ["ended by itself when it only computes, but not while a helper works", async (t) => {
+  ["ended by itself when it only computes, but not while a subagent works", async (t) => {
     const r = await go(t, "while (true) {}", { idle: 1000 });
     same([r.ok, !r.ok && r.stopped], [false, "computes"]);
     same(await value(t, 'await agent("slow"); return 1', { idle: 500, ms: 2000 } as never), 1);
     const refused = await go(t, 'while (true) { try { await agent("x"); } catch {} }', { ms: 0, idle: 3000 } as never);
     same([refused.ok, !refused.ok && ["agents", "computes"].includes(String(refused.stopped))], [false, true]);
   }],
-  ["no more helpers and lines than there may be", async (t) => {
+  ["no more subagents and lines than there may be", async (t) => {
     const r = await go(t, `const r = await parallel(Array.from({ length: ${HELPERS + 5} }, (_, i) => () => agent("h" + i))); return r.filter((x) => x !== null).length`);
     same([r.ok && r.value, r.refused], [HELPERS, 5]);
     const before = process.memoryUsage().rss, a = await go(t, 'while (true) log("x".repeat(1000000))'), b = await go(t, 'while (true) tools.note({ log: "x".repeat(1000000) })'), c = await go(t, 'const a = []; while (true) a.push("x".repeat(1000000) + a.length)');

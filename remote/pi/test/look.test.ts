@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import "./pi.ts";
-import * as agents from "../hic-agents/src/look.ts";
-import * as background from "../hic-background/src/look.ts";
-import * as look from "../hic/src/look.ts";
-import type { Program } from "../hic-background/src/programs.ts";
-import type { Plan } from "../hic/src/remove.ts";
-import type { Load } from "../hic/src/protocol.ts";
+import * as agents from "../hic-subagents/src/look.ts";
+import * as background from "../hic-background-tasks/src/look.ts";
+import * as look from "../hic-core/src/look.ts";
+import type { Program } from "../hic-background-tasks/src/programs.ts";
+import type { Plan } from "../hic-core/src/remove.ts";
+import type { Load } from "../hic-core/src/protocol.ts";
 
-const { paint } = await import("../hic/src/view.ts");
+const { paint } = await import("../hic-core/src/view.ts");
 
 const host = "chat.example.com", url = `https://${host}/code/dUDzGUggKDViMcoH`;
 const plan: Plan = {
@@ -88,10 +88,10 @@ test("who can use pi is said where it matters", () => {
   expect(dialog(false)).not.toContain("Whoever");
 });
 
-test("/hic: how many helpers work at once, and the question for another number", () => {
+test("/hic: how many subagents work at once, and the question for another number", () => {
   const d = look.hicDialog({ provider: host, shared: false, up: false, pages: 0, ms: undefined, helpers: 3 });
-  expect([look.plainText(d.body).split("\n").at(-1), d.choices.map((c) => c.value)]).toEqual(["Helpers       3 work at once", ["share", "helpers", "remove"]]);
+  expect([look.plainText(d.body).split("\n").at(-1), d.choices.map((c) => c.value)]).toEqual(["Subagents     3 work at once", ["share", "helpers", "remove"]]);
   expect(look.hicDialog({ provider: host, shared: false, up: false, pages: 0, ms: undefined }).choices.map((c) => c.value)).toEqual(["share", "remove"]);
   expect(look.helpersDialog(6, 8).choices.map((c) => c.label)).toEqual(["1", "2", "3 (usual)", "4", "5", "6 (now)", "7", "8"]);
-  expect([look.helpersSet(6), look.helpersSet(1), look.helpersNumber(8)].map(look.plainText)).toEqual(["✓ 6 helpers work at once now\n  Change it with /hic helpers", "✓ 1 helper works at once now\n  Change it with /hic helpers", "✗ Choose a number from 1 to 8, such as /hic helpers 6"]);
+  expect([look.helpersSet(6), look.helpersSet(1), look.helpersNumber(8)].map(look.plainText)).toEqual(["✓ 6 subagents work at once now\n  Change it with /hic subagents", "✓ 1 subagent works at once now\n  Change it with /hic subagents", "✗ Choose a number from 1 to 8, such as /hic subagents 6"]);
 });

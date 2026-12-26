@@ -46,16 +46,16 @@ export const stateOfAsked = (item: ToolItem, h: Helper | undefined): Helper["sta
 
 /** In front of what one was asked. */
 export function askedWords(state: Helper["state"], name?: string): string {
-  const who = name || "a helper";
+  const who = name || "a subagent";
   switch (state) {
     case "done": return `Asked ${who}`;
-    case "failed": return name ? `${name} failed` : "A helper failed";
+    case "failed": return name ? `${name} failed` : "A subagent failed";
     case "stopped": return `Stopped ${who}`;
     default: return `Asking ${who}`;
   }
 }
 /** For several at once. */
-export const groupWords = (states: ReadonlyArray<Helper["state"]>): string => `${states.some((state) => runs({ state })) ? "Asking" : "Asked"} ${states.length} helpers`;
+export const groupWords = (states: ReadonlyArray<Helper["state"]>): string => `${states.some((state) => runs({ state })) ? "Asking" : "Asked"} ${states.length} subagents`;
 
 /** What a helper does right now. Without a step it thinks, or writes its answer. */
 export function nowWords(h: Pick<Helper, "state" | "now">): { verb: string; what: string } {

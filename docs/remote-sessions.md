@@ -41,7 +41,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [helpers](#helpers), `steer` when those at work can be [written to](#tell), `server` since 1.19.0 where there is a line to show [how the server is doing](#server), `jobs` since 1.23.0 with the extra for [scheduled jobs](scheduled-jobs.md).
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [subagents](#helpers), `steer` when those at work can be [written to](#tell), `server` since 1.19.0 where there is a line to show [how the server is doing](#server), `jobs` since 1.23.0 with the extra for [scheduled jobs](scheduled-jobs.md).
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -49,19 +49,19 @@ pi says:
 | `t` | Fields | When |
 |---|---|---|
 | `hello` | `v: 1`, `key`, `device {id, name, os}`, `session {id, name, folder, after}`, `state`, `facts`, `replies`, `can` | first; again after a reconnect |
-| `state` | `state: "working" \| "question" \| "idle"`, `since` | `question`: a dialog waits. `idle`: your turn or finished, `ended: "done" \| "stopped" \| "error"`. `running`: how many commands run in the background, since 1.4.0, and helpers that aren't done (a workflow counts as one, and its helpers not beside it). `room: true`: pi summarizes the conversation |
+| `state` | `state: "working" \| "question" \| "idle"`, `since` | `question`: a dialog waits. `idle`: your turn or finished, `ended: "done" \| "stopped" \| "error"`. `running`: how many commands run in the background, since 1.4.0, and subagents that aren't done (a workflow counts as one, and its subagents not beside it). `room: true`: pi summarizes the conversation |
 | `facts` | `model`, `level`, `context {used, size}`, `name`, `own` (the model is one of HIC's) | when one changes |
 | `snap` | `to` (viewer), `n`, `items[]`, `more`, `last` | the answer to `open`, in parts of at most 200 KB |
 | `item` | `item` | a new item, or a whole new state of one with the same `id` |
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
 | `programs` | `list [{id, command, state, ms, code, left, watched}]` | the commands in the background, all of them, and since 1.24.0 the monitors on them (`command` is `monitor "PATTERN": COMMAND`, and their output says how the looks went): when a page opens, and when one begins, ends or is over |
-| `agents` | `list [{id, name, task, state, ms, steps, tokens, model, level, speed, now {tool, what}, background, call, workflow, flow}]` | pi's [helpers](#helpers) and [workflows](#workflows), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
-| `jobs` | `list [{id, name, when, where, state, next, runs, most, helper, last {ago, end, line}}]` | pi's [scheduled jobs](scheduled-jobs.md), at most 50: when a page opens, and when one of them changes. Its run is a helper, `helper` is its id. The server keeps none of it. Only if `can` has `jobs` |
+| `agents` | `list [{id, name, task, state, ms, steps, tokens, model, level, speed, now {tool, what}, background, call, workflow, flow}]` | pi's [subagents](#helpers) and [workflows](#workflows), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
+| `jobs` | `list [{id, name, when, where, state, next, runs, most, helper, last {ago, end, line}}]` | pi's [scheduled jobs](scheduled-jobs.md), at most 50: when a page opens, and when one of them changes. Its run is a subagent, `helper` is its id. The server keeps none of it. Only if `can` has `jobs` |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
 | `waits` | `list [{text, cut, files}]` | the messages from HIC that pi hasn't begun with, the last 20, `files` as names, since 1.14.0: when a page opens, and when one is added or read. So a page that is loaded anew still shows them |
 | `todos` | `list [{text, now, state}]`, `state: "open" \| "now" \| "done"` | the [to-do list](#to-do-list) that the model keeps, all of it, since 1.20.0: when a page opens (also an empty one), and on each change. `now`: the item in other words, for while it's at it |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
-| `agent` | `to`, `id`, `items[]`, `cut`, `gone`, `tree[]`, `treeCut` | what a helper did, the answer to `look`: all of it each time. `tree` only of a [workflow](#workflows) |
+| `agent` | `to`, `id`, `items[]`, `cut`, `gone`, `tree[]`, `treeCut` | what a subagent did, the answer to `look`: all of it each time. `tree` only of a [workflow](#workflows) |
 | `file` | `to`, and `folder`, `text`, `picture` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
 | `tree` | `to`, `folders [{path, fresh, list, gone, more, none}]` | what is in the open folders of a tree, then what changes ([below](#tree)) |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
@@ -82,13 +82,13 @@ The server says:
 | `stop` | `id` | like Escape |
 | `interrupt` | `id` | stops it too, and gives it at once the messages from HIC that waited, in their order. pi would put them into the input on its screen; the package takes them out of there. Without one that waits, or while pi makes room, it does nothing. Only if `can` has `interrupt` |
 | `name` | `id`, `text` | a new name for the session; pi's own name changes. Only if `can` has `name` |
-| `look` / `unlook` | `id`, and `program` with `look` | a page opened or closed the output of a command in the background, or the steps of a helper or the tree of a workflow, by its id. Only if `can` has `programs`, or `agents` |
+| `look` / `unlook` | `id`, and `program` with `look` | a page opened or closed the output of a command in the background, or the steps of a subagent or the tree of a workflow, by its id. Only if `can` has `programs`, or `agents` |
 | `look` | `id`, `path` | a page opened a file or folder ("" is the session's own); `unlook` ends it. Only if `can` has `browse`, as `give` |
 | `tree` | `id`, `open [path]` | these folders are open in a page's tree now, besides the session's own; again with the same `id` when others are. `unlook` ends it. Only if `can` has `tree`, as `find` |
 | `find` | `id`, `words` | files by a part of their name; `unlook` calls it off, and then there is no `ack` |
 | `give` | `id`, `to`, and `path` or `item` and `n` | bring a picture of the folder, or the nth of an item, to `POST /v1/remote/files/TO` |
-| `end` | `id`, `program` | stop that command, helper, or workflow with all its helpers; or remove that scheduled job (`j1`), with the run that is at work. The `ack` comes when it has ended |
-| `tell` | `id`, `program`, `text` | a [message for a helper](#tell) at work, also one of a workflow, by its id. The `ack` comes at once. Only if `can` has `steer` |
+| `end` | `id`, `program` | stop that command, subagent, or workflow with all its subagents; or remove that scheduled job (`j1`), with the run that is at work. The `ack` comes when it has ended |
+| `tell` | `id`, `program`, `text` | a [message for a subagent](#tell) at work, also one of a workflow, by its id. The `ack` comes at once. Only if `can` has `steer` |
 | `off` | `id` | end the sharing. |
 | `server` | `state: "ready" \| "starting" \| "offline"`, `slots`, `requests`, `waiting`, `watts`, `temp` | [how the server is doing](#server); `null` for what isn't known. Only if `can` has `server` |
 
@@ -96,7 +96,7 @@ Items, in order, each with `id` and `at`, and `cut` when something of it was lef
 
 | `kind` | Fields |
 |---|---|
-| `user` | `text`, `images` (a number), `from: "pi" \| "hic"`, `typed` when pi made more of what was sent, `files` (names of those that came along, but for the images in `images`), `waits: true` only among the items of a helper: it [hasn't read this yet](#tell) |
+| `user` | `text`, `images` (a number), `from: "pi" \| "hic"`, `typed` when pi made more of what was sent, `files` (names of those that came along, but for the images in `images`), `waits: true` only among the items of a subagent: it [hasn't read this yet](#tell) |
 | `text` | `text`, `open` while it's written |
 | `thinking` | `text`, `open`, `ms` |
 | `tool` | `tool: "run" \| "read" \| "edit" \| "write" \| "list" \| "find" \| "search" \| "page" \| "other"`, `name`, `what` (command, path, query, address), `state: "running" \| "ok" \| "error"`, `ms`, `add`, `del`, `lines`, `out` (its end, at most 8 KB), `cut`, `writing: true` while the model still writes the call, `images` (how many pictures it gave the model), `results [{title, url, text, date}]` for `search`, `page {url, title}` |
@@ -168,29 +168,29 @@ line that isn't over is held back while it could be the beginning of a secret, f
 
 <a id="browse"></a>
 <a id="helpers"></a>
-**Helpers** are other agents that pi gives a task, each with a context of its own. The step in the conversation (a `tool` item with the name `agent`) says what one was asked and, while it
-works, what it does right now. Steps next to each other are one list, which folds once all of them are done. A step finds its helper by `call`; one that isn't in the list (any more) is a plain step.
-Helpers are also in the strip and the panel, with the commands, and are stopped there in the same way. Opening one shows its steps, live and with the parts of the conversation, but nothing in it can be answered.
+**Subagents** are other agents that pi gives a task, each with a context of its own. The step in the conversation (a `tool` item with the name `agent`) says what one was asked and, while it
+works, what it does right now. Steps next to each other are one list, which folds once all of them are done. A step finds its subagent by `call`; one that isn't in the list (any more) is a plain step.
+Subagents are also in the strip and the panel, with the commands, and are stopped there in the same way. Opening one shows its steps, live and with the parts of the conversation, but nothing in it can be answered.
 
 `state` is `waiting` (for its turn, as only a few work at once), `running`, `stopping`, `done`, `failed` or `stopped`; `ms` how long it works or worked. `task` and `now.what` are one line of at most 200 characters.
 Ids are never the same as those of commands. `agent` has the newest 100 items, at most 180 KB, and comes again when something changed, about once a second at most. `cut`: there were earlier ones; those that the page
 has already stay there. The server takes only the fields it knows, and leaves out questions. It keeps no list and no steps. What it gets from a package without `agents` in `can` it doesn't pass on.
 
 <a id="tell"></a>
-**A helper at work can be written to.** Below its steps in the panel is a small box, while it works or waits for its turn, if `can` has `steer`; not in the strip, and not for a workflow itself, only for each of its helpers. It has no
-files and no commands. The helper reads the message after the step it's at. Until then the message is the last of its items, with `waits: true`, and looks like one that waits for pi. Once it's read it stands among the others, without `waits`
-and with another `id`. The server takes `waits` only from the items of a helper, and keeps nothing of it. pi refuses with `unknown` (no such helper), `over` (it's done, or being stopped), `many` (10 messages that it hasn't read
-yet), `empty` or `long`; the text is then in the box again. On its way to pi the page shows the message already, dimmed, until pi's item with the same text is there, so pi sends `agent` at once. Of one that ended first the page says so. What was typed and not sent is still there when the helper is opened again; once the helper has ended, only until it's closed.
+**A subagent at work can be written to.** Below its steps in the panel is a small box, while it works or waits for its turn, if `can` has `steer`; not in the strip, and not for a workflow itself, only for each of its subagents. It has no
+files and no commands. The subagent reads the message after the step it's at. Until then the message is the last of its items, with `waits: true`, and looks like one that waits for pi. Once it's read it stands among the others, without `waits`
+and with another `id`. The server takes `waits` only from the items of a subagent, and keeps nothing of it. pi refuses with `unknown` (no such subagent), `over` (it's done, or being stopped), `many` (10 messages that it hasn't read
+yet), `empty` or `long`; the text is then in the box again. On its way to pi the page shows the message already, dimmed, until pi's item with the same text is there, so pi sends `agent` at once. Of one that ended first the page says so. What was typed and not sent is still there when the subagent is opened again; once the subagent has ended, only until it's closed.
 
 <a id="workflows"></a>
-**A workflow** is a script of pi's that has helpers work in steps. It's an entry of `agents` itself, `task` is what it's about, with `flow {phase, total, done, failed, running, waiting}`: how many of its helpers are how far (`failed`: also those
-that were stopped). Its helpers have its id as `workflow`; the strip and the list show the workflow in place of them. The step in the conversation (a `tool` item with the name `workflow`) finds it by `call`. It shows a small tree while it runs:
-of more than 6 beside each other only those at work, the others are counted. The panel has all of it, and a click on a helper opens its steps in front of the tree. The workflow can be stopped there, and each helper alone once it has begun.
+**A workflow** is a script of pi's that has subagents work in steps. It's an entry of `agents` itself, `task` is what it's about, with `flow {phase, total, done, failed, running, waiting}`: how many of its subagents are how far (`failed`: also those
+that were stopped). Its subagents have its id as `workflow`; the strip and the list show the workflow in place of them. The step in the conversation (a `tool` item with the name `workflow`) finds it by `call`. It shows a small tree while it runs:
+of more than 6 beside each other only those at work, the others are counted. The panel has all of it, and a click on a subagent opens its steps in front of the tree. The workflow can be stopped there, and each subagent alone once it has begun.
 
 `tree` is a list of `{id, parent, kind, title, state, helper, step, steps, ms, tokens, model, level, speed, now, error, count, n}` in the order of the script, parents before their children. `kind` is `phase`, `parallel` (all of its items at once), `pipeline` (each
 item goes through the steps on its own), `item` or `helper`. `helper` is the id to look at or stop, once it has begun. `steps` of a `pipeline` is how many steps it has; `step` of its `item` the one it's at, and of what hangs on that item the one
-it belongs to. `count` are the helpers below a branch, also those that were left out, and `n` how many parts a group was given, also those that needed no helper. `error` of an `item`: the script went wrong there. An `item` with a single helper is
-shown as that helper, except in a pipeline of several steps. `items` has what the script said (`note`), its error and its result (`text`), which stand below the tree. An `id` stays the same, so nothing moves while states change.
+it belongs to. `count` are the subagents below a branch, also those that were left out, and `n` how many parts a group was given, also those that needed no subagent. `error` of an `item`: the script went wrong there. An `item` with a single subagent is
+shown as that subagent, except in a pipeline of several steps. `items` has what the script said (`note`), its error and its result (`text`), which stand below the tree. An `id` stays the same, so nothing moves while states change.
 
 The server lets through at most 600 pieces, 20 levels and 180 KB, with titles of at most 200 characters. It leaves out what has an unknown kind or state, an id that was there already, or a parent that didn't come before, with all that hangs on it;
 so there are no circles. `treeCut`: something was left out for its size.
@@ -199,20 +199,20 @@ so there are no circles. `treeCut`: something was left out for its size.
 second. `folder {list [{name, dir, size}], more}`: folders first, at most 1,000 entries. `text {from, del, add, size, fresh, whole, cut}` is a change to what the page has: at `from` take out `del` characters and put in `add`;
 `fresh` begins with nothing, `whole` says that it's all there now. Texts come in pieces of 64 KB up to 1 MB (`cut`: the file goes on). `picture {size, v}`: the page fetches it, again when `v` is another one.
 `none {why, size}`: `missing`, `outside`, `secret`, `denied`, `large`, `other` (neither text nor a picture), `failed`. Files that are there to hold secrets (`.env`, `*.pem`, what is in `.ssh` …) aren't shown; in others
-secrets are hidden as everywhere. Looks at files, commands and helpers count together, at most 8. Of a link that leads out a list has only the name. A size is as it was when the folder last changed.
+secrets are hidden as everywhere. Looks at files, commands and subagents count together, at most 8. Of a link that leads out a list has only the name. A size is as it was when the folder last changed.
 
 <a id="tree"></a>
-**A tree of folders** is one stream for all that are open in a page (`remote/pi/hic/src/tree.ts`): at most 200 besides the session's own, which always is, and 4 such pages of a session, apart from the 8 looks.
+**A tree of folders** is one stream for all that are open in a page (`remote/pi/hic-core/src/tree.ts`): at most 200 besides the session's own, which always is, and 4 such pages of a session, apart from the 8 looks.
 The page says with each click which are open now; what stays open isn't sent again. For a folder: `fresh` begins with nothing; `list` has the entries that are new or different and `gone` the names that went; `more` as above; `none` is why there's nothing.
 A page sorts them itself, as pi does. A message has about 64 KB, so a large folder comes in several; all open folders of a page together have at most 20,000 entries, and what is over that is `more`.
 pi asks the disk once a second with one question (`stat`) for each folder, whoever has it open, and reads only those that changed: for 200 folders that's about 10 ms of a processor a second, and never more than a tenth of the
 time on a slow disk. After reading a folder it looks once more whether it's still the same one: if a link took its place meanwhile, nothing of it is told. (A file is only read if it's the very one that was found in the folder.)
 Reading counts 50 and the entries for each folder: 50,000 at once, then 20,000 a second, so whoever opens and closes folders without end doesn't keep the computer busy. A pi that can't read as fast as folders are opened only hears of the last ones.
 
-**Finding files** (`remote/pi/hic/src/find.ts`): each word has to be somewhere in the path, large or small letters are the same, and the best come first: the name itself, its beginning, the beginning of a word in it, a part of it, then its folders. The answer
+**Finding files** (`remote/pi/hic-core/src/find.ts`): each word has to be somewhere in the path, large or small letters are the same, and the best come first: the name itself, its beginning, the beginning of a word in it, a part of it, then its folders. The answer
 has at most 100 paths of files, relative to the session's folder. pi walks through the folder once and keeps the names for 10 s, as people type one letter after the other; it stops after 4 s, 100,000 files or 20,000 folders (`more`), or half a
 second after nobody waits any more. Then it looks for the best for at most 4 s. It doesn't go into `.git`, `node_modules`, `dist`, `build`, `target`, `.gradle`, `venv` and the like, nor into folders for keys, nor over links, and leaves out what the `.gitignore` files in the session's folder say
-(`remote/pi/hic/src/ignore.ts`, as git reads them, up to 32,000 characters of patterns for a folder; those above it and git's own settings aren't asked). Each path that is told was looked at just before: a file, and in the folder. At most 3 at a time in a session: another one calls off the oldest.
+(`remote/pi/hic-core/src/ignore.ts`, as git reads them, up to 32,000 characters of patterns for a folder; those above it and git's own settings aren't asked). Each path that is told was looked at just before: a file, and in the folder. At most 3 at a time in a session: another one calls off the oldest.
 
 **A package before 1.14.0** has neither. The server answers 501, and the page looks at 2 folders at a time instead, which take turns: one that was just opened at once, the others every 1.5 s; there's no search.
 
@@ -258,11 +258,11 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - Both are told in the same round (`load.ts`), at once when something changed: a request begins, ends or starts to wait, or the node says another power or heat, which it does up to 10 times a second
   ([electricity.md](electricity.md)). That is 10 times a second at most, and nothing without a change, only every 20 s that all is as before. Each figure is the average of about the last 0.2 s: while a prompt is read, the
   card's power jumps by 60 W and more from one sample to the next. The power is the average of the last 2 s on top of that, so a new load is fully there after about 2 s. It's in steps of 10 W; it and the temperature change only when they're clearly others. After 45 s without a word, or 5 s without a connection, nothing is shown, and never an error. The package takes only whole numbers that can be right.
-- **Numbers glide** to their new value in about half a second (`remote/pi/hic/src/glide.ts`), drawn at most 30 times a second and only while one moves. So does the time that HIC takes to answer, and in `/ps` the tokens
-  of helpers at work. The first value, and one after a break, is there at once. Slots and requests don't glide: there is no half request.
+- **Numbers glide** to their new value in about half a second (`remote/pi/hic-core/src/glide.ts`), drawn at most 30 times a second and only while one moves. So does the time that HIC takes to answer, and in `/ps` the tokens
+  of subagents at work. The first value, and one after a break, is there at once. Slots and requests don't glide: there is no half request.
 - **Narrow:** first `(time slicing)` goes, then `slots`, the speed, the temperature, the power, how far HIC is, the end of the title, the beginning of the folder, and the marks. `RC ON` is always there.
 - **HIC's models have their names** in the second line instead of their ids, as in pi's own list.
-- pi has no way for a package to write there. So the package changes what pi's own footer draws, and takes that back when the session ends or the package is loaded again (`remote/pi/hic/src/footer.ts`). A line that
+- pi has no way for a package to write there. So the package changes what pi's own footer draws, and takes that back when the session ends or the package is loaded again (`remote/pi/hic-core/src/footer.ts`). A line that
   isn't as expected stays as pi wrote it. If that is the first one, or another extension has its own footer there, all of it is a status after the others: `● RC ON: Fix the login (32ms)  450 W  78°C  ▌▌▌▌ 1/4 slots`.
 
 ## The page and the server
@@ -285,11 +285,11 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
   At the right end is how full the context is: the bar is blue, yellow from 75% on and red from 90% on; on a phone, without the bar, the numbers are yellow or red.
 - **The output of a command** is a stream of its own, so it ends with whoever looks: closing the page or the panel is enough. It also ends when pi's connection breaks
   off; the page asks again. Nothing of it or of the list is kept here: the server only knows how many run, while the session is live.
-- **The steps of a helper** are such a stream too, where each `agent {items, cut}` replaces what was there. That of a workflow has `tree` and `treeCut` too.
+- **The steps of a subagent** are such a stream too, where each `agent {items, cut}` replaces what was there. That of a workflow has `tree` and `treeCut` too.
 - **A tree's stream** begins with `tree {id}` and the session's own folder; then come `folders {folders}`, as from pi. `tree {tree: ID, open}` says which others are open, all of them each time, and is answered at once. After a break
   there's a new id. `find {words}` gives `{hits, more}`, and is called off when the page ends the request. It's a POST so that no name stands in an address, which others on the way may write down.
 - **The other POSTs** answer once pi has: `send {text}`, `answer {item, choice}` or
-  `{item, text}`, `stop {}`, `end {program}` or `end {agent}` (once that command or helper has ended), `tell {agent, text}`, `name {name}`, `off {}` give `{ok: true}` (with `ran: true` for a slash command), or an error whose message is for people (409 refused or offline, 403 replies aren't
+  `{item, text}`, `stop {}`, `end {program}` or `end {agent}` (once that command or subagent has ended), `tell {agent, text}`, `name {name}`, `off {}` give `{ok: true}` (with `ran: true` for a slash command), or an error whose message is for people (409 refused or offline, 403 replies aren't
   allowed, 429 too many, 504 pi didn't answer).
 
 **Questions that can't be seen whole:** the server sets `there` too, and takes away options and input, when its own limits, or characters that
@@ -299,7 +299,7 @@ The page shows what there is and says where to answer.
 **What pi can refuse a command with** besides the words above: `model` (none is chosen in pi) `busy` (too many messages wait there), and for commands `inpi`, `small`, `making`, `level`, `nomodel`, `nokey`, `noname`, `failed`. The page
 gets a sentence of ours for each; a word we don't know is "pi didn't take this."
 
-To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol (`--no-tree`: like a package before 1.14.0, `--no-steer`: like one whose helpers can't be written to).
+To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol (`--no-tree`: like a package before 1.14.0, `--no-steer`: like one whose subagents can't be written to).
 
 A row that is offline is gray, can't be opened, and can be removed.
 
@@ -310,17 +310,20 @@ the id, `pi --session 01234567-89ab` opens it. A session without a name has its 
 
 ## The package
 
-In `<agent folder>/hic/` (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`), entered in pi's `settings.json` as a local package. Since 1.22.0 it's only the base: background commands, helpers, scheduled jobs, the to-do list, artifacts
-and notifications are packages beside it (`hic-background`, `hic-agents`, `hic-cron`, `hic-todos`, `hic-artifacts`, `hic-notify`), each with an entry of its own, which a person [chooses](api.md#9-coding-agents-pi-and-opencode).
+In `<agent folder>/hic-core/` (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`), entered in pi's `settings.json` as a local package. Since 1.22.0 it's only the base: background commands, subagents, scheduled jobs, the to-do list, artifacts
+and notifications are packages beside it (`hic-background-tasks`, `hic-subagents`, `hic-cron`, `hic-todos`, `hic-artifacts`, `hic-notify`), each with an entry of its own, which a person [chooses](api.md#9-coding-agents-pi-and-opencode).
 All have the same version. The base works without them; they do nothing without it. The setup script puts
 `hic.json` beside its files: `{"provider": "HOST", "address": "https://HOST"}`. The key stays in pi's `auth.json`; it's only used if the
 provider's address in `models.json` is that of `hic.json`. The script gets the files from `/connect-pi.txt`: all of them in one text,
 fixed when the server is built (`web/server/src/connect/pi-package.ts`), and checks its SHA-256, which it brings along. pi has the
 package once, so it follows one server; the script of another one says so before it takes its place.
 
-`state.json` there has the computer's id and which sessions are shared, and stays when the files are replaced. The id holds only on the computer it was made on: beside it
+`<agent folder>/hic/state.json` has the computer's id and which sessions are shared, and stays when the files are replaced. The id holds only on the computer it was made on: beside it
 is a hash of what tells the machine from others (host name, home folder and machine id; on a Mac, whose host name changes, the hardware),
-which is never sent. On another one the file gives a new id. Files: `remote/pi/hic/README.md`.
+which is never sent. On another one the file gives a new id. Files: `remote/pi/hic-core/README.md`.
+
+**Before 1.25.0** the packages were called `hic`, `hic-background` and `hic-agents`, and before 1.22.0 all was in `hic`. An update puts the new folders beside the old ones, changes pi's settings in one step, and only then takes the
+old folders away: whatever happens in between, pi loads either all of the old ones or all of the new ones. `state.json` stays where it was, so a pi that is still open with the old package and a new one share it.
 
 After `/reload` a shared session goes on, and also when it's opened again (`pi -r`, `pi -c`, `/resume`): `state.json` has the ids of the last 200,
 with the server and the person. Stopped in pi or on the page it's forgotten, and with the key of someone else it isn't shared. `/new` in a
@@ -353,7 +356,7 @@ conversation is summarized.
 
 - 10 steps without a change to the list while something in it is open: a reminder with the list as it stands, and again every 10 steps.
 - After the conversation was summarized: the list, with the next step.
-- Before pi hands back to the user with open items (`agent_before_settle`): it's asked once for each state of the list to finish them or to correct the list. Not if it only talked, was stopped, or still has helpers at work.
+- Before pi hands back to the user with open items (`agent_before_settle`): it's asked once for each state of the list to finish them or to correct the list. Not if it only talked, was stopped, or still has subagents at work.
 
 **What people see.** In the terminal, above the input: how far it is and up to four items around the current one. On the page a line on top of the reply box (`TodoStrip.tsx`), above what runs in the background: how much is done, what
 pi is at, and unfolded all of it. Once everything is done it goes after two seconds, unless it's unfolded; in the terminal it's one line until the user's next message. In the conversation each change is a step: "Wrote a to-do list", "Done: Add a test".
