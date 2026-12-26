@@ -10,6 +10,7 @@ import type { Artifact } from "@/artifacts/types";
 import { nameOf } from "@/files/model";
 import { FileTile } from "@/files/FileIcon";
 import "@/files/files.css";
+import { untilLabel } from "@/lib/time";
 import { linkOf, type ListedShare, reach, shares, type Subject } from "@/share/data";
 import { ShareWindow } from "@/share/ShareWindow";
 import { useApp } from "@/state";
@@ -128,7 +129,7 @@ function Line({ share: s, publicLinks, onOff, onChange }: { share: ListedShare; 
   }, [copied]);
   const name = nameFor(s);
   return (
-    <Item sign={<FileTile path={s.artifact ? s.artifact.name : s.path} small />} name={name} about={`${reach(s, publicLinks)}${s.artifact && s.version !== null ? `, stays on version ${s.version}` : ""}`}>
+    <Item sign={<FileTile path={s.artifact ? s.artifact.name : s.path} small />} name={name} about={`${reach(s, publicLinks)}${s.artifact && s.version !== null ? `, stays on version ${s.version}` : ""}${s.until !== null ? `, until ${untilLabel(s.until)}` : ""}`}>
       <Button
         variant="outline"
         className={PILL}

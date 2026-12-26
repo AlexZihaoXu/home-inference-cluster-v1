@@ -6,9 +6,12 @@
 // thought folds, when the reply's steps fold, or when a streaming reply re-renders. So the link only
 // asks (LinkDialogRequest, through linkSafety.renderModal) and one LinkDialogHost, mounted in App, shows
 // the dialog. It stays mounted while it closes, so the close animation plays.
+//
+// A link to download a file of one's own (/d/…) isn't external: it downloads at once.
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { downloadIn, startDownload } from "@/downloads/data";
 import { copyText } from "@/lib/clipboard";
 import { hostOf } from "@/lib/steps";
 import { CheckIcon, CopyIcon } from "lucide-react";
@@ -36,7 +39,11 @@ export function openLinkDialog(url: string) {
 /** What Streamdown renders for each link (renderModal): asks the host to open when the link is clicked. */
 export function LinkDialogRequest({ url, isOpen, onClose }: { url: string; isOpen: boolean; onClose: () => void; onConfirm?: () => void }) {
   useEffect(() => {
-    if (isOpen) {
+    const token = isOpen && downloadIn(url);
+    if (token) {
+      onClose();
+      void startDownload(token);
+    } else if (isOpen) {
       // Where the focus goes back to on close: the link (Radix can't tell, the dialog isn't its trigger's).
       returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       set({ open: true, url, onClose });

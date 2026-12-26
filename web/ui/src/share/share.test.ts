@@ -11,7 +11,7 @@ test("the link and back", () => {
 });
 
 test("the window says when the link doesn't show what is there now", () => {
-  const common = { id: "s", token: "t", access: "anyone" as const, people: [], createdAt: 1 };
+  const common = { id: "s", token: "t", access: "anyone" as const, people: [], createdAt: 1, until: null };
   const file: FileShare = { ...common, title: null, chatId: "c", path: "a.md", file: "f1" };
   const of = (f: string | null, old = false) => behind(file, { kind: "file", chatId: "c", file: f, old });
   expect([of("f1"), of(null), of("f2"), of("f2", true)]).toEqual([null, null, "The file has changed since then.", "The link shows another version, not the one you have open."]);

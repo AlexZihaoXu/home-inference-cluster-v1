@@ -134,7 +134,7 @@ export const Drawing = ({ text, name }: { text: string; name: string }) => (
 export const ShareMark = ({ on, className = "size-4" }: { on: boolean; className?: string }) => <span className="share-mark" data-on={on || undefined}><Share2Icon className={className} aria-hidden /></span>;
 
 /** What the bar says stays while it folds away. */
-function OldBar({ file, at, deleted, busy, onLatest, onRestore }: { file: FileInfo | null; at: number; deleted: boolean; busy: boolean; onLatest: () => void; onRestore: () => Promise<void> }) {
+export function OldBar({ file, at, deleted, busy, onLatest, onRestore }: { file: FileInfo | null; at: number; deleted: boolean; busy: boolean; onLatest: () => void; onRestore: () => Promise<void> }) {
   const [sending, setSending] = useState(false);
   const now = { text: deleted ? "This file was deleted" : `Version ${at} of ${file?.v ?? at}`, deleted };
   const showing = deleted || (!!file && at > 0 && at < file.v);
@@ -246,7 +246,7 @@ export function ViewSwitch({ code, disabled, compact, onCode }: { code: boolean;
   );
 }
 
-function VersionMenu({ file, at, compact, onPick }: { file: FileInfo; at: number; compact: boolean; onPick: (id: string) => void }) {
+export function VersionMenu({ file, at, compact, onPick }: { file: FileInfo; at: number; compact: boolean; onPick: (id: string) => void }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

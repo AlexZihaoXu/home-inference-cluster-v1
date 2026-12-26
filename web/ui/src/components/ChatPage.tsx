@@ -48,7 +48,7 @@ import type { About } from "@/files/menu";
 import { FilesPanel } from "@/files/FilesPanel";
 import { UploadPanel } from "@/files/UploadPanel";
 import { FileView, type FileViewProps } from "@/files/FileView";
-import { cardsOf, hasFiles, nameOf, sameTarget, type Target, withSteps } from "@/files/model";
+import { atVersion, cardsOf, hasFiles, nameOf, sameTarget, type Target, withSteps } from "@/files/model";
 import { InTopBar, PanelHost } from "@/files/panel-host";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { loadText, saveFile } from "@/files/text";
@@ -284,7 +284,8 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     download: (id) => {
       const file = files.find((f) => f.id === id || f.history.some((h) => h.id === id));
       const path = file?.path;
-      if (file?.upload) return void window.location.assign(`/api/attachments/${file.upload.id}?save`);
+      const upload = file && atVersion(file, id).upload;
+      if (upload) return void window.location.assign(`/api/attachments/${upload.id}?save`);
       loadText(chatId, id).then((text) => saveFile(nameOf(path ?? "file.txt"), text), (err: Error) => notify(err.message));
     },
     answer: (path, ask, action) => fileAction(action, path, { id: ask }),
@@ -377,14 +378,16 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
           };
           // On a phone, a file opened from the list goes back to it.
           const onClose = compact && fileList ? () => setTarget(null) : closePanel;
-          return it.file?.upload && !it.draft ? (
-            <UploadPanel key={`${chatId}/${it.file.upload.id}`} file={it.file} compact={compact} onClose={onClose} onList={onList} />
+          const file = it.file && atVersion(it.file, it.target.id);
+          return file?.upload && !it.draft ? (
+            <UploadPanel key={`${chatId}/${file.upload.id}`} file={file} target={it.target} compact={compact} busy={busy} onTarget={setTarget} onRestore={filesApi.restore} onClose={onClose} onList={onList} />
           ) : (
             <FileView
               key={`${chatId}/${it.target.path}`}
               chatId={chatId}
               incognito={view?.chat.incognito ?? false}
               {...it}
+              file={file}
               compact={compact}
               busy={busy}
               onTarget={setTarget}

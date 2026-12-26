@@ -10,12 +10,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { api, type Person } from "@/lib/api";
+import { untilLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { CheckIcon, CopyIcon, GlobeIcon, LockIcon, UsersRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { Popover as PopoverPrimitive, Switch } from "radix-ui";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { type Access, type ArtifactShare, behind, linkOf, type Share, shares, type Subject } from "./data";
+import { type Access, behind, linkOf, type Share, shares, type Subject } from "./data";
 import "./share.css";
 
 export interface ShareWindowProps {
@@ -111,37 +112,38 @@ function Choices({ of, share, publicLinks, onShare, onStale }: ShareWindowProps)
         <Choice on={at === "anyone"} Icon={GlobeIcon} title="Anyone with the link" text={publicLinks ? "No sign-in needed" : paused ? "Turned off by the admin, so it only opens for you" : "Turned off by the admin"} disabled={!publicLinks && at !== "anyone"} onClick={() => void choose("anyone")} />
       </div>
       <Fold open={share?.access === "people"}>{it && <People share={it} onShare={onShare} onStale={onStale} />}</Fold>
-      {of.kind === "artifact" && <Fold open={!!share}>{it?.artifact && <Stay share={it} newest={of.version} onChange={(version) => act(async () => (await shares.change(it.id, { version })).share)} />}</Fold>}
+      {of.kind === "artifact" && <Fold open={!!share}>{it?.artifact && <Turn title={`Stay on version ${it.version ?? of.version}`} text="Later changes don't show" on={it.version !== null} onChange={(to) => act(async () => (await shares.change(it.id, { version: to ? of.version : null })).share)} />}</Fold>}
       <Fold open={!!note}>
         <div className="share-note">
           <span className="min-w-0 flex-1">{said.current}</span>
           <Button variant="outline" className="h-8 rounded-full bg-transparent px-3.5" disabled={updating} onClick={() => void update()}>Update</Button>
         </div>
       </Fold>
+      <Fold open={!!share}>{it && <Turn title="Turn off after 24 hours" text={it.until === null ? "It stays until you turn it off" : `The link works until ${untilLabel(it.until)}`} on={it.until !== null} onChange={(to) => act(async () => (await shares.change(it.id, { hours: to ? 24 : null })).share)} />}</Fold>
       <Fold open={!!share}>{it && <LinkBox url={linkOf(it)} />}</Fold>
       {error && <p role="alert" className="pt-3 text-[13px] leading-[18px] text-destructive">{error}</p>}
     </div>
   );
 }
 
-/** Whether the link goes along with the artifact, or stays on the version that is the newest now. */
-function Stay({ share, newest, onChange }: { share: ArtifactShare; newest: number; onChange: (version: number | null) => Promise<void> }) {
+/** One thing about the link that is on or off. */
+function Turn({ title, text, on: is, onChange }: { title: string; text: string; on: boolean; onChange: (to: boolean) => Promise<void> }) {
   const id = useId();
   /** The choice that is on its way: shown at once. */
   const [going, setGoing] = useState<boolean | null>(null);
-  const on = going ?? share.version !== null;
+  const on = going ?? is;
   return (
     <div className="share-stay">
       <div className="min-w-0">
-        <div id={id} className="text-[14px] leading-5 font-medium">Stay on version {share.version ?? newest}</div>
-        <div className="text-[13px] leading-[18px] text-muted-foreground">Later changes don&apos;t show</div>
+        <div id={id} className="text-[14px] leading-5 font-medium">{title}</div>
+        <div className="text-[13px] leading-[18px] text-muted-foreground">{text}</div>
       </div>
       <Switch.Root
         className="wg-switch" checked={on} aria-labelledby={id}
         onCheckedChange={(to) => {
           if (going !== null) return;
           setGoing(to);
-          void onChange(to ? newest : null).finally(() => setGoing(null));
+          void onChange(to).finally(() => setGoing(null));
         }}
       >
         <Switch.Thumb className="wg-switch-thumb" />

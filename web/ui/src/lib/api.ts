@@ -511,6 +511,8 @@ export interface PythonStepView {
   value?: string;
   /** The traceback, or why it wasn't run. */
   error?: string;
+  /** Files of the chat that it made or changed. `upload`: the attachment, of one that isn't a text of the chat's own. */
+  made?: Array<{ path: string; id: string; size: number; lines: number; versions: boolean; v: number; created: boolean; title?: string; upload?: string; label?: string; way?: UploadView["way"] }>;
   /** Attachments, with their sizes. */
   pictures?: Array<{ id: string; width: number; height: number }>;
   notes?: string[];
@@ -518,7 +520,7 @@ export interface PythonStepView {
 
 export interface FileStepView {
   kind: "file";
-  op: "read" | "ls" | "view" | "search" | "write" | "edit" | "move" | "copy" | "delete";
+  op: "read" | "ls" | "view" | "search" | "write" | "edit" | "move" | "copy" | "delete" | "link";
   path: string;
   /** Which part, or how much was found, in words. */
   note?: string;
@@ -563,8 +565,8 @@ export interface FileInfo {
   deleted: boolean;
   at: number;
   /** Oldest first; empty without versions. */
-  history: Array<{ id: string; at: number; restored?: number; added?: number; removed?: number }>;
-  /** It's as someone uploaded it. */
+  history: Array<{ id: string; at: number; restored?: number; added?: number; removed?: number; /** Of a version that isn't a text. */ size?: number; lines?: number; upload?: UploadView }>;
+  /** It isn't a text of the chat's own: as someone uploaded it, or made with Python. */
   upload?: UploadView;
 }
 

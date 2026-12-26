@@ -36,6 +36,12 @@ export const dayLabel = (ts: number, now = new Date()) => separatorLabel(ts, now
 export const dayInText = (ts: number, now = new Date()) => dayLabel(ts, now).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase());
 /** When something was last used, in a list: the time for today, else the day. */
 export const lastUsedLabel = (ts: number, now = new Date()) => (startOfDay(new Date(ts)) === startOfDay(now) ? time(new Date(ts)) : dayLabel(ts, now));
+/** When something ends, after "until": "today at 4:47 PM", "tomorrow at 4:47 PM", "Dec 27 at 4:47 PM". */
+export function untilLabel(ts: number, now = new Date()): string {
+  const d = new Date(ts);
+  const days = Math.round((startOfDay(d) - startOfDay(now)) / 86_400_000);
+  return `${days === 0 ? "today" : days === 1 ? "tomorrow" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${time(d)}`;
+}
 /** "4:47 PM". */
 export const timeLabel = (ts: number) => time(new Date(ts));
 /** The heading over a day's rows: "Today", "Yesterday", "Friday, Dec 18". */

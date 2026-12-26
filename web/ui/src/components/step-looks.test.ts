@@ -44,3 +44,8 @@ describe("a look into one's other chats in words", () => {
     expect(look("open_chat", { status: "error" }, { ended: "failed" })).toBe("Couldn't read a chat");
   });
 });
+
+test("a link to download a file", () => {
+  const link = (more: Partial<Step>) => says({ id: "a", name: "download_link", args: { path: "budget.xlsx" }, at: 0, status: "done", view: { kind: "file", op: "link", path: "budget.xlsx" }, ...more });
+  expect([link({ status: "running", view: null }), link({}), link({ status: "error" })]).toEqual(["Making a link to budget.xlsx", "Made a link to budget.xlsx", "Couldn't make a link to budget.xlsx"]);
+});

@@ -1,7 +1,7 @@
 // The files of a chat on the browser's side (INF-6): what kind they are, what a card says, and the state while a
 // reply is still running. No React here, so it can be tested with bun test.
 
-import type { FileCardInfo, FileDraft, FileInfo, FileStepView, Step } from "@/lib/api";
+import type { FileCardInfo, FileDraft, FileInfo, FileStepView, Step, UploadView } from "@/lib/api";
 
 export type Kind = "page" | "document" | "drawing" | "table" | "code" | "text";
 
@@ -44,10 +44,23 @@ export const hasFiles = (files: readonly FileInfo[], folders: readonly string[])
 export const aboutUpload = (f: Pick<FileInfo, "size" | "lines" | "upload">, lines = true): string =>
   [f.upload!.label, fileSize(f.size), !lines ? "" : f.upload!.unit && f.upload!.unit !== "document" ? `${f.upload!.count!.toLocaleString("en-US")} ${f.upload!.unit}${f.upload!.count === 1 ? "" : "s"}` : f.lines ? linesLabel(f.lines) : ""].filter(Boolean).join(", ");
 
-/** A file step that changed something. */
-function changeOf(s: Step) {
+type Change = Pick<FileStepView, "path" | "title" | "size" | "lines" | "versions" | "v" | "created" | "added" | "removed"> & { id: string; /** Not a text. */ upload?: UploadView; /** A copy: of which file. */ from?: string };
+
+/** The files that a step wrote. */
+function changesOf(s: Step): Change[] {
   const v = s.view;
-  return s.status === "done" && v?.kind === "file" && !v.error && (v.op === "write" || v.op === "edit" || v.op === "copy") && v.id ? { ...v, id: v.id, path: v.op === "copy" && v.to ? v.to : v.path } : null;
+  if (s.status !== "done") return [];
+  // (All there is to know about it comes with the saved reply.)
+  if (v?.kind === "python") return (v.made ?? []).map(({ upload, label = "File", way = "binary", ...m }) => ({ ...m, ...(upload ? { upload: { id: upload, way, label, about: "", mime: "" } } : {}) }));
+  if (v?.kind !== "file" || v.error || !v.id) return [];
+  if (v.op === "copy") return [{ ...v, id: v.id, path: v.to ?? v.path, created: true, ...(v.label ? { from: v.path } : {}) }];
+  return v.op === "write" || v.op === "edit" ? [{ ...v, id: v.id }] : [];
+}
+
+/** A file as it was in one of its versions, which may have been of another kind. */
+export function atVersion(f: FileInfo, id: string | null): FileInfo {
+  const h = id === null || id === f.id ? undefined : f.history.find((x) => x.id === id);
+  return h ? { ...f, size: h.size ?? f.size, lines: h.lines ?? f.lines, upload: h.upload } : f;
 }
 
 /** A step that moved a file or a folder: takes what was under the old names to the new ones. */
@@ -68,19 +81,20 @@ export function withSteps(files: readonly FileInfo[], steps: readonly Step[]): F
   const out = new Map(files.map((f) => [f.path, f]));
   for (const s of steps) {
     if (moved(s, out)) continue;
-    const v = changeOf(s);
-    if (!v) continue;
-    const old = out.get(v.path);
-    if (old?.id === v.id) continue;
-    const at = v.v ?? 1;
-    const versions = v.versions ?? old?.versions ?? false;
-    const history = (old?.history ?? []).slice(0, at - 1);
-    out.set(v.path, {
-      path: v.path, title: v.title ?? old?.title ?? null, id: v.id, size: v.size ?? 0, lines: v.lines ?? 0, versions, v: at, ask: null, deleted: false, at: 0,
-      history: versions ? [...history, { id: v.id, at: 0, ...(v.added !== undefined ? { added: v.added, removed: v.removed } : {}) }] : [],
-      // A copy of something that isn't text to work on.
-      ...(v.op === "copy" && v.label ? { upload: out.get((s.view as FileStepView).path)?.upload } : {}),
-    });
+    for (const v of changesOf(s)) {
+      const old = out.get(v.path);
+      if (old?.id === v.id) continue;
+      const at = v.v ?? 1;
+      const versions = v.versions ?? old?.versions ?? false;
+      const history = (old?.history ?? []).slice(0, at - 1);
+      const size = v.size ?? 0, lines = v.lines ?? 0;
+      const upload = v.from ? out.get(v.from)?.upload : v.upload;
+      out.set(v.path, {
+        path: v.path, title: v.title ?? old?.title ?? null, id: v.id, size, lines, versions, v: at, ask: null, deleted: false, at: 0,
+        history: versions ? [...history, { id: v.id, at: 0, ...(v.added !== undefined ? { added: v.added, removed: v.removed } : {}), ...(upload ? { size, lines, upload } : {}) }] : [],
+        ...(upload ? { upload } : {}),
+      });
+    }
   }
   return [...out.values()];
 }
@@ -90,12 +104,12 @@ export function cardsOf(steps: readonly Step[]): FileCardInfo[] {
   const out = new Map<string, FileCardInfo>();
   for (const s of steps) {
     if (moved(s, out)) continue;
-    const v = changeOf(s);
-    if (!v) continue;
-    const old = out.get(v.path);
-    const created = v.created === true || v.op === "copy" || old?.action === "created";
-    const counts = created || (v.added === undefined && old?.added === undefined) ? {} : { added: (old?.added ?? 0) + (v.added ?? 0), removed: (old?.removed ?? 0) + (v.removed ?? 0) };
-    out.set(v.path, { path: v.path, action: created ? "created" : "edited", id: v.id, v: v.v ?? 1, ...counts });
+    for (const v of changesOf(s)) {
+      const old = out.get(v.path);
+      const created = v.created === true || old?.action === "created";
+      const counts = created || (v.added === undefined && old?.added === undefined) ? {} : { added: (old?.added ?? 0) + (v.added ?? 0), removed: (old?.removed ?? 0) + (v.removed ?? 0) };
+      out.set(v.path, { path: v.path, action: created ? "created" : "edited", id: v.id, v: v.v ?? 1, ...counts });
+    }
   }
   return [...out.values()];
 }

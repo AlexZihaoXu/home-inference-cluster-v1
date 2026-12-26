@@ -1,5 +1,5 @@
-// What the user uploaded, in the panel: what the model sees of it, part by part, and the original to download. Nothing in it
-// runs: a page shows as its code.
+// What the user uploaded, or a file made with Python, in the panel: what the model sees of it, part by part, and the original
+// to download. Nothing in it runs: a page shows as its code.
 
 import { MessageResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { sharpen } from "@/lib/tiny";
 import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, DownloadIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CodeText, CopyTool, Drawing, Fits, ToList, Tool, ViewSwitch } from "./FileView";
+import { CodeText, CopyTool, Drawing, type FileViewProps, Fits, OldBar, ToList, Tool, VersionMenu, ViewSwitch } from "./FileView";
 import { aboutUpload, kindOf, nameOf } from "./model";
 import { columnsOf, hasHeading, narrowHex, numberColumns, rowsOf } from "./table";
 import "./files.css";
@@ -19,7 +19,12 @@ const low = (s = "") => s.charAt(0).toLowerCase() + s.slice(1);
 /** How it's shown besides its plain text. */
 type Nice = "table" | "document" | "drawing" | "looks" | "sheet" | null;
 
-export function UploadPanel({ file, compact, onClose, onList }: { file: FileInfo; compact: boolean; onClose: () => void; onList?: () => void }) {
+/** `file`: as it is in the version that `target` names (atVersion). */
+export function UploadPanel({ file, target, compact, busy, onTarget, onRestore, onClose, onList }: { file: FileInfo } & Pick<FileViewProps, "target" | "compact" | "busy" | "onTarget" | "onRestore" | "onClose" | "onList">) {
+  const { path } = target;
+  const id = target.id ?? file.id;
+  const at = file.history.findIndex((h) => h.id === id) + 1;
+  const versions = file.versions && file.history.length > 1;
   const u = file.upload!;
   const [parts, setParts] = useState<UploadPart[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -71,13 +76,18 @@ export function UploadPanel({ file, compact, onClose, onList }: { file: FileInfo
         {compact ? <Tool label="Back" big onClick={onClose}><ArrowLeftIcon className="size-5" /></Tool> : <><ToList onList={onList} />{viewSwitch}</>}
         <div className="file-name">
           <span className="file-name-title" title={file.path}>{name}</span>
-          {compact ? <span className="file-name-line truncate">{aboutUpload(file)}</span> : <Fits title={u.about}>{aboutUpload(file)}</Fits>}
+          {versions && <VersionMenu file={file} at={at} compact={compact} onPick={(v) => onTarget({ path, id: v === file.id ? null : v })} />}
+          {!compact ? <Fits title={u.about}>{aboutUpload(file)}</Fits> : !versions && <span className="file-name-line truncate">{aboutUpload(file)}</span>}
         </div>
         {compact && viewSwitch}
         {!compact && u.way === "text" && <CopyTool text={whole ? text : null} />}
-        <Tool label="Download the original" big={compact} onClick={save}><DownloadIcon className={compact ? "size-5" : "size-4"} /></Tool>
+        <Tool label={path.startsWith("uploads/") ? "Download the original" : "Download"} big={compact} onClick={save}><DownloadIcon className={compact ? "size-5" : "size-4"} /></Tool>
         {!compact && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
       </header>
+      {(file.deleted || (versions && id !== file.id)) && (
+        <OldBar file={file} at={at} deleted={file.deleted} busy={busy} onLatest={() => onTarget({ path, id: null })}
+          onRestore={async () => { if (await onRestore(path, id)) onTarget({ path, id: null }); }} />
+      )}
       {u.sheets && u.sheets.length > 1 && <Sheets names={u.sheets} at={sheet} onPick={(n) => { setParts([]); setSheet(n); }} />}
       <div className="file-body">
         {picture ? <div className="file-drawing !bg-transparent"><img src={`/api/attachments/${u.id}`} alt={name} onLoad={(e) => sharpen(e.currentTarget, null)} /></div>

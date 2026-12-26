@@ -115,4 +115,4 @@ export function FilesPanel({ chatId, api, folders, compact, busy, onClose }: { c
   );
 }
 
-const lineOf = (f: FileInfo) => (f.upload ? aboutUpload(f) : `${under(f.path, f.title)}, ${linesLabel(f.lines)}${f.versions && f.v > 1 ? `, version ${f.v}` : ""}`);
+const lineOf = (f: FileInfo) => `${f.upload ? aboutUpload(f) : `${under(f.path, f.title)}, ${linesLabel(f.lines)}`}${f.versions && f.v > 1 ? `, version ${f.v}` : ""}`;

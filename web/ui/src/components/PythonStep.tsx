@@ -20,7 +20,7 @@ export function PythonDetails({ step }: { step: Step }) {
   const v = step.view?.kind === "python" ? step.view : null;
   const code = typeof step.args.code === "string" ? step.args.code.replace(/\s+$/, "") : "";
   const text = v ? [v.output?.replace(/\n+$/, ""), v.value, v.ended === "not run" ? undefined : v.error].filter(Boolean).join("\n") : "";
-  const what = v?.ended === "not run" ? v.error : v && !text && !v.pictures?.length && v.ended === "done" ? "Nothing was printed." : null;
+  const what = v?.ended === "not run" ? v.error : v && !text && !v.pictures?.length && !v.made?.length && v.ended === "done" ? "Nothing was printed." : null;
   return (
     <div className="flex min-w-0 flex-col gap-2 pt-1.5 pb-2 text-[13px] text-muted-foreground">
       <div className="remote-out">
@@ -29,8 +29,9 @@ export function PythonDetails({ step }: { step: Step }) {
       </div>
       {what && <p className="break-words">{what}</p>}
       {!!v?.pictures?.length && <Pictures pictures={v.pictures} small />}
+      {!!v?.made?.length && <p className="break-words">Saved {v.made.map((m) => m.path).join(", ")}</p>}
       {v?.notes?.map((n) => <p key={n} className="break-words">{n}</p>)}
-      <p>{[v?.how ?? "Python in WebAssembly", "no files or internet", ...(v?.ms !== undefined ? [took(v.ms)] : [])].join(", ")}</p>
+      <p>{[v?.how ?? "Python in WebAssembly", "no internet", ...(v?.ms !== undefined ? [took(v.ms)] : [])].join(", ")}</p>
     </div>
   );
 }

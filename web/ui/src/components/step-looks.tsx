@@ -5,7 +5,7 @@ import type { ArtifactStepView, ChatsStepView, FileStepView, PythonStepView, Ste
 import { hostOf } from "@/lib/steps";
 import { cn } from "@/lib/utils";
 import {
-  BookOpenIcon, CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, LibraryIcon, MessageCircleQuestionMarkIcon, MessagesSquareIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
+  BookOpenIcon, CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, LibraryIcon, LinkIcon, MessageCircleQuestionMarkIcon, MessagesSquareIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -78,6 +78,7 @@ const LOOKS: Record<string, Look> = {
   move: { words: ["Moving", "Moved", "Couldn't move"], Icon: FolderInputIcon, motion: "step-moves", what: moved },
   copy: { words: ["Copying", "Copied", "Couldn't copy"], Icon: CopyIcon, motion: "step-copies", what: moved },
   delete: { words: ["Asking to delete", "Asked to delete", "Couldn't ask to delete"], Icon: Trash2Icon, motion: "step-asks", what: path },
+  download_link: { words: ["Making a link to", "Made a link to", "Couldn't make a link to"], Icon: LinkIcon, motion: "step-looks", what: path },
   publish_artifact: {
     words: ["Publishing", "Published", "Couldn't publish"], Icon: LibraryIcon, motion: "step-moves", what: (s) => artifact(s)?.title ?? String(s.args.title ?? s.args.path ?? ""),
     says: (s) => {

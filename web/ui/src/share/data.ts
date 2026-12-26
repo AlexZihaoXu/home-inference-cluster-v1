@@ -12,6 +12,8 @@ interface AnyShare {
   /** Whom the owner chose. Kept also while anyone may open it. */
   people: Array<{ id: string; email: string }>;
   createdAt: number;
+  /** The link turns itself off then. Null: it stays until someone does. */
+  until: number | null;
 }
 export interface FileShare extends AnyShare {
   artifact?: undefined;
@@ -42,7 +44,7 @@ export const shares = {
   start: (chatId: string, file: string, access: Access) => call<{ share: Share }>("POST", `/api/chats/${chatId}/shares`, { file, access }),
   ofArtifact: (id: string) => call<{ share: ArtifactShare | null; publicLinks: boolean }>("GET", `/api/artifacts/${id}/share`),
   startArtifact: (id: string, access: Access) => call<{ share: Share }>("POST", `/api/artifacts/${id}/share`, { access }),
-  change: (id: string, c: { access?: Access; file?: string; version?: number | null }) => call<{ share: Share }>("PATCH", `/api/shares/${id}`, c),
+  change: (id: string, c: { access?: Access; file?: string; version?: number | null; /** From now; null: no end. Goes alone. */ hours?: 24 | null }) => call<{ share: Share }>("PATCH", `/api/shares/${id}`, c),
   /** The link is gone for good. */
   end: (id: string) => call<{ ok: true }>("DELETE", `/api/shares/${id}`),
   addPerson: (id: string, email: string) => call<{ share: Share }>("POST", `/api/shares/${id}/people`, { email }),

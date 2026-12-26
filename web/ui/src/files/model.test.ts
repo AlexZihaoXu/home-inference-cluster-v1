@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import type { FileInfo, FileStepView, Step } from "@/lib/api";
+import type { FileInfo, FileStepView, PythonStepView, Step } from "@/lib/api";
 import { foldSummary } from "@/lib/timeline";
-import { cardLine, cardRows, cardsOf, fileSize, hasPreview, kindOf, langOf, nameOf, sameTarget, targetOf, withSteps } from "./model";
+import { atVersion, cardLine, cardRows, cardsOf, fileSize, hasPreview, kindOf, langOf, nameOf, sameTarget, targetOf, withSteps } from "./model";
 
 const step = (id: string, view: Partial<FileStepView>, status: Step["status"] = "done"): Step => ({ id, name: view.op ?? "write", args: {}, at: 0, status, view: status === "running" ? null : { kind: "file", op: "write", path: "a.html", ...view } });
 const info = (o: Partial<FileInfo>): FileInfo => ({ path: "a.html", id: "r1", size: 1, lines: 1, versions: true, v: 1, ask: null, deleted: false, at: 5, history: [{ id: "r1", at: 5 }], ...o });
@@ -57,4 +57,20 @@ test("moves and copies of the running reply", () => {
   }
   expect(cardsOf(steps).map((c) => [c.path, c.action])).toEqual([["y/a.md", "created"], ["b.bin", "created"]]);
   expect(cardLine({ path: "b.bin", action: "created", id: "r2", v: 1 }, big)).toBe("Binary file, created");
+});
+
+test("what Python made: a file that isn't text is one of its kind, also in older versions", () => {
+  const ran = (id: string, ...made: NonNullable<PythonStepView["made"]>): Step => ({ id, name: "run_python", args: {}, at: 0, status: "done", view: { kind: "python", ended: "done", how: "Python", made } });
+  const book = (id: string, v: number) => ({ path: "budget.xlsx", id, size: 5000 + v, lines: 3, versions: true, v, created: v === 1, upload: `u${v}`, label: "Excel workbook", way: "document" as const });
+  const steps = [ran("1", book("r1", 1), { path: "notes.txt", id: "r2", size: 4, lines: 1, versions: false, v: 1, created: true }), ran("2", book("r3", 2))];
+  const [f, notes] = withSteps([], steps);
+  expect([f!.upload?.id, f!.upload?.label, f!.size, f!.history.map((h) => h.upload?.id), notes!.upload]).toEqual(["u2", "Excel workbook", 5002, ["u1", "u2"], undefined]);
+  expect(cardsOf(steps)).toEqual([{ path: "budget.xlsx", action: "created", id: "r3", v: 2 }, { path: "notes.txt", action: "created", id: "r2", v: 1 }]);
+  expect(cardLine({ path: "budget.xlsx", action: "edited", id: "r3", v: 2 }, f)).toBe("Excel workbook, edited, version 2");
+  expect([atVersion(f!, "r1").upload?.id, atVersion(f!, "r1").size, atVersion(f!, "r1").id, atVersion(f!, null)]).toEqual(["u1", 5001, "r3", f!]);
+  // A text took its place: the older version is still what it was.
+  const text = withSteps([f!], [step("3", { path: "budget.xlsx", id: "r4", v: 3, versions: true })])[0]!;
+  expect([text.upload, atVersion(text, "r3").upload?.id]).toEqual([undefined, "u2"]);
+  // Reloaded in the middle: what the server sent stays.
+  expect(withSteps([f!], steps)[0]).toEqual(f!);
 });

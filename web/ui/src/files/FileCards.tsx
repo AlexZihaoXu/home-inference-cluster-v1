@@ -10,7 +10,7 @@ import { useState } from "react";
 import { Changes, type Counts } from "./Changes";
 import { FileTile } from "./FileIcon";
 import { FileMenu } from "./FileMenu";
-import { cardLine, cardRows, linesLabel, nameOf, sameTarget, targetOf, type Target, under } from "./model";
+import { atVersion, cardLine, cardRows, linesLabel, nameOf, sameTarget, targetOf, type Target, under } from "./model";
 
 export interface FilesApi {
   files: readonly FileInfo[];
@@ -48,8 +48,9 @@ const countsOf = (x: Counts | null): Counts => ({ added: x?.added, removed: x?.r
 
 function FileCard({ path, card, draft, growing, live, api }: { path: string; card: FileCardInfo | null; draft: FileDraft | null; growing: boolean; live: boolean; api: FilesApi }) {
   const [appears] = useState(live);
-  const file = api.files.find((f) => f.path === path);
   const target: Target = card ? targetOf(card, api.files) : { path, id: null };
+  const now = api.files.find((f) => f.path === path);
+  const file = now && atVersion(now, target.id);
   const open = !!path && sameTarget(api.shown, target);
   const title = draft?.title ?? file?.title;
   const name = title || (path ? nameOf(path) : "New file");

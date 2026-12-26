@@ -9,8 +9,8 @@ const ICONS: Record<Kind, typeof FileTextIcon> = { page: PanelsTopLeftIcon, docu
 
 /** Of an uploaded file that isn't text, by what its bytes say. */
 const byLabel = (u: UploadView) =>
-  u.way === "picture" || /picture|icon/i.test(u.label) ? ImageIcon : /archive|gzip|xz|bzip|zstandard/i.test(u.label) ? FileArchiveIcon : /pdf|document|slides|book/i.test(u.label) ? FileTextIcon
-    : /workbook|spreadsheet|table/i.test(u.label) ? TableIcon : /program|app|package/i.test(u.label) ? BoxesIcon : BinaryIcon;
+  u.way === "picture" || /picture|icon/i.test(u.label) ? ImageIcon : /archive|gzip|xz|bzip|zstandard/i.test(u.label) ? FileArchiveIcon : /workbook|spreadsheet|table/i.test(u.label) ? TableIcon
+    : /pdf|document|slides|book/i.test(u.label) ? FileTextIcon : /program|app|package/i.test(u.label) ? BoxesIcon : BinaryIcon;
 
 /** A file's icon alone, for rows with little room. */
 export function FileGlyph({ path, folder, open, picture, className }: { path: string; folder?: boolean; open?: boolean; picture?: boolean; className?: string }) {
