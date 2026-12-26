@@ -21,7 +21,7 @@
 // look at one folder at a time. --no-helpers: like the one before helpers. --no-steer: like the one before they could be written to.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "files" (it writes
 // files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
-// error), "bye" (leaves), "start" (one more in the background), "helper" (one), "help" (two), "workflow" (a short one), anything else a normal answer. Stop works while it writes.
+// error), "bye" (leaves), "renew" (/new, as if typed in pi), "start" (one more in the background), "helper" (one), "help" (two), "workflow" (a short one), anything else a normal answer. Stop works while it writes.
 // A helper at work can be written to, too: it reads it after its step.
 
 import { deflateSync } from "node:zlib";
@@ -155,7 +155,7 @@ export class FakePi {
   }
   /** The connection breaks off, without a word. */
   drop = () => this.ws?.close();
-  leave(why: "off" | "closed" = "closed") {
+  leave(why: "off" | "closed" | "new" = "closed") {
     this.leaving = true;
     this.stopped?.abort();
     this.say({ t: "bye", why });
@@ -426,8 +426,8 @@ export class FakePi {
   }
   /** The one that /new made. */
   next?: FakePi;
-  private async renew() {
-    this.leave("closed");
+  async renew() {
+    this.leave("new");
     await Bun.sleep(1500 * (this.o.pace ?? 1));
     const { id, folder } = this.o.session;
     this.next = new FakePi({ ...this.o, session: { id: `${id}-${Date.now()}`, name: "", folder, after: id } });
@@ -870,6 +870,7 @@ export function answers(p: FakePi) {
       p.item({ kind: "note", text: "The provider didn't answer: 503 model_unavailable", sort: "error" });
       throw new Error("failed");
     } else if (/\bbye\b/.test(t)) p.leave("closed");
+    else if (/\brenew\b/.test(t)) void p.renew();
     else await normal(p);
   });
 }

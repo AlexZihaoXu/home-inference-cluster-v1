@@ -107,7 +107,8 @@ export type Item = UserItem | TextItem | ThinkingItem | ToolItem | QuestionItem 
  * turns; `speed`: tokens a second of one reply, the average of the last ones; `watts` it draws, `temp` °C at its hottest. */
 export interface ServerLoad { state: "ready" | "starting" | "offline" | null; slots: number | null; requests: number | null; waiting: number | null; speed?: number | null; watts: number | null; temp: number | null }
 
-export type Gone = "lost" | "off" | "closed" | "removed";
+/** `new`: another session began in its place (/new). */
+export type Gone = "lost" | "off" | "closed" | "new" | "removed";
 
 /** A message from HIC that pi hasn't read yet. `files`: names. */
 export interface Waiting { text: string; cut?: boolean; files?: string[] }

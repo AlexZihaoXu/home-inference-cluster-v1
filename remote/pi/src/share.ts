@@ -321,8 +321,8 @@ export class Share {
   }
   private done(id: string): void { this.seen.push(id); if (this.seen.length > 200) this.seen.shift(); }
 
-  /** `why`: "off" when it isn't shared any more, "closed" when the session isn't open any more, nothing when it goes on. */
-  close(why?: "off" | "closed"): Promise<void> {
+  /** `why`: "off" when it isn't shared any more, "closed" when the session isn't open any more, "new" when another one begins in its place, nothing when it goes on. */
+  close(why?: "off" | "closed" | "new"): Promise<void> {
     clearTimeout(this.first);
     clearTimeout(this.away);
     this.up = false;

@@ -42,12 +42,12 @@ import { blockView, linesView, dialogView, draw, type Theme } from "./view.ts";
 interface Handover { session: string; at: number; ms: Map<string, number>; questions: ItemOf<"question">[] }
 const HANDOVER = Symbol.for("hic.remote.handover");
 const box = globalThis as unknown as Record<symbol, Handover | undefined>;
-/** A new session was asked for in HIC, from this one: it's shared for the same person. */
 /** A message from HIC, as it came. */
 interface FromHic { text: string; files?: Saved[] }
-interface Renewal { session: string; at: number; server: string; person: string }
+/** /new in a shared session: the next one is shared for the same person. `typed`: in HIC, not in pi. */
+interface Renewal { session: string; at: number; server: string; person: string; typed?: true }
 const RENEWAL = Symbol.for("hic.remote.renewal");
-const next = globalThis as unknown as Record<symbol, Renewal | undefined>;
+const renewals = globalThis as unknown as Record<symbol, Renewal | undefined>;
 
 export default async function (pi: ExtensionAPI): Promise<void> {
   const folder = dirname(dirname(fileURLToPath(import.meta.url))), agentDir = getAgentDir();
@@ -241,7 +241,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     status();
   }
 
-  function end(why?: "off" | "closed"): Promise<void> {
+  function end(why?: "off" | "closed" | "new"): Promise<void> {
     const s = share;
     share = undefined;
     held.drop();
@@ -345,9 +345,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       ctx = c;
       if (gone()) return;
       if (args.trim() === "new" && renewing && share) {
-        next[RENEWAL] = { session: c.sessionManager.getSessionId(), at: Date.now(), server: share.server, person: share.person.id };
+        renewals[RENEWAL] = { session: c.sessionManager.getSessionId(), at: Date.now(), server: share.server, person: share.person.id, typed: true };
         const began = await c.newSession().then((r) => !r.cancelled, () => false);
-        if (!began) { next[RENEWAL] = undefined; renewing?.("failed"); }
+        if (!began) { renewals[RENEWAL] = undefined; renewing?.("failed"); }
         return;
       }
       if (args.trim().toLowerCase() === "remove") { await remove(c); return; }
@@ -491,12 +491,12 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       ended = m.stopReason === "aborted" ? "stopped" : m.stopReason === "error" ? "error" : "done";
       break;
     }
-    const from = next[RENEWAL];
-    next[RENEWAL] = undefined;
+    const from = renewals[RENEWAL];
+    renewals[RENEWAL] = undefined;
     if (e.reason === "new" && from && here?.address === from.server && Date.now() - from.at < 120_000) {
       after = from.session;
       try { computer.keep({ id: c.sessionManager.getSessionId(), server: from.server, person: from.person }); } catch { /* it isn't shared then */ }
-      mark({ what: "command", command: "/new" });
+      if (from.typed) mark({ what: "command", command: "/new" });
     }
     // One that was shared when it was closed goes on being shared, however it's opened again (pi -r, pi -c, /resume).
     if (mine) void start(c, mine).catch(() => {});
@@ -513,8 +513,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     try { await background.close(e.reason); } catch { /* what still runs ends with the process */ }
     try {
       if (e.reason === "reload" && share && ctx) box[HANDOVER] = { session: ctx.sessionManager.getSessionId(), at: Date.now(), ms: feed?.ms ?? new Map(), questions: feed?.questions ?? [] };
+      if (e.reason === "new" && share && ctx) renewals[RENEWAL] ??= { session: ctx.sessionManager.getSessionId(), at: Date.now(), server: share.server, person: share.person.id };
       clearInterval(bashWatch);
-      await end(e.reason === "reload" ? undefined : "closed");
+      await end(e.reason === "reload" ? undefined : e.reason === "new" ? "new" : "closed");
     } catch { /* pi goes on */ }
     try { server.end(); glide.end(); footer.end(); } catch { /* the same */ }
     feed = undefined;

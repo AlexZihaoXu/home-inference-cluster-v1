@@ -8,7 +8,7 @@ import { PanelHost } from "@/files/panel-host";
 import { useStable } from "@/lib/use-stable";
 import { useApp } from "@/state";
 import { ChevronLeftIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
 import { commandOf, OFF, withOff } from "./commands";
 import { FilesPanel } from "./Files";
@@ -69,6 +69,10 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
 
   // After /new the page goes along to the new session, once pi shares it.
   const [renews, setRenews] = useState(false);
+  // Typed in pi, too; before anything is drawn, so that it never looks as if pi was closed.
+  useLayoutEffect(() => {
+    if (live.gone === "new") setRenews(true);
+  }, [live.gone]);
   useEffect(() => {
     if (!renews) return;
     if (next) return navigate(`/code/${next}`, true);
@@ -267,7 +271,7 @@ function Waiting({ where, trouble }: { where: string; trouble: string | null }) 
 
 /** It went offline while it was open. What is on the page can still be read, but nothing can be done with it. */
 function Offline({ where, why, onLeave }: { where: string; why: Live["gone"]; onLeave: () => void }) {
-  const text = why === "off" ? "This session isn't shared any more." : why === "closed" ? `pi was closed on ${where}.` : why === "removed" ? "This session was removed." : `The connection to ${where} is gone.`;
+  const text = why === "off" ? "This session isn't shared any more." : why === "closed" ? `pi was closed on ${where}.` : why === "new" ? `A new session was begun on ${where}.` : why === "removed" ? "This session was removed." : `The connection to ${where} is gone.`;
   return (
     <div role="status" className="remote-in flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[28px] border bg-card py-2 pr-2 pl-5">
       <div className="min-w-0 flex-1 basis-56 py-1.5 text-[15px] leading-6">
