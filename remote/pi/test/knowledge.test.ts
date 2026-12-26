@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { piPackage } from "../../../web/server/src/connect/pi-package.ts";
 import { areas, FOLDER, pages, skill } from "./knowledge.ts";
 
 test("the index of hic-knowledge is current (bun test/knowledge.ts writes it), and setup and removal know its folders", () => {
   expect(readFileSync(join(FOLDER, "SKILL.md"), "utf8")).toBe(skill());
   const at = join(import.meta.dir, ".."), remove = readFileSync(join(at, "hic/src/remove.ts"), "utf8");
   expect([.../const AREAS = \[([^\]]*)\]/.exec(remove)![1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1]!).sort()).toEqual(areas());
-  const connect = join(at, "../../web/server/src/connect"), sh = readFileSync(join(connect, "connect.sh"), "utf8"), ps1 = readFileSync(join(connect, "connect.ps1"), "utf8");
-  for (const m of sh.matchAll(/hic-knowledge\/\{([^}]+)\}/g)) expect(m[1]!.split(",").sort()).toEqual(areas());
-  expect([.../foreach \(\$area in ([^)]+)\)/.exec(ps1)![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]!).sort()).toEqual(areas());
+  // The setup scripts get the folders from the packages themselves.
+  expect(piPackage().folders.filter((f) => f.startsWith("skills/hic-knowledge/")).map((f) => f.split("/")[2]!).sort()).toEqual(areas());
 });
 
 test("each page has a title, a line that says what it answers, and a length that is read in one go; what it points to is there", () => {
