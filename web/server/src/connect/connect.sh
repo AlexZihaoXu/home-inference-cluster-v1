@@ -295,7 +295,7 @@ read_hidden() {
 # Chooses among LABELS, with NOTES beside them, beginning at row AT, below what `block` has begun. "many": what is picked is 1 in
 # ON. "any": the same, and it may be nothing. "one": the row is AT.
 menu() {
-  local kind=$1 n=${#LABELS[@]} wide=0 below='' warn='' said='' drawn='' i row mark
+  local kind=$1 n=${#LABELS[@]} wide=0 below='' warn='' said='' drawn='' i row mark tint
   [ "${#BLOCK[@]}" -le 2 ] || BLOCK+=('')
   local top=("${BLOCK[@]}")
   for ((i = 0; i < n; i++)); do [ "${#LABELS[i]}" -le "$wide" ] || wide=${#LABELS[i]}; done
@@ -307,9 +307,10 @@ menu() {
     [ -z "$drawn" ] || printf '\033[%dA\r' "${#BLOCK[@]}"
     drawn=1 BLOCK=("${top[@]}")
     for ((i = 0; i < n; i++)); do
-      mark=''
-      if [ "$kind" != one ]; then if [ "${ON[i]}" = 1 ]; then mark='● '; else mark='○ '; fi; fi
-      if [ "$i" = "$AT" ]; then row="  ${ACCENT}› $mark"; else row="    $mark"; fi
+      mark='' tint=''
+      if [ "$i" = "$AT" ]; then row="  ${ACCENT}› " tint=$ACCENT; else row='    '; fi
+      if [ "$kind" != one ]; then if [ "${ON[i]}" = 1 ]; then mark="${GREEN}✓$OFF $tint"; else mark="$OFF${DIM}○$OFF $tint"; fi; fi
+      row=$row$mark
       if [ -z "$below" ]; then BLOCK+=("$row$(pad "${LABELS[i]}" "$wide")$OFF   $DIM${NOTES[i]}$OFF"); continue; fi
       BLOCK+=("$row$(fit "${LABELS[i]}" $((COLS - 7)))$OFF")
       [ -z "${NOTES[i]}" ] || BLOCK+=("      $DIM$(fit "${NOTES[i]}" $((COLS - 7)))$OFF")

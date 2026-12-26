@@ -367,7 +367,7 @@ For the package and the setup script. The aim is that it feels like a part of pi
   `warning` only for "not now" or "slow", `error` only for "didn't work" or "not connected". The setup script has the same roles with its own accent.
 - **One accent at a time.** If two things in a block have the accent, one is wrong. Bold only for a title.
 - **Never by color alone:** `●` live, `○` not connected, `✓` done, `✗` failed. The chosen row has `→` in pi, as in its own lists, and
-  `›` in the setup script. All of it reads well without colors. (pi itself doesn't know `NO_COLOR`.)
+  `›` in the setup script, where a green `✓` is what is picked and `○` what isn't. All of it reads well without colors. (pi itself doesn't know `NO_COLOR`.)
 - **One left edge.** Marks in the first column, text two further; what belongs to a line stands under its text. An empty line between
   blocks, none within. Values that belong together stand under each other. No boxes and no lines but those pi draws around its dialogs.
 - **Short.** Sentence case, no exclamation marks, no emoji, no "·". At most 72 columns of text; at 60 it breaks well, at 40 it still reads.

@@ -60,7 +60,7 @@
   $Modern = $env:WT_SESSION -or $env:TERM_PROGRAM -or $IsWindows -eq $false
   $Check = [string][char]$(if ($Modern) { 0x2713 } else { 0x221A })
   $Cross = [string][char]$(if ($Modern) { 0x2717 } else { 0x00D7 })
-  $Pointer = [string][char]0x203A; $Dot = [string][char]0x2022; $IsPicked = [string][char]0x25CF; $NotPicked = [string][char]0x25CB
+  $Pointer = [string][char]0x203A; $Dot = [string][char]0x2022; $NotPicked = [string][char]0x25CB
   $Arrow = [string][char]0x2192; $Dots = [string][char]0x2026; $UpDown = [string][char]0x2191 + [char]0x2193
 
   function Say([string]$text) { Write-Host $text }
@@ -197,7 +197,7 @@
       $lines = @($top)
       for ($i = 0; $i -lt $n; $i++) {
         $row = if ($i -eq $at) { "  $Accent$Pointer " } else { '    ' }
-        if ($many) { $row += if ($on[$i]) { "$IsPicked " } else { "$NotPicked " } }
+        if ($many) { $row += if ($on[$i]) { "$Green$Check$Off " } else { "$Off$Dim$NotPicked$Off " }; if ($i -eq $at) { $row += $Accent } }
         if (-not $below) { $lines += "$row$($labels[$i].PadRight($wide))$Off   $Dim$($notes[$i])$Off"; continue }
         $lines += "$row$(Fit $labels[$i] ($Cols - 7))$Off"
         if ($notes[$i]) { $lines += "      $Dim$(Fit $notes[$i] ($Cols - 7))$Off" }
