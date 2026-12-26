@@ -1,4 +1,4 @@
-/* The files of a chat (INF-6): cards under a reply, the pill above the message box, the panel. */
+/* The files of a chat (INF-6): cards under a reply, the panel. */
 
 .file-cards { display: grid; gap: 8px; margin-top: 6px; container-type: inline-size; }
 .file-card {
@@ -40,30 +40,9 @@
 .file-undo { animation: file-in 200ms ease-out backwards; }
 
 
-/* A new card, or the pill, while a reply is written; nothing moves when a chat opens. */
+/* A new card while a reply is written; nothing moves when a chat opens. */
 .file-in { animation: file-in 320ms cubic-bezier(0.33, 1, 0.68, 1) backwards; }
 @keyframes file-in { from { opacity: 0; transform: translateY(5px); } }
-
-/* ---- the pill ---- */
-.file-pill {
-  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--card);
-  font-size: 13px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; outline: none; transition: background-color 150ms, border-color 150ms;
-}
-.file-pill > svg { color: var(--muted-foreground); }
-.file-pill:hover, .file-pill[data-state="open"] { background: var(--accent); }
-.file-pill:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
-.file-pill[data-on] { border-color: var(--ring); }
-
-/* Above the message box: the pill at the left, the small print in the middle; one above the other where it's narrow. */
-.below-chat { container-type: inline-size; }
-.below-chat-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 2px 8px; }
-.below-chat-row > p { grid-column: 2; }
-.below-chat-row > .file-pill { grid-area: 1 / 1; justify-self: start; }
-@container (max-width: 640px) {
-  .below-chat-row:has(.file-pill) { grid-template-columns: 1fr; row-gap: 8px; justify-items: start; }
-  .below-chat-row:has(.file-pill) > p { grid-column: 1; justify-self: center; }
-  .below-chat-row > .file-pill { grid-area: 2 / 1; }
-}
 
 /* ---- the panel ---- */
 .file-side { position: absolute; inset-block: 0; left: 0; border-left: 1px solid var(--border); }

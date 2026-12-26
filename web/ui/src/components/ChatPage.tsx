@@ -15,7 +15,7 @@ import { useSmoothText } from "@/lib/use-smooth-text";
 import { useStable } from "@/lib/use-stable";
 import { hidePartialFence } from "@/lib/partial-fence";
 import { useApp } from "@/state";
-import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, FolderIcon, PencilIcon } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Face } from "./Face";
 import { AnswerActions } from "./AnswerActions";
@@ -46,10 +46,9 @@ import { FileChip } from "@/files/FileChip";
 import { FileMenu } from "@/files/FileMenu";
 import type { About } from "@/files/menu";
 import { FilesPanel } from "@/files/FilesPanel";
-import { FilesPill, hasFiles } from "@/files/FilesPill";
 import { UploadPanel } from "@/files/UploadPanel";
 import { FileView, type FileViewProps } from "@/files/FileView";
-import { cardsOf, nameOf, sameTarget, type Target, withSteps } from "@/files/model";
+import { cardsOf, hasFiles, nameOf, sameTarget, type Target, withSteps } from "@/files/model";
 import { InTopBar, PanelHost } from "@/files/panel-host";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { loadText, saveFile } from "@/files/text";
@@ -71,7 +70,7 @@ async function mathFor(v: ChatView) {
 }
 
 export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatSummary | null) => void }) {
-  const { product, effort, navigate, refreshChats, patchChat, askBeforeSearch, notify, chatVersion } = useApp();
+  const { effort, navigate, refreshChats, patchChat, askBeforeSearch, notify, chatVersion } = useApp();
   const [view, setView] = useState<ChatView | null>(null);
   const [missing, setMissing] = useState(false);
   /** The run being followed: 0 for none, else its number. */
@@ -356,14 +355,18 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
-      <div className="below-chat mx-auto w-full max-w-[810px] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
-        <div className="below-chat-row">
-          <p className="px-2 text-center text-[12px] text-muted-foreground">{product} can make mistakes. Check important info.</p>
-          {mobile && some && <FilesPill count={there.length} open={panelOpen} onClick={() => (there.length === 1 ? filesApi.toggle({ path: there[0]!.path, id: null }) : setFileList(true))} />}
-        </div>
+      <div className="mx-auto w-full max-w-[810px] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
+        <p className="px-2 pb-2 text-center text-[12px] text-muted-foreground">AI can make mistakes. Check important info.</p>
         <Composer onSend={onSend} onStop={onStop} running={busy} autoFocus />
       </div>
-      {!mobile && <InTopBar><PanelButton label="Files" there={some} open={panelOpen} mark={there.length} of={there.length === 1 ? "file" : "files"} onClick={() => (panelOpen ? closePanel() : setFileList(true))} /></InTopBar>}
+      <InTopBar>
+        <PanelButton
+          label="Files" there={some} open={panelOpen} mark={there.length} of={there.length === 1 ? "file" : "files"}
+          // On a phone it covers the page, so it isn't a panel at the right, and a single file opens at once.
+          icon={mobile ? <FolderIcon className="size-[18px] shrink-0" aria-hidden /> : undefined}
+          onClick={() => (panelOpen ? closePanel() : mobile && there.length === 1 ? filesApi.toggle({ path: there[0]!.path, id: null }) : setFileList(true))}
+        />
+      </InTopBar>
       <PanelHost open={panelOpen} label={shown ? nameOf(shown.path) : "Files"} onClose={closePanel}>
         {(compact) => {
           const it = inPanel.current;
