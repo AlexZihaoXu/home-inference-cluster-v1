@@ -14,7 +14,7 @@ import { commandOf, OFF, withOff } from "./commands";
 import { FilesPanel } from "./Files";
 import { type Changed, changedBy, sameChanged } from "./finder";
 import { topLevel } from "./flow";
-import { byCall, panelTitle } from "./helpers";
+import { ACTIVITIES, byCall } from "./helpers";
 import { HasHelpersContext, HelpersContext, type Helping } from "./HelperSteps";
 import { closePanel, endPanel, openOne, tellPanel, usePanel, type View } from "./panel";
 import { PicturesContext } from "./SeenPictures";
@@ -86,7 +86,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
   const { programs, helpers, jobs } = live;
   /** What is at work beside the conversation. The lists show the last one first, so the helpers are above the commands. */
   const beside = useMemo<readonly Entry[] | null>(() => (programs || helpers ? [...(programs ?? []), ...topLevel(helpers ?? [])] : null), [programs, helpers]);
-  const { open: panel, one, helper, direct, ...some } = usePanel(id);
+  const { open: panel, one, helper, direct } = usePanel(id);
   /** What it shows, also while it slides closed. */
   const view = useRef<View>("files");
   if (panel) view.current = panel;
@@ -209,7 +209,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
           )}
         </div>
         {known.current && <StopSharing row={known.current} open={asksOff} onOpenChange={setAsksOff} />}
-        <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : panelTitle(some)} onClose={closePanel}>
+        <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : ACTIVITIES} onClose={closePanel}>
           {(compact) => view.current === "files"
             ? <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
             : <ProgramsPanel id={id} list={beside ?? []} jobs={jobs ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={open && live.steer} off={broken || offline} compact={compact} onClose={closePanel} />}

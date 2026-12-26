@@ -12,7 +12,7 @@ import { remote } from "./calls";
 import { findIn, flowWords, helperOf, isFlow, type PlacedFlow } from "./flow";
 import { FlowStateIcon } from "./FlowParts";
 import { FlowTree } from "./FlowTree";
-import { panelTitle } from "./helpers";
+import { ACTIVITIES } from "./helpers";
 import { HelperStateIcon } from "./HelperStateIcon";
 import { HelperView } from "./HelperView";
 import { JobRow } from "./JobRow";
@@ -88,7 +88,7 @@ export function ProgramsPanel({ id, list, jobs, helpers, shown, inside, direct, 
       <header className="file-head">
         {back && <Tool label="Back" big={compact} onClick={within ? () => showHelper(null) : toList ? () => showOne(null) : onClose}><ArrowLeftIcon className={compact ? "size-5" : "size-[18px]"} /></Tool>}
         <div className={cn("file-name", title && "remote-in")} key={title?.id ?? ""}>
-          <h2 className={cn("file-name-title", title && !isHelper(title) && "font-mono !text-[13px] !font-normal")} title={title && whole(title)}>{title ? firstLine(title) : panelTitle({ helpers: list.some(isHelper), commands: list.some((p) => !isHelper(p)), jobs: jobs.length > 0 })}</h2>
+          <h2 className={cn("file-name-title", title && !isHelper(title) && "font-mono !text-[13px] !font-normal")} title={title && whole(title)}>{title ? firstLine(title) : ACTIVITIES}</h2>
         </div>
         {!compact && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
       </header>
@@ -109,22 +109,27 @@ function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen }: { id: str
   const planned = useGoing(jobs).reverse().sort((a, b) => Number(a.it.state === "over") - Number(b.it.state === "over"));
   const newest = [...list].reverse();
   const [top, over] = [newest.filter(above), newest.filter((p) => !above(p))];
+  const groups = [{ name: "Helpers", list: top.filter(isHelper) }, { name: "Commands", list: top.filter((p) => !isHelper(p)) }].filter((g) => g.list.length > 0);
+  /** One kind alone says itself what it is. */
+  const named = groups.length + (planned.length > 0 ? 1 : 0) > 1;
   /** Those that were there when it was opened just stand there. */
   const first = useRef(new Set([...list, ...jobs].map((p) => p.id)));
   const seen = useRef(new Set(over.map((p) => p.id)));
   const row = (p: Entry) => <Row key={p.id} id={id} p={p} now={now} off={off} onOpen={() => onOpen(p.id)} />;
   return (
     <div className="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] [scrollbar-gutter:stable]">
-      <ul>
-        {top.map((p) => <Fold key={p.id} folds={folds(p)} fresh={!first.current.has(p.id)}>{row(p)}</Fold>)}
-      </ul>
+      {groups.map((g) => (
+        <Group key={g.name} name={g.name} named={named}>
+          {g.list.map((p) => <Fold key={p.id} folds={folds(p)} fresh={!first.current.has(p.id)}>{row(p)}</Fold>)}
+        </Group>
+      ))}
       {planned.length > 0 && (
-        <ul aria-label="Scheduled jobs">
+        <Group name="Scheduled jobs" named={named}>
           {planned.map(({ it: j, goes }) => {
             const h = j.state === "running" ? all.find((p) => p.id === j.helper) : undefined;
             return <Fold key={j.id} folds={goes} fresh={!first.current.has(j.id)}><JobRow id={id} j={j} h={h && isHelper(h) ? h : null} now={now} off={off || goes} onOpen={onOpen} /></Fold>;
           })}
-        </ul>
+        </Group>
       )}
       {over.length > 0 && (
         <Collapsible open={unfolded ?? !(top.length || planned.length)} onOpenChange={onUnfold} className="remote-in">
@@ -144,6 +149,13 @@ function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen }: { id: str
     </div>
   );
 }
+
+const Group = ({ name, named, children }: { name: string; named: boolean; children: ReactNode }) => (
+  <section aria-label={name}>
+    {named && <h3 className="remote-in px-2.5 pt-2 pb-1.5 text-[13px] leading-[18px] text-muted-foreground">{name}</h3>}
+    <ul>{children}</ul>
+  </section>
+);
 
 const Fold = ({ folds, fresh, children }: { folds?: boolean; fresh: boolean; children: ReactNode }) => <li className="remote-fold" data-folds={folds || undefined} data-fresh={fresh || undefined}><div>{children}</div></li>;
 

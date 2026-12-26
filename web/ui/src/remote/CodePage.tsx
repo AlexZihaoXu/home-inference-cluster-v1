@@ -3,15 +3,12 @@
 import { Face } from "@/components/Face";
 import { Button } from "@/components/ui/button";
 import { useApp } from "@/state";
-import { FolderIcon } from "lucide-react";
+import { ActivityIcon, FolderIcon } from "lucide-react";
 import { useRef } from "react";
 import { PanelButton } from "@/components/PanelButton";
 import { HowToBegin } from "./HowToBegin";
-import { ClockIcon } from "@/components/icons/ClockIcon";
-import { HelperIcon } from "@/components/icons/HelperIcon";
-import { panelTitle } from "./helpers";
+import { ACTIVITIES } from "./helpers";
 import { togglePanel, usePanel } from "./panel";
-import { RunsIcon } from "./Programs";
 import { useRows } from "./rows";
 import { SessionPage } from "./SessionPage";
 import type { Row } from "./types";
@@ -71,7 +68,7 @@ export function SessionHead({ row }: { row: Row }) {
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        <PanelButton label={panelTitle(panel)} there={row.live && (panel.commands || panel.helpers || panel.jobs || running > 0)} open={panel.open === "commands"} mark={running} icon={panel.commands ? <RunsIcon className="size-[18px] shrink-0" /> : panel.helpers ? <HelperIcon className="size-[18px] shrink-0" /> : panel.jobs ? <ClockIcon className="size-[18px] shrink-0" /> : <RunsIcon className="size-[18px] shrink-0" />} onClick={() => togglePanel(row.id, "commands")} />
+        <PanelButton label={ACTIVITIES} there={row.live && (panel.commands || panel.helpers || panel.jobs || running > 0)} open={panel.open === "commands"} mark={running} icon={<ActivityIcon className="size-[18px] shrink-0" aria-hidden />} onClick={() => togglePanel(row.id, "commands")} />
         <PanelButton label="Files" there={row.live} open={panel.open === "files"} icon={<FolderIcon className="size-[18px] shrink-0" aria-hidden />} onClick={() => togglePanel(row.id, "files")} />
       </div>
     </>

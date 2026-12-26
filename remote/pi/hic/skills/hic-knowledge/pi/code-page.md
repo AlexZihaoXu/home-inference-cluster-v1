@@ -22,7 +22,7 @@ It needs HIC's package (`pi/setup.md`). pi must keep running.
 - **Files along with a message:** up to 20, 30 MB together. They are saved in a temporary folder of the computer and cleared after about 3 days.
 - **Answer pi's questions** with buttons or own words.
 - **Commands:** `/compact`, `/thinking`, `/model`, `/name`, `/new`, and those of extensions, prompts and skills. Those that need pi's screen, such as `/resume`, `/reload`, `/ps` and `/hic`, only work in pi itself.
-- **Helpers and commands** (top right, once there are some): watch them, stop them, write to a helper.
+- **Activities** (top right, once there are some): helpers, commands and scheduled jobs. Watch them, stop them, write to a helper.
 - **Files** (top right): look at the session's folder, find files, see what pi changed, copy, download. It is read only. What is in password files such as `.env` isn't shown.
 - **Pictures** that pi looks at, such as a screenshot, appear in the conversation. `localhost:3000` on the computer doesn't open on the phone: ask pi for a screenshot or an artifact.
 

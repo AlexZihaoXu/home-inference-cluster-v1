@@ -23,7 +23,7 @@ Times are those of the user's computer.
 
 ## Seeing and stopping
 
-`/ps` in pi, or the panel of the Code page: next run, how the last one ended. `x` twice in `/ps` removes one. Or the user tells pi to stop it.
+`/ps` in pi, or Activities on the Code page: next run, how the last one ended. `x` twice in `/ps` removes one. Or the user tells pi to stop it.
 
 ## When something is wrong
 

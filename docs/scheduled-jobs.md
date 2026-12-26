@@ -40,7 +40,7 @@ runs once as soon as it's back. `/new` ends them. A run that `/reload` interrupt
 ## See and stop them
 
 - **`/ps`** in pi lists the jobs with their next run and how the last one ended. `x` twice removes one, with the run that is at work.
-- **On HIC's Code page,** in a shared session, they're in the same panel as commands and helpers. HIC keeps none of it.
+- **On HIC's Code page,** in a shared session, they're under **Activities**, with commands and helpers. HIC keeps none of it.
 - Or tell pi: "stop the job for pull request 42".
 
 ## The note
