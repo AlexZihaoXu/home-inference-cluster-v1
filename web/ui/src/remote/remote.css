@@ -250,6 +250,7 @@ button.flow-line:focus-visible, .flow-beside:focus-visible { box-shadow: inset 0
   background: repeating-linear-gradient(to right, transparent 0 6px, color-mix(in srgb, var(--foreground) 14%, transparent) 6px 7px, transparent 7px var(--in));
 }
 @container (max-width: 359px) { .flow-tokens { display: none; } }
+@media (max-width: 767px) { .flow-tokens { display: none; } } /* Larger text */
 @media (prefers-reduced-motion: reduce) {
   [data-flows] > *, .flow-dot::before { animation: none !important; }
   .flow-pips > i, .flow-panes .flow-front { transition: none !important; }
