@@ -4,7 +4,7 @@
 
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
-import { basename, dirname, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { hideIn, keepsSecrets, placeIn, readStart, type Why } from "./browse.ts";
 import type { Computer } from "./computer.ts";
@@ -14,6 +14,8 @@ import type { Setup } from "./remove.ts";
 import { hideSecrets, HIDDEN } from "./secrets.ts";
 import { shortFolder } from "./share.ts";
 
+/** Where drafts go unless the user wants them elsewhere: a folder for each artifact. */
+export const DRAFTS = ".artifacts";
 /** In the session's file: which artifact a file is, and of which version. */
 export const LINK = "hic-artifact";
 interface Linked { path: string; artifact: string; version: number }
@@ -24,7 +26,7 @@ export const ARTIFACT = {
   name: "artifact", label: "artifact",
   description: "The user's artifacts in HIC: pages, documents and other texts that they keep in one list on HIC's web page, with every version, from all their chats and pi sessions. "
     + "publish puts a text file of this project there, and the same file again as its next version. list shows which there are. get gives the text of one, or saves it as a new file with path. "
-    + "Publish when the user asks for it, or to update one that they mean. The skill artifacts has the details.",
+    + `Write a new one into a folder of its own, ${DRAFTS}/<name>/<name>.html or .md, unless the user or AGENTS.md names another place. Publish when the user asks for it, or to update one that they mean. The skill artifacts has the details.`,
   promptSnippet: "Publish a file to the user's artifacts in HIC, list them, get one",
   parameters: {
     type: "object",
@@ -124,6 +126,7 @@ export class ArtifactTool {
         throw new Error(folder && (e as { code?: string }).code === "EEXIST" ? `${a.path} is there already and wasn't changed. Choose another path.` : `${a.path} couldn't be written.`);
       }
       await this.link(c.cwd, await realpath(path), id, version);
+      await this.keepOut(c.cwd, path);
       return say(`Saved "${oneLine(body.title)}", version ${version}, as ${a.path}.${old} Publishing that file updates the artifact.`, { id, version });
     }
     const lines = content.split("\n"), some: string[] = [];
@@ -188,8 +191,17 @@ export class ArtifactTool {
     }
     const version = Number(r.body.version);
     await this.link(c.cwd, at.path, id, version);
+    await this.keepOut(c.cwd, at.path);
     const note = hidden.length > 0 ? ` What looks like passwords or keys was replaced with ${HIDDEN} there, in line${hidden.length > 1 ? "s" : ""} ${hidden.slice(0, 20).join(", ")}${hidden.length > 20 ? ", …" : ""}: tell the user.` : "";
     return say(r.body.unchanged ? `"${oneLine(r.body.title)}" already has this text as version ${version}, so there is no new one.` : `Published ${a.path} as version ${version} of "${oneLine(r.body.title)}" (${id}). The user finds it in HIC: ${to.setup.address}/artifacts/${id}${note}`, { id, version });
+  }
+
+  /** Drafts stay out of git, as HIC has every version: the folder says so itself, and the project's own .gitignore isn't touched. A file that is there already counts, also an empty one. */
+  private async keepOut(cwd: string, path: string): Promise<void> {
+    try {
+      const drafts = resolve(await realpath(cwd), DRAFTS), rel = relative(drafts, await realpath(path));
+      if (rel && !rel.startsWith("..") && !isAbsolute(rel)) await writeFile(join(drafts, ".gitignore"), "*\n", { flag: "wx" });
+    } catch { /* there is one, or it can't be written */ }
   }
 
   /** `path`: without links on the way. */

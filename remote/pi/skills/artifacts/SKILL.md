@@ -1,6 +1,6 @@
 ---
 name: artifacts
-description: How to publish a file to the user's artifacts in HIC, update one that another session or a chat made, and what to do when publishing is refused.
+description: How to publish a file to the user's artifacts in HIC, where to write its draft and how to change that place, how to update one that another session or a chat made, and what to do when publishing is refused.
 ---
 
 # Artifacts in HIC
@@ -9,16 +9,35 @@ An artifact is a text the user keeps on HIC's web page: a page, a report, a plan
 
 **Publish** when the user asks to publish, save or share something as an artifact, or to update one. Files of the project stay files: don't publish code or notes that nobody asked for.
 
+## Where to write it
+
+A new artifact gets a folder of its own in `.artifacts/`, with all that belongs to it: the text, and what it's made from (data, parts, a script that builds it). Name the folder and the file after what it is, not `index.html`: HIC shows the file's name, and refuses a second artifact with the same one.
+
+```
+.artifacts/speed-report/speed-report.html
+.artifacts/speed-report/numbers.csv
+```
+
+- **It stays out of git.** The tool puts a `.gitignore` into `.artifacts/` that ignores everything in it. HIC keeps every version, so nothing is lost. If the user wants the drafts in git: make that file empty.
+- **A file of the project** (`docs/report.md`) is published from where it is. Don't copy it.
+- **The user names another place:** use that one. For good ("always put them into `drafts/`"), also write a line into `AGENTS.md`, in the project's folder for this project, or in `~/.pi/agent/` for all of them. New sessions read it:
+
+  ```
+  Drafts of artifacts go into drafts/<name>/, not into .artifacts/.
+  ```
+
+  Keep the rest of that file, and tell the user in one line where it's written. To go back, take the line out. The place has to be inside of the session's folder, as only files from there can be published.
+
 ## One that this session made
 
 ```json
-{ "action": "publish", "path": "docs/report.md", "title": "Speed report" }
+{ "action": "publish", "path": ".artifacts/speed-report/speed-report.html", "title": "Speed report" }
 ```
 
 After a change, the same call with the same path makes the next version. Say what changed:
 
 ```json
-{ "action": "publish", "path": "docs/report.md", "note": "Added the new measurements" }
+{ "action": "publish", "path": ".artifacts/speed-report/speed-report.html", "note": "Added the new measurements" }
 ```
 
 An `.html` file is shown as a page. It has to be complete: CSS and JavaScript inline, nothing from the network.
@@ -32,7 +51,7 @@ Find it, save it as a new file, change that file, publish it. The tool knows the
 ```
 
 ```json
-{ "action": "get", "artifact": "artAbC123", "path": "trip.md" }
+{ "action": "get", "artifact": "artAbC123", "path": ".artifacts/trip/trip.md" }
 ```
 
 Without `path`, `get` only shows the text.

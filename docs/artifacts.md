@@ -31,6 +31,19 @@ A chat's files are something else: they belong to the chat, are drafts, and go w
 - The model isn't told what the person's other chats are called. The `/v1` addresses don't say it either: a version made in a chat is just "a chat" there.
 - Reading an artifact asks no permission, also when another chat made it. (Reading other *chats* does: [chat-search.md](chat-search.md).)
 
+## Where pi writes them
+
+From the package 1.21.0. pi makes a new artifact in a folder of its own inside of the project, with everything it's made from:
+
+```
+.artifacts/speed-report/speed-report.html
+.artifacts/speed-report/numbers.csv
+```
+
+- **It stays out of git:** with the first one that is published, or saved with `get`, pi puts a `.gitignore` into `.artifacts/` that ignores everything in it. The project's own `.gitignore` isn't touched. HIC has every version, so the folder can be deleted at any time; pi then gets the text back with `get`. To have the drafts in git, make that file empty: a file that is there stays as it is.
+- **A file of the project**, such as `docs/report.md`, is published from where it is.
+- **To have them elsewhere, tell pi:** "Put this one into `drafts/`", or for good: "Always put artifacts into `drafts/`". pi then writes a line into the project's `AGENTS.md`, or for all your projects into `~/.pi/agent/AGENTS.md`. New sessions follow it. "Put them back into the usual place" takes the line out. The place has to be inside of the session's folder: pi publishes nothing from elsewhere.
+
 ## Versions and where they come from
 
 Each version keeps its whole text, its file name, a note on what changed, the lines added and removed, and its source:

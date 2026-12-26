@@ -130,6 +130,26 @@ test("only texts of the session's folder, without what looks secret", async () =
   expect(kept[0]!.texts[0]).toBe('fine\nkey [hidden]\npassword: "[hidden]"\nfine');
 });
 
+test("drafts: their folder keeps itself out of git, unless somebody decided otherwise", async () => {
+  const t = await make(), ignore = join(dir, ".artifacts/.gitignore");
+  put("plan.md", "a");
+  expect(await t.run({ action: "publish", path: "plan.md" })).toStartWith("Published");
+  expect(existsSync(join(dir, ".artifacts"))).toBe(false);
+  mkdirSync(join(dir, ".artifacts/report"), { recursive: true });
+  put(".artifacts/report/report.md", "b");
+  expect(await t.run({ action: "publish", path: ".artifacts/report/report.md" })).toStartWith("Published");
+  expect(readFileSync(ignore, "utf8")).toBe("*\n");
+  put(".artifacts/.gitignore", "");
+  expect(await t.run({ action: "get", artifact: "art1", path: ".artifacts/plan/plan.md" })).toStartWith("Saved");
+  expect(readFileSync(ignore, "utf8")).toBe("");
+  // A link to elsewhere: nothing is written there.
+  rmSync(join(dir, ".artifacts"), { recursive: true });
+  mkdirSync(join(dir, "other/x"), { recursive: true }); symlinkSync(join(dir, "other"), join(dir, ".artifacts"));
+  put("other/x/y.md", "c");
+  expect(await t.run({ action: "publish", path: ".artifacts/x/y.md" })).toStartWith("Published");
+  expect(existsSync(join(dir, "other/.gitignore"))).toBe(false);
+});
+
 test("list, a server that has none of it yet, and one that can't be reached", async () => {
   const t = await make();
   expect(await t.run({ action: "list" })).toBe("The user has no artifacts yet.");
