@@ -41,5 +41,11 @@ export const SMOOTH = {
 
 export type SmoothConfig = { -readonly [K in keyof typeof SMOOTH]: number };
 
+/**
+ * For text that comes only once a second, like the steps of a helper: with the pace above it would stand still for half of the
+ * time and rush for the rest. This one stays between 80 and 113 % of the real speed, about 1.4 s behind.
+ */
+export const ONCE_A_SECOND: SmoothConfig = { ...SMOOTH, omega: 2, softLagS: 2.5, rateTauS: 2, hardLagChars: 2000, finishOmega: 8 };
+
 /** The fade's easing: ease-out quad (quick at first, settles gently). */
 export const FADE_EASING = "cubic-bezier(0.5, 1, 0.89, 1)";

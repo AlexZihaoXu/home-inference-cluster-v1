@@ -2,9 +2,10 @@
 
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { SourcesContext } from "@/components/SourceChip";
+import { ONCE_A_SECOND } from "@/lib/smooth-config";
 import { cn } from "@/lib/utils";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { unreadOf } from "./helpers";
+import { unreadOf, writing } from "./helpers";
 import { HasHelpersContext } from "./HelperSteps";
 import { AnsweringContext } from "./Question";
 import { runs } from "./running";
@@ -12,7 +13,7 @@ import { PicturesContext } from "./SeenPictures";
 import { SentMessage } from "./SentMessage";
 import { type Sent, type Turn, turnsOf } from "./session";
 import { Thinks } from "./Thinks";
-import { Turns } from "./Turns";
+import { PaceContext, Turns } from "./Turns";
 import type { PlacedHelper } from "./types";
 import { useHelper } from "./use-helper";
 import { useTold } from "./use-sent";
@@ -24,7 +25,8 @@ const READ_ONLY = { answer: null, where: "the computer" };
 export function HelperView({ id, h, off, small }: { id: string; h: PlacedHelper; off: boolean; small?: boolean }) {
   const { steps, trouble } = useHelper(id, h.id, !off);
   const items = steps?.items ?? null;
-  const { read, unread } = useMemo(() => unreadOf(items ?? []), [items]);
+  const on = h.state === "running";
+  const { read, unread } = useMemo(() => { const u = unreadOf(items ?? []); return on ? { ...u, read: writing(u.read) } : u; }, [items, on]);
   const { told, keyOf } = useTold(id, h.id, items);
   const before = useRef<Turn[]>([]);
   const turns = useMemo(() => (before.current = turnsOf(read.slice(small && read[0]?.kind === "user" ? 1 : 0), before.current)), [read, small]);
@@ -52,7 +54,9 @@ export function HelperView({ id, h, off, small }: { id: string; h: PlacedHelper;
           <PicturesContext.Provider value={null}>
             <AnsweringContext.Provider value={READ_ONLY}>
               <SourcesContext.Provider value={sources}>
-                <Turns turns={turns} landed={landed} busy={works} />
+                <PaceContext.Provider value={ONCE_A_SECOND}>
+                  <Turns turns={turns} landed={landed} busy={works} />
+                </PaceContext.Provider>
               </SourcesContext.Provider>
             </AnsweringContext.Provider>
           </PicturesContext.Provider>

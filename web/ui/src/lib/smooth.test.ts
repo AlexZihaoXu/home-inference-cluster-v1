@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { animateLetters, FadeClock, graphemeCut, safeCut, softLag, stepReveal, wrapYoungText, type RevealState } from "./smooth";
-import { SMOOTH } from "./smooth-config";
+import { ONCE_A_SECOND, SMOOTH } from "./smooth-config";
 
 /** Run the spring against target(t) at a fixed frame rate; returns samples [t, x]. */
 function simulate(fps: number, seconds: number, target: (t: number) => number, finishing = () => false, rate = () => 300) {
@@ -17,6 +17,20 @@ function simulate(fps: number, seconds: number, target: (t: number) => number, f
   return { s, out };
 }
 const at = (out: Array<[number, number]>, t: number) => out.reduce((best, p) => (Math.abs(p[0] - t) < Math.abs(best[0] - t) ? p : best))[1];
+
+test("text that comes once a second flows evenly at its own pace", () => {
+  let s: RevealState = { x: 0, v: 0 }, got = 0, rate = 0;
+  const dt = 1 / 60, speeds: number[] = [], c = ONCE_A_SECOND;
+  for (let i = 0; i < 1200; i++) {
+    const grew = i % 60 === 0 ? 150 : 0, before = s.x;
+    got += grew;
+    rate += (grew / dt - rate) * (1 - Math.exp(-dt / c.rateTauS));
+    s = stepReveal(s, { target: got, dt, rate, finishing: false }, c);
+    if (i > 400) speeds.push((s.x - before) / dt / 150);
+  }
+  expect(Math.min(...speeds)).toBeGreaterThan(0.7);
+  expect(Math.max(...speeds)).toBeLessThan(1.3);
+});
 
 describe("stepReveal (spring)", () => {
   test("converges to a fixed target and stops exactly on it", () => {
