@@ -78,5 +78,11 @@ export function unreadOf(items: readonly Item[]): { read: Item[]; unread: UserIt
   return { read: items.filter((i) => !waits(i)), unread: items.filter(waits) };
 }
 
+/** While one works, the text at its end is still being written, which pi doesn't say of helpers. */
+export function writing(items: Item[]): Item[] {
+  const last = items.at(-1);
+  return (last?.kind === "text" || (last?.kind === "thinking" && last.ms == null)) && !last.open ? [...items.slice(0, -1), { ...last, open: true }] : items;
+}
+
 /** What the panel is called, by what is in it. */
 export const panelTitle = (helpers: boolean, commands: boolean): string => (helpers ? (commands ? "Helpers and commands" : "Helpers") : "Background commands");

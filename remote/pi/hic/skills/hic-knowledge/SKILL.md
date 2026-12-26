@@ -1,6 +1,6 @@
 ---
 name: hic-knowledge
-description: Everything about HIC, the user's own AI server - its models, speed and limits, web chat, Code page, tools in pi, API, keys, privacy, settings, and what to do when something doesn't work. Read it before you answer a question about HIC, or when you don't know which of its tools to use.
+description: Everything about HIC, the user's own AI server - its models, speed and limits, web chat, Code page, tools in pi, API, keys, privacy, settings, and what to do when something doesn't work. Read it before you answer a question about HIC, or when you don't know which of its tools to use or what they can do. Read it instead of searching the source code of HIC's package.
 ---
 
 # HIC

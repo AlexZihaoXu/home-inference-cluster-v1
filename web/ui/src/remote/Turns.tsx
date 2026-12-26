@@ -10,10 +10,11 @@ import { FileMenu } from "@/files/FileMenu";
 import { behind } from "@/lib/behind";
 import { hidePartialFence } from "@/lib/partial-fence";
 import { needsSeparator, separatorLabel } from "@/lib/time";
+import { SMOOTH, type SmoothConfig } from "@/lib/smooth-config";
 import { useSmoothText } from "@/lib/use-smooth-text";
 import { IN_CHAT, sharpen } from "@/lib/tiny";
 import { cn } from "@/lib/utils";
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { picturesOf } from "./pictures";
 import { Pictures, PicturesContext, placesOf } from "./SeenPictures";
 import { AnsweringContext, Question } from "./Question";
@@ -179,10 +180,12 @@ const UserMessage = memo(function UserMessage({ item }: { item: UserItem }) {
 });
 
 type Flows = (id: string, on: boolean) => void;
+/** How text flows in here. */
+export const PaceContext = createContext(SMOOTH as SmoothConfig);
 /** An item's text as it's revealed. One that came just now flows in from its first letter, also when it came whole. */
 function useFlow(item: TextItem | ThinkingItem, fresh: boolean, flows: Flows) {
   const [begun, setBegun] = useState(!fresh);
-  const { text, clock, revealing } = useSmoothText(begun ? item.text : "", !begun || !!item.open);
+  const { text, clock, revealing } = useSmoothText(begun ? item.text : "", !begun || !!item.open, false, Infinity, useContext(PaceContext));
   useLayoutEffect(() => setBegun(true), []);
   const on = revealing || (!begun && item.text !== "");
   useLayoutEffect(() => {

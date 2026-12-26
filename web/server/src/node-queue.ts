@@ -10,6 +10,7 @@
 // ignores `pause_after` and writes the whole reply in one go.
 
 import { Known, lengthOf, NOT_KNOWN, type Pictures, Talk, tokensIn, UNKNOWN } from "./nodes/threads.ts";
+import { Pace } from "./pace.ts";
 import { Work } from "./electricity/tokens.ts";
 import { type End, Entry, type Going, type Open } from "./usage/entry.ts";
 import type { Count, Use } from "./usage/ledger.ts";
@@ -372,6 +373,8 @@ export class NodeQueue {
   private readonly unanswered = new Set<AbortController>();
   private stopped = false;
   private readonly written = { tokens: 0, ms: 0 };
+  /** How fast it goes now, for people; `tokensPerS` is the steady figure to reckon with. */
+  readonly pace = new Pace();
   /** The conversations the node has. */
   readonly known = new Known();
 
@@ -446,7 +449,7 @@ export class NodeQueue {
     const known = can.threads ? this.known : null;
     const signal = AbortSignal.any([out.closed, ...(init.signal ? [init.signal] : []), ...(c.gone ? [c.gone] : [])]);
     const stopped = () => out.closed.aborted || init.signal?.aborted === true;
-    const all = new Joined(out, (n, ms) => this.measured(n, ms));
+    const all = new Joined(out, (n, ms) => this.measured(n, ms), this.pace);
 
     // What it uses and how it goes.
     const entry = out.entry;
@@ -800,10 +803,12 @@ class Joined {
   /** What this part has written, until the node says how many tokens that was. */
   private pieces = 0;
   private chars = 0;
+  /** When this part's last piece came. */
+  private lastAt: number | null = null;
   /** The prompt's size, which the node says once it has read it. */
   private prompt: Json | null = null;
 
-  constructor(private readonly out: Pick<Out, "head">, private readonly measured: (tokens: number, ms: number) => void) {}
+  constructor(private readonly out: Pick<Out, "head">, private readonly measured: (tokens: number, ms: number) => void, private readonly pace: Pace) {}
 
   /** What the reply has used so far. Input that a later part read again isn't the person's: the first part's counts. */
   count(guessInput: () => number): Count {
@@ -835,7 +840,7 @@ class Joined {
   /** The next part writes its first token. */
   goesOn() {
     if (this.pausedAt !== null) this.pausedMs += performance.now() - this.pausedAt;
-    this.pausedAt = null;
+    this.pausedAt = this.lastAt = null;
     this.partTokens = 0;
   }
 
@@ -851,7 +856,13 @@ class Joined {
     else if (choice?.delta?.role !== undefined) return null;
     if (choice?.delta?.content || choice?.delta?.tool_calls) this.said = true;
     const n = lengthOf(choice?.delta);
-    if (n > 0) this.pieces++;
+    if (n > 0) {
+      this.pieces++;
+      const now = performance.now();
+      // The first one only begins the time.
+      if (this.lastAt !== null) this.pace.wrote(n, now - this.lastAt);
+      this.lastAt = now;
+    }
     this.chars += n;
     // The node saw the last part only.
     if (choice?.truncated_in_thinking && this.said) delete choice.truncated_in_thinking;
@@ -860,6 +871,7 @@ class Joined {
 
   private addUsage(e: Json) {
     this.partTokens = Number(e.usage.completion_tokens) || 0;
+    this.pace.learn(this.partTokens, this.chars);
     this.pieces = this.chars = 0;
     if (e.timings?.predicted_n > 0 && e.timings.predicted_ms > 0) this.measured(e.timings.predicted_n, e.timings.predicted_ms);
     if (!this.usage) {

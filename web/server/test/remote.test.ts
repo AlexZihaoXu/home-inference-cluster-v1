@@ -1629,7 +1629,7 @@ describe("how the node is doing", () => {
   });
 
   test("numbers of the node that this person's requests are at, without a word about whose they are", () => {
-    const node = (id: string, slots: number | null, running: number, waiting: number, slicing: number) => ({ id, slots, busy: { running, waiting }, queue: { turns: { slicing } }, tokensPerS: id === "a" ? 61.7 : null, name: `Secret ${id}` });
+    const node = (id: string, slots: number | null, running: number, waiting: number, slicing: number) => ({ id, slots, busy: { running, waiting }, queue: { turns: { slicing }, pace: { perS: id === "a" ? 61.7 : 0 } }, name: `Secret ${id}` });
     const [a, b] = [node("a", 4, 4, 2, 2), node("b", null, 0, 0, 1)];
     let [watts, temp]: [number, number | null] = [313, 78.4];
     let looked = 0;
@@ -1639,7 +1639,7 @@ describe("how the node is doing", () => {
     const round = (ms = 5000) => ((at += ms), next());
     let of = round();
     const none = { slots: null, requests: null, waiting: null, speed: null, watts: null, temp: null };
-    expect([of("ada"), of("ada"), of("bob"), of("eve")]).toEqual([load({ requests: 6, waiting: 2 }), load({ requests: 6, waiting: 2 }), { ...none, state: "ready", requests: 0, waiting: 0 }, { ...none, state: null }]);
+    expect([of("ada"), of("ada"), of("bob"), of("eve")]).toEqual([load({ requests: 6, waiting: 2 }), load({ requests: 6, waiting: 2 }), { ...none, state: "ready", requests: 0, waiting: 0, speed: 0 }, { ...none, state: null }]);
     expect(looked).toBe(2);
     // Some went to the node another way: this queue doesn't know them, and yet some of them wait.
     a.busy = { running: 4, waiting: 5 };

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { askedWords, byCall, groupWords, isAsking, nowWords, panelTitle, partsOf, stateOfAsked, stepsOf, unreadOf } from "./helpers.ts";
+import { askedWords, byCall, groupWords, isAsking, nowWords, panelTitle, partsOf, stateOfAsked, stepsOf, unreadOf, writing } from "./helpers.ts";
 import { HasHelpersContext, HelpersContext, HelperSteps } from "./HelperSteps.tsx";
 import { ended, isHelper, place, several } from "./running.ts";
 import { EMPTY, follow } from "./session.ts";
@@ -17,6 +17,13 @@ test("which steps ask a helper, and those side by side are one part", () => {
   const keys = (helpers: boolean) => partsOf([asks("1"), asks("2"), read, asks("3"), thinks, asks("4")] as Item[], helpers).map((p) => ("asked" in p ? p.asked.map((i) => i.id).join("+") : `-${p.key}`));
   expect(keys(true)).toEqual(["1+2", "-r", "3", "-t", "4"]);
   expect(keys(false)).toEqual(["-1", "-2", "-r", "-3", "-t", "-4"]); // a package without them: another tool with that name
+});
+
+test("while it works, the text at the end of its steps is still being written", () => {
+  const text: Item = { kind: "text", id: "x", at: 1, text: "So" };
+  expect(writing([read, text])).toEqual([read, { ...text, open: true }]);
+  expect(writing([text, thinks])).toEqual([text, { ...thinks, open: true } as Item]);
+  for (const all of [[], [text, read], [{ ...thinks, ms: 900 } as Item]]) expect(writing(all)).toBe(all);
 });
 
 test("a session has them once pi tells, only from a package that has them, and until it's told again", () => {

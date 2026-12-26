@@ -4,7 +4,7 @@
 import type { Monitor, Told } from "./monitor.ts";
 import type { Program } from "./programs.ts";
 import { countOf, flowTokens, type Flow, type FlowCopy } from "./flows.ts";
-import { tokensOf, workedFor, type Helper } from "./helpers.ts";
+import { MOST_AT_ONCE, tokensOf, workedFor, type Helper } from "./helpers.ts";
 import { oneLine, type FlowNow, type Todo } from "./protocol.ts";
 
 /** "41 s", "3 min", "2 h 5 min" */
@@ -258,7 +258,7 @@ export function result(h: Helper): string {
 }
 const MESSAGE = "You get a message with its answer.";
 export const working = (h: Helper) => join(
-  h.state === "waiting" ? `Helper ${h.id} waits for its turn, as others are at work. It begins by itself, in the background.` : `Helper ${h.id} works in the background.`,
+  h.state === "waiting" ? `Helper ${h.id} waits for its turn, as others are at work. It begins by itself, in the background. How many work at once is the user's setting: they can type /hic helpers 6, for example (at most ${MOST_AT_ONCE}).` : `Helper ${h.id} works in the background.`,
   `${MESSAGE} Do not wait for it, and do not do its work yourself. Go on with something else, or end your turn.`);
 export const letGo = (h: Helper) => join(
   `The user wrote a message, so helper ${h.id} goes on in the background. It has NOT finished.`,
@@ -297,7 +297,7 @@ The script is the body of an async function. It can't read files, run commands, 
 - \`pipeline(items, step1, step2, ...)\`: each item goes through the steps on its own; a step gets (previous answer, item, index). null for a failed item.
 - \`phase(title)\`, \`log(text)\`: tell the user where it is.
 
-A few helpers work at a time, the rest wait; if the user wants more at once, set \`at_once\`. \`await\` every call. Never let two helpers change the same file. Prefer \`pipeline\`, and keep an answer together with its item, as here:
+A few helpers work at a time (3, unless the user changed it), the rest wait. If the user wants more at once, or all of them in parallel, set \`at_once\`. \`await\` every call. Never let two helpers change the same file. Prefer \`pipeline\`, and keep an answer together with its item, as here:
 
 // Bugs in two files, each checked
 const bugs = { type: "object", properties: { bugs: { type: "array", items: { type: "string" } } }, required: ["bugs"] };
@@ -311,7 +311,7 @@ return await pipeline(["src/a.ts", "src/b.ts"],
     properties: {
       script: { type: "string", description: "The JavaScript. Its first line is a comment that says in a few words what it does" },
       args: { description: "Data for the script, which has it as `args`" },
-      at_once: { type: "integer", minimum: 1, maximum: 8, description: "How many helpers work at a time, 1 to 8. Only if the user asks for a number, such as \"at least 6 in parallel\". Otherwise their setting counts, which is 3 at first; they change it with /hic helpers" },
+      at_once: { type: "integer", minimum: 1, maximum: 8, description: "How many helpers work at a time, 1 to 8. Only if the user asks for more or fewer, such as \"at least 6 in parallel\" or \"all in parallel\" (then as many as there are). Otherwise their setting counts, which is 3 at first; they change it with /hic helpers" },
     },
     required: ["script"],
   },
@@ -340,7 +340,8 @@ export const STOPPED = {
 export const notAwaited = (n: number) => `${n} ${n === 1 ? "call of agent() wasn't" : "calls of agent() weren't"} awaited, so ${n === 1 ? "this helper was" : "these helpers were"} stopped when the script ended`;
 export const refused = (n: number) => `${n} more ${n === 1 ? "helper was" : "helpers were"} asked for than the 200 that a script can have`;
 export const cutHere = (n: number, file: string | undefined) => `[Cut here: ${number(n)} more characters.${file ? ` All of it: ${file}` : ""}]`;
-export const flowWorks = (f: Flow) => join(`Workflow ${f.id} runs in the background.`, "You get a message with its result. Do not wait for it, do not start it again, and do not do its work yourself. If there is nothing else to do, tell the user in one line that it runs, and end your turn.");
+/** `most`: so many work at once. `asked`: the model set that itself. */
+export const flowWorks = (f: Flow, most: number, asked: boolean) => join(`Workflow ${f.id} runs in the background. At most ${most} of its helpers work at once, the rest wait for their turn.${asked ? "" : ` That is the user's setting (/hic helpers). If they asked for more in parallel, stop it with task_stop now and run it again with at_once, up to ${MOST_AT_ONCE}.`}`, "You get a message with its result. Do not wait for it, do not start it again, and do not do its work yourself. If there is nothing else to do, tell the user in one line that it runs, and end your turn.");
 /** When it's over. `result`: as much of it as the model reads. */
 export function flowNews(f: Flow, result: string): string {
   const { done, total } = countOf(f), what = `Task: ${f.title}`, more = f.failures.length > 0 && join(`Not all of it worked (null in the result):`, ...f.failures.slice(0, 8).map((x) => `- ${x}`), f.failures.length > 8 && `- and ${f.failures.length - 8} more`);

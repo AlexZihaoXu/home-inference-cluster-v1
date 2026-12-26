@@ -1,5 +1,6 @@
 // What is counted as use (INF-9), end to end: the web server with one slot at the mock node and small slices.
 
+import { Pace } from "../src/pace.ts";
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -311,6 +312,46 @@ describe("the ledger", () => {
     await r.text();
     expect(counts.at(-1)).toEqual({ input: 120, cached: 20, disk: 5, added: 100, output: 14, thinking: 12, estimated: false });
     expect(q.tokensPerS).toBeCloseTo(100);
+  });
+
+  test("the speed now: the last 3 s of all replies, by what the node counted, and 0 soon after the last one", () => {
+    let at = 0;
+    const p = new Pace(() => at);
+    expect(p.perS).toBe(0);
+    // Two replies at once, each a piece of 8 characters every 40 ms: 2 tokens at first, so 50 a second.
+    const write = (ms: number, chars = 8) => { for (const end = at + ms; at < end;) { at += 40; p.wrote(chars, 40); p.wrote(chars, 40); } };
+    write(1000);
+    expect(p.perS).toBeCloseTo(50);
+    write(1000, 16);
+    expect(p.perS).toBeCloseTo(75);
+    write(3000, 16);
+    expect(p.perS).toBeCloseTo(100); // the slow beginning is forgotten
+    for (let i = 0; i < 5; i++) p.learn(4000, 32_000);
+    expect(p.perS).toBeCloseTo(50, 0); // a token has 8 characters here
+    at += 2000;
+    expect(p.perS).toBeCloseTo(50, 0); // a short pause between two steps
+    at += 1000;
+    expect(p.perS).toBe(0);
+  });
+
+  test("the speed now is measured while a reply is written, and learns from the node's count", async () => {
+    const say = (e: object) => new TextEncoder().encode(`data: ${JSON.stringify({ id: "x", ...e })}\n\n`);
+    const body = new ReadableStream<Uint8Array>({
+      async start(c) {
+        for (let i = 0; i < 20; i++) (c.enqueue(say({ choices: [{ delta: { content: "12345678" } }] })), await Bun.sleep(10));
+        c.enqueue(say({ choices: [{ delta: {}, finish_reason: "stop" }] }));
+        c.enqueue(say({ choices: [], usage: { prompt_tokens: 1, completion_tokens: 2000 } }));
+        c.close();
+      },
+    });
+    const q = new NodeQueue(7, { fetch: async () => new Response(body) });
+    const r = await q.caller({ chat: "c" })("http://n/v1/chat/completions", { method: "POST", body: JSON.stringify({ model: "m", messages: [] }) });
+    const reader = r.body!.getReader();
+    for (let i = 0; i < 10; i++) await reader.read();
+    const during = q.pace.perS; // 2 tokens in 10 ms or a little more
+    expect([during > 40, during < 260]).toEqual([true, true]);
+    while (!(await reader.read()).done);
+    expect(q.pace.perS).toBeGreaterThan(during * 5); // each piece was 100 tokens, says the node
   });
 
   test("a count that can't be saved doesn't stop the reply", async () => {
