@@ -53,7 +53,7 @@ export function ServerLoad({ server }: { server: Load }) {
   const waiting = server.waiting ?? 0;
   return (
     <span className="remote-server">
-      {speed !== null && <span data-part="speed" title="How fast one reply is written, on average over the last seconds"><Gliding n={speed} unit=" tok/s" /></span>}
+      {speed !== null && <span data-part="speed" title="How fast one reply is written at the moment"><Gliding n={speed} unit=" tok/s" /></span>}
       {watts !== null && <span data-part="watts" title="What the server draws from the wall"><Gliding n={watts} unit=" W" /></span>}
       {temp !== null && <span data-part="temp" data-heat={heatOf(temp)} title="Hottest part of the graphics card"><Gliding n={temp} unit="°C" /></span>}
       {slots !== null && requests !== null && (

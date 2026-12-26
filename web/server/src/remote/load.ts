@@ -21,7 +21,7 @@ export interface Load {
   /** Those of them that take turns, as others have the slots, or the only ones that are large enough (Turns.slicing). With more requests than slots
    * some always do, also when they went to the node another way than through here. */
   waiting: number | null;
-  /** Tokens a second in which one reply is written there: the average of the last 3 s, without waiting and reading. 0 when none is written. */
+  /** Tokens a second in which one reply is written there: the average of the last half second, without waiting and reading. 0 when none is written. */
   speed: number | null;
   /** What it draws from the wall, in steps of 10. */
   watts: number | null;

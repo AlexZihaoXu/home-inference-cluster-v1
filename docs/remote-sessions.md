@@ -246,7 +246,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
   count as well, also when they reached the node without this server. More than 8 slots are only counted.
 - **Power and heat:** what the node draws from the wall ([electricity.md](electricity.md)), and the hottest of what its graphics cards say of themselves: memory, hotspot, edge.
   The temperature is orange above 85 °C and red above 90 °C.
-- **Speed:** how fast one reply is written there, whoever it's for: the average of the last 3 seconds, without waiting and reading, and `0` when nothing is written (`web/server/src/pace.ts`).
+- **Speed:** how fast one reply is written there, whoever it's for: the average of the last half second, without waiting and reading, and `0` when nothing is written (`web/server/src/pace.ts`).
   The node says its tokens only at the end of a part, so until then they are reckoned from the characters.
 - **No replies:** instead of all that it's `model offline` in red or `model starting` in yellow (`state`).
 - They are the numbers of the node that this person's requests are at, else of the one that the next would go to. Which one that is isn't said, nor whose the requests are or what they cost.
