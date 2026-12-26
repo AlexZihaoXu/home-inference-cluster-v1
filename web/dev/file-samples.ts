@@ -212,6 +212,53 @@ ax.legend(title="Return per year")
 ax.grid(alpha=0.3)
 plt.show()
 `;
+/** Long enough to be seen growing; prints for some 6 s, also a line bit by bit and one to the errors. */
+const SEARCH = `import random
+import sys
+import time
+
+random.seed(7)
+
+# Towns on a map, as x and y in kilometres
+towns = {f"Town {i + 1}": (random.uniform(0, 100), random.uniform(0, 100)) for i in range(24)}
+names = list(towns)
+
+
+def distance(a: str, b: str) -> float:
+    (x1, y1), (x2, y2) = towns[a], towns[b]
+    return ((x1 - x2) ** 2 + (y1 - y2) ** 2) ** 0.5
+
+
+def length(route: list[str]) -> float:
+    """The whole way round, back to where it began."""
+    return sum(distance(a, b) for a, b in zip(route, route[1:] + route[:1]))
+
+
+def improve(route: list[str], tries: int) -> list[str]:
+    """Turns parts of the route around and keeps what is shorter."""
+    best = length(route)
+    for _ in range(tries):
+        i, j = sorted(random.sample(range(len(route)), 2))
+        other = route[:i] + route[i:j + 1][::-1] + route[j + 1:]
+        if (now := length(other)) < best:
+            route, best = other, now
+    return route
+
+
+route = names[:]
+print(f"{len(names)} towns, first route: {length(route):.1f} km")
+for n in range(1, 25):
+    route = improve(route, 400)
+    print(f"round {n:2}: {length(route):7.1f} km, starts with {', '.join(route[:3])}")
+    time.sleep(0.2)
+print("checking ", end="")
+for _ in range(10):
+    print(".", end="")
+    time.sleep(0.12)
+print(" done")
+print("The seed is fixed, so another run gives the same route.", file=sys.stderr)
+round(length(route), 1)
+`;
 const python = (code: string, files?: string[]): FileCall => ({ name: "run_python", args: { code, ...(files ? { files } : {}) } });
 const BUDGET = `import openpyxl
 from openpyxl.styles import Font
@@ -245,10 +292,11 @@ pdf.output("out/plans/moving.pdf")
 
 export const FILE_PLANS: FilePlan[] = [
   { key: "/python", about: "runs Python: numbers and a plot", rounds: [{ say: "I'll work it out for three rates and draw it.", calls: [python(PLOT)] }], answer: "After 30 years you'd have about **$116,500** at 3% a year, **$166,500** at 5% and **$244,000** at 7%. You'd have paid in $72,000 yourself, so the rate matters more the longer you wait." },
+  { key: "/pylive", about: "runs Python: longer code, and it prints for some seconds", rounds: [{ say: "I'll look for a short route and tell you how it goes.", calls: [python(SEARCH)] }], answer: "The route got much shorter in the first rounds and then hardly changed, so this is close to the best one." },
   { key: "/pyplots", about: "runs Python: three pictures, one of them tall", rounds: [{ calls: [python("import matplotlib.pyplot as plt\nplt.figure(); plt.bar([\"tea\", \"coffee\", \"cocoa\"], [12, 30, 7])\nplt.figure(); plt.pie([3, 5, 2], labels=[\"a\", \"b\", \"c\"])\nplt.figure(figsize=(3, 8)); plt.plot([1, 4, 2, 5], range(4))")] }], answer: "Here they are: the units, the shares and the depth." },
   { key: "/pypixels", about: "Python makes very small pictures: a cursor, a tile, a wide strip", rounds: [{ say: "Three small ones.", calls: [python("from PIL import Image\n\ncursor = Image.new(\"RGBA\", (16, 16))\nfor y in range(12):\n    for x in range(y + 1):\n        cursor.putpixel((x, y), (255, 255, 255, 255) if 0 < x < y < 11 else (20, 20, 20, 255))\ncursor.show()\ntile = Image.new(\"RGB\", (32, 24))\nfor y in range(24):\n    for x in range(32):\n        tile.putpixel((x, y), (40, 140, 60) if (x // 4 + y // 4) % 2 else (220, 190, 90))\ntile.show()\nImage.linear_gradient(\"L\").resize((64, 8)).show()")] }], answer: "The cursor is 16 by 16, the tile 32 by 24 and the strip 64 by 8." },
   { key: "/pymend", about: "Python with a mistake, then mended", rounds: [{ say: "I'll add it up.", calls: [python("import pandas as pd\n\nsales = pd.DataFrame({\"item\": [\"tea\", \"coffee\"], \"units\": [12, 30]})\nprint(sales)\nsales[\"unit\"].sum()")] }, { calls: [python("import pandas as pd\n\nsales = pd.DataFrame({\"item\": [\"tea\", \"coffee\"], \"units\": [12, 30]})\nsales[\"units\"].sum()")] }], answer: "42 units were sold in all." },
-  { key: "/pyloop", about: "Python that never ends: stopped after 30 s", rounds: [{ calls: [python("print(\"counting\")\nn = 0\nwhile True:\n    n += 1")] }], answer: "That ran for too long, so it was stopped." },
+  { key: "/pyloop", about: "Python that never ends: stopped after 15 s", rounds: [{ calls: [python("print(\"counting\")\nn = 0\nwhile True:\n    n += 1")] }], answer: "That ran for too long, so it was stopped." },
   { key: "/pycsv", about: "Python on uploads/orders.csv (add it first)", rounds: [{ calls: [python("import io\nimport pandas as pd\n\norders = pd.read_csv(io.BytesIO(files[\"uploads/orders.csv\"]))\norders.groupby(\"item\").units.agg([\"count\", \"sum\", \"mean\"]).round(2)", ["uploads/orders.csv"])] }], answer: "Those are the units by item." },
   { key: "/file", about: "makes snake.html (keeps versions)", rounds: [{ calls: [{ ...write("snake.html", SNAKE, true), args: { path: "snake.html", title: "Snake Game", content: SNAKE, versions: true } }] }], answer: "I made a Snake game you can play with the arrow keys. It counts your score and has a restart button." },
   { key: "/faster", about: "edits snake.html: speed (needs /file first)", rounds: [{ calls: [edit("snake.html", ["const SPEED = 120;", "const SPEED = 70;"])] }], answer: "The snake moves faster now." },

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Pace, type Round as TurnRound } from "../../../shared/pace";
 import { behind, catchUp } from "./behind";
 import { prefs } from "./prefs";
+import { grown } from "./steps";
 import { checkSession } from "./session";
 import type { AnswerStats, FileDraft, Phase, Progress, Round, RunSnapshot, SearchQuestion, Step, StepView } from "./api";
 
@@ -291,6 +292,15 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
           commit({ ...cur, phase: "tool", steps });
         });
       });
+      // Code being written, or what it prints.
+      es.addEventListener("live", (e) => {
+        const d = parse(e as MessageEvent);
+        put(d.part === "code" ? String(d.d ?? "").length : 0, () => {
+          flushNow();
+          const cur = liveRef.current;
+          if (cur) commit({ ...cur, steps: grown(cur.steps, d) });
+        });
+      });
       es.addEventListener("tool_end", (e) => {
         const d = parse(e as MessageEvent);
         put(0, () => {
@@ -298,7 +308,7 @@ export function useRun(chatId: string | null, follow: number, handlers: Handlers
           if (!cur) return;
           const steps = cur.steps.map((s) =>
             s.id === d.id
-              ? { ...s, stage: undefined, status: d.isError ? ("error" as const) : ("done" as const), view: (d.view as StepView | null) ?? null, ...(d.skipped ? { skipped: true as const } : {}) }
+              ? { ...s, stage: undefined, live: undefined, status: d.isError ? ("error" as const) : ("done" as const), view: (d.view as StepView | null) ?? null, ...(d.skipped ? { skipped: true as const } : {}) }
               : s,
           );
           commit({ ...cur, steps, drafts: cur.drafts.filter((x) => x.id !== d.id) });

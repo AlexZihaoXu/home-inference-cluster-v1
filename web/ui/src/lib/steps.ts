@@ -25,3 +25,10 @@ export function segments(text: string, steps: Step[]): Array<{ kind: "text"; tex
   out.push({ kind: "text", text: text.slice(pos) });
   return out;
 }
+
+/** The steps with more of one's code or output (the server's "live" event): `d` takes the place of everything after `from`. */
+export function grown(steps: Step[], e: Record<string, unknown>): Step[] {
+  const part = e.part;
+  if (part !== "code" && part !== "output") return steps;
+  return steps.map((s) => (s.id === e.id && s.status === "running" ? { ...s, live: { ...s.live, [part]: (s.live?.[part] ?? "").slice(0, Number(e.from) || 0) + String(e.d ?? "") } } : s));
+}

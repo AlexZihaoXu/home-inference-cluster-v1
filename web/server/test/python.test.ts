@@ -84,6 +84,53 @@ describe("a run", () => {
   }
 });
 
+describe("while it runs", () => {
+  const watch = async (reply: Reply) => {
+    const told: Array<{ at: number; text: string }> = [];
+    const r = await runner(reply).run("u", "x", [], { onOutput: (text) => told.push({ at: performance.now(), text }) });
+    return { r, told, texts: told.map((t) => t.text) };
+  };
+  test("what is printed is told as it comes, and the result is the same as without", async () => {
+    const reply: Reply = async (_, say) => {
+      start(say);
+      for (const s of ["one\n", "two\n", "thr"]) (say({ k: s === "two\n" ? "err" : "out", s }), await Bun.sleep(150));
+      say({ k: "out", s: "ee\n" });
+      say({ k: "value", s: "3" });
+      end(say, "done", { chars: 14, lines: 3 });
+    };
+    const { r, texts } = await watch(reply);
+    expect(texts.slice(0, 3)).toEqual(["one\n", "one\ntwo\n", "one\ntwo\nthr"]);
+    expect(r).toEqual(await runner(reply).run("u", "x"));
+    expect(r.output).toBe("one\ntwo\nthree\n");
+  });
+  test("a program that prints without end: at most ten times a second, and never more than the result has", async () => {
+    const from = performance.now();
+    const { r, told } = await watch(async (_, say) => {
+      start(say);
+      for (let i = 0; i < 400; i++) (say({ k: "out", s: `${i} ${"x".repeat(1000)}\n`.repeat(3) }), await Bun.sleep(1));
+      end(say, "output", { chars: 1_200_000, lines: 1200 });
+    });
+    expect(r.ended).toBe("output");
+    expect(told.length).toBeGreaterThan(1);
+    expect(told.length).toBeLessThanOrEqual(2 + (performance.now() - from) / 100);
+    for (const t of told) expect(r.output.startsWith(t.text)).toBe(true);
+    expect(Buffer.byteLength(told.at(-1)!.text)).toBeLessThanOrEqual(50 * 1024);
+    // Once it's cut nothing more is told, though it goes on printing.
+    expect(new Set(told.map((t) => t.text)).size).toBe(told.length);
+  });
+  test("it's checked like the result", async () => {
+    const { r, texts } = await watch(async (_, say) => (start(say), say('{"k":"out","s":"a\\u0000b\\u001b[31m\\ud800"}\n'), say({ k: "out", s: { a: 1 } }), await Bun.sleep(30), end(say)));
+    expect(texts).toEqual([r.output]);
+    expect(r.output).toBe("a\ufffdb\ufffd[31m\ufffd");
+  });
+  test("nothing is told after the end", async () => {
+    const { told } = await watch((_, say) => (start(say), say({ k: "out", s: "a" }), say({ k: "out", s: "b" }), end(say)));
+    const n = told.length;
+    await Bun.sleep(150);
+    expect(told.length).toBe(n);
+  });
+});
+
 describe("a runner that isn't trusted", () => {
   test("lines that aren't what they should be are dropped", async () => {
     const r = await runner((_, say) => {

@@ -148,6 +148,7 @@ class Flow {
   private frame = 0;
   private last = 0;
   private follow = true;
+  private pinned = false;
   private top = 0;
   /** Nothing more comes: the rest appears quickly. */
   private done = false;
@@ -155,6 +156,19 @@ class Flow {
 
   constructor(private readonly box: HTMLElement, private readonly pre: HTMLElement, private readonly language: string, text: string, private readonly spring: SmoothConfig, private readonly diff: boolean, /** Long lines break. */ private readonly wraps: boolean) {
     this.begin(text);
+  }
+
+  /** Always at its end: the reader can't scroll it. */
+  pin(on: boolean) {
+    this.pinned = on;
+    if (!on) return;
+    this.follow = true;
+    this.toEnd();
+  }
+
+  /** The box got another height. */
+  resized() {
+    if (this.follow) this.toEnd();
   }
 
   end(done: boolean) {
@@ -191,10 +205,13 @@ class Flow {
   /** The reader scrolls up: the view stays. Back at the end: it follows again. */
   scrolled() {
     const el = this.box;
+    // (Selecting text, or a search in the page, can move it all the same.)
+    if (this.pinned) return void (el.scrollTop < this.top - 2 && this.toEnd());
     const left = el.scrollHeight - el.clientHeight - el.scrollTop;
     if (el.scrollTop < this.top - 2) this.follow = false;
     else if (left < NEAR) this.follow = true;
     this.top = el.scrollTop;
+    this.above();
   }
 
   private run() {
@@ -266,6 +283,12 @@ class Flow {
   private toEnd() {
     this.box.scrollTop = this.box.scrollHeight;
     this.top = this.box.scrollTop;
+    this.above();
+  }
+
+  /** For a fade at the top, where there is more. */
+  private above() {
+    this.box.toggleAttribute("data-above", this.top > 1);
   }
 
   private readonly step = (now: number) => {
@@ -294,6 +317,7 @@ class Flow {
       if (left > 0) {
         this.top = Math.min(end, this.top + Math.max(0.5, left * (1 - Math.exp(-ms / GLIDE_MS))));
         this.box.scrollTop = this.top;
+        this.above();
       }
     }
     const more = this.cut < this.text.length || fading || left >= 0.5;
@@ -315,10 +339,14 @@ interface LiveCodeProps {
   done?: boolean;
   /** Instead of the look of a file; long lines break. */
   className?: string;
+  /** Small, and always at its end. */
+  pinned?: boolean;
+  /** What it is, for those who can't see it. */
+  label?: string;
   /** Above the text. */
   children?: ReactNode;
 }
-export function LiveCode({ text, language, spring = SPRING, diff = false, done = false, className, children }: LiveCodeProps) {
+export function LiveCode({ text, language, spring = SPRING, diff = false, done = false, className, pinned = false, label, children }: LiveCodeProps) {
   const wraps = className !== undefined;
   const box = useRef<HTMLDivElement>(null);
   const pre = useRef<HTMLPreElement>(null);
@@ -326,15 +354,21 @@ export function LiveCode({ text, language, spring = SPRING, diff = false, done =
   const newest = useRef(text);
   useLayoutEffect(() => {
     const f = (flow.current = new Flow(box.current!, pre.current!, language, newest.current, spring, diff, wraps));
-    return () => f.stop();
+    const size = new ResizeObserver(() => f.resized());
+    size.observe(box.current!);
+    return () => {
+      size.disconnect();
+      f.stop();
+    };
   }, [language, spring, diff, wraps]);
+  useLayoutEffect(() => flow.current?.pin(pinned), [pinned]);
   useEffect(() => flow.current?.end(done), [done]);
   useEffect(() => {
     newest.current = text;
     flow.current?.set(text);
   }, [text]);
   return (
-    <div ref={box} className={className ?? "thin-scroll file-scroll file-code"} tabIndex={0} onScroll={() => flow.current?.scrolled()}>
+    <div ref={box} className={className ?? "thin-scroll file-scroll file-code"} tabIndex={pinned ? undefined : 0} role={label && "group"} aria-label={label} onScroll={() => flow.current?.scrolled()}>
       {children}
       <pre ref={pre} className={className ? undefined : "file-plain"} />
     </div>

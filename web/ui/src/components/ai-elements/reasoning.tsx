@@ -7,17 +7,17 @@
 // `Shimmer` (motion) replaced by a CSS shimmer; hardened Streamdown from ./message; import paths.
 // INF-1 r8: the trigger is a row like the tool steps (same size, height, chevron). While thinking streams, a
 // click switches between a short and a tall box instead of closing it; both are never the full text. Only the
-// tall one can be scrolled: the short one always shows the newest line.
+// tall one can be scrolled: the short one always shows the newest line. (lib/use-live-fold.ts)
 
 import { BrainIcon } from "@/components/icons/BrainIcon";
-import { useControllableState } from "@radix-ui/react-use-controllable-state";
 import type { FadeSource } from "@/components/FadeBlock";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { CAP, FOLD, ROW, RowChevron } from "@/components/WebSteps";
 import type { ComponentProps, ReactNode, RefObject } from "react";
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef } from "react";
 import { seconds } from "@/lib/timeline";
+import { useLiveFold } from "@/lib/use-live-fold";
 import { MessageResponse } from "./message";
 
 interface ReasoningContextValue {
@@ -55,55 +55,20 @@ export type ReasoningProps = ComponentProps<typeof Collapsible> & {
 
 export const Reasoning = memo(
   ({ className, isStreaming = false, open, defaultOpen, onOpenChange, durationMs = null, children, ...props }: ReasoningProps) => {
-    const [isOpen, setIsOpen] = useControllableState<boolean>({
-      defaultProp: defaultOpen ?? isStreaming,
-      onChange: onOpenChange,
-      prop: open,
-    });
-
-    // Open when thinking starts, fold once it ends (the answer started or the run ended).
-    const wasStreaming = useRef(isStreaming);
-    // While thinking streams the block never closes: a click switches between a short box and a tall one
-    // (at most the cap, like any opened content). Afterwards it opens and closes as usual.
-    const [tall, setTall] = useState(false);
     const box = useRef<HTMLDivElement>(null);
     /** The box's height before the last switch, where its transition starts. */
     const heightBefore = useRef<number | null>(null);
-    // The box stays until the block is opened anew after streaming: a fold by itself starts from the box
-    // instead of first jumping to the full text, and a tall box keeps its scroll position.
-    const [keepBox, setKeepBox] = useState(isStreaming);
-    if (isStreaming && !keepBox) setKeepBox(true);
-    useEffect(() => {
-      if (isStreaming && !wasStreaming.current) setIsOpen(true);
-      // Someone who made it tall is reading: leave it open.
-      if (!isStreaming && wasStreaming.current && !tall) setIsOpen(false);
-      wasStreaming.current = isStreaming;
-    }, [isStreaming, setIsOpen, tall]);
-    const boxed = isStreaming || keepBox;
-    const toggle = useCallback(
-      (o: boolean) => {
-        if (isStreaming) {
-          heightBefore.current = box.current?.offsetHeight ?? null;
-          setTall((t) => !t);
-          return;
-        }
-        if (o) {
-          setKeepBox(false);
-          setTall(false);
-        }
-        setIsOpen(o);
-      },
-      [setIsOpen, isStreaming],
-    );
+    // While thinking streams the block never closes, and folds once it ends (the answer started or the run ended).
+    const { isOpen, boxed, tall, setIsOpen, onOpenChange: toggle } = useLiveFold(isStreaming, { open, defaultOpen, onOpenChange, beforeSwitch: () => (heightBefore.current = box.current?.offsetHeight ?? null) });
 
     const contextValue = useMemo(
-      () => ({ durationMs, isOpen: isStreaming || !!isOpen, isStreaming, boxed, tall, box, heightBefore, setIsOpen }),
+      () => ({ durationMs, isOpen, isStreaming, boxed, tall, box, heightBefore, setIsOpen }),
       [durationMs, isOpen, isStreaming, setIsOpen, boxed, tall],
     );
 
     return (
       <ReasoningContext.Provider value={contextValue}>
-        <Collapsible className={cn("not-prose min-w-0", className)} onOpenChange={toggle} open={isStreaming || !!isOpen} {...props}>
+        <Collapsible className={cn("not-prose min-w-0", className)} onOpenChange={toggle} open={isOpen} {...props}>
           {children}
         </Collapsible>
       </ReasoningContext.Provider>

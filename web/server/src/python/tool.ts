@@ -35,7 +35,7 @@ export interface PythonTool {
 }
 
 export function makePythonTool(o: PythonTool): AgentTool {
-  type Details = { view?: PythonView; pictures?: Picture[]; stage?: Stage };
+  type Details = { view?: PythonView; pictures?: Picture[]; stage?: Stage; output?: string };
   return {
     name: PYTHON_TOOL, label: "Run Python", description: DESCRIPTION, executionMode: "sequential",
     parameters: {
@@ -59,7 +59,7 @@ export function makePythonTool(o: PythonTool): AgentTool {
         if (!code.trim()) throw new Error("code is required.");
         const given = await contents(o.space, [...names, ...named(code, o.space)]);
         files = given.paths;
-        const r = await o.python.run(o.person, code, given.files, { signal, onStage: (s) => stages.at(s) });
+        const r = await o.python.run(o.person, code, given.files, { signal, onStage: (s) => stages.at(s), onOutput: (output) => onUpdate?.({ content: [], details: { output } }) });
         const base: PythonView = {
           kind: "python", ended: r.ended, ms: r.ms, how: HOW, ...(files.length ? { files } : {}), ...(r.output ? { output: r.output } : {}), ...(r.value !== undefined ? { value: r.value } : {}), ...(r.error !== undefined ? { error: r.error } : {}),
         };

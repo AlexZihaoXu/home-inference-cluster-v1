@@ -12,15 +12,16 @@ import { deriveStats, type NodeFinal, type StoredStats } from "./stats.ts";
 import { countLines } from "./files/lines.ts";
 import { shortArgs } from "./files/tools.ts";
 import type { Question } from "./chat-search/approvals.ts";
+import { LiveTexts } from "./live-texts.ts";
 import { isSkipped, uiRounds, uiSteps, type StepResult, type StoredSteps, type StoredTurn, type ToolStage, type UiRound, type UiStep } from "./steps.ts";
 
 export type RunStatus = "running" | "done" | "stopped" | "error";
 export type Phase = "waiting" | "thinking" | "answering" | "tool" | "ended";
 
 export interface WireEvent {
-  /** 0: progress that isn't kept or replayed (a file being written, how far a tool is). */
+  /** 0: progress that isn't kept or replayed (a file or code being written, what it prints, how far a tool is). */
   seq: number;
-  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "stage" | "file" | "progress" | "wait" | "round" | "end" | "title" | "closed";
+  type: "start" | "turn" | "thinking" | "thinking_end" | "text" | "tool_start" | "tool_end" | "stage" | "file" | "live" | "progress" | "wait" | "round" | "end" | "title" | "closed";
   data: Record<string, unknown>;
 }
 
@@ -85,6 +86,10 @@ export interface GenerateSink {
   toolStart(id: string): void;
   /** What a tool's call is doing, before it starts (writing) and while it runs. */
   toolStage?(id: string, stage: ToolStage, name: string, ask?: Question): void;
+  /** The code of a call, as far as the model has written it. */
+  toolCode?(id: string, code: string): void;
+  /** All that a call has printed so far. Whoever calls this keeps to a few times a second. */
+  toolOutput?(id: string, output: string): void;
   toolEnd(result: StepResult): void;
 }
 
@@ -164,6 +169,8 @@ export class Run {
   /** Files being written, by call. Kept here only: neither the events nor the database hold them. */
   private readonly drafts = new Map<string, FileDraft & { sent: string | null; sentPath: string; sentDelta?: string }>();
   private draftTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Code being written and what it prints, by call. Like the drafts, kept nowhere else. */
+  private readonly live = new LiveTexts((e) => this.tell(e), DRAFT_MS);
   private tokens = 0;
   private input: number | null = null;
   /** The last turn's whole prompt, and how many tokens had been written before it. */
@@ -291,6 +298,23 @@ export class Run {
   /** The one tool that is written or runs, when there is more to say than that. */
   private stage: { id: string; stage: ToolStage; name: string; at: number; turn: number; ask?: Question } | null = null;
 
+  /** The model is writing the code of a call. */
+  onToolCode(id: string, code: string) {
+    if (this.status === "running") this.live.set(id, "code", code);
+  }
+
+  /** A call that runs has printed more. */
+  onToolOutput(id: string, output: string) {
+    if (this.status !== "running" || this.turns.at(-1)?.results.some((r) => r.id === id)) return;
+    this.live.set(id, "output", output);
+    this.live.send();
+  }
+
+  /** Code and output so far, for a browser that reconnects: after the steps they belong to. */
+  liveEvents(): WireEvent[] {
+    return this.live.events();
+  }
+
   /** The files being written as events that start from nothing, for a browser that reconnects. */
   draftEvents(): WireEvent[] {
     return [...this.drafts.values()].map((d) => this.draftEvent(d, ""));
@@ -308,6 +332,8 @@ export class Run {
       return { ...c, args: path && c.args.path === undefined ? { ...c.args, path } : c.args, at: this.text.length };
     });
     this.sendDrafts();
+    this.live.send();
+    this.live.keep((id) => calls.some((c) => c.id === id));
     for (const id of [...this.drafts.keys()]) if (!calls.some((c) => c.id === id)) this.drafts.delete(id);
   }
 
@@ -333,6 +359,7 @@ export class Run {
     if (!call) return;
     this.endThinking();
     this.phase = "tool";
+    this.live.keep((x) => x !== id); // the step has the code now
     this.emit("tool_start", { id, name: call.name, args: shortArgs(call.name, call.args), at: call.at, turn: this.turns.length - 1 });
   }
 
@@ -343,6 +370,7 @@ export class Run {
     turn.results.push(r);
     this.stage = null;
     this.drafts.delete(r.id);
+    this.live.keep((id) => id !== r.id);
     this.toolMs += r.ms ?? 0;
     this.emit("tool_end", { id: r.id, isError: r.isError, view: r.view, ...(isSkipped(r) ? { skipped: true } : {}) });
   }
@@ -413,6 +441,7 @@ export class Run {
     this.onWaiting(false);
     this.endThinking();
     this.drafts.clear();
+    this.live.clear();
     if (this.draftTimer) clearTimeout(this.draftTimer);
     this.draftTimer = null;
     if (this.progressTimer) clearTimeout(this.progressTimer);
@@ -547,6 +576,8 @@ export class RunManager {
       fileDraft: (d) => run.onFileDraft(d),
       toolStart: (id) => run.onToolStart(id),
       toolStage: (id, stage, name, ask) => run.onToolStage(id, stage, name, ask),
+      toolCode: (id, code) => run.onToolCode(id, code),
+      toolOutput: (id, output) => run.onToolOutput(id, output),
       toolEnd: (r) => {
         run.onToolEnd(r);
         // A change to a file, a picture or what was found in other chats is stored at once; so is the step that made it, in case the server stops now.

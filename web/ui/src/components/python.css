@@ -1,6 +1,20 @@
 /* A run of Python (PythonStep.tsx). The box is that of a command's output (remote/remote.css). */
 .python-out { border-top: 1px solid var(--border); }
 
+/* While it's written and while it runs: short boxes at their end, which leave the wheel to the page, and by a click as high as
+   they will be when it's done. The top fades where there is more above. */
+@property --python-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.python-box .remote-out-scroll {
+  mask-image: linear-gradient(to bottom, transparent 0, black var(--python-fade));
+  transition: max-height 200ms cubic-bezier(0.33, 1, 0.68, 1), --python-fade 200ms;
+}
+.python-box .remote-out-scroll[data-above] { --python-fade: 26px; }
+.python-box[data-box="short"] .remote-out-scroll { max-height: calc(8 * 1.6 * var(--font-code) + 20px); overflow-y: hidden; }
+/* (The line between them, where no fade takes it away.) */
+.python-box .remote-out-scroll:has(+ .python-out) { border-bottom: 1px solid var(--border); }
+.python-box .python-out { border-top: 0; animation: python-says 200ms ease-out; }
+@keyframes python-says { from { opacity: 0; } }
+
 /* Its pictures: whole, never cut off, on white, as they're drawn. The room is there before they are. */
 .python-pictures { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; min-width: 0; }
 .python-picture {
@@ -19,4 +33,7 @@
 .python-picture:is(:focus-visible, [data-state="open"]) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
 .python-picture[data-in] { animation: python-in 320ms cubic-bezier(0.33, 1, 0.68, 1) backwards; }
 @keyframes python-in { from { opacity: 0; transform: translateY(5px); } }
-@media (prefers-reduced-motion: reduce) { .python-picture[data-in] { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .python-picture[data-in], .python-box .python-out { animation: none; }
+  .python-box .remote-out-scroll { transition: none; }
+}

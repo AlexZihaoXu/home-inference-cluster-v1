@@ -1064,10 +1064,10 @@ export function createApp(
         detach = att.detach;
         if (att.replay) {
           for (const e of att.replay) sendEvent(run, e);
-          for (const e of [...run.draftEvents(), ...run.stageEvents()]) sendEvent(run, e);
+          for (const e of [...run.draftEvents(), ...run.stageEvents(), ...run.liveEvents()]) sendEvent(run, e);
         } else {
           write(`id: ${run.id}:${run.seq}\nevent: snapshot\ndata: ${JSON.stringify(snapshotOf(run))}\n\n`);
-          for (const e of run.stageEvents()) sendEvent(run, e);
+          for (const e of [...run.stageEvents(), ...run.liveEvents()]) sendEvent(run, e);
           if (run.closed) write(`id: ${run.id}:${run.seq}\nevent: closed\ndata: {}\n\n`);
         }
         if (run.closed) {

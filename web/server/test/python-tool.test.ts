@@ -1,5 +1,6 @@
 // The tool run_python in a chat (python/tool.ts): the real server and the mock node, with a stand-in for the container.
 
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,6 +35,12 @@ async function answer(job: Job, say: (f: object) => void) {
     case "fail": return say(picture), say({ k: "error", s: "Traceback (most recent call last):\nKeyError: 'b'" }), end("error");
     case "slow": return await Bun.sleep(300), end();
     case "nothing": return end();
+    case "loud":
+      for (let i = 1; i <= 4; i++) (say({ k: i === 3 ? "err" : "out", s: `line ${i}\n` }), await Bun.sleep(150));
+      return say({ k: "value", s: "42" }), end();
+    case "endless":
+      for (let i = 0; i < 300; i++) (say({ k: "out", s: `${i} ${"y".repeat(500)}\n`.repeat(4) }), await Bun.sleep(1));
+      return end("output");
     // save [["name", "content in base64"], …]
     case "save":
       for (const [name, data] of JSON.parse(job.code.slice(5)) as string[][]) say({ k: "file", s: name, n: Buffer.from(data!, "base64").length }), data && say({ k: "part", s: data });
@@ -281,6 +288,57 @@ describe("run_python", () => {
     };
     expect(await all("1")).toEqual(["writing", "tool_start", "tool_end"]);
     expect(await all("cold")).toEqual(["writing", "tool_start", "starting", "running", "tool_end"]);
+  });
+
+  describe("the page sees the code grow and what it prints", () => {
+    type Live = { event: string; data: any };
+    const events = (text: string): Live[] => [...text.matchAll(/event: (\S+)\ndata: (.*)/g)].map((x) => ({ event: x[1]!, data: JSON.parse(x[2]!) }));
+    const grown = (all: Live[], part: string) => all.filter((e) => e.event === "live" && e.data.part === part).reduce((s, e) => s.slice(0, e.data.from) + e.data.d, "");
+    test("live, in order, for the page that was there and for one that joins; the end is as ever", async () => {
+      const id = await newChat();
+      const code = `loud ${"# a longer comment\n".repeat(120)}`;
+      await send(id, { code });
+      const first = me(`${base}/api/chats/${id}/stream`).then((r) => r.text());
+      while (!jobs.some((j) => j.code === code)) await Bun.sleep(5);
+      await Bun.sleep(200);
+      const late = events(await (await me(`${base}/api/chats/${id}/stream`)).text());
+      const all = events(await first);
+      expect(code.startsWith(grown(all, "code"))).toBe(true);
+      expect(grown(all, "code").length).toBeGreaterThan(0);
+      const [begins, ends] = [all.findIndex((e) => e.event === "tool_start"), all.findIndex((e) => e.event === "tool_end")];
+      const at = all.flatMap((e, i) => (e.event === "live" && e.data.part === "output" ? [i] : []));
+      expect(at.length).toBeGreaterThanOrEqual(3);
+      expect(at[0]).toBeGreaterThan(begins);
+      expect(at.at(-1)).toBeLessThan(ends);
+      expect(grown(all, "output")).toBe("line 1\nline 2\nline 3\nline 4\n");
+      // It joined in the middle: the step has the code, and what was printed so far comes at once.
+      expect(late[0]).toMatchObject({ event: "snapshot", data: { steps: [{ status: "running", args: { code } }] } });
+      expect(late[1]).toMatchObject({ event: "live", data: { part: "output", from: 0 } });
+      expect(late[1]!.data.d).toStartWith("line 1\nline 2\n");
+      expect(grown(late, "output")).toBe("line 1\nline 2\nline 3\nline 4\n");
+      const m = (await idle(id)).messages.at(-1);
+      expect(m.steps[0]).toMatchObject({ status: "done", args: { code }, view: { kind: "python", ended: "done", output: "line 1\nline 2\nline 3\nline 4\n", value: "42" } });
+      expect(m.steps[0].live).toBeUndefined();
+      expect(m.content).toBe("The tool said: line 1\nline 2\nline 3\nline 4\n42");
+    });
+
+    test("printing without end: few events, no more than the result, and none of it stored as events", async () => {
+      const id = await newChat();
+      const from = performance.now();
+      await send(id, { code: "endless" });
+      const all = events(await (await me(`${base}/api/chats/${id}/stream`)).text());
+      const out = all.filter((e) => e.event === "live" && e.data.part === "output");
+      expect(out.length).toBeLessThanOrEqual(2 + (performance.now() - from) / 100);
+      expect(out.reduce((n, e) => n + e.data.d.length, 0)).toBeLessThan(110_000);
+      const m = (await idle(id)).messages.at(-1);
+      expect(m.steps[0].view.ended).toBe("output");
+      expect(m.steps[0].view.output.startsWith(grown(all, "output"))).toBe(true);
+      const db = new Database(join(dir, "web.sqlite"), { readonly: true });
+      const types = (db.query("SELECT DISTINCT type FROM run_events").all() as Array<{ type: string }>).map((r) => r.type);
+      db.close();
+      expect(types).toContain("tool_end");
+      expect(types).not.toContain("live");
+    });
   });
 
   test("stopping the reply stops the run, and nothing is left running", async () => {

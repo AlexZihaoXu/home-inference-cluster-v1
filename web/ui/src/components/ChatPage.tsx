@@ -655,6 +655,9 @@ const AssistantMessage = memo(function AssistantMessage({
   const reads = running && !live.waiting && phase === "waiting";
   const anyThinking = items.some((it) => it.kind === "thinking" && thinkingActive(it));
   const dot = streaming && !answer.text.trim() && !anyThinking && phase !== "tool";
+  // A step that nothing came after yet.
+  const end = streaming && !answer.text.trim() ? items.at(-1) : undefined;
+  const newest = end?.kind === "steps" ? end.steps.at(-1)!.id : null;
   // Done and fully shown: what came before the answer folds into one line, if tools were used.
   const folded = !streaming && allSteps.length > 0;
   const summary = foldSummary({ thought: items.some((it) => it.kind === "thinking"), thinkingMs, steps: allSteps });
@@ -701,7 +704,7 @@ const AssistantMessage = memo(function AssistantMessage({
             {groupRows(items).map((g) => (
               <div key={g.key} className="flex min-w-0 flex-col gap-0.5">
                 {g.rows.map((r) => {
-                  if (r.type === "step") return <StepLine key={r.step.id} step={r.step} live={!!live} />;
+                  if (r.type === "step") return <StepLine key={r.step.id} step={r.step} live={!!live} newest={r.step.id === newest} />;
                   const it = r.item;
                   if (it.kind === "thinking") {
                     const active = thinkingActive(it);

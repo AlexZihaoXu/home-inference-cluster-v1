@@ -349,8 +349,12 @@ export class NodeClient {
         else if (a.type === "text_delta") opts.sink.text(a.delta);
         else if (a.type === "toolcall_start" || a.type === "toolcall_delta" || a.type === "toolcall_end") {
           const c = a.partial.content[a.contentIndex];
-          // Code can take a while to write. (What it says shows once it runs.)
-          if (c?.type === "toolCall" && c.id && c.name === PYTHON_TOOL && begun !== c.id) opts.sink.toolStage?.((begun = c.id), "writing", c.name);
+          // Code can take a while to write. It's shown as it grows.
+          if (c?.type === "toolCall" && c.id && c.name === PYTHON_TOOL) {
+            if (begun !== c.id) opts.sink.toolStage?.((begun = c.id), "writing", c.name);
+            const code = (c.arguments as Record<string, unknown> | undefined)?.code;
+            if (typeof code === "string") opts.sink.toolCode?.(c.id, code);
+          }
           if (c?.type === "toolCall" && c.id && (c.name === "write" || c.name === "edit")) {
             const args = (c.arguments ?? {}) as Record<string, unknown>;
             // The arguments so far: the last one may be half written, and half a name isn't one.
@@ -366,9 +370,10 @@ export class NodeClient {
       } else if (ev.type === "tool_execution_start") {
         opts.sink.toolStart(ev.toolCallId);
       } else if (ev.type === "tool_execution_update") {
-        const { stage, ask } = (ev.partialResult as { details?: { stage?: ToolStage; ask?: Question } } | undefined)?.details ?? {};
+        const { stage, ask, output } = (ev.partialResult as { details?: { stage?: ToolStage; ask?: Question; output?: string } } | undefined)?.details ?? {};
         if (stage === "asking") reply.rest();
         if (stage) opts.sink.toolStage?.(ev.toolCallId, stage, ev.toolName, ask);
+        if (output !== undefined) opts.sink.toolOutput?.(ev.toolCallId, output);
       } else if (ev.type === "tool_execution_end") {
         const r = ev.result as { content?: Array<{ type: string; text?: string }>; details?: { view?: StepView; pictures?: Picture[]; stored?: string } } | undefined;
         const content = (r?.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");

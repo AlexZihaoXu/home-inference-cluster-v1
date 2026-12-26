@@ -18,8 +18,21 @@ WebAssembly, inside a container that has none of these either.
 
 - The step says what goes on: "Writing Python", "Running Python", "Ran Python", or how it failed. Opened, it shows the code, what came out and
   how long it took.
+- **Live:** while the model writes the code it grows in a small box under the step that follows its end, like a thought, and below it what the
+  code prints as it prints it. A click makes both tall, to scroll in. The box folds when the reply goes on, unless it was made tall. Whoever
+  reloads or opens the chat elsewhere meanwhile sees both so far.
 - Pictures of a run that worked stand in the answer, and the model sees them too. They belong to the reply: a branch gets its own copy, and they
   go with the chat. Click one to see it large and to download it. Of a run that failed there are none.
+
+### How it gets there live
+
+The node streams a call's arguments, and pi-ai reads what is there of the unfinished JSON (`llm.ts`). The container has always sent each printed
+line at once; `box.py` also sends a line that isn't complete when nothing was sent for 0.1 s. The client (`python/client.ts`) checks and cuts it like the result and
+tells it at most ten times a second, never more than the 2,000 lines or 50 KB that the result has. The page gets both as `live` events with only what is new
+(`live-texts.ts`: `{ id, part: "code" | "output", from, d }`, where `d` takes the place of everything after `from`).
+
+These events are in memory only: they have no number, aren't stored or replayed, and are forgotten when the step is done. A page that
+connects gets all so far as one such event. The result is made as before, from the whole answer, and not from what was shown live.
 
 ## Files that a run makes
 

@@ -79,6 +79,8 @@ export interface PythonTimes {
 }
 const TIMES: PythonTimes = { startMs: 65_000, runMs: 20_000, waitMs: 90_000 };
 const LIMIT_S = 15;
+/** What is printed is told at most this often while the code runs. */
+const TELL_MS = 100;
 /** What is left for the code of the 1.25 GB that its process may have (web/python/box.sh). */
 const MEMORY = "350 MB";
 /** For people who want to know. The version is the container's (web/python/Dockerfile). */
@@ -92,8 +94,9 @@ export class Python {
     this.times = { ...TIMES, ...times };
   }
 
-  /** Runs `code` for a person. In it, `files` has the bytes of each by its name. Throws PythonFailed when it couldn't run. */
-  async run(person: string, code: string, files: readonly PythonFile[] = [], opts: { signal?: AbortSignal; onStage?: (s: Stage, why?: Ended) => void } = {}): Promise<PythonResult> {
+  /** Runs `code` for a person. In it, `files` has the bytes of each by its name. Throws PythonFailed when it couldn't run.
+   * `onOutput`: all that was printed so far, checked and cut like the result, a few times a second while it runs. */
+  async run(person: string, code: string, files: readonly PythonFile[] = [], opts: { signal?: AbortSignal; onStage?: (s: Stage, why?: Ended) => void; onOutput?: (output: string) => void } = {}): Promise<PythonResult> {
     const job = pack(code, files);
     const { signal, onStage } = opts;
     const cancelled = () => new PythonFailed("Cancelled.", "cancelled");
@@ -102,7 +105,7 @@ export class Python {
     if (!leave) throw signal?.aborted ? cancelled() : new PythonFailed("Python is busy with other people's code right now. Try again in a moment.", "busy");
     try {
       onStage?.("starting");
-      const result = await this.ask(job, () => onStage?.("running"), signal);
+      const result = await this.ask(job, () => onStage?.("running"), signal, opts.onOutput);
       onStage?.(result.ended === "done" || result.ended === "error" ? "done" : "stopped", result.ended);
       return result;
     } catch (err) {
@@ -123,13 +126,20 @@ export class Python {
     }
   }
 
-  private async ask(job: Blob, running: () => void, signal?: AbortSignal): Promise<PythonResult> {
+  private async ask(job: Blob, running: () => void, signal?: AbortSignal, onOutput?: (output: string) => void): Promise<PythonResult> {
     const stop = new AbortController();
     const from = performance.now();
     let late = false, ran = false;
     const after = (ms: number) => setTimeout(() => ((late = true), stop.abort()), ms);
     let timer = after(this.times.startMs);
     const answer = new Answer();
+    // The first at once, then what has come since, however fast it comes. Output that is too long stops growing at its cut.
+    let told = "", next: ReturnType<typeof setTimeout> | null = null;
+    const tell = () => {
+      const now = answer.more();
+      next = now === null ? null : setTimeout(tell, TELL_MS);
+      if (now !== null && now !== told) onOutput!((told = now));
+    };
     try {
       const res = await fetch(`${this.url}/run`, { method: "POST", body: job, redirect: "error", signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal });
       if (res.status === 503) throw new PythonFailed("Python is busy right now. Try again in a moment.", "busy");
@@ -142,6 +152,7 @@ export class Python {
           timer = after(this.times.runMs);
           running();
         }
+        if (onOutput && !next) tell();
         if (answer.ended) break;
       }
       if (!ran) throw new Error("no process started");
@@ -155,6 +166,7 @@ export class Python {
       }
     } finally {
       clearTimeout(timer);
+      if (next) clearTimeout(next);
       stop.abort(); // the runner ends the process when nobody listens any more
     }
     return answer.result(performance.now() - from);
@@ -192,6 +204,8 @@ async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> 
 class Answer {
   ended: Ended | null = null;
   private output = "";
+  /** How much of it `more` has given. */
+  private given = 0;
   private value?: string;
   private error?: string;
   private readonly pictures: PythonPicture[] = [];
@@ -271,6 +285,13 @@ class Answer {
     return null;
   }
 
+  /** All that was printed so far, like the result has it; null when nothing came since the last time. */
+  more(): string | null {
+    if (this.given === this.output.length) return null;
+    this.given = this.output.length;
+    return shownOf(this.output).text;
+  }
+
   /** The file is whole, or it isn't there. */
   private close() {
     if (!this.open) return;
@@ -286,7 +307,7 @@ class Answer {
     if (ended === "memory") notes.push(`Stopped: it needed more than the ${MEMORY} of memory that a run has.`);
     if (ended === "output") notes.push("Stopped: it printed far too much.");
     if (ended === "broken") notes.push("Python broke down during the run. This isn't necessarily the code's fault; try again once.");
-    const { text, cut } = head(clean(this.output), READ_MAX_LINES, READ_MAX_BYTES);
+    const { text, cut } = shownOf(this.output);
     if (cut || this.printed.chars > this.output.length) {
       const of = this.printed.lines > 0 ? ` of ${this.printed.lines} lines` : "";
       notes.push(`The output was cut: this is its start${of}. Print less, or only what matters.`);
@@ -319,6 +340,7 @@ function head(text: string, maxLines: number, maxBytes: number): { text: string;
   }
   return { text: text.slice(0, end), cut: end < text.length };
 }
+const shownOf = (output: string) => head(clean(output), READ_MAX_LINES, READ_MAX_BYTES);
 function short(s: string): string {
   const { text, cut } = head(clean(s), READ_MAX_LINES, READ_MAX_BYTES / 2);
   return cut ? `${text}\n[cut]` : text;

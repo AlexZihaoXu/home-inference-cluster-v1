@@ -7,9 +7,10 @@ import { Changes } from "@/files/Changes";
 import { fileSize } from "@/files/model";
 import { hostOf } from "@/lib/steps";
 import { stepKind, type SummaryPart } from "@/lib/timeline";
+import { useLiveFold } from "@/lib/use-live-fold";
 import { ChatsDetails } from "./ChatSearch";
 import { BrainIcon } from "./icons/BrainIcon";
-import { PythonDetails } from "./PythonStep";
+import { codeOf, PythonDetails } from "./PythonStep";
 import { SiteIcon } from "./SourceChip";
 import { StepIcon, wordsOf } from "./step-looks";
 import { cn } from "@/lib/utils";
@@ -138,24 +139,25 @@ function StepDetails({ step }: { step: Step }) {
   );
 }
 
-/** `live`: its reply is being written right now. */
-export function StepLine({ step, live }: { step: Step; live?: boolean }) {
+/** `live`: its reply is being written right now. `newest`: and nothing came after it yet. */
+export function StepLine({ step, live, newest }: { step: Step; live?: boolean; newest?: boolean }) {
   const [appears] = useState(!!live);
   const { verb, what } = wordsOf(step);
   const running = step.status === "running";
-  // Code can be read as soon as it's there.
-  const python = !step.skipped && step.name === "run_python" && typeof step.args.code === "string";
+  // Code is seen while it's written and while it runs, and until the reply goes on: a short run would be gone at once.
+  const python = !step.skipped && step.name === "run_python" && typeof (step.args.code ?? step.live?.code) === "string";
+  const fold = useLiveFold(python && !!live && (running || !!newest) && codeOf(step) !== "");
   return (
-    <Collapsible className="not-prose min-w-0">
-      <CollapsibleTrigger disabled={running && !python} className={cn(ROW, "disabled:hover:text-muted-foreground")}>
+    <Collapsible className="not-prose min-w-0" open={fold.isOpen} onOpenChange={fold.onOpenChange}>
+      <CollapsibleTrigger disabled={running && !python} aria-expanded={fold.expanded} className={cn(ROW, "disabled:hover:text-muted-foreground")}>
         <StepIcon step={step} live={appears} />
         <span className={cn("shrink-0", running && "shimmer-text")}>{verb}</span>
         {what && <span className="min-w-0 truncate">{what}</span>}
         {(step.view?.kind === "file" || step.view?.kind === "artifact") && <Changes added={step.view.added} removed={step.view.removed} className="shrink-0" />}
-        {(!running || python) && <RowChevron />}
+        {(!running || python) && <RowChevron open={fold.expanded} />}
       </CollapsibleTrigger>
       <CollapsibleContent className={FOLD}>
-        {python ? <PythonDetails step={step} /> : (
+        {python ? <PythonDetails step={step} box={fold.boxed ? (fold.tall ? "tall" : "short") : undefined} /> : (
           <div className={cn("pt-1 pb-1", CAP)}>
             <div className="ml-[7px] border-l-2 border-border pl-4 text-13 text-muted-foreground">
               <StepDetails step={step} />

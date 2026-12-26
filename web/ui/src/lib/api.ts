@@ -610,6 +610,8 @@ export interface Step {
   /** "asking": what is asked. */
   ask?: SearchQuestion;
   view: StepView | null;
+  /** While it goes on: the code so far (once it's whole, `args` has it) and what it printed. Never saved. */
+  live?: { code?: string; output?: string };
   /** The model turn that made the call. */
   turn?: number;
   /** Not run: the reply had used all its tool calls. */

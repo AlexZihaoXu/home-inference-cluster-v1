@@ -38,6 +38,7 @@ It picks them by itself; the user can also ask for one. Steps fold into a line a
 | **Photos** | showing what something looks like | from an image search, 1 to 4 at a time; the model doesn't see them |
 | **Widgets** | something to try or see in the answer: calculator, chart, function graph, diagram, checklist, timeline, quiz, flashcards | part of the answer, not a file; the model reads what was set in it with the next message |
 
+- While the model writes Python and while it runs, the step shows the code and what it prints, live. A click on the step makes the box taller, and later opens it again.
 - Python runs on HIC's server, not on the user's computer. Python or web search can be missing if the server isn't set up for it.
 - pi's web search is another one, from the package `pi-web-access` (`pi/setup.md`).
 - The words of a web search go to an outside search service. Files and Python stay on the server.

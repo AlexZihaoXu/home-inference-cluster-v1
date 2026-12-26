@@ -3,10 +3,12 @@
 # anything: these are conveniences, and tidying up. What holds is in box.ts, box.sh and the container.
 
 import ast, base64, builtins, errno, gc, io, json, linecache, os, stat, sys, traceback, warnings
+from time import monotonic
 
 NAME = "<code>"
 MOST_CHARS, MOST_LINES = 64 * 1024, 2_500  # a little more than the web server shows (client.ts), which cuts it exactly
 TOO_MUCH = 20_000_000  # printed characters that end the run
+SOON = 0.1  # seconds: who watches sees a line that isn't complete, if nothing was sent for that long
 PICTURES, SIDE, PICTURE_BYTES = 4, 1600, 4 * 1024 * 1024
 # The folder of a run, in its own memory as every file here: what was handed in is there at its path, and what the code saves
 # in out/ goes to the chat.
@@ -24,6 +26,7 @@ class Printed(io.TextIOBase):
     """Standard output or errors: both go into one stream, in order."""
     chars = lines = 0
     waiting = ["", ""]  # what kind, and a line that isn't complete yet
+    sent = 0.0
     encoding, errors = "utf-8", "replace"
 
     def __init__(self, kind):
@@ -43,7 +46,7 @@ class Printed(io.TextIOBase):
                 Printed.give()
                 Printed.waiting[0] = self.kind
             Printed.waiting[1] += s[:room]
-            if "\n" in s or len(Printed.waiting[1]) > 4096:
+            if "\n" in s or len(Printed.waiting[1]) > 4096 or monotonic() - Printed.sent > SOON:
                 Printed.give()
         if Printed.chars > TOO_MUCH:
             end("output")
@@ -59,6 +62,7 @@ class Printed(io.TextIOBase):
         kind, text = Printed.waiting
         Printed.waiting[1] = ""
         if text:
+            Printed.sent = monotonic()
             send(kind, s=text.encode("utf-8", "replace").decode())
 
 

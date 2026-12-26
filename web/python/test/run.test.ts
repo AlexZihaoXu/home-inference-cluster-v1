@@ -57,6 +57,23 @@ test("prints, errors and the last value, in order", async () => {
   is([r.all, r.out, r.err, r.value, r.error, r.why], ["a\nb\nc", "a\nc", "b\n", "[1, 2.5]", undefined, "done"]);
   is(r.stages, ["starting", "running"]);
 });
+test("what is printed arrives while it runs, also a line that isn't complete, and is the same in the end", async () => {
+  const code = "import time\nprint('one')\ntime.sleep(0.5)\nprint('two', end='')\ntime.sleep(0.5)\nprint(' and more', end='', flush=True)\ntime.sleep(0.5)\nfor i in range(3): print('.', end='')\nprint()";
+  const res = await fetch(`${URL_}/run`, { method: "POST", body: `${JSON.stringify({ code, files: [] })}\n` });
+  const came: Array<[number, string]> = [];
+  let rest = "";
+  for await (const part of res.body!.pipeThrough(new TextDecoderStream())) {
+    const all = (rest + part).split("\n");
+    rest = all.pop()!;
+    for (const f of all.map((l) => JSON.parse(l))) if (f.k === "out") came.push([performance.now(), f.s]);
+  }
+  is(came.map(([, s]) => s).join(""), "one\ntwo and more...\n");
+  // Python writes a line and its end one after the other; what came together counts as one.
+  const together: string[] = [];
+  let last = -Infinity;
+  for (const [at, s] of came) (at - last > 250 ? together.push(s) : (together[together.length - 1] += s), last = at);
+  is(together, ["one\n", "two", " and more", "...\n"]);
+});
 test("numpy, sympy, pandas and their versions", async () => {
   const r = await run("import numpy as np, sympy as sp, pandas as pd\nx = sp.Symbol('x')\nprint(np.arange(6).reshape(2, 3).sum(), sp.integrate(x**2, x), pd.Series([1, 2]).mean())\nprint(pd.Timestamp('2026-01-01', tz='America/Toronto'))\nnp.linalg.det(np.eye(3))");
   is([r.out, r.value], ["15 x**3/3 1.5\n2026-01-01 00:00:00-05:00\n", "np.float64(1.0)"]);
