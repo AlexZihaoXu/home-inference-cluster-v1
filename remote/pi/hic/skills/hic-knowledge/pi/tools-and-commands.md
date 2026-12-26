@@ -1,7 +1,7 @@
 # pi: HIC's tools and slash commands
 HIC's tools in pi: background commands, watching logs, notify, artifacts; missing tools, / commands, limits.
 
-They come with the package `hic`. The web chat has others: `chat/files-and-tools.md`.
+They come with extras of the package `hic`, which the user chose at the setup: `hic-background` (`bash` in the background, `monitor`), `hic-agents` (`agent`, `workflow`), `hic-todos`, `hic-artifacts`, `hic-notify`. The web chat has others: `chat/files-and-tools.md`.
 
 ## Which tool for what
 
@@ -39,6 +39,7 @@ How to use them well: skills `background-commands`, `helpers`, `artifacts`. Shar
 | `artifact`, `notify`, `notification_settings` | pi has no HIC key | Leave the file in the project and give its path; say it in the answer |
 | `agent`, `workflow` | Turned off. Or, for `workflow` only, this pi version can't run them | Do the work yourself |
 | `monitor`, `run_in_background` | Turned off, or another package has its own `bash` | Run commands normally |
+| Any of them | That extra isn't installed: see whether its folder is in `~/.pi/agent/` | The user runs the setup command again and chooses Change (`pi/setup.md`), if they want it |
 | Any of them | Old package, or another package has a tool of that name | The user runs HIC's setup command again, chooses Update, then types `/reload` |
 
 Helpers can't start helpers, workflows or background commands, publish artifacts, notify or ask the user. With `pi -p` there are no background commands, helpers or workflows.
@@ -51,7 +52,7 @@ The user types these in pi; the model can't.
 |---|---|
 | `/remote-control` or `/remote-control NAME` | Shares this session on HIC's Code page |
 | `/remote-control-off` | Stops sharing it |
-| `/ps` | Commands, helpers, workflows: Enter opens, `x` twice stops, `m` writes to a helper |
+| `/ps` | Commands, helpers, workflows, as far as those extras are there: Enter opens, `x` twice stops, `m` writes to a helper |
 | `/hic` | Server, sharing, number of helpers, remove |
 | `/hic helpers 6` | Sets how many helpers work at once (1 to 8, at first 3) |
 | `/hic remove` | Removes HIC from pi (not from opencode) |

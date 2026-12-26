@@ -304,7 +304,9 @@ A row that is offline is gray, can't be opened, and can be removed.
 
 ## The package
 
-In `<agent folder>/hic/` (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`), entered in pi's `settings.json` as a local package. The setup script puts
+In `<agent folder>/hic/` (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`), entered in pi's `settings.json` as a local package. Since 1.22.0 it's only the base: background commands, helpers, the to-do list, artifacts
+and notifications are packages beside it (`hic-background`, `hic-agents`, `hic-todos`, `hic-artifacts`, `hic-notify`), each with an entry of its own, which a person [chooses](api.md#9-coding-agents-pi-and-opencode).
+All have the same version. The base works without them; they do nothing without it. The setup script puts
 `hic.json` beside its files: `{"provider": "HOST", "address": "https://HOST"}`. The key stays in pi's `auth.json`; it's only used if the
 provider's address in `models.json` is that of `hic.json`. The script gets the files from `/connect-pi.txt`: all of them in one text,
 fixed when the server is built (`web/server/src/connect/pi-package.ts`), and checks its SHA-256, which it brings along. pi has the
@@ -325,12 +327,12 @@ conversation with entries of type `hic`, which the model doesn't get. Slash comm
 not what is in them. Whatever it doesn't expect goes out the way pi wrote it. To look for a fault: `"threads": false` in `state.json`.
 
 **Notifications** come from the `state` of a shared session, when pi asks or is done and nobody looks: "pi needs your answer". The server passes on nothing of what the
-session contains for that, and by default not even its name. The tools `notify` and `notification_settings` are for pi's agent, whether the session is shared or not: [notifications.md](notifications.md).
+session contains for that, and by default not even its name. The tools `notify` and `notification_settings` are for pi's agent, whether the session is shared or not: [notifications.md](notifications.md). They're in `hic-notify`; the ones for a question and the end come without it.
 
-**The tool `artifact`** lets pi publish a file of the session's folder to the person's artifacts in HIC, list them and get one, whether the
+**The tool `artifact`** (`hic-artifacts`) lets pi publish a file of the session's folder to the person's artifacts in HIC, list them and get one, whether the
 session is shared or not. It's there once pi has HIC's key. What it can't do and what it hides: [artifacts.md](artifacts.md#safety).
 
-`/hic remove`, or `node <package>/remove.mjs --plan` and `--yes`: takes out the package's entry, the provider, the key, the default model
+`/hic remove`, or `node <package>/remove.mjs --plan` and `--yes`: takes out the entries of the package and its extras, the provider, the key, the default model
 if it's HIC's, choices for its models, copies of `auth.json` with a key that the setup script made (unless they're to be kept), the
 computer's id and the package's files; `--plugin` only what belongs to sharing. A file with comments is left as it is, with what to do.
 A folder outside of pi's own isn't deleted, nor files in it that aren't ours; of a link only the link goes, whatever is behind it.

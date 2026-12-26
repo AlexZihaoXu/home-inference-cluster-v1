@@ -207,8 +207,17 @@ takes it out again. It asks for a key, shows which models there are with their c
 which model to begin with. For pi it asks two things more:
 
 - **Follow pi from HIC?** Yes installs the package `hic`, which adds `/remote-control` to pi: it shows a session on the Code page. Nothing
-  is shared before you type it. [remote-sessions.md](remote-sessions.md) says how it works. The package also lets pi run commands
-  [in the background](background-commands.md), and publish files to your [artifacts](artifacts.md) when you ask for it.
+  is shared before you type it. [remote-sessions.md](remote-sessions.md) says how it works. Then it asks **which extras** you want. All are chosen at first, and
+  each is a small package of its own beside `hic`:
+
+  | Extra | Package | |
+  |---|---|---|
+  | Background commands | `hic-background` | [long commands go on](background-commands.md) while pi does something else, and monitors |
+  | Helpers | `hic-agents` | [agents that pi gives work to](subagents.md), also in [workflows](workflows.md) |
+  | To-do list | `hic-todos` | pi keeps [one](remote-sessions.md#to-do-list) for longer work, and you see it |
+  | Artifacts | `hic-artifacts` | pi publishes files to your [artifacts](artifacts.md) when you ask |
+  | Notifications | `hic-notify` | pi can [notify](notifications.md) your phone and computers |
+
 - **Let pi search the web?** Yes installs [pi-web-access](https://github.com/nicobailon/pi-web-access) 0.49.0. It isn't ours and runs with
   your rights. Searches go to Exa, and a web page can contain text that tries to steer pi. The script gives it settings that keep
   it to searching and reading. It's only offered where pi installs with npm, and when it isn't there yet.
@@ -232,8 +241,9 @@ the script shows what to add.
 |---|---|---|
 | pi | `~/.pi/agent/auth.json` | the key, as `YOUR-SERVER` |
 | | `~/.pi/agent/models.json` | the models, as `YOUR-SERVER` under `providers` |
-| | `~/.pi/agent/settings.json` | `defaultProvider` and `defaultModel`, only when asked for, and `hic` in `packages` |
+| | `~/.pi/agent/settings.json` | `defaultProvider` and `defaultModel`, only when asked for, and `hic` with its extras in `packages` |
 | | `~/.pi/agent/hic/` | the package, from [`/connect-pi.txt`](https://YOUR-SERVER/connect-pi.txt), and in `hic.json` this address and your answers. The package keeps its id of the computer in `state.json` |
+| | `~/.pi/agent/hic-agents/` and so on | the extras, a folder for each. They need `hic` beside them, in the same version |
 | | `~/.pi/agent/web-search.json` | the settings of pi-web-access, if the script installed it and there were none |
 | opencode | `~/.local/share/opencode/YOUR-SERVER.key` | the key, readable only by you |
 | | `~/.config/opencode/opencode.json` (or `.jsonc`) | the models, as `YOUR-SERVER` under `provider`; `model`, only when asked for |
@@ -248,7 +258,8 @@ On Windows `~` is your user folder. `PI_CODING_AGENT_DIR` and `XDG_CONFIG_HOME` 
 - It only asks for a key when there is none, or when the one that is there was deleted or switched off.
 - To put in another key although the old one works, set `NEW_KEY=1`: `curl -fsSL https://YOUR-SERVER/connect.sh | NEW_KEY=1 bash`,
   or in PowerShell `$env:NEW_KEY=1; irm https://YOUR-SERVER/connect.ps1 | iex` (it holds until the window is closed).
-- An update brings the package too. If you had said no to it, or took it out with `pi remove`, it asks again, with no selected.
+- An update brings the package too, and exactly the extras that you have; add or remove some with Change, or remove one with `pi remove ~/.pi/agent/hic-todos`, for example. Before 1.22.0
+  everything was one package: then you get all extras. If you had said no to it, or took it out with `pi remove`, it asks again, with no selected.
 - The model an agent begins with stays, unless you choose another with Change. If it was one from here that isn't available any more, the
   script says so and suggests one that is.
 - It says what changed, for example `context 204,800 → 307,200`, and replaces only its own entries. When nothing changed it
@@ -271,7 +282,7 @@ On Windows `~` is your user folder. `PI_CODING_AGENT_DIR` and `XDG_CONFIG_HOME` 
 | macOS, Linux | `curl -fsSL https://YOUR-SERVER/connect.sh \| REMOVE=1 bash` |
 | Windows, in PowerShell | `$env:REMOVE=1; irm https://YOUR-SERVER/connect.ps1 \| iex` |
 
-It first shows what would go, and asks once: the models, the key, the package, the first and small model if they're from here, and
+It first shows what would go, and asks once: the models, the key, the package with its extras, the first and small model if they're from here, and
 the script's older copies that have a key in them. All else in the files stays as it is, to the last space, and so do your sessions.
 In a file with comments it changes nothing and says what to take out. It needs no key and no models. pi-web-access stays, with the
 line that removes it. Then delete the key in **Settings > API keys**: until then it goes on working.

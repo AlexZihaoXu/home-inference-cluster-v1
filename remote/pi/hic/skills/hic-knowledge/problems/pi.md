@@ -29,11 +29,12 @@ The setup command is in HIC under Settings, API keys, "Set up a coding agent". T
 
 `agent`, `workflow`, `monitor`, `artifact` or `notify` isn't there:
 
-1. The HIC package is missing or old: run "Update", choose Yes if it asks "Follow pi from HIC?", then `/reload`.
-2. It was turned off in `~/.pi/agent/hic/state.json`: `"helpers": false`, `"workflows": false` or `"background": false`. Workflows need helpers. Take it out, then `/reload`.
-3. "Helpers of HIC are off", "Workflows of HIC are off", "Commands in the background are off": another package has a tool of the same name. To use HIC's, remove that package.
-4. "Workflows are off: they don't work with this version of pi": `agent` still works. Try a newer pi.
-5. Only `artifact` and `notify` are missing: pi has no valid setup for HIC. Run "Update".
+1. That extra isn't installed. Each has a folder in `~/.pi/agent/`: `hic-agents` (`agent`, `workflow`), `hic-background` (`monitor`), `hic-artifacts`, `hic-notify`, `hic-todos`. If the user wants it: run the setup command again, choose "Change", switch it on, then `/reload`.
+2. The HIC package is missing or old: run "Update", choose Yes if it asks "Follow pi from HIC?", then `/reload`.
+3. It was turned off in `~/.pi/agent/hic/state.json`: `"helpers": false`, `"workflows": false` or `"background": false`. Workflows need helpers. Take it out, then `/reload`.
+4. "Helpers of HIC are off", "Workflows of HIC are off", "Commands in the background are off": another package has a tool of the same name. To use HIC's, remove that package.
+5. "Workflows are off: they don't work with this version of pi": `agent` still works. Try a newer pi.
+6. Only `artifact` and `notify` are missing: pi has no valid setup for HIC. Run "Update".
 6. `pi -p` and JSON mode have no helpers, workflows or background commands.
 
 Web search comes from another package, which the setup script offers.
