@@ -1,6 +1,6 @@
 # Subagents
 
-For pi with the package `hic-core` (1.15.0 and newer) and its extra **Subagents** (`hic-subagents`, a package of its own since 1.22.0), whether a session is shared with HIC or not. pi can give a piece of work to a subagent: another
+For pi with the package `hic-core` (1.15.0 and newer) and its extra **Subagents** (`hic-subagents`, a package of its own since 1.22.0), with remote control or without. pi can give a piece of work to a subagent: another
 agent, mostly with a fresh context, which works on its own and gives back only its answer. A search through hundreds of files then costs the main
 conversation a few lines instead of all that was read.
 
@@ -11,7 +11,7 @@ it: "use three subagents to look through the logs of these services".
   one of HIC's models how many tokens a second it writes, on average. `ctrl+o` opens its last steps and its whole answer.
 - **`/ps`** lists the subagents beside the commands in the background. Enter shows what one did, `x` twice stops it, `m` writes to it. While some work, the status line
   has `2 running`.
-- **On HIC's Code page,** in a shared session: the same, live ([remote-sessions.md](remote-sessions.md)).
+- **On HIC's Code page,** with remote control: the same, live ([remote-sessions.md](remote-sessions.md)).
 - **3 work at once,** the rest wait for their turn, in order. [You can change that number](#at-once). Up to 20 can work or wait.
 - **In the background,** if pi wants to go on meanwhile: it's told when a subagent is done, as with a command.
 - **Writing a message** while pi waits for a subagent lets go of it, so pi reads your message at once. The subagent goes on in the background.

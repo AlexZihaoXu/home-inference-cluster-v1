@@ -90,7 +90,7 @@ test("who can use pi is said where it matters", () => {
 
 test("/hic: how many subagents work at once, and the question for another number", () => {
   const d = look.hicDialog({ provider: host, shared: false, up: false, pages: 0, ms: undefined, helpers: 3 });
-  expect([look.plainText(d.body).split("\n").at(-1), d.choices.map((c) => c.value)]).toEqual(["Subagents     3 work at once", ["share", "helpers", "remove"]]);
+  expect([look.plainText(d.body).split("\n").at(-1), d.choices.map((c) => c.value)]).toEqual(["Subagents       3 work at once", ["share", "helpers", "remove"]]);
   expect(look.hicDialog({ provider: host, shared: false, up: false, pages: 0, ms: undefined }).choices.map((c) => c.value)).toEqual(["share", "remove"]);
   expect(look.helpersDialog(6, 8).choices.map((c) => c.label)).toEqual(["1", "2", "3 (usual)", "4", "5", "6 (now)", "7", "8"]);
   expect([look.helpersSet(6), look.helpersSet(1), look.helpersNumber(8)].map(look.plainText)).toEqual(["✓ 6 subagents work at once now\n  Change it with /hic subagents", "✓ 1 subagent works at once now\n  Change it with /hic subagents", "✗ Choose a number from 1 to 8, such as /hic subagents 6"]);

@@ -25,7 +25,7 @@ const named = (name: string, value: string, role: Role = "text"): Row => ({ name
 
 export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
-// ---- that it's shared: whether it's on, which session, how far HIC is ----
+// ---- remote control: whether it's on, which session, how far HIC is ----
 
 /** From here on a reply feels late. */
 const FAR_MS = 300;
@@ -75,7 +75,7 @@ export const psTitle = ({ commands, helpers, jobs }: Can): Block => [title(jobs 
 export const nothingRuns = ({ commands }: Can): Block => [...psTitle({ commands, helpers: false }), null, muted("Nothing was started in the background in this session.")];
 /** What the two commands say about themselves. */
 export const aboutPs = ({ commands, helpers, jobs }: Can): string => (jobs ? `${commands ? "Commands in the background, subagents" : "Subagents"}, workflows and scheduled jobs: see what they do, write to a subagent, stop them` : !helpers ? "Commands in the background: see what they write, stop them" : `${commands ? "Commands in the background, subagents" : "Subagents"} and workflows: see what they do, write to a subagent, stop them`);
-export const aboutHic = (helpers: boolean): string => `HIC on this computer: sharing, ${helpers ? "how many subagents work at once, " : ""}remove`;
+export const aboutHic = (helpers: boolean): string => `HIC on this computer: remote control, ${helpers ? "how many subagents work at once, " : ""}remove`;
 export const noOutput = (): Block => [muted("It has written nothing yet.")];
 export const problem = (s: string): Block => [failed(s)];
 /** A step of a tool that only the model reads: its name with a word or two, and what it gave. */
@@ -96,10 +96,10 @@ export const sharing = (address: string, name: string): Block => [
   muted("Whoever is signed in to HIC as you can use pi here"),
 ];
 export const notReached = (): Block => [notNow("HIC can't be reached right now"), muted("The session shows there as soon as it can. Stop with /remote-control-off")];
-export const stopped = (): Block => [done("This session isn't shared any more")];
-export const stoppedThere = (): Block => [done("Sharing was stopped from HIC"), muted("Share it again with /remote-control")];
-export const notShared = (): Block => [muted("This session isn't shared. Share it with /remote-control")];
-export const otherPerson = (name: string): Block => [notNow(`This session isn't shared any more: the key in pi is ${name ? `${name}'s` : "someone else's"} now`), muted("To share it there, use /remote-control")];
+export const stopped = (): Block => [done("Remote control is off for this session")];
+export const stoppedThere = (): Block => [done("Remote control was turned off from HIC"), muted("Turn it on again with /remote-control")];
+export const notShared = (): Block => [muted("Remote control isn't on for this session. Turn it on with /remote-control")];
+export const otherPerson = (name: string): Block => [notNow(`Remote control is off for this session: the key in pi is ${name ? `${name}'s` : "someone else's"} now`), muted("To turn it on there, use /remote-control")];
 export const removedElsewhere = (): Block => [done("HIC was removed from pi"), muted("Finish with /reload")];
 
 // ---- what didn't work ----
@@ -107,15 +107,15 @@ export const removedElsewhere = (): Block => [done("HIC was removed from pi"), m
 export const notSetUp = (): Block => [failed("HIC isn't set up in this pi"), muted("Run the setup script from HIC, under Settings > API keys")];
 export const noKey = (provider: string): Block => [failed(`There is no API key for ${provider}`), muted("Make one in HIC under Settings > API keys, then run the script there")];
 export const otherServer = (provider: string): Block => [failed(`The key in pi is for another address than ${provider}`), muted("Nothing was sent. The setup script from HIC repairs it")];
-export const cantWrite = (file: string, what = "Sharing"): Block => [failed(`${what} needs to write a file and can't`), dim(file)];
+export const cantWrite = (file: string, what = "Remote control"): Block => [failed(`${what} needs to write a file and can't`), dim(file)];
 export function refused(code: string): Block {
   switch (code) {
     case "key": return [failed("HIC doesn't take this API key any more"), muted("Make a new one under Settings > API keys, then run the script there")];
     case "version": return [failed("This package is too old for HIC"), muted("The setup script from HIC updates it")];
-    case "limit": return [failed("Too many sessions are shared already"), muted("Stop sharing another one, then /remote-control")];
-    case "busy": return [failed("Another pi has this session open and shares it now"), muted("To share it from here again, use /remote-control")];
+    case "limit": return [failed("Remote control is on for too many sessions already"), muted("Turn it off in another one, then use /remote-control here")];
+    case "busy": return [failed("Another pi has this session open, with remote control"), muted("To take it over here again, use /remote-control")];
     case "off": return stoppedThere();
-    default: return [failed("HIC doesn't share sessions right now"), muted("Try again later with /remote-control")];
+    default: return [failed("HIC has no remote control right now"), muted("Try again later with /remote-control")];
   }
 }
 
@@ -137,11 +137,11 @@ export function hicDialog(s: { provider: string; shared: boolean; up: boolean; p
     body: [
       title("HIC on this computer"), null,
       named("Server", `${s.provider}${s.up && s.ms !== undefined ? `, ${Math.max(1, Math.round(s.ms))} ms away` : ""}`),
-      named("This session", !s.shared ? "Not shared" : !s.up ? "Shared, not connected" : s.pages > 0 ? `Shared, ${many(s.pages, "viewer")}` : "Shared"),
+      named("Remote control", !s.shared ? "off" : !s.up ? "on, not connected" : s.pages > 0 ? `on, ${many(s.pages, "viewer")}` : "on"),
       ...(s.helpers ? [named("Subagents", `${s.helpers} work at once`)] : []),
       ...(s.shared ? [null, muted("Whoever is signed in to HIC as you can use pi here.")] : []),
     ],
-    choices: [s.shared ? { value: "stop", label: "Stop sharing this session" } : { value: "share", label: "Share this session" }, ...(s.helpers ? [{ value: "helpers" as const, label: "Change how many subagents work at once" }] : []), { value: "remove", label: "Remove HIC from pi" }],
+    choices: [s.shared ? { value: "stop", label: "Turn off remote control" } : { value: "share", label: "Turn on remote control for this session" }, ...(s.helpers ? [{ value: "helpers" as const, label: "Change how many subagents work at once" }] : []), { value: "remove", label: "Remove HIC from pi" }],
   };
 }
 
@@ -171,14 +171,14 @@ export function removeDialog(plan: Plan): Dialog<RemoveChoice> {
     choices: [
       { value: "all", label: copies ? "Remove HIC and the copies" : "Remove HIC" },
       ...(copies ? [{ value: "keep-copies" as const, label: "Remove HIC, keep the copies" }] : []),
-      { value: "plugin", label: "Remove only sharing, keep the models" },
+      { value: "plugin", label: "Remove only the packages, keep the models" },
       { value: "no", label: "Keep everything" },
     ],
   };
 }
 /** After it: what there is left to do, most important first. */
 export function removed(plan: Plan, only: "all" | "plugin", problems: readonly string[], keptCopies: boolean): Block {
-  const out: Block = [problems.length > 0 ? failed("HIC is only partly removed from pi") : done(only === "all" ? "HIC is removed from pi" : "Sharing is removed from pi, the models stay")];
+  const out: Block = [problems.length > 0 ? failed("HIC is only partly removed from pi") : done(only === "all" ? "HIC is removed from pi" : "The packages are removed from pi, the models stay")];
   for (const p of problems) out.push(text(p));
   for (const f of plan.files) if (f.byHand && (only === "all" || f.plugin)) out.push(text(`${f.short} ${f.byHand}, so it was left as it is. Take out ${f.short.endsWith("settings.json") ? (only === "all" ? f.what : f.plugin!).join(", ") : `"${plan.setup?.provider}"`} there`));
   if (only === "all") {

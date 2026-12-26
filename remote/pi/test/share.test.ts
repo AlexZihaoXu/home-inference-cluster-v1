@@ -295,7 +295,7 @@ test("what was shared is remembered until somebody stops it, and only for the sa
   computer.keep({ id: "s1", server: server.address, person: "somebody-else" });
   const other = share({ again: true });
   while (!other.did.includes("ended")) await sleep(5);
-  expect([other.s.up, other.seen.at(-1), was()]).toEqual([false, "○ This session isn't shared any more: the key in pi is Sam's now\n  To share it there, use /remote-control", undefined]);
+  expect([other.s.up, other.seen.at(-1), was()]).toEqual([false, "○ Remote control is off for this session: the key in pi is Sam's now\n  To turn it on there, use /remote-control", undefined]);
   // Stopped on the page.
   const last = share();
   while (!last.s.up) await sleep(5);

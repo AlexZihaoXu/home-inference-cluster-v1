@@ -206,8 +206,8 @@ A script adds the models here to [pi](https://pi.dev) or [opencode](https://open
 takes it out again. It asks for a key, shows which models there are with their context, and asks which of the two to set up and
 which model to begin with. For pi it asks two things more:
 
-- **Follow pi from HIC?** Yes installs the package `hic-core`, which adds `/remote-control` to pi: it shows a session on the Code page. Nothing
-  is shared before you type it. [remote-sessions.md](remote-sessions.md) says how it works. Then it asks **which extras** you want. All are chosen at first, and
+- **Follow pi from HIC?** Yes installs the package `hic-core`, which adds `/remote-control` to pi: it shows a session on the Code page. HIC sees
+  nothing of a session before you type it. [remote-sessions.md](remote-sessions.md) says how it works. Then it asks **which extras** you want. All are chosen at first, and
   each is a small package of its own beside `hic-core`:
 
   | Extra | Package | |
@@ -244,7 +244,7 @@ the script shows what to add.
 | | `~/.pi/agent/models.json` | the models, as `YOUR-SERVER` under `providers` |
 | | `~/.pi/agent/settings.json` | `defaultProvider` and `defaultModel`, only when asked for, and `hic-core` with its extras in `packages` |
 | | `~/.pi/agent/hic-core/` | the package, from [`/connect-pi.txt`](https://YOUR-SERVER/connect-pi.txt), and in `hic.json` this address and your answers |
-| | `~/.pi/agent/hic/state.json` | what the package itself keeps: its id of the computer, which sessions are shared, a few switches |
+| | `~/.pi/agent/hic/state.json` | what the package itself keeps: its id of the computer, which sessions have remote control, a few switches |
 | | `~/.pi/agent/hic-subagents/` and so on | the extras, a folder for each. They need `hic-core` beside them, in the same version |
 | | `~/.pi/agent/web-search.json` | the settings of pi-web-access, if the script installed it and there were none |
 | opencode | `~/.local/share/opencode/YOUR-SERVER.key` | the key, readable only by you |

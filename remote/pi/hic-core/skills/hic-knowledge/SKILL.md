@@ -28,7 +28,7 @@ One page mostly answers a whole question. Choose it here and read it; the paths 
 - `pi/subagents-and-workflows.md`: Subagents in pi: when to use them, fresh or branch, workflows, how many at once, kinds, stopping.
 - `pi/tools-and-commands.md`: HIC's tools in pi: background commands, watching logs with monitor, notify, artifacts; missing tools, / commands, limits.
 - `problems/chat.md`: No answer, waiting, cut off, files, broken links, signing in, the Code page and missing notifications.
-- `problems/pi.md`: Setup script, 401, missing tools or models, RC OFFLINE, sharing, subagents, long conversations, opencode.
+- `problems/pi.md`: Setup script, 401, missing tools or models, RC OFFLINE, remote control, subagents, long conversations, opencode.
 
 Not sure which one? Search all of them, with one or two plain words:
 

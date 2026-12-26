@@ -419,9 +419,9 @@
   }
  ],
  "commands": {
-  "remote-control": "Share this session with HIC, to follow it and reply from there: /remote-control [session name]",
-  "remote-control-off": "Stop sharing this session with HIC",
-  "hic": "HIC on this computer: sharing, how many subagents work at once, remove",
+  "remote-control": "Remote control of this session, to follow it on HIC and reply from there: /remote-control [session name]",
+  "remote-control-off": "Turn off remote control of this session",
+  "hic": "HIC on this computer: remote control, how many subagents work at once, remove",
   "ps": "Commands in the background, subagents, workflows and scheduled jobs: see what they do, write to a subagent, stop them"
  }
 }

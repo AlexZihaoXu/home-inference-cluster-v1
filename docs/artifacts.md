@@ -79,7 +79,7 @@ Share, on an open artifact and in the menu of the list, makes a link: for anyone
 
 - What a model wrote is never served as a page: the text only goes out as JSON. The page shows HTML in the same closed frame as a chat's HTML files, without access to HIC.
 - pi publishes only files inside the session's folder, never files for passwords or keys (`.env`, …). What looks like a password or key inside a text becomes `[hidden]`, and pi is told. `get` never overwrites a file.
-- pi's tool is only there with a key from HIC's setup script. Sharing the session isn't needed for it.
+- pi's tool is only there with a key from HIC's setup script. Remote control isn't needed for it.
 
 ## Deleting
 

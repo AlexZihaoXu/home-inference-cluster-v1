@@ -13,7 +13,7 @@ In the web chat, "Waiting for its turn…" means that others are writing, "In li
 
 ## The numbers in pi and on the Code page
 
-In pi they are at the right end of the first line below the editor, also when the session isn't shared. On the Code page they are above the reply box. Example:
+In pi they are at the right end of the first line below the editor, also without remote control. On the Code page they are above the reply box. Example:
 
 `62 tok/s  450 W  78°C  ▌▌▌▌ 1/4 slots`
 

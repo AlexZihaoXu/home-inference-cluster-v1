@@ -290,7 +290,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   // ---- commands ----
 
   pi.registerCommand("remote-control", {
-    description: "Share this session with HIC, to follow it and reply from there: /remote-control [session name]",
+    description: "Remote control of this session, to follow it on HIC and reply from there: /remote-control [session name]",
     handler: async (args: string, c: ExtensionCommandContext) => {
       ctx = c;
       if (gone()) return;
@@ -302,7 +302,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     },
   });
   pi.registerCommand("remote-control-off", {
-    description: "Stop sharing this session with HIC",
+    description: "Turn off remote control of this session",
     handler: async (_args: string, c: ExtensionCommandContext) => {
       ctx = c;
       if (gone()) return;

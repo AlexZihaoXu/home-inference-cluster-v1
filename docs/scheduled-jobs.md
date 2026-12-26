@@ -1,6 +1,6 @@
 # Scheduled jobs
 
-For pi with the package `hic-core` (1.23.0 and newer) and its extras **Scheduled jobs** (`hic-cron`) and **Subagents** (`hic-subagents`), whether a session is shared with HIC or not. pi can check something at set times or every few minutes, and only comes back to
+For pi with the package `hic-core` (1.23.0 and newer) and its extras **Scheduled jobs** (`hic-cron`) and **Subagents** (`hic-subagents`), with remote control or without. pi can check something at set times or every few minutes, and only comes back to
 your conversation when there is something to do.
 
 Ask for it in your own words:
@@ -40,7 +40,7 @@ runs once as soon as it's back. `/new` ends them. A run that `/reload` interrupt
 ## See and stop them
 
 - **`/ps`** in pi lists the jobs with their next run and how the last one ended. `x` twice removes one, with the run that is at work.
-- **On HIC's Code page,** in a shared session, they're under **Activities**, with commands and subagents. HIC keeps none of it.
+- **On HIC's Code page,** with remote control, they're under **Activities**, with commands and subagents. HIC keeps none of it.
 - Or tell pi: "stop the job for pull request 42".
 
 ## The note

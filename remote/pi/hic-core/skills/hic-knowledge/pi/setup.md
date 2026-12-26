@@ -38,7 +38,7 @@ The script also asks for a new key by itself if HIC no longer accepts the old on
 
 ## Remove (uninstall)
 
-- **Only from pi:** type `/hic remove` in pi. It can also remove just the package ("Remove only sharing, keep the models"). It works without the server too.
+- **Only from pi:** type `/hic remove` in pi. It can also remove just the packages ("Remove only the packages, keep the models"). It works without the server too.
 - **From pi and opencode:** run the setup command again and choose **Remove HIC**, or directly:
   - macOS, Linux: `curl -fsSL https://YOUR-SERVER/connect.sh | REMOVE=1 bash`
   - Windows: `$env:REMOVE=1; irm https://YOUR-SERVER/connect.ps1 | iex`

@@ -52,7 +52,7 @@ A server uses either passwords or Google.
 
 - A session is missing: type `/remote-control` in pi. The API key in pi must belong to this account.
 - "The connection to … is gone": the computer sleeps or is offline.
-- "pi was closed on …": open the session again there (`pi -r`). It is shared again by itself.
+- "pi was closed on …": open the session again there (`pi -r`). Its remote control is on again by itself.
 - "This may not have arrived": look at the conversation before sending again.
 - "update HIC on …": run the command in Settings, API keys there again, choose "Update", then `/reload` in pi.
 - "This file isn't shown here, as it may hold passwords or keys": open it on the computer.

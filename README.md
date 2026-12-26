@@ -30,7 +30,7 @@ HIC (Home Inference Cluster) is a small **self-hosted platform for language mode
 | 🔌&nbsp;**API** | [OpenAI-compatible](docs/api.md), with personal keys. One command sets up pi or opencode. |
 | 📊&nbsp;**Usage** | Tokens, speed, cache and cost by day, chat and key, for yourself and, as an admin, for everyone. |
 | 🧩&nbsp;**Nodes** | Add, pause and [configure machines from the browser](docs/web-nodes.md). A watchdog stops the engine when memory runs low or it gets too hot. |
-| 🔒&nbsp;**Privacy** | Shared pi sessions are never stored. What you delete also goes [out of the backups](docs/web-backups.md). The model only looks into your other chats [when you allow it](docs/chat-search.md). |
+| 🔒&nbsp;**Privacy** | pi sessions with remote control are never stored. What you delete also goes [out of the backups](docs/web-backups.md). The model only looks into your other chats [when you allow it](docs/chat-search.md). |
 
 ## Screenshots
 
@@ -133,7 +133,7 @@ It listens on `127.0.0.1:8480` only, for a tunnel or a reverse proxy with HTTPS 
 > [!NOTE]
 > The container that reads aloud is built for ARM servers so far. On another machine its Dockerfile needs the matching packages first.
 
-**3. Your coding agent.** **Settings > API keys** in the web app has one command that sets up pi or opencode. In pi, `/remote-control` then shows the session on the Code page. Nothing is shared before you type it.
+**3. Your coding agent.** **Settings > API keys** in the web app has one command that sets up pi or opencode. In pi, `/remote-control` then shows the session on the Code page. HIC sees nothing of a session before you type it.
 
 > [!IMPORTANT]
 > Keep the nodes on a private network such as [Tailscale](https://tailscale.com). Only the web app should be reachable from outside, and only over HTTPS.

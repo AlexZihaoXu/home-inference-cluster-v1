@@ -58,7 +58,7 @@ Run the tests. Report only what fails.
 ## Seeing what they do
 
 - In pi: `ctrl+o` opens the steps in the conversation. Or `/ps`, then Enter.
-- On HIC's Code page, if the session is shared: "Activities" at the top right.
+- On HIC's Code page, if remote control is on: "Activities" at the top right.
 
 ## Writing to one
 

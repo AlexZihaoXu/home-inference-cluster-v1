@@ -1,7 +1,7 @@
 # The Code page: pi from the phone or browser
 Follow pi with /remote-control: what the Code page can do, RC ON and its colors, notifications.
 
-## Share a session
+## Turn on remote control
 
 1. In pi, on the computer, type `/remote-control`, or `/remote-control NAME` to name it. Only the user can type it.
 2. Open HIC and switch from Chat to **Code** at the top of the sidebar (address `/code`). It must be the HIC account that the API key in pi belongs to.
@@ -10,8 +10,8 @@ It needs HIC's package (`pi/setup.md`). pi must keep running.
 
 **Stop:** `/remote-control-off` in pi, or "Turn off remote control" in the session's menu in the list (right click or long press).
 
-- Nothing is shared before that command, and a session isn't shared by itself. Only `/new` in a shared session, typed in pi or on the Code page, goes on sharing: the new one is shared too, and the page goes there.
-- A shared session is shared again when it is reopened (`pi -r`, `pi -c`, `/resume`), until sharing is stopped.
+- HIC sees nothing of a session before that command, and it's never on by itself. Only `/new` in a session with remote control, typed in pi or on the Code page, takes it along: the new one has it too, and the page goes there.
+- It is on again when the session is reopened (`pi -r`, `pi -c`, `/resume`), until it's turned off.
 - At most 10 sessions of one person can be live at a time.
 
 ## What the page shows and does
@@ -22,11 +22,11 @@ It needs HIC's package (`pi/setup.md`). pi must keep running.
 - **Files along with a message:** up to 20, 30 MB together. They are saved in a temporary folder of the computer and cleared after about 3 days.
 - **Answer pi's questions** with buttons or own words.
 - **Commands:** `/compact`, `/thinking`, `/model`, `/name`, `/new`, and those of extensions, prompts and skills. Those that need pi's screen, such as `/resume`, `/reload`, `/ps` and `/hic`, only work in pi itself.
-- **Activities** (top right, once there are some): subagents, commands and scheduled jobs. Watch them, stop them, write to a subagent.
+- **Activities** (top right, once there are some): subagents, commands, monitors and scheduled jobs. Watch them, stop them, write to a subagent.
 - **Files** (top right): look at the session's folder, find files, see what pi changed, copy, download. It is read only. What is in password files such as `.env` isn't shown.
 - **Pictures** that pi looks at, such as a screenshot, appear in the conversation. `localhost:3000` on the computer doesn't open on the phone: ask pi for a screenshot or an artifact.
 
-## What sharing means
+## What remote control means
 
 - Only the owner sees their sessions, not admins.
 - Whoever is signed in to HIC as that person can run commands and change files on that computer. So sign out on other people's devices.
@@ -37,14 +37,14 @@ It needs HIC's package (`pi/setup.md`). pi must keep running.
 
 | Shown | Color | Meaning |
 |---|---|---|
-| `RC ON: name (32ms)` | green | Shared; the time is the way to HIC and back |
+| `RC ON: name (32ms)` | green | On; the time is the way to HIC and back |
 | the same with 300 ms or more, or `(no answer)` | yellow | Slow connection |
 | `RC CONNECTING` | yellow | Connecting |
 | `RC OFFLINE` | red | No connection for 30 seconds. pi keeps trying and goes on working |
 
-## Find a shared session again in pi
+## Find such a session again in pi
 
-In pi's list (`pi -r` or `/resume`), a session that was shared has `(remote 01234567-89ab)` behind its name, from 1.23.1. `pi --session 01234567-89ab` opens it directly. The gold color only means that it has a name. One that was shared before 1.23.1 gets the mark when it's opened and shared again.
+In pi's list (`pi -r` or `/resume`), a session that had remote control has `(remote 01234567-89ab)` behind its name, from 1.23.1. `pi --session 01234567-89ab` opens it directly. The gold color only means that it has a name. One that had it before 1.23.1 gets the mark when it's on again.
 
 ## Notifications
 
@@ -57,12 +57,12 @@ In pi's list (`pi -r` or `/resume`), a session that was shared has `(remote 0123
 | **Messages from pi** | pi sends one itself; just ask it to ("tell me when the tests pass") |
 
 - All three are on at first. "Show session names" is on too: turn it off to keep names off the lock screen.
-- Questions and finished work only come from shared sessions. Messages from pi also come without `/remote-control`.
+- Questions and finished work only come from sessions with remote control. Messages from pi also come without `/remote-control`.
 
 **None came?** Usual reasons:
 
 - The session was open and visible on some screen.
 - The work took less than a minute, even if it failed, or the user stopped pi.
 - pi had sent its own message less than a minute before.
-- The session isn't shared, or that kind is off.
+- Remote control isn't on for the session, or that kind is off.
 - The user is signed out on that device, or the browser or phone blocks notifications.

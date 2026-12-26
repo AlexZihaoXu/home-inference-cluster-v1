@@ -1,6 +1,6 @@
 # Workflows
 
-For pi with the package `hic-core` and its extra **Subagents** (`hic-subagents`), whether a session is shared with HIC or not. A workflow is a short script that pi writes itself. It gives work to
+For pi with the package `hic-core` and its extra **Subagents** (`hic-subagents`), with remote control or without. A workflow is a short script that pi writes itself. It gives work to
 several [subagents](subagents.md) in steps and makes one result of their answers: "review these four files, then have each finding checked by
 someone else, and give me only the confirmed ones".
 
@@ -33,7 +33,7 @@ writes: on average, without the time before an answer begins.
 - **In the conversation,** its step shows this live: what works now, and one line for what is over. `ctrl+o` opens the script and the whole tree.
 - **`/ps`,** then Enter on the workflow: the whole tree. Up and down go from subagent to subagent, Enter shows what one is doing or did, Escape goes back.
   `x` twice stops what is marked: one subagent, and the workflow goes on without its answer, or in the first line all of it.
-- **On HIC's Code page,** in a shared session: the same.
+- **On HIC's Code page,** with remote control: the same.
 - If pi runs in regular mode (`--tui-mode regular`), the live tree is above the editor instead of in the conversation.
 
 What each subagent did can be opened until pi closes, for the newest ones, 40 MB in all. After pi was closed the tree is still there, without the

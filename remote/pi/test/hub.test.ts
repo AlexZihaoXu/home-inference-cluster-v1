@@ -47,7 +47,7 @@ test("they find each other whichever comes first", async () => {
 
 test("the base alone: no tools, no /ps, nothing of the parts in /hic, and nothing goes wrong", async () => {
   const w = await pi(["hic-core"]);
-  expect([added(w), [...w.commands.keys()], w.notes, about(w, "hic")]).toEqual([[], ["remote-control", "remote-control-off", "hic"], [], "HIC on this computer: sharing, remove"]);
+  expect([added(w), [...w.commands.keys()], w.notes, about(w, "hic")]).toEqual([[], ["remote-control", "remote-control-off", "hic"], [], "HIC on this computer: remote control, remove"]);
   expect(w.commands.get("hic")!.getArgumentCompletions("").map((x: Json) => x.value)).toEqual(["remove"]);
   for (const e of ["input", "agent_start", "turn_end", "session_compact", "session_tree", "agent_settled"]) await w.emit(e, { source: "interactive", streamingBehavior: "steer", message: {} });
   await w.emit("before_agent_start", {});
@@ -64,7 +64,7 @@ test("each part alone with the base: its tools, task_stop by what there is, and 
   expect(stop(back)).toEqual(["Stop a command that runs in the background, with everything it started. Also ends a monitor.", 'The id of the background command or the monitor, for example "bg-1"']);
   expect(about(back, "ps")).toBe("Commands in the background: see what they write, stop them");
   expect(added(agents)).toEqual(["agent", "task_stop", "workflow"]);
-  expect([agents.tools.has("bash"), stop(agents), about(agents, "hic")]).toEqual([false, ["Stop a subagent or a workflow.", 'The id of what to stop, for example "a1" or "w1"'], "HIC on this computer: sharing, how many subagents work at once, remove"]);
+  expect([agents.tools.has("bash"), stop(agents), about(agents, "hic")]).toEqual([false, ["Stop a subagent or a workflow.", 'The id of what to stop, for example "a1" or "w1"'], "HIC on this computer: remote control, how many subagents work at once, remove"]);
   expect(about(agents, "ps")).toBe("Subagents and workflows: see what they do, write to a subagent, stop them");
   expect(agents.call("task_stop", { id: "bg-1" })).rejects.toThrow('There is no subagent or workflow "bg-1".');
   for (const [part, tools] of [["hic-todos", ["todo_write"]], ["hic-artifacts", ["artifact"]], ["hic-notify", ["notify", "notification_settings"]]] as const) {

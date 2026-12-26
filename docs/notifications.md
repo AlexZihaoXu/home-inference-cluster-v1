@@ -22,7 +22,7 @@ your devices, and at once. At first all three kinds and the names are on.
 - You stopped pi yourself, or it worked for less than a minute. The time it waited for your answers doesn't count as work.
 - pi goes on by itself within 5 seconds. You hear of it when all of it is done.
 - pi's agent sent you a message less than a minute before. One is enough.
-- The session isn't shared with HIC. The first two kinds need `/remote-control` ([remote-sessions.md](remote-sessions.md)); a message from the
+- Remote control isn't on for the session. The first two kinds need `/remote-control` ([remote-sessions.md](remote-sessions.md)); a message from the
   agent comes from every session of a pi that is set up with your key.
 - You signed out on that device, or weren't in HIC there for 30 days. **A device gets notifications as long as you're signed in on it.** Turn them on
   again there.
@@ -95,7 +95,7 @@ site. `tag` is one for each session and kind.
 | `pi_done` | pi is done, or: pi stopped with an error | *session or folder* / the same | 24 h | normal |
 | `pi_message` | pi / *the message* | *session or folder* / *the message* | 4 h | normal |
 
-**When.** The hub tells `turns.ts` each state of a shared session, and once a second it's looked whether something is due. A question is due 10 s after it came up, an end
+**When.** The hub tells `turns.ts` each state of a session with remote control, and once a second it's looked whether something is due. A question is due 10 s after it came up, an end
 5 s after it. All of it is in memory. A question is known by when it came up, so a connection that broke off and is back causes nothing twice. After a restart of the server a session's
 work until then counts, and a question that is open already isn't told, as it probably was before.
 

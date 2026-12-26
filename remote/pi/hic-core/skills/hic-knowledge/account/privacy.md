@@ -11,7 +11,7 @@ The models run on HIC's own machines. HIC sends conversations to no AI company s
 | Incognito chats | on the server while in use, deleted 10 minutes after the last use (whoever runs the server can change that). Never in a backup |
 | Artifacts | until deleted, with the newest 200 versions |
 | API and pi | the server stores no prompts and no answers, only numbers: when, whose key, model, tokens, times, result. These have no end date |
-| Shared pi sessions | they pass through the server and aren't stored. It keeps only name, folder, computer and dates, for at most 200 sessions of a person |
+| pi sessions with remote control | they pass through the server and aren't stored. It keeps only name, folder, computer and dates, for at most 200 sessions of a person |
 | Notifications | the text isn't stored on the server |
 | Python, read aloud | run on HIC's own server, without internet, and keep nothing themselves |
 
@@ -34,7 +34,7 @@ Backups, if they are set up, are made daily. One for each of the last 7 days and
 - **Other people** see nothing, except what is shared by a link. Only the user can share; links that the model makes to download a file work for nobody else.
 - **Admins** see: name, address, role, last visit, names of API keys and their last 4 characters, usage, kWh, and each request in numbers. HIC shows them no chats, titles, files, artifacts or pi sessions of others.
 - **But:** on a server with passwords, an admin can set a new temporary password and sign in with it as that person. The person would notice: the old password stops working and all devices are signed out. With Google sign-in that isn't possible.
-- **Whoever runs the server** controls the machine and could read all that is stored, backups too. They could also use pi on a computer that shares a session.
+- **Whoever runs the server** controls the machine and could read all that is stored, backups too. They could also use pi on a computer with a session that has remote control.
 - **The model in the web chat** can search the person's other chats only after they allow it. It never finds incognito chats.
 
 ## What leaves HIC
@@ -44,8 +44,8 @@ Backups, if they are set up, are made daily. One for each of the last 7 days and
 - **Google sign-in,** if the server uses it: Google knows who signed in.
 - **pi** itself runs on the user's computer. What its web tools or other providers send doesn't go through HIC.
 
-## Sharing pi with /remote-control
+## pi's remote control
 
-- Nothing is shared before `/remote-control` is on.
+- HIC sees nothing of a session before `/remote-control` is on.
 - Common forms of passwords and keys become `[hidden]` before anything leaves the computer. **Not all are recognized.** Files such as `.env` aren't shown.
 - Whoever is signed in as the user can then use pi on that computer. Sign out on devices of others.

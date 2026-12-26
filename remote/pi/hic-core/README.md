@@ -1,19 +1,19 @@
 # hic-core: a pi session on HIC's page
 
-A package for [pi](https://pi.dev). `/remote-control [name]` shares the open session with HIC, where its owner sees it live and can reply;
-`/remote-control-off` stops it. `/hic` has the rest, also taking all of HIC out of pi again. The rules, the protocol and how it looks: `docs/remote-sessions.md`.
+A package for [pi](https://pi.dev). `/remote-control [name]` turns on remote control for the open session: it's on HIC then, where its owner sees it live and can reply;
+`/remote-control-off` turns it off. `/hic` has the rest, also taking all of HIC out of pi again. The rules, the protocol and how it looks: `docs/remote-sessions.md`.
 
-**A connection that is open without sharing:** while one of HIC's models is chosen, pi's line below the editor shows how busy the server is. For that, pi in the terminal keeps one connection to HIC open
-(`GET /v1/remote/load`, with the key that is in pi for HIC anyway), also when the session isn't shared. It only brings numbers: the power, the temperature, the slots and how many requests there are. pi sends
-nothing over it, neither about the session nor about the computer. It's closed with another provider's model, when the session is shared (then the numbers come with that), and when pi ends.
+**A connection that is open without remote control:** while one of HIC's models is chosen, pi's line below the editor shows how busy the server is. For that, pi in the terminal keeps one connection to HIC open
+(`GET /v1/remote/load`, with the key that is in pi for HIC anyway), also without remote control. It only brings numbers: the power, the temperature, the slots and how many requests there are. pi sends
+nothing over it, neither about the session nor about the computer. It's closed with another provider's model, with remote control (then the numbers come with that), and when pi ends.
 
 The setup script (`web/server/src/connect/`) gets these files from the server as one text and puts them into `<pi's agent folder>/hic-core/`, adds a `hic.json` with `{"provider": "HOST", "address": "https://HOST"}` and
-enters the folder in pi's `settings.json`. What the package keeps is not there but in `<pi's agent folder>/hic/state.json`: this computer's id and which sessions are shared. `test/` stays here.
+enters the folder in pi's `settings.json`. What the package keeps is not there but in `<pi's agent folder>/hic/state.json`: this computer's id and which sessions have remote control. `test/` stays here.
 
 | File | |
 |---|---|
 | `src/index.ts` | pi's events and commands |
-| `src/share.ts` | one shared session: what the server says is done here |
+| `src/share.ts` | one session with remote control, `shared` in the code: what the server says is done here |
 | `src/link.ts` | the connection: comes back, keeps to the limits, never blocks |
 | `src/feed.ts`, `items.ts` | what pages are told, from pi's session file and its events with one mapping |
 | `src/threads.ts`, `provider.ts` | requests to HIC's models: only what's new in a conversation, packed ([the API](../../docs/api.md#10-sending-only-whats-new)) |
@@ -30,9 +30,9 @@ enters the folder in pi's `settings.json`. What the package keeps is not there b
 | `src/find.ts`, `ignore.ts` | finding files of that folder by a part of their name; and what `.gitignore` leaves out |
 | `src/secrets.ts` | hides passwords and keys, also in a text that is still written |
 | `src/questions.ts` | dialogs of extensions, answered in pi or in HIC |
-| `src/computer.ts` | what is kept on the computer: its id, which sessions are shared, how many subagents work at once, and a switch for `threads.ts` |
-| `src/footer.ts` | what is changed in pi's own lines below the editor: that the session is shared, how the server is doing, the model's name |
-| `src/load.ts` | how the server is doing: over the connection of a shared session, or a stream of its own |
+| `src/computer.ts` | what is kept on the computer: its id, which sessions have remote control, how many subagents work at once, and a switch for `threads.ts` |
+| `src/footer.ts` | what is changed in pi's own lines below the editor: that remote control is on, how the server is doing, the model's name |
+| `src/load.ts` | how the server is doing: over the connection of a session with remote control, or a stream of its own |
 | `src/glide.ts` | numbers that go to their new value instead of jumping |
 | `src/look.ts`, `view.ts` | every text in the terminal but those of one part, and its drawing in pi's colors |
 | `src/remove.ts`, `json.ts`, `remove.mjs` | taking it out, from pi and from a command line |

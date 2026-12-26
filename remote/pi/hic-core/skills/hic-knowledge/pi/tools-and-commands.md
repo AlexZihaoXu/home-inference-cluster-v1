@@ -19,7 +19,7 @@ They come with extras of the package `hic-core`, which the user chose at the set
 | Reach the user on their phone or other devices | `notify` |
 | See which notifications are on, and on how many devices | `notification_settings` |
 
-How to use them well: skills `background-commands`, `subagents`, `scheduled-jobs`, `artifacts`. Sharing and removing: skill `hic`. More on subagents: `pi/subagents-and-workflows.md`.
+How to use them well: skills `background-commands`, `subagents`, `scheduled-jobs`, `artifacts`. Remote control and removing: skill `hic`. More on subagents: `pi/subagents-and-workflows.md`.
 
 ## Good to know about each
 
@@ -54,10 +54,10 @@ The user types these in pi; the model can't.
 
 | Command | Does |
 |---|---|
-| `/remote-control` or `/remote-control NAME` | Shares this session on HIC's Code page |
-| `/remote-control-off` | Stops sharing it |
+| `/remote-control` or `/remote-control NAME` | Turns on remote control: this session is on HIC's Code page |
+| `/remote-control-off` | Turns it off |
 | `/ps` | Commands, monitors, subagents, workflows, as far as those extras are there: Enter opens, `x` twice stops, `m` writes to a subagent |
-| `/hic` | Server, sharing, number of subagents, remove |
+| `/hic` | Server, remote control, number of subagents, remove |
 | `/hic subagents 6` | Sets how many subagents work at once (1 to 8, at first 3) |
 | `/hic remove` | Removes HIC from pi (not from opencode) |
 

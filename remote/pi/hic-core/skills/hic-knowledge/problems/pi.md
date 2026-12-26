@@ -1,5 +1,5 @@
 # Problems with pi and opencode
-Setup script, 401, missing tools or models, RC OFFLINE, sharing, subagents, long conversations, opencode.
+Setup script, 401, missing tools or models, RC OFFLINE, remote control, subagents, long conversations, opencode.
 
 The setup command is in HIC under Settings, API keys, "Set up a coding agent". To repair or update, run it again, choose "Update", then type `/reload` in pi. Nothing updates itself.
 
@@ -39,14 +39,14 @@ The setup command is in HIC under Settings, API keys, "Set up a coding agent". T
 
 Web search comes from another package, which the setup script offers.
 
-## Sharing and RC OFFLINE
+## Remote control and RC OFFLINE
 
 - `RC OFFLINE`: no connection to HIC for 30 seconds. pi goes on working and keeps trying.
-- The session isn't on the Code page: type `/remote-control`. A session isn't shared by itself, except after `/new` in a shared one. The browser must use the account of the API key in pi.
-- "Too many sessions are shared already": 10 at most. Type `/remote-control-off` in one, then `/remote-control` here.
-- "Another pi has this session open and shares it now": use that one, or type `/remote-control` here to take it over.
+- The session isn't on the Code page: type `/remote-control`. It's never on by itself, except after `/new` in a session that has it. The browser must use the account of the API key in pi.
+- "Remote control is on for too many sessions already": 10 at most. Type `/remote-control-off` in one, then `/remote-control` here.
+- "Another pi has this session open, with remote control": use that one, or type `/remote-control` here to take it over.
 - "This package is too old for HIC", "HIC doesn't take this API key any more": run "Update", then `/reload`.
-- No notification: turn on Settings, Notifications, "This device" on each device and share the session. None comes while the user is at it on a screen (mouse, key or touch in the last 2 minutes) unless they ask pi for one, or for work under a minute, also if it failed.
+- No notification: turn on Settings, Notifications, "This device" on each device, and `/remote-control` for the session. None comes while the user is at it on a screen (mouse, key or touch in the last 2 minutes) unless they ask pi for one, or for work under a minute, also if it failed.
 
 ## Long conversations
 

@@ -46,7 +46,7 @@ const NOT_SENT: Record<string, string> = {
   failed: "none of the user's devices could be reached",
 };
 const KINDS: Record<string, string> = {
-  pi_question: "When pi asks a question or for permission, in a session shared with HIC", pi_done: "When pi is done after a minute or more, or stopped with an error, in a session shared with HIC", pi_message: "Your own messages, with notify",
+  pi_question: "When pi asks a question or for permission, in a session with remote control", pi_done: "When pi is done after a minute or more, or stopped with an error, in a session with remote control", pi_message: "Your own messages, with notify",
 };
 
 const VERSION = versionOf(import.meta.url);

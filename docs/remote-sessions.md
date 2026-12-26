@@ -6,31 +6,31 @@ any device where they're signed in, and they can reply from there. Three parts: 
 
 ## Rules
 
-1. **Installed isn't shared.** A session is shared only after `/remote-control`, and pi's status line shows it the whole time. One that was
-   shared when pi closed is shared again when it's opened again, until somebody stops it.
+1. **Installed isn't on.** Remote control is on for a session only after `/remote-control`, and pi's status line shows it the whole time. If it
+   was on when pi closed, it's on again when the session is opened again, until somebody turns it off.
 2. **Nothing of a session is stored by the server:** not in the database, a log or a backup. It passes through. A page gets what
    happened before from pi itself. Kept is the row: name, folder, computer, last seen; and of a computer when it was first seen. What goes to
    people's devices from it, and only encrypted: [notifications.md](notifications.md#what-others-can-see).
 3. **What nobody looks at isn't sent.** While no page has the session open, pi sends only its row and state, with how many commands run in the
    background. What one of those writes, and a file or folder, is sent only while somebody has it open.
 4. **Only the owner** sees a session or its row, in every route. To others, admins included, it doesn't exist.
-5. **Sharing is the permission.** Who types `/remote-control` allows replies to that session, until the sharing ends. pi says at once whose
+5. **Turning it on is the permission.** Who types `/remote-control` allows replies to that session, until it's turned off. pi says at once whose
    HIC it goes to, so that somebody else's key is noticed. (Before 1.1.0 of the package replies needed a code from pi as well.)
 6. **Secrets are hidden on the computer,** before anything is sent. This catches common forms, not all.
 7. **pi never suffers.** HIC slow, gone or wrong: pi goes on, without a word lost or a key press late.
 8. The package never updates itself and loads no code.
 
-## What sharing means
+## What remote control means
 
-Sharing a session is like giving someone the keyboard while pi runs there: pi can run commands, and read and change files.
+Turning it on is like giving someone the keyboard while pi runs there: pi can run commands, and read and change files.
 
-- **Whoever is signed in to HIC as you** can use pi on that computer, for as long as a session is shared. So sign out on devices that
+- **Whoever is signed in to HIC as you** can use pi on that computer, for as long as it's on for a session. So sign out on devices that
   aren't yours, and take care of your password.
 - **So can whoever controls the server.** pi believes the server that a message comes from you.
 - **Hiding secrets catches common forms, not all.** Passwords and keys that look like ordinary words go to your open pages. Don't
-  share a session that shows what nobody else may see.
-- **A computer that HIC sees for the first time** is marked "New computer" until you open one of its sessions on the page, for a day at most. If you didn't share anything
-  from it, someone may have your key: write nothing there, and delete the key in Settings, API keys.
+  turn it on for a session that shows what nobody else may see.
+- **A computer that HIC sees for the first time** is marked "New computer" until you open one of its sessions on the page, for a day at most. If you didn't turn on remote control
+  there, someone may have your key: write nothing there, and delete the key in Settings, API keys.
 
 **To turn it off:** `/remote-control-off`, in pi or in the message box of the page, ends one session; so does "Turn off remote control" in the menu of its row in the list (right click, or a long press). `/hic remove` takes everything out of pi.
 Deleting the key in HIC ends all sessions that use it, at once.
@@ -54,7 +54,7 @@ pi says:
 | `snap` | `to` (viewer), `n`, `items[]`, `more`, `last` | the answer to `open`, in parts of at most 200 KB |
 | `item` | `item` | a new item, or a whole new state of one with the same `id` |
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
-| `programs` | `list [{id, command, state, ms, code, left, watched}]` | the commands in the background, all of them, and since 1.24.0 the monitors on them (`command` is `monitor "PATTERN": COMMAND`, and their output says how the looks went): when a page opens, and when one begins, ends or is over |
+| `programs` | `list [{id, command, state, ms, code, left, watched, monitor}]` | the commands in the background, all of them, and since 1.24.0 the monitors on them (`command` is `monitor "PATTERN": COMMAND`, and their output says how the looks went). Each monitor, also one with a command of its own, has `monitor: true` since 1.25.0, and the page lists them apart. Sent when a page opens, and when one begins, ends or is over |
 | `agents` | `list [{id, name, task, state, ms, steps, tokens, model, level, speed, now {tool, what}, background, call, workflow, flow}]` | pi's [subagents](#helpers) and [workflows](#workflows), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
 | `jobs` | `list [{id, name, when, where, state, next, runs, most, helper, last {ago, end, line}}]` | pi's [scheduled jobs](scheduled-jobs.md), at most 50: when a page opens, and when one of them changes. Its run is a subagent, `helper` is its id. The server keeps none of it. Only if `can` has `jobs` |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
@@ -73,7 +73,7 @@ The server says:
 | `t` | Fields | |
 |---|---|---|
 | `welcome` | `row`, `address`, `person {id, name}` | `address`: of the page, for people. `person`: whose key it is; pi shows the name |
-| `no` | `code`, `text`, `retry` | refused: `key`, `version`, `limit`, `busy`, `off`. `retry`: try again after so many seconds; without it pi stops trying. Also later: the key was deleted, another pi shares the same session (`busy`), the owner ended it or removed the computer (`off`) |
+| `no` | `code`, `text`, `retry` | refused: `key`, `version`, `limit`, `busy`, `off`. `retry`: try again after so many seconds; without it pi stops trying. Also later: the key was deleted, another pi has remote control on for the same session (`busy`), the owner ended it or removed the computer (`off`) |
 | `open` / `close` | `viewer` | a page opened or left the session; pi sends that viewer a `snap` |
 | `watching` | `n` | pages that have it open |
 | `pong` | `n` | the answer to a `ping` with `n` |
@@ -89,7 +89,7 @@ The server says:
 | `give` | `id`, `to`, and `path` or `item` and `n` | bring a picture of the folder, or the nth of an item, to `POST /v1/remote/files/TO` |
 | `end` | `id`, `program` | stop that command, subagent, or workflow with all its subagents; or remove that scheduled job (`j1`), with the run that is at work. The `ack` comes when it has ended |
 | `tell` | `id`, `program`, `text` | a [message for a subagent](#tell) at work, also one of a workflow, by its id. The `ack` comes at once. Only if `can` has `steer` |
-| `off` | `id` | end the sharing. |
+| `off` | `id` | end remote control. |
 | `server` | `state: "ready" \| "starting" \| "offline"`, `slots`, `requests`, `waiting`, `watts`, `temp` | [how the server is doing](#server); `null` for what isn't known. Only if `can` has `server` |
 
 Items, in order, each with `id` and `at`, and `cut` when something of it was left out:
@@ -119,7 +119,7 @@ or options, it has `there: true`, without `options` and `input`, and pi refuses 
 may be the part that counts. Characters that aren't seen or turn the direction of text around count too.
 
 **What the owner writes** reaches pi without control sequences and direction characters: it's shown in a terminal. Tabs and line breaks stay.
-While pi makes room in its context, messages wait in the package; if the sharing ends meanwhile, they're dropped. A message
+While pi makes room in its context, messages wait in the package; if remote control ends meanwhile, they're dropped. A message
 that is already in pi's own queue, because it was working, can't be called back.
 
 <a id="files"></a>
@@ -136,9 +136,9 @@ the page then asks for each one when it comes into sight ([pictures](#browse)).
 **Slash commands** come as `send`, like any message: the package looks whether it's one, as pi does with what is typed there. If so, the `ack` has `ran: true`,
 and no `user` item comes of it. `/compact [what to keep]`, `/thinking LEVEL`, `/model PROVIDER/MODEL`, `/name NAME` and `/new` are done by the package, as pi keeps its own
 commands from extensions; commands of other extensions are given to pi. Prompt templates and skills are messages that pi writes out: their `user` item has `typed`,
-which is what was sent. pi's other commands (`/settings`, `/tree`, `/fork` ...) and the package's own are refused with `inpi`: they need pi's screen, or would end the sharing. Anything else
+which is what was sent. pi's other commands (`/settings`, `/tree`, `/fork` ...) and the package's own are refused with `inpi`: they need pi's screen, or would end remote control. Anything else
 that begins with `/` is a message, as in pi. `/compact` stops what pi is doing, as there; its `ack` comes once pi has begun, or after 10 s, and meanwhile the state is `working` with `room: true`.
-`/new` ends this session, with what pi does and its commands in the background, as it does in pi (`bye` with `why: "new"`). The new one is shared for the same person, also when `/new` was typed in pi, and says in `hello` which one it was begun
+`/new` ends this session, with what pi does and its commands in the background, as it does in pi (`bye` with `why: "new"`). The new one has remote control for the same person, also when `/new` was typed in pi, and says in `hello` which one it was begun
 from (`session.after`, pi's id); its row has `after`, that one's row, and every page that has the old one open goes there.
 What a command of an extension shows only in pi's window isn't seen in HIC; its questions are.
 
@@ -236,7 +236,7 @@ browsers always do.
 page again, and the page replaces what it has: no gap, nothing twice. A command that was on its way fails with a message.
 
 <a id="server"></a>
-**How the server is doing** stands in pi's own line below the editor as long as one of HIC's models is chosen, shared or not:
+**How the server is doing** stands in pi's own line below the editor as long as one of HIC's models is chosen, with remote control or without:
 
     ~/shop (main) | RC ON: Fix the login (32ms)    62 tok/s  450 W  78°C  ▌▌▌▌ 1/4 slots
     ↑156k ↓9.8k 18.7%/200k (auto)                                Example Nano • high
@@ -252,8 +252,8 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - **No replies:** instead of all that it's `model offline` in red or `model starting` in yellow (`state`).
 - They are the numbers of the node that this person's requests are at, else of the one that the next would go to. Which one that is isn't said, nor whose the requests are or what they cost.
   With a model from elsewhere they say nothing about this session, so they aren't shown.
-- **Shared,** they come as `server` over the same connection. **Not shared,** pi asks for them with its key: `GET /v1/remote/load` (SSE) sends the same as `event: server`, for as long as the key works. It's open
-  only in the terminal, while one of HIC's models is chosen and the session isn't shared and connected, once for each pi. It isn't a request to a model: it takes no slot and stands in no usage list. A person can have 20 of them.
+- **With remote control,** they come as `server` over the same connection. **Without,** pi asks for them with its key: `GET /v1/remote/load` (SSE) sends the same as `event: server`, for as long as the key works. It's open
+  only in the terminal, while one of HIC's models is chosen and the session has no connection by remote control, once for each pi. It isn't a request to a model: it takes no slot and stands in no usage list. A person can have 20 of them.
   When it breaks off, pi tries again after 1, 2, 4 … 60 s; a server that doesn't know it isn't asked again before pi starts anew.
 - Both are told in the same round (`load.ts`), at once when something changed: a request begins, ends or starts to wait, or the node says another power or heat, which it does up to 10 times a second
   ([electricity.md](electricity.md)). That is 10 times a second at most, and nothing without a change, only every 20 s that all is as before. Each figure is the average of about the last 0.2 s: while a prompt is read, the
@@ -305,8 +305,8 @@ A row that is offline is gray, can't be opened, and can be removed.
 
 ## In pi's list of sessions
 
-A session that was shared has a mark in its name since 1.23.1: `Shop (remote 01234567-89ab)`. pi's list (`pi -r`, `/resume`) shows only names, and is drawn before packages are loaded, so the mark is in the name itself. It stays when sharing ends. With
-the id, `pi --session 01234567-89ab` opens it. A session without a name has its first words there instead. HIC and the line below pi's input show the name without the mark (`named.ts`). A session that was shared before 1.23.1 gets it once it's opened again and shared.
+A session that had remote control has a mark in its name since 1.23.1: `Shop (remote 01234567-89ab)`. pi's list (`pi -r`, `/resume`) shows only names, and is drawn before packages are loaded, so the mark is in the name itself. It stays when remote control ends. With
+the id, `pi --session 01234567-89ab` opens it. A session without a name has its first words there instead. HIC and the line below pi's input show the name without the mark (`named.ts`). A session that had remote control before 1.23.1 gets it once it's on again.
 
 ## The package
 
@@ -318,32 +318,32 @@ provider's address in `models.json` is that of `hic.json`. The script gets the f
 fixed when the server is built (`web/server/src/connect/pi-package.ts`), and checks its SHA-256, which it brings along. pi has the
 package once, so it follows one server; the script of another one says so before it takes its place.
 
-`<agent folder>/hic/state.json` has the computer's id and which sessions are shared, and stays when the files are replaced. The id holds only on the computer it was made on: beside it
+`<agent folder>/hic/state.json` has the computer's id and which sessions have remote control, and stays when the files are replaced. The id holds only on the computer it was made on: beside it
 is a hash of what tells the machine from others (host name, home folder and machine id; on a Mac, whose host name changes, the hardware),
 which is never sent. On another one the file gives a new id. Files: `remote/pi/hic-core/README.md`.
 
 **Before 1.25.0** the packages were called `hic`, `hic-background` and `hic-agents`, and before 1.22.0 all was in `hic`. An update puts the new folders beside the old ones, changes pi's settings in one step, and only then takes the
-old folders away: whatever happens in between, pi loads either all of the old ones or all of the new ones. `state.json` stays where it was, so a pi that is still open with the old package and a new one share it.
+old folders away: whatever happens in between, pi loads either all of the old ones or all of the new ones. `state.json` stays where it was, so a pi that is still open with the old package and a new one share it. For such a pi a small `hic/package.json` and `hic/hic.json` stay too: without them it would take HIC for removed. pi doesn't load them, and `hic-core` deletes them after three days.
 
-After `/reload` a shared session goes on, and also when it's opened again (`pi -r`, `pi -c`, `/resume`): `state.json` has the ids of the last 200,
-with the server and the person. Stopped in pi or on the page it's forgotten, and with the key of someone else it isn't shared. `/new` in a
-shared session goes on with the sharing in the new one; one that begins otherwise (`/fork`, pi started anew) never is shared by itself. What was done from HIC is marked in the
+After `/reload` remote control goes on, and also when the session is opened again (`pi -r`, `pi -c`, `/resume`): `state.json` has the ids of the last 200,
+with the server and the person. Turned off in pi or on the page it's forgotten, and with the key of someone else it doesn't go on. `/new` takes
+it along to the new session; in one that begins otherwise (`/fork`, pi started anew) it's never on by itself. What was done from HIC is marked in the
 conversation with entries of type `hic`, which the model doesn't get. Slash commands from HIC work as if they were typed in pi ([which](#slash-commands)).
 
-**Requests to HIC's models** go out with only what's new in the conversation, packed, whether a session is shared or not
+**Requests to HIC's models** go out with only what's new in the conversation, packed, with remote control or without
 ([api.md](api.md#10-sending-only-whats-new)). The package registers HIC's provider again, with pi's own implementation of OpenAI's format and a
 `fetch` below it; models, key and everything else stay as `models.json` and `auth.json` have them. It remembers names of conversations (hashes),
 not what is in them. Whatever it doesn't expect goes out the way pi wrote it. To look for a fault: `"threads": false` in `state.json`.
 
-**Notifications** come from the `state` of a shared session, when pi asks or is done and nobody looks: "pi needs your answer". The server passes on nothing of what the
-session contains for that, and by default not even its name. The tools `notify` and `notification_settings` are for pi's agent, whether the session is shared or not: [notifications.md](notifications.md). They're in `hic-notify`; the ones for a question and the end come without it.
+**Notifications** come from the `state` of a session with remote control, when pi asks or is done and nobody looks: "pi needs your answer". The server passes on nothing of what the
+session contains for that, and by default not even its name. The tools `notify` and `notification_settings` are for pi's agent, with remote control or without: [notifications.md](notifications.md). They're in `hic-notify`; the ones for a question and the end come without it.
 
-**The tool `artifact`** (`hic-artifacts`) lets pi publish a file of the session's folder to the person's artifacts in HIC, list them and get one, whether the
-session is shared or not. It's there once pi has HIC's key. What it can't do and what it hides: [artifacts.md](artifacts.md#safety).
+**The tool `artifact`** (`hic-artifacts`) lets pi publish a file of the session's folder to the person's artifacts in HIC, list them and get one, with remote control
+or without. It's there once pi has HIC's key. What it can't do and what it hides: [artifacts.md](artifacts.md#safety).
 
 `/hic remove`, or `node <package>/remove.mjs --plan` and `--yes`: takes out the entries of the package and its extras, the provider, the key, the default model
 if it's HIC's, choices for its models, copies of `auth.json` with a key that the setup script made (unless they're to be kept), the
-computer's id and the package's files; `--plugin` only what belongs to sharing. A file with comments is left as it is, with what to do.
+computer's id and the package's files; `--plugin` only the packages. A file with comments is left as it is, with what to do.
 A folder outside of pi's own isn't deleted, nor files in it that aren't ours; of a link only the link goes, whatever is behind it.
 
 ### To-do list

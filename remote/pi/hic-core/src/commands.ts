@@ -67,7 +67,7 @@ export class Commands<M extends Model = Model> {
       { name: "thinking", kind: "pi", about: "How much the model thinks", takes: "level", needs: true, now: this.pi.level(), options: levelsOf(now).map((value) => ({ value })) },
       { name: "model", kind: "pi", about: "Choose another model", takes: "model", needs: true, ...(now ? { now: `${now.provider}/${now.id}` } : {}), options: models },
       { name: "name", kind: "pi", about: "Give this session a name", takes: "name", needs: true },
-      { name: "new", kind: "pi", about: "Start a new session, shared here too" },
+      { name: "new", kind: "pi", about: "Start a new session, with remote control too" },
     ];
     const seen = new Set<string>();
     for (const c of this.pi.others()) {
