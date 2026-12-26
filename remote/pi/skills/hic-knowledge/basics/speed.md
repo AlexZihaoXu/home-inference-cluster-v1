@@ -19,7 +19,7 @@ In pi they are at the right end of the first line below the editor, also when th
 
 | Part | Meaning |
 |---|---|
-| `62 tok/s` | tokens per second: how fast one answer is written, on average, without waiting. With time slicing your own text comes slower |
+| `62 tok/s` | tokens per second: how fast one answer is written, on average over the last 3 seconds, without waiting. 0 when nothing is written. With time slicing your own text comes slower |
 | `450 W` | what the whole machine draws from the wall, partly estimated |
 | `78°C` | temperature of the hottest part of the graphics card. Orange above 85, red above 90 |
 | `1/4 slots` | requests there now (running and waiting, everybody's), then the number of slots. `9/4` means 9 requests for 4 slots |

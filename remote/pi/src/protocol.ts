@@ -51,7 +51,7 @@ export interface Load { state?: "starting" | "offline"; slots?: number; requests
 export function loadOf(m: Record<string, unknown>): Load | undefined {
   if (m.state === "starting" || m.state === "offline") return { state: m.state };
   const whole = (v: unknown, from: number, to: number) => (typeof v === "number" && Number.isInteger(v) && v >= from && v <= to ? v : undefined);
-  const slots = whole(m.slots, 1, 999), requests = whole(m.requests, 0, 9999), waiting = whole(m.waiting, 1, 9999), speed = whole(m.speed, 1, 9999), watts = whole(m.watts, 0, 99_999), temp = whole(m.temp, 1, 199);
+  const slots = whole(m.slots, 1, 999), requests = whole(m.requests, 0, 9999), waiting = whole(m.waiting, 1, 9999), speed = whole(m.speed, 0, 9999), watts = whole(m.watts, 0, 99_999), temp = whole(m.temp, 1, 199);
   const l: Load = { ...(slots !== undefined && requests !== undefined ? { slots, requests, ...(waiting !== undefined ? { waiting } : {}) } : {}), ...(speed !== undefined ? { speed } : {}), ...(watts !== undefined ? { watts } : {}), ...(temp !== undefined ? { temp } : {}) };
   return Object.keys(l).length > 0 ? l : undefined;
 }
