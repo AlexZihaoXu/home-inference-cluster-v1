@@ -209,6 +209,7 @@ test("a message that isn't read for a minute: the main agent is told once, with 
   await t.call({ prompt: "build", run_in_background: true });
   await until(() => one(t).now);
   clock.move(20_000);
+  Pretend.all.at(-1)!.tell({ type: "tool_execution_update", toolCallId: "x", toolName: "bash", partialResult: { content: [{ type: "text", text: "one\nwaiting for the lock\n" }] } });
   t.agents.tellByUser(one(t), "only src", "hic");
   clock.move(30_000);
   await t.call({ prompt: "and docs", id: "a1" });
@@ -219,7 +220,7 @@ test("a message that isn't read for a minute: the main agent is told once, with 
   await until(() => t.sent.length === 1);
   const [wakes, text] = told(t)[0]!;
   expect(wakes).toBe(true);
-  expect(text).toContain("Subagent a1 hasn't read 2 messages yet.\nTask: build\nAt this step for 80 s: bash sleep 600\n");
+  expect(text).toContain("Subagent a1 hasn't read 2 messages yet.\nTask: build\nAt this step for 80 s: bash sleep 600\nThe last that it printed, 60 s ago: \"waiting for the lock\"\n");
   expect(text).toContain('- From the user, waiting for 60 s: "only src"\n- From you, waiting for 30 s: "and docs"');
   expect(text).toContain('call agent with id "a1", interrupt true');
   expect(t.sent[0]!.m.details.said).toEqual(["○ a1, build: hasn't read a message for a minute, pi decides what to do (/ps)"]);

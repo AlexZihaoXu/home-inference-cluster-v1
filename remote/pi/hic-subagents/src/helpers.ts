@@ -68,6 +68,8 @@ export interface Helper {
   hic?: number[];
   /** Since when it has been at what it does now; and it summarizes what it knows to make room. */
   since?: number; room?: true;
+  /** The last line that its step has printed, and when. */
+  printed?: { line: string; at: number };
   /** pi's id of the call that asked it, and the workflow that did (workflow.ts). */
   call: string; workflow?: string;
   /** A run of a job or a monitor (beside.ts). */
@@ -197,7 +199,7 @@ export class Helpers {
   /** It still knows what it did, and goes on from there. */
   again(h: Helper, o: Order): void {
     h.before = workedFor(h);
-    for (const k of ["started", "ended", "by", "answer", "error", "usage", "now", "background", "told", "unread", "speed", "ready", "asker", "since", "room"] as const) delete h[k];
+    for (const k of ["started", "ended", "by", "answer", "error", "usage", "now", "background", "told", "unread", "speed", "ready", "asker", "since", "room", "printed"] as const) delete h[k];
     // What the user asks of it doesn't change what it's known by.
     if (o.from && o.from !== "model") { h.label ??= oneLine(h.prompt, 200); h.asker = "user"; }
     if (o.keep !== undefined) this.keep(h, o.keep);
@@ -284,7 +286,7 @@ export class Helpers {
     h.ended = Date.now();
     const unread = this.left(h, run);
     if (unread.length > 0) h.unread = unread;
-    for (const k of ["now", "since", "room"] as const) delete h[k];
+    for (const k of ["now", "since", "room", "printed"] as const) delete h[k];
     if (words) h.answer = `${words}${last?.stopReason === "length" ? "\n[Its answer ends here, as it was longer than its model can write]" : ""}`;
     if (h.state === "stopping") h.state = "stopped";
     else if (error === undefined && text && last?.stopReason !== "aborted") h.state = "done";
@@ -362,10 +364,16 @@ export class Helpers {
         const step = { name: oneLine(e.toolName, 60), ...stepOf(String(e.toolName), e.args) };
         run.calls.set(String(e.toolCallId), step);
         h.since = this.clock.now();
+        delete h.printed;
         h.steps++;
         h.now = step;
         h.trail = [...h.trail, { name: step.name, what: step.what }].slice(-TRAIL);
         this.changed(h, false);
+        break;
+      }
+      case "tool_execution_update": {
+        const line = oneLine(textOf(e.partialResult?.content).trimEnd().split(/[\n\r]/).at(-1), 200);
+        if (line && line !== h.printed?.line) h.printed = { line, at: this.clock.now() };
         break;
       }
       case "tool_execution_end": {
@@ -374,6 +382,7 @@ export class Helpers {
         run.calls.delete(String(e.toolCallId));
         const other = [...run.calls.values()].at(-1);
         if (other) h.now = other; else { delete h.now; h.since = this.clock.now(); }
+        delete h.printed;
         this.changed(h, false);
       }
     }
@@ -437,4 +446,4 @@ export class Helpers {
   take(h: HandedHelpers): void { this.count = h.count; for (const x of h.helpers) this.all.set(x, undefined); }
 }
 
-interface Event { type: string; message?: Message; toolCallId?: unknown; toolName?: unknown; args?: unknown; isError?: boolean }
+interface Event { type: string; message?: Message; toolCallId?: unknown; toolName?: unknown; args?: unknown; isError?: boolean; partialResult?: { content?: { text?: string }[] } }
