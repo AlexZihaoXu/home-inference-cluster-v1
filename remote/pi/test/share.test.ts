@@ -10,6 +10,7 @@ import { Follow } from "../src/follow.ts";
 import { Helpers } from "../src/helpers.ts";
 import { Link, type Socket } from "../src/link.ts";
 import { plainText, type Block } from "../src/look.ts";
+import type { Todo } from "../src/protocol.ts";
 import { Computer } from "../src/computer.ts";
 import { Programs } from "../src/programs.ts";
 import { Share, type Host } from "../src/share.ts";
@@ -23,6 +24,7 @@ beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "hic-")); server = new Stand
 afterEach(async () => { for (const s of open) await s.close(); server.stop(); rmSync(dir, { recursive: true, force: true }); });
 
 function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
+  const todos: Todo[] = [];
   const did: string[] = [], seen: string[] = [], folders: string[] = [], waits: { text: string; files: string[] }[] = [];
   const computer = new Computer(join(dir, "hic", "state.json"));
   let s!: Share;
@@ -33,13 +35,13 @@ function share(more: Partial<ConstructorParameters<typeof Share>[0]> = {}) {
   const host: Host = {
     session: { id: "s1", name: () => "A name", folder: "/work/shop" }, now: () => ({ state: "idle", since: 5, ended: "done" }),
     facts: () => ({ model: "M", level: "high", context: { used: 1, size: 2 }, name: "A name" }),
-    send: (t, f) => { did.push(`send ${t}${f ? ` + ${f.map((x) => `${x.name} ${x.type} ${readFileSync(x.path, "utf8")}`).join(", ")}` : ""}`); if (f) folders.push(dirname(f[0]!.path)); return t === "no" ? "plain" : undefined; }, commands: () => [{ name: "compact", kind: "pi", about: "" }], waits: () => waits,
+    send: (t, f) => { did.push(`send ${t}${f ? ` + ${f.map((x) => `${x.name} ${x.type} ${readFileSync(x.path, "utf8")}`).join(", ")}` : ""}`); if (f) folders.push(dirname(f[0]!.path)); return t === "no" ? "plain" : undefined; }, commands: () => [{ name: "compact", kind: "pi", about: "" }], waits: () => waits, todos: () => todos,
     run: (t) => { if (!t.startsWith("/")) return undefined; did.push(`run ${t}`); return t === "/bad" ? Promise.reject(new Error("x")) : Promise.resolve(t === "/settings" ? { why: "inpi" } : {}); }, answer: (i, a) => { did.push(`answer ${i} ${JSON.stringify(a)}`); return i === "q" ? undefined : i === "t" ? "there" : "answered"; }, stop: () => { did.push("stop"); }, interrupt: () => { did.push("interrupt"); }, rename: (n) => { did.push(`name ${n}`); }, line: true,
     show: (b: Block | undefined) => { seen.push(b ? plainText(b) : "-"); }, changed: () => {}, ended: (b) => { did.push("ended"); seen.push(plainText(b)); void s.close("off"); },
   };
   s = new Share({ setup: { provider: "chat.example.com", address: server.address }, key: KEY, computer, feed, watch, browse, tree, finder, host, ...more });
   open.push(s);
-  return { s, waits, did, seen, folders, computer, feed, programs, answer: async (m: Record<string, unknown>) => { const a = server.until((x) => x.t === "ack"); server.say(m); return a; } };
+  return { s, todos, waits, did, seen, folders, computer, feed, programs, answer: async (m: Record<string, unknown>) => { const a = server.until((x) => x.t === "ack"); server.say(m); return a; } };
 }
 
 test("what waits is told to a page that opens, and when it changes", async () => {
@@ -63,6 +65,26 @@ test("what waits is told to a page that opens, and when it changes", async () =>
   waits.length = 0;
   s.sayWaits(); s.sayWaits();
   expect(told.slice(2)).toEqual([[]]);
+});
+
+test("the to-do list is told when it changes, and to each page that opens, also that there is none", async () => {
+  const { s, todos } = share(), told: any[] = [], say = s.say.bind(s);
+  while (!s.up) await sleep(5);
+  s.say = (m) => { if (m.t === "todos") told.push(m.list); say(m); };
+  todos.push({ text: `Try ${KEY}\nonce`, now: "Trying it", state: "now" });
+  s.sayTodos();
+  expect(told).toEqual([]); // nobody looks
+  server.say({ t: "open", viewer: "v" });
+  while (told.length < 1) await sleep(5);
+  expect(told[0]).toEqual([{ text: expect.stringMatching(/^Try .* once$/), now: "Trying it", state: "now" }]);
+  expect(JSON.stringify(told)).not.toContain(KEY);
+  s.sayTodos();
+  expect(told).toHaveLength(1);
+  todos.length = 0;
+  s.sayTodos();
+  server.say({ t: "open", viewer: "w" });
+  while (told.length < 3) await sleep(5);
+  expect(told.slice(1)).toEqual([[], []]);
 });
 
 test("shared for the person whose key it is, and what they do from HIC gets into pi", async () => {

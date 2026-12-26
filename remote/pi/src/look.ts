@@ -7,7 +7,7 @@ import { effort, flowCount, flowEffort, short, span, tokens, taskOf, type Monito
 import { isOver, type Helper, type HelperState } from "./helpers.ts";
 import { countOf, flowOver, partNow, type Flow, type FlowCopy, type Part as FlowPart } from "./flows.ts";
 import type { Monitor, Told } from "./monitor.ts";
-import { oneLine, type Item, type Load, type TreeNode } from "./protocol.ts";
+import { oneLine, type Item, type Load, type Todo, type TreeNode } from "./protocol.ts";
 
 export type Role = "accent" | "text" | "muted" | "dim" | "success" | "warning" | "error";
 export interface Part { text: string; role: Role; bold?: boolean }
@@ -303,4 +303,25 @@ export function plainText(block: Block): string {
   const wide = Math.max(0, ...block.map((r) => r?.name?.length ?? 0));
   const none = block.some((r) => r?.mark) ? "  " : "";
   return block.map((r) => (r ? `${r.mark ? `${r.mark.text} ` : none}${r.name === undefined ? "" : `${r.name.padEnd(wide)}  `}${r.parts.map((p) => p.text).join("")}` : "")).join("\n");
+}
+
+// ---- the to-do list ----
+
+/** The step that writes it: the list itself is above the input. */
+export const todoCall = (): Block => [row(part("text", "to-do list", true))];
+export const todoSaid = (said: string): Block => [dim(said)];
+/** So many items at once. */
+const TODOS = 4;
+/** Above the input: how far it is, and the items around the one it's at. All done, it's one line. */
+export function todoLines(list: readonly Todo[]): Part[][] {
+  const done = list.filter((t) => t.state === "done").length;
+  if (list.length === 0) return [];
+  if (done === list.length) return [[part("success", "✔"), part("muted", ` ${done} of ${list.length} done`)]];
+  const now = list.findIndex((t) => t.state === "now"), at = now >= 0 ? now : list.findIndex((t) => t.state === "open");
+  const from = Math.max(0, Math.min(at - 1, list.length - TODOS)), shown = list.slice(from, from + TODOS), more = list.slice(from + TODOS).length;
+  return [
+    [part("dim", `${done} of ${list.length} done`)],
+    ...shown.map((t) => (t.state === "done" ? [part("success", "✔"), part("dim", ` ${t.text}`)] : t.state === "now" ? [part("accent", "◼"), part("accent", ` ${t.now ?? t.text}`, true)] : [part("dim", "◻"), part("text", ` ${t.text}`)])),
+    ...(more > 0 ? [[part("dim", `  and ${more} more`)]] : []),
+  ];
 }

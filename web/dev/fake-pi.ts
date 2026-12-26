@@ -12,6 +12,7 @@
 //   long      a history of more than 3 MB (`more`), and long output of commands
 //   drops     its connection breaks off every 20 s and is back after 5
 //   gone      leaves after 3 s: a gray row
+//   todos     a to-do list that is worked off, with a command in the background, again and again; the next begins when the last one is done
 //   programs  commands in the background: a server that writes now and then, one that writes without end, one that asks, some that ended
 //   helpers   other agents that pi gave a task: some that ended, then four at once, of which one waits for its turn, and one in the background
 //   workflow  a script that has helpers work in steps: phases, a pipeline whose items ask several at once, one that fails, one that is stopped; again and again
@@ -178,6 +179,7 @@ export class FakePi {
         this.list();
         this.tellHelpers();
         this.tellWaits();
+        this.tellTodos();
         return this.offer();
       case "look": {
         if (m.path !== undefined) return void (this.watched.set(m.id, m.path), this.show(m.id, m.path));
@@ -411,6 +413,13 @@ export class FakePi {
     ];
   }
   /** What pi hasn't read yet. */
+  /** The to-do list. */
+  private todos: Json[] = [];
+  private tellTodos() { this.say({ t: "todos", list: this.todos }); }
+  todo(list: Json[]) {
+    this.todos = list;
+    if (this.viewers.size) this.tellTodos();
+  }
   private tellWaits() { this.say({ t: "waits", list: this.waits.map((text) => ({ text })) }); }
   private offer() {
     if (this.viewers.size && (this.o.can ?? ["commands"]).includes("commands")) this.say({ t: "commands", list: this.commands() });
@@ -956,6 +965,28 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
       await Bun.sleep(250);
       if (noisy.state === "running") p.writes(noisy, Array.from({ length: 12 }, (_, i) => `10.0.0.${(n + i) % 250} GET /products/${n * 12 + i} 200 ${20 + ((n * 7 + i) % 90)} ms\n`).join(""));
       if (dev.state === "running" && n % 12 === 0) p.writes(dev, `${new Date().toLocaleTimeString("en-US")} [vite] hmr update /src/pages/Product.tsx\n`);
+    }
+  } },
+  todos: { name: "Fix the first sign-in", folder: "~/projects/shop", play: async (p) => {
+    const all = [
+      ["Find why the first sign-in fails", "Finding why the first sign-in fails"], ["Ask for the token when the page opens", "Asking for the token when the page opens"],
+      ["Make the button wait for the token", "Making the button wait for the token"], ["Add a test for a slow connection", "Adding a test for a slow connection"], ["Run all the tests", "Running all the tests"],
+    ];
+    const at = (n: number) => p.todo(all.map(([text, now], i) => ({ text, now, state: i < n ? "done" : i === n ? "now" : "open" })));
+    history(p, "The sign-in fails the first time, every time. Fix it, and add a test.");
+    const dev = p.program({ command: "npm run dev", state: "running", started: Date.now() - 130_000, out: "  VITE v7.3.1  ready in 412 ms\n" });
+    for (let n = 0; ; n++) {
+      p.is("working");
+      for (let i = 0; i <= all.length; i++) {
+        at(i);
+        await p.tool("other", "", 300, { what: i ? `Done: ${all[i - 1]![0]}` : "Wrote a to-do list", out: "" }, { name: "todo_write" });
+        if (i < all.length) await p.tool("read", "src/auth/login.ts", 1500, { lines: 84 });
+      }
+      p.item({ kind: "text", text: "The first sign-in works now. The form waits for its token, and a new test covers slow connections.\n", open: false });
+      p.is("idle", "done");
+      if (n === 1) p.program(dev, { state: "stopped", ended: Date.now() });
+      await Bun.sleep(6000);
+      p.todo([]);
     }
   } },
   gradle: { name: "Fix the crash on start", folder: "~/projects/notes-app", play: async (p) => {

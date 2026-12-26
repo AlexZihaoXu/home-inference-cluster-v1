@@ -375,6 +375,8 @@ export class Hub {
         return room.can.includes("agents") ? this.toViewers(room, "agents", { list: check.agents(m.list) }) : undefined;
       case "waits":
         return this.toViewers(room, "waits", { list: check.waits(m.list) });
+      case "todos":
+        return this.toViewers(room, "todos", { list: check.todos(m.list) });
       case "commands":
         return this.toViewers(room, "commands", { list: check.commands(m.list) });
       case "out":

@@ -111,6 +111,9 @@ export type Gone = "lost" | "off" | "closed" | "removed";
 /** A message from HIC that pi hasn't read yet. `files`: names. */
 export interface Waiting { text: string; cut?: boolean; files?: string[] }
 
+/** An item of the to-do list that pi keeps. `now`: in other words, for while pi is at it. */
+export interface Todo { text: string; now?: string; state: "open" | "now" | "done" }
+
 /** What a session's stream sends. */
 export type SessionEvent =
   | { t: "snap"; n: number; items: Item[]; more?: boolean; last?: boolean }
@@ -119,6 +122,7 @@ export type SessionEvent =
   | { t: "state"; state: SessionState; since?: number | null; ended?: Ended | null; room?: boolean; running?: number }
   | { t: "commands"; list: Command[] }
   | { t: "waits"; list: Waiting[] }
+  | { t: "todos"; list: Todo[] }
   | { t: "programs"; list: Program[] }
   | { t: "agents"; list: Helper[] }
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string; /** The model is one of HIC's. */ own?: boolean }

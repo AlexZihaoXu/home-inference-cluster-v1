@@ -11,6 +11,7 @@ import { HelperView } from "./HelperView";
 import { Output } from "./Output";
 import { firstLine, StateIcon, Stop, wordsOf } from "./Programs";
 import { isHelper, runs, several } from "./running";
+import { LINE } from "./strip-line";
 import type { Entry, Placed } from "./types";
 import { useLeaving } from "./use-leaving";
 import { useNow } from "./use-now";
@@ -36,7 +37,7 @@ export function Strip({ id, list, off, onOpen: onShow }: { id: string; list: rea
   return (
     <div className="remote-fold" data-fresh data-folds={leaves || undefined}>
       <div>
-        <section aria-label="In the background" className="mx-6 overflow-hidden rounded-t-2xl border border-b-0 bg-muted/50 text-[13px] text-muted-foreground">
+        <section aria-label="In the background" className="remote-strip mx-6 overflow-hidden rounded-t-2xl border border-b-0 bg-muted/50 text-[13px] text-muted-foreground">
           {one ? <Line key={one.id} id={id} p={one} now={now} off={off} open={open} onOpen={setOpen} onShow={onShow} alone /> : (
             <Collapsible open={open} onOpenChange={setOpen}>
               <CollapsibleTrigger className={LINE}>
@@ -55,8 +56,6 @@ export function Strip({ id, list, off, onOpen: onShow }: { id: string; list: rea
     </div>
   );
 }
-
-const LINE = "group/row flex h-[34px] w-full min-w-0 items-center gap-2.5 px-3.5 text-left tabular-nums transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset";
 
 /** One of them at a time shows what it writes. */
 function Several({ id, list, now, off, onShow }: { id: string; list: readonly Entry[]; now: number; off: boolean; onShow: Opens }) {

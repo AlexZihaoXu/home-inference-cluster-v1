@@ -169,6 +169,13 @@ export function agent(m: Json): Json | null {
 /** Messages from here that pi hasn't read yet. */
 export const waits = (v: unknown): Json[] =>
   (Array.isArray(v) ? v.slice(0, 50) : []).flatMap((m) => (isObject(m) && typeof m.text === "string" ? [{ text: text(m.text, 16 * 1024), cut: m.cut === true || undefined, files: names(m.files) }] : []));
+const TODO = ["open", "now", "done"] as const;
+/** The to-do list that pi's model keeps. `now`: an item in other words, for while pi is at it. */
+export const todos = (v: unknown): Json[] =>
+  (Array.isArray(v) ? v.slice(0, 50) : []).flatMap((t) => {
+    const [text, state] = isObject(t) ? [line(t.text, 300), oneOf(t.state, TODO)] : [];
+    return !text || !state ? [] : [{ text, now: line((t as Json).now, 300) || undefined, state }];
+  });
 const COMMAND = ["pi", "extension", "prompt", "skill"] as const;
 /** The slash commands that pi takes from here. Names and values are handed back as they are, so one that isn't plain is left out. */
 export const commands = (v: unknown): Json[] => {

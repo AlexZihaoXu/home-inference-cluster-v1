@@ -30,6 +30,7 @@ import { isHelper, psView, type Shown } from "./ps.ts";
 import { Questions } from "./questions.ts";
 import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from "./remove.ts";
 import { Share, type Now } from "./share.ts";
+import { TodoList } from "./todo.ts";
 import { Waiting, without } from "./waiting.ts";
 import { Watch } from "./watch.ts";
 import { shortTree } from "./treeview.ts";
@@ -208,6 +209,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           share?.sayWaits();
           return undefined;
         },
+        todos: () => todo.list,
         waits: () => [...next, ...coming.waits(), ...held.waits()].map((m) => ({ text: m.text, files: (m.files ?? []).map((f) => f.name) })),
         run, commands: () => commands.list(hidden),
         answer: (item, a) => (questions ? questions.answer(item, a) : "answered"),
@@ -389,6 +391,20 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (!flowTick && !flowOver(f)) { flowTick = setInterval(draw, 1000); flowTick.unref?.(); }
     if (flowOver(f) || (flowSaid === "" && !flowWidget)) draw();
   });
+  let todoWidget: (() => void) | undefined;
+  /** The model's to-do list, above the input. */
+  const todo = new TodoList(pi, {
+    // (Not for a command: it can be a server that runs all day.)
+    waits: () => agents.helpers.running().length > 0 || workflows.running !== undefined,
+    changed: safe(() => {
+      share?.sayTodos();
+      if (!ctx || ctx.mode !== "tui") return;
+      if (todo.list.length === 0) { if (todoWidget) ctx.ui.setWidget("hic-todo", undefined); todoWidget = undefined; return; }
+      if (todoWidget) { todoWidget(); return; }
+      todoWidget = () => {};
+      ctx.ui.setWidget("hic-todo", ((tui: { requestRender(): void }, theme: unknown) => { todoWidget = () => tui.requestRender(); return linesView(() => look.todoLines(todo.list), theme as Theme, 1); }) as never);
+    }),
+  });
   pi.registerMessageRenderer(NEWS, (m, options, theme) => {
     const said = (m.details as Said | undefined)?.said ?? [], more = options.expanded && typeof m.content === "string" ? m.content.split("\n") : [];
     return blockView([...look.newsBlock(said), ...(more.length > 0 ? [null, ...more.map((l) => (l ? { parts: [{ text: l, role: "dim" as const }] } : null))] : [])], theme as unknown as Theme) as never;
@@ -442,6 +458,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     try { background.begin(c, e.reason); } catch { /* pi's own bash stays */ }
     try { agents.begin(c, e.reason); } catch { /* pi works without helpers */ }
     try { workflows.begin(c, e.reason); } catch { /* and without workflows */ }
+    try { todoWidget = undefined; todo.begin(c); } catch { /* and without a to-do list */ }
     const over = box[HANDOVER];
     box[HANDOVER] = undefined;
     const mine = e.reason === "reload" && over && over.session === c.sessionManager.getSessionId() && Date.now() - over.at < 120_000 ? over : undefined;
@@ -488,7 +505,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   pi.on("input", safe((e) => { if (e.source !== "extension") tidy(); if (e.streamingBehavior === "steer") { background.wrote(); agents.wrote(); } }));
   // Nothing is given back: that would change the prompt.
-  pi.on("before_agent_start", ((e: { systemPromptOptions?: unknown }) => { agents.prompted(e.systemPromptOptions); }) as never);
+  pi.on("before_agent_start", ((e: { systemPromptOptions?: unknown }) => { agents.prompted(e.systemPromptOptions); try { todo.prompted(); } catch { /* it stays */ } }) as never);
   pi.on("tool_call", ((e: { toolCallId: string; parentToolCallId?: string }) => { background.called(e.toolCallId, e.parentToolCallId); }) as never);
   pi.on("agent_start", safe((_e, c) => { ctx = c; background.working(true); if (!working) { working = true; at(); feed?.working(true); share?.sayState(); } tidy(); }));
   pi.on("agent_settled", safe((e, c) => {
@@ -523,14 +540,18 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("tool_execution_start", safe((e) => { if (!("parentToolCallId" in e) || !e.parentToolCallId) feed?.toolBegin(e.toolCallId); }));
   pi.on("tool_execution_update", safe((e) => feed?.toolUpdate(e.toolCallId, e.partialResult as Result)));
   pi.on("tool_execution_end", safe((e) => feed?.toolEnd(e.toolCallId, e.result as Result, e.isError, (e as { durationMs?: number }).durationMs)));
-  // Both give nothing back: that would change what pi does next.
+  // These give nothing back: that would change what pi does next.
   pi.on("turn_end", ((e: { message?: Message }) => { try { feed?.sync(); share?.sayFacts(); } catch { /* as above */ } try { background.turn(e.message?.stopReason === "aborted"); } catch { /* it comes later */ } }) as never);
+
+  // But for the to-do list: a reminder that only the model sees, after a step or before it's done.
+  pi.on("turn_end", ((e: never) => { try { return todo.turn(e); } catch { return undefined; } }) as never);
+  pi.on("agent_before_settle", ((e: never) => { try { return todo.settles(e); } catch { return undefined; } }) as never);
 
   const room = safe(() => { const was = compacting; compacting = false; if (was && !working) at(); feed?.sync(); share?.sayFacts(); if (was) share?.sayState(); setTimeout(safe(() => { if (!compacting) held.release(); }), 100).unref?.(); });
   pi.on("session_before_compact", () => { compacting = true; madeSince = Date.now(); making?.(); share?.sayState(); });
-  pi.on("session_compact", (e) => { if (e.reason === "manual" && !working) ended = "done"; room(); });
+  pi.on("session_compact", (e) => { todo.shortened(); if (e.reason === "manual" && !working) ended = "done"; room(); });
   pi.on("session_compact_failed", room);
-  pi.on("session_tree", safe(() => feed?.again()));
+  pi.on("session_tree", safe((_e, c) => { feed?.again(); todo.begin(c); }));
   pi.on("model_select", safe((_e, c) => { ctx = c; status(); feed?.sync(); share?.sayFacts(); share?.sayCommands(); }));
   pi.on("thinking_level_select", safe((_e, c) => { ctx = c; feed?.sync(); share?.sayFacts(); share?.sayCommands(); }));
   pi.on("session_info_changed", safe((_e, c) => { ctx = c; share?.sayFacts(); status(); }));

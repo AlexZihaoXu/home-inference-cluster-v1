@@ -82,6 +82,8 @@ function whatOf(tool: ToolKind, name: string, a: Record<string, unknown>): strin
       // What it does comes first: the page has words for each.
       if (name === "artifact" && string(a.action)) return `${string(a.action)} ${a.action === "list" ? string(a.query) : string(a.path) || string(a.artifact)}`.trim();
       if (name === "notify") return oneLine(string(a.message), 200);
+      // What changed is known with the result.
+      if (name === "todo_write") return "";
       return Object.entries(a).slice(0, 12).map(([k, v]) => `${k}: ${typeof v === "string" ? v.slice(0, 400) : (JSON.stringify(v) ?? "").slice(0, 400)}`).join("\n");
   }
 }
@@ -272,7 +274,7 @@ export class Mapping {
         if (url) item.page = { url, title: oneLine(d.title) };
         break;
       }
-      default: item.out = text;
+      default: if (item.name === "todo_write" && string(d.said)) item.what = oneLine(d.said, 1000); else item.out = text;
     }
     return item;
   }

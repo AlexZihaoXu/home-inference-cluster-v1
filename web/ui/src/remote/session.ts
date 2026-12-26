@@ -1,7 +1,7 @@
 // A followed session: what its stream says, put together. No React here, so it can be tested with bun test.
 
 import { place } from "./running";
-import type { Command, Context, Ended, Gone, Item, NoteItem, Placed, PlacedHelper, ServerLoad, SessionEvent, SessionState, UserItem, Waiting } from "./types";
+import type { Command, Context, Ended, Gone, Item, NoteItem, Placed, PlacedHelper, ServerLoad, SessionEvent, SessionState, Todo, UserItem, Waiting } from "./types";
 
 export interface Live {
   /** Null until the first snapshot is complete. */
@@ -38,6 +38,8 @@ export interface Live {
   commands: Command[] | null;
   /** The messages from HIC that pi hasn't read yet, by its own word. */
   waits: readonly Waiting[];
+  /** The to-do list that pi keeps; empty: none. */
+  todos: readonly Todo[];
   gone: Gone | null;
   /** Snapshots so far. */
   snaps: number;
@@ -46,7 +48,7 @@ export interface Live {
 }
 
 export const EMPTY: Live = {
-  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, server: null, replies: null, files: false, browse: null, interrupt: false, programs: null, helpers: null, agents: false, steer: false, commands: null, waits: [], gone: null, snaps: 0, coming: null,
+  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, server: null, replies: null, files: false, browse: null, interrupt: false, programs: null, helpers: null, agents: false, steer: false, commands: null, waits: [], todos: [], gone: null, snaps: 0, coming: null,
 };
 
 /** The newest are asked for most. */
@@ -153,6 +155,9 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
         return;
       case "waits":
         s = { ...s, waits: e.list ?? [] };
+        return;
+      case "todos":
+        s = { ...s, todos: e.list ?? [] };
         return;
       case "facts":
         s = { ...s, model: e.model === undefined ? s.model : e.model, level: e.level === undefined ? s.level : e.level, context: e.context === undefined ? s.context : e.context, server: e.own === false ? null : s.server };

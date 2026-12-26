@@ -27,6 +27,7 @@ import { StopSharing } from "./SessionMenu";
 import { Strip } from "./Strip";
 import { StateLine } from "./StateLine";
 import { Thinks } from "./Thinks";
+import { TodoStrip } from "./TodoStrip";
 import { Turns } from "./Turns";
 import type { Entry, Item, Row } from "./types";
 import { useLive } from "./use-live";
@@ -191,6 +192,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                 </p>
               ) : live.replies ? (
                 <div>
+                  <TodoStrip list={live.todos} still={broken || live.state === "idle"} />
                   <Strip id={id} list={beside ?? []} off={broken} onOpen={showHelper} />
                   <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={commands} files={live.files} onSend={submit} onStop={stop} />
                 </div>

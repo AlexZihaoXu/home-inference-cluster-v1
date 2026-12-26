@@ -362,6 +362,21 @@ describe("replies", () => {
     expect(r.body.error.message).toContain("can't be interrupted from here");
   });
 
+  test("the to-do list goes to an open page, only what it can show", async () => {
+    const ada = new Site().person("Ada");
+    const p = await ada.pi("one", { allowed: true });
+    const page = await ada.page(rowOf(p));
+    await until(() => page.of("todos").length);
+    expect(page.of("todos")).toEqual([{ list: [] }]);
+    p.todo([{ text: "Fix <b>\n it", now: "Fixing it", state: "now", more: 1 }, { text: "Test it", state: "open" }, { text: " ", state: "open" }, { text: "x", state: "later" }, 7 as never, { text: 5, state: "done" }]);
+    await until(() => page.of("todos").length === 2);
+    expect(page.of("todos")[1]).toEqual({ list: [{ text: "Fix <b> it", now: "Fixing it", state: "now" }, { text: "Test it", state: "open" }] });
+    p.say({ t: "todos", list: Array(80).fill({ text: "y".repeat(500), state: "done" }) });
+    await until(() => page.of("todos").length === 3);
+    const { list } = page.of("todos")[2]!;
+    expect([list.length, list[0].text.length]).toEqual([50, 300]);
+  });
+
   test("commands in the background: how many is in the row, which are told to an open page, what one writes only to who looks", async () => {
     const s = new Site();
     const ada = s.person("Ada");

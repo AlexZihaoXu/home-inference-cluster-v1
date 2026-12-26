@@ -93,6 +93,11 @@
 .remote-fold[data-fresh] { animation: remote-unfold 220ms cubic-bezier(0.33, 1, 0.68, 1); }
 @keyframes remote-unfold { from { grid-template-rows: 0fr; opacity: 0; } }
 
+/* The to-do list lies on what runs in the background: only the upper one is round at the top. */
+.remote-strip { transition: border-radius 220ms ease-out; }
+.remote-fold:not([data-folds]):has(> div > .remote-strip) + .remote-fold > div > .remote-strip { border-top-left-radius: 0; border-top-right-radius: 0; }
+.todo-ring > [data-done] { transition: stroke-dasharray 400ms ease-out; }
+
 /* ---- helpers ---- */
 /* One that thinks looks around, and blinks now and then. */
 [data-helps] .helper-eyes { transform-box: fill-box; transform-origin: center; animation: helper-eyes 3.2s ease-in-out infinite; }

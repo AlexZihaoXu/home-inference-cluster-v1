@@ -129,6 +129,13 @@ export function notifyWords(i: Pick<ToolItem, "name" | "state" | "out">): [strin
   return ["Notifying you", wasNotSent(i) ? not : "Notified you", not];
 }
 
+/** The package's to-do list. `what` is what changed: "Wrote a to-do list", or "Done: Fix the form", whose second part may be cut. */
+export function todoWords({ state, what }: Pick<ToolItem, "state" | "what">): { verb: string; about: string } {
+  if (state !== "ok") return { verb: state === "running" ? "Updating the to-do list" : "Couldn't update the to-do list", about: "" };
+  const [, about = ""] = /^Done: ([^]+)$/.exec(what ?? "") ?? [];
+  return about ? { verb: "Done", about } : { verb: what || "Updated the to-do list", about: "" };
+}
+
 /** A path in the part that may be cut and the name that may not. */
 export function pathParts(path: string): { dir: string; name: string } {
   const clean = path.replace(/[/\\]+$/, "") || path;

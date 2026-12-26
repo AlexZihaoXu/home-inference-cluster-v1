@@ -12,14 +12,14 @@ import { Changes } from "@/files/Changes";
 import "@/files/files.css";
 import { seconds } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
-import { BellOffIcon, EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, GlobeIcon, LibraryIcon, LoaderCircleIcon, SearchIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
+import { BellOffIcon, EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, GlobeIcon, LibraryIcon, ListTodoIcon, LoaderCircleIcon, SearchIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { flowVerb } from "./flow";
 import { askedWords, VERBS } from "./helpers";
 import { Draft, Output } from "./Output";
 import type { Tool, ToolItem } from "./types";
 import { webStep } from "./web-items";
-import { artifactWords, notifyWords, pathParts, wasNotSent } from "./words";
+import { artifactWords, notifyWords, pathParts, todoWords, wasNotSent } from "./words";
 
 /** Our own tool that tells pi what a command in the background writes. */
 const MONITOR: [string, string, string] = ["Beginning to watch", "Watching", "Couldn't watch"];
@@ -29,6 +29,8 @@ const isArtifact = (item: ToolItem) => item.tool === "other" && item.name === "a
 /** And the two for notifications. */
 const isNotify = (item: ToolItem) => item.tool === "other" && item.name === "notify";
 const isNotifySettings = (item: ToolItem) => item.tool === "other" && item.name === "notification_settings";
+/** And its to-do list. */
+const isTodo = (item: ToolItem) => item.tool === "other" && item.name === "todo_write";
 const ASKS: Record<Asks, [string, string, string]> = { agent: [askedWords("running"), askedWords("done"), askedWords("failed")], workflow: [flowVerb("running"), flowVerb("done"), flowVerb("failed")] };
 const PATHS: ReadonlySet<Tool> = new Set(["read", "edit", "write", "list"]);
 
@@ -42,11 +44,27 @@ const int = (n: number) => n.toLocaleString("en-US");
 /** It gives a task to a helper, or several to a workflow, of which nothing more is known (HelperSteps.tsx, FlowSteps.tsx). */
 type Asks = "agent" | "workflow";
 export const ToolLine = memo(function ToolLine({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: Asks }) {
+  if (isTodo(item)) return <TodoLine item={item} />;
   return item.tool === "search" || item.tool === "page" ? <WebLine item={item} fresh={fresh} /> : <Line item={item} fresh={fresh} asks={asks} />;
 });
 
 function WebLine({ item, fresh }: { item: ToolItem; fresh: boolean }) {
   return <StepLine step={useMemo(() => webStep(item), [item])} live={fresh} />;
+}
+
+/** What it's about stands in the list itself (TodoStrip.tsx): here only what changed. */
+function TodoLine({ item }: { item: ToolItem }) {
+  const { verb, about } = todoWords(item);
+  const Icon = item.state === "error" ? TriangleAlertIcon : ListTodoIcon;
+  return (
+    <div className={cn(ROW, "hover:text-muted-foreground")}>
+      <Icon className="size-3.5 shrink-0" aria-hidden />
+      <span className="flex min-w-0 items-baseline gap-1.5">
+        <span className={cn("shrink-0", item.state === "running" && "shimmer-text")}>{about ? `${verb}:` : verb}</span>
+        {about && <span className="min-w-0 truncate" title={about}>{about}</span>}
+      </span>
+    </div>
+  );
 }
 
 /** What pi or a helper does. While it's `on`, it moves like that. `fresh`: it began just now. */

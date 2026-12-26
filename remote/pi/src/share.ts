@@ -9,7 +9,7 @@ import { isPicture, PICTURE, type Browse, type Why } from "./browse.ts";
 import type { Finder } from "./find.ts";
 import type { Trees } from "./tree.ts";
 import type { Computer } from "./computer.ts";
-import { fit, loadOf, oneLine, OUT_BYTES, plain, webAddress, type Command, type Ended, type Facts, type Load, type State } from "./protocol.ts";
+import { fit, loadOf, oneLine, OUT_BYTES, plain, webAddress, type Command, type Ended, type Facts, type Load, type State, type Todo } from "./protocol.ts";
 import type { Setup } from "./remove.ts";
 import { hideSecrets } from "./secrets.ts";
 import type { Watch } from "./watch.ts";
@@ -30,6 +30,8 @@ export interface Host {
   commands: () => Command[];
   /** The messages from HIC that pi hasn't begun with, the oldest first; `files`: their names. */
   waits: () => { text: string; files: string[] }[];
+  /** The model's to-do list. */
+  todos: () => readonly Todo[];
   answer: (item: string, a: { choice?: number; text?: string }) => string | undefined;
   stop: () => void;
   /** Stops it and gives it at once what waits. Not where pi can't. */
@@ -91,6 +93,8 @@ export class Share {
   private offered = "";
   /** The messages that wait, as they were told last. */
   private waited = "[]";
+  /** The to-do list, as it was told last. */
+  private listed = "[]";
   private readonly seen: string[] = [];
   private away: ReturnType<typeof setTimeout> | undefined;
   private readonly first: ReturnType<typeof setTimeout>;
@@ -200,6 +204,16 @@ export class Share {
     this.say({ t: "waits", list });
   }
 
+  /** The to-do list; to a new page (`all`) also that there is none, as it may know an older one. */
+  sayTodos(all = false): void {
+    if (!this.o.feed.open) return;
+    const hide = (s: string) => oneLine(hideSecrets(s, [this.o.key]), 300);
+    const list = this.o.host.todos().map((t) => ({ text: hide(t.text), ...(t.now ? { now: hide(t.now) } : {}), state: t.state })), now = JSON.stringify(list);
+    if (now === this.listed && !all) return;
+    this.listed = now;
+    this.say({ t: "todos", list });
+  }
+
   // ---- the server ----
 
   private hear(m: Heard): void {
@@ -220,7 +234,7 @@ export class Share {
         break;
       }
       case "no": if (m.code === "off") this.forget(); if (typeof m.retry !== "number") host.ended(look.refused(String(m.code))); break;
-      case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) { feed.view(m.viewer); watch.all(); this.sayCommands(true); this.sayWaits(true); } break;
+      case "open": if (typeof m.viewer === "string" && m.viewer.length <= 200) { feed.view(m.viewer); watch.all(); this.sayCommands(true); this.sayWaits(true); this.sayTodos(true); } break;
       case "look": if (typeof m.id === "string" && m.id.length <= 200) { if (m.path !== undefined) browse.look(m.id, m.path); else watch.look(m.id, m.program); } break;
       case "tree": if (typeof m.id === "string" && m.id.length <= 200) tree.look(m.id, m.open); break;
       case "find": if (typeof m.id === "string" && m.id.length <= 200) void this.find(m.id, m.words); break;

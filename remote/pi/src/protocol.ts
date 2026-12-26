@@ -37,6 +37,9 @@ export type FlowCount = Omit<FlowNow, "phase">;
 /** A slash command that can be given from HIC. `takes`: what can come after it, which it `needs`. `options`: what that can be, and which it is `now`. */
 export interface Command { name: string; kind: "pi" | "extension" | "prompt" | "skill"; about: string; takes?: string; needs?: boolean; now?: string; options?: { value: string; label?: string }[] }
 
+/** An item of the to-do list. `now`: the same in other words, for while it's at it. */
+export interface Todo { text: string; now?: string; state: "open" | "now" | "done" }
+
 export type State = "working" | "question" | "idle";
 export type Ended = "done" | "stopped" | "error";
 export interface Facts { model: string; level: string; context: { used: number; size: number } | null; name: string; /** The model is one of HIC's. */ own?: boolean }

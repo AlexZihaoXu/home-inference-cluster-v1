@@ -58,6 +58,7 @@ pi says:
 | `agents` | `list [{id, name, task, state, ms, steps, tokens, now {tool, what}, background, call, workflow, flow}]` | pi's [helpers](#helpers) and [workflows](#workflows), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
 | `waits` | `list [{text, cut, files}]` | the messages from HIC that pi hasn't begun with, the last 20, `files` as names, since 1.14.0: when a page opens, and when one is added or read. So a page that is loaded anew still shows them |
+| `todos` | `list [{text, now, state}]`, `state: "open" \| "now" \| "done"` | the [to-do list](#to-do-list) that the model keeps, all of it, since 1.20.0: when a page opens (also an empty one), and on each change. `now`: the item in other words, for while it's at it |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
 | `agent` | `to`, `id`, `items[]`, `cut`, `gone`, `tree[]`, `treeCut` | what a helper did, the answer to `look`: all of it each time. `tree` only of a [workflow](#workflows) |
 | `file` | `to`, and `folder`, `text`, `picture` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
@@ -328,6 +329,21 @@ session is shared or not. It's there once pi has HIC's key. What it can't do and
 if it's HIC's, choices for its models, copies of `auth.json` with a key that the setup script made (unless they're to be kept), the
 computer's id and the package's files; `--plugin` only what belongs to sharing. A file with comments is left as it is, with what to do.
 A folder outside of pi's own isn't deleted, nor files in it that aren't ours; of a link only the link goes, whatever is behind it.
+
+### To-do list
+
+For work with three or more steps the model keeps a to-do list with the tool `todo_write` (`remote/pi/src/todo.ts`). Each call gives the whole list: `todos [{content, activeForm, status}]`, with `pending`, `in_progress` or
+`completed`, at most 50 items. The list is in the `details` of the tool's results, so in pi's session file and nowhere else: after `/reload`, `/tree` and `pi -r` it's the one that the branch ends with, and it stays when the
+conversation is summarized.
+
+**Reminders.** Only the model sees them. They are messages of their own (`custom_message` with `display: false`), added after everything that is there, so what the model server has read already stays valid:
+
+- 10 steps without a change to the list while something in it is open: a reminder with the list as it stands, and again every 10 steps.
+- After the conversation was summarized: the list, with the next step.
+- Before pi hands back to the user with open items (`agent_before_settle`): it's asked once for each state of the list to finish them or to correct the list. Not if it only talked, was stopped, or still has helpers at work.
+
+**What people see.** In the terminal, above the input: how far it is and up to four items around the current one. On the page a line on top of the reply box (`TodoStrip.tsx`), above what runs in the background: how much is done, what
+pi is at, and unfolded all of it. Once everything is done it goes after two seconds, unless it's unfolded; in the terminal it's one line until the user's next message. In the conversation each change is a step: "Wrote a to-do list", "Done: Add a test".
 
 ## How it looks in a terminal
 
