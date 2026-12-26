@@ -186,6 +186,14 @@
      "id": {
       "type": "string",
       "description": "To ask an earlier subagent more, or to steer one that is still at work, for example \"a1\". It still knows its work."
+     },
+     "keep_ready": {
+      "type": "boolean",
+      "description": "Set to true if more messages for it will follow, from you or the user: after its answer it stays ready, with all that it knows, until you end it with task_stop. It costs nothing meanwhile, so never let a subagent sleep to stay reachable."
+     },
+     "interrupt": {
+      "type": "boolean",
+      "description": "With `id`, for one at work. Set to true only if what it does right now is wrong or pointless: its step is cut off (a running command is killed) and it reads `prompt` at once. Otherwise leave it out: it reads it after its step."
      }
     },
     "required": [

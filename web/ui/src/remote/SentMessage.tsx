@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { RotateCwIcon, SkipForwardIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import type { Sent } from "./session";
-import { Bubble } from "./Turns";
+import { Bubble, ByAgent } from "./Turns";
 
 /** What has to happen before it's read. `over`: that won't happen any more. */
 type Until = "room" | "step" | "turn" | "over";
@@ -22,7 +22,7 @@ function Waits({ on, onInterrupt }: { on: Until; onInterrupt: (() => Promise<voi
     <>
       {on === "step" && onInterrupt && (
         <Button
-          variant="ghost" size="sm" title="Stop this step, so that pi reads it now"
+          variant="ghost" size="sm" title="Stop this step, so that it's read now"
           className="h-7 rounded-full px-2.5 text-[13px] text-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
           onClick={() => (setAsked(true), void onInterrupt().then(() => setTimeout(() => setAsked(false), 3000), () => setAsked(false)))}
         >
@@ -39,6 +39,7 @@ function Waits({ on, onInterrupt }: { on: Until; onInterrupt: (() => Promise<voi
 export function SentMessage({ m, waits, onInterrupt = null, again = null, onDrop }: { m: Sent; waits: Until | null; onInterrupt?: (() => Promise<void>) | null; again?: (() => void) | null; onDrop?: () => void }) {
   return (
     <Message from="user" className="remote-in pt-2 pb-0">
+      {m.by && <ByAgent />}
       <Bubble
         text={m.text} cut={m.cut} pictures={m.files?.filter((f) => f.picture)} files={m.files?.filter((f) => !f.picture).map((f) => ({ name: f.name, line: f.size ? fileSize(f.size) : "Attached" }))}
         className={cn("transition-opacity duration-300", (m.state === "sending" || m.state === "failed") && "opacity-60")}

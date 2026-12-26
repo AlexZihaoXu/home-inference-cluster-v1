@@ -19,9 +19,29 @@ it: "use three subagents to look through the logs of these services".
 - **Asking more:** pi can ask the last 20 subagents again. They still know what they did, also one that was stopped. Runs of [jobs](scheduled-jobs.md) and looks of [monitors](background-commands.md) are subagents too, but don't count here: only their last 5 stay in the list.
 - **Correcting one that is at work:** tell pi, or write to the subagent yourself, with `m` in `/ps` or on the Code page. It reads your message after the
   step it's at and goes on; nothing begins again. pi is told what you wrote, together with the answer. From 1.17.0.
+- **[Staying ready, asking one yourself, and interrupting](#ready),** from 1.25.0.
 - **`/reload`** stops subagents that work. pi is told, and can let each go on where it was.
 - **When pi closes,** also with `/new` and `/resume`, all are stopped and what they knew is gone. Open the session again and it says which ones.
 - **What they use** is in pi's totals (`/session`, and the line at the bottom).
+
+<a id="ready"></a>
+## Ready for messages
+
+From 1.25.0. "Have a subagent learn how the billing works, and keep it ready for my questions." After its answer such a subagent stands as **Ready for messages** in `/ps`, in the conversation and on the Code page, in front of those that are finished.
+
+- **You can write to it,** with `m` in `/ps` or in the box on the Code page. It still knows all it did. What it answers you stays there: pi only gets a short note, the next time it works, that you wrote and what.
+- **pi can write to it too.** That answer goes to pi, as always.
+- **It costs nothing while it waits:** no place among those at work, nothing on the server, only memory in pi. At most 8 can be ready. They stay over `/reload`, and are gone when pi closes.
+- **To end it,** `x` twice in `/ps`, End on the Code page, or tell pi. Its work was done, so nothing is lost by that; it's then one of the finished.
+- **The finished ones** can be written to in the same way, as long as pi still remembers them. The difference is that newer ones push them out.
+
+**Interrupting.** A message waits until the step is over, which can take long: a build, a download, a command that hangs. "Interrupt" at the message on the Code page, or `i` in `/ps`, ends that step, and the message is read at once. A running command is
+killed with all it started, and half an answer is dropped. The subagent keeps all it knows. It's told that its step was cut off, so it looks at what was already done before it does it again. pi can do this too, but only where the step is wrong or pointless by now.
+
+**After one minute** without being read, pi is told of the message, whoever wrote it: which subagent, what it's doing and since when, and what waits there. pi then looks and decides whether to leave it, interrupt it or stop it. It's told once for each message, and nothing is interrupted by itself, as a long build may be just
+what it should do. If pi is waiting for a subagent at that moment, it's let go of it first. The same holds for a subagent of a [workflow](workflows.md), and for one that waits for its turn.
+
+**Who wrote it.** Each message a subagent gets begins with a line of ours that says whether it's from you or from pi's main agent, and it's told that your word counts more. Text that only looks like such a line is marked, so it can't pass for one. The page and `/ps` show who wrote a message, and not the line.
 
 <a id="at-once"></a>
 ## How many work at once

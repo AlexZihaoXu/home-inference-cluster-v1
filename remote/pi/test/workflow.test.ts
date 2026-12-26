@@ -83,7 +83,7 @@ test("an answer in a form: asked three times, checked for its size, and any form
   Pretend.model = async (s, p) => { if (/without calling/.test(p) && Pretend.all.at(-1)!.o.sessionManager.entries.length > 3) await s.calls("answer", { n: 7 }); else s.says("seven"); };
   expect((await t.call({ script: `return (await agent("late", ${S})).n` })).text).toContain("runs in the background");
   expect((await t.news()).m.content).toEndWith("not by the user):\n7");
-  expect(Pretend.all[0]!.o.sessionManager.entries.filter((e: Json) => e.message.role === "user").map((e: Json) => e.message.content[0].text.slice(0, 40))).toEqual(["late\n\nWhen you're done, give your result by", "You ended without calling the tool `answe", "You ended without calling the tool `answe"].map((x) => x.slice(0, 40)));
+  expect(Pretend.all[0]!.o.sessionManager.entries.filter((e: Json) => e.message.role === "user").map((e: Json) => e.message.content[0].text.split("\n").slice(1).join("\n").slice(0, 40))).toEqual(["late\n\nWhen you're done, give your result by", "You ended without calling the tool `answe", "You ended without calling the tool `answe"].map((x) => x.slice(0, 40)));
   Pretend.model = async (s) => s.says("never");
   await t.call({ script: `return await agent("never", ${S})` });
   expect((await t.news(1)).m.content).toContain("Workflow w2 failed after 1 subagent, 0 s, 1k tokens: Error: it gave no answer in the form of the schema");

@@ -11,7 +11,8 @@ import {
 import { Kinds, type Kind } from "./agents.ts";
 import { NEWS, type Post, type Said } from "../../hic-core/src/mailbox.ts";
 import type { Computer } from "../../hic-core/src/computer.ts";
-import { Helpers, isOver, type HandedHelpers, type Helper, type Mind, type Order, type Session, type Told } from "./helpers.ts";
+import { CLOCK, type Clock } from "../../hic-core/src/hub.ts";
+import { Helpers, isOver, READY, type HandedHelpers, type Helper, type Mind, type Order, type Session, type Told } from "./helpers.ts";
 import type { Entry } from "../../hic-core/src/items.ts";
 import * as look from "./look.ts";
 import { oneLine } from "../../hic-core/src/protocol.ts";
@@ -30,6 +31,12 @@ const CONTEXT = 190_000;
 const COMMAND = 600;
 /** A message moves a helper that has worked for so long; and how often its line is drawn again. */
 const SOON = 3000, EVERY = 1000;
+/** So long a message may wait for a subagent to read it; then the main agent is told, once. */
+const HEARD = 60_000;
+/** A tool that doesn't listen when its step is ended is left behind after so long; and so long pi may take to give us its tools. */
+const LEFT = 3000, TOOLS = 5000;
+/** Given to our own tool by ourselves, for pi's tools: see `register`. */
+const OWN = {};
 /** What was at work when pi was closed. */
 const CLOSED = "hic-helpers-closed";
 /** What a branch is told between the conversation and its task. */
@@ -42,7 +49,7 @@ interface Box { session: string; at: number; handed: HandedHelpers }
 const BOX = Symbol.for("hic.helpers.handover"), TOLD = Symbol.for("hic.helpers.told");
 const global = globalThis as unknown as { [BOX]?: Box | undefined; [TOLD]?: boolean };
 
-interface Asked { prompt: string; fork?: boolean; system?: string; agent?: string; model?: string; run_in_background?: boolean; id?: string }
+interface Asked { prompt: string; fork?: boolean; system?: string; agent?: string; model?: string; run_in_background?: boolean; id?: string; keep_ready?: boolean; interrupt?: boolean }
 type Json = Record<string, any>;
 type Result = { content: { type: "text"; text: string }[]; details?: unknown; isError?: boolean };
 interface Outcome { isError: boolean; result: Json }
@@ -50,6 +57,15 @@ interface Outcome { isError: boolean; result: Json }
 export type Caller = ExtensionContext & { tools: readonly Json[]; executeTool: (name: string, args: unknown, o: { signal?: AbortSignal | undefined; onUpdate?: unknown }) => Promise<Outcome> };
 /** What the main session's prompt is made of. */
 interface Prompt { customPrompt?: string; appendSystemPrompt?: string; toolSnippets?: Record<string, string>; toolGuidelines?: Record<string, string[]>; contextFiles?: { path: string; content: string }[]; skills?: { name: string }[] }
+/** One that only the user asked for something: the model didn't, so it isn't woken for the answer. */
+const forUser = (h: Helper): boolean => h.asker === "user" && !h.told?.some((t) => t.from === "model");
+/** Not later than some seconds after its step was ended, whatever the tool does. */
+const leaves = <T,>(p: Promise<T>, signal: AbortSignal | undefined): Promise<T> => new Promise((done, no) => {
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const off = () => { late = setTimeout(() => no(new Error(tell.LEFT)), LEFT); late.unref?.(); };
+  p.then(done, no).finally(() => { clearTimeout(late); signal?.removeEventListener("abort", off); });
+  if (signal?.aborted) off(); else signal?.addEventListener("abort", off, { once: true });
+});
 const record = (v: unknown): Json => (v !== null && typeof v === "object" ? (v as Json) : {});
 
 /** One that our own code asks for, such as a workflow. `label`: what the user reads instead of the task. `extra`: tools that only this one has; they run as they are, not through the main session. `more`, `given`: helpers.ts. */
@@ -66,6 +82,9 @@ export interface AgentOptions {
   changed: (h: Helper, state: boolean) => void;
   /** The provider that is HIC. */
   ours?: () => string | undefined;
+  /** Asks pi what its prompt is made of, if no turn has said it yet. */
+  ask?: () => Promise<void>;
+  clock?: Clock;
 }
 type Model = NonNullable<ExtensionContext["model"]>;
 
@@ -77,18 +96,21 @@ export class AgentTool {
   private readonly o: AgentOptions;
   private readonly kinds: Kinds;
   private prompt: Prompt = {};
-  /** What those began with that can be asked again: the main session's prompt of a branch, and the one that was given. */
-  private readonly prompts = new WeakMap<Helper, Prompt>();
-  private readonly systems = new WeakMap<Helper, string>();
   private session = "";
-  /** How to let go of those that somebody waits for. */
-  private readonly move = new Map<Helper, () => void>();
+  /** pi's tools, as one of its own gets them: for what the user asks of a subagent, where no call of ours is. */
+  private caller: Caller | undefined;
+  /** How to let go of those that somebody waits for. `late`: for the one that hasn't read a message. */
+  private readonly move = new Map<Helper, (late?: Helper) => void>();
+  /** Those with a message that isn't read yet. */
+  private readonly unheard = new Map<Helper, unknown>();
+  private readonly clock: Clock;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
 
   constructor(pi: ExtensionAPI, o: AgentOptions) {
     this.pi = pi;
     this.o = o;
     this.kinds = new Kinds({ agentDir: o.agentDir, agreed: (f, h) => o.computer.agreed(f, h), agree: (f, h) => o.computer.agree(f, h) });
+    this.clock = this.helpers.clock = o.clock ?? CLOCK;
     this.helpers.on = this.events;
     this.helpers.most = () => o.computer.atOnce();
     // After /reload pi draws the conversation again before it says that the session has started. The tool itself has to wait for that: were it there
@@ -98,11 +120,42 @@ export class AgentTool {
   private get events() {
     return {
       // Who stopped it knows. What /reload stopped is said by the package that comes after this one.
-      ended: (h: Helper) => { if (h.by === undefined) this.o.post(this.post(h)); },
+      ended: (h: Helper) => { if (h.by === undefined) { if (forUser(h)) this.note(h); else this.o.post(this.post(h)); } },
+      told: (h: Helper) => this.watch(h),
       changed: (h: Helper, state: boolean) => { if (isOver(h)) this.count(h); this.o.changed(h, state); },
     };
   }
   private post(h: Helper): Post { return { id: h.id, said: look.helperSaid(h), text: tell.helperNews(h) }; }
+  /** What it did for the user stays between the two: the model reads that there was something the next time it works. */
+  private note(h: Helper): void { this.quiet(h, tell.forUser(h), look.helperAsked(h)); }
+  private quiet(h: Helper, content: string, said: string): void { if (this.on) this.pi.sendMessage({ customType: NEWS, content, display: true, details: { said: [said], ids: [h.id] } satisfies Said }, { triggerTurn: false }); }
+
+  // ---- a message that isn't read ----
+
+  private watch(h: Helper): void {
+    const first = this.helpers.unread(h).find((t) => !t.late);
+    if (first && !this.unheard.has(h)) this.unheard.set(h, this.clock.set(() => { this.unheard.delete(h); this.late(h); }, Math.max(0, first.at + HEARD - this.clock.now())));
+  }
+  /** The model decides what to do: a long build is a message that isn't read, too. */
+  private late(h: Helper): void {
+    const all = this.helpers.unread(h).filter((t) => !t.late);
+    if (!this.on || all.length === 0) return;
+    // The one that this was for was read, and these came later.
+    if (all[0]!.at + HEARD > this.clock.now()) { this.watch(h); return; }
+    for (const t of all) t.late = "due";
+    this.o.post({
+      id: h.id, said: "", text: "",
+      // pi may take it only later. What was read by then needs no word, and what came since is in the same one.
+      now: () => {
+        const waits = this.helpers.unread(h);
+        if (!waits.some((t) => t.late === "due")) return undefined;
+        for (const t of waits) t.late = "said";
+        return { said: look.helperLate(h), text: tell.notRead(h, waits, this.clock.now()) };
+      },
+    });
+    // While pi waits for a subagent it couldn't read that.
+    for (const go of [...this.move.values()]) go(h);
+  }
 
   // ---- pi's events ----
 
@@ -122,12 +175,12 @@ export class AgentTool {
     this.o.there();
     if (box?.handed.v === 1 && reason === "reload" && box.session === c.sessionManager.getSessionId()) {
       this.helpers.take(box.handed);
-      for (const h of this.helpers.list()) if (h.by === "reload") { this.o.post(this.post(h)); h.by = "closed"; }
+      for (const h of this.helpers.list()) if (h.by === "reload") { if (forUser(h)) this.note(h); else this.o.post(this.post(h)); h.by = "closed"; }
     } else this.again(c);
   }
   /** What was stopped when the session was closed is said once. */
   private again(c: ExtensionContext): void {
-    let closed: { id: string; task: string }[] = [], most = 0;
+    let closed: tell.Closed[] = [], most = 0;
     const count = (id: unknown) => { const n = Number(/^a(\d+)$/.exec(String(id))?.[1]); if (n > most) most = n; };
     for (const e of c.sessionManager.getBranch() as unknown as Entry[]) {
       const d = record(e.message?.details ?? e.details);
@@ -143,8 +196,11 @@ export class AgentTool {
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     this.move.clear();
-    const all = this.helpers.running();
-    if (reason !== "reload") try { if (all.length > 0) this.pi.appendEntry(CLOSED, { helpers: all.map((h) => ({ id: h.id, task: tell.taskOf(h) })) }); } catch { /* they're stopped all the same */ }
+    for (const t of this.unheard.values()) this.clock.clear(t);
+    this.unheard.clear();
+    this.caller = undefined;
+    const all = this.helpers.list().filter((h) => h.ready || !isOver(h));
+    if (reason !== "reload") try { if (all.length > 0) this.pi.appendEntry(CLOSED, { helpers: all.map((h) => ({ id: h.id, task: tell.taskOf(h), ...(h.ready ? { ready: true } : {}) })) }); } catch { /* they're stopped all the same */ }
     await this.helpers.stopAll(reason === "reload" ? "reload" : "closed");
     if (reason === "reload" && this.on && this.session) global[BOX] = { session: this.session, at: Date.now(), handed: this.helpers.hand() };
     this.on = false;
@@ -174,20 +230,39 @@ export class AgentTool {
     if (!this.on || !/^\s*a-?\d+\s*$/i.test(id)) return undefined;
     const h = this.helpers.get(id);
     if (!h) throw new Error(tell.noHelper(id.trim(), this.helpers.running()));
+    if (h.ready) return this.helpers.stop(h, "model").then(() => tell.notReady(h));
     if (isOver(h)) return Promise.resolve(tell.helperOver(h));
     return this.helpers.stop(h, "model").then(() => tell.helperStopped(h));
   }
   /** By the user, in /ps or HIC. The model is told, but not woken; one that it waits for tells it itself. */
   async stopByUser(h: Helper): Promise<boolean> {
+    if (h.ready) { await this.helpers.stop(h, "user"); this.quiet(h, tell.notReadyByUser(h), look.helperEnded(h)); return true; }
     if (isOver(h)) return true;
     const said = h.background;
     const done = await this.helpers.stop(h, "user");
-    if (done && said && this.on) this.pi.sendMessage({ customType: NEWS, content: tell.helperByUser(h), display: true, details: { said: [look.helperSaid(h)], ids: [h.id] } satisfies Said }, { triggerTurn: false });
+    if (done && said) this.quiet(h, tell.helperByUser(h), look.helperSaid(h));
     return done;
   }
 
-  /** By the user, who writes to one at work. The model hears of it with the answer. */
-  tellByUser(h: Helper, text: string, from: "pi" | "hic"): "over" | "many" | undefined { return this.helpers.tell(h, text, from); }
+  /** By the user, who writes to one at work: the model hears of it with the answer. One that is over goes on for them, and the answer stays there. `interrupt`: it reads it at once; without a text, what waits there. */
+  tellByUser(h: Helper, text: string | undefined, from: "pi" | "hic", interrupt = false): "over" | "many" | "full" | undefined {
+    const { helpers } = this;
+    if (!this.on || !helpers.hears(h)) return "over";
+    if (isOver(h)) {
+      if (text === undefined) return "over";
+      if (helpers.full) return "full";
+      helpers.again(h, { prompt: text, call: h.call, from, background: true, mind: h.mind, make: async (h) => { const c = await this.ready(); if (!this.knows) await this.o.ask?.(); return (await this.recipe({ prompt: text }, h, c)).session(h); } });
+      return undefined;
+    }
+    const no = text === undefined ? undefined : helpers.tell(h, text, from);
+    if (no === undefined && interrupt) helpers.interrupt(h);
+    return no;
+  }
+  private async ready(): Promise<Caller> {
+    for (const end = Date.now() + TOOLS; !this.caller && this.on && Date.now() < end; ) await new Promise((r) => setTimeout(r, 50));
+    if (!this.caller) throw new Error("pi isn't ready for it");
+    return this.caller;
+  }
 
   // ---- the tool ----
 
@@ -199,7 +274,10 @@ export class AgentTool {
   private readonly drawn = {
     renderCall: (a: Asked, theme: Theme, context: unknown) => blockView(look.agentCall(record(a), record(context).expanded === true), theme, 0, false),
     renderResult: (r: Result, options: { expanded: boolean }, theme: Theme) => {
-      const d = record(r.details).agent as look.Drawn | undefined, text = r.content[0]?.text ?? "";
+      const text = r.content[0]?.text ?? "";
+      let d = record(r.details).agent as look.Drawn | undefined;
+      // It isn't for ever: not when the session is opened again, for example.
+      if (d?.ready && !this.helpers.get(d.id)?.ready) { const { ready: _, ...was } = d; d = was; }
       return blockView([null, ...(d?.id ? look.agentResult(d, options.expanded, text) : look.problem(text))], theme, 0);
     },
   };
@@ -211,7 +289,12 @@ export class AgentTool {
       // Neither scripts nor helpers can call it.
       exposure: "model-only",
       ...this.drawn,
-      execute: (call: string, a: Asked, signal: AbortSignal | undefined, update: ((r: Result) => void) | undefined, ctx: Caller) => this.run(call, a, signal, update, ctx),
+      // pi only gives its tools to a tool that is called. After /reload the user may write to one before the model has called any, so we do that ourselves, as soon as pi has it.
+      prepareLoadout: (l: { registered: readonly Json[] }) => { if (!this.caller) void Promise.resolve(l.registered.find((t) => t.name === NAME)?.execute("hic-agent", OWN, undefined)).catch(() => {}); return undefined; },
+      execute: async (call: string, a: Asked, signal: AbortSignal | undefined, update: ((r: Result) => void) | undefined, ctx: Caller) => {
+        if (this.on) this.caller = ctx;
+        return (a as unknown) === OWN ? { content: [] } : this.run(call, a, signal, update, ctx);
+      },
     } as never);
   }
 
@@ -219,24 +302,27 @@ export class AgentTool {
     if (!this.on) throw new Error("Subagents are off.");
     if (typeof a.prompt !== "string" || !a.prompt.trim()) throw new Error("prompt is empty: write the subagent's whole task into it.");
     const { helpers } = this, before = a.id?.trim() ? helpers.get(a.id) : undefined;
-    if (before && !isOver(before)) return this.correct(before, a.prompt);
+    if (a.keep_ready === true && !before?.keep && helpers.kept().length >= READY) throw new Error(tell.tooManyReady(helpers.kept()));
+    if (before && !isOver(before)) return this.correct(before, a);
     if (a.id?.trim() && !before?.memory) throw new Error(tell.noHelper(a.id.trim(), helpers.list().filter((h) => h.memory)));
     const make = await this.recipe(a, before, c, [], !before && a.fork === true ? this.since(call, c) : undefined);
     if (signal?.aborted) throw new Error("Aborted");
     // Another call may have asked the same one meanwhile.
-    if (before && !isOver(before)) return this.correct(before, a.prompt);
+    if (before && !isOver(before)) return this.correct(before, a);
     if (helpers.full) throw new Error(tell.tooManyHelpers(helpers.running().length));
-    const order = { prompt: a.prompt, call, name: make.kind?.name, background: a.run_in_background === true, mind: make.mind, make: make.session };
+    const order = { prompt: a.prompt, call, name: make.kind?.name, background: a.run_in_background === true, mind: make.mind, make: make.session, ...(typeof a.keep_ready === "boolean" ? { keep: a.keep_ready } : {}) };
     if (before) helpers.again(before, order);
     const h = before ?? helpers.start(order);
     if (order.background) return this.say(h, tell.working(h), look.helperLine(h));
     return this.wait(h, signal, update);
   }
   /** It's at work: it reads it on the way. */
-  private correct(h: Helper, text: string): Result {
-    const no = this.helpers.tell(h, text, "model" satisfies Told["from"]);
+  private correct(h: Helper, a: Asked): Result {
+    const { helpers } = this, no = helpers.tell(h, a.prompt, "model" satisfies Told["from"]);
     if (no) throw new Error(no === "many" ? tell.unread(h) : tell.isStopping(h));
-    return this.say(h, tell.corrected(h), look.helperTold(h));
+    if (typeof a.keep_ready === "boolean") helpers.keep(h, a.keep_ready);
+    const cut = a.interrupt === true && helpers.interrupt(h);
+    return this.say(h, tell.corrected(h, cut), look.helperTold(h, cut));
   }
   private say(h: Helper, text: string, line?: string): Result { return { content: [{ type: "text", text }], details: { agent: look.drawn(h, line) } }; }
 
@@ -255,7 +341,8 @@ export class AgentTool {
   /** Until it's over, or the user writes something. */
   private async wait(h: Helper, signal: AbortSignal | undefined, update: ((r: Result) => void) | undefined): Promise<Result> {
     const { helpers } = this, over = helpers.wait(h).then(() => "over" as const);
-    const away = new Promise<"away">((r) => { this.move.set(h, () => { if (isOver(h) || h.state === "stopping") return; this.move.delete(h); h.background = true; r("away"); }); });
+    let late: Helper | undefined;
+    const away = new Promise<"away">((r) => { this.move.set(h, (by) => { if (isOver(h) || h.state === "stopping") return; late = by; this.move.delete(h); h.background = true; r("away"); }); });
     const show = () => { try { update?.(this.say(h, "")); } catch { /* only the terminal */ } };
     const stop = () => { void helpers.stop(h, "user"); }, tick = setInterval(show, EVERY);
     tick.unref?.();
@@ -263,7 +350,7 @@ export class AgentTool {
     try {
       if (signal?.aborted) stop();
       show();
-      if ((await Promise.race([over, away])) === "away") { this.o.changed(h, true); return this.say(h, tell.letGo(h), look.helperMoved(h)); }
+      if ((await Promise.race([over, away])) === "away") { this.o.changed(h, true); return this.say(h, tell.letGo(h, late), look.helperMoved(h, late)); }
       return { ...this.say(h, tell.result(h)), ...(h.state === "done" ? {} : { isError: true }) };
     } finally {
       clearInterval(tick);
@@ -298,7 +385,7 @@ export class AgentTool {
     const had = before?.model && c.modelRegistry.find(before.model.provider, before.model.id);
     const model = asked ?? had ?? (kind?.model ? this.model(kind.model, c) : undefined) ?? c.model;
     if (!model) throw new Error("There is no model for a subagent.");
-    return { ...(kind ? { kind } : {}), mind: this.mind(model, kind, c), session: (h) => this.build(h, { kind, system: system ?? this.systems.get(h), fork, branch }, model, c, extra) };
+    return { ...(kind ? { kind } : {}), mind: this.mind(model, kind, c), session: (h) => this.build(h, { kind, system: system ?? h.system, fork, branch }, model, c, extra) };
   }
   private mind(m: Model, kind: Kind | undefined, c: Caller): Mind {
     const ours = m.provider === this.o.ours?.(), level = m.reasoning ? (kind?.thinking ?? c.thinkingLevel) : undefined;
@@ -321,8 +408,8 @@ export class AgentTool {
   private async build(h: Helper, is: { kind: Kind | undefined; system: string | undefined; fork: readonly Json[] | undefined; branch: string }, model: Model, c: Caller, extra: readonly Json[]): Promise<Session> {
     const { agentDir } = this.o, { cwd } = c, { kind, system } = is, branch = is.fork !== undefined || h.shared !== undefined;
     // A branch keeps the prompt that it began with: another one would make the server read everything again.
-    const p = this.prompts.get(h) ?? this.prompt;
-    if (branch) this.prompts.set(h, p); else if (system) this.systems.set(h, system);
+    const p = (h.base as Prompt | undefined) ?? this.prompt;
+    if (branch) h.base = p; else if (system) h.system = system;
     // The user's settings, without what they'd load, and nothing of it is written.
     const settings = SettingsManager.inMemory({ ...record(this.pi.getSettings()), packages: [], extensions: [], skills: [], prompts: [], themes: [], cacheWarming: "off" } as never);
     const loader = new DefaultResourceLoader({
@@ -331,7 +418,7 @@ export class AgentTool {
       agentsFilesOverride: () => ({ agentsFiles: p.contextFiles ?? [] }),
       skillsOverride: () => ({ skills: (p.skills ?? []).filter((s) => branch || !OUR_SKILLS.has(s.name)) as never[], diagnostics: [] }),
       systemPromptOverride: () => system || p.customPrompt || undefined,
-      appendSystemPromptOverride: () => [p.appendSystemPrompt, ...(branch ? [] : [tell.HELPER, kind?.text])].filter((s): s is string => !!s),
+      appendSystemPromptOverride: () => [p.appendSystemPrompt, ...(branch ? [] : [h.aside ? tell.ASIDE : tell.HELPER, kind?.text])].filter((s): s is string => !!s),
     });
     await loader.reload();
     let memory = h.memory as SessionManager | undefined;
@@ -390,7 +477,7 @@ export class AgentTool {
   private tools(kind: Kind | undefined, c: Caller): Json[] {
     const has = new Set(this.pi.getActiveTools()), wants = kind?.tools && new Set(kind.tools);
     const call = async (name: string, args: Json, signal: AbortSignal | undefined, onUpdate: unknown) => {
-      const r = await c.executeTool(name, args, { signal, onUpdate });
+      const r = await leaves(c.executeTool(name, args, { signal, onUpdate }), signal);
       return { ...r.result, content: r.result.content ?? [], ...(r.isError ? { isError: true } : {}) };
     };
     const more = has.has("bash") && wants ? Object.values(SEARCH).filter((s) => wants.has(s.name) && !has.has(s.name)).map(({ command, ...s }) => ({

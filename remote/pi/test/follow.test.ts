@@ -13,10 +13,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function make() {
   const helpers = new Helpers(), said: Json[] = [], all: Pretend[] = [], page = { open: true };
   const say = (m: Said) => { said.push(m as Json); };
-  const follow = new Follow({ helpers, say, open: () => page.open, secrets: () => ["the-very-secret-key"], itemOf: (c) => (c === "c1" ? "m5.0" : undefined), stop: (h) => helpers.stop(h, "user"), write: (h, text) => helpers.tell(h, text, "hic") });
+  const follow = new Follow({ helpers, say, open: () => page.open, secrets: () => ["the-very-secret-key"], itemOf: (c) => (c === "c1" ? "m5.0" : undefined), stop: (h) => helpers.stop(h, "user"), write: (h, text, cut) => { const no = text === undefined ? undefined : helpers.tell(h, text, "hic"); if (cut) helpers.interrupt(h); return no; } });
   const runs = new Runs({} as never, { background: { page: new Watch({ programs: new Programs(), say, open: () => page.open, secrets: () => [], stop: async () => true }) }, agents: { on: true, page: follow } } as never, say);
   helpers.on = { changed: (h, s) => follow.changed(h, s) };
-  const make = async (h: Helper) => { const s = new Pretend({ sessionManager: (h.memory ??= new Memory()), customTools: ["read", "bash"].map((name) => ({ name, execute: async () => ({ content: [{ type: "text", text: "with the-very-secret-key in it" }] }) })) }); s.prompt = async () => { s.o.sessionManager.add({ role: "user", content: h.prompt }); await s.waits(); }; all.push(s); return s as unknown as Session; };
+  const make = async (h: Helper) => { const s = new Pretend({ sessionManager: (h.memory ??= new Memory()), customTools: ["read", "bash"].map((name) => ({ name, execute: async () => ({ content: [{ type: "text", text: "with the-very-secret-key in it" }] }) })) }); s.model = (s) => s.waits(); all.push(s); return s as unknown as Session; };
   let n = 0;
   const start = (prompt: string) => helpers.start({ prompt, call: `c${++n}`, make });
   return { helpers, follow, runs, said, all, page, start, lists: () => said.filter((m) => m.t === "agents"), steps: (to: string) => said.filter((m) => m.t === "agent" && m.to === to) };
@@ -99,5 +99,22 @@ test("written to from a page: seen there at once, with secrets hidden; not one t
   expect([t.runs.write("a9", "x"), t.runs.write("w1", "x"), t.runs.write("bg-1", "x"), t.runs.write({}, "x")]).toEqual(["unknown", "unknown", "unknown", "unknown"]);
   await t.helpers.stop(h, "user");
   expect(t.runs.write("a1", "x")).toBe("over");
+  t.runs.close();
+});
+
+test("one that is ready is done, with a word more; which can be written to is said of each, and a message can cut a step off", async () => {
+  const t = make(), h = t.helpers.start({ prompt: "Look", call: "c", keep: true, make: async (h) => { const s = new Pretend({ sessionManager: (h.memory ??= new Memory()), customTools: [] }); s.model = async (s, p) => { if (p === "Look") await s.waits(); else s.says("Here"); }; return s as unknown as Session; } });
+  const aside = t.helpers.start({ prompt: "Job", call: "c", aside: true, make: async () => new Promise(() => {}) }), last = () => t.lists().at(-1)!.list as Json[];
+  await sleep(200);
+  expect(last().map((x) => [x.id, x.state, x.ready, x.tells])).toEqual([["a1", "running", undefined, true], ["a2", "running", undefined, undefined]]);
+  t.runs.look("L", "a1");
+  expect(t.runs.can).toContain("ready");
+  expect([t.runs.write("a1", "And b.ts"), t.runs.write("a1", undefined, true), t.runs.write("a7", undefined, true)]).toEqual([undefined, undefined, "unknown"]);
+  await t.helpers.wait(h);
+  await sleep(200);
+  expect(last()[0]).toMatchObject({ id: "a1", state: "done", ready: true, tells: true });
+  t.runs.again();
+  expect(t.steps("L").at(-1)!.items.filter((i: Json) => i.kind === "user").map((i: Json) => [i.text, i.by, i.from, i.waits])).toEqual([["Look", "agent", "pi", undefined], ["And b.ts", undefined, "hic", undefined]]);
+  void t.helpers.stop(aside, "closed");
   t.runs.close();
 });

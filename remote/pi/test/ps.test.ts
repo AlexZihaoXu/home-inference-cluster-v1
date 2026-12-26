@@ -34,7 +34,7 @@ test("/ps has both, the newest that is at work first; opened it shows the steps,
   const stopByUser = async (x: { id: string }) => { stopped.push(x.id); return true; };
   const agents = {
     stopByUser, tellByUser: (x: Helper, text: string) => { wrote.push(`${x.id} ${text}`); return text === "xm" ? "over" : undefined; },
-    helpers: { get: () => h, items: () => [{ kind: "user", id: "u", at: 1, text: "The task", images: 0, from: "pi" }, { kind: "tool", id: "t", at: 2, name: "read", tool: "read", what: "a.ts", state: "ok" }, { kind: "text", id: "x", at: 3, text: "Found" }] },
+    helpers: { hears: (x: Helper) => x === h, unread: () => [], items: () => [{ kind: "user", id: "u", at: 1, text: "The task", images: 0, from: "pi", by: "agent" }, { kind: "tool", id: "t", at: 2, name: "read", tool: "read", what: "a.ts", state: "ok" }, { kind: "text", id: "x", at: 3, text: "Found" }] },
   };
   const view = psView({ ...SCREEN, rows: () => 40, list: () => [programShown(program, { stopByUser } as never), helperShown(h, agents as never), helperShown(done, agents as never)], done: () => { closed = true; } });
   const shown = () => view.render(100).join("\n");
@@ -62,6 +62,33 @@ test("/ps has both, the newest that is at work first; opened it shows the steps,
   view.handleInput("cancel");
   view.handleInput("cancel");
   expect(closed).toBe(true);
+});
+
+test("/ps: one that is ready stands behind those at work, is written to and ended; one with a message that waits is interrupted", async () => {
+  const h = helper(), ready = over({ id: "a2", state: "done", ready: true, prompt: "Knows it" }), old = over({ id: "a3", state: "done", prompt: "Old" }), did: string[] = [];
+  let waits: object[] = [{}];
+  const agents = {
+    stopByUser: async (x: Helper) => { did.push(`end ${x.id}`); return true; }, tellByUser: (x: Helper, text: string | undefined, _: string, cut = false) => { did.push(`${x.id} ${text} ${cut}`); return x === old ? "full" : undefined; },
+    helpers: { hears: () => true, unread: (x: Helper) => (x === h ? waits : []), items: () => [{ kind: "user", id: "1", at: 1, text: "Knows it", images: 0, from: "pi", by: "agent" }, { kind: "user", id: "2", at: 2, text: "And that?", images: 0, from: "hic" }, { kind: "user", id: "3", at: 3, text: "Go on", images: 0, from: "pi", by: "agent", waits: true }] },
+  };
+  const view = psView({ ...SCREEN, rows: () => 40, list: () => [old, ready, h].map((x) => helperShown(x, agents as never)), done: () => {} }), shown = () => view.render(100).join("\n"), keys = (...all: string[]) => { for (const k of all) view.handleInput(k); };
+  expect(shown().match(/(a\d) /g)).toEqual(["a1 ", "a2 ", "a3 "]);
+  expect(shown()).toContain("Ready for messages: 4 steps, 42 s, 51k tokens");
+  expect(shown()).toContain("i interrupt");
+  keys("i");
+  waits = [];
+  expect(shown()).not.toContain("i interrupt");
+  keys("i", "j");
+  expect(shown()).toContain("x end");
+  keys("m");
+  expect(shown()).toContain("Message to a2. It still knows its work, and answers here");
+  keys("why?", "confirm", "confirm");
+  expect(shown()).toMatch(/Task: Knows it[^]*You: And that\?[^]*The main agent, not read yet: Go on/);
+  keys("cancel", "x");
+  expect(shown()).toContain("x again to end it");
+  keys("x", "j", "m", "more", "confirm");
+  expect(shown()).toContain("Too many subagents");
+  expect(did).toEqual(["a1 undefined true", "a2 why? false", "end a2", "a3 more false"]);
 });
 
 test("with what thinks in it, and how fast one of ours writes; the model isn't told", () => {

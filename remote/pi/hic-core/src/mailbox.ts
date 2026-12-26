@@ -17,6 +17,8 @@ export interface Post {
   job?: true; merged?: Merged;
   /** Of a look at what a monitor found: that may come between two steps of its work, but never the steps of the look. */
   monitor?: true;
+  /** Put into words only when it goes: by then it may be different. Undefined: there is nothing to tell any more. */
+  now?: () => { said: string | string[]; text: string } | undefined;
 }
 
 /** News that come together are one message. */
@@ -84,6 +86,7 @@ export class Mailbox {
   private get any(): boolean { return this.posts.length > 0 || this.commands.any(); }
   private send(wake = true, between = false): void {
     if (!this.any || !this.live) return;
+    this.posts = this.posts.flatMap((p) => { if (!p.now) return [p]; const is = p.now(); return is ? [{ id: p.id, ...is }] : []; });
     const commands = this.commands.take(), now = this.posts.filter((p) => !between || !(p.job || p.merged)), all = [...commands, ...now.filter((p) => !p.merged)];
     this.posts = this.posts.filter((p) => between && (p.job || p.merged));
     const out: { said: Said; content: string }[] = all.length > 0 ? [{ said: { said: all.flatMap((p) => p.said), ids: all.map((p) => p.id) }, content: allNews(all.map((p) => p.text), commands.length > 0, now.some((p) => !p.merged && !p.job && !p.monitor), now.some((p) => !p.merged && p.job), now.some((p) => !p.merged && p.monitor)) }] : [];

@@ -59,7 +59,7 @@ export interface Page {
   close(): void;
   end(id: unknown): Promise<string | undefined>;
 }
-export interface HelpersPage extends Page { is(id: unknown): boolean; write(id: unknown, text: string): string | undefined }
+export interface HelpersPage extends Page { is(id: unknown): boolean; /** `interrupt`: its step is ended for it. Without a text for what waits there already. */ write(id: unknown, text: string | undefined, interrupt?: boolean): string | undefined }
 export interface Background extends Runner { called(id: string, by: string | undefined): void }
 export interface Agents extends Runner {
   /** This pi has them: another package may have a tool of the same name. */

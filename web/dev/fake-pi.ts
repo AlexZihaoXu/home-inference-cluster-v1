@@ -15,16 +15,18 @@
 //   todos     a to-do list that is worked off, with a command in the background, again and again; the next begins when the last one is done
 //   programs  commands in the background: a server that writes now and then, one that writes without end, one that asks, some that ended
 //   helpers   other agents that pi gave a task: some that ended, then four at once, of which one waits for its turn, and one in the background
+//   ready     subagents that wait for messages, and one at a long step that hasn't read what it was told
 //   workflow  a script that has helpers work in steps: phases, a pipeline whose items ask several at once, one that fails, one that is stopped; again and again
 //   many      the same with 200 helpers, of which most are done
 //   jobs      scheduled jobs in all states: one that runs now and again, others that wait, one that failed, one that is over
 //   alone     a single job, and nothing at work
 // --no-replies: like the package before 1.1.0, which took none without a code. --no-tree: like the one before 1.14.0, which could only
-// look at one folder at a time. --no-helpers: like the one before helpers. --no-steer: like the one before they could be written to. --no-jobs: like the one before jobs.
+// look at one folder at a time. --no-helpers: like the one before helpers. --no-steer: like the one before they could be written to. --no-ready: like
+// the one before they stayed ready for messages and could be interrupted. --no-jobs: like the one before jobs.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "files" (it writes
 // files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
 // error), "bye" (leaves), "renew" (/new, as if typed in pi), "skill" (reads one), "start" (one more in the background), "helper" (one), "help" (two), "workflow" (a short one), "jobs" (jobs in all states), anything else a normal answer. Stop works while it writes.
-// A helper at work can be written to, too: it reads it after its step.
+// A helper can be written to, too: at work it reads it after its step, or at once if it's interrupted; one that is over goes on with it.
 
 import { deflateSync } from "node:zlib";
 
@@ -58,7 +60,7 @@ export interface FakeOptions {
 export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; started: number; ended?: number; code?: number; left?: boolean; watched?: boolean; monitor?: boolean; out: string; cut?: boolean; /** Can't be stopped. */ stays?: boolean }
 
 /** Another agent with a task of its own, and what it did. */
-export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; started?: number; ended?: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: string; what: string }; background?: true; call?: string; workflow?: string; error?: string; items: Json[]; cut?: boolean }
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; started?: number; ended?: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: string; what: string }; background?: true; call?: string; workflow?: string; error?: string; items: Json[]; cut?: boolean; /** It stays ready for messages when it's done; and it is. */ keep?: boolean; ready?: boolean }
 /** A scheduled job. `at`: its next run. */
 export interface Job { id: string; name: string; when: string; where: "branch" | "fresh"; state: "waiting" | "running" | "over"; at?: number; runs: number; most?: number; helper?: string; last?: { at: number; end: "nothing" | "report" | "merge" | "failed"; line: string } }
 /** A script that has helpers work in steps. `nodes`: its tree, without how far each is. */
@@ -69,7 +71,7 @@ const works = (h: Helper) => h.state === "waiting" || h.state === "running" || h
 const AT_ONCE = 3;
 
 /** What this package can do. */
-const CAN = ["name", "programs", "commands", "files", "browse", "tree", "interrupt", "agents", "steer", "jobs"];
+const CAN = ["name", "programs", "commands", "files", "browse", "tree", "interrupt", "agents", "steer", "ready", "jobs"];
 const SNAP_BYTES = 200 * 1024;
 const SNAPSHOT_BYTES = 3 * 1024 * 1024;
 
@@ -248,6 +250,7 @@ export class FakePi {
       }
       const h = this.helpers.find((h) => h.id === m.program);
       if (h) {
+        if (h.ready) this.helper(h, { ready: false, keep: false });
         if (!works(h) || h.state === "stopping") return ack(true);
         if (h.state === "waiting") return void (this.helper(h, { state: "stopped" }), ack(true));
         this.helper(h, { state: "stopping" });
@@ -263,7 +266,13 @@ export class FakePi {
     if (m.t === "tell") {
       const h = this.helpers.find((h) => h.id === m.program), unread = this.told.get(m.program) ?? [];
       if (!h) return ack(false, "unknown");
-      if (!works(h) || h.state === "stopping") return ack(false, "over");
+      if (!this.hears(h)) return ack(false, "over");
+      if (m.text === undefined) return void (unread.length && h.state === "running" && this.cut.add(h.id), ack(true));
+      if (!works(h)) {
+        ack(true);
+        h.items.push({ kind: "user", id: `${h.id}-told-${++this.n}`, at: Date.now(), text: m.text, images: 0, from: "hic" });
+        return void this.works(h, [["thinking", "They ask about what I did. I still know it.", 1500], ["read", "src/cart/basket.ts", 1500, { lines: 140 }], "Yes: the basket adds up the prices after each of them was rounded. The server doesn't, so its sum is the right one."], () => false, undefined, true);
+      }
       if (unread.length >= 10) return ack(false, "many");
       ack(true);
       this.told.set(h.id, [...unread, { kind: "user", id: `${h.id}-told-${++this.n}`, at: Date.now(), text: m.text, images: 0, from: "hic", waits: true }]);
@@ -471,6 +480,10 @@ export class FakePi {
     for (const [to, id] of this.looks) if (id === p.id) this.say({ t: "out", to, text });
   }
   // ---- helpers ----
+  private get readies() { return (this.o.can ?? CAN).includes("ready"); }
+  private hears(h: Helper) { return h.state !== "stopping" && (works(h) || (this.readies && !h.workflow)); }
+  /** Those whose step ends for a message. */
+  private readonly cut = new Set<string>();
   private get helps() { return (this.o.can ?? CAN).includes("agents"); }
   private tellHelpers() {
     if (!this.viewers.size || !this.helps) return;
@@ -478,7 +491,7 @@ export class FakePi {
       const all = this.helpers.filter((h) => h.workflow === f.id), n = (...s: string[]) => all.filter((h) => s.includes(h.state)).length;
       return { id: f.id, task: f.title, state: f.state, ms: (f.ended ?? Date.now()) - f.started, steps: n("done", "failed", "stopped"), tokens: all.reduce((sum, h) => sum + h.tokens, 0), background: true, call: f.call, flow: { phase: f.phase, total: all.length, done: n("done"), failed: n("failed", "stopped"), running: n("running", "stopping"), waiting: n("waiting") } };
     });
-    this.say({ t: "agents", list: [...flows, ...this.helpers.slice(flows.length - 50).map(({ items: _, started, ended, cut: __, error: ___, ...h }) => ({ ...h, ms: started ? (ended ?? Date.now()) - started : 0 }))] });
+    this.say({ t: "agents", list: [...flows, ...this.helpers.slice(flows.length - 50).map((x) => { const { items: _, started, ended, cut: __, error: ___, keep: ____, ready, ...h } = x; return { ...h, ms: started ? (ended ?? Date.now()) - started : 0, ...(this.readies ? { ready: ready || undefined, tells: this.hears(x) || undefined } : {}) }; })] });
   }
   /** A new one, or something else about one. */
   helper(h: Helper | (Omit<Helper, "id" | "steps" | "tokens" | "items"> & Partial<Helper>), change: Partial<Helper> = {}): Helper {
@@ -515,9 +528,11 @@ export class FakePi {
     for (const { id: _, waits: __, ...i } of unread) this.does(h, i);
     return unread.length > 0;
   }
+  /** A message of the main agent to one. */
+  tells(h: Helper, text: string) { this.told.set(h.id, [...(this.told.get(h.id) ?? []), { kind: "user", id: `${h.id}-told-${++this.n}`, at: Date.now(), text, images: 0, from: "pi", by: "agent", waits: true }]); this.steps(h); }
   /** To those who look at it. */
   private steps(h: Helper) {
-    for (const [to, id] of this.looks) if (id === h.id) this.say({ t: "agent", to, id, items: [...h.items, ...(this.told.get(id) ?? [])].slice(-100), cut: h.cut || h.items.length > 100 || undefined });
+    for (const [to, id] of this.looks) if (id === h.id) this.say({ t: "agent", to, id, items: [...h.items, ...(this.told.get(id) ?? [])].slice(-100).map((i) => (this.readies ? i : { ...i, by: undefined })), cut: h.cut || h.items.length > 100 || undefined });
   }
   /** Something it said or did, or a new state of that. */
   does(h: Helper, i: Json): Json {
@@ -591,16 +606,18 @@ export class FakePi {
     if (stop?.aborted) throw new Error("stopped");
   }
   /** Once it's its turn, it does all of `play`. */
-  async works(h: Helper, play: Play, ends: () => boolean, fails?: string): Promise<void> {
+  async works(h: Helper, play: Play, ends: () => boolean, fails?: string, again = false): Promise<void> {
     const { task } = h;
+    if (again) { h.started = Date.now() - (h.ended! - h.started!); delete h.ended; this.helper(h, { state: "waiting", ready: false }); }
     const over = () => !works(h) || h.state === "stopping" || ends();
-    const sleep = async (ms: number) => { for (const end = Date.now() + ms * (this.o.pace ?? 1); Date.now() < end && !over(); ) await Bun.sleep(20); };
+    const sleep = async (ms: number) => { for (const end = Date.now() + ms * (this.o.pace ?? 1); Date.now() < end && !over() && !this.cut.has(h.id); ) await Bun.sleep(20); };
     while (!over() && this.helpers.filter((x) => x.state === "running" || x.state === "stopping").length >= AT_ONCE) await Bun.sleep(20);
     if (over()) return;
     this.helper(h, { state: "running" });
-    this.does(h, { kind: "user", text: task, images: 0, from: "pi" });
+    if (!again) this.does(h, { kind: "user", text: task, images: 0, from: "pi", by: "agent" });
     for (const p of [...play, null]) {
       if (over()) return;
+      this.cut.delete(h.id);
       if (this.readsTold(h)) this.does(h, { kind: "text", text: "All right, I'll see to that too.", open: false });
       if (p === null) break;
       if (typeof p === "string") {
@@ -620,10 +637,10 @@ export class FakePi {
       const i = this.does(h, { kind: "tool", tool, name: end.name ?? NAMES[tool] ?? tool, what, state: "running" });
       this.helper(h, { now: { tool, what }, steps: h.steps + 1, tokens: h.tokens + 1900 + what.length * 40 });
       await sleep(ms);
-      this.does(h, { ...i, ms, state: over() ? "error" : "ok", ...(over() ? {} : end) });
+      this.does(h, { ...i, ms: this.cut.has(h.id) ? Date.now() - i.at : ms, state: over() || this.cut.has(h.id) ? "error" : "ok", ...(over() || this.cut.has(h.id) ? {} : end) });
     }
     if (!over() && fails) { this.does(h, { kind: "note", sort: "error", text: fails }); this.helper(h, { state: "failed", error: fails }); }
-    else if (!over()) this.helper(h, { state: "done" });
+    else if (!over()) this.helper(h, { state: "done", ready: h.keep });
   }
   know(f: Json) {
     this.facts = { ...this.facts, ...f };
@@ -1089,6 +1106,25 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
       history(p, "Look once more, please.");
     }
   } },
+  ready: { name: "Ask those who know", folder: "~/projects/shop", play: async (p) => {
+    history(p, "Have somebody learn how the basket works. I'll have questions about it. And start the big build.");
+    const is = (task: string, more: Partial<Helper>) => {
+      const h = p.helper({ task, state: "done", started: Date.now() - 700_000, ended: Date.now() - 600_000, steps: 6, tokens: 41_000, ...more });
+      p.does(h, { kind: "user", text: task, images: 0, from: "pi", by: "agent" });
+      p.does(h, { kind: "tool", tool: "read", name: "read", what: "src/cart/basket.ts", state: "ok", ms: 40, lines: 140 });
+      return h;
+    };
+    const old = is("Look through the reports of the last month", {});
+    p.does(old, { kind: "text", text: "They agree.", open: false });
+    const knows = is("Learn how the basket adds up its prices, and stay for questions", { ready: true, keep: true });
+    p.does(knows, { kind: "text", text: "I know it now. The prices are added up in `basket.ts`, and once more on the server.", open: false });
+    const build = p.helper({ task: "Build all of it and say what breaks", state: "waiting", background: true });
+    void p.works(build, [["run", "npm run build:all", 1e9]], () => false);
+    p.item({ kind: "text", text: "One knows the basket and stays ready for you. The build runs.\n", open: false });
+    p.is("idle", "done");
+    await Bun.sleep(1000);
+    p.tells(build, "Leave out the tests, they take too long.");
+  } },
   workflow: { name: "Check the whole shop", folder: "~/projects/shop", play: async (p) => {
     for (;;) {
       history(p, "Look through the shop for bugs, and have each one checked before you tell me.");
@@ -1145,14 +1181,14 @@ if (import.meta.main) {
   const key = (process.env.HIC_KEY_FILE ? await Bun.file(process.env.HIC_KEY_FILE).text() : (process.env.HIC_KEY ?? "")).trim();
   const names = flag("only")?.split(",") ?? Object.keys(SESSIONS);
   if (!url || !/^https?:\/\//.test(url) || !key || names.some((n) => !SESSIONS[n])) {
-    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--no-replies] [--no-tree] [--no-helpers] [--no-steer] [--no-jobs] [--device NAME]`);
+    console.error(`usage: HIC_KEY_FILE=path bun fake-pi.ts <web base URL> [--only ${Object.keys(SESSIONS).join(",")}] [--no-replies] [--no-tree] [--no-helpers] [--no-steer] [--no-ready] [--no-jobs] [--device NAME]`);
     process.exit(2);
   }
   const device = flag("device") ?? "Fake PC";
   const all = names.map((n) => {
     const s = SESSIONS[n]!;
     const p = new FakePi({
-      url, key, allowed: !rest.includes("--no-replies"), can: CAN.filter((c) => !(c === "tree" && rest.includes("--no-tree")) && !(c === "agents" && rest.includes("--no-helpers")) && !(c === "steer" && rest.includes("--no-steer")) && !(c === "jobs" && rest.includes("--no-jobs"))), again: n === "drops" ? 5 : 2, log: console.log,
+      url, key, allowed: !rest.includes("--no-replies"), can: CAN.filter((c) => !(c === "tree" && rest.includes("--no-tree")) && !(c === "agents" && rest.includes("--no-helpers")) && !(c === "steer" && rest.includes("--no-steer")) && !(c === "ready" && rest.includes("--no-ready")) && !(c === "jobs" && rest.includes("--no-jobs"))), again: n === "drops" ? 5 : 2, log: console.log,
       device: { id: `fake-${device}`, name: device, os: "linux" }, session: { id: `fake-${n}`, name: s.name, folder: s.folder },
     });
     p.facts.own = true;

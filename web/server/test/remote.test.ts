@@ -470,8 +470,8 @@ describe("replies", () => {
     const page = await ada.page(id);
     await until(() => page.of("agents").length);
     const [first, second] = page.of("agents")[0]!.list;
-    expect(first).toEqual({ id: "a1", name: "reviewer", task: "Read the secret plan", state: "running", ms: expect.any(Number), steps: 0, tokens: 0, model: "Example Nano", level: "high", call: "i7" });
-    expect(second).toEqual({ id: "a2", task: "Wait", state: "waiting", ms: 0, steps: 0, tokens: 0, model: "Example Nano", level: "high" });
+    expect(first).toEqual({ id: "a1", name: "reviewer", task: "Read the secret plan", state: "running", ms: expect.any(Number), steps: 0, tokens: 0, model: "Example Nano", level: "high", call: "i7", tells: true });
+    expect(second).toEqual({ id: "a2", task: "Wait", state: "waiting", ms: 0, steps: 0, tokens: 0, model: "Example Nano", level: "high", tells: true });
 
     const look = await ada.agent(id, "a1");
     await until(() => look.of("agent").length);
@@ -614,6 +614,46 @@ describe("replies", () => {
     expect(JSON.stringify(s.rows())).not.toMatch(/secret|plan/);
   });
 
+  test("one that is ready is said so and goes on with a message; a step can be cut off for one; an older package isn't asked", async () => {
+    const s = new Site();
+    const [ada, eve] = [s.person("Ada"), s.person("Eve", "admin")];
+    const [p, old] = [await ada.pi("one", { allowed: true, pace: 0.02 }), await ada.pi("two", { allowed: true, can: ["name", "agents", "steer"] })];
+    const id = rowOf(p);
+    const page = await ada.page(id);
+    const h = p.helper({ task: "Learn it", state: "done", ready: true, keep: true });
+    p.does(h, { kind: "user", text: "Learn it", images: 0, from: "pi", by: "agent" });
+    const list = () => page.of("agents").at(-1)?.list as Json[];
+    await until(() => list()?.[0]?.ready);
+    expect(list()[0]).toMatchObject({ id: "a1", state: "done", ready: true, tells: true });
+    const look = await ada.agent(id, "a1");
+    const last = () => look.of("agent").at(-1)?.items as Json[];
+    expect((await post(ada, id, "tell", { agent: "a1", text: "Why?" })).status).toBe(200);
+    await until(() => p.helpers[0]!.ready && last()?.at(-1)?.kind === "text");
+    expect(last().filter((i) => i.kind === "user").map((i) => [i.text, i.by, i.from])).toEqual([["Learn it", "agent", "pi"], ["Why?", undefined, "hic"]]);
+    // Only done ones are ready, and only plain words are believed.
+    p.say({ t: "agents", list: [{ id: "a1", state: "running", ready: true, tells: "yes" }] });
+    await until(() => list()[0]!.state === "running" && !list()[0]!.tells);
+    expect(list()[0]!.ready).toBeUndefined();
+
+    const slow = p.helper({ task: "Build", state: "waiting" });
+    void p.works(slow, [["run", "sleep 600", 1e9]], () => false);
+    await until(() => slow.now);
+    p.tells(slow, "Leave out the tests");
+    expect((await post(eve, id, "interrupt", { agent: "a2" })).status).toBe(404);
+    for (const agent of [null, "", 12, { id: "a2" }]) expect((await post(ada, id, "interrupt", { agent })).status).toBe(400);
+    expect(slow.state).toBe("running");
+    expect((await post(ada, id, "interrupt", { agent: "a2" })).body).toEqual({ ok: true });
+    expect(p.got.at(-1)).toEqual({ t: "tell", id: expect.any(String), program: "a2", interrupt: true });
+    await until(() => slow.state === "done");
+    expect(slow.items.map((i) => [i.kind, i.state])).toEqual([["user", undefined], ["tool", "error"], ["user", undefined], ["text", undefined]]);
+    expect((await post(ada, id, "interrupt", { agent: "a9" })).body.error.message).toBe("This subagent isn't there any more.");
+    // pi itself would be interrupted by an older one.
+    old.helper({ task: "x", state: "running" });
+    const r = await post(ada, rowOf(old), "interrupt", { agent: "a1" });
+    expect([r.status, old.got.some((m) => m.t === "interrupt" || m.t === "tell")]).toEqual([409, false]);
+    expect(r.body.error.message).toStartWith("To interrupt a subagent from here, update HIC on");
+  });
+
   test("only the owner writes to subagents, where replies are on and the package can; and why it isn't taken is said", async () => {
     const s = new Site();
     const [ada, eve] = [s.person("Ada"), s.person("Eve", "admin")];
@@ -633,8 +673,8 @@ describe("replies", () => {
     expect(await tell(id, { ...hello, agent: "a7" })).toEqual([409, "This subagent isn't there any more."]);
     for (let i = 0; i < 10; i++) expect((await tell(id, hello))[0]).toBe(200);
     expect(await tell(id, hello)).toEqual([409, "This subagent hasn't read your last messages yet. Try again in a moment."]);
-    p.helper(p.helpers[0]!, { state: "done" });
-    expect(await tell(id, hello)).toEqual([409, "This subagent is done already, or is being stopped."]);
+    p.helper(p.helpers[0]!, { state: "stopping" });
+    expect(await tell(id, hello)).toEqual([409, "This subagent takes no messages any more, or is being stopped."]);
     p["hear"] = (m: Json) => p.say({ t: "ack", id: m.id, ok: false, why: m.text });
     for (const [why, message] of [["empty", "The message is empty."], ["long", "The message is too long."], ["<b>x</b>", "pi didn't take this."]] as const) expect(await tell(id, { agent: "a1", text: why })).toEqual([409, message]);
     p.leave();
@@ -1428,7 +1468,7 @@ describe("files for pi", () => {
     const bob = s.person("Bob");
     const page = await ada.page(rowOf(pi));
     await until(() => page.of("replies").length);
-    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true, browse: true, interrupt: true, agents: true, steer: true, jobs: true });
+    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true, browse: true, interrupt: true, agents: true, steer: true, ready: true, jobs: true });
     const r = await send(ada, form("look", new File([PNG], "a.png", { type: "image/png" }), new File(["hello"], "../n\u202eotes.md", { type: "text/markdown" }), new File(["x"], "fake.png", { type: "image/png" })));
     expect([r.status, r.body]).toEqual([200, { ok: true }]);
     expect(pi.files.map((f) => [f.name, f.type, f.size])).toEqual([["a.png", "image/png", 15], ["notes.md", "text/markdown", 5], ["fake.png", "application/octet-stream", 1]]);

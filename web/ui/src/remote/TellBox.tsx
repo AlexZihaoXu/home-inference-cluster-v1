@@ -1,4 +1,4 @@
-// The box below an opened helper, to write to it while it works: ReplyBox.tsx in small, without files and commands. Typing somewhere
+// The box below an opened helper, to write to it: ReplyBox.tsx in small, without files and commands. Typing somewhere
 // else still goes to pi itself.
 
 import { CopyMessageButton } from "@/components/CopyCode";
@@ -8,20 +8,22 @@ import { ArrowUpIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { draftOf, saveDraft } from "./drafts";
 import { MOST, TooLong } from "./ReplyBox";
+import { hears, type Tells } from "./helpers";
+import { runs } from "./running";
 import type { PlacedHelper } from "./types";
 import { tell } from "./use-sent";
 
 const MOST_PX = 144;
 
-/** Folds away once the helper is over. What was written and not sent stays until the helper is closed. `off`: nothing can be sent just now. */
-export function TellBox({ id, h, off }: { id: string; h: PlacedHelper; off: boolean }) {
+/** Folds away once the helper can't be written to any more. What was written and not sent stays until the helper is closed. `off`: nothing can be sent just now. */
+export function TellBox({ id, h, tells, off }: { id: string; h: PlacedHelper; tells: Tells; off: boolean }) {
   const { notify } = useApp();
   const key = `${id} ${h.id}`;
   const [text, setText] = useState(() => draftOf(key));
   const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const touch = matchMedia("(hover: none)").matches;
-  const reads = h.state === "running" || h.state === "waiting";
+  const reads = hears(h, tells);
   const left = !reads && text !== "";
   const over = text.trim().length - MOST;
   const can = reads && !off && !sending && text.trim() !== "" && over <= 0;
@@ -65,7 +67,7 @@ export function TellBox({ id, h, off }: { id: string; h: PlacedHelper; off: bool
               rows={1}
               readOnly={!reads}
               aria-label="Message for the subagent"
-              placeholder={h.state === "waiting" ? "It reads this when it begins" : "It reads this after its step"}
+              placeholder={h.state === "waiting" ? "It reads this when it begins" : runs(h) ? "It reads this after its step" : "Ask it more"}
               onChange={(e) => write(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || e.shiftKey || touch || e.nativeEvent.isComposing) return;

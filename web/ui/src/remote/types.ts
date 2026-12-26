@@ -33,7 +33,7 @@ export interface Placed extends Program { began: number }
 /** A helper: another agent that pi gave a task of its own. `name`: which kind. `waiting`: for its turn, as only a few work at once. `now`: its
  * step at the moment. `ms`: how long it works, or worked. `call`: the step in the conversation that started it.
  * `model`, `level`: what thinks in it, and how much. `speed`: tokens a second that it writes, of HIC's own models. */
-export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: Tool; what: string }; background?: boolean; call?: string; /** The workflow that it belongs to. */ workflow?: string; /** It's a workflow itself: a script that has helpers work in steps. `task` is what it's about. */ flow?: FlowCount }
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: Tool; what: string }; background?: boolean; /** It's done, and stays there for messages. */ ready?: boolean; /** It can be written to now. */ tells?: boolean; call?: string; /** The workflow that it belongs to. */ workflow?: string; /** It's a workflow itself: a script that has helpers work in steps. `task` is what it's about. */ flow?: FlowCount }
 /** The phase it's in, and how many of its helpers are how far. `failed`: also those that were stopped. */
 export interface FlowCount { phase?: string; total: number; done: number; failed: number; running: number; waiting: number }
 export interface PlacedHelper extends Helper { began: number }
@@ -72,7 +72,7 @@ interface Of<K extends string> {
   /** Something of it was left out: of a command's output the beginning. */
   cut?: boolean;
 }
-export interface UserItem extends Of<"user"> { text: string; images?: number; from?: "pi" | "hic"; /** What was typed here, if pi made more of it. */ typed?: string; /** Names of the files that came along, besides the images. */ files?: string[]; /** For a helper, which hasn't read it yet: it stays at the end until then. */ waits?: boolean }
+export interface UserItem extends Of<"user"> { text: string; images?: number; from?: "pi" | "hic"; /** What was typed here, if pi made more of it. */ typed?: string; /** Names of the files that came along, besides the images. */ files?: string[]; /** For a helper, which hasn't read it yet: it stays at the end until then. */ waits?: boolean; /** Also for one: the main agent wrote it, and not the user. */ by?: "agent" }
 export interface TextItem extends Of<"text"> { text: string; open?: boolean }
 export interface ThinkingItem extends Of<"thinking"> { text: string; open?: boolean; ms?: number | null }
 export type Tool = "run" | "read" | "edit" | "write" | "list" | "find" | "search" | "page" | "other";
@@ -137,5 +137,5 @@ export type SessionEvent =
   | { t: "jobs"; list: Job[] }
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string; /** The model is one of HIC's. */ own?: boolean }
   | ({ t: "server" } & ServerLoad)
-  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; interrupt?: boolean; agents?: boolean; steer?: boolean; jobs?: boolean }
+  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; interrupt?: boolean; agents?: boolean; steer?: boolean; ready?: boolean; jobs?: boolean }
   | { t: "gone"; why?: Gone };

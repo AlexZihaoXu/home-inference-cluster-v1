@@ -112,7 +112,7 @@ export function helperWords(h: PlacedHelper, now = Date.now(), detail: Detail = 
     case "waiting": return `Waiting for its turn${h.model && detail !== "state" ? `, ${mindOf(h)}` : ""}`;
     case "running": return `Working for ${lasting(now - h.began)}${more}`;
     case "stopping": return "Stopping…";
-    case "done": return `Finished after ${lasting(h.ms)}${more}`;
+    case "done": return h.ready ? `Ready for messages${more}` : `Finished after ${lasting(h.ms)}${more}`;
     case "stopped": return h.ms || h.steps ? `Stopped after ${lasting(h.ms)}${more}` : "Stopped before it began";
     default: return `Failed after ${lasting(h.ms)}${more}`;
   }

@@ -34,8 +34,9 @@ export interface Live {
   jobs: PlacedJob[] | null;
   /** pi's package has helpers. */
   agents: boolean;
-  /** Those at work can be written to. */
+  /** Those at work can be written to; and `ready`: those that are done too, and one can be interrupted for a message. */
   steer: boolean;
+  ready: boolean;
   /** The slash commands; null: pi's package doesn't take any. */
   commands: Command[] | null;
   /** The messages from HIC that pi hasn't read yet, by its own word. */
@@ -50,7 +51,7 @@ export interface Live {
 }
 
 export const EMPTY: Live = {
-  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, server: null, replies: null, files: false, browse: null, interrupt: false, programs: null, helpers: null, jobs: null, agents: false, steer: false, commands: null, waits: [], todos: [], gone: null, snaps: 0, coming: null,
+  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, server: null, replies: null, files: false, browse: null, interrupt: false, programs: null, helpers: null, jobs: null, agents: false, steer: false, ready: false, commands: null, waits: [], todos: [], gone: null, snaps: 0, coming: null,
 };
 
 /** The newest are asked for most. */
@@ -173,7 +174,7 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
         return;
       }
       case "replies":
-        s = { ...s, replies: e.allowed, files: e.files === true, browse: e.browse === true, interrupt: e.interrupt === true, agents: e.agents === true, steer: e.steer === true, helpers: e.agents === true ? s.helpers : null, jobs: e.jobs === true ? s.jobs : null };
+        s = { ...s, replies: e.allowed, files: e.files === true, browse: e.browse === true, interrupt: e.interrupt === true, agents: e.agents === true, steer: e.steer === true, ready: e.ready === true, helpers: e.agents === true ? s.helpers : null, jobs: e.jobs === true ? s.jobs : null };
         return;
       case "gone":
         s = { ...s, gone: e.why ?? "lost", coming: null, waits: [], server: null };
@@ -248,6 +249,8 @@ export interface Sent {
   /** `there`: pi has it, and reads it when it can. */
   state: "sending" | "there" | "failed";
   why?: string;
+  /** To a helper, by the main agent. */
+  by?: "agent";
   /** The items known when it was sent end here. */
   after: string | null;
 }

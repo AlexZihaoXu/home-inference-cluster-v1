@@ -45,7 +45,8 @@ const WHY: Record<string, string> = {
   large: "This picture is too large to show here.",
   other: "This isn't a picture.",
   stays: "It couldn't be stopped. Look at it on the computer.",
-  over: "This subagent is done already, or is being stopped.",
+  over: "This subagent takes no messages any more, or is being stopped.",
+  full: "Too many subagents are at work or wait for their turn. Try again when one is done.",
   many: "This subagent hasn't read your last messages yet. Try again in a moment.",
 };
 const NO_HELPER = "This subagent isn't there any more.";
@@ -284,9 +285,15 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
       return answer(await hub.command(row, { t: "answer", item, choice }));
     }),
     post("stop", async (c, me) => answer(await hub.command((await sent(c, me)).row, { t: "stop" }))),
-    // Stops it too, but what waits is read at once.
+    // Stops it too, but what waits is read at once. `agent`: the same for one of its subagents.
     post("interrupt", async (c, me) => {
-      const { row } = await sent(c, me);
+      const { row, body } = await sent(c, me);
+      if (body.agent !== undefined) {
+        const agent = program(body.agent, "helper");
+        // (Not as "interrupt": an older package would interrupt pi itself.)
+        if (!hub.can(row, "ready")) throw new HttpError(409, `To interrupt a subagent from here, update HIC on ${row.device_name}: run the command in Settings > API keys there again, then type /reload in pi.`);
+        return answerOfHelper(await hub.command(row, { t: "tell", program: agent, interrupt: true }));
+      }
       if (!hub.can(row, "interrupt")) throw new HttpError(409, `pi on ${row.device_name} can't be interrupted from here. Stop it, or update HIC there: run the command in Settings > API keys again, then type /reload in pi.`);
       return answer(await hub.command(row, { t: "interrupt" }));
     }),
@@ -303,7 +310,7 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
       const o = await hub.command(row, { t: "end", program: name }); // once it has ended
       return helper ? answerOfHelper(o) : answer(o);
     }),
-    // A message for a helper at work. It reads it after the step it's at.
+    // A message for a helper: one at work reads it after the step it's at, one that is done goes on with it.
     post("tell", async (c, me) => {
       const { row, body } = await sent(c, me);
       const [agent, text] = [program(body.agent, "helper"), words(body.text, "message")];

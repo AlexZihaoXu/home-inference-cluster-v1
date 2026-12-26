@@ -124,6 +124,9 @@ function Appears({ on, children }: { on: boolean; children: (fresh: boolean) => 
 const Cut = ({ className }: { className?: string }) => <p className={cn("text-[13px] leading-5 text-muted-foreground", className)}>Too long to show all of it here. The rest is in pi.</p>;
 
 /** `images`: how many pi has. Those that were sent from here are shown as they are; others (`item`) are asked for. `files`: the names of others, with what stands below. */
+/** Above a message to a helper that the user didn't write. */
+export const ByAgent = () => <p className="px-1 text-right text-[13px] leading-5 text-muted-foreground">Main agent</p>;
+
 export function Bubble({ item, text, images = 0, pictures = [], files = [], cut, className }: {
   item?: string;
   text: string;
@@ -173,6 +176,7 @@ const UserMessage = memo(function UserMessage({ item }: { item: UserItem }) {
   const files = item.files?.filter((name) => !pictures.some((p) => p.name === name)).map((name) => ({ name, line: `Saved on ${where}` }));
   return (
     <Message from="user" className="pt-2 pb-0">
+      {item.by && <ByAgent />}
       <Bubble item={item.id} text={item.text} images={item.images} pictures={pictures} files={files} cut={item.cut} />
       <MessageActions className="min-h-7">{item.text && <CopyMessageButton text={item.text} side="bottom" iconClassName="size-3.5" className={COPY} />}</MessageActions>
     </Message>

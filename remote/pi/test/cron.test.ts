@@ -393,7 +393,7 @@ test("in /ps: when it runs and how it went; stopped there or in HIC it's gone, w
   await p.time.on(10 * M);
   await until(() => p.jobs()[0]!.helper === "a1");
   expect(row()).toEqual(["● j1    CI", "Runs now as a1, every 10 minutes"]);
-  expect([p.runs.can, await p.runs.end("j7")]).toEqual([["agents", "steer", "jobs"], "unknown"]);
+  expect([p.runs.can, await p.runs.end("j7")]).toEqual([["agents", "steer", "ready", "jobs"], "unknown"]);
   expect(await p.runs.end("j1")).toBeUndefined();
   expect([p.jobs(), p.parts.agents.count(), p.sent.map((s) => [s.m.content, s.o])]).toEqual([[], 0, [["[The user stopped the scheduled job j1 \"CI\". It won't run again.]", { triggerTurn: false }]]]);
   await p.time.on(H);

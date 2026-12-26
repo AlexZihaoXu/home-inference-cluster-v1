@@ -8,6 +8,7 @@ export type Json = Record<string, any>;
 let last = 0;
 /** Never the same twice, as in life. */
 const now = () => (last = Math.max(last + 1, Date.now()));
+const plain = (text: string) => text.replace(/^\[(?:Message from the (?:user|main agent)|Go on)[^\n]*\]\n?/, "");
 export class Memory {
   entries: Json[];
   constructor(entries: Json[] = []) { this.entries = entries.filter((e) => e.type !== "session"); }
@@ -26,12 +27,18 @@ export class Pretend {
   agent = { steeringMode: "one-at-a-time", steer: (m: Json) => this.steer(m.content[0].text, m.timestamp), clearSteeringQueue: () => this.unsteer() };
   steer(text: string, at: number) { this.told.push({ text, at }); }
   unsteer() { this.told = []; }
-  reads(): string[] { const all = this.told; this.told = []; for (const { text, at } of all) { const m = { role: "user", content: [{ type: "text", text }], timestamp: at }; this.tell({ type: "message_start", message: m }); this.o.sessionManager.add(m); this.tell({ type: "message_end", message: m }); } return all.map((x) => x.text); }
+  /** Without the line that says who wrote it: that one is in its memory. */
+  reads(): string[] { const all = this.told; this.told = []; return all.map((x) => this.read(x.text, x.at)); }
+  private read(text: string, at: number): string { const m = { role: "user", content: [{ type: "text", text }], timestamp: at }; this.tell({ type: "message_start", message: m }); this.o.sessionManager.add(m); this.tell({ type: "message_end", message: m }); return plain(text); }
   get thinkingLevel() { return this.o.model?.reasoning ? this.o.thinkingLevel : "off"; }
   constructor(o: Json) { this.o = o; Pretend.all.push(this); }
   subscribe(f: (e: Json) => void) { this.heard.add(f); return () => this.heard.delete(f); }
   tell(e: Json) { for (const f of this.heard) f(e); }
-  async prompt(text: string) { this.o.sessionManager.add({ role: "user", content: [{ type: "text", text }] }); await Pretend.model(this, text); }
+  /** What waits already is read together with it, as pi does. */
+  async prompt(text: string) { this.over = new AbortController(); this.tell({ type: "agent_start" }); await (this.model ?? Pretend.model)(this, [this.read(text, now()), ...this.reads()].join("\n\n")); }
+  model?: (s: Pretend, task: string) => Promise<void>;
+  /** What its memory has of the messages it got, as its model sees them. */
+  got(): string[] { return this.o.sessionManager.entries.flatMap((e: Json) => (e.message?.role === "user" ? [typeof e.message.content === "string" ? e.message.content : e.message.content[0].text] : [])); }
   async abort() { this.over.abort(); }
   dispose() { this.disposed = true; }
   says(text: string, more: Json = {}) { const m = { role: "assistant", content: [{ type: "text", text }], usage: usage(1000), stopReason: "stop", timestamp: now(), ...more }; this.tell({ type: "message_start", message: m }); this.o.sessionManager.add(m); this.tell({ type: "message_end", message: m }); }

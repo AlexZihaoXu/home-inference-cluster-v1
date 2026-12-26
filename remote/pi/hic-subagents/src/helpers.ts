@@ -2,11 +2,15 @@
 // each is, and ending one. What a session is made of is agent.ts' business, what is said about them tell.ts'.
 
 import { AT_ONCE } from "../../hic-core/src/computer.ts";
+import { CLOCK, type Clock } from "../../hic-core/src/hub.ts";
 import { Mapping, stepOf, textOf, type Entry, type Message } from "../../hic-core/src/items.ts";
 import { oneLine, type Item, type ItemOf, type ToolKind } from "../../hic-core/src/protocol.ts";
+import { goOn, signed, unsigned } from "./from.ts";
 
 /** Those that work or wait, at most; and those that are over and can still be asked. Of runs of jobs and monitors fewer: nobody asks those again. */
 const MOST = 20, OVER = 20, ASIDE = 5;
+/** So many can stay ready for messages after their answer. */
+export const READY = 8;
 /** The last steps, for the terminal. */
 const TRAIL = 8;
 /** Whoever doesn't hear that it's over is left behind after so long. */
@@ -21,8 +25,8 @@ export interface Usage { input: number; output: number; cacheRead: number; cache
 
 /** What this needs of pi's SessionManager. It's kept in memory only. */
 export interface Memory { getEntries(): unknown[] }
-/** Something it was told while it worked. `from`: the user, in /ps ("pi") or in HIC, or the model that gave it its task. */
-export interface Told { text: string; from: "pi" | "hic" | "model"; at: number }
+/** A message to one. `from`: the user, in /ps ("pi") or in HIC, or the model that gave it its task. `late`: it waited too long, and the main agent is about to be told, or was. */
+export interface Told { text: string; from: "pi" | "hic" | "model"; at: number; late?: "due" | "said" }
 /** What thinks in one: its model by the name that people know it by, and how much it thinks. `ours`: it's one of HIC's. */
 export interface Mind { model: string; level?: string; ours?: true }
 /** And of pi's AgentSession. */
@@ -56,6 +60,14 @@ export interface Helper {
   trail: { name: string; what: string; failed?: true }[];
   /** Nobody waits for it: pi is told when it's over. */
   background?: true;
+  /** It's to stay ready for messages after its answer; and it is, now. Its state is `done` then: it uses no place, and isn't pushed out by those that end later. */
+  keep?: true; ready?: true;
+  /** What it does was asked by the user, and not by the model: so is its answer for them. */
+  asker?: "user";
+  /** Messages of the user from HIC, by their time: its memory only has that they're the user's. */
+  hic?: number[];
+  /** Since when it has been at what it does now; and it summarizes what it knows to make room. */
+  since?: number; room?: true;
   /** pi's id of the call that asked it, and the workflow that did (workflow.ts). */
   call: string; workflow?: string;
   /** A run of a job or a monitor (beside.ts). */
@@ -70,12 +82,16 @@ export interface Helper {
   /** So many may work at once for it to begin, if its workflow has a number of its own. */
   among?: number;
   memory?: Memory;
+  /** What it began with, for when it's asked again: the system prompt that it was given, and of a branch what the main session's was made of. */
+  system?: string; base?: unknown;
   /** A branch: so many entries of its memory are the conversation that it began with, and not its own. */
   shared?: number;
 }
 
 export interface Order {
   prompt: string; call: string; name?: string | undefined; label?: string | undefined; workflow?: string | undefined; aside?: true | undefined; background?: boolean; mind?: Mind | undefined; among?: number | undefined; make: (h: Helper) => Promise<Session>;
+  /** Who asks one again, if that isn't the model; and whether it stays ready. */
+  from?: Told["from"] | undefined; keep?: boolean | undefined;
   /** Each time it has said all that it wanted to: what it's told then, without a new turn in the queue. Undefined: it's over. */
   more?: (() => string | undefined) | undefined;
   /** What it gave in another way than with its last words: that is its answer then. */
@@ -84,6 +100,8 @@ export interface Order {
 export interface HelperEvents {
   /** One that nobody waits for is over. */
   ended?: (h: Helper) => void;
+  /** It got a message that it hasn't read. */
+  told?: (h: Helper) => void;
   /** `state`: one began, or is over; without it only its steps are different. */
   changed?: (h: Helper, state: boolean) => void;
 }
@@ -96,8 +114,14 @@ interface Run {
   current?: Message | undefined; calls: Map<string, Helper["now"] & object>;
   /** Of its memory, the entries from before. */
   from: number;
-  /** What it hasn't read yet. */
+  /** What it was asked, until it reads it. `again`: that's a message to one that was over. */
+  task?: Told | undefined; again: boolean;
+  /** What else it hasn't read yet. */
   unread: Told[];
+  /** pi is at work in it: before that, nothing can be ended, and what is told now is read with what it begins with. */
+  on: boolean;
+  /** Its step is being ended, for those that wait. */
+  cut: boolean;
   pace: Pace;
 }
 
@@ -141,6 +165,8 @@ function add(a: Usage | undefined, b: Usage): Usage {
 
 export class Helpers {
   on: HelperEvents = {};
+  /** For the times of messages. */
+  clock: Clock = CLOCK;
   /** How many work at once, asked each time. */
   most: () => number = () => AT_ONCE;
   private readonly all = new Map<Helper, Run | undefined>();
@@ -153,28 +179,42 @@ export class Helpers {
   get(id: unknown): Helper | undefined { const n = /^\s*a-?(\d+)\s*$/i.exec(String(id))?.[1]; return n ? this.list().find((h) => h.id === `a${Number(n)}`) : undefined; }
   /** So that a session that is opened again has no number twice. */
   countFrom(n: number): void { this.count = Math.max(this.count, n); }
+  /** Those that stay ready, or will. */
+  kept(): Helper[] { return this.list().filter((h) => h.ready || (h.keep && !isOver(h))); }
+  /** It can be told something, now or later: not one that nobody asks again, or that is about to end. */
+  hears(h: Helper): boolean { return !h.aside && h.state !== "stopping" && (!isOver(h) || (!h.workflow && h.memory !== undefined && this.all.has(h))); }
+  /** What it was told and hasn't read, the oldest first. */
+  unread(h: Helper): Told[] { const run = this.all.get(h); return run && h.state !== "stopping" ? this.left(h, run) : []; }
+  /** (Its task itself is no message.) */
+  private left(h: Helper, run: Run): Told[] { return [...(run.task && (run.again || h.told?.includes(run.task)) ? [run.task] : []), ...run.unread]; }
   get full(): boolean { return this.running().length >= MOST; }
 
   start(o: Order): Helper {
-    const h: Helper = { id: `a${++this.count}`, ...(o.name ? { name: o.name } : {}), ...(o.label ? { label: o.label } : {}), ...(o.workflow ? { workflow: o.workflow } : {}), ...(o.aside ? { aside: o.aside } : {}), prompt: o.prompt, state: "waiting", asked: Date.now(), before: 0, steps: 0, read: { before: 0, now: 0 }, trail: [], call: o.call, ...(o.background ? { background: true as const } : {}), ...(o.mind ? { mind: o.mind } : {}), ...(o.among ? { among: o.among } : {}) };
-    this.order(h, o);
+    const h: Helper = { id: `a${++this.count}`, ...(o.name ? { name: o.name } : {}), ...(o.label ? { label: o.label } : {}), ...(o.workflow ? { workflow: o.workflow } : {}), ...(o.aside ? { aside: o.aside } : {}), prompt: o.prompt, state: "waiting", asked: Date.now(), before: 0, steps: 0, read: { before: 0, now: 0 }, trail: [], call: o.call, ...(o.background ? { background: true as const } : {}), ...(o.mind ? { mind: o.mind } : {}), ...(o.among ? { among: o.among } : {}), ...(o.keep ? { keep: true as const } : {}) };
+    this.order(h, o, false);
     return h;
   }
   /** It still knows what it did, and goes on from there. */
   again(h: Helper, o: Order): void {
     h.before = workedFor(h);
-    for (const k of ["started", "ended", "by", "answer", "error", "usage", "now", "background", "told", "unread", "speed"] as const) delete h[k];
+    for (const k of ["started", "ended", "by", "answer", "error", "usage", "now", "background", "told", "unread", "speed", "ready", "asker", "since", "room"] as const) delete h[k];
+    // What the user asks of it doesn't change what it's known by.
+    if (o.from && o.from !== "model") { h.label ??= oneLine(h.prompt, 200); h.asker = "user"; }
+    if (o.keep !== undefined) this.keep(h, o.keep);
     Object.assign(h, { prompt: o.prompt, call: o.call, state: "waiting", asked: Date.now(), ...(o.background ? { background: true } : {}), ...(o.mind ? { mind: o.mind } : {}) });
     this.all.delete(h); // the newest is the last
-    this.order(h, o);
+    this.order(h, o, true);
   }
-  private order(h: Helper, o: Order): void {
+  keep(h: Helper, on: boolean): void { if (on && !h.aside && !h.workflow) h.keep = true; else delete h.keep; }
+  private order(h: Helper, o: Order, again: boolean): void {
     let done!: () => void;
     const over = new Promise<void>((r) => { done = r; });
-    this.all.set(h, { make: o.make, more: o.more, given: o.given, done, over, calls: new Map(), unread: [], pace: new Pace(), from: h.memory?.getEntries().length ?? 0 });
+    this.all.set(h, { make: o.make, more: o.more, given: o.given, done, over, calls: new Map(), task: { text: o.prompt, from: o.from ?? "model", at: this.clock.now() }, again, unread: [], on: false, cut: false, pace: new Pace(), from: h.memory?.getEntries().length ?? 0 });
     this.next();
     if (h.state === "waiting") this.changed(h, true);
+    if (again) this.heard(h);
   }
+  private heard(h: Helper): void { try { this.on.told?.(h); } catch { /* it reads it all the same */ } }
   /** When it's over. */
   wait(h: Helper): Promise<void> { return this.all.get(h)?.over ?? Promise.resolve(); }
 
@@ -194,25 +234,45 @@ export class Helpers {
       run.from = Math.max(run.from, h.shared ?? 0);
       if (h.state === "running") {
         off = run.session.subscribe(((e: Event) => { try { this.hear(h, run, e); } catch { /* it works on; only what is seen of it is less */ } }) as never);
-        // Those from before its turn came: it reads them with its task.
-        for (const t of run.unread) run.session.steer(t.text, t.at);
-        for (let say: string | undefined = h.prompt; say !== undefined; say = h.state === "running" && this.well(h) ? this.late(run) ?? run.more?.() : undefined) await run.session.prompt(say);
+        // With its task, those from before its turn came.
+        for (let next: Told[] = [run.task!, ...run.unread], cut = false; ; ) {
+          await this.say(h, run, next, cut);
+          run.on = false;
+          if (h.state !== "running") break;
+          const ended = run.cut, last = this.last(h)?.stopReason;
+          run.cut = false;
+          if (!ended && !this.well(h)) break;
+          // Whether something was cut off: it may just have finished.
+          cut = ended && last !== "stop" && last !== "length";
+          next = [...run.unread];
+          if (next.length > 0 || cut) continue;
+          const more = run.more?.();
+          if (more === undefined) break;
+          next = [{ text: more, from: "model", at: 0 }];
+        }
       }
     } catch (e) { error = why(e); }
     try { off?.(); } catch { /* it's over anyway */ }
     this.over(h, run, error);
   }
 
-  /** What came just as it had finished: it goes on with that. */
-  private late(run: Run): string | undefined {
-    if (run.unread.length === 0) return undefined;
-    run.session?.unsteer();
-    return run.unread.splice(0).map((t) => t.text).join("\n\n");
+  /** Each is a message of its own, with who wrote it. All of them are read at once: those behind the first wait in pi, which takes them as it begins. None: only that it goes on. */
+  private async say(h: Helper, run: Run, all: readonly Told[], cut: boolean): Promise<void> {
+    const [first, ...rest] = all, session = run.session!;
+    session.unsteer();
+    for (const t of rest) this.steer(h, run, t);
+    run.task = first;
+    run.unread = run.unread.filter((t) => t !== first);
+    h.since = this.clock.now();
+    await session.prompt(!first ? goOn() : h.aside ? first.text : signed(first, cut));
+    run.task = undefined;
   }
+  private steer(h: Helper, run: Run, t: Told): void { run.session?.steer(h.aside ? t.text : signed(t), t.at); }
 
+  private last(h: Helper): Message | undefined { return (h.memory?.getEntries().slice(h.shared ?? 0) as Entry[] | undefined)?.findLast((e) => e.type === "message" && e.message?.role === "assistant")?.message; }
   /** Its model has just answered, and not with an error. */
   private well(h: Helper): boolean {
-    const last = (h.memory?.getEntries().slice(h.shared ?? 0) as Entry[] | undefined)?.findLast((e) => e.type === "message" && e.message?.role === "assistant")?.message;
+    const last = this.last(h);
     return last !== undefined && last.stopReason !== "error" && last.stopReason !== "aborted";
   }
 
@@ -222,15 +282,19 @@ export class Helpers {
     const sum = this.sum(h, run), { last } = sum, given = run.given?.(), words = given ?? sum.words, text = given ?? (last && textOf(last.content).trim());
     if (last?.stopReason === "error") error ??= oneLine(last.errorMessage, 600) || "the model's answer failed";
     h.ended = Date.now();
-    if (run.unread.length > 0) h.unread = run.unread;
-    delete h.now;
+    const unread = this.left(h, run);
+    if (unread.length > 0) h.unread = unread;
+    for (const k of ["now", "since", "room"] as const) delete h[k];
     if (words) h.answer = `${words}${last?.stopReason === "length" ? "\n[Its answer ends here, as it was longer than its model can write]" : ""}`;
     if (h.state === "stopping") h.state = "stopped";
     else if (error === undefined && text && last?.stopReason !== "aborted") h.state = "done";
     else { h.state = "failed"; h.error = error ?? (last?.stopReason === "aborted" ? "it was interrupted" : "it ended without an answer"); }
+    if (h.state === "done" && h.keep && this.list().filter((x) => x.ready).length < READY) h.ready = true;
+    // (After /reload it can go on, and then it stays ready again.)
+    if (h.state === "stopped" && h.by !== "reload") delete h.keep;
     this.all.set(h, undefined);
     // Those of a workflow, or of a job or a monitor, are many, and nobody is told their ids: they mustn't take the place of the others.
-    const old = this.list().filter((x) => isOver(x) && !x.workflow === !h.workflow && !x.aside === !h.aside);
+    const old = this.list().filter((x) => isOver(x) && !x.ready && !x.workflow === !h.workflow && !x.aside === !h.aside);
     for (const x of old.slice(0, h.aside ? -ASIDE : -OVER)) this.all.delete(x);
     run.done();
     this.changed(h, true);
@@ -253,20 +317,35 @@ export class Helpers {
     const run = this.all.get(h);
     if (!run || isOver(h) || h.state === "stopping") return "over";
     if (run.unread.length >= UNREAD) return "many";
-    const told: Told = { text, from, at: Math.max(Date.now(), (h.told?.at(-1)?.at ?? 0) + 1) };
-    // Until its session is there it's kept here.
-    run.session?.steer(text, told.at);
+    const told: Told = { text, from, at: Math.max(this.clock.now(), (h.told?.at(-1)?.at ?? 0) + 1) };
+    if (from === "hic") h.hic = [...(h.hic ?? []), told.at];
     run.unread.push(told);
     h.told = [...(h.told ?? []), told];
+    // Until its session is there, and while its step is being ended, it's only kept here.
+    if (!run.cut) this.steer(h, run, told);
     this.changed(h, false);
+    this.heard(h);
     return undefined;
+  }
+  /** Ends the step that one is at, so that it reads at once what waits: a command is killed, half an answer is dropped. It keeps all that it knows. False: there was nothing to end, and it
+   * reads it at the next moment anyway, as it hasn't begun, makes room (which would only begin again) or is being interrupted already. */
+  interrupt(h: Helper): boolean {
+    const run = this.all.get(h);
+    if (!run?.session || h.state !== "running" || !run.on || run.cut || h.room || run.unread.length === 0) return false;
+    run.cut = true;
+    // pi would still give it what waits, as the last thing before it stops.
+    try { run.session.unsteer(); void run.session.abort().catch(() => {}); } catch { /* it reads it after its step */ }
+    return true;
   }
 
   // ---- what it does ----
 
   private hear(h: Helper, run: Run, e: Event): void {
     switch (e.type) {
-      case "message_start": if (e.message?.role === "user") { const text = textOf(e.message.content), i = run.unread.findIndex((t) => t.text === text); if (i >= 0) { run.unread.splice(i, 1); this.changed(h, false); } break; }
+      case "agent_start": run.on = true; break;
+      case "compaction_start": h.room = true; h.since = this.clock.now(); this.changed(h, false); break;
+      case "compaction_end": delete h.room; h.since = this.clock.now(); this.changed(h, false); break;
+      case "message_start": if (e.message?.role === "user") { this.reads(h, run, e.message); break; }
       // falls through
       case "message_update": if (e.message?.role === "assistant") { run.current = e.message; if (h.mind?.ours && e.type === "message_update") h.speed = run.pace.piece(e.message) ?? h.speed; this.changed(h, false); } break;
       case "message_end": {
@@ -282,6 +361,7 @@ export class Helpers {
       case "tool_execution_start": {
         const step = { name: oneLine(e.toolName, 60), ...stepOf(String(e.toolName), e.args) };
         run.calls.set(String(e.toolCallId), step);
+        h.since = this.clock.now();
         h.steps++;
         h.now = step;
         h.trail = [...h.trail, { name: step.name, what: step.what }].slice(-TRAIL);
@@ -293,10 +373,18 @@ export class Helpers {
         if (seen) seen.failed = true;
         run.calls.delete(String(e.toolCallId));
         const other = [...run.calls.values()].at(-1);
-        if (other) h.now = other; else delete h.now;
+        if (other) h.now = other; else { delete h.now; h.since = this.clock.now(); }
         this.changed(h, false);
       }
     }
+  }
+
+  /** Those that waited have times of their own. The other one is what it began with, whose time pi sets. */
+  private reads(h: Helper, run: Run, m: Message): void {
+    const i = run.unread.findIndex((t) => t.at === m.timestamp);
+    if (i >= 0) run.unread.splice(i, 1);
+    else if (run.task) { if (run.task.from === "hic") h.hic = [...(h.hic ?? []), m.timestamp ?? 0]; run.task = undefined; }
+    this.changed(h, false);
   }
 
   /** All of it as a page or /ps shows it, the oldest first. */
@@ -305,17 +393,25 @@ export class Helpers {
     const put = (items: Item[]) => { for (const i of items) { const at = place.get(i.id); if (at === undefined) { place.set(i.id, out.length); out.push(i); } else out[at] = i; } };
     for (const e of (h.memory?.getEntries().slice(h.shared ?? 0) ?? []) as Entry[]) put(map.entry(e));
     if (run?.current) put(map.message(run.current));
-    for (const t of h.told ?? []) if (t.from === "hic") { const i = out.findIndex((x) => x.kind === "user" && x.from === "pi" && x.at >= h.asked && x.text === t.text); if (i >= 0) out[i] = { ...(out[i] as ItemOf<"user">), from: "hic" }; }
+    // Who wrote each stands in it, and is shown beside it.
+    const said = (t: Told): ItemOf<"user"> => ({ kind: "user", id: `w${t.at}`, at: t.at, text: t.text, images: 0, from: t.from === "hic" ? "hic" : "pi", ...(t.from === "model" ? { by: "agent" } : {}) });
+    const items = out.flatMap((i): Item[] => {
+      if (i.kind !== "user") return [i];
+      const { text, by } = h.aside ? { text: i.text, by: "agent" as const } : unsigned(i.text);
+      return by ? [{ ...i, text, from: h.hic?.includes(i.at) ? "hic" : "pi", ...(by === "agent" ? { by } : {}) }] : [];
+    });
     // It waits, or has only begun.
-    if (run && !(h.memory?.getEntries() as Entry[] | undefined)?.slice(run.from).some((e) => e.type === "message" && e.message?.role === "user")) put([{ kind: "user", id: `u${h.asked}.new`, at: h.asked, text: h.prompt, images: 0, from: "pi" }]);
-    put((run?.unread ?? h.unread ?? []).map((t, n) => ({ kind: "user", id: `w${t.at}.${n}`, at: t.at, text: t.text, images: 0, from: t.from === "hic" ? "hic" : "pi", waits: true })));
-    return run ? out : out.map((i) => (i.kind === "tool" && i.state === "running" ? { ...i, state: "error" as const } : i));
+    if (run?.task) items.push({ ...said(run.task), id: `u${h.asked}.new`, ...(run.again && h.state === "waiting" ? { waits: true } : {}) });
+    items.push(...(run?.unread ?? h.unread ?? []).map((t): Item => ({ ...said(t), waits: true })));
+    return run ? items : items.map((i) => (i.kind === "tool" && i.state === "running" ? { ...i, state: "error" as const } : i));
   }
 
   // ---- its end ----
 
   async stop(h: Helper, by: By): Promise<boolean> {
     const run = this.all.get(h);
+    // It did its work, and goes to the others that did.
+    if (h.ready) { delete h.ready; delete h.keep; this.changed(h, true); }
     if (isOver(h) || !run) return true;
     h.by ??= by;
     const waits = h.state === "waiting";

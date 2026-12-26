@@ -134,7 +134,7 @@ test("shared for the person whose key it is, and what they do from HIC gets into
 test("subagents: said that there can be some, and their list to a page that opens", async () => {
   const helpers = new Helpers(), programs = new Programs();
   let s!: Share;
-  const say = (m: any) => s.say(m), follow = new Follow({ helpers, say, open: () => true, secrets: () => [KEY], itemOf: () => undefined, stop: (h) => helpers.stop(h, "user"), write: (h, text) => helpers.tell(h, text, "hic") });
+  const say = (m: any) => s.say(m), follow = new Follow({ helpers, say, open: () => true, secrets: () => [KEY], itemOf: () => undefined, stop: (h) => helpers.stop(h, "user"), write: (h, text, cut) => { const no = text === undefined ? undefined : helpers.tell(h, text, "hic"); if (cut) helpers.interrupt(h); return no; } });
   const made = share({ runs: new Runs({} as never, { background: { page: new Watch({ programs, say, open: () => true, secrets: () => [KEY], stop: async () => true }) }, agents: { on: true, page: follow } } as never, say) });
   s = made.s;
   const hello = await server.until((m) => m.t === "hello");
@@ -157,6 +157,10 @@ test("subagents: said that there can be some, and their list to a page that open
   expect(await tell("t1", "only src")).toMatchObject({ ok: true }); // the same one again
   expect(helpers.get("a1")!.told!.map((x) => [x.text, x.from])).toEqual([["only src", "hic"]]);
   expect([await tell("t2", " "), await tell("t3", 5), await tell("t4", "x".repeat(64_001)), await tell("t5", "x", "a9")].map((a: any) => a.why)).toEqual(["empty", "empty", "long", "unknown"]);
+  // To interrupt it no text is needed; the message itself still can't be empty.
+  expect(await made.answer({ t: "tell", id: "t6", program: "a1", interrupt: true })).toMatchObject({ ok: true });
+  expect(await made.answer({ t: "tell", id: "t7", program: "a1", text: "", interrupt: true })).toMatchObject({ ok: false, why: "empty" });
+  expect(helpers.get("a1")!.told).toHaveLength(1);
   await helpers.stopAll("closed");
 });
 

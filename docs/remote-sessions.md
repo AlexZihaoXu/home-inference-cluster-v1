@@ -41,7 +41,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [subagents](#helpers), `steer` when those at work can be [written to](#tell), `server` since 1.19.0 where there is a line to show [how the server is doing](#server), `jobs` since 1.23.0 with the extra for [scheduled jobs](scheduled-jobs.md).
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [subagents](#helpers), `steer` when those at work can be [written to](#tell), `ready` since 1.25.0 when those that are done can be too, and one can be interrupted, `server` since 1.19.0 where there is a line to show [how the server is doing](#server), `jobs` since 1.23.0 with the extra for [scheduled jobs](scheduled-jobs.md).
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -65,7 +65,7 @@ pi says:
 | `file` | `to`, and `folder`, `text`, `picture` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
 | `tree` | `to`, `folders [{path, fresh, list, gone, more, none}]` | what is in the open folders of a tree, then what changes ([below](#tree)) |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
-| `ack` | `id`, `ok`, `ran` (it was a slash command), `hits` and `more` (for `find`), `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays" \| "files" \| "disk" \| "plain" \| "over" \| "many"` | what became of a command; the server has the words for people |
+| `ack` | `id`, `ok`, `ran` (it was a slash command), `hits` and `more` (for `find`), `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays" \| "files" \| "disk" \| "plain" \| "over" \| "many" \| "full"` | what became of a command; the server has the words for people |
 | `bye` | `why: "off" \| "closed" \| "new"` (another session begins in its place) | before leaving |
 
 The server says:
@@ -88,7 +88,7 @@ The server says:
 | `find` | `id`, `words` | files by a part of their name; `unlook` calls it off, and then there is no `ack` |
 | `give` | `id`, `to`, and `path` or `item` and `n` | bring a picture of the folder, or the nth of an item, to `POST /v1/remote/files/TO` |
 | `end` | `id`, `program` | stop that command, subagent, or workflow with all its subagents; or remove that scheduled job (`j1`), with the run that is at work. The `ack` comes when it has ended |
-| `tell` | `id`, `program`, `text` | a [message for a subagent](#tell) at work, also one of a workflow, by its id. The `ack` comes at once. Only if `can` has `steer` |
+| `tell` | `id`, `program`, `text`, `interrupt` | a [message for a subagent](#tell), also one of a workflow, by its id. The `ack` comes at once. Only if `can` has `steer`. With `interrupt: true` and no `text` it ends the step that one is at, for what waits there; only if `can` has `ready` |
 | `off` | `id` | end remote control. |
 | `server` | `state: "ready" \| "starting" \| "offline"`, `slots`, `requests`, `waiting`, `watts`, `temp` | [how the server is doing](#server); `null` for what isn't known. Only if `can` has `server` |
 
@@ -181,6 +181,10 @@ has already stay there. The server takes only the fields it knows, and leaves ou
 files and no commands. The subagent reads the message after the step it's at. Until then the message is the last of its items, with `waits: true`, and looks like one that waits for pi. Once it's read it stands among the others, without `waits`
 and with another `id`. The server takes `waits` only from the items of a subagent, and keeps nothing of it. pi refuses with `unknown` (no such subagent), `over` (it's done, or being stopped), `many` (10 messages that it hasn't read
 yet), `empty` or `long`; the text is then in the box again. On its way to pi the page shows the message already, dimmed, until pi's item with the same text is there, so pi sends `agent` at once. Of one that ended first the page says so. What was typed and not sent is still there when the subagent is opened again; once the subagent has ended, only until it's closed.
+
+**One that is done can be written to as well,** if `can` has `ready`, and it goes on from there. `tells: true` in the list says of each whether it takes a message now, so the box is there for these; a package without `ready` doesn't say it, and the box is only there for those at work. `ready: true` beside `state: "done"` is one that
+[stays ready for messages](subagents.md#ready): it stands with those at work, not among the finished, and "End" lets it go. A page or a server that doesn't know the word shows it as finished. `full`: 20 work or wait already.
+A message in its items has `by: "agent"` if the main agent wrote it, its task too; the page then says "Main agent" above it. At the last one that waits is "Interrupt" while the subagent is at a step (`POST …/interrupt` with `{agent}`, which goes to pi as `tell`: an older package would take `interrupt` for the session itself).
 
 <a id="workflows"></a>
 **A workflow** is a script of pi's that has subagents work in steps. It's an entry of `agents` itself, `task` is what it's about, with `flow {phase, total, done, failed, running, waiting}`: how many of its subagents are how far (`failed`: also those
@@ -299,7 +303,7 @@ The page shows what there is and says where to answer.
 **What pi can refuse a command with** besides the words above: `model` (none is chosen in pi) `busy` (too many messages wait there), and for commands `inpi`, `small`, `making`, `level`, `nomodel`, `nokey`, `noname`, `failed`. The page
 gets a sentence of ours for each; a word we don't know is "pi didn't take this."
 
-To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol (`--no-tree`: like a package before 1.14.0, `--no-steer`: like one whose subagents can't be written to).
+To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol (`--no-tree`: like a package before 1.14.0, `--no-steer`: like one whose subagents can't be written to, `--no-ready`: like one whose subagents don't stay ready). `--only ready` has one that is ready, one that is done and one that hasn't read a message.
 
 A row that is offline is gray, can't be opened, and can be removed.
 

@@ -48,7 +48,7 @@ export class Runs {
   private page(id: unknown): Page | undefined { const { agents, background, cron } = this.parts; return cron?.is(id) ? cron.page : agents?.page.is(id) ? agents.page : background?.page; }
   get running(): number { return this.all.reduce((sum, r) => sum + r.page.running, 0); }
   /** What a page can ask for. */
-  get can(): string[] { return [...(this.parts.background ? ["programs"] : []), ...(this.parts.agents?.on ? ["agents", "steer"] : []), ...(this.parts.cron?.on ? ["jobs"] : [])]; }
+  get can(): string[] { return [...(this.parts.background ? ["programs"] : []), ...(this.parts.agents?.on ? ["agents", "steer", "ready"] : []), ...(this.parts.cron?.on ? ["jobs"] : [])]; }
   /** All of it, to a page that has just come. */
   tell(): void { this.parts.background?.page.tell(); if (this.parts.agents?.on) this.parts.agents.page.tell(); if (this.parts.cron?.on) this.parts.cron.page.tell(); }
   look(to: string, id: unknown): void { const p = this.page(id); if (p) p.look(to, id); else this.say({ t: "out", to, gone: true }); }
@@ -57,5 +57,5 @@ export class Runs {
   close(): void { for (const r of this.all) r.page.close(); }
   async end(id: unknown): Promise<string | undefined> { const p = this.page(id); return p ? p.end(id) : "unknown"; }
   /** Only a helper can be told something. */
-  write(id: unknown, text: string): string | undefined { const p = this.parts.agents?.page; return p?.is(id) ? p.write(id, text) : "unknown"; }
+  write(id: unknown, text: string | undefined, interrupt = false): string | undefined { const p = this.parts.agents?.page; return p?.is(id) ? p.write(id, text, interrupt) : "unknown"; }
 }

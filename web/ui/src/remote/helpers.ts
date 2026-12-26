@@ -84,6 +84,10 @@ export function unreadOf(items: readonly Item[]): { read: Item[]; unread: UserIt
   return { read: items.filter((i) => !waits(i)), unread: items.filter(waits) };
 }
 
+/** What pi's package lets one do from here: nothing, write to those at work, or also to those that are done, and interrupt one. */
+export type Tells = "work" | "all" | null;
+export const hears = (h: Helper, tells: Tells): boolean => (tells === "all" ? h.tells === true : tells === "work" && (h.state === "running" || h.state === "waiting"));
+
 /** While one works, the text at its end is still being written, which pi doesn't say of helpers. */
 export function writing(items: Item[]): Item[] {
   const last = items.at(-1);

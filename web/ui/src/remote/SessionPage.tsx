@@ -130,6 +130,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
   });
 
   const open = !offline && live.replies === true;
+  const tells = !open || !live.steer ? null : live.ready ? "all" : "work";
   const answerIt = useStable((item: string, a: { choice: number } | { text: string }) =>
     remote.answer(id, item, a).then(() => {}, (err: Error) => {
       notify(err.message);
@@ -200,7 +201,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                 ) : live.replies ? (
                   <div>
                     <TodoStrip list={live.todos} still={broken || live.state === "idle"} />
-                    <Strip id={id} list={beside ?? []} off={broken} onOpen={showHelper} />
+                    <Strip id={id} list={beside ?? []} tells={tells} off={broken} onOpen={showHelper} />
                     <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={commands} files={live.files} onSend={submit} onStop={stop} />
                   </div>
                 ) : null}
@@ -212,7 +213,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
         <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : ACTIVITIES} onClose={closePanel}>
           {(compact) => view.current === "files"
             ? <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
-            : <ProgramsPanel id={id} list={beside ?? []} jobs={jobs ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={open && live.steer} off={broken || offline} compact={compact} onClose={closePanel} />}
+            : <ProgramsPanel id={id} list={beside ?? []} jobs={jobs ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={tells} off={broken || offline} compact={compact} onClose={closePanel} />}
         </PanelHost>
       </div>
     </SkillsContext.Provider>

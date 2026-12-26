@@ -83,8 +83,8 @@ export const toolStep = (name: string, said: string): Block => [row(part("text",
 export const toolResult = (said: string, open: boolean): Block => { const all = said.split("\n"); return (open ? all : all.slice(0, 2)).map((l) => (open ? (l ? text(l) : null) : dim(oneLine(l, 200)))); };
 export const moreOf = (above: number, below: number): Block => [dim([above > 0 ? `${above} more above` : "", below > 0 ? `${below} more below` : ""].filter(Boolean).join(", "))];
 export const keys = (all: readonly [string, string][]): Block => [row(...all.flatMap(([k, what], i) => [part("dim", `${i > 0 ? "  " : ""}${k}`), part("muted", ` ${what}`)]))];
-export const writeTo = (id: string): Block => [muted(`Message to ${id}. It reads it after the step it's at.`)];
-export const notWritten = (id: string, why: string): string => (why === "many" ? `${id} hasn't read your last messages yet` : `${id} isn't at work any more, so nothing was sent`);
+export const writeTo = (id: string, when = "It reads it after the step it's at"): Block => [muted(`Message to ${id}. ${when}.`)];
+export const notWritten = (id: string, why: string): string => (why === "many" ? `${id} hasn't read your last messages yet` : why === "full" ? "Too many subagents work or wait already, so nothing was sent" : `${id} isn't at work any more, so nothing was sent`);
 /** Those lines with their marks in color. */
 export const newsBlock = (said: readonly string[]): Block => said.map((l) => ({ mark: part(l[0] === "✗" ? "error" : l[0] === "○" ? "warning" : "success", l[0] ?? " "), parts: [part("muted", l.slice(2))] }));
 

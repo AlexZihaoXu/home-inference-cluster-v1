@@ -17,10 +17,12 @@ export const remote = {
   stop: (id: string) => call<{ ok: true }>("POST", `${at(id)}/stop`, {}),
   /** Stops it, and it reads at once what waits. */
   interrupt: (id: string) => call<{ ok: true }>("POST", `${at(id)}/interrupt`, {}),
+  /** Ends the step that a helper is at, and it reads at once what waits there. */
+  interruptHelper: (id: string, agent: string) => call<{ ok: true }>("POST", `${at(id)}/interrupt`, { agent }),
   end: (id: string, program: string) => call<{ ok: true }>("POST", `${at(id)}/end`, { program }),
   endHelper: (id: string, agent: string) => call<{ ok: true }>("POST", `${at(id)}/end`, { agent }),
   removeJob: (id: string, job: string) => call<{ ok: true }>("POST", `${at(id)}/end`, { job }),
-  /** For a helper at work, which reads it after its step. */
+  /** For a helper: one at work reads it after its step, one that is done goes on with it. */
   tell: (id: string, agent: string, text: string) => call<{ ok: true }>("POST", `${at(id)}/tell`, { agent, text }),
   rename: (id: string, name: string) => call<{ ok: true }>("POST", `${at(id)}/name`, { name }),
   off: (id: string) => call<{ ok: true }>("POST", `${at(id)}/off`, {}),

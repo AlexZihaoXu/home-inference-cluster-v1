@@ -110,6 +110,8 @@ export const agents = (v: unknown): Json[] => {
     return [{
       id: name, name: line(kind, 60) || undefined, task: line(task, 200) ?? "", state, ms: number(ms) ?? 0, steps: number(steps) ?? 0, tokens: number(tokens) ?? 0, ...mind(h as Json),
       now: step((h as Json).now), background: background === true || undefined, call: id(call), workflow: id(workflow, 40), flow: isObject(flow) ? flowOf(flow) : undefined,
+      // Done, and it stays there for messages; and whether it takes any now.
+      ready: (state === "done" && (h as Json).ready === true) || undefined, tells: (h as Json).tells === true || undefined,
     }];
   });
 };
@@ -162,8 +164,8 @@ export function agent(m: Json): Json | null {
     const i = isObject(v) && v.kind !== "question" ? item(v) : null;
     if (!i || seen.has(i.id)) return [];
     seen.add(i.id);
-    // (A message that it hasn't read yet. Those of the conversation itself are told apart from its items.)
-    return [i.kind === "user" && (v as Json).waits === true ? { ...i, waits: true } : i];
+    // (Who wrote it, and whether it has read it yet. Those of the conversation itself are told apart from its items.)
+    return [i.kind === "user" ? { ...i, by: (v as Json).by === "agent" ? "agent" : undefined, waits: (v as Json).waits === true || undefined } : i];
   });
   const branches = tree(m.tree);
   return { items, cut: m.cut === true || m.items.length > HELPERS.items || undefined, ...branches, ...(branches && m.treeCut === true ? { treeCut: true } : {}) };

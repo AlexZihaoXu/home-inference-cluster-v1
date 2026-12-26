@@ -1,5 +1,5 @@
 # pi: subagents and workflows
-Subagents in pi: when to use them, fresh or branch, workflows, how many at once, kinds, stopping.
+Subagents in pi: fresh or branch, workflows, how many at once, kinds, writing to one, keeping one ready, interrupting, stopping.
 
 ## What they are
 
@@ -63,7 +63,12 @@ Run the tests. Report only what fails.
 ## Writing to one
 
 - Press `m` in `/ps`, use the box in the Code page's panel, or tell pi what to pass on. The subagent reads it after its current step.
-- The last 20 that have ended can be asked more, and still know their work: tell pi.
+- It knows whether the user or pi wrote a message. The user's word counts more.
+- The last 20 that have ended can be asked more, and still know their work: write to them in the same way, or tell pi.
+- **Ready for messages:** "Keep it ready for my questions." Such a subagent stays after its answer, over `/reload` too, until it is ended (`x` twice in `/ps`, End on the Code page) or pi closes. At most 8. It uses no place and no tokens while it waits.
+- What it answers the user stays in it. pi only gets a note that the user wrote.
+- **Interrupt** (`i` in `/ps`, the button at a waiting message on the Code page) ends the step it is at, so it reads the message at once. A running command is killed; what it did until then stays.
+- If a message isn't read for a minute, pi is told once and decides: leave it, interrupt it or stop it.
 
 ## Stopping
 

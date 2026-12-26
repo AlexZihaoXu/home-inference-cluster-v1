@@ -9,7 +9,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function make(model: (s: Pretend, task: string) => Promise<void>) {
   const helpers = new Helpers(), ended: string[] = [], states: string[] = [], sessions: Pretend[] = [];
   helpers.on = { ended: (h) => ended.push(h.id), changed: (h, s) => { if (s) states.push(`${h.id} ${h.state}`); } };
-  const session = async (h: Helper) => { const memory = (h.memory ??= new Memory()), s = new Pretend({ sessionManager: memory, customTools: [{ name: "read", execute: async () => ({ content: [{ type: "text", text: "a file" }] }) }, { name: "bash", execute: async () => { throw new Error("blocked"); } }] }); s.prompt = async (t) => { (memory as Memory).add({ role: "user", content: t }); await model(s, t); }; sessions.push(s); return s as unknown as Session; };
+  const session = async (h: Helper) => { const memory = (h.memory ??= new Memory()), s = new Pretend({ sessionManager: memory, customTools: [{ name: "read", execute: async () => ({ content: [{ type: "text", text: "a file" }] }) }, { name: "bash", execute: async () => { throw new Error("blocked"); } }] }); s.model = model; sessions.push(s); return s as unknown as Session; };
   let n = 0;
   const start = (prompt: string, background = false) => helpers.start({ prompt, call: `c${++n}`, background, make: session });
   return { helpers, ended, states, sessions, session, start };

@@ -24,9 +24,9 @@ const regularIn = (pi: ExtensionAPI) => (): boolean => { const said = /--tui-mod
 
 export function make(pi: ExtensionAPI, base: Base): Agents {
   const { computer, agentDir, mail, runs, secrets } = base, post = mail.post.bind(mail), regular = regularIn(pi), status = new FlowStatus(regular);
-  const agents = new AgentTool(pi, { computer, agentDir, ours: base.ours, post, there: () => runs.offerStop(), changed: (h, state) => { if (state) base.ran(); page.changed(h, state); if (h.workflow) workflows.helperChanged(h, state); } }), { helpers } = agents;
+  const agents = new AgentTool(pi, { computer, agentDir, ours: base.ours, post, there: () => runs.offerStop(), changed: (h, state) => { if (state) base.ran(); page.changed(h, state); if (h.workflow) workflows.helperChanged(h, state); }, ask: base.prompt }), { helpers } = agents;
   const workflows = new WorkflowTool(pi, { computer, agents, post, changed: (f, state) => { if (state) base.ran(); status.show(f); page.changed(f, state); }, secrets, above: regular });
-  const page = new Follow({ helpers, say: base.say, open: base.open, secrets, itemOf: base.itemOf, stop: (h) => agents.stopByUser(h), write: (h, text) => agents.tellByUser(h, text, "hic"), flows: () => workflows.list(), stopFlow: (f) => workflows.stopByUser(f), kept: (id) => workflows.steps(id) });
+  const page = new Follow({ helpers, say: base.say, open: base.open, secrets, itemOf: base.itemOf, stop: (h) => agents.stopByUser(h), write: (h, text, interrupt) => agents.tellByUser(h, text, "hic", interrupt), flows: () => workflows.list(), stopFlow: (f) => workflows.stopByUser(f), kept: (id) => workflows.steps(id) });
   const beside = new Beside(pi, { agents, prompt: base.prompt });
   /** Those of a workflow are in its tree, and it has a line of its own. */
   const own = (all: Helper[]) => all.filter((h) => !h.workflow);
@@ -58,13 +58,16 @@ export function make(pi: ExtensionAPI, base: Base): Agents {
 
 // ---- in /ps ----
 
-/** Writing to one at work, for the user. */
-const writer = (agents: AgentTool, id: string) => (text: string) => { const h = agents.helpers.get(id); return h ? agents.tellByUser(h, text, "pi") : "over"; };
+/** Writing to one, for the user, and what waits there. */
+function writer(agents: AgentTool, h: Helper | undefined): Pick<Shown, "write" | "reads" | "interrupt"> {
+  if (!h || !agents.helpers.hears(h)) return {};
+  return { write: (text) => agents.tellByUser(h, text, "pi"), reads: look.helperReads(h), ...(h.state === "running" && agents.helpers.unread(h).length > 0 ? { interrupt: () => { agents.tellByUser(h, undefined, "pi", true); } } : {}) };
+}
 export function helperShown(h: Helper, agents: AgentTool): Shown {
-  const over = isOver(h), much = (count: Count) => look.much(h, over ? undefined : count(h.id, tokensOf(h)));
+  const over = isOver(h) && !h.ready, much = (count: Count) => look.much(h, over ? undefined : count(h.id, tokensOf(h)));
   return {
-    id: h.id, has: "steps", began: h.asked, over, line: look.helperSaid(h), rows: (chosen, room, count) => look.helperRow(h, chosen, room, much(count)), head: (up, room, count) => look.oneHelper(h, up, room, much(count)),
-    text: () => look.stepsText(agents.helpers.items(h)), stop: () => agents.stopByUser(h), ...(over || h.state === "stopping" ? {} : { write: writer(agents, h.id) }),
+    id: h.id, has: "steps", began: h.asked, over, ...(h.ready ? { ready: true } : {}), line: look.helperSaid(h), rows: (chosen, room, count) => look.helperRow(h, chosen, room, much(count)), head: (up, room, count) => look.oneHelper(h, up, room, much(count)),
+    text: () => look.stepsText(agents.helpers.items(h)), stop: () => agents.stopByUser(h), ...writer(agents, h),
   };
 }
 export function flowShown(f: Flow, agents: AgentTool, workflows: WorkflowTool): Shown {
@@ -79,7 +82,7 @@ function nodeShown(n: TreeNode, f: Flow, agents: AgentTool, workflows: WorkflowT
   return {
     id: n.id, name: id ?? f.id, has: "steps", began: f.started, over: !works && n.state !== "stopping", line: n.title, rows: () => [], head: (up, room, count) => look.oneNode(n.tokens ? { ...n, tokens: count(`${f.id} ${n.id}`, n.tokens) } : n, up, room),
     text: () => { const h = agents.helpers.list().find((x) => x.id === id), items = h ? agents.helpers.items(h) : workflows.steps(id)?.items; return items ? look.stepsText(items) : n.state === "waiting" ? look.notBegun() : look.stepsGone(); },
-    stop: () => workflows.stopPart(f, n.id), ...(works && id ? { write: writer(agents, id) } : {}),
+    stop: () => workflows.stopPart(f, n.id), ...(works ? writer(agents, agents.helpers.list().find((x) => x.id === id)) : {}),
   };
 }
 

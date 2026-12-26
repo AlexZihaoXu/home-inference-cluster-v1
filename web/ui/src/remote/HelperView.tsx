@@ -5,7 +5,9 @@ import { SourcesContext } from "@/components/SourceChip";
 import { ONCE_A_SECOND } from "@/lib/smooth-config";
 import { cn } from "@/lib/utils";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { unreadOf, writing } from "./helpers";
+import { useApp } from "@/state";
+import { remote } from "./calls";
+import { hears, type Tells, unreadOf, writing } from "./helpers";
 import { HasHelpersContext } from "./HelperSteps";
 import { AnsweringContext } from "./Question";
 import { runs } from "./running";
@@ -21,8 +23,9 @@ import { sourcesOf } from "./web-items";
 
 const READ_ONLY = { answer: null, where: "the computer" };
 
-/** `off`: nothing can be asked of pi just now. `small`: in the strip, which says already what it was asked. */
-export function HelperView({ id, h, off, small }: { id: string; h: PlacedHelper; off: boolean; small?: boolean }) {
+/** `tells`: helpers.ts. `off`: nothing can be asked of pi just now. `small`: in the strip, which says already what it was asked. */
+export function HelperView({ id, h, tells, off, small }: { id: string; h: PlacedHelper; tells: Tells; off: boolean; small?: boolean }) {
+  const { notify } = useApp();
   const { steps, trouble } = useHelper(id, h.id, !off);
   const items = steps?.items ?? null;
   const on = h.state === "running";
@@ -40,6 +43,8 @@ export function HelperView({ id, h, off, small }: { id: string; h: PlacedHelper;
     const t = setTimeout(() => setLanded(true), 600);
     return () => clearTimeout(t);
   }, [there]);
+  const interrupt = tells === "all" && !off && on && hears(h, tells) ? () => remote.interruptHelper(id, h.id).then(() => {}, (err: Error) => { notify(err.message); throw err; }) : null;
+  const waits: Sent[] = [...unread.map((m): Sent => ({ key: keyOf(m.id), text: m.text, cut: m.cut, state: "there", after: null, ...(m.by ? { by: m.by } : {}) })), ...told];
   if (!items?.length && !told.length) {
     const words = trouble ?? (h.state === "waiting" ? "It begins once another subagent is done. How many work at once can be changed in pi: /hic subagents" : items && !runs(h) ? "It has done nothing." : null);
     if (words) return <p role="status" className={cn("remote-in py-3 text-[13px] leading-5 text-muted-foreground", small ? "px-3.5" : "px-[18px]")}>{words}</p>;
@@ -61,8 +66,8 @@ export function HelperView({ id, h, off, small }: { id: string; h: PlacedHelper;
             </AnsweringContext.Provider>
           </PicturesContext.Provider>
         </HasHelpersContext.Provider>
-        {[...unread.map((m): Sent => ({ key: keyOf(m.id), text: m.text, cut: m.cut, state: "there", after: null })), ...told].map((m) => (
-          <SentMessage key={m.key} m={m} waits={!runs(h) ? "over" : h.state === "waiting" ? "turn" : "step"} />
+        {waits.map((m, i) => (
+          <SentMessage key={m.key} m={m} waits={!runs(h) ? "over" : h.state === "waiting" ? "turn" : "step"} onInterrupt={i === waits.length - 1 ? interrupt : null} />
         ))}
         {works && !off && <Thinks items={read} />}
       </ConversationContent>

@@ -4,62 +4,12 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { baseOf } from "./base.ts";
 import { Pretend, usage, type Json } from "./pi.ts";
-import { Computer } from "../hic-core/src/computer.ts";
-const { NEWS } = await import("../hic-core/src/mailbox.ts"), { Background } = await import("../hic-background-tasks/src/background.ts");
-const { AgentTool } = await import("../hic-subagents/src/agent.ts");
+import { clear, make, sleep, until } from "./agent-pi.ts";
+const { NEWS } = await import("../hic-core/src/mailbox.ts");
 const tell = await import("../hic-subagents/src/tell.ts");
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
-const all: { close: (reason: string) => Promise<void> }[] = [];
-afterEach(async () => { for (const x of all.splice(0)) await x.close("quit"); Pretend.model = async (s, t) => s.says(`did: ${t}`); Pretend.all = []; });
-const MODEL = { provider: "hic", id: "ours", name: "Ours", contextWindow: 300_000 };
-
-function make(o: { mode?: string; tools?: string[]; other?: boolean; block?: (name: string, a: Json) => string | undefined; branch?: Json[]; reason?: string; dir?: string; confirm?: boolean; ui?: boolean; helpers?: boolean } = {}) {
-  const dir = o.dir ?? mkdtempSync(join(tmpdir(), "hic-agent-")), tools = new Map<string, Json>(), sent: { m: Json; o: Json }[] = [], entries: Json[] = [], status: (string | undefined)[] = [], notes: string[] = [], used: Json[] = [], ran: [string, Json][] = [], asked: string[] = [];
-  const active = o.tools ?? ["read", "bash", "edit"];
-  for (const name of ["read", "edit", "web_search", "subagent", "ask_user"]) tools.set(name, { name, description: `${name}.`, parameters: { type: "object", properties: {} }, execute: async (_: string, a: Json) => ({ content: [{ type: "text", text: `${name} ${JSON.stringify(a)}` }] }) });
-  if (o.other) tools.set("agent", { name: "agent", theirs: true });
-  const pi: Json = {
-    registerTool: (t: Json) => { tools.set(t.name, t); if (!active.includes(t.name)) active.push(t.name); }, getActiveTools: () => active, getAllTools: () => [{ name: "bash", sourceInfo: { source: "builtin" } }, ...[...tools.values()].filter((t) => t.name !== "bash")], getSettings: () => ({ packages: ["x"], theme: "dark" }),
-    sendMessage: (m: Json, how: Json) => sent.push({ m, o: how }), appendEntry: (customType: string, data: Json) => entries.push({ type: "custom", customType, data }), appendUsage: (u: Json) => used.push(u),
-  };
-  const registry = { runtime: { streamSimple: () => {} }, find: (p: string, id: string) => (p === MODEL.provider && id === MODEL.id ? MODEL : undefined), getAvailable: () => [MODEL, { provider: "far", id: "big", name: "Big", contextWindow: 100_000 }] };
-  const ctx: Json = {
-    mode: o.mode ?? "tui", hasUI: o.ui !== false, cwd: join(dir, "work"), isIdle: () => true, isProjectTrusted: () => true, model: MODEL, thinkingLevel: "low", modelRegistry: registry,
-    sessionManager: { getSessionId: () => "s1", getBranch: () => o.branch ?? [], getHeader: () => ({ type: "session", version: 3, id: "s1" }) }, getContextUsage: () => ({ tokens: 150_000 }),
-    ui: { theme: { fg: (_: string, t: string) => t }, setStatus: (_: string, t: string | undefined) => status.push(t), notify: (t: string) => notes.push(t), confirm: async (t: string) => { asked.push(t); return o.confirm === true; } },
-  };
-  const computer = new Computer(join(dir, "agent", "hic", "state.json"));
-  const base = baseOf(pi, { background: { count: () => b.programs.running().length, stop: (id: string) => b.stop(id) }, agents: { count: () => agents.helpers.running().length, stop: (id: string) => agents.stopById(id) } }), { mail, runs } = base;
-  const states: string[] = [];
-  const agents = new AgentTool(pi as never, { computer, agentDir: join(dir, "agent"), post: (p) => mail.post(p), there: () => runs.offerStop(), changed: (h, s) => { if (s) { states.push(`${h.id} ${h.state}`); runs.count(); } } });
-  const b = new Background(pi as never, { computer: { background: () => 60_000 } as never, mail, guide: "g", there: () => runs.offerStop(), changed: () => runs.count() });
-  base.begin(ctx, o.reason ?? "startup");
-  b.begin(ctx as never, o.reason ?? "startup");
-  agents.begin(ctx as never, o.reason ?? "startup");
-  agents.prompted({ contextFiles: [{ path: "/AGENTS.md", content: "rules" }], skills: [{ name: "theirs" }, { name: "artifacts" }], toolSnippets: { read: "Read files" }, toolGuidelines: { read: ["Read first"] } });
-  const close = async (reason: string) => { await agents.close(reason); await b.close(reason); base.close(reason); };
-  all.push({ close });
-  let n = 0;
-  const call = async (a: Json, more: { signal?: AbortSignal; update?: (r: Json) => void; name?: string } = {}): Promise<Json> => {
-    const id = `call-${++n}`;
-    let k = 0;
-    const caller = { ...ctx, tools: [...tools.values()].filter((t) => active.includes(t.name) && t.exposure !== "model-only"), executeTool: async (name: string, args: Json, x: Json) => {
-      const no = o.block?.(name, args);
-      if (no) return { isError: true, result: { content: [{ type: "text", text: no }] } };
-      ran.push([name, args]);
-      try { const result = await tools.get(name)!.execute(`${id}/${++k}`, args, x.signal, x.onUpdate, ctx); return { isError: result.isError === true, result }; } catch (e) { return { isError: true, result: { content: [{ type: "text", text: (e as Error).message }] } }; }
-    } };
-    const r = await tools.get(more.name ?? "agent")!.execute(id, a, more.signal, more.update, caller);
-    return { ...r, text: r.content[0].text };
-  };
-  /** What a tool gets, for code of ours that isn't a call. */
-  const caller = { ...ctx, get tools() { return [...tools.values()].filter((x) => active.includes(x.name) && x.exposure !== "model-only"); }, executeTool: async () => ({ isError: false, result: { content: [] } }) };
-  return { caller, dir, pi, b, agents, tools, sent, entries, status, notes, used, ran, asked, call, close, ctx, computer, states };
-}
+afterEach(clear);
 
 test("a subagent is a session with nothing but what it needs, and gives back its last words", async () => {
   const t = make({ tools: ["read", "bash", "edit", "web_search", "subagent", "ask_user"] });
@@ -181,16 +131,15 @@ test("one at work is corrected: by the model with its id, by the user, who is qu
   await until(() => t.sent.length === 1);
   expect(t.sent[0]!.m.content).toContain('Task: p\nWhile it worked, the user wrote to it: "and docs"');
   expect(t.sent[0]!.m.content).toEndWith("read only src and and docs");
-  expect(t.agents.tellByUser(t.agents.helpers.get("a1")!, "late", "pi")).toBe("over");
   // Asked again, it's a task of its own.
   expect((await t.call({ prompt: "q", id: "a1" })).text).toStartWith("did q\n");
   // One that waits for its turn has no session yet.
-  Pretend.model = async (s, p) => { if (p === "last") s.says(s.reads().join()); else await s.waits(); };
+  Pretend.model = async (s, p) => { if (p.startsWith("last")) s.says(p); else await s.waits(); };
   for (const prompt of ["1", "2", "3", "last"]) await t.call({ prompt, run_in_background: true });
   expect((await t.call({ prompt: "early", id: "a5" })).text).toContain("It reads it when its turn comes, together with its task.");
   await t.agents.stopByUser(t.agents.helpers.get("a2")!);
   await until(() => t.agents.helpers.get("a5")!.state === "done");
-  expect(t.agents.helpers.get("a5")!.answer).toBe("early");
+  expect(t.agents.helpers.get("a5")!.answer).toBe("last\n\nearly");
 });
 
 test("the user stops one in the background: the model is told, not woken; a failure wakes it", async () => {
@@ -287,7 +236,7 @@ test("a branch: the conversation up to the call, with the prompt and the tools o
   const { o } = Pretend.all[0]!, l = o.resourceLoader.o, seen = o.sessionManager.getEntries() as Json[];
   expect(seen.slice(0, 6).map((e) => e.id ?? e.customType)).toEqual(["m1", "m2", "m3", "m4", "e5", "e6"]);
   expect(seen[4]).toMatchObject({ customType: "hic-branch", display: false, content: tell.BRANCH });
-  expect(seen[5]!.message.content[0].text).toBe("Write the summary.");
+  expect(seen[5]!.message.content[0].text).toBe("[Message from the main agent]\nWrite the summary.");
   // Not a word in the prompt or the tools that the main session doesn't have.
   expect(l.appendSystemPromptOverride()).toEqual([]);
   expect(l.skillsOverride().skills).toHaveLength(2);

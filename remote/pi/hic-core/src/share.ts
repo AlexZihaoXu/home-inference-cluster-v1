@@ -271,7 +271,8 @@ export class Share {
     if (m.t === "stop") host.stop();
     else if (m.t === "interrupt") host.interrupt?.();
     else if (m.t === "name") { const name = oneLine(m.text, 100); if (name) host.rename(name); else why = "empty"; }
-    else if (m.t === "tell") { const text = typeof m.text === "string" ? plain(m.text.slice(0, MESSAGE + 1)) : ""; why = text.trim() === "" ? "empty" : text.length > MESSAGE ? "long" : this.o.runs.write(m.program, text); }
+    else if (m.t === "tell" && m.interrupt === true && m.text === undefined) why = this.o.runs.write(m.program, undefined, true);
+    else if (m.t === "tell") { const text = typeof m.text === "string" ? plain(m.text.slice(0, MESSAGE + 1)) : ""; why = text.trim() === "" ? "empty" : text.length > MESSAGE ? "long" : this.o.runs.write(m.program, text, m.interrupt === true); }
     else if (m.t === "answer") why = host.answer(String(m.item), { ...(typeof m.choice === "number" ? { choice: m.choice } : {}), ...(typeof m.text === "string" ? { text: plain(m.text.slice(0, MESSAGE)) } : {}) });
     else if (typeof m.text !== "string" || m.text.length > MESSAGE) why = typeof m.text === "string" ? "long" : "empty";
     else {

@@ -3,14 +3,16 @@
 import { HelperIcon } from "@/components/icons/HelperIcon";
 import { HourglassIcon } from "@/components/icons/HourglassIcon";
 import { cn } from "@/lib/utils";
-import { CheckIcon, CircleStopIcon, TriangleAlertIcon } from "lucide-react";
+import { CheckIcon, CircleStopIcon, MessageCircleIcon, TriangleAlertIcon } from "lucide-react";
 import { ToolIcon } from "./Steps";
+import { isReady } from "./running";
 import type { Helper } from "./types";
 
 /** `plain`: in the conversation one that is done looks like any step, without a mark. */
-export function HelperStateIcon({ h, still, plain, className }: { h: Pick<Helper, "state" | "now">; still?: boolean; plain?: boolean; className?: string }) {
-  const key = h.state === "running" ? (h.now?.tool ?? "thinks") : h.state;
+export function HelperStateIcon({ h, still, plain, className }: { h: Pick<Helper, "state" | "now" | "ready">; still?: boolean; plain?: boolean; className?: string }) {
+  const key = h.state === "running" ? (h.now?.tool ?? "thinks") : isReady(h) ? "ready" : h.state;
   const icon = () => {
+    if (isReady(h)) return <MessageCircleIcon className={className} aria-hidden />;
     switch (h.state) {
       case "waiting": return <HourglassIcon className={cn(className, still && "remote-still")} />;
       case "running": return h.now ? <ToolIcon tool={h.now.tool} on={!still} fresh={!still} className={className} /> : <HelperIcon on={!still} className={className} />;
