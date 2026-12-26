@@ -42,7 +42,7 @@ test("words", () => {
 });
 
 test("several are counted while one runs, and then it says how they went", () => {
-  const list = (...states: string[]) => states.map((state, i) => ({ id: `bg-${i}`, command: "x", state, ms: 1 })) as unknown as Program[];
-  expect(several(list("running", "done", "stopping"))).toBe("2 running");
+  const list = (...states: string[]) => states.map((state, i) => ({ id: `bg-${i}`, command: "x", state, ms: 1, began: 0 })) as unknown as Placed[];
+  expect(several(list("running", "done", "stopping"))).toBe("2 commands running");
   expect(several(list("done", "done", "failed"))).toBe("2 finished, 1 failed");
 });

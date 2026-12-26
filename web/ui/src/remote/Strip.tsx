@@ -10,7 +10,7 @@ import { Sketch } from "./FlowSteps";
 import { HelperView } from "./HelperView";
 import { Output } from "./Output";
 import { firstLine, StateIcon, Stop, wordsOf } from "./Programs";
-import { isHelper, runs, several } from "./running";
+import { atWork, isHelper, runs, several } from "./running";
 import { LINE } from "./strip-line";
 import type { Entry, Placed } from "./types";
 import { useLeaving } from "./use-leaving";
@@ -67,13 +67,13 @@ function Several({ id, list, now, off, onShow }: { id: string; list: readonly En
   );
 }
 
-function Line({ id, p, now, off, open, onOpen, onShow, alone }: { id: string; p: Entry; now: number; off: boolean; open: boolean; onOpen: (open: boolean) => void; onShow: Opens; /** The strip itself: it says that it runs, and can be stopped once it's unfolded. */ alone?: boolean }) {
+function Line({ id, p, now, off, open, onOpen, onShow, alone }: { id: string; p: Entry; now: number; off: boolean; open: boolean; onOpen: (open: boolean) => void; onShow: Opens; /** The strip itself: it says what it is and that it runs, and can be stopped once it's unfolded. */ alone?: boolean }) {
   const on = runs(p), stop = on && (open || !alone);
   return (
     <Collapsible open={open} onOpenChange={onOpen} className="relative">
       <CollapsibleTrigger className={LINE} title={isHelper(p) ? p.task : p.command}>
         <StateIcon p={p} still={off} className={on ? "text-ring" : undefined} />
-        {alone && on && <span className="shrink-0 text-foreground">{p.state === "stopping" ? "Stopping" : p.state === "waiting" ? "Waiting" : isHelper(p) ? "Working" : "Running"}</span>}
+        {alone && on && <span className="shrink-0 text-foreground">{atWork(p)}</span>}
         <span className={cn("min-w-0 flex-1 truncate", !isHelper(p) && "font-mono")}>{firstLine(p)}</span>
         {on && isHelper(p) && isFlow(p) && <span className="shrink-0">{p.flow.done + p.flow.failed} of {p.flow.total}</span>}
         <span className={cn("shrink-0", stop && "mr-[62px]")}>{p.state === "waiting" ? (alone ? "" : "Waiting") : on ? lasting(now - p.began) : wordsOf(p, now, "state")}</span>

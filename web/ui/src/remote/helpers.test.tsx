@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { askedWords, byCall, groupWords, isAsking, nowWords, partsOf, stateOfAsked, stepsOf, unreadOf, writing } from "./helpers.ts";
 import { HasHelpersContext, HelpersContext, HelperSteps } from "./HelperSteps.tsx";
-import { ended, isHelper, place, several } from "./running.ts";
+import { atWork, ended, isHelper, place, several } from "./running.ts";
 import { EMPTY, follow } from "./session.ts";
 import type { Helper, Item, Placed, PlacedHelper, ToolItem } from "./types.ts";
 import { type Detail, helperCount, helperWords } from "./words.ts";
@@ -64,7 +64,10 @@ test("words for what one was asked and does", () => {
 test("several, with commands: how many work, wait, and how they went", () => {
   const p = { id: "bg-1", command: "x", state: "running", ms: 1, began: 0 } as Placed;
   expect([isHelper(p), isHelper(h("a"))]).toEqual([false, true]);
-  expect([several([p, h("a"), h("b", "waiting")]), several([h("b", "waiting")]), several([p, h("b", "stopping")])]).toEqual(["2 running, 1 waiting", "1 waiting", "2 running"]);
+  expect([several([p, h("a"), h("b", "waiting")]), several([h("b", "waiting")]), several([p, h("b", "stopping")])]).toEqual(["2 subagents, 1 command", "1 subagent waiting", "1 subagent, 1 command"]);
+  const flow = h("w1", "running", { flow: { total: 3, done: 1, failed: 0, running: 1, waiting: 1 } });
+  expect([several([h("a"), h("b", "stopping"), h("c", "waiting")]), several([flow, h("a")]), several([h("a"), h("b", "done")])]).toEqual(["2 subagents working, 1 waiting", "1 subagent, 1 workflow", "1 subagent working"]);
+  expect([h("a"), h("a", "waiting"), h("a", "stopping"), flow, p, { ...p, state: "stopping" as const }].map(atWork)).toEqual(["Subagent working", "Subagent waiting", "Subagent stopping", "Workflow running", "Running", "Stopping"]);
   expect(ended([h("a", "failed"), h("b", "waiting"), { ...p, state: "done" }])).toEqual([{ words: "1 finished" }, { words: "1 failed", bad: true }]);
 });
 
