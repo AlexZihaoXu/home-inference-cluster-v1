@@ -29,7 +29,7 @@ Sharing a session is like giving someone the keyboard while pi runs there: pi ca
 - **So can whoever controls the server.** pi believes the server that a message comes from you.
 - **Hiding secrets catches common forms, not all.** Passwords and keys that look like ordinary words go to your open pages. Don't
   share a session that shows what nobody else may see.
-- **A computer that HIC sees for the first time** is marked "New computer" for a day, or until you write to it from the page. If you didn't share anything
+- **A computer that HIC sees for the first time** is marked "New computer" until you open one of its sessions on the page, for a day at most. If you didn't share anything
   from it, someone may have your key: write nothing there, and delete the key in Settings, API keys.
 
 **To turn it off:** `/remote-control-off`, in pi or in the message box of the page, ends one session; so does "Stop sharing" in the menu of its row in the list (right click, or a long press). `/hic remove` takes everything out of pi.

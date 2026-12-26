@@ -227,14 +227,13 @@ describe("a new computer", () => {
     expect(await news(bo)).toEqual({ "Session one": true });
   });
 
-  test("isn't new any more once its person has written to it", async () => {
+  test("isn't new any more once its person has opened a session of it, without writing", async () => {
     const s = new Site();
     const ada = s.person("Ada");
     const [a] = [await ada.pi("one", { ...pc("a"), allowed: true }), await ada.pi("two", pc("b"))];
     const beside = await ada.pi("beside", pc("a")), list = await ada.list();
-    expect((await post(ada, rowOf(a), "stop")).status).toBe(200);
     expect(await news(ada)).toEqual({ "Session one": true, "Session two": true, "Session beside": true });
-    expect((await post(ada, rowOf(a), "send", { text: "hello" })).status).toBe(200);
+    await ada.page(rowOf(a));
     expect(await news(ada)).toEqual({ "Session one": false, "Session two": true, "Session beside": false });
     await until(() => list.of("row").some((e) => e.row.id === rowOf(beside) && !e.row.device.new)); // open pages hear it for all of the computer
   });

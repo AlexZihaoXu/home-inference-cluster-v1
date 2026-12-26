@@ -604,6 +604,7 @@ export class Hub {
       },
     });
     room.viewers.add(v);
+    if (this.d.rows.known(row)) this.touch(room, this.d.rows.ofDevice(row.user_id, row.device_id).map((r) => r.id)); // no new computer any more, in all its rows
     room.conn.say({ t: "watching", n: room.viewers.size });
     this.begin(room, v);
     this.loadForPages(room);
@@ -722,7 +723,6 @@ export class Hub {
     const room = this.rooms.get(row.id);
     if (!room?.conn) return Promise.resolve("lost");
     if (room.commands.size >= MAX_COMMANDS) return Promise.resolve("many");
-    if ((m.t === "send" || m.t === "answer") && this.d.rows.known(row)) this.touch(room, this.d.rows.ofDevice(row.user_id, row.device_id).map((r) => r.id)); // no new computer any more, in all its rows
     const id = newId(16);
     const conn = room.conn;
     return new Promise((resolve) => {

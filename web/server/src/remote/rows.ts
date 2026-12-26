@@ -17,7 +17,7 @@ export interface RemoteRow {
   seen_at: number;
   /** Of the computer. */
   first_seen_at: number;
-  /** When this person first wrote to a session there, from the page. */
+  /** When this person first opened a session of it on the page. */
   paired_at: number | null;
 }
 export interface Device { id: string; name: string; os: string }
@@ -29,7 +29,7 @@ export const MAX_ROWS = 200;
 /** Our id of a computer. The same computer of two people has two, and pi's own is known only to pi. */
 export const deviceId = (userId: string, id: string) => new Bun.CryptoHasher("sha256").update(JSON.stringify([userId, id])).digest("hex").slice(0, 32);
 
-/** A computer counts as new for so long, or until its person writes to it. */
+/** A computer counts as new for so long, or until its person opens a session of it: who only looks knows it too. */
 export const NEW_MS = 24 * 60 * 60_000;
 
 const ROWS = "SELECT * FROM remote_sessions JOIN remote_devices USING (user_id, device_id)";
@@ -70,7 +70,7 @@ export class RemoteRows {
 
   isNew = (row: RemoteRow) => row.paired_at === null && this.now() - row.first_seen_at < NEW_MS;
 
-  /** Its person wrote to it, so it's theirs. Whether that is news. */
+  /** Its person opened it, and saw that it was new. Whether that is news. */
   known(row: RemoteRow): boolean {
     return row.paired_at === null && this.db.query("UPDATE remote_devices SET paired_at = ? WHERE user_id = ? AND device_id = ? AND paired_at IS NULL").run(this.now(), row.user_id, row.device_id).changes > 0;
   }
