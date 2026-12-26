@@ -23,7 +23,7 @@ HIC (Home Inference Cluster) is a small **self-hosted platform for language mode
 
 | Part | What you get |
 |---|---|
-| 💬&nbsp;**Chat** | Answers with charts, calculators and checklists you can use right in the text, web search with sources, [documents](docs/web-documents.md) (PDF, Word, Excel and more), [Python in a closed box](docs/python.md), and answers [read aloud](docs/read-aloud.md) on your own server. |
+| 💬&nbsp;**Chat** | Answers with charts, calculators, checklists and [maps](docs/maps.md) you can use right in the text, web search with sources, [documents](docs/web-documents.md) (PDF, Word, Excel and more), [Python in a closed box](docs/python.md), and answers [read aloud](docs/read-aloud.md) on your own server. |
 | 🖥️&nbsp;**Code&nbsp;page** | Follow and steer your [pi](https://pi.dev) coding sessions from any device, [live](docs/remote-sessions.md): each step, the project's files and what pi changed, and [commands in the background](docs/background-commands.md). |
 | 🌳&nbsp;**Agents** | pi hands work to [subagents](docs/subagents.md), or runs a whole [workflow](docs/workflows.md) of them. You see the tree and what each one is doing, in the terminal and in the browser. [Scheduled jobs](docs/scheduled-jobs.md) check things at set times without filling the conversation. |
 | 📚&nbsp;**Artifacts** | Texts worth keeping, from any chat or pi session, with [versions and where each came from](docs/artifacts.md). |

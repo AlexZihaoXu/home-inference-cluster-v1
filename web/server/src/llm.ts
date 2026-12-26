@@ -188,11 +188,11 @@ const STYLE_PROMPT =
 const FIRST_PROMPT = `# Answer first, then work
 When a reply takes tools or long thinking, first write the user one short sentence on what you're going to do, such as "I'll get the current scores for both.": after a moment's thought, before the first tool call. Then think and work as long as it takes. Do it once, not before each step. When you can simply answer, just answer.`;
 
-/** `web`, `widgets`, `files`: which of them this request can use. `names`: all its tools. */
-export function systemPrompt(web = false, widgets = false, files = false, names: readonly string[] = []): string {
+/** `web`, `widgets`, `files`, `maps` (in widgets): which of them this request can use. `names`: all its tools. */
+export function systemPrompt(web = false, widgets = false, files = false, names: readonly string[] = [], maps = false): string {
   const base = `You are a helpful assistant. ${STYLE_PROMPT}\n\n${CLOCK_PROMPT}`;
   const have = names.includes(TOOL_HELP) ? [toolsPrompt(topicsFor([...names, ...(widgets ? ["widgets"] : [])]), names.includes(KNOWLEDGE))] : [];
-  return [base, ...have, ...(widgets ? [widgetsPrompt(files)] : []), ...(files ? [FILES_PROMPT] : []), ...(names.includes("publish_artifact") ? [ARTIFACTS_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(names.includes(SEARCH_TOOL) ? [CHATS_PROMPT] : []), ...(web || files ? [FIRST_PROMPT] : [])].join("\n\n");
+  return [base, ...have, ...(widgets ? [widgetsPrompt(files, maps)] : []), ...(files ? [FILES_PROMPT] : []), ...(names.includes("publish_artifact") ? [ARTIFACTS_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(names.includes(SEARCH_TOOL) ? [CHATS_PROMPT] : []), ...(web || files ? [FIRST_PROMPT] : [])].join("\n\n");
 }
 
 /** Whether a chunk of the node's stream brings something written: the node sends one for each token. */
@@ -290,6 +290,8 @@ export class NodeClient {
     tools?: AgentTool[];
     /** Teach the model to answer with widgets. */
     widgets?: boolean;
+    /** Maps too: this server has the files for them. */
+    maps?: boolean;
   }): Promise<GenerateResult> {
     // Just after the start, or while nothing is known yet: what do the nodes say?
     const caller: Caller = { chat: opts.sessionId, keep: opts.keep, person: opts.person, category: "chat", since: opts.since ?? performance.now(), onWait: opts.sink.waiting, onRound: opts.sink.round, pictures: opts.pictures };
@@ -307,7 +309,7 @@ export class NodeClient {
     const has = (name: string) => tools.some((t) => t.name === name);
     const agent = new Agent({
       initialState: {
-        systemPrompt: systemPrompt(has("web_search"), opts.widgets === true, has("write"), tools.map((t) => t.name)),
+        systemPrompt: systemPrompt(has("web_search"), opts.widgets === true, has("write"), tools.map((t) => t.name), opts.maps === true),
         model,
         thinkingLevel: toPiLevel(opts.effort),
         tools,

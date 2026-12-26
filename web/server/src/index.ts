@@ -9,6 +9,7 @@ import { loadConfig } from "./config.ts";
 import { Converter } from "./convert/client.ts";
 import { cleanBackups, runCleaning } from "./forget/copies.ts";
 import { MAX_BODY } from "./outside/limits.ts";
+import { Maps } from "./maps/maps.ts";
 import { Python } from "./python/client.ts";
 import { Voice } from "./read-aloud/voice.ts";
 import { UPLOAD_LIMITS } from "./uploads/uploads.ts";
@@ -37,12 +38,17 @@ const convertUrl = process.env.CONVERT_URL;
 const pythonUrl = process.env.PYTHON_URL;
 // And for the one that reads answers aloud. Without it, the page doesn't offer that.
 const voiceUrl = process.env.VOICE_URL;
+// The folder with the map files (docs/maps.md). Without them, the model isn't offered maps.
+const mapsDir = process.env.MAPS_DIR;
+const maps = mapsDir ? new Maps(mapsDir) : undefined;
+if (maps) console.log(maps.now ? `maps: up to zoom ${maps.now.zoom}` : "maps: no files there");
 // Where `web.sh backup prod` puts its copies, also set there: deleted chats are taken out of them.
 const backups = process.env.BACKUPS_DIR;
 const app = createApp(config, {
   ...(convertUrl ? { documents: new Converter(convertUrl) } : {}),
   ...(pythonUrl ? { python: new Python(pythonUrl) } : {}),
   ...(voiceUrl ? { voice: new Voice(voiceUrl) } : {}),
+  ...(maps ? { maps } : {}),
   ...(backups ? { backups: { folder: backups, clean: runCleaning } } : {}),
 });
 

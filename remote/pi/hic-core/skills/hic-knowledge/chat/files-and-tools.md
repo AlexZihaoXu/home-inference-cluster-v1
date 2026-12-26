@@ -36,13 +36,14 @@ It picks them by itself; the user can also ask for one. Steps fold into a line a
 | **Python** | exact numbers, data in files, charts as pictures, making and changing Excel, Word, PowerPoint and PDF files | numpy, pandas, sympy, matplotlib, Pillow, openpyxl, XlsxWriter, python-docx, python-pptx, pypdf, fpdf2; no internet, nothing to install; 15 seconds and about 350 MB a run; each run starts empty |
 | **Web search** | recent facts, anything to check | 5 results a search; opens only pages from results or from the user's messages; no PDFs, logins or forms. Sources are listed under the answer |
 | **Photos** | showing what something looks like | from an image search, 1 to 4 at a time; the model doesn't see them |
-| **Widgets** | something to try or see in the answer: calculator, chart, function graph, diagram, checklist, timeline, quiz, flashcards | part of the answer, not a file; the model reads what was set in it with the next message |
+| **Widgets** | something to try or see in the answer: calculator, chart, function graph, diagram, checklist, timeline, quiz, flashcards, map | part of the answer, not a file; the model reads what was set in it with the next message |
 
 - While the model writes Python and while it runs, the step shows the code and what it prints, live. A click on the step makes the box taller, and later opens it again.
 - Python runs on HIC's server, not on the user's computer. Python or web search can be missing if the server isn't set up for it.
 - pi's web search is another one, from the package `pi-web-access` (`pi/setup.md`).
 - The words of a web search go to an outside search service. Files and Python stay on the server.
 - Widgets can be turned off in Settings, General, "Widgets", for this browser.
+- **Maps** are there only if the server has the map files (whoever runs it adds them). One finger scrolls the chat; a tap, or two fingers, moves the map. On a computer: drag, and Ctrl or ⌘ + scroll zooms. The button at the top right makes it large. They come from HIC's own server, no map service sees what is looked at, and nothing about it is kept. Streets show only in the area whoever runs the server chose, elsewhere towns and main roads. The model sets the places itself and can be wrong. No directions, traffic or search.
 
 ## Which one when
 

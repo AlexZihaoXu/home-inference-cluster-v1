@@ -14,6 +14,7 @@ import { GraphView } from "./GraphView";
 import { useAppear, useHost } from "./host";
 import { InputView } from "./Inputs";
 import { FormulaView } from "./FormulaView";
+import { MapView } from "./map/MapView";
 import { NumberLine } from "./NumberLine";
 import { PlotView } from "./PlotView";
 import { Flashcards, Quiz } from "./Practice";
@@ -29,7 +30,7 @@ type ElItem = Extract<Item, { k: "el" }>;
 const BUDGET = 600_000;
 
 /** Tags that only show something; a widget with nothing else and no title needs no card. */
-const PLAIN = new Set(["stat", "row", "note", "table", "bars", "split", "progress", "chart", "machine", "graph", "tree", "sequence", "diagram", "divider", "grid", "plot", "numberline", "formula"]);
+const PLAIN = new Set(["stat", "row", "note", "table", "bars", "split", "progress", "chart", "machine", "graph", "tree", "sequence", "diagram", "divider", "grid", "plot", "numberline", "formula", "map"]);
 /** Drawings get a thin frame of their own when there's no card. */
 const DRAWING = new Set(["machine", "graph", "tree", "sequence"]);
 
@@ -142,6 +143,8 @@ function One({ it, run, ctx }: { it: Item; run: Run; ctx: Ctx }) {
       return <NumberLine it={it} framed={!!ctx.framed} />;
     case "formula":
       return <FormulaView it={it} />;
+    case "map":
+      return <MapView it={it} />;
     case "quiz": case "flashcards": {
       const Practice = el.tag === "quiz" ? Quiz : Flashcards;
       return <Practice it={it} id={stateKey(it.scope, el, at)} at={at} run={run} title={p.title?.trim() || ctx.title} words={(md) => <Words md={raised(md)} className="wg-inline" />} inside={(x) => <Kids items={expand(x.el.kids, x.scope, x.key.slice(x.scope.prefix.length), run)} run={run} />} />;

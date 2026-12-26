@@ -13,7 +13,7 @@ Saved in this browser, except where it says otherwise.
 | Theme, Accent | a set of colors, and the color of buttons and links | Default theme, its own accent |
 | Reset to defaults | puts these three back | |
 | Model | shows which model writes the replies in the web chat. Only an admin can change it | |
-| Widgets | calculators, charts, quizzes and small apps inside answers | on |
+| Widgets | calculators, charts, maps, quizzes and small apps inside answers | on |
 | Voice | who reads answers aloud, in English. Only there if the server has voices | |
 | Even pace | text comes at a steady speed, a few seconds behind, when replies take turns | on |
 | Even pace for API keys | the same for pi and other programs. Saved in the account | on |

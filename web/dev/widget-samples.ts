@@ -1151,4 +1151,41 @@ And in the middle of a line, <widget> is just a word. This one hangs:
 <p>Press the button and it never comes back.</p>
 <button class="primary" onclick="for(;;){}">Freeze</button>
 </app>`),
+  sample("/map", "a day in Lisbon on a map that an input changes, and maps with places that aren't any", ["A day in Lisbon"], `Two short walks, both downhill. Take tram 28 up first.
+
+<widget title="Two walks in Lisbon">
+  <choice name="walk" label="Walk" options={["Alfama","Belém"]} value="Alfama"/>
+  {@const stops = walk === "Alfama"
+    ? [{at: [38.7139, -9.1335], label: "Castelo de São Jorge", tone: "good"}, {at: [38.7119, -9.1300], label: "Portas do Sol"}, {at: [38.7098, -9.1326], label: "Sé de Lisboa"}, {at: [38.7075, -9.1364], label: "Praça do Comércio"}]
+    : [{at: [38.6979, -9.2068], label: "Jerónimos Monastery", tone: "good"}, {at: [38.6936, -9.2057], label: "Padrão dos Descobrimentos"}, {at: [38.6916, -9.2160], label: "Belém Tower"}]}
+  <map caption="Straight lines between the stops, not the streets." markers={stops} line/>
+  <row label="Stops" value={stops.length}/>
+</widget>
+
+The whole town with a circle, longitude first by mistake, and one stop without a place:
+
+<widget>
+  <map markers={[{at: [139.7671, 35.6812], label: "Tokyo Station", tone: "bad"}, {label: "Hotel", at: "near the station"}]} circles={[{at: [139.7671, 35.6812], km: 5, tone: "info"}]}/>
+</widget>
+
+And one with nothing that can be shown:
+
+<widget>
+  <map markers={[{label: "Atlantis", at: [512, 900]}]}/>
+</widget>`),
+  sample("/manymaps", "fourteen maps in one answer, also across the edge of the world", ["Cities of the world"], `Fourteen places, one map each.
+
+${([["Paris", 48.8584, 2.2945], ["Rome", 41.8902, 12.4922], ["Cairo", 29.9792, 31.1342], ["Sydney", -33.8568, 151.2153], ["Rio de Janeiro", -22.9519, -43.2105], ["Athens", 37.9715, 23.7257], ["Istanbul", 41.0086, 28.9802], ["Agra", 27.1751, 78.0421], ["Beijing", 39.9163, 116.3972], ["Cusco", -13.1631, -72.545], ["Reykjavík", 64.1417, -21.9267], ["Cape Town", -33.9628, 18.4098]] as const).map(([name, lat, lon]) => `### ${name}\n\n<widget>\n  <map markers={[{at: [${lat}, ${lon}], label: "${name}"}]} zoom={${lat > 40 ? 11 : 6}}/>\n</widget>`).join("\n\n")}
+
+### Over the date line
+
+<widget>
+  <map markers={[{at: [-18.1416, 178.4419], label: "Suva"}, {at: [-13.8333, -171.7667], label: "Apia"}, {at: [-21.1394, -175.2018], label: "Nukuʻalofa"}]} line/>
+</widget>
+
+### Around the world
+
+<widget>
+  <map markers={[{at: [51.5007, -0.1246], label: "London"}, {at: [40.6892, -74.0445], label: "New York"}, {at: [35.6595, 139.7005], label: "Tokyo"}, {at: [-33.8568, 151.2153], label: "Sydney"}, {at: [-33.9628, 18.4098], label: "Cape Town"}]}/>
+</widget>`),
 ];

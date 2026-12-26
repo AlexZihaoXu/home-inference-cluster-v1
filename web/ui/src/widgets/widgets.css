@@ -51,8 +51,8 @@
 /* Rows that follow each other are a list with thin lines between. */
 .wg-row + .wg-row { border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent); padding-top: 11px; margin-top: -3px !important; }
 /* Results, inputs and what follows read as groups: more air where one kind meets the other. */
-:is(.wg-stats, .wg-progress, .wg-bars, .wg-split, .wg-chart, .wg-row, .wg-plot, .wg-formula) + :is(.wg-slider, .wg-field, .wg-choice, .wg-stepper-large),
-:is(.wg-slider, .wg-field, .wg-choice, .wg-stepper-large) + :is(.wg-stats, .wg-progress, .wg-bars, .wg-split, .wg-chart, .wg-row, .wg-list, .wg-plot, .wg-formula) { margin-top: 10px !important; }
+:is(.wg-stats, .wg-progress, .wg-bars, .wg-split, .wg-chart, .wg-row, .wg-plot, .wg-formula, .wg-map-figure) + :is(.wg-slider, .wg-field, .wg-choice, .wg-stepper-large),
+:is(.wg-slider, .wg-field, .wg-choice, .wg-stepper-large) + :is(.wg-stats, .wg-progress, .wg-bars, .wg-split, .wg-chart, .wg-row, .wg-list, .wg-plot, .wg-formula, .wg-map-figure) { margin-top: 10px !important; }
 .wg-slider + .wg-slider { margin-top: 4px !important; }
 .wg-note { font-size: var(--fs-14); line-height: 1.5; color: var(--muted-foreground); }
 .wg-callout { border-radius: 12px; padding: 10px 13px; font-size: var(--fs-14); line-height: 1.5; background: color-mix(in srgb, var(--wg-tone) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wg-tone) 28%, transparent); }
@@ -364,6 +364,52 @@
 /* Like a file that is being written (files/files.css). */
 .wg-building { position: relative; flex-direction: row; align-items: center; gap: 12px; min-height: 64px; padding: 11px 12px; }
 
+/* Maps (INF-38). The base map is MapLibre's; of its own stylesheet only the few rules it needs are here. */
+.wg-map-figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.wg-map-figure .wg-caption { margin-top: 0; }
+.wg-map-room { position: relative; }
+.wg-map { display: block; position: absolute; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 14px; overflow: hidden; color: inherit; background: color-mix(in srgb, var(--foreground) 3.5%, var(--wg-surface)); outline: none; }
+.wg-map::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--border); border-radius: inherit; pointer-events: none; transition: border-color 150ms; }
+/* It takes the finger now. */
+.wg-map[data-live="true"]::after { border-color: var(--ring); }
+.wg-map-full { position: fixed; width: 100dvw; height: 100dvh; border-radius: 0; animation: wg-full 180ms ease-out; }
+.wg-map-full::after { display: none; }
+.wg-map::backdrop { background: var(--background); }
+.wg-map-base, .wg-map-still, .wg-map-marks { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wg-map-still, .wg-map-marks { pointer-events: none; }
+.wg-map-base { opacity: 0; transition: opacity 220ms ease-out; }
+.wg-map-base[data-ready="true"] { opacity: 1; }
+.wg-map-base .maplibregl-canvas-container { width: 100%; height: 100%; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; touch-action: pan-x pan-y; }
+.wg-map-base .maplibregl-canvas-container:active { cursor: grabbing; }
+.wg-map[data-over="true"] .maplibregl-canvas-container { cursor: pointer; }
+.wg-map[data-free="true"] .wg-map-base, .wg-map[data-free="true"] .maplibregl-canvas-container { touch-action: none; }
+.wg-map-base .maplibregl-canvas { position: absolute; left: 0; top: 0; outline: none; }
+.wg-map:has(.maplibregl-canvas:focus-visible)::after { border-color: var(--ring); }
+.wg-map-base .maplibregl-cooperative-gesture-screen, .wg-map-base .maplibregl-control-container { display: none; }
+.wg-map-marks { overflow: hidden; }
+.wg-map-marks[data-shown="false"] { visibility: hidden; }
+.wg-map-marks :is(path, circle) { vector-effect: non-scaling-stroke; }
+.wg-map-dot { stroke: var(--wg-surface); stroke-width: 2.5px; }
+.wg-map-circle { fill-opacity: 0.14; stroke-width: 1.5px; stroke-opacity: 0.8; }
+.wg-map-way, .wg-map-way-under { fill: none; stroke: var(--wg-fill); stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; }
+.wg-map-way-under { stroke: var(--wg-surface); stroke-width: 6px; stroke-opacity: 0.8; }
+.wg-map-name { font-size: 13px; font-weight: 600; fill: var(--foreground); paint-order: stroke; stroke: var(--wg-surface); stroke-width: 4px; stroke-linejoin: round; }
+.wg-map-tools { position: absolute; top: 8px; right: 8px; background: color-mix(in srgb, var(--wg-surface) 94%, transparent); }
+.wg-map-hint, .wg-map-from { position: absolute; bottom: 0; font-size: 11px; line-height: 20px; padding: 0 7px; color: var(--muted-foreground); background: color-mix(in srgb, var(--wg-surface) 92%, transparent); }
+.wg-map-hint { left: 0; border-top-right-radius: 8px; }
+.wg-map-from { right: 0; border-top-left-radius: 8px; }
+.wg-map-from:hover { color: var(--foreground); }
+.wg-map-touch { display: none; }
+@media (hover: none) {
+  .wg-map-touch { display: block; }
+  .wg-map-step { display: none !important; }
+  .wg-map-tools button { width: 40px; height: 36px; }
+}
+.wg-map-full .wg-map-tools { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); }
+.wg-map-full .wg-map-tools button { width: 40px; height: 36px; }
+.wg-map-full .wg-map-tools button[data-shown="false"], .wg-map-tools button[data-shown="false"] { width: 0; }
+.wg-map-full .wg-map-from { padding-bottom: env(safe-area-inset-bottom); }
+
 /* New parts fade in while the answer is written; nothing moves when a finished answer opens. */
 .wg-in { animation: wg-in 420ms cubic-bezier(0.33, 1, 0.68, 1) backwards; }
 @keyframes wg-in { from { opacity: 0; transform: translateY(5px); } }
@@ -374,7 +420,7 @@
   .wg-tool { flex: 1; justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wg-in, .wg-stage-full, .wg-quiz-one, .wg-quiz-why, .wg-flip { animation: none; }
+  .wg-in, .wg-stage-full, .wg-map-full, .wg-quiz-one, .wg-quiz-why, .wg-flip { animation: none; }
   .wg-flip-in, .wg-plot-tools button { transition: none; }
-  .wg-bar > span, .wg-meter > span, .wg-iframe, .wg-switch, .wg-switch-thumb { transition: none; }
+  .wg-bar > span, .wg-meter > span, .wg-iframe, .wg-map-base, .wg-switch, .wg-switch-thumb { transition: none; }
 }

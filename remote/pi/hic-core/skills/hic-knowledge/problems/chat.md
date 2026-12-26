@@ -31,6 +31,12 @@ No answer, waiting, cut off, files, broken links, signing in, the Code page and 
 - "Python stopped: it took too long": code may run for 15 seconds. It has no internet. Large Excel files take longest: about 20,000 rows are the most.
 - "the site refused the request": paste the text or upload the page.
 
+## Maps
+
+- "Maps aren't set up on this server": whoever runs the server has to add the map files (`docs/maps.md` in HIC's code).
+- "This browser can't draw the map": it needs WebGL. Turn on graphics acceleration in the browser's settings, or use another browser.
+- "Not on the map: …": the model gave no usable place for it. Ask it to look the place up.
+
 ## Shared links
 
 - "This isn't available": the link is wrong or turned off, the file is gone, or it's for chosen people. Sign in with the right account, or ask the owner.

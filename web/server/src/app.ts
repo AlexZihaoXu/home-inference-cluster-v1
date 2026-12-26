@@ -65,6 +65,8 @@ import { RemoteRows } from "./remote/rows.ts";
 import { downloadRoutes } from "./downloads/routes.ts";
 import { Downloads } from "./downloads/store.ts";
 import { makeLinkTool } from "./downloads/tool.ts";
+import type { Maps } from "./maps/maps.ts";
+import { mapRoutes } from "./maps/routes.ts";
 import type { Python } from "./python/client.ts";
 import { makePythonTool } from "./python/tool.ts";
 import { readAloudRoutes } from "./read-aloud/routes.ts";
@@ -143,7 +145,7 @@ const csp = (google?: { script: string; connect: string; frame: string }) => [
   "font-src 'self'",
   `connect-src 'self'${google ? ` ${google.connect}` : ""}`,
   `frame-src 'self'${google ? ` ${google.frame}` : ""}`, // only /widget-frame, which app widgets run in (widget-frame.ts); they can't leave it
-  "worker-src 'self'", // the one that shows notifications (ui/public/sw.js)
+  "worker-src 'self'", // the one that shows notifications (ui/public/sw.js), and those that prepare maps (ui/src/widgets/map/)
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
@@ -209,6 +211,8 @@ export function createApp(
     python?: Python;
     /** Reads answers aloud (read-aloud/voice.ts). */
     voice?: Voice;
+    /** The files that maps in answers are drawn from (maps/maps.ts). */
+    maps?: Maps;
     /** Where the backups are, which deleted chats have to leave too (forget/forgotten.ts). */
     backups?: Backups;
     /** How long remote sessions wait for things. */
@@ -558,7 +562,7 @@ export function createApp(
         tools.push(...makeWebTools({ search: web.search, pages: web.pages, allowed, ids }));
       }
       tools.push(makeToolHelp(topicsFor([...tools.map((t) => t.name), ...(widgets ? ["widgets"] : [])])), makeKnowledge(() => rightNow({ pool: nodes, models, settings, person: chat.user_id })));
-      return node.generate({ history, effort, sessionId: chat.id, keep: chat.keep_id, person: chat.user_id, since, signal, sink, pictures: picturesFor(sink), tools, widgets });
+      return node.generate({ history, effort, sessionId: chat.id, keep: chat.keep_id, person: chat.user_id, since, signal, sink, pictures: picturesFor(sink), tools, widgets, maps: !!opts.maps?.now });
     };
     const run = runs.start(chat.id, a.id, effort, generate);
     store.insertRun({ id: run.id, chat_id: chat.id, message_id: a.id, effort });
@@ -1238,6 +1242,7 @@ export function createApp(
     ownChat("POST", "/api/chats/:chat/stop", (_c, chat) => json({ stopped: runs.stop(chat.id) })),
     ...approvalRoutes(approvals),
     ...readAloudRoutes(opts.voice),
+    ...mapRoutes({ maps: opts.maps, clock }),
     ownChat("GET", "/api/chats/:chat/stream", (c, chat, me) => stream(c.req, c.server, chat, me)),
   ];
 

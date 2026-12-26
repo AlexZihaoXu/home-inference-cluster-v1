@@ -6,6 +6,7 @@ import { type Photo, photosMarkdown } from "@/lib/photos";
 import { CITE, coerce, specOf, type Bar, type Cell, type Option, type Part, type Series, type Tone } from "./catalog";
 import { bindScope, evaluate, HELPERS, NONE, num, money, Run, toText, toValue, type Node, type Pattern, type Scope, type Value } from "./expr";
 import { formulaTex } from "./formula";
+import { contentOf, type Circle, type MapContent, type Marker, type Places, type Point, type Way } from "./map/places";
 import { short } from "./numeric";
 import type { Attr, El, Piece, Segment, WNode, AppSource } from "./parse";
 import { definedBy, definedValue, describePlot, dragPlace, parsePlot, readStrips, resolvePlot, spanText, type Definer } from "./plot";
@@ -20,6 +21,7 @@ export interface Props {
   x?: unknown; y?: unknown; xlabel?: string; ylabel?: string; axes?: boolean; equal?: boolean; bins?: number;
   answer?: string; why?: string; front?: string; back?: string;
   rows?: Cell[][]; data?: Bar[]; parts?: Part[]; labels?: Option[]; series?: Series[]; start?: string; accept?: string; input?: string;
+  markers?: Places<Marker>; line?: Way; circles?: Places<Circle>; center?: { at: Point | null }; zoom?: number;
 }
 
 export type Item =
@@ -482,6 +484,11 @@ export function toMarkdown(segments: Segment[], state: WidgetState, photos: (que
             return [...(p.title ? [`**${p.title}**`] : []), ...readStrips(el.source, it.scope, run).strips.map((x) => `- ${x.label ? `${x.label}: ` : ""}${x.src}, that is ${x.spans.map(spanText).join(" ∪ ")}`)];
           case "formula":
             return [`$$\n${formulaTex(el.source, it.scope, run)}\n$$`];
+          case "map": {
+            const c = contentOf(p);
+            const where = (m: { at: Point; label: string }) => [m.label.replace(/([*_])/g, "\\$1"), `(${short(m.at[0], 5)}, ${short(m.at[1], 5)})`].filter(Boolean).join(" ");
+            return [...(p.caption ? [`**${p.caption}**`] : []), ...c.markers.map((m) => `- ${where(m)}`), ...c.circles.map((m) => `- ${withUnit(m.km, "km")} around ${where(m)}`)];
+          }
           case "quiz":
             return [
               ...(p.title ? [`**${p.title}**`] : []),

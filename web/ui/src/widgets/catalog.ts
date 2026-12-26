@@ -3,6 +3,7 @@
 // (server/src/widgets.ts) describes the same tags.
 
 import { isRecord, record, toNumber, toText, type Rec, type Run, type Value } from "./expr";
+import { readCircles, readMarkers, readPoint, readWay } from "./map/places";
 
 export type PropType =
   | "text" // a string; numbers become text
@@ -16,6 +17,10 @@ export type PropType =
   | "bars" // like parts, and a value may be a range [low, high]
   | "series" // a record of number lists, a list of { name, values }, or one list of numbers
   | "range" // two numbers, or a text such as "-5..5" (readRange in plot.ts)
+  | "markers" // places on a map: { at, label, tone }, or only where (map/places.ts)
+  | "circles" // the same with { km }
+  | "way" // yes: through the markers; or a list of points
+  | "point" // latitude and longitude
   | "any"
   | readonly string[]; // one of these words
 
@@ -86,6 +91,12 @@ export const CATALOG: Record<string, TagSpec> = {
   diagram: { props: { caption: "text" }, also: { title: "caption", label: "caption" } },
   box: { props: { title: "text", tone: TONES, items: "options", count: "number", columns: "number" }, also: { label: "title", name: "title" } },
   arrow: { props: { label: "text", both: "bool", tone: TONES }, also: { title: "label", bidirectional: "both" } },
+
+  map: {
+    props: { caption: "text", markers: "markers", line: "way", circles: "circles", center: "point", zoom: "number" },
+    also: { title: "caption", label: "caption", points: "markers", places: "markers", pins: "markers", marker: "markers", data: "markers", route: "line", path: "line", lines: "line", circle: "circles", centre: "center", at: "center" },
+    single: true,
+  },
 };
 
 /** Tags the model may write out of habit → ours, with fixed properties. */
@@ -100,7 +111,7 @@ export const ALIASES: Record<string, { tag: string; props?: Record<string, strin
 };
 
 /** Names only a widget would use: on a line of their own they start one even without <widget>. */
-export const BARE = new Set(["tabs", "stat", "stepper", "slider", "choice", "checklist", "timeline", "chart", "bars", "split", "progress", "machine", "graph", "tree", "sequence", "diagram", "plot", "geometry", "numberline", "formula", "quiz", "flashcards"]);
+export const BARE = new Set(["tabs", "stat", "stepper", "slider", "choice", "checklist", "timeline", "chart", "bars", "split", "progress", "machine", "graph", "tree", "sequence", "diagram", "plot", "geometry", "numberline", "formula", "quiz", "flashcards", "map"]);
 
 export const specOf = (tag: string): TagSpec | undefined => (Object.hasOwn(CATALOG, tag) ? CATALOG[tag] : undefined);
 
@@ -186,6 +197,14 @@ export function coerce(type: PropType, v: Value, run: Run): unknown {
       return typeof v === "object" && !Array.isArray(v) ? undefined : v;
     case "any":
       return typeof v === "object" ? undefined : v;
+    case "markers":
+      return readMarkers(v, run, toneOf);
+    case "circles":
+      return readCircles(v, run, toneOf, looseNumber);
+    case "way":
+      return readWay(v, run);
+    case "point":
+      return { at: readPoint(v) };
     case "options": {
       const list = typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : isRecord(v) ? Object.entries(v).map(([k, x]) => record([["value", k], ["label", x]])) : Array.isArray(v) ? v : null;
       if (!list || list.length === 0) return undefined;
