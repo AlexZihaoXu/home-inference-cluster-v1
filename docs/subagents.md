@@ -1,6 +1,6 @@
 # Helpers (subagents)
 
-For pi with the package `hic` (1.15.0 and newer), whether a session is shared with HIC or not. pi can give a piece of work to a helper: another
+For pi with the package `hic` (1.15.0 and newer) and its extra **Helpers** (`hic-agents`, a package of its own since 1.22.0), whether a session is shared with HIC or not. pi can give a piece of work to a helper: another
 agent, mostly with a fresh context, which works on its own and gives back only its answer. A search through hundreds of files then costs the main
 conversation a few lines instead of all that was read.
 

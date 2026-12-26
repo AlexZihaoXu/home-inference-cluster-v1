@@ -35,7 +35,7 @@ The setup command is in HIC under Settings, API keys, "Set up a coding agent". T
 4. "Helpers of HIC are off", "Workflows of HIC are off", "Commands in the background are off": another package has a tool of the same name. To use HIC's, remove that package.
 5. "Workflows are off: they don't work with this version of pi": `agent` still works. Try a newer pi.
 6. Only `artifact` and `notify` are missing: pi has no valid setup for HIC. Run "Update".
-6. `pi -p` and JSON mode have no helpers, workflows or background commands.
+7. `pi -p` and JSON mode have no helpers, workflows or background commands.
 
 Web search comes from another package, which the setup script offers.
 

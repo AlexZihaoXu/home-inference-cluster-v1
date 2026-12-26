@@ -4,7 +4,7 @@ HIC can tell you on your phone and your computers when pi needs you, also when n
 
 - **pi asks something** and waits for your answer: after 10 seconds, if you haven't answered by then.
 - **pi is done, or stopped with an error,** after working for a minute or more.
-- **A message from pi itself.** Its agent can send you one when it wants your attention: "The tests fail: 2 in login".
+- **A message from pi itself,** with the extra **Notifications** (`hic-notify`). Its agent can send you one when it wants your attention: "The tests fail: 2 in login".
 
 A click opens the session.
 

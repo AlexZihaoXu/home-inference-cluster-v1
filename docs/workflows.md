@@ -1,6 +1,6 @@
 # Workflows
 
-For pi with the package `hic`, whether a session is shared with HIC or not. A workflow is a short script that pi writes itself. It gives work to
+For pi with the package `hic` and its extra **Helpers** (`hic-agents`), whether a session is shared with HIC or not. A workflow is a short script that pi writes itself. It gives work to
 several [helpers](subagents.md) in steps and makes one result of their answers: "review these four files, then have each finding checked by
 someone else, and give me only the confirmed ones".
 

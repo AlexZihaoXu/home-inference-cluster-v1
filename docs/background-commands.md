@@ -1,6 +1,6 @@
 # Commands in the background
 
-For pi with the package `hic` (1.3.0 and newer), on Mac, Linux and Windows, whether a session is shared with HIC or not. pi can leave a dev
+For pi with the package `hic` (1.3.0 and newer) and its extra **Background commands** (`hic-background`, a package of its own since 1.22.0), on Mac, Linux and Windows, whether a session is shared with HIC or not. pi can leave a dev
 server, a watcher or a long build running and go on working. It's told when one ends, or when it's ready, and then goes on by itself.
 
 - **`/ps`** shows what runs and what has ended in this session. Enter shows the output, `x` twice stops one. While something runs, the

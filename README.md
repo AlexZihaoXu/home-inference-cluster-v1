@@ -72,7 +72,7 @@ flowchart TB
 |---|---|---|
 | [`node/`](node) | Runs one engine on a machine with a graphics card: chat API, machine figures, settings with rollback, logs, watchdog | Go, standard library only |
 | [`web/`](web) | The web app and the API for other programs | Bun, TypeScript, React, SQLite |
-| [`remote/pi/`](remote/pi) | The package `hic` for pi: remote control, background commands, helpers, workflows | TypeScript |
+| [`remote/pi/`](remote/pi) | The package `hic` for pi (remote control) and its extras: background commands, helpers and workflows, to-do list, artifacts, notifications | TypeScript |
 | [`docs/`](docs), [`spec/`](spec) | How it all works, and the node's API as OpenAPI 3.1 | |
 | [`deploy/`](deploy) | systemd units for the node and the daily backup | |
 
