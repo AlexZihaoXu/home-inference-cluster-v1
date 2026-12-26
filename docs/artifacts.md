@@ -13,7 +13,7 @@ A chat's files are something else: they belong to the chat, are drafts, and go w
 
 ## Where they are
 
-- **The page "Artifacts"**, `/artifacts`, in the sidebar of both Chat and Code: all of them, the last changed first, with a search. One that is opened shows beside the list, or over it on a phone. Whoever comes from Code keeps Code's sidebar there.
+- **The page "Artifacts"**, `/artifacts`, in the sidebar of both Chat and Code: all of them, the last changed first, with a search. One that is opened shows beside the list, or over it on a phone, where a swipe to the right goes back to the list. Whoever comes from Code keeps Code's sidebar there.
 - **The button at the top right** of a chat or session shows the same list beside it, without leaving.
 - `/artifacts/ID` opens one on the page. pi gives this address.
 

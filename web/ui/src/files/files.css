@@ -75,7 +75,8 @@
 /* The raised part glides to the one that is open. */
 .cover-tabs > i { position: absolute; inset-block: 4px; left: 4px; width: calc((100% - 8px) / var(--of)); border-radius: 999px; background: var(--accent); transform: translateX(calc(var(--at) * 100%)); transition: transform 240ms var(--drawer-curve); }
 @media (prefers-reduced-motion: reduce) { .cover-foot, .cover-tabs, .cover-tabs > i, .cover-tabs > button { transition: none !important; } }
-[data-keyboard] .cover-tabs { display: none; }
+/* (Their place stays, for the search beside them.) */
+[data-keyboard] .cover-tabs { visibility: hidden; opacity: 0; }
 @keyframes file-cover-in { from { transform: translateX(100%); } }
 @keyframes file-cover-out { to { transform: translateX(100%); } }
 

@@ -44,7 +44,10 @@ export function Pages({ pages, over = false }: { pages: readonly Page[]; over?: 
     now.current = { pages, leaving };
   });
   useLayoutEffect(() => {
-    const m = (motion.current = moving(area.current!, over, (to) => (now.current.pages[to] ?? now.current.leaving.find((p) => p.at === to))?.show(), () => setHeld((h) => (h.leaving.length ? { ...h, leaving: [] } : h))));
+    const m = (motion.current = moving(area.current!, over, (to) => (now.current.pages[to] ?? now.current.leaving.find((p) => p.at === to))?.show(), () => {
+      // (Only then: React keeps an update that changes nothing, and would do it again after the next one.)
+      if (now.current.leaving.length) setHeld((h) => ({ ...h, leaving: [] }));
+    }));
     const gone = addStack(m.stack);
     m.begin(now.current.pages.length - 1);
     return () => {

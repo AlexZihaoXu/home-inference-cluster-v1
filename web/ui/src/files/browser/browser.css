@@ -26,7 +26,8 @@
 
 /* ---- the large title ---- */
 .folder-title { padding: 2px 2px 10px; }
-.folder-large { max-width: 100%; font-family: var(--font-serif); font-size: calc(var(--fs-20) + 8px); line-height: calc(var(--lh-28) + 5px); font-weight: 500; letter-spacing: -0.015em; text-align: left; overflow-wrap: anywhere; border-radius: 10px; outline: none; }
+.folder-large { position: relative; max-width: 100%; font-family: var(--font-serif); font-size: calc(var(--fs-20) + 8px); line-height: calc(var(--lh-28) + 5px); font-weight: 500; letter-spacing: -0.015em; text-align: left; overflow-wrap: anywhere; border-radius: 10px; outline: none; }
+button.folder-large::after { content: ""; position: absolute; inset: -4px -8px; }
 .folder-large > span { margin-right: 6px; }
 .folder-large > svg { display: inline; width: 20px; height: 20px; vertical-align: 0; color: var(--muted-foreground); }
 :is(.folder-small, .folder-large):focus-visible { box-shadow: 0 0 0 2px var(--ring); }

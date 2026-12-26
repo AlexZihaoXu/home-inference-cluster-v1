@@ -4,6 +4,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { FOLD, RowChevron } from "@/components/WebSteps";
 import { Tool } from "@/files/FileView";
+import { FolderPage } from "@/files/browser/Folder";
 import { type Page, Pages } from "@/files/browser/Pages";
 import { useBackCloses, useBeforeEscape } from "@/files/panel-host";
 import { cn } from "@/lib/utils";
@@ -99,12 +100,12 @@ export function ProgramsPanel({ id, list, jobs, helpers, shown, inside, direct, 
       {children}
     </div>
   );
-  const all = <List id={id} all={list} jobs={jobs} now={now} off={off} unfolded={over} onUnfold={setOver} onOpen={showOne} />;
+  const all = <List id={id} all={list} jobs={jobs} now={now} off={off} unfolded={over} onUnfold={setOver} onOpen={showOne} bare={phone} />;
   const other = one && !flow && <One key={one.id} id={id} p={one} now={now} tells={tells} off={off} />;
   // On a phone each is a page over the one it was opened from.
   if (phone) {
     const pages: Page[] = [];
-    if (!one || toList) pages.push({ key: "all", label: ACTIVITIES, show: () => showOne(null), node: sheet(null, onClose, all) });
+    if (!one || toList) pages.push({ key: "all", label: ACTIVITIES, show: () => showOne(null), node: <FolderPage title={ACTIVITIES} place={`${id}\nactivities`} ready onBack={onClose}>{all}</FolderPage> });
     if (one) pages.push({ key: one.id, label: firstLine(one), full: true, show: () => (one.id === shown ? showHelper(null) : showOne(one.id)), node: sheet(one, toList ? () => showOne(null) : onClose, flow ? <FlowSteps id={id} f={flow} grown={grown} now={now} off={off} compact inside={within?.id ?? null} /> : other) });
     if (one && within) pages.push({ key: within.id, label: firstLine(within), full: true, show: () => showHelper(within.id), node: sheet(within, () => showHelper(null), <FlowHelper id={id} h={within} now={now} tells={tells} off={off} />) });
     return <Pages pages={pages} />;
@@ -114,7 +115,7 @@ export function ProgramsPanel({ id, list, jobs, helpers, shown, inside, direct, 
 
 // ---- the list ----
 
-function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen }: { id: string; all: readonly Entry[]; jobs: readonly PlacedJob[]; now: number; off: boolean; unfolded: boolean | null; onUnfold: (open: boolean) => void; onOpen: (program: string) => void }) {
+function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen, bare }: { id: string; all: readonly Entry[]; jobs: readonly PlacedJob[]; now: number; off: boolean; unfolded: boolean | null; onUnfold: (open: boolean) => void; onOpen: (program: string) => void; /** What it is in scrolls. */ bare: boolean }) {
   /** A helper that is at work on a job is that job's row. */
   const list = useMemo(() => {
     const busy = new Set(jobs.map((j) => (j.state === "running" ? j.helper : undefined)));
@@ -130,7 +131,7 @@ function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen }: { id: str
   const seen = useRef(new Set(over.map((p) => p.id)));
   const row = (p: Entry) => <Row key={p.id} id={id} p={p} now={now} off={off} onOpen={() => onOpen(p.id)} />;
   return (
-    <div className="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-2 pb-[max(0.5rem,var(--home))] [scrollbar-gutter:stable]">
+    <div className={bare ? "-mx-2" : "thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-2 pb-[max(0.5rem,var(--home))] [scrollbar-gutter:stable]"}>
       {groups.map((g) => (
         <Group key={g.name} name={g.name}>
           {g.list.map((p) => <Fold key={p.id} folds={folds(p)} fresh={!first.current.has(p.id)}>{row(p)}</Fold>)}

@@ -220,9 +220,13 @@ second after nobody waits any more. Then it looks for the best for at most 4 s. 
 
 **A package before 1.14.0** has neither. The server answers 501, and the page looks at 2 folders at a time instead, which take turns: one that was just opened at once, the others every 1.5 s; there's no search.
 
-**The panel beside a session** (`web/ui/src/remote/Files.tsx`, `Tree.tsx`) has the tree in a column and the open file next to it. Under 560 px, and on a phone, the two take turns: Back and Escape go from the file to the tree, and on a
-phone the next one closes the panel. On top is what pi changed in this session, worked out from its steps, with the lines added and removed. The page also follows the folders of those files, 20 at most, whether they're open or not: a file that isn't
+**The panel beside a session** (`web/ui/src/remote/Files.tsx`, `Tree.tsx`) has the tree in a column and the open file next to it. Under 560 px the two take turns: Back and Escape go from the file to the tree.
+On a phone there is no tree: each folder and the open file is a page (`PhoneFiles.tsx`, see [the pages of a phone](#the-pages-of-a-phone)). On top is what pi changed in this session, worked out from its steps, with the lines added and removed. The page also follows the folders of those files, 20 at most, whether they're open or not: a file that isn't
 in the list of its folder any more is marked "Deleted" and can't be opened. (One that was renamed too, as pi's steps don't tell that.) Of more than 300 rows only those in sight are drawn. What is open is remembered while the app is open, not longer.
+
+<a id="the-pages-of-a-phone"></a>**The pages of a phone** (`web/ui/src/files/browser/`): under 768 px, a chat's files, a session's folder, the artifacts and the activities are shown as in the iPhone's Files app. `Pages.tsx` lays pages over one another: what is opened
+comes in from the right, and Back, Escape or a swipe to the right (`hooks/use-drawer-swipe.ts`) takes the upper one away, and at the first one closes them all. The pages below stay as they are. `Folder.tsx` is one folder, `Items.tsx` what is in it, as icons
+or as a list, and `Find.tsx` the search at the bottom. How things are shown and sorted is kept on the device. In a session, folders have no number of items and files no date, as pi doesn't tell them.
 
 **Pictures** (PNG, JPEG, GIF, WebP, AVIF, at most 20 MB) of the folder, and those of the conversation: what was sent in a message or what a tool gave the model, exactly as the model got it, wherever it was from. The page asks
 for one, the server tells pi a place, pi brings it with its key, and the page has it: in memory only, checked by its first bytes on both sides, and gone at once.

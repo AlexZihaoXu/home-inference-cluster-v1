@@ -39,7 +39,11 @@ The speaker under an answer; again to stop. English only. It leaves out code blo
 
 ## On a phone
 
-The same app, in the browser. To install it, add it to the home screen with the browser's share menu. "Files" is above the message box.
+The same app, in the browser. To install it, add it to the home screen with the browser's share menu.
+
+- **Files and artifacts** open with their buttons at the top right, or with a swipe to the left. Tabs at the bottom change between them.
+- Each folder is a page of its own. A swipe to the right goes one page back, and at the first page closes it.
+- **"…"** there: icons or a list, the order, a new folder. Touch and hold an item for its menu. The round button at the bottom searches; in a chat it is there from 9 files on.
 
 ## What the web chat can't do
 
