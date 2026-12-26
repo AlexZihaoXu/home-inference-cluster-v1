@@ -726,3 +726,13 @@
 /* A word of code in its color, where the highlighter's words are put on the page by us (LiveCode, ColoredCode). */
 .code-tk { color: var(--c); }
 .dark .code-tk { color: var(--shiki-dark, var(--c)); }
+
+/* iOS (only it knows this property) zooms the whole page into a field with smaller text, and stays there. */
+@supports (-webkit-touch-callout: none) {
+  input,
+  textarea,
+  select,
+  [contenteditable="true"] {
+    font-size: 16px !important;
+  }
+}

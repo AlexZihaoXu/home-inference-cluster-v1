@@ -95,7 +95,7 @@ function AccountRow({ onNavigate }: { onNavigate?: () => void }) {
     navigate(SETTINGS_PATH);
   };
   return (
-    <div className="shrink-0 px-2 pb-2">
+    <div className="shrink-0 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       <div className={cn("flex h-11 items-center rounded-xl transition-colors hover:bg-sidebar-hover", menuOpen && "bg-sidebar-active hover:bg-sidebar-active")}>
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>

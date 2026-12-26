@@ -29,7 +29,7 @@
 
 /* The page */
 .shared-page { height: 100dvh; }
-.shared-page .file-head { padding-inline: 14px 10px; }
+.shared-page .file-head { position: sticky; top: 0; padding-inline: 14px 10px; background: var(--card); } /* sticky for iOS, as in App.tsx */
 .shared-page[data-compact] .file-head { padding-inline: 14px 6px; } /* over the text below it */
 .shared-page .file-name:first-child { padding-left: 4px; }
 

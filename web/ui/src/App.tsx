@@ -204,7 +204,8 @@ function TopBar({
   const minutes = Math.round((boot?.incognitoTtlS ?? 600) / 60);
   const code = mode === "code";
   return (
-    <header className="flex h-14 shrink-0 items-center gap-1 px-2 md:pr-3">
+    // Sticky and with a colour, though nothing scrolls under it: without such a bar at the top iOS 26 blurs an installed app's upper edge, with its buttons.
+    <header className="sticky top-0 flex h-14 shrink-0 items-center gap-1 bg-background px-2 md:pr-3">
       {/* On a desktop these two slide in as the sidebar slides out; hidden, they take no room (nor the row's gap). */}
       <div
         inert={!showSidebarButton}
