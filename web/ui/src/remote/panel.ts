@@ -1,18 +1,19 @@
-// The panel beside a session shows its helpers and commands in the background or the files of its folder. It's opened from the top bar
+// The panel beside a session shows its helpers, commands in the background and scheduled jobs, or the files of its folder. It's opened from the top bar
 // or from a helper's step, and what is in it is known to the page of the session: what they have to know of each other.
 
 import { useSyncExternalStore } from "react";
 import { isHelper, runs } from "./running";
-import type { Entry } from "./types";
+import type { Entry, Job } from "./types";
 
 export type View = "commands" | "files";
 export interface Panel {
   session: string | null;
   open: View | null;
-  /** There are commands to show, and helpers. */
+  /** There are commands to show, helpers, and scheduled jobs. */
   commands: boolean;
   helpers: boolean;
-  /** How many run; null: not known yet. */
+  jobs: boolean;
+  /** How many run (a job that waits doesn't); null: not known yet. */
   running: number | null;
   /** The command or helper that is open in it. */
   one: string | null;
@@ -21,7 +22,7 @@ export interface Panel {
   /** It was opened from the conversation, and not from the list. */
   direct: boolean;
 }
-const NONE: Panel = { session: null, open: null, commands: false, helpers: false, running: null, one: null, helper: null, direct: false };
+const NONE: Panel = { session: null, open: null, commands: false, helpers: false, jobs: false, running: null, one: null, helper: null, direct: false };
 let now = NONE;
 const listeners = new Set<() => void>();
 function set(next: Panel) {
@@ -34,12 +35,12 @@ const subscribe = (l: () => void) => {
   return () => void listeners.delete(l);
 };
 
-/** The page of a session is there, with these commands and helpers (null: it knows of none). */
-export function tellPanel(session: string, list: readonly Entry[] | null) {
+/** The page of a session is there, with these commands and helpers (null: it knows of none), and jobs. */
+export function tellPanel(session: string, list: readonly Entry[] | null, jobs?: readonly Job[] | null) {
   const was = now.session === session ? now : NONE;
   set({
-    ...was, session, open: was.open === "commands" && !list?.length ? null : was.open,
-    commands: !!list?.some((e) => !isHelper(e)), helpers: !!list?.some(isHelper), running: list ? list.filter(runs).length : null,
+    ...was, session, open: was.open === "commands" && !list?.length && !jobs?.length ? null : was.open,
+    commands: !!list?.some((e) => !isHelper(e)), helpers: !!list?.some(isHelper), jobs: !!jobs?.length, running: list ? list.filter(runs).length : null,
   });
 }
 /** The page of a session is gone, or it's offline. */

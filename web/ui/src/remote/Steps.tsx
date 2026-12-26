@@ -1,6 +1,7 @@
 // One step of pi, in the look of the web chat's steps (WebSteps.tsx). Web searches and pages are drawn by those themselves.
 
 import { BellIcon } from "@/components/icons/BellIcon";
+import { ClockIcon } from "@/components/icons/ClockIcon";
 import { FlowIcon } from "@/components/icons/FlowIcon";
 import { FolderTreeIcon } from "@/components/icons/FolderTreeIcon";
 import { HelperIcon } from "@/components/icons/HelperIcon";
@@ -12,14 +13,14 @@ import { Changes } from "@/files/Changes";
 import "@/files/files.css";
 import { seconds } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
-import { BellOffIcon, BookOpenIcon, EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, GlobeIcon, LibraryIcon, ListTodoIcon, LoaderCircleIcon, SearchIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
+import { BellOffIcon, BookOpenIcon, CheckIcon, EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, GaugeIcon, GlobeIcon, LibraryIcon, ListTodoIcon, LoaderCircleIcon, MergeIcon, MessageSquareIcon, SearchIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
 import { createContext, memo, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { flowVerb } from "./flow";
 import { askedWords, SKILL, VERBS } from "./helpers";
 import { Draft, Output } from "./Output";
 import type { Tool, ToolItem } from "./types";
 import { webStep } from "./web-items";
-import { artifactWords, notifyWords, pathParts, skillOf, skillWords, todoWords, wasNotSent } from "./words";
+import { artifactWords, jobStep, notifyWords, pathParts, skillOf, skillWords, todoWords, wasNotSent } from "./words";
 
 /** Our own tool that tells pi what a command in the background writes. */
 const MONITOR: [string, string, string] = ["Beginning to watch", "Watching", "Couldn't watch"];
@@ -97,13 +98,23 @@ function Icon({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
   if (isArtifact(item)) return <LibraryIcon className={cn(cls, on && "searching")} aria-hidden />;
   if (isNotify(item)) return wasNotSent(item) ? <BellOffIcon className={cls} aria-hidden /> : <BellIcon on={on} className={cls} />;
   if (isNotifySettings(item)) return <BellIcon className={cls} />;
+  if (jobStep(item)) return <JobIcon item={item} on={on} className={cls} />;
   if (!on && skillIn(item)) return <BookOpenIcon className={cls} aria-hidden />;
   return <ToolIcon tool={item.tool} on={on} fresh={fresh} className={cls} />;
 }
 
+/** Of a scheduled job: the clock, how much room there is, and what becomes of a run. */
+function JobIcon({ item: { name, what }, on, className }: { item: ToolItem; on: boolean; className: string }) {
+  if (name === "job_context") return <GaugeIcon className={className} aria-hidden />;
+  if (name === "schedule" || on) return <ClockIcon on={on} className={className} />;
+  const Ended = what === "merge" ? MergeIcon : what === "report" ? MessageSquareIcon : CheckIcon;
+  return <Ended className={className} aria-hidden />;
+}
+
 export function What({ item, asks }: { item: ToolItem; asks?: Asks }): ReactNode {
   const artifact = isArtifact(item) ? artifactWords(item.what ?? "") : null;
-  const what = artifact?.about ?? item.what ?? "";
+  const job = jobStep(item);
+  const what = artifact?.about ?? job?.about ?? item.what ?? "";
   if (item.tool === "run" || isMonitor(item)) return <span className="min-w-0 truncate font-mono text-[13px]">{what.trimStart().split("\n")[0]}</span>;
   const skill = skillIn(item);
   if (skill) return <span className="min-w-0 truncate" title={what}>{skillWords(skill)}</span>;
@@ -117,7 +128,7 @@ export function What({ item, asks }: { item: ToolItem; asks?: Asks }): ReactNode
       </span>
     );
   }
-  return <span className="min-w-0 truncate">{item.tool === "other" && !artifact && !asks && !isNotify(item) ? [item.name, what].filter(Boolean).join(" ") : what}</span>;
+  return <span className="min-w-0 truncate">{item.tool === "other" && !artifact && !job && !asks && !isNotify(item) ? [item.name, what].filter(Boolean).join(" ") : what}</span>;
 }
 
 /** What the model wrote stays for as long as its box takes to close: then the step is as it always was. A file or a change waits with
@@ -140,11 +151,12 @@ function Line({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
   const tool = item.tool as keyof typeof VERBS;
   const artifact = isArtifact(item) ? artifactWords(item.what ?? "") : null;
   const notice = isNotify(item) || isNotifySettings(item) ? notifyWords(item) : null;
+  const job = jobStep(item);
   const skill = skillIn(item);
   const about = useContext(SkillsContext).get((skill && !skill.file && skill.name) || "");
   // A command that is still being written doesn't run yet.
-  const verb = item.writing && tool === "run" ? (item.what ? "Writing" : "Writing a command") : item.writing && asks === "workflow" ? "Writing a workflow" : (artifact ? artifact.words : isMonitor(item) ? MONITOR : notice ? notice : asks ? ASKS[asks] : skill ? SKILL : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
-  const what = artifact ? artifact.about : item.what || (tool === "other" && !asks && !notice ? item.name : "");
+  const verb = item.writing && tool === "run" ? (item.what ? "Writing" : "Writing a command") : item.writing && asks === "workflow" ? "Writing a workflow" : (artifact ? artifact.words : job ? job.words : isMonitor(item) ? MONITOR : notice ? notice : asks ? ASKS[asks] : skill ? SKILL : VERBS[tool])[running ? 0 : item.state === "error" ? 2 : 1];
+  const what = artifact ? artifact.about : job ? job.about : item.what || (tool === "other" && !asks && !notice ? item.name : "");
   const { out, cut, draft } = useWritten(item);
   const long = !!item.what && (item.what.length > LONG || item.what.includes("\n"));
   // The line says a path already: it opens for what is in there.

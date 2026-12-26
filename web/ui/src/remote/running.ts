@@ -1,6 +1,6 @@
 // The list of commands in the background and of pi's helpers. No React here, so it can be tested with bun test.
 
-import type { Entry, PlacedHelper } from "./types";
+import type { Entry, Job, PlacedHelper, PlacedJob } from "./types";
 
 type Known = Pick<Entry, "state">;
 /** It isn't over: a helper can also wait for its turn. */
@@ -16,6 +16,15 @@ export function place<T extends Known & { id: string; ms: number }>(list: readon
     const was = before?.find((b) => b.id === p.id && b.state !== "waiting")?.began;
     const began = now - p.ms;
     return { ...p, began: was !== undefined && Math.abs(was - began) < NEAR_MS ? was : began };
+  });
+}
+
+/** Jobs with their times by the clock here. Those that seem to have moved by a little haven't, so the time until the next run never jumps. */
+export function placeJobs(list: readonly Job[], before: readonly PlacedJob[] | null, now = Date.now()): PlacedJob[] {
+  const near = (at: number, was: number | undefined) => (was !== undefined && Math.abs(was - at) < NEAR_MS ? was : at);
+  return list.map((j) => {
+    const was = before?.find((b) => b.id === j.id);
+    return { ...j, nextAt: j.next === undefined ? undefined : near(now + j.next, was?.nextAt), lastAt: j.last && near(now - j.last.ago, was?.lastAt) };
   });
 }
 

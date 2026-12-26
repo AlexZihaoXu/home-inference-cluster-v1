@@ -2,7 +2,7 @@
 // lying: only fields that are known go on, each with its type and length, and only http(s) addresses. All texts stay texts: the
 // page never takes one for HTML.
 
-import { FILES, HELPERS, MAX_HITS, TREE } from "./limits.ts";
+import { FILES, HELPERS, JOBS, MAX_HITS, TREE } from "./limits.ts";
 import type { Device, Session } from "./rows.ts";
 
 type Json = Record<string, unknown>;
@@ -168,6 +168,23 @@ export function agent(m: Json): Json | null {
   const branches = tree(m.tree);
   return { items, cut: m.cut === true || m.items.length > HELPERS.items || undefined, ...branches, ...(branches && m.treeCut === true ? { treeCut: true } : {}) };
 }
+const JOB = ["waiting", "running", "over"] as const;
+const ENDS = ["nothing", "report", "merge", "failed"] as const;
+/** The scheduled jobs: what pi looks at now and then. `helper`: the one that is at work on it. */
+export const jobs = (v: unknown): Json[] => {
+  const seen = new Set<string>();
+  return (Array.isArray(v) ? v.slice(-JOBS) : []).flatMap((j) => {
+    const [name, state] = isObject(j) ? [id(j.id, 40), oneOf(j.state, JOB)] : [];
+    if (name === undefined || !state || seen.has(name)) return [];
+    seen.add(name);
+    const { name: title, when, where, next, runs, most, helper, last } = j as Json;
+    const end = isObject(last) ? oneOf(last.end, ENDS) : undefined;
+    return [{
+      id: name, name: line(title, 100) || name, when: line(when, 200) ?? "", where: oneOf(where, ["branch", "fresh"]) ?? "branch", state, next: state === "waiting" ? number(next) : undefined,
+      runs: number(runs) ?? 0, most: number(most) || undefined, helper: id(helper, 40), last: end && { ago: number((last as Json).ago) ?? 0, end, line: line((last as Json).line, 300) ?? "" },
+    }];
+  });
+};
 /** Messages from here that pi hasn't read yet. */
 export const waits = (v: unknown): Json[] =>
   (Array.isArray(v) ? v.slice(0, 50) : []).flatMap((m) => (isObject(m) && typeof m.text === "string" ? [{ text: text(m.text, 16 * 1024), cut: m.cut === true || undefined, files: names(m.files) }] : []));

@@ -91,4 +91,9 @@ export function writing(items: Item[]): Item[] {
 }
 
 /** What the panel is called, by what is in it. */
-export const panelTitle = (helpers: boolean, commands: boolean): string => (helpers ? (commands ? "Helpers and commands" : "Helpers") : "Background commands");
+export function panelTitle({ helpers, commands, jobs }: { helpers: boolean; commands: boolean; jobs: boolean }): string {
+  const all = [helpers && "helpers", commands && "commands", jobs && "jobs"].filter(Boolean);
+  if (all.length < 2) return helpers ? "Helpers" : jobs ? "Scheduled jobs" : "Background commands";
+  const words = `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+  return words[0]!.toUpperCase() + words.slice(1);
+}
