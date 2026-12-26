@@ -163,6 +163,18 @@ const isLink = (p: string): boolean => { try { return lstatSync(p).isSymbolicLin
 /** The link, never what it leads to. (On Windows one to a folder is taken away like a folder.) */
 function unlink(p: string): void { try { unlinkSync(p); } catch (e) { if (process.platform !== "win32") throw e; rmdirSync(p); } }
 
+const DAYS = 3 * 86_400_000;
+/** An update from before 1.25.0 leaves a package.json without anything to load, and hic.json, in the folder `hic`, for a pi that was open with the package of then: it looks
+ * for them. After some days there is none any more. */
+export function clearFormer(agentDir: string, olderMs = DAYS): void {
+  const at = join(agentDir, "hic"), p = join(at, "package.json");
+  try {
+    if (isLink(at) || existsSync(join(at, "src", "index.ts"))) return;
+    if ((JSON.parse(readFileSync(p, "utf8")) as { name?: unknown }).name !== "hic" || Date.now() - statSync(p).mtimeMs < olderMs) return;
+    for (const f of [join(at, "hic.json"), p]) rmSync(f, { force: true });
+  } catch { /* it isn't there */ }
+}
+
 /** Only what the setup script put there. Where a link leads is somebody else's: it's not looked into. */
 function removeFolder(folder: string): void {
   if (isLink(folder)) { unlink(folder); return; }

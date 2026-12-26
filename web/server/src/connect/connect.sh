@@ -6,7 +6,7 @@
 # whether to follow it from the server's web page, with which extras, and whether it may search the web. Then it writes to these
 # files, and nowhere else. Whatever else is in them stays, and a file that was there before gets a dated copy beside it:
 #   pi         ~/.pi/agent/auth.json (the key), models.json, and settings.json for the first model and the packages;
-#              these are the folders hic and hic-... there, one for each extra, from @@ADDRESS@@/connect-pi.txt
+#              these are the folders hic-... there, hic-core and one for each extra, from @@ADDRESS@@/connect-pi.txt
 #   opencode   ~/.local/share/opencode/SERVER.key (the key), ~/.config/opencode/opencode.json
 # In all of them the server goes by its host name. It was inference-v1 at first: a setup from then gets the new name. The same
 # goes for a model whose id has changed: what refers to it there gets the new one.
@@ -23,13 +23,14 @@ main() {
   ADDRESS='@@ADDRESS@@'
   PRODUCT='@@PRODUCT@@'
   ID='@@ID@@' OLD_ID=inference-v1
-  # Our package for pi, as this script expects it: hic, and its extras, each a package of its own beside it.
+  # Our package for pi, as this script expects it: hic-core, and its extras, each a package of its own beside it.
   HIC_VERSION='@@VERSION@@' HIC_SHA='@@SHA@@'
-  EXTRAS=(hic-background hic-agents hic-cron hic-todos hic-artifacts hic-notify) # an extra is its place here in all lists about them
-  EXTRA_NAMES=('Background commands' Helpers 'Scheduled jobs' 'To-do list' Artifacts Notifications)
+  EXTRAS=(hic-background-tasks hic-subagents hic-cron hic-todos hic-artifacts hic-notify) # an extra is its place here in all lists about them
+  WERE=(hic-background hic-agents '' '' '' '') # what they were called before 1.25.0, when hic-core was hic
+  EXTRA_NAMES=('Background commands' Subagents 'Scheduled jobs' 'To-do list' Artifacts Notifications)
   EXTRA_NOTES=('long ones go on while pi does something else' 'agents that pi gives work to, also in workflows' 'pi checks things at set times or every few minutes' 'pi keeps one for longer work, and you see it' 'pi publishes files to your artifacts when you ask' 'pi can notify your phone and computers')
-  # Scheduled jobs are looked after by helpers: one needs the other.
-  NEEDY=hic-cron NEEDED=hic-agents
+  # Scheduled jobs are looked after by subagents: one needs the other.
+  NEEDY=hic-cron NEEDED=hic-subagents
   # What is in their folders, now or in a version before, and the folders in there from the inside out. Only these are ever taken out.
   HIC_FILES='@@FILES@@'
   HIC_FOLDERS='@@FOLDERS@@'
@@ -401,8 +402,10 @@ ending() { printf 'ending in %s' "${1:$((${#1} - 4))}"; }
 # whether what has the old name there is this server's, or moves to it, and so gets the new one. FROM: another server it was for.
 # NAMES: those that are set up. Of our package for pi: HIC, its version, when pi has it; HIC_ASKED, whether it was offered before;
 # HIC_OTHER, another server it follows, as pi has it only once; HIC_WHOLE, whether it's from before the extras, with all of them in
-# it. Of each extra: IN, whether pi has it; IS, how it is with its folder: none, ours, a link of somebody who works on it, or other,
-# which isn't ours. OURS: the names of all that are.
+# it; HIC_AT, its name, which is the one from before 1.25.0 as long as pi has only that; HIC_LINK, why it's left alone: it's a link of
+# somebody who works on it, or other, which isn't ours. Of
+# each extra: IN, whether pi has it, under either name; IS, how it is with its folder: none, ours, a link of somebody who works on it,
+# or other, which isn't ours. OURS: the names of all that are. OLDS: those of them from before 1.25.0.
 # WEB_IS: how pi-web-access is there already, or why it can't be offered; WEB_ASKED.
 find_earlier() {
   local i was key old old_key name at
@@ -410,12 +413,12 @@ find_earlier() {
   # shellcheck disable=SC2088 # as pi reads it
   case $PI_DIR in '~') PI_DIR=$HOME ;; '~/'*) PI_DIR=$HOME/${PI_DIR#??} ;; esac
   PI_DIR=${PI_DIR%/}
-  HIC_DIR=$PI_DIR/hic
+  HIC_DIR=$PI_DIR/hic-core HIC_OLD=$PI_DIR/hic # the second one also has what the package keeps, state.json
   OPENCODE_FILE=${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode.json
   if [ ! -e "$OPENCODE_FILE" ] && [ -e "${OPENCODE_FILE}c" ]; then OPENCODE_FILE=${OPENCODE_FILE}c; fi
   OPENCODE_KEYS=$HOME/.local/share/opencode
 
-  OURS="hic ${EXTRAS[*]}"
+  OURS="hic-core hic ${EXTRAS[*]} ${WERE[*]}"
   for i in "$ID" "$OLD_ID"; do
     { facts "$PI_DIR/auth.json" "$i"; facts "$PI_DIR/models.json" "$i"; facts "$PI_DIR/settings.json" "$i"; } >"$TMP/$i.0"
     { facts "$OPENCODE_FILE" "$i"; key_fact "$OPENCODE_KEYS/$i.key"; } >"$TMP/$i.1"
@@ -434,29 +437,48 @@ find_earlier() {
     if same_server "$was"; then if whole_key "$key"; then KEYS[i]=$key; fi; else FROM[i]=$(origin "$was") FROM[i]=${FROM[i]:-another server}; fi
   done
 
-  HIC='' HIC_ASKED='' HIC_OTHER='' HIC_WHOLE='' WEB_IS=$(fact web "$TMP/$ID.0") WEB_ASKED=''
-  if [ -e "$HIC_DIR" ] || [ -L "$HIC_DIR" ]; then
+  HIC='' HIC_AT=hic-core HIC_ASKED='' HIC_OTHER='' HIC_WHOLE='' HIC_LINK='' WEB_IS=$(fact web "$TMP/$ID.0") WEB_ASKED=''
+  if ! has_entry hic-core; then case $(how_is hic) in ours | link) if has_entry hic || { [ ! -e "$HIC_DIR" ] && [ -f "$HIC_OLD/hic.json" ]; }; then HIC_AT=hic; fi ;; esac; fi
+  at=$PI_DIR/$HIC_AT
+  if [ -e "$at" ] || [ -L "$at" ]; then
     HIC_ASKED=1
-    { facts "$HIC_DIR/package.json"; facts "$HIC_DIR/hic.json"; } >"$TMP/hic-was"
+    case $(how_is "$HIC_AT") in link) HIC_LINK='link' ;; other) HIC_LINK=other ;; esac
+    { facts "$at/package.json"; facts "$at/hic.json"; } >"$TMP/hic-was"
     WEB_ASKED=$(fact asked "$TMP/hic-was") HIC_OTHER=$(fact of "$TMP/hic-was")
     case $HIC_OTHER in "$ID" | "$OLD_ID") HIC_OTHER='' ;; esac
-    if has_entry hic && [ -f "$HIC_DIR/package.json" ]; then HIC=$(fact version "$TMP/hic-was") HIC=${HIC:-0}; else HIC_OTHER=''; fi
+    if has_entry "$HIC_AT" && [ -f "$at/package.json" ]; then HIC=$(fact version "$TMP/hic-was") HIC=${HIC:-0}; else HIC_OTHER=''; fi
     case $HIC in 0 | 0.* | 1.[0-9].* | 1.1[0-9].* | 1.2[01].*) HIC_WHOLE=1 ;; esac
     [ -z "$HIC_OTHER" ] || HIC=''
   fi
-  OURS=hic IS=() IN=()
+  OURS='' OLDS='' IS=() IN=()
+  [ "$HIC_LINK" = other ] || OURS=hic-core
+  case $(how_is hic) in other) ;; link) OURS="$OURS hic" ;; *) OLDS=hic ;; esac
   for i in "${!EXTRAS[@]}"; do
-    name=${EXTRAS[i]} at=$PI_DIR/${EXTRAS[i]} IS[i]=none IN[i]=0
-    if [ -e "$at" ] || [ -L "$at" ]; then
-      if [ "$(facts "$at/package.json" | fact name -)" != "$name" ]; then IS[i]=other; continue; fi
-      if [ -L "$at" ]; then IS[i]='link'; else IS[i]='ours'; fi
+    name=${EXTRAS[i]} was=${WERE[i]} IS[i]=$(how_is "${EXTRAS[i]}") IN[i]=0
+    if [ "${IS[i]}" != other ]; then
+      OURS="$OURS $name"
+      ! has_entry "$name" || IN[i]=1
     fi
-    OURS="$OURS $name"
-    ! has_entry "$name" || IN[i]=1
+    [ -n "$was" ] || continue
+    case $(how_is "$was") in
+      other) ;;
+      link) OURS="$OURS $was"; [ "${IS[i]}" != none ] || IS[i]='link' ;;
+      *) OLDS="$OLDS $was"; [ "${IS[i]}" = other ] || ! has_entry "$was" || IN[i]=1 ;;
+    esac
   done
+  OURS="$OURS $OLDS"
   [ ! -e "$PI_DIR/extensions/pi-web-access" ] || WEB_IS=${WEB_IS:-$PI_DIR/extensions/pi-web-access}
 }
 
+# How it is with the folder of a package of ours: none, ours, link or other, which isn't ours. The first two may have no package in them,
+# but only what is kept there.
+how_is() {
+  local at=$PI_DIR/$1 name
+  if [ ! -e "$at" ] && [ ! -L "$at" ]; then echo none; return; fi
+  name=$(facts "$at/package.json" | fact name -)
+  if [ "$name" != "$1" ]; then case $1$name in hic-core | hic) [ -L "$at" ] || [ -e "$at/hic.json" ] || [ -e "$at/state.json" ] || { echo other; return; } ;; *) echo other; return ;; esac; fi
+  if [ -L "$at" ]; then echo link; else echo ours; fi
+}
 # Whether pi's settings have one of our packages.
 has_entry() { grep -qx "entry	$1" "$TMP/$ID.0"; }
 
@@ -646,7 +668,8 @@ ask_first() {
 ask_follow() {
   FOLLOW=''
   [ "${PICKED[0]}" = 1 ] || return
-  if [ -L "$HIC_DIR" ]; then return; fi # somebody works on it
+  [ "$HIC_LINK" != other ] || not_now "$PRODUCT can't follow pi. There is another folder $(short "$PI_DIR/$HIC_AT")"
+  [ -z "$HIC_LINK" ] || return
   if [ -n "$HIC" ] && [ "$WHAT" = update ]; then FOLLOW=1; return; fi
   block "Follow pi from $PRODUCT?" '' 'Adds /remote-control to pi: it shows a session on your page, live, and you can reply from there. No session is shown until you type it.' ${HIC_OTHER:+"Now it's $HIC_OTHER that it is followed from. This takes its place."}
   if yes_no "$(if [ -n "$HIC" ] || [ -z "$HIC_ASKED" ]; then echo yes; else echo no; fi)"; then FOLLOW=1; answered 'Follow pi' 'yes, with /remote-control'; else answered 'Follow pi' no; fi
@@ -674,13 +697,13 @@ ask_extras() {
     rows+=("$i") LABELS+=("${EXTRA_NAMES[i]}") NOTES+=("${EXTRA_NOTES[i]}") ON+=("${EXTRA[i]}")
   done
   if [ -n "$HIC" ] && [ "$WHAT" = update ]; then
-    [ -z "$HIC_WHOLE" ] || for i in "${texts[@]}"; do not_now "$i"; done
+    [ "$HIC_AT" = hic-core ] || for i in "${texts[@]}"; do not_now "$i"; done
     # Told once: by the update from the version before it.
     for i in "${!EXTRAS[@]}"; do case ${EXTRAS[i]}${IS[i]}${IN[i]}$HIC in hic-cronnone01.22.*) not_now "There is a new extra, ${EXTRA_NAMES[i]}. Change adds it" ;; esac; done
     return
   fi
   [ "${#rows[@]}" -gt 0 ] || return
-  block 'Which extras for pi?' '' "${texts[@]/#/! }" 'Each is a small package beside hic. You can add or remove them later, with Change.'
+  block 'Which extras for pi?' '' "${texts[@]/#/! }" 'Each is a small package beside hic-core. You can add or remove them later, with Change.'
   menu any
   in_pairs ''
   for at in "${!rows[@]}"; do
@@ -825,7 +848,7 @@ function facts(  top, our, list, i, m) {
 }
 # Gives what is called OLD the name ID, where these agents have such names: our part itself, and what refers to it or to one of
 # its models. Where both names have a part, the one with the old name goes. And gives our models, wherever that refers to them, the
-# ids they have now.
+# ids they have now. And the entries of our packages the names of now, by SWAP: "old=new old=new". The rest of an entry stays.
 function edit(from, to, new) { EDIT[++EDITS] = from; EDIT_TO[EDITS] = to; EDIT_NEW[EDITS] = new }
 # The name of ours that stands at a place in T, and ends there.
 function name_at(at) {
@@ -850,6 +873,14 @@ function reference(at, end, among,  name) {
 }
 function rename(id, path,  i, k, v, n) {
   n = length(OLD)
+  if (path == "\tpackages" && LIST[id]) {
+    for (i = 1; i <= COUNT[id]; i++) {
+      v = MEMBER[id, i]; k = is_us(source(v)); if (!(k in SWAP)) continue
+      if (OBJECT[v]) v = member(v, "source")
+      edit(FROM[v] + 1, TO[v] - 1, SWAP[k]); SWAPPED++; if (LOOSE || k != "hic") print "the packages\tpackage renamed: " k " → " SWAP[k] >SAID
+    }
+    return
+  }
   if (!OBJECT[id] && !LIST[id]) {
     if (substr(T, FROM[id], 1) != "\"") return
     if (path == "\tdefaultModel") { if (FIRST == ID || (OLD != "" && FIRST == OLD)) model_id(FROM[id] + 1, TO[id] - 1); return }
@@ -960,9 +991,11 @@ END {
       n = split(line, part, "\t")
       for (i = 6; i <= n; i++) if (part[1] !~ /["\\]/) { WAS[++was] = part[i]; NOW[part[i]] = part[1] }
     }
+    n = split(ENVIRON["SWAP"], part, " ")
+    for (i = 1; i <= n; i++) SWAP[substr(part[i], 1, index(part[i], "=") - 1)] = substr(part[i], index(part[i], "=") + 1)
     rename(top, "")
     if (!EDITS) exit 3
-    if (EDITS > MODELS_MOVED) print "new name\tnew name: " OLD " → " ID >SAID
+    if (EDITS > MODELS_MOVED + SWAPPED) print "new name\tnew name: " OLD " → " ID >SAID
     for (i = 1; i <= was; i++) if (WAS[i] in MOVED) print "names\tmodel renamed: " WAS[i] " → " NOW[WAS[i]] >SAID
     close(SAID)
     if (LOOSE) no()
@@ -1011,7 +1044,7 @@ END {
 }
 '
 # Of a file: what to put in, LOOSE, what to do, the name to do it with, and "plugin" for only our packages, "rest" for all but those.
-json() { { cat "$1" && printf x; } 2>/dev/null | PI_AT=$PI_DIR OURS=$OURS LC_ALL=C awk -v ADD="$2" -v ID="${5:-$ID}" -v OLD="$OLD" -v MODELS="$MODELS" -v SAID="$TMP/said" -v LOOSE="$3" -v DO="$4" -v ONLY="$6" "$JSON" 2>/dev/null; }
+json() { { cat "$1" && printf x; } 2>/dev/null | PI_AT=$PI_DIR OURS=$OURS SWAP=$SWAP LC_ALL=C awk -v ADD="$2" -v ID="${5:-$ID}" -v OLD="$OLD" -v MODELS="$MODELS" -v SAID="$TMP/said" -v LOOSE="$3" -v DO="$4" -v ONLY="$6" "$JSON" 2>/dev/null; }
 merge() {
   json "$1" "$2" >"$3"
   case $? in 4) json "$1" "$2" 1 ;; *) return $? ;; esac
@@ -1148,11 +1181,11 @@ differs() {
   done <"$TMP/list"
 }
 # Our packages for pi: gets them, checks them, and works out what there is to do with their folders. PUT: those that are written.
-# GO: those that go, with their entries.
+# GO: those that go, with their entries. SWAP: whose entries get the name of now. FORMER: those from before 1.25.0 whose folders go
+# after that, "old=new", or "old=" for one that has no place any more.
 prepare_packages() {
-  local file name i now=$HIC_VERSION web='' text
-  PUT=() GO=()
-  mkdir -p "$TMP/files/hic"
+  local file name i now=$HIC_VERSION web='' text new
+  mkdir -p "$TMP/files/hic-core"
   if [ -n "$FOLLOW" ]; then
     curl -fsS -m 30 -o "$TMP/package" "$ADDRESS/connect-pi.txt" 2>/dev/null || give_up "Can't get the package for pi from $ADDRESS. Nothing was changed. Try again."
     [ "$(sha_of "$TMP/package")" = "$HIC_SHA" ] || give_up "The package for pi didn't arrive as it should be. Nothing was changed. Run the command again."
@@ -1163,20 +1196,21 @@ prepare_packages() {
   else : >"$TMP/list"; fi
   if [ -n "$WEB" ]; then web=yes; elif [ -n "$WEB_ASKED" ]; then web=$WEB_ASKED; elif [ -n "$WEB_OFFERED" ]; then web=no; fi
   printf '{\n  "provider": "%s",\n  "address": "%s"%s\n}\n' "$ID" "$ADDRESS" "${web:+,
-  \"web\": \"$web\"}" >"$TMP/files/hic/hic.json"
-  echo hic/hic.json >>"$TMP/list"
+  \"web\": \"$web\"}" >"$TMP/files/hic-core/hic.json"
+  echo hic-core/hic.json >>"$TMP/list"
 
-  if [ -L "$HIC_DIR" ] || { [ -n "$HIC_OTHER" ] && [ -z "$FOLLOW" ]; }; then return; fi
+  if [ -n "$HIC_LINK" ] || { [ -n "$HIC_OTHER" ] && [ -z "$FOLLOW" ]; }; then return; fi
   # The last one is hic.json.
-  file=$(differs hic)
-  if [ -n "$HIC" ] && [ -z "$FOLLOW" ]; then GO+=(hic)
+  file=$(differs hic-core)
+  if [ -n "$HIC" ] && [ -z "$FOLLOW" ] && [ "$HIC_AT" = hic-core ]; then GO+=(hic-core)
   elif [ -z "$file" ]; then also "$HIC_DIR" same '' 0
   elif [ -z "$FOLLOW" ] || { [ -n "$HIC" ] && [ "$file" = hic.json ]; }; then also "$HIC_DIR/hic.json" answers 'your answers, for next time' 0
   else
-    PUT+=(hic)
-    if [ -z "$HIC" ]; then also "$HIC_DIR" package "hic $now" 0 "followed from $PRODUCT with /remote-control, by the package hic $now"
-    elif [ "$HIC" = "$now" ]; then also "$HIC_DIR" package "hic $now" 0 "hic $now as it should be"
-    else also "$HIC_DIR" package "hic $HIC → $now" 0 "hic $HIC → $now"; fi
+    PUT+=(hic-core)
+    if [ -z "$HIC" ]; then also "$HIC_DIR" package "hic-core $now" 0 "followed from $PRODUCT with /remote-control, by the package hic-core $now"
+    elif [ "$HIC" = "$now" ]; then also "$HIC_DIR" package "hic-core $now" 0 "hic-core $now as it should be"
+    elif [ "$HIC_AT" = hic ]; then also "$HIC_DIR" package "hic-core $now" 0 "hic $HIC → hic-core $now"
+    else also "$HIC_DIR" package "hic-core $HIC → $now" 0 "hic-core $HIC → $now"; fi
   fi
   for i in "${!EXTRAS[@]}"; do
     name=${EXTRAS[i]} text=''
@@ -1189,12 +1223,25 @@ prepare_packages() {
       PUT+=("$name")
       also "$PI_DIR/$name" package "$name $now" 0 "$text"
     # What pi doesn't have any more, but is still there, only goes when it was asked for.
-    elif [ "${IS[i]}${IN[i]}" != none0 ] && { [ "$WHAT" != update ] || [ -z "$HIC" ]; }; then GO+=("$name"); fi
+    elif { [ "${IS[i]}" = ours ] || has_entry "$name"; } && { [ "$WHAT" != update ] || [ -z "$HIC" ]; }; then GO+=("$name"); fi
   done
+  for name in $OLDS; do
+    new=''
+    if [ "$name" = hic ]; then [ -z "$FOLLOW" ] || new=hic-core
+    else for i in "${!EXTRAS[@]}"; do [ "${WERE[i]}${EXTRA[i]}" != "${name}1" ] || [ "${IS[i]}" = other ] || new=${EXTRAS[i]}; done; fi
+    if has_entry "$name"; then if [ -n "$new" ] && ! has_entry "$new"; then SWAP="$SWAP $name=$new"; else GO+=("$name"); fi; fi
+    ! former_there "$name" || FORMER+=("$name=$new")
+  done
+}
+# Whether there is more of a package from before 1.25.0 than what stays of it, see drop_former.
+former_there() {
+  [ -d "$PI_DIR/$1" ] || return 1
+  [ "$1" != hic ] || [ -z "$FOLLOW" ] || [ -e "$HIC_OLD/src/index.ts" ] || { [ -e "$HIC_OLD/hic.json" ] && [ ! -e "$HIC_OLD/package.json" ]; }
 }
 
 prepare() {
-  local row add about name i
+  local row add about name i old
+  PUT=() GO=() SWAP='' FORMER=()
   if [ "${PICKED[0]}" = 1 ]; then
     row=${BEGIN[0]} name=''
     printf '{\n  "%s": {\n    "type": "api_key",\n    "key": "%s"\n  }\n}\n' "$ID" "$KEY" >"$TMP/pi-key"
@@ -1209,7 +1256,7 @@ prepare() {
       about='first model' add=$(sed '1d;$d' "$TMP/first")
     fi
     if [ -n "$FOLLOW" ]; then
-      name='"hic"'
+      name='"hic-core"'
       for i in "${!EXTRAS[@]}"; do [ "${EXTRA[i]}" != 1 ] || name="$name,
     \"${EXTRAS[i]}\""; done
       add="${add:+$add,
@@ -1217,7 +1264,7 @@ prepare() {
     $name
   ]"
     fi
-    case ${GO[*]}$name in '') ;; '"hic"') about="${about:+$about, }the package hic" ;; *) about="${about:+$about, }the packages" ;; esac
+    case ${GO[*]}$name in '') ;; '"hic-core"') about="${about:+$about, }the package hic-core" ;; *) about="${about:+$about, }the packages" ;; esac
     printf '{\n%s\n}\n' "$add" >"$TMP/pi-settings"
     [ -n "$add" ] || echo '{}' >"$TMP/pi-settings"
     if [ -n "$add" ] || [ -f "$PI_DIR/settings.json" ]; then
@@ -1227,9 +1274,20 @@ prepare() {
     fi
     # Now that pi doesn't look for them any more.
     for name in "${GO[@]}"; do
+      case " $OLDS " in *" $name "*) continue ;; esac
       about="not followed from $PRODUCT any more"
       for i in "${!EXTRAS[@]}"; do [ "${EXTRAS[i]}" != "$name" ] || about="extra removed: ${EXTRA_NAMES[i]}"; done
       also "$PI_DIR/$name" drop removed 0 "$about"
+    done
+    # Those from before stay as long as it may still look for them: whoever has to change the settings by hand still has them then.
+    if [ "${FILES[${#FILES[@]} - 1]}" = "$PI_DIR/settings.json" ] && ! planned; then FORMER=(); fi
+    for name in "${FORMER[@]}"; do
+      old=${name%%=*} new=${name#*=} about=''
+      if [ -z "$new" ] && has_entry "$old"; then
+        about="not followed from $PRODUCT any more"
+        for i in "${!EXTRAS[@]}"; do [ "${WERE[i]}" != "$old" ] || about="extra removed: ${EXTRA_NAMES[i]}"; done
+      fi
+      also "$PI_DIR/$old" "$([ -n "$new" ] && echo former || echo drop)" "${new:+now }${new:-removed}" 0 "$about"
     done
   fi
   if [ "${PICKED[1]}" = 1 ]; then
@@ -1252,7 +1310,7 @@ put_file() {
   return 1
 }
 # The folders in PUT, all of them or none: each whole beside its place, then one after the other into it. What else is in a folder
-# stays in it, such as state.json, which pi keeps there. The old ones stay beside until all is written. STUCK: the one that couldn't be.
+# stays in it. The old ones stay beside until all is written. STUCK: the one that couldn't be.
 put_packages() {
   local name at
   for name in "${PUT[@]}"; do
@@ -1299,6 +1357,17 @@ drop_package() {
   rmdir "$1" 2>/dev/null
   return 0
 }
+# Takes out one from before 1.25.0. Of hic stays state.json, where the package of now has it too, and what a pi that is still open with
+# the old one looks for: without it, that pi would think it was removed. pi doesn't load it, and hic-core takes it out later.
+drop_former() {
+  local HIC_FILES=" $HIC_FILES " version
+  if [ "$1" != "$HIC_OLD" ]; then drop_package "$1"; return; fi
+  if [ ! -e "$1/package.json" ]; then take_ours "$1" && rm -f "$1/hic.json"; rmdir "$1" 2>/dev/null; return 0; fi
+  version=$(facts "$1/package.json" | fact version -)
+  printf '{\n  "name": "hic",\n  "version": "%s",\n  "private": true,\n  "description": "Only for a pi that is still open since before hic-core took its place."\n}\n' "$version" >"$TMP/former"
+  HIC_FILES=${HIC_FILES/ package.json / }
+  take_ours "$1" && put_file "$1/package.json" "$TMP/former"
+}
 
 write_files() {
   local i real backup
@@ -1316,8 +1385,9 @@ write_files() {
         KEPT=1
         ;;
       package) [ "${#MOVED[@]}" -gt 0 ] || put_packages || write_failed "$i" ;; # the first of them is for all
-      answers) put_file "$real" "$TMP/files/hic/hic.json" || write_failed "$i" ;;
-      drop) drop_package "$real" && { [ "$real" != "$HIC_DIR" ] || put_file "$real/hic.json" "$TMP/files/hic/hic.json"; } || write_failed "$i" ;;
+      answers) put_file "$real" "$TMP/files/hic-core/hic.json" || write_failed "$i" ;;
+      former) drop_former "$real" || write_failed "$i" ;;
+      drop) drop_package "$real" && { [ "$real" != "$HIC_DIR" ] || put_file "$real/hic.json" "$TMP/files/hic-core/hic.json"; } || write_failed "$i" ;;
       remove) rm -f "$real" || write_failed "$i" ;;
       same) continue ;;
       *) BY_HAND+=("$i"); continue ;;
@@ -1461,16 +1531,17 @@ finish() {
 ours_in() { [ ! -f "$1" ] || json "$1" '' 1 what "$2" "${HIC_OTHER:+rest}" | awk '!($0 in SEEN) { SEEN[$0]; ALL = ALL (ALL == "" ? "" : ", ") $0 } END { printf "%s", ALL }'; }
 
 remove() {
-  local file name what device i ids=("$ID") goes=() copies=() problems=() parts hand=() here='' folders=()
+  local file name what device i ids=("$ID") goes=() copies=() problems=() parts hand=() here='' folders=() bases=()
   [ -z "${MOVE[0]}${MOVE[1]}" ] || ids+=("$OLD_ID")
   LEFT=() RIGHT=()
   for file in "$PI_DIR/settings.json" "$PI_DIR/models.json" "$PI_DIR/auth.json" "$OPENCODE_FILE"; do
     if [ "$file" = "$OPENCODE_FILE" ] && [ -z "$HIC_OTHER" ]; then
-      if [ -d "$HIC_DIR" ]; then
-        here=1 LEFT+=("$(short "$HIC_DIR")")
-        if [ -f "$HIC_DIR/package.json" ]; then RIGHT+=('the package'); else RIGHT+=('your answers'); fi
-      fi
-      for i in "${!EXTRAS[@]}"; do case ${IS[i]} in ours | link) folders+=("${EXTRAS[i]}") ;; esac; done
+      for name in hic-core hic; do
+        case $(how_is "$name") in ours | link) ;; *) continue ;; esac
+        here=1 bases+=("$name") LEFT+=("$(short "$PI_DIR/$name")")
+        if [ -e "$PI_DIR/$name/src/index.ts" ]; then RIGHT+=('the package'); elif [ -e "$PI_DIR/$name/state.json" ]; then RIGHT+=('what it keeps'); else RIGHT+=('your answers'); fi
+      done
+      for name in "${EXTRAS[@]}" ${WERE[@]}; do case $(how_is "$name") in ours | link) folders+=("$name") ;; esac; done
       i=${#folders[@]}
       [ "$i" = 0 ] || { here=1 LEFT+=("$i $([ "$i" = 1 ] && echo folder || echo folders) in $(short "$PI_DIR")") RIGHT+=("$([ "$i" = 1 ] && echo "its extra, ${folders[0]}" || echo 'its extras, hic-*')"); }
     fi
@@ -1508,7 +1579,7 @@ remove() {
   if [ "$AT" = 1 ]; then not_now 'Nothing was changed'; printf '\n'; return; fi
 
   # The server forgets this computer, so that its gray rows go too. It works without.
-  device=$([ -n "$HIC_OTHER" ] || facts "$HIC_DIR/state.json" | awk -F '\t' '$1 == "device" { print $2 }') KEY=${KEYS[0]}
+  device=$([ -n "$HIC_OTHER" ] || facts "$HIC_OLD/state.json" | awk -F '\t' '$1 == "device" { print $2 }') KEY=${KEYS[0]}
   case $device in
     '' | *[!0-9A-Za-z-]*) ;;
     *) [ -z "$KEY" ] || printf 'header = "Authorization: Bearer %s"\n' "$KEY" | curl -s -K - -m 3 -X DELETE -o /dev/null "$ADDRESS/v1/remote/device?id=$device" 2>/dev/null ;;
@@ -1529,7 +1600,7 @@ remove() {
   done
   for file in "${copies[@]}"; do rm -f "$file" || problems+=("$(short "$file")"); done
   # The packages stay if something went wrong, so that this finds them again.
-  if [ "${#problems[@]}" = 0 ] && [ -z "$HIC_OTHER" ]; then for name in "${folders[@]}" hic; do drop_package "$PI_DIR/$name" || problems+=("$(short "$PI_DIR/$name")"); done; fi
+  if [ "${#problems[@]}" = 0 ] && [ -z "$HIC_OTHER" ]; then for name in "${folders[@]}" "${bases[@]}"; do drop_package "$PI_DIR/$name" || problems+=("$(short "$PI_DIR/$name")"); done; fi
 
   if [ "${#problems[@]}" -gt 0 ]; then bad "$PRODUCT is only partly removed"; say '' "Couldn't change ${problems[*]}. Try again." 4
   else good "$PRODUCT is removed from ${NAMES:-pi}"; fi

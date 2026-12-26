@@ -5,7 +5,7 @@
 # whether to follow it from the server's web page, with which extras, and whether it may search the web. Then it writes to these
 # files, and nowhere else. Whatever else is in them stays, and a file that was there before gets a dated copy beside it:
 #   pi         ~\.pi\agent\auth.json (the key), models.json, and settings.json for the first model and the packages;
-#              these are the folders hic and hic-... there, one for each extra, from @@ADDRESS@@/connect-pi.txt
+#              these are the folders hic-... there, hic-core and one for each extra, from @@ADDRESS@@/connect-pi.txt
 #   opencode   ~\.local\share\opencode\SERVER.key (the key), ~\.config\opencode\opencode.json
 # In all of them the server goes by its host name. It was inference-v1 at first: a setup from then gets the new name. The same
 # goes for a model whose id has changed: what refers to it there gets the new one.
@@ -24,20 +24,20 @@
   $Product = '@@PRODUCT@@'
   $Id = '@@ID@@'
   $OldId = 'inference-v1'
-  # Our package for pi, as this script expects it: hic, and its extras, each a package of its own beside it. Of each: In, whether pi
-  # has it; On, whether pi gets it; Is, how it is with its folder: none, ours, a link of somebody who works on it, or other, which
-  # isn't ours.
+  # Our package for pi, as this script expects it: hic-core, and its extras, each a package of its own beside it. Of each: Was, what it
+  # was called before 1.25.0, when hic-core was hic; In, whether pi has it, under either name; On, whether pi gets it; Is, how it is
+  # with its folder: none, ours, a link of somebody who works on it, or other, which isn't ours.
   $HicVersion = '@@VERSION@@'; $HicSha = '@@SHA@@'
   $Extras = @(
-    @{ Name = 'hic-background'; Title = 'Background commands'; Note = 'long ones go on while pi does something else' }
-    @{ Name = 'hic-agents'; Title = 'Helpers'; Note = 'agents that pi gives work to, also in workflows' }
-    @{ Name = 'hic-cron'; Title = 'Scheduled jobs'; Note = 'pi checks things at set times or every few minutes' }
-    @{ Name = 'hic-todos'; Title = 'To-do list'; Note = 'pi keeps one for longer work, and you see it' }
-    @{ Name = 'hic-artifacts'; Title = 'Artifacts'; Note = 'pi publishes files to your artifacts when you ask' }
-    @{ Name = 'hic-notify'; Title = 'Notifications'; Note = 'pi can notify your phone and computers' }
+    @{ Name = 'hic-background-tasks'; Was = 'hic-background'; Title = 'Background commands'; Note = 'long ones go on while pi does something else' }
+    @{ Name = 'hic-subagents'; Was = 'hic-agents'; Title = 'Subagents'; Note = 'agents that pi gives work to, also in workflows' }
+    @{ Name = 'hic-cron'; Was = ''; Title = 'Scheduled jobs'; Note = 'pi checks things at set times or every few minutes' }
+    @{ Name = 'hic-todos'; Was = ''; Title = 'To-do list'; Note = 'pi keeps one for longer work, and you see it' }
+    @{ Name = 'hic-artifacts'; Was = ''; Title = 'Artifacts'; Note = 'pi publishes files to your artifacts when you ask' }
+    @{ Name = 'hic-notify'; Was = ''; Title = 'Notifications'; Note = 'pi can notify your phone and computers' }
   )
-  # Scheduled jobs are looked after by helpers: one needs the other.
-  $Needy = 'hic-cron'; $Needed = 'hic-agents'
+  # Scheduled jobs are looked after by subagents: one needs the other.
+  $Needy = 'hic-cron'; $Needed = 'hic-subagents'
   # What is in their folders, now or in a version before, and the folders in there from the inside out. Only these are ever taken out.
   $HicFiles = '@@FILES@@'.Split(' ')
   $HicFolders = '@@FOLDERS@@'.Split(' ')
@@ -449,7 +449,7 @@
   }
   # Gives what is called $OldId the name $Id, where these agents have such names: our part itself, and what refers to it or to one
   # of its models. Where both names have a part, the one with the old name goes. And gives our models, wherever that refers to them,
-  # the ids they have now. With $loose it reads comments too, and only finds out whether there is something to rename. What is new
+  # the ids they have now. And the entries of our packages the names of now, by $Hic.Swap. With $loose it reads comments too, and only finds out whether there is something to rename. What is new
   # goes to $Now.Renamed.
   function Rename([string]$text, [int]$agent, [bool]$loose) {
     $Now.Renamed = @()
@@ -459,8 +459,9 @@
     $top = ReadObject $text $loose
     $s.First = @(@($Id) + @(if ($s.Old) { $OldId })) -ccontains (Plain (Inside $top 'defaultProvider'))
     FindOld $top '' $edits $s
-    if (@($edits | Where-Object { -not $_.Model }).Count) { $Now.Renamed += @{ Sort = 'new name'; Text = "new name: $OldId $Arrow $Id" } }
+    if (@($edits | Where-Object { -not $_.Model -and -not $_.Package }).Count) { $Now.Renamed += @{ Sort = 'new name'; Text = "new name: $OldId $Arrow $Id" } }
     foreach ($m in $Models) { foreach ($had in $m.Others) { if (@($edits | Where-Object { $_.Model -ceq $had }).Count) { $Now.Renamed += @{ Sort = 'names'; Text = "model renamed: $had $Arrow $($m.Id)" } } } }
+    foreach ($e in $edits) { if ($e.Package -and ($loose -or $e.Package -cne 'hic')) { $Now.Renamed += @{ Sort = 'the packages'; Text = "package renamed: $($e.Package) $Arrow $($e.New)" } } }
     if ($loose -and $edits.Count) { throw $NotJson }
     for ($i = $edits.Count - 1; $i -ge 0; $i--) { $text = $text.Substring(0, $edits[$i].At) + $edits[$i].New + $text.Substring($edits[$i].To) }
     $text
@@ -489,7 +490,15 @@
   }
   function FindOld($v, [string]$path, $edits, $s) {
     $n = $OldId.Length
-    if ($null -ne $v.Items) { foreach ($item in $v.Items) { FindOld $item "$path/" $edits $s } }
+    if ($path -ceq '/packages' -and $null -ne $v.Items) {
+      foreach ($item in $v.Items) {
+        $name = WhichOfUs (SourceOf $item)
+        if (-not $name -or -not $Hic.Swap[$name]) { continue }
+        $from = if ($item.IsText) { $item } else { Inside $item 'source' }
+        [void]$edits.Add(@{ At = $from.Start + 1; To = $from.End - 1; New = $Hic.Swap[$name]; Package = $name })
+      }
+    }
+    elseif ($null -ne $v.Items) { foreach ($item in $v.Items) { FindOld $item "$path/" $edits $s } }
     elseif ($null -eq $v.Members) {
       if (-not $v.IsText) { return }
       if ($path -ceq '/defaultModel') { if ($s.First) { ModelId ($v.Start + 1) ($v.End - 1) $null $edits $s } }
@@ -709,7 +718,7 @@
   # The files of a package of ours that aren't in its folder as they should be.
   function Different($files, [string]$name) { $files.Keys | Where-Object { $_.StartsWith("$name/", 'Ordinal') } | Where-Object { $file = Join-Path $PiFolder $_; -not (Test-Path -LiteralPath $file) -or [IO.File]::ReadAllText($file) -cne $files[$_] } }
   # The folders of these, all of them or none: each whole beside its place, then one after the other into it. What else is in a
-  # folder stays in it, such as state.json, which pi keeps there. The old ones stay beside until all is written. $Now.Stuck: the one
+  # folder stays in it. The old ones stay beside until all is written. $Now.Stuck: the one
   # that couldn't be.
   function PutPackages($files, [string[]]$names) {
     $Now.Put = $names
@@ -747,9 +756,9 @@
   }
   function RemoveBeside([string[]]$names, [string]$which) { foreach ($name in $names) { $at = Join-Path $PiFolder "$name.$which-$PID"; if (Test-Path -LiteralPath $at) { Remove-Item -LiteralPath $at -Recurse -Force -ErrorAction SilentlyContinue } } }
   # Takes what is ours out of a folder, by its name. Where a link leads is somebody else's.
-  function TakeOurs([string]$folder) {
+  function TakeOurs([string]$folder, [string]$but) {
     for ($i = $HicFolders.Count - 1; $i -ge 0; $i--) { $part = Join-Path $folder $HicFolders[$i]; if (IsLink $part) { [IO.Directory]::Delete($part) } }
-    foreach ($name in $HicFiles) { $file = Join-Path $folder $name; if (Test-Path -LiteralPath $file) { [IO.File]::Delete($file) } }
+    foreach ($name in $HicFiles) { if ($name -eq $but) { continue }; $file = Join-Path $folder $name; if (Test-Path -LiteralPath $file) { [IO.File]::Delete($file) } }
     foreach ($name in $HicFolders) { DropEmpty (Join-Path $folder $name) }
   }
   function DropEmpty([string]$folder) { if ((Test-Path -LiteralPath $folder) -and -not [IO.Directory]::GetFileSystemEntries($folder).Count) { [IO.Directory]::Delete($folder) } }
@@ -760,6 +769,23 @@
     TakeOurs $folder
     foreach ($name in 'hic.json', 'state.json') { $file = Join-Path $folder $name; if (Test-Path -LiteralPath $file) { [IO.File]::Delete($file) } }
     DropEmpty $folder
+  }
+
+  # Takes out one from before 1.25.0. Of hic stays state.json, where the package of now has it too, and what a pi that is still open
+  # with the old one looks for: without it, that pi would think it was removed. pi doesn't load it, and hic-core takes it out later.
+  function DropFormer([string]$folder) {
+    if ($folder -ne $HicOld) { DropPackage $folder; return }
+    $package = Join-Path $folder 'package.json'
+    if (-not (Test-Path -LiteralPath $package)) { TakeOurs $folder; [IO.File]::Delete((Join-Path $folder 'hic.json')); DropEmpty $folder; return }
+    $version = (FactsOf $package $Id).Version
+    TakeOurs $folder 'package.json'
+    PutFile $package "{`n  ""name"": ""hic"",`n  ""version"": ""$version"",`n  ""private"": true,`n  ""description"": ""Only for a pi that is still open since before hic-core took its place.""`n}`n" $false
+  }
+  # Whether there is more of one from before 1.25.0 than what stays of it.
+  function FormerThere([string]$name, [bool]$goes) {
+    $at = Join-Path $PiFolder $name
+    if (-not (Test-Path -LiteralPath $at)) { return $false }
+    $name -ne 'hic' -or $goes -or (Test-Path -LiteralPath (Join-Path $at 'src/index.ts')) -or ((Test-Path -LiteralPath (Join-Path $at 'hic.json')) -and -not (Test-Path -LiteralPath (Join-Path $at 'package.json')))
   }
 
   # The version of a program, or nothing.
@@ -792,8 +818,10 @@
   # $Move, whether what has the old name there is this server's, or moves to it, and so gets the new one; $Stays, whether what refers
   # to a model there stays as it is; $Before, another server
   # it was for. In $Hic: the version of our package when pi has it, whether it was offered before, another server it follows, as pi
-  # has it only once, whether it's from before the extras, with all of them in it, the names of all packages that are ours, and how it
-  # is with pi-web-access.
+  # has it only once, whether it's from before the extras, with all of them in it, and how it is with pi-web-access. At: its name, which
+  # is the one from before 1.25.0 as long as pi has only that. Link: why it's left alone: it's a link of somebody who works on it, or
+  # other, which isn't ours. Ours: the names of all packages that are ours. Olds: those of them from before 1.25.0. Swap: the names of
+  # now for those whose entries get them.
   function FindEarlier {
     for ($i = 0; $i -lt 2; $i++) {
       $urls = @{}; $found = @{}
@@ -822,26 +850,46 @@
     $Hic.WebIs = $settings.Web; $Hic.OtherNpm = $settings.Npm
     $folder = Join-Path $PiFolder 'extensions/pi-web-access'
     if (-not $Hic.WebIs -and (Test-Path -LiteralPath $folder)) { $Hic.WebIs = $folder }
-    if (Test-Path -LiteralPath $HicFolder) {
+    if ($settings.Entries -cnotcontains 'hic-core' -and ('ours', 'link') -ccontains (HowIs 'hic') -and ($settings.Entries -ccontains 'hic' -or (-not (Test-Path -LiteralPath $HicFolder) -and (Test-Path -LiteralPath (Join-Path $HicOld 'hic.json'))))) { $Hic.At = 'hic' }
+    $folder = Join-Path $PiFolder $Hic.At
+    $is = HowIs $Hic.At
+    if ($is -ne 'none') {
       $Hic.Asked = $true
-      $was = FactsOf (Join-Path $HicFolder 'hic.json') $Id
+      if ($is -ne 'ours') { $Hic.Link = $is }
+      $was = FactsOf (Join-Path $folder 'hic.json') $Id
       $Hic.WebAsked = $was.Asked
-      $package = Join-Path $HicFolder 'package.json'
-      if ($settings.Entries -ccontains 'hic' -and (Test-Path -LiteralPath $package)) { $Hic.Version = (FactsOf $package $Id).Version; if (-not $Hic.Version) { $Hic.Version = '0' } }
+      $package = Join-Path $folder 'package.json'
+      if ($settings.Entries -ccontains $Hic.At -and (Test-Path -LiteralPath $package)) { $Hic.Version = (FactsOf $package $Id).Version; if (-not $Hic.Version) { $Hic.Version = '0' } }
       $Hic.Whole = $Hic.Version -match '^(0|1\.(\d|1\d|2[01]))(\.|$)'
       if ($Hic.Version -and $was.Of -and $was.Of -cne $Id -and $was.Of -cne $OldId) { $Hic.Other = $was.Of; $Hic.Version = '' }
     }
-    $Hic.Ours = @('hic')
+    $Hic.Ours = @(if ($Hic.Link -ne 'other') { 'hic-core' })
+    $is = HowIs 'hic'
+    if ($is -ne 'other') { $Hic.Ours += 'hic' }
+    if ($is -eq 'none' -or $is -eq 'ours') { $Hic.Olds += 'hic' }
     foreach ($e in $Extras) {
-      $at = Join-Path $PiFolder $e.Name
-      $e.Is = 'none'; $e.In = $e.On = $false
-      if (Get-Item -LiteralPath $at -Force -ErrorAction SilentlyContinue) {
-        if ((FactsOf (Join-Path $at 'package.json') $Id).Name -cne $e.Name) { $e.Is = 'other'; continue }
-        $e.Is = if (IsLink $at) { 'link' } else { 'ours' }
-      }
-      $Hic.Ours += $e.Name
-      $e.In = $settings.Entries -ccontains $e.Name
+      $e.On = $false; $e.Is = HowIs $e.Name
+      $e.In = $e.Is -ne 'other' -and $settings.Entries -ccontains $e.Name
+      if ($e.Is -ne 'other') { $Hic.Ours += $e.Name }
+      if (-not $e.Was) { continue }
+      $is = HowIs $e.Was
+      if ($is -eq 'other') { continue }
+      $Hic.Ours += $e.Was
+      if ($is -eq 'link') { if ($e.Is -eq 'none') { $e.Is = 'link' }; continue }
+      $Hic.Olds += $e.Was
+      if ($e.Is -ne 'other' -and $settings.Entries -ccontains $e.Was) { $e.In = $true }
     }
+  }
+  # How it is with the folder of a package of ours: none, ours, link or other, which isn't ours. The first two may have no package in
+  # them, but only what is kept there.
+  function HowIs([string]$name) {
+    $at = Join-Path $PiFolder $name; $link = IsLink $at
+    if (-not $link -and -not (Test-Path -LiteralPath $at)) { return 'none' }
+    if ((FactsOf (Join-Path $at 'package.json') $Id).Name -cne $name) {
+      if ($name -ne 'hic' -and $name -ne 'hic-core') { return 'other' }
+      if (-not $link -and -not (Test-Path -LiteralPath (Join-Path $at 'hic.json')) -and -not (Test-Path -LiteralPath (Join-Path $at 'state.json'))) { return 'other' }
+    }
+    if ($link) { 'link' } else { 'ours' }
   }
 
   # Whether the server takes this key; $Now.Answer is what it said.
@@ -966,8 +1014,9 @@
 
     # Whether pi gets our package. One that is there is only updated. Whoever said no, or took it out, is asked again, with no
     # selected. A link is somebody's who works on it.
-    $follow = $false; $web = ''; $link = IsLink $HicFolder
-    if ($picked -contains 0 -and -not $link) {
+    $follow = $false; $web = ''
+    if ($picked -contains 0 -and $Hic.Link -eq 'other') { NotNow "$Product can't follow pi. There is another folder $(Short (Join-Path $PiFolder $Hic.At))" }
+    if ($picked -contains 0 -and -not $Hic.Link) {
       if ($Hic.Version -and $what -eq 'update') { $follow = $true }
       else {
         Block "Follow pi from $($Product)?" '' (@('Adds /remote-control to pi: it shows a session on your page, live, and you can reply from there. No session is shown until you type it.') + @(if ($Hic.Other) { "Now it's $($Hic.Other) that it is followed from. This takes its place." }))
@@ -994,12 +1043,12 @@
         $offered += $e
       }
       if (-not $asks) {
-        if ($Hic.Whole) { foreach ($text in $texts) { NotNow $text } }
+        if ($Hic.At -eq 'hic') { foreach ($text in $texts) { NotNow $text } }
         # Told once: by the update from the version before it.
         foreach ($e in $Extras) { if ($e.Name -eq 'hic-cron' -and $e.Is -eq 'none' -and -not $e.In -and $Hic.Version -like '1.22.*') { NotNow "There is a new extra, $($e.Title). Change adds it" } }
       }
       elseif ($offered.Count) {
-        Block 'Which extras for pi?' '' (@($texts | ForEach-Object { "! $_" }) + 'Each is a small package beside hic. You can add or remove them later, with Change.')
+        Block 'Which extras for pi?' '' (@($texts | ForEach-Object { "! $_" }) + 'Each is a small package beside hic-core. You can add or remove them later, with Change.')
         $titles = @($offered | ForEach-Object { $_.Title })
         $chosen = @(Menu $true $titles @($offered | ForEach-Object { $_.Note }) @($offered | ForEach-Object { $_.On }) 0 $true)
         $picks = [bool[]]@(for ($i = 0; $i -lt $offered.Count; $i++) { $chosen -contains $i })
@@ -1024,21 +1073,24 @@
       if ($Fine -notcontains $plans[0].State) { $Move[0] = $false; $Stays[0] = $true } # what still has the old names there needs its key and its first model
       $plans += Plan (Join-Path $PiFolder 'auth.json') "{`n  ""$Id"": {`n    ""type"": ""api_key"",`n    ""key"": ""$($Now.ApiKey)""`n  }`n}`n" $YourKey 0
 
-      $put = @(); $go = @() # the folders that are written, and those that go, with their entries
+      # The folders that are written; those that go, with their entries; and those from before 1.25.0 that go after that.
+      $put = @(); $go = @(); $former = @()
       if ($follow) { $package = GetPackages }
       $answered = if ($web) { $web } else { $Hic.WebAsked }
       if ($answered) { $answered = ",`n  ""web"": ""$answered""" }
-      $package['hic/hic.json'] = "{`n  ""provider"": ""$Id"",`n  ""address"": ""$Address""$answered`n}`n"
-      if (-not $link -and ($follow -or -not $Hic.Other)) {
-        $different = @(Different $package 'hic')
-        if ($Hic.Version -and -not $follow) { $go += 'hic' }
+      $package['hic-core/hic.json'] = "{`n  ""provider"": ""$Id"",`n  ""address"": ""$Address""$answered`n}`n"
+      if (-not $Hic.Link -and ($follow -or -not $Hic.Other)) {
+        $entries = (FactsOf (Join-Path $PiFolder 'settings.json') $Id).Entries
+        $different = @(Different $package 'hic-core')
+        if ($Hic.Version -and -not $follow -and $Hic.At -eq 'hic-core') { $go += 'hic-core' }
         elseif (-not $different.Count) { }
-        elseif (-not $follow -or ($Hic.Version -and $different.Count -eq 1 -and $different[0] -eq 'hic/hic.json')) { $plans += Also (Join-Path $HicFolder 'hic.json') 'answers' 'your answers, for next time' 0 }
+        elseif (-not $follow -or ($Hic.Version -and $different.Count -eq 1 -and $different[0] -eq 'hic-core/hic.json')) { $plans += Also (Join-Path $HicFolder 'hic.json') 'answers' 'your answers, for next time' 0 }
         else {
-          $put += 'hic'
-          if (-not $Hic.Version) { $plans += Also $HicFolder 'package' "hic $HicVersion" 0 "followed from $Product with /remote-control, by the package hic $HicVersion" }
-          elseif ($Hic.Version -eq $HicVersion) { $plans += Also $HicFolder 'package' "hic $HicVersion" 0 "hic $HicVersion as it should be" }
-          else { $plans += Also $HicFolder 'package' "hic $($Hic.Version) $Arrow $HicVersion" 0 "hic $($Hic.Version) $Arrow $HicVersion" }
+          $put += 'hic-core'
+          if (-not $Hic.Version) { $plans += Also $HicFolder 'package' "hic-core $HicVersion" 0 "followed from $Product with /remote-control, by the package hic-core $HicVersion" }
+          elseif ($Hic.Version -eq $HicVersion) { $plans += Also $HicFolder 'package' "hic-core $HicVersion" 0 "hic-core $HicVersion as it should be" }
+          elseif ($Hic.At -eq 'hic') { $plans += Also $HicFolder 'package' "hic-core $HicVersion" 0 "hic $($Hic.Version) $Arrow hic-core $HicVersion" }
+          else { $plans += Also $HicFolder 'package' "hic-core $($Hic.Version) $Arrow $HicVersion" 0 "hic-core $($Hic.Version) $Arrow $HicVersion" }
         }
         foreach ($e in $Extras) {
           if ($e.Is -eq 'other' -or $e.Is -eq 'link') { continue }
@@ -1051,20 +1103,32 @@
             $put += $e.Name
             $plans += Also (Join-Path $PiFolder $e.Name) 'package' "$($e.Name) $HicVersion" 0 $text
           # What pi doesn't have any more, but is still there, only goes when it was asked for.
-          } elseif ($asks -and ($e.In -or $e.Is -eq 'ours')) { $go += $e.Name }
+          } elseif ($asks -and ($e.Is -eq 'ours' -or $entries -ccontains $e.Name)) { $go += $e.Name }
+        }
+        foreach ($name in $Hic.Olds) {
+          $e = $Extras | Where-Object { $_.Was -eq $name }
+          $new = if ($name -eq 'hic') { if ($follow) { 'hic-core' } } elseif ($e.On -and $e.Is -ne 'other') { $e.Name }
+          $there = $entries -ccontains $name
+          if ($there) { if ($new -and $entries -cnotcontains $new) { $Hic.Swap[$name] = $new } else { $go += $name } }
+          if (FormerThere $name (-not $new)) {
+            $text = if ($new -or -not $there) { '' } elseif ($name -eq 'hic') { "not followed from $Product any more" } else { "extra removed: $($e.Title)" }
+            $former += Also (Join-Path $PiFolder $name) $(if ($new) { 'former' } else { 'drop' }) $(if ($new) { "now $new" } else { 'removed' }) 0 $text
+          }
         }
       }
 
       $parts = @(); $about = @()
       if ($choice.Who -contains 0) { $about += 'first model'; $parts += ((Settings "/v1/setup/pi/default?provider=host$asked").Trim().Trim('{}'.ToCharArray()).Trim("`n".ToCharArray())) }
-      $ours = @(if ($follow) { 'hic'; foreach ($e in $Extras) { if ($e.On -and $e.Is -ne 'link') { $e.Name } } })
+      $ours = @(if ($follow) { 'hic-core'; foreach ($e in $Extras) { if ($e.On -and $e.Is -ne 'link') { $e.Name } } })
       if ($ours.Count) { $list = @($ours | ForEach-Object { '    "' + $_ + '"' }) -join ",`n"; $parts += "  ""packages"": [`n$list`n  ]" }
-      if ($go.Count -or $ours.Count -gt 1) { $about += 'the packages' } elseif ($ours.Count) { $about += 'the package hic' }
+      if ($go.Count -or $ours.Count -gt 1) { $about += 'the packages' } elseif ($ours.Count) { $about += 'the package hic-core' }
       $file = Join-Path $PiFolder 'settings.json'
       if ($parts.Count) { $plans += Plan $file "{`n$($parts -join ",`n")`n}`n" ($about -join ', ') 0 $true $go }
       elseif (Test-Path -LiteralPath $file) { $p = Plan $file '{}' ($about -join ', ') 0 $true $go; if ($p.State -ne 'same' -and ($go -or $p.Rename -or $p.Did.Count)) { $plans += $p } }
       # Now that pi doesn't look for them any more.
-      foreach ($name in $go) { $plans += Also (Join-Path $PiFolder $name) 'drop' 'removed' 0 $(if ($name -eq 'hic') { "not followed from $Product any more" } else { "extra removed: $(($Extras | Where-Object { $_.Name -eq $name }).Title)" }) }
+      foreach ($name in $go) { if ($Hic.Olds -cnotcontains $name) { $plans += Also (Join-Path $PiFolder $name) 'drop' 'removed' 0 $(if ($name -eq 'hic-core') { "not followed from $Product any more" } else { "extra removed: $(($Extras | Where-Object { $_.Name -eq $name }).Title)" }) } }
+      # Those from before stay as long as it may still look for them: whoever has to change the settings by hand still has them then.
+      if (-not @($plans | Where-Object { $_.File -eq $file -and $Fine -notcontains $_.State }).Count) { $plans += $former }
     }
     if ($picked -contains 1) {
       $default = $choice.Who -contains 1
@@ -1098,8 +1162,9 @@
             $copied = $true
           }
           elseif ($p.State -eq 'package') { if (-not $Now.Moved.Count) { PutPackages $package $put } } # the first of them is for all
-          elseif ($p.State -eq 'answers') { PutFile $p.Real $package['hic/hic.json'] $false }
-          elseif ($p.State -eq 'drop') { DropPackage $p.Real; if ($p.Real -eq $HicFolder) { PutFile (Join-Path $HicFolder 'hic.json') $package['hic/hic.json'] $false } }
+          elseif ($p.State -eq 'answers') { PutFile $p.Real $package['hic-core/hic.json'] $false }
+          elseif ($p.State -eq 'former') { DropFormer $p.Real }
+          elseif ($p.State -eq 'drop') { DropPackage $p.Real; if ($p.Real -eq $HicFolder) { PutFile (Join-Path $HicFolder 'hic.json') $package['hic-core/hic.json'] $false } }
           elseif ($p.State -eq 'remove') { [IO.File]::Delete($p.File) }
           else { $byHand += $p; continue }
         } catch {
@@ -1186,10 +1251,14 @@
 
   function Remove([string]$names) {
     $ids = @($Id) + @(if ($Move -contains $true) { $OldId })
-    $table = @(); $goes = @(); $copies = @(); $folders = @(if (-not $Hic.Other) { $Extras | Where-Object { $_.Is -eq 'ours' -or $_.Is -eq 'link' } | ForEach-Object { $_.Name } })
-    $base = -not $Hic.Other -and (Test-Path -LiteralPath $HicFolder); $here = $base -or $folders.Count
+    $table = @(); $goes = @(); $copies = @(); $bases = @(); $folders = @()
+    if (-not $Hic.Other) {
+      $bases = @('hic-core', 'hic' | Where-Object { ('ours', 'link') -ccontains (HowIs $_) })
+      $folders = @(@($Extras | ForEach-Object { $_.Name }) + @($Extras | ForEach-Object { $_.Was } | Where-Object { $_ }) | Where-Object { ('ours', 'link') -ccontains (HowIs $_) })
+    }
+    $here = $bases.Count + $folders.Count
     foreach ($file in (Join-Path $PiFolder 'settings.json'), (Join-Path $PiFolder 'models.json'), (Join-Path $PiFolder 'auth.json'), $OpencodeFile) {
-      if ($file -eq $OpencodeFile -and $base) { $table += , @((Short $HicFolder), $(if (Test-Path -LiteralPath (Join-Path $HicFolder 'package.json')) { 'the package' } else { 'your answers' })) }
+      if ($file -eq $OpencodeFile) { foreach ($name in $bases) { $at = Join-Path $PiFolder $name; $table += , @((Short $at), $(if (Test-Path -LiteralPath (Join-Path $at 'src/index.ts')) { 'the package' } elseif (Test-Path -LiteralPath (Join-Path $at 'state.json')) { 'what it keeps' } else { 'your answers' })) } }
       if ($file -eq $OpencodeFile -and $folders.Count) { $table += , @("$($folders.Count) $(if ($folders.Count -eq 1) { 'folder' } else { 'folders' }) in $(Short $PiFolder)", $(if ($folders.Count -eq 1) { "its extra, $($folders[0])" } else { 'its extras, hic-*' })) }
       if (-not (Test-Path -LiteralPath $file)) { continue }
       try { $text = [IO.File]::ReadAllText($file) } catch { continue }
@@ -1213,7 +1282,7 @@
     if (Menu $false ('Remove', 'Cancel') ('', '') @() 0) { NotNow 'Nothing was changed'; Say ''; return }
 
     # The server forgets this computer, so that its gray rows go too. It works without.
-    $device = (FactsOf (Join-Path $HicFolder 'state.json') $Id).Device
+    $device = (FactsOf (Join-Path $HicOld 'state.json') $Id).Device
     if ($here -and $Keys[0] -and $device -match '^[0-9A-Za-z-]+$') { try { [void](Invoke-WebRequest -UseBasicParsing -Method Delete -Uri "$Address/v1/remote/device?id=$device" -Headers @{ Authorization = "Bearer $($Keys[0])" } -TimeoutSec 3) } catch { } }
 
     $problems = @()
@@ -1230,7 +1299,7 @@
       }
       foreach ($file in $copies) { try { [IO.File]::Delete($file) } catch { $problems += Short $file } }
       # The packages stay if something went wrong, so that this finds them again.
-      if (-not $problems.Count -and -not $Hic.Other) { foreach ($name in $folders + 'hic') { $at = Join-Path $PiFolder $name; try { DropPackage $at } catch { $problems += Short $at } } }
+      if (-not $problems.Count -and -not $Hic.Other) { foreach ($name in $folders + $bases) { $at = Join-Path $PiFolder $name; try { DropPackage $at } catch { $problems += Short $at } } }
     } finally { [Console]::TreatControlCAsInput = $false }
 
     if ($problems.Count) { Bad "$Product is only partly removed"; Tell '' "Couldn't change $($problems -join ' '). Try again." 4 }
@@ -1255,12 +1324,13 @@
   $Now = @{ ApiKey = ''; Answer = $null; Writing = $false; Gap = $false; Block = @(); Wrong = @(); Renamed = @(); Put = @(); Moved = @(); Stuck = ''; Pair = $null; Said = '' }
   $WholeKey = '^sk-inf-[A-Za-z0-9]+$'
   $Had = $false, $false; $Keys = '', ''; $Defaults = '', ''; $Move = $false, $false; $Stays = $false, $false; $Before = '', ''
-  $Hic = @{ Version = ''; Asked = $false; WebIs = ''; WebAsked = ''; OtherNpm = $false; Other = ''; Whole = $false; Ours = @('hic') + @($Extras | ForEach-Object { $_.Name }) }
+  $Hic = @{ Version = ''; Asked = $false; WebIs = ''; WebAsked = ''; OtherNpm = $false; Other = ''; Whole = $false; At = 'hic-core'; Link = ''; Ours = @('hic-core', 'hic') + @($Extras | ForEach-Object { $_.Name; $_.Was } | Where-Object { $_ }); Olds = @(); Swap = @{} }
   $Fine = 'new', 'change', 'same'
   $PiFolder = Join-Path $UserHome '.pi/agent'
   if ($env:PI_CODING_AGENT_DIR) { $PiFolder = $env:PI_CODING_AGENT_DIR -replace '^~(?=$|[\\/])', $UserHome.Replace('$', '$$') }
   $PiFolder = [IO.Path]::GetFullPath($PiFolder).TrimEnd('\', '/')
-  $HicFolder = Join-Path $PiFolder 'hic'
+  $HicFolder = Join-Path $PiFolder 'hic-core'
+  $HicOld = Join-Path $PiFolder 'hic' # also has what the package keeps, state.json
   $OpencodeFile = [IO.Path]::GetFullPath((Join-Path $(if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $UserHome '.config' }) 'opencode/opencode.json'))
   if (-not (Test-Path -LiteralPath $OpencodeFile) -and (Test-Path -LiteralPath "${OpencodeFile}c")) { $OpencodeFile += 'c' }
   $OpencodeKeys = [IO.Path]::GetFullPath((Join-Path $UserHome '.local/share/opencode'))

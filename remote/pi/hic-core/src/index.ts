@@ -25,7 +25,7 @@ import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
 import { provide } from "./provider.ts";
 import { openPs } from "./ps.ts";
 import { Questions } from "./questions.ts";
-import { carryOut, makePlan, readSetup, stateFile, tellServer, type Setup } from "./remove.ts";
+import { carryOut, clearFormer, makePlan, readSetup, stateFile, tellServer, type Setup } from "./remove.ts";
 import { Runs } from "./runs.ts";
 import { Share, type Now } from "./share.ts";
 import { Waiting, without } from "./waiting.ts";
@@ -415,6 +415,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     ctx = c;
     if (c.mode === "tui" && here) try { footer.begin(c.ui as never); } catch { /* pi's own stays */ }
     if (c.mode === "tui" && here) try { c.ui.addAutocompleteProvider((current) => wholeNames(current as unknown as Suggests, here.provider) as unknown as typeof current); } catch { /* pi's own names stay */ }
+    setTimeout(() => clearFormer(agentDir), 5000).unref?.();
     mail.begin(c, e.reason);
     runs.ctx = c;
     // Helpers come first: monitors and jobs have runs of them.

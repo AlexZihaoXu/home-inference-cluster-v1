@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { member, parse, take } from "../hic-core/src/json.ts";
 import { goes, plainText, removed } from "../hic-core/src/look.ts";
-import { carryOut, makePlan } from "../hic-core/src/remove.ts";
+import { carryOut, clearFormer, makePlan } from "../hic-core/src/remove.ts";
 
 let dir = "";
 const ID = "chat.example.com", KEY = `sk-${"inf-"}abcdef1234`;
@@ -26,6 +26,23 @@ test("takes parts out and leaves the rest to the last space", () => {
   expect(take(t, ["b", "x"], () => true, true)).toBe('\ufeff{\r\n\t"a" : 1,\r\n\t"c": "\\u0041"\r\n}\r\n');
   for (const bad of ["", "{", '{"a":1,}', '{"a":01}', '{"a":1}x', "{a:1}", '{"a":"\\x"}', '{// c\n"a":1}', '{"a":nullx}']) expect(() => parse(bad)).toThrow();
   expect(member(parse('{// c\n"a":[1,/* x */2,],}', true), "a")!.members.length).toBe(2);
+});
+
+test("what an update left of hic for a pi that was open goes after some days, and nothing else", () => {
+  const left = () => readdirSync(at("hic")).sort(), old = () => utimesSync(at("hic/package.json"), 1, 1);
+  put("hic/package.json", '{"name":"hic","version":"1.24.0"}'); put("hic/hic.json", "{}"); put("hic/notes.txt", "mine");
+  clearFormer(dir);
+  expect(left()).toEqual(["hic.json", "notes.txt", "package.json", "state.json"]);
+  old();
+  mkdirSync(at("hic/src")); put("hic/src/index.ts", ""); // still a package, as pi's settings have to be changed by hand
+  clearFormer(dir);
+  expect(left()).toContain("package.json");
+  rmSync(at("hic/src"), { recursive: true });
+  clearFormer(dir);
+  expect(left()).toEqual(["notes.txt", "state.json"]);
+  put("hic/package.json", '{"name":"other"}'); old();
+  clearFormer(dir);
+  expect(left()).toContain("package.json");
 });
 
 test("only what is ours goes", () => {
@@ -73,7 +90,7 @@ test("only what is ours goes", () => {
   expect(carryOut(makePlan(dir, at("hic-core")), "all", true)).toEqual([]);
 });
 
-test("only sharing: the models, the key and the default stay", () => {
+test("only the packages: the models, the key and the default stay", () => {
   put("settings.json", `{"defaultProvider":"${ID}","defaultModel":"m","packages":["${at("hic-core").replaceAll("\\", "\\\\")}"]}`);
   put("auth.json", `{"${ID}":{"key":"${KEY}"}}`);
   carryOut(makePlan(dir, at("hic-core")), "plugin", false);

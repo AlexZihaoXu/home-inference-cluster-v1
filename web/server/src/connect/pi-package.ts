@@ -21,7 +21,7 @@ export function piPackage(): PiPackage {
   const from = join(import.meta.dir, "../../../../remote/pi");
   const all = (readdirSync(from, { recursive: true, withFileTypes: true }))
     .filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name).slice(from.length + 1).replaceAll("\\", "/"))
-    .filter((f) => /^hic(?:-[a-z]+)?\/(?:package\.json|README\.md|remove\.mjs|src\/.+|skills\/.+)$/.test(f)).sort();
+    .filter((f) => /^hic(?:-[a-z]+)+\/(?:package\.json|README\.md|remove\.mjs|src\/.+|skills\/.+)$/.test(f)).sort();
   const versions = all.filter((f) => /^[^/]+\/package\.json$/.test(f)).map((f) => (JSON.parse(readFileSync(join(from, f), "utf8")) as { version: string }).version), version = versions[0] ?? "";
   if (!/^\d+\.\d+\.\d+$/.test(version) || versions.some((v) => v !== version) || !all.includes("hic-core/package.json")) throw new Error("remote/pi doesn't have the packages, all with one version");
   const parts = all.map((f) => {
