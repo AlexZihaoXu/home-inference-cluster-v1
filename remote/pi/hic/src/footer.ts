@@ -6,6 +6,7 @@
 
 import { FooterComponent } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { cleanName } from "./named.ts";
 import type { Part } from "./look.ts";
 import { paint, type Theme } from "./view.ts";
 
@@ -43,7 +44,7 @@ function cut(text: string, room: number, end = false): string {
 export function firstLine(line: string, width: number, f: First, paint: Paint): string | undefined {
   const text = line.replace(/\x1b\[[\d;]*m/g, ""), name = f.name ? ` • ${f.name}` : "";
   if (/[\x00-\x1f\x7f]/.test(text) || !text.endsWith(name) || text.length === name.length) return undefined;
-  const pis = text.slice(0, text.length - name.length), { state, title, behind } = f.remote ?? { state: undefined, title: f.name, behind: "" };
+  const pis = text.slice(0, text.length - name.length), { state, title, behind } = f.remote ?? { state: undefined, title: cleanName(f.name), behind: "" };
   const left = (folder: string, title: string, behind: string): Part[] => (state ? [dim(`${folder} | `), state, ...(title ? [dim(`: ${title}${behind}`)] : [])] : [dim(`${folder}${title ? ` • ${title}` : ""}`)]);
   const put = (l: readonly Part[], form?: readonly Part[]) => `${paint(l)}${form ? `${" ".repeat(width - long(l) - long(form))}${paint(form)}` : ""}`;
   const whole = left(pis, title, behind), form = f.forms.find((x) => long(whole) + GAP + long(x) <= width);

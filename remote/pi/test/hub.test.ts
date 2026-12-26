@@ -127,6 +127,22 @@ test("over /reload a command goes on and news aren't lost, also those of the oth
   expect([w.notes, w.wrong]).toEqual([[], []]);
 });
 
+test("after /reload the tools come in the same order, or the server would read the conversation again; old steps are drawn before they're there", async () => {
+  const w = await pi(ALL), dir = folder(ALL), names = () => [...w.tools.keys()];
+  await until(() => w.tools.has("workflow"));
+  // The first time that a computer has this version of pi, `workflow` is tried first and comes last. Not later.
+  const rest = () => names().filter((n) => n !== "workflow"), first = rest();
+  await w.reload(dir, ALL);
+  await until(() => w.tools.has("workflow"));
+  expect(rest()).toEqual(first);
+  const before = names();
+  await w.reload(dir, ALL);
+  expect(names()).toEqual(before);
+  expect(before.indexOf("agent")).toBeGreaterThan(before.indexOf("bash"));
+  expect([w.early!.tools.includes("agent"), w.early!.tools.includes("workflow"), w.early!.drawn]).toEqual([false, false, ["agent", "workflow"]]);
+  expect(w.wrong).toEqual([]);
+});
+
 test("two sessions, one after the other, in the same process", async () => {
   const dir = folder(ALL), one = await new Whole().packages(dir, ALL);
   await one.begin();

@@ -20,6 +20,7 @@ import { Computer, MOST_AT_ONCE } from "./computer.ts";
 import { gather, versionOf, type Parts } from "./hub.ts";
 import { Mailbox } from "./mailbox.ts";
 import { summarized, whole } from "./merge.ts";
+import { cleanName, firstWords, remoteName } from "./named.ts";
 import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
 import { provide } from "./provider.ts";
 import { openPs } from "./ps.ts";
@@ -69,6 +70,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   /** The model, and whether it's one of HIC's: those have the names that people know. */
   const chosen = () => { const m = ctx?.model, ours = m !== undefined && m.provider === here?.provider; return m && { provider: m.provider, id: m.id, name: (ours && oneLine(m.name, 40)) || m.id, ours }; };
+  const called = () => cleanName(pi.getSessionName());
   const footer = new Footer({ name: () => pi.getSessionName() ?? "", model: chosen }), glide = new Glide();
   /** How the server is doing: said over the connection of a shared session, or asked for when it isn't shared. */
   const server = new ServerLoad({ access: async () => { const a = ctx && (await access(ctx)); return a && !Array.isArray(a) ? { address: a.setup.address, key: a.key } : undefined; }, changed: () => line() });
@@ -117,6 +119,13 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   // ---- sharing ----
 
+  /** The session has the mark of a shared one in its name, for pi's list of sessions. */
+  const named = (): void => {
+    const c = ctx?.sessionManager, was = pi.getSessionName();
+    if (!share || !c) return;
+    const name = remoteName(was, c.getSessionId(), () => firstWords(c.getBranch()));
+    if (name && name !== was) pi.setSessionName(name);
+  };
   const now = (): Now => (compacting ? { state: "working", since: madeSince, room: true } : asked !== undefined ? { state: "question", since: asked } : working ? { state: "working", since } : { state: "idle", since, ...(ended ? { ended } : {}) });
   const commands = new Commands({
     others: () => pi.getCommands(), model: () => ctx?.model, level: () => ctx?.thinkingLevel ?? pi.getThinkingLevel(),
@@ -124,7 +133,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     models: () => { const chosen = ctx?.scopedModels ?? []; return chosen.length > 0 ? chosen.map((s) => s.model) : (ctx?.modelRegistry.getAvailable() ?? []); },
     ours: () => here?.provider,
     setModel: (m) => pi.setModel(m), setLevel: (l) => pi.setThinkingLevel(l as Parameters<typeof pi.setThinkingLevel>[0]),
-    rename: (name) => { pi.setSessionName(name); share?.sayFacts(); status(); },
+    rename: (name) => { pi.setSessionName(name); named(); share?.sayFacts(); status(); },
     run: (text) => pi.sendUserMessage(text, { deliverAs: "steer", expandPromptTemplates: true }),
     // Only a command may do that, so it's one of ours.
     renew: () => new Promise((done) => {
@@ -189,11 +198,11 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     share = new Share({
       setup, key, computer, feed: f, runs, browse, tree, finder, quiet: over !== undefined, again, ...(after ? { after } : {}),
       host: {
-        session: { id: c.sessionManager.getSessionId(), name: () => pi.getSessionName() ?? "", folder: c.cwd },
+        session: { id: c.sessionManager.getSessionId(), name: called, folder: c.cwd },
         now,
         facts: () => {
           const u = ctx?.getContextUsage(), m = ctx?.model;
-          return { model: m?.name || m?.id || "", level: ctx?.thinkingLevel ?? "", own: chosen()?.ours === true, context: u && u.contextWindow > 0 ? { used: u.tokens ?? 0, size: u.contextWindow } : null, name: pi.getSessionName() ?? "" };
+          return { model: m?.name || m?.id || "", level: ctx?.thinkingLevel ?? "", own: chosen()?.ours === true, context: u && u.contextWindow > 0 ? { used: u.tokens ?? 0, size: u.contextWindow } : null, name: called() };
         },
         send: (text, files) => {
           if (!ctx?.model) return "model";
@@ -227,11 +236,12 @@ export default async function (pi: ExtensionAPI): Promise<void> {
           try { const ui = (ctx ?? c).ui, was = ui.getEditorText(), now = without(was, waits); if (now !== was) ui.setEditorText(now); } catch { /* they stand there too */ }
           if (!working) goOn();
         },
-        rename: (name) => { pi.setSessionName(name); share?.sayFacts(); status(); },
+        rename: (name) => { pi.setSessionName(name); named(); share?.sayFacts(); status(); },
         line: c.mode === "tui", show, changed: status,
         ended: (b) => { void end("off"); show(b); },
       },
     });
+    named();
     status();
   }
 
@@ -464,6 +474,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("agent_start", safe((_e, c) => { ctx = c; mail.working(true); if (!working) { working = true; at(); feed?.working(true); share?.sayState(); } tidy(); }));
   pi.on("agent_settled", safe((e, c) => {
     ctx = c;
+    named();
     working = false;
     coming.clear();
     if (halted) mark({ what: "stop" });
@@ -508,7 +519,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("session_tree", safe((_e, c) => { feed?.again(); parts.todos?.begin(c, false); }));
   pi.on("model_select", safe((_e, c) => { ctx = c; status(); feed?.sync(); share?.sayFacts(); share?.sayCommands(); }));
   pi.on("thinking_level_select", safe((_e, c) => { ctx = c; feed?.sync(); share?.sayFacts(); share?.sayCommands(); }));
-  pi.on("session_info_changed", safe((_e, c) => { ctx = c; share?.sayFacts(); status(); }));
+  pi.on("session_info_changed", safe((_e, c) => { ctx = c; share?.sayFacts(); status(); setTimeout(safe(named)); }));
   pi.on("ui_prompt_start", safe((e) => questions?.began(e.kind, e.title)));
   pi.on("ui_prompt_end", safe(() => questions?.ended()));
   // pi doesn't say when a command of the user's own ("!ls") is over, so it's looked for.

@@ -25,6 +25,8 @@ type Handler = (e: Json, c: Json) => unknown;
 export class Whole {
   tools = new Map<string, Json>(); commands = new Map<string, Json>(); active = ["read", "bash", "edit", "write"];
   readonly notes: string[] = []; readonly sent: { m: Json; o: Json }[] = []; readonly entries: Json[] = []; readonly status = new Map<string, string | undefined>(); readonly wrong: unknown[] = [];
+  /** How steps are drawn of tools that aren't there yet, and what there was of both when pi drew the conversation again after `reload`. */
+  drawers: ((tool: string, next: () => unknown) => Json)[] = []; early: { tools: string[]; drawn: string[] } | undefined;
   private on = new Map<string, Handler[]>();
   private bus = new Map<string, ((x: unknown) => void)[]>();
   readonly ctx: Json;
@@ -43,7 +45,7 @@ export class Whole {
   /** As pi does it: one after the other, each waited for. One that throws is an error of that package. */
   async load(files: readonly string[]): Promise<this> {
     const pi = {
-      registerTool: (t: Json) => { this.tools.set(t.name, t); if (!this.active.includes(t.name)) this.active.push(t.name); }, registerCommand: (n: string, c: Json) => this.commands.set(n, c), registerMessageRenderer: () => {}, registerEntryRenderer: () => {}, registerProvider: () => {},
+      registerTool: (t: Json) => { this.tools.set(t.name, t); if (!this.active.includes(t.name)) this.active.push(t.name); }, registerCommand: (n: string, c: Json) => this.commands.set(n, c), registerToolRenderer: (f: Json) => this.drawers.push(f), registerMessageRenderer: () => {}, registerEntryRenderer: () => {}, registerProvider: () => {},
       getActiveTools: () => this.active, getAllTools: () => [{ name: "bash", sourceInfo: { source: "builtin" } }, ...[...this.tools.values()].filter((t) => t.name !== "bash")], getSettings: () => ({}), getCommands: () => [], getThinkingLevel: () => "low", getSessionName: () => undefined,
       sendMessage: (m: Json, o: Json) => this.sent.push({ m, o }), sendUserMessage: () => {}, appendEntry: (customType: string, data: Json) => this.entries.push({ type: "custom", customType, data }), appendUsage: () => {},
       on: (e: string, f: Handler) => this.on.set(e, [...(this.on.get(e) ?? []), f]),
@@ -58,8 +60,10 @@ export class Whole {
   close(reason = "quit"): Promise<unknown[]> { return this.emit("session_shutdown", { reason }); }
   async reload(dir: string, order: readonly string[]): Promise<void> {
     await this.close("reload");
+    this.drawers = [];
     [this.tools, this.commands, this.on, this.bus, this.active] = [new Map(), new Map(), new Map(), new Map(), ["read", "bash", "edit", "write"]];
     await this.packages(dir, order);
+    this.early = { tools: [...this.tools.keys()], drawn: ["agent", "workflow", "other"].filter((n) => this.drawers.some((f) => f(n, () => undefined)?.renderResult)) };
     await this.begin("reload");
   }
   async call(name: string, a: Json): Promise<string> { const r = await this.tools.get(name)!.execute(`c${Math.random()}`, a, undefined, undefined, { ...this.ctx, tools: [], executeTool: async () => ({ isError: false, result: { content: [] } }) }); return r.content[0].text; }

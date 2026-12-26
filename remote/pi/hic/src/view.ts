@@ -1,6 +1,7 @@
 // look.ts in pi's colors: the only file that draws. Everything is laid out again for each width, and colored again when the
 // theme changes.
 
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Block, Dialog, Part } from "./look.ts";
 
@@ -76,6 +77,11 @@ export function linesView(make: () => readonly Part[][], theme: Theme, pad = 0):
 
 /** The same, as they are the first time. */
 export function stillView(make: () => readonly Part[][], theme: Theme, pad = 0): Component { let made: readonly Part[][] | undefined; return linesView(() => (made ??= make()), theme, pad); }
+
+/** How a tool's steps are drawn while pi doesn't have the tool yet. (A pi that is too old for it shows them plainly until then.) */
+export function drawnBefore(pi: ExtensionAPI, name: string, drawn: object): void {
+  (pi as { registerToolRenderer?: (f: (tool: string, next: () => unknown) => unknown) => void }).registerToolRenderer?.((tool, next) => next() ?? (tool === name ? drawn : undefined));
+}
 
 /** A dialog as pi's own ones: a line above and below, the choices with an arrow, and at the end the keys. */
 export function dialogView<T extends string>(d: Dialog<T>, theme: Theme, keys: Keys, redraw: () => void, done: (v: T | undefined) => void): Component {

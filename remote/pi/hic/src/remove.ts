@@ -49,7 +49,7 @@ const EXTRAS = ["hic-background", "hic-agents", "hic-todos", "hic-artifacts", "h
 /** What all of them consist of, now or in a version before; anything else in their folders isn't ours to delete. */
 const OURS = [
   "package.json", "hic.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", "skills/helpers/SKILL.md", "skills/hic-knowledge/SKILL.md", "skills/artifacts/SKILL.md", "skills/background-commands/SKILL.md", "skills/scheduled-jobs/SKILL.md", "state.json",
-  ...["agent", "agents", "artifacts", "ask", "background", "browse", "commands", "computer", "cron", "feed", "files", "find", "flows", "follow", "footer", "glide", "helpers", "hub", "ignore", "index", "items", "jobs", "json", "link", "load", "look", "mailbox", "merge", "monitor", "notify", "part", "pattern", "permission", "programs", "protocol", "provider", "ps", "questions", "remove", "runs", "sandbox", "search", "secrets", "share", "tell", "threads", "times", "todo", "tree", "treeview", "view", "waiting", "wake", "watch", "workflow"].map((n) => `src/${n}.ts`),
+  ...["agent", "agents", "artifacts", "ask", "background", "browse", "commands", "computer", "cron", "feed", "files", "find", "flows", "follow", "footer", "glide", "helpers", "hub", "ignore", "index", "items", "jobs", "json", "link", "load", "look", "mailbox", "merge", "monitor", "named", "notify", "part", "pattern", "permission", "programs", "protocol", "provider", "ps", "questions", "remove", "runs", "sandbox", "search", "secrets", "share", "tell", "threads", "times", "todo", "tree", "treeview", "view", "waiting", "wake", "watch", "workflow"].map((n) => `src/${n}.ts`),
 ];
 
 /** Folders with pages, any number: all Markdown in them is ours. */

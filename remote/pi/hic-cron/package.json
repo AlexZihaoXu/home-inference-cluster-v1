@@ -1,6 +1,6 @@
 {
   "name": "hic-cron",
-  "version": "1.23.0",
+  "version": "1.23.1",
   "description": "Scheduled jobs for pi, checked in a branch or by a new agent. Needs the packages hic and hic-agents",
   "private": true,
   "type": "module",

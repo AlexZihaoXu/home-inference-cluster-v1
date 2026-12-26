@@ -22,6 +22,8 @@ test("the first line: pi's folder and branch, that it's shared, and the slots at
   expect(firstLine(dim("~ • x"), 40, { name: "x", remote: { ...on, state: { role: "error", text: "RC OFFLINE" }, behind: "" }, forms: [] }, roles)).toBe("<dim:~ | ><error:RC OFFLINE><dim:: Desktop Home>");
   // Not shared: pi's own, with its name.
   const own = (text: string, name: string, width: number) => firstLine(dim(text), width, { name, forms: slots }, none);
+  // The mark of a shared session is only for pi's own list.
+  expect([line("~ \u2022 x (remote 01234567-89ab)", "x (remote 01234567-89ab)"), own("~ \u2022 x (remote 01234567-89ab)", "x (remote 01234567-89ab)", 90)]).toEqual([line("~ \u2022 x", "x"), own("~ \u2022 x", "x", 90)]);
   expect([own("~/shop (main) • Desktop Home", "Desktop Home", 90), own("~", "", 60)]).toEqual([right("~/shop (main) • Desktop Home"), right("~", "#### 6/4 slots (time slicing)", 60)]);
   expect([39, 38, 32, 24, 13].map((w) => own("~/shop (main) • Desktop Home", "Desktop Home", w))).toEqual(["~/shop (main) • Desktop Home   #### 6/4", "~/shop (main) • Desktop Ho…   #### 6/4", "~/shop (main) • Desktop Home", "~/shop (main) • Desktop…", "~/shop (main)"]);
   // Another line than that: pi's stays.

@@ -42,6 +42,10 @@ It needs HIC's package (`pi/setup.md`). pi must keep running.
 | `RC CONNECTING` | yellow | Connecting |
 | `RC OFFLINE` | red | No connection for 30 seconds. pi keeps trying and goes on working |
 
+## Find a shared session again in pi
+
+In pi's list (`pi -r` or `/resume`), a session that was shared has `(remote 01234567-89ab)` behind its name, from 1.23.1. `pi --session 01234567-89ab` opens it directly. The gold color only means that it has a name. One that was shared before 1.23.1 gets the mark when it's opened and shared again.
+
 ## Notifications
 
 **Turn on:** in HIC, Settings, Notifications, switch on "This device" and allow it in the browser. Do it on each device. On iPhone and iPad (iOS 16.4 or newer), first use Share, "Add to Home Screen", and open HIC from there.

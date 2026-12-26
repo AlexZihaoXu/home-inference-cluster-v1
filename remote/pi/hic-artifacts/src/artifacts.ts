@@ -11,6 +11,7 @@ import { hideIn, keepsSecrets, placeIn, readStart, type Why } from "../../hic/sr
 import type { Computer } from "../../hic/src/computer.ts";
 import { joinHic, versionOf } from "../../hic/src/hub.ts";
 import type { Entry } from "../../hic/src/items.ts";
+import { cleanName } from "../../hic/src/named.ts";
 import { oneLine } from "../../hic/src/protocol.ts";
 import { hideSecrets, HIDDEN } from "../../hic/src/secrets.ts";
 import { shortFolder } from "../../hic/src/share.ts";
@@ -153,7 +154,7 @@ export class ArtifactTool {
     const hide = (s: string) => oneLine(hideSecrets(s.slice(0, 1000), [to.key]), 300);
     const body: Json = {
       content, name: basename(at.path), ...(a.title ? { title: hide(a.title) } : {}), ...(a.note ? { note: hide(a.note) } : {}),
-      session: { id: c.sessionManager.getSessionId(), name: hide(this.pi.getSessionName() ?? ""), folder: hide(shortFolder(c.cwd)), device: { id: this.o.computer.device(), name: oneLine(hostname(), 100) } },
+      session: { id: c.sessionManager.getSessionId(), name: hide(cleanName(this.pi.getSessionName())), folder: hide(shortFolder(c.cwd)), device: { id: this.o.computer.device(), name: oneLine(hostname(), 100) } },
     };
     let id = known?.artifact ?? (a.artifact ? idOf(a.artifact) : ""), base = a.version ?? known?.version;
     if (id && base === undefined) throw new Error(`Say with version which version of the artifact the file is based on. The newest is ${about((await ask("GET", `/${id}`)).body)}.`);

@@ -303,6 +303,11 @@ To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real proto
 
 A row that is offline is gray, can't be opened, and can be removed.
 
+## In pi's list of sessions
+
+A session that was shared has a mark in its name since 1.23.1: `Shop (remote 01234567-89ab)`. pi's list (`pi -r`, `/resume`) shows only names, and is drawn before packages are loaded, so the mark is in the name itself. It stays when sharing ends. With
+the id, `pi --session 01234567-89ab` opens it. A session without a name has its first words there instead. HIC and the line below pi's input show the name without the mark (`named.ts`). A session that was shared before 1.23.1 gets it once it's opened again and shared.
+
 ## The package
 
 In `<agent folder>/hic/` (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`), entered in pi's `settings.json` as a local package. Since 1.22.0 it's only the base: background commands, helpers, scheduled jobs, the to-do list, artifacts

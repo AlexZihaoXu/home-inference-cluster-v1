@@ -20,7 +20,7 @@ import { ARGS, capture, check, run, SCRIPT, type Asked, type Codemode, type Note
 import { hideSecrets } from "../../hic/src/secrets.ts";
 import * as tell from "./tell.ts";
 import { shortTree, wholeTree } from "./treeview.ts";
-import { blockView, linesView, stillView, type Theme } from "../../hic/src/view.ts";
+import { blockView, drawnBefore, linesView, stillView, type Theme } from "../../hic/src/view.ts";
 
 const NAME = "workflow";
 /** What the script gets of one answer, in characters: long texts are what a sandbox can compute on without end. */
@@ -81,8 +81,7 @@ export class WorkflowTool {
   constructor(pi: ExtensionAPI, o: WorkflowOptions) {
     this.pi = pi;
     this.o = o;
-    // As with `agent`: what is drawn again needs it before the session has started.
-    if (global[BOX]) this.register();
+    if (global[BOX]) drawnBefore(pi, NAME, this.drawn); // as with `agent`
   }
 
   /** The newest last. */
@@ -166,22 +165,26 @@ export class WorkflowTool {
 
   // ---- the tool ----
 
+  private readonly drawn = {
+    renderCall: (a: Json, theme: Theme, context: unknown) => blockView(look.flowCall(titleOf(record(a).script), String(record(a).script ?? ""), record(context).expanded === true), theme, 0, false),
+    renderResult: (r: Result, options: { expanded: boolean }, theme: Theme) => {
+      const { line, id } = record(record(r.details).workflow), text = r.content[0]?.text ?? "";
+      // While this pi knows it, it's drawn as it is now, each time again.
+      const above = this.o.above?.() === true, said = String(line);
+      if (typeof id === "string" && line) return (above ? stillView : linesView)(() => {
+        const f = above && !options.expanded ? undefined : this.flows.find((x) => x.id === id);
+        if (!f) return [[], ...look.newsBlock([said]).map((l) => [l!.mark!, { text: ` ${l!.parts[0]!.text}`, role: "muted" as const }])];
+        return [[], look.flowHead(f), ...(options.expanded ? wholeTree(treeOf(f).tree) : flowOver(f) ? [] : shortTree(treeOf(f).tree)).map((l) => l.parts)];
+      }, theme);
+      return blockView([null, ...look.problem(text)], theme, 0);
+    },
+  };
+
   private register(): void {
     this.pi.registerTool({
       ...tell.WORKFLOW,
       exposure: "model-only",
-      renderCall: (a: Json, theme: Theme, context: unknown) => blockView(look.flowCall(titleOf(record(a).script), String(record(a).script ?? ""), record(context).expanded === true), theme, 0, false),
-      renderResult: (r: Result, options: { expanded: boolean }, theme: Theme) => {
-        const { line, id } = record(record(r.details).workflow), text = r.content[0]?.text ?? "";
-        // While this pi knows it, it's drawn as it is now, each time again.
-        const above = this.o.above?.() === true, said = String(line);
-        if (typeof id === "string" && line) return (above ? stillView : linesView)(() => {
-          const f = above && !options.expanded ? undefined : this.flows.find((x) => x.id === id);
-          if (!f) return [[], ...look.newsBlock([said]).map((l) => [l!.mark!, { text: ` ${l!.parts[0]!.text}`, role: "muted" as const }])];
-          return [[], look.flowHead(f), ...(options.expanded ? wholeTree(treeOf(f).tree) : flowOver(f) ? [] : shortTree(treeOf(f).tree)).map((l) => l.parts)];
-        }, theme);
-        return blockView([null, ...look.problem(text)], theme, 0);
-      },
+      ...this.drawn,
       execute: (call: string, a: Json, signal: AbortSignal | undefined, _update: unknown, c: Caller) => this.run(call, a, signal, c),
     } as never);
   }

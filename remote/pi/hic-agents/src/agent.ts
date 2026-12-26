@@ -19,7 +19,7 @@ import * as tell from "./tell.ts";
 import { SEARCH } from "./search.ts";
 import { shortFolder } from "../../hic/src/share.ts";
 import { wholeEntries } from "../../hic/src/merge.ts";
-import { blockView, type Theme } from "../../hic/src/view.ts";
+import { blockView, drawnBefore, type Theme } from "../../hic/src/view.ts";
 
 const NAME = "agent";
 /** What a helper doesn't get: ours for the main session, those that begin other agents or run other tools, and those that ask the user. */
@@ -91,8 +91,9 @@ export class AgentTool {
     this.kinds = new Kinds({ agentDir: o.agentDir, agreed: (f, h) => o.computer.agreed(f, h), agree: (f, h) => o.computer.agree(f, h) });
     this.helpers.on = this.events;
     this.helpers.most = () => o.computer.atOnce();
-    // pi draws the conversation again before it says that the session has started: the tool must be there by then.
-    if (global[BOX]) this.register([]);
+    // After /reload pi draws the conversation again before it says that the session has started. The tool itself has to wait for that: were it there
+    // sooner than at the first start, the system prompt would name the tools in another order, and the server would read the whole conversation again.
+    if (global[BOX]) drawnBefore(pi, NAME, this.drawn);
   }
   private get events() {
     return {
@@ -195,17 +196,21 @@ export class AgentTool {
     return { folder: c.cwd, trusted: c.isProjectTrusted(), ...(c.hasUI ? { ask: (names: string[]) => { const q = look.askKinds(files, names); return c.ui.confirm(q.title, q.text); } } : {}) };
   }
 
+  private readonly drawn = {
+    renderCall: (a: Asked, theme: Theme, context: unknown) => blockView(look.agentCall(record(a), record(context).expanded === true), theme, 0, false),
+    renderResult: (r: Result, options: { expanded: boolean }, theme: Theme) => {
+      const d = record(r.details).agent as look.Drawn | undefined, text = r.content[0]?.text ?? "";
+      return blockView([null, ...(d?.id ? look.agentResult(d, options.expanded, text) : look.problem(text))], theme, 0);
+    },
+  };
+
   private register(all: readonly Kind[]): void {
     const kinds = all.slice(0, 12).map((k) => `${k.name}: ${(k.about.length > 100 ? `${k.about.slice(0, 99)}…` : k.about).replace(/\.$/, "")}`);
     this.pi.registerTool({
       ...tell.agent(kinds),
       // Neither scripts nor helpers can call it.
       exposure: "model-only",
-      renderCall: (a: Asked, theme: Theme, context: unknown) => blockView(look.agentCall(record(a), record(context).expanded === true), theme, 0, false),
-      renderResult: (r: Result, options: { expanded: boolean }, theme: Theme) => {
-        const d = record(r.details).agent as look.Drawn | undefined, text = r.content[0]?.text ?? "";
-        return blockView([null, ...(d?.id ? look.agentResult(d, options.expanded, text) : look.problem(text))], theme, 0);
-      },
+      ...this.drawn,
       execute: (call: string, a: Asked, signal: AbortSignal | undefined, update: ((r: Result) => void) | undefined, ctx: Caller) => this.run(call, a, signal, update, ctx),
     } as never);
   }
