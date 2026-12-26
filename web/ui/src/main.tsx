@@ -5,11 +5,13 @@ import { SignInPage } from "./google/SignInPage";
 import { SIGN_IN_PATH } from "./google/trip";
 import { NewVersion } from "./components/NewVersion";
 import { tabIcon } from "./lib/appearance";
+import { holdStill } from "./lib/installed";
 import { SHARED_PATH } from "./share/data";
 import { SharePage } from "./share/SharePage";
 import "./index.css";
 
 tabIcon();
+holdStill();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

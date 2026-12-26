@@ -1,6 +1,8 @@
 // This browser as a device that gets notifications: whether it can, the permission, and its subscription, which the server sends to.
 // What shows them is public/sw.js.
 
+import { isInstalled } from "@/lib/installed";
+
 export const WORKER = "/sw.js";
 /** The browser has to have it running by then. */
 const READY_MS = 15_000;
@@ -59,10 +61,10 @@ export function whereToAllow(f: Facts, product: string): string {
 }
 
 export function facts(): Facts {
-  const n = navigator as Navigator & { standalone?: boolean; brave?: unknown };
+  const n = navigator as Navigator & { brave?: unknown };
   return {
     ua: n.userAgent, touch: n.maxTouchPoints ?? 0, brand: n.brave ? "Brave" : undefined,
-    app: n.standalone === true || matchMedia("(display-mode: standalone)").matches,
+    app: isInstalled(),
     can: "serviceWorker" in n && "PushManager" in window && "Notification" in window,
     permission: "Notification" in window ? Notification.permission : "default",
   };
