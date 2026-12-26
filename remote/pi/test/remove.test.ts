@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { member, parse, take } from "../hic/src/json.ts";
 import { goes, plainText, removed } from "../hic/src/look.ts";
 import { carryOut, makePlan } from "../hic/src/remove.ts";
@@ -155,4 +155,43 @@ test("the command line: a plan changes nothing, and it does what it says", async
   expect(run("--yes")).toEqual({ out: expect.stringContaining("HIC is removed from pi"), code: 0 });
   expect(get("settings.json")).toBe('{"a":1}');
   expect(existsSync(at("hic"))).toBe(false);
+});
+
+test("the extras go too: those that are there, with or without an entry, and nobody else's of that name", () => {
+  const part = (n: string, name = n) => { mkdirSync(at(`${n}/src`), { recursive: true }); put(`${n}/package.json`, JSON.stringify({ name })); put(`${n}/src/index.ts`, ""); };
+  part("hic-agents"); part("hic-todos"); part("hic-notify", "their-notify"); mkdirSync(at("hic-artifacts"));
+  put("hic-todos/mine.txt", "mine");
+  // hic-todos was taken out with pi remove, and of hic-background only the entry is left.
+  put("settings.json", '{\n  "packages": ["hic", "npm:x", "./hic-agents", { "source": "hic-background" }, "hic-notify", "hic-artifacts"]\n}\n');
+  const plan = makePlan(dir, at("hic")), said = plainText(goes(plan));
+  expect(said).toContain("the entries of this package and its extras");
+  expect(said).toMatch(/2 folders in \S+ +its extras, hic-\*/);
+  expect(carryOut(plan, "plugin", false)).toEqual([]);
+  expect(get("settings.json")).toBe('{\n  "packages": ["npm:x", "hic-notify", "hic-artifacts"]\n}\n');
+  expect(readdirSync(dir, { recursive: true }).map(String).sort()).toEqual(["hic-artifacts", "hic-notify", "hic-notify/package.json", "hic-notify/src", "hic-notify/src/index.ts", "hic-todos", "hic-todos/mine.txt", "settings.json"]);
+  expect(plainText(goes({ ...plan, extras: plan.extras.slice(0, 1) }))).toMatch(/1 folder in \S+ +its extra, hic-agents/);
+});
+
+test.skipIf(process.platform === "win32")("extras that somebody works on: their entries go, and the folders stay", () => {
+  const work = mkdtempSync(join(tmpdir(), "hic-work-"));
+  for (const n of ["hic", "hic-agents", "hic-todos"]) { mkdirSync(join(work, n)); writeFileSync(join(work, n, "package.json"), JSON.stringify({ name: n })); }
+  symlinkSync(join(work, "hic-todos"), at("hic-todos"));
+  put("settings.json", JSON.stringify({ packages: [join(work, "hic"), join(work, "hic-agents"), "hic-todos", "npm:x"] }));
+  expect(carryOut(makePlan(dir, join(work, "hic")), "all", true)).toEqual([]);
+  expect(get("settings.json")).toBe('{"packages":["npm:x"]}');
+  expect(existsSync(at("hic-todos"))).toBe(false);
+  expect(readdirSync(work, { recursive: true }).map(String).filter((f) => f.endsWith("package.json")).length).toBe(3);
+  rmSync(work, { recursive: true });
+});
+
+test("no file of the packages is forgotten when they're removed, and none of the packages", () => {
+  const src = readFileSync(join(import.meta.dir, "../hic/src/remove.ts"), "utf8"), names = /\.\.\.\[([^\]]+)\]\.map\(\(n\) => `src/.exec(src)![1]!;
+  for (const p of readdirSync(join(import.meta.dir, "..")).filter((n) => n.startsWith("hic"))) {
+    const at = join(import.meta.dir, "..", p);
+    if (p !== "hic") expect(src).toContain(`"${p}"`);
+    for (const f of readdirSync(at, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(at.length + 1).replaceAll("\\", "/"))) {
+      const known = dirname(f) === "src" ? names.includes(`"${basename(f, ".ts")}"`) : f.startsWith("skills/hic-knowledge/") && dirname(f) !== "skills/hic-knowledge" ? src.includes(`"${basename(dirname(f))}"`) : src.includes(`"${f}"`);
+      expect([p, f, known]).toEqual([p, f, true]);
+    }
+  }
 });

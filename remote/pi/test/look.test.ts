@@ -10,6 +10,7 @@ const { paint } = await import("../hic/src/view.ts");
 const host = "chat.example.com", url = `https://${host}/code/dUDzGUggKDViMcoH`;
 const plan: Plan = {
   agentDir: "/a", setup: { provider: host, address: `https://${host}` }, webAccess: "npm:pi-web-access@0.49.0", alsoIn: "", folder: { path: "/a/hic", short: "~/.pi/agent/hic", stays: false },
+  extras: ["hic-agents", "hic-todos"].map((n) => ({ path: `/a/${n}`, short: `~/.pi/agent/${n}` })), packages: [],
   files: [{ path: "/a/settings.json", short: "~/.pi/agent/settings.json", what: ["the entry of this package", "the default model"], plugin: ["the entry of this package"] }, { path: "/a/auth.json", short: "~/.pi/agent/auth.json", what: ["your API key"] }],
   copies: Array.from({ length: 5 }, (_, i) => `/a/auth.json.backup-2026120${i}-101500`),
 };

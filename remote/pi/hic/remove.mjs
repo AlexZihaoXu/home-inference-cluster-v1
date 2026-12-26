@@ -16,9 +16,9 @@ const known = ["--plan", "--yes", "--plugin", "--keep-copies"];
 const help = `Takes HIC out of pi.
 
   node remove.mjs --plan          says what would go and changes nothing
-  node remove.mjs --yes           removes the models, the key and this package
+  node remove.mjs --yes           removes the models, the key, this package and its extras
 
-  --plugin        with either: only this package, the models stay
+  --plugin        with either: only the packages, the models stay
   --keep-copies   with --yes: older copies of auth.json with a key stay`;
 
 const { makePlan, carryOut, tellServer } = await import("./src/remove.ts");

@@ -290,6 +290,8 @@ export type RemoveChoice = "all" | "keep-copies" | "plugin" | "no";
 export function goes(plan: Plan, only: "all" | "plugin" = "all"): Block {
   const rows: Block = plan.files.filter((f) => only === "all" || f.plugin).map((f) => named(f.short, `${(only === "all" ? f.what : f.plugin!).join(", ")}${f.byHand ? ", by hand as it has comments" : ""}`));
   rows.push(named(plan.folder.short, plan.folder.stays ? "stays, it isn't in pi's folder" : "the package itself"));
+  const extras = plan.extras.length, [, where, name] = /^(.*)[\\/](.*)$/.exec(plan.extras[0]?.short ?? "") ?? [];
+  if (extras > 0) rows.push(named(`${many(extras, "folder")} in ${where}`, extras === 1 ? `its extra, ${name}` : "its extras, hic-*"));
   // Copies are named, up to a few: they may be somebody's only way back.
   if (only === "all") plan.copies.slice(-3).forEach((c, i) => rows.push(named(i === 0 ? many(plan.copies.length, "copy with a key", "copies with a key") : "", c.replace(/^.*[\\/]/, ""))));
   if (only === "all" && plan.copies.length > 3) rows.push(named("", `and ${plan.copies.length - 3} older`));

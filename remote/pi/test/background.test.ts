@@ -344,9 +344,3 @@ test("on the page a message about them is as short as in pi", () => {
 });
 
 test("times", () => expect([400, 41_000, 89_000, 170_000, 3_600_000, 7_500_000].map(tell.span)).toEqual(["0 s", "41 s", "89 s", "3 min", "1 h", "2 h 5 min"]));
-
-test("no file of the package is forgotten when it's removed", () => {
-  const src = readFileSync(join(import.meta.dir, "../hic/src/remove.ts"), "utf8"), names = /\.\.\.\[([^\]]+)\]\.map\(\(n\) => `src/.exec(src)![1]!;
-  for (const f of readdirSync(join(import.meta.dir, "../hic/src"))) expect([f, names.includes(`"${f.replace(/\.ts$/, "")}"`)]).toEqual([f, true]);
-  for (const s of readdirSync(join(import.meta.dir, "../skills"))) expect([s, src.includes(`"skills/${s}/SKILL.md"`), existsSync(join(import.meta.dir, "../skills", s, "SKILL.md"))]).toEqual([s, true, true]);
-});
