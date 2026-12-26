@@ -1,0 +1,21 @@
+{
+  "name": "hic-agents",
+  "version": "1.22.0",
+  "description": "Helpers (subagents) and workflows for pi. Needs the package hic",
+  "private": true,
+  "type": "module",
+  "keywords": ["pi-package"],
+  "engines": {
+    "node": ">=22.19"
+  },
+  "pi": {
+    "extensions": ["./src/index.ts"],
+    "skills": ["./skills"],
+    "changelogPath": ""
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  }
+}

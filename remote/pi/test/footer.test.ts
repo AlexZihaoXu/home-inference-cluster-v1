@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { FooterComponent } from "./pi.ts";
-import type { Part } from "../src/look.ts";
-const { Footer, firstLine, secondLine } = await import("../src/footer.ts");
+import type { Part } from "../hic/src/look.ts";
+const { Footer, firstLine, secondLine } = await import("../hic/src/footer.ts");
 
 const plain = (s: string) => s.replace(/\x1b\[[\d;]*m/g, "");
 const none = (parts: readonly Part[]) => parts.map((p) => p.text).join("");

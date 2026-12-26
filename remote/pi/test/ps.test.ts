@@ -2,11 +2,11 @@
 
 import { expect, test } from "bun:test";
 import "./pi.ts";
-import type { Helper } from "../src/helpers.ts";
-import * as look from "../src/look.ts";
-import type { Program } from "../src/programs.ts";
-import { result } from "../src/tell.ts";
-const { psView } = await import("../src/ps.ts");
+import type { Helper } from "../hic/src/helpers.ts";
+import * as look from "../hic/src/look.ts";
+import type { Program } from "../hic/src/programs.ts";
+import { result } from "../hic/src/tell.ts";
+const { psView } = await import("../hic/src/ps.ts");
 
 const now = Date.now();
 const helper = (more: Partial<Helper> = {}): Helper => ({ id: "a1", prompt: "Find where a session is\nread", state: "running", asked: now - 42_000, started: now - 42_000, before: 0, steps: 4, read: { before: 20_000, now: 31_400 }, now: { name: "bash", tool: "shell", what: "grep -rn session src | head -n 50 and so on and so on and so on and so on" }, trail: [{ name: "read", what: "src/a.ts" }, { name: "bash", what: "ls none", failed: true }], call: "c", ...more });

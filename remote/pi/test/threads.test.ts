@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
-import { lighter, namesOf, newMemory, split, Threads } from "../src/threads.ts";
+import { lighter, namesOf, newMemory, split, Threads } from "../hic/src/threads.ts";
 
 const cases = JSON.parse(readFileSync(join(import.meta.dir, "../../../web/server/test/thread-cases.json"), "utf8")) as { cases: { about: string; messages: string; names: string[] }[] };
 

@@ -4,8 +4,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Computer } from "../src/computer.ts";
-import { NOTIFY, NotifyTools, SETTINGS } from "../src/notify.ts";
+import { Computer } from "../hic/src/computer.ts";
+import { NOTIFY, NotifyTools, SETTINGS } from "../hic/src/notify.ts";
 
 type Json = Record<string, any>;
 const KEY = "the-very-secret-key";

@@ -2,10 +2,10 @@
 
 import { expect, test } from "bun:test";
 import "./pi.ts";
-import { Mapping } from "../src/items.ts";
-import { todoLines } from "../src/look.ts";
+import { Mapping } from "../hic/src/items.ts";
+import { todoLines } from "../hic/src/look.ts";
 
-const { EVERY, lastList, listOf, REMINDER, TODO, TodoList } = await import("../src/todo.ts");
+const { EVERY, lastList, listOf, REMINDER, TODO, TodoList } = await import("../hic/src/todo.ts");
 
 type Json = Record<string, any>;
 const item = (content: string, status = "pending", activeForm?: string): Json => ({ content, status, ...(activeForm ? { activeForm } : {}) });

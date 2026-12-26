@@ -5,7 +5,7 @@ import { areas, FOLDER, pages, skill } from "./knowledge.ts";
 
 test("the index of hic-knowledge is current (bun test/knowledge.ts writes it), and setup and removal know its folders", () => {
   expect(readFileSync(join(FOLDER, "SKILL.md"), "utf8")).toBe(skill());
-  const at = join(import.meta.dir, ".."), remove = readFileSync(join(at, "src/remove.ts"), "utf8");
+  const at = join(import.meta.dir, ".."), remove = readFileSync(join(at, "hic/src/remove.ts"), "utf8");
   expect([.../const AREAS = \[([^\]]*)\]/.exec(remove)![1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1]!).sort()).toEqual(areas());
   const connect = join(at, "../../web/server/src/connect"), sh = readFileSync(join(connect, "connect.sh"), "utf8"), ps1 = readFileSync(join(connect, "connect.ps1"), "utf8");
   for (const m of sh.matchAll(/hic-knowledge\/\{([^}]+)\}/g)) expect(m[1]!.split(",").sort()).toEqual(areas());

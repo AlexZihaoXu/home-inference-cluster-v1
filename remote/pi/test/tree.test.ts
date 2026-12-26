@@ -5,9 +5,9 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, wr
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isPath } from "../src/browse.ts";
-import { sizeOf, type Said } from "../src/protocol.ts";
-import { Trees } from "../src/tree.ts";
+import { isPath } from "../hic/src/browse.ts";
+import { sizeOf, type Said } from "../hic/src/protocol.ts";
+import { Trees } from "../hic/src/tree.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(3)) if (f()) return; throw new Error("timed out"); };

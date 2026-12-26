@@ -377,7 +377,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   const regular = (): boolean => { const said = /--tui-mode[ =](\w+)/.exec(process.argv.join(" "))?.[1]; try { return (said ?? (pi as unknown as { getSettings(): { tuiMode?: string } }).getSettings().tuiMode) === "regular"; } catch { return false; } };
   const workflows = new WorkflowTool(pi, { computer, agents, post: (p) => background.post(p), changed: (f, state) => { if (state) { background.count(); share?.sayHelpers(); } flowStatus(f); follow.changed(f, state); }, secrets: () => hidden, above: regular });
   const background = new Background(pi, {
-    after: () => computer.background(), guide: join(folder, "skills", "background-commands", "SKILL.md").replaceAll("\\", "/"), ready: () => !compacting,
+    after: () => computer.background(), guide: join(dirname(folder), "hic-background", "skills", "background-commands", "SKILL.md").replaceAll("\\", "/"), ready: () => !compacting,
     changed: () => share?.sayPrograms(),
     // A workflow has a line of its own.
     helpers: { count: () => agents.helpers.running().filter((h) => !h.workflow).length, stop: (id) => workflows.stopById(id) ?? agents.stopById(id) },

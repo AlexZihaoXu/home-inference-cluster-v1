@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clearLogs, groupAlive, lines, Programs, sleep, type Order, type Program } from "../src/programs.ts";
+import { clearLogs, groupAlive, lines, Programs, sleep, type Order, type Program } from "../hic/src/programs.ts";
 
 const shell = { shell: "/bin/bash", args: ["-c"] };
 const open: Programs[] = [];

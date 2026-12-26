@@ -98,7 +98,7 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
     return name;
   }
 
-  /** A path in the session's folder; "" is that folder. pi decides where it leads (remote/pi/src/browse.ts). */
+  /** A path in the session's folder; "" is that folder. pi decides where it leads (remote/pi/hic/src/browse.ts). */
   function pathOf(c: Call): string {
     const path = c.url.searchParams.get("path");
     if (path === null || path.length > 2000 || /\p{C}/u.test(path)) throw new HttpError(400, "unknown path");

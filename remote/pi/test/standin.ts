@@ -2,7 +2,7 @@
 // Also runs by itself (`bun test/standin.ts PORT`), told what to do by lines on standard input or by GET /do?…, for the real pi.
 
 import type { ServerWebSocket } from "bun";
-import type { Item } from "../src/protocol.ts";
+import type { Item } from "../hic/src/protocol.ts";
 
 type M = Record<string, any>;
 export class Standin {

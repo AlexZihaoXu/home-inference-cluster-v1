@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Coming, Commands } from "../src/commands.ts";
-import { clearFiles, fileName, note, offers, upToNote, withoutNote } from "../src/files.ts";
-import { Mapping } from "../src/items.ts";
+import { Coming, Commands } from "../hic/src/commands.ts";
+import { clearFiles, fileName, note, offers, upToNote, withoutNote } from "../hic/src/files.ts";
+import { Mapping } from "../hic/src/items.ts";
 
 const png = { path: "/tmp/hic-files-abcdef/a (1).png", name: "a (1).png", type: "image/png", size: 120_400 };
 const log = { path: "C:\\Temp\\hic-files-abcdef\\b.log", name: "b.log", type: "text/plain", size: 12 };

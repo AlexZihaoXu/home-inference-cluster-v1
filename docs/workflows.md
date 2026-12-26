@@ -83,5 +83,5 @@ affected.
 - To turn them off: `"workflows": false` in `~/.pi/agent/hic/state.json`, then `/reload`.
 - pi's session file has the script, the result as pi reads it, and a small copy of the tree: titles and errors, passwords and keys hidden.
 
-What the model knows of it is in the tool's description (`remote/pi/src/tell.ts`) and in the skill `remote/pi/skills/helpers/`, which it's told to read first. After an update of pi, `remote/pi/test/sandbox.test.ts` tries the sandbox
+What the model knows of it is in the tool's description (`remote/pi/hic/src/tell.ts`) and in the skill `remote/pi/hic-agents/skills/helpers/`, which it's told to read first. After an update of pi, `remote/pi/test/sandbox.test.ts` tries the sandbox
 for real: `PI_PACKAGE=<folder of pi-coding-agent> bun test test/sandbox.test.ts`.

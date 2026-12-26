@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { Coming, Commands, levelsOf, wholeNames, type Model, type Pi } from "../src/commands.ts";
-import { Mapping } from "../src/items.ts";
+import { Coming, Commands, levelsOf, wholeNames, type Model, type Pi } from "../hic/src/commands.ts";
+import { Mapping } from "../hic/src/items.ts";
 
 const SMALL: Model = { id: "small", name: "Small", provider: "a", reasoning: true }, BIG: Model = { id: "org/big", provider: "b", reasoning: true, thinkingLevelMap: { off: null, xhigh: "x" } }, TWIN: Model = { id: "small", provider: "c" };
 function make(more: Partial<Pi> = {}) {

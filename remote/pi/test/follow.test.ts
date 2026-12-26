@@ -1,11 +1,11 @@
 // What pages are told of helpers, and what one does while somebody has it open.
 
 import { expect, test } from "bun:test";
-import { Follow } from "../src/follow.ts";
-import { Helpers, type Helper, type Session } from "../src/helpers.ts";
-import { Programs } from "../src/programs.ts";
-import { PART_BYTES, sizeOf, type Said } from "../src/protocol.ts";
-import { Watch } from "../src/watch.ts";
+import { Follow } from "../hic/src/follow.ts";
+import { Helpers, type Helper, type Session } from "../hic/src/helpers.ts";
+import { Programs } from "../hic/src/programs.ts";
+import { PART_BYTES, sizeOf, type Said } from "../hic/src/protocol.ts";
+import { Watch } from "../hic/src/watch.ts";
 import { Memory, Pretend, type Json } from "./pi.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

@@ -6,13 +6,13 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Computer } from "../src/computer.ts";
-import { Mapping } from "../src/items.ts";
-import { sleep } from "../src/programs.ts";
-import * as tell from "../src/tell.ts";
+import { Computer } from "../hic/src/computer.ts";
+import { Mapping } from "../hic/src/items.ts";
+import { sleep } from "../hic/src/programs.ts";
+import * as tell from "../hic/src/tell.ts";
 
 type Json = Record<string, any>;
-const { Background, NEWS } = await import("../src/background.ts");
+const { Background, NEWS } = await import("../hic/src/background.ts");
 
 const all: { close: () => Promise<void> }[] = [];
 afterEach(async () => { for (const x of all.splice(0)) await x.close(); });
@@ -325,7 +325,7 @@ test("the switch in the package's file", () => {
 });
 
 test("the guide's examples are what the tools take, and it stays short", () => {
-  const text = readFileSync(join(import.meta.dir, "../skills/background-commands/SKILL.md"), "utf8"), t = make();
+  const text = readFileSync(join(import.meta.dir, "../hic-background/skills/background-commands/SKILL.md"), "utf8"), t = make();
   const bash = t.tools.get("bash")!.parameters, stop = t.tools.get("task_stop")!.parameters, monitor = t.tools.get("monitor")!.parameters, examples = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!) as Json);
   expect(examples.length).toBeGreaterThan(3);
   for (const e of examples) {
@@ -346,7 +346,7 @@ test("on the page a message about them is as short as in pi", () => {
 test("times", () => expect([400, 41_000, 89_000, 170_000, 3_600_000, 7_500_000].map(tell.span)).toEqual(["0 s", "41 s", "89 s", "3 min", "1 h", "2 h 5 min"]));
 
 test("no file of the package is forgotten when it's removed", () => {
-  const src = readFileSync(join(import.meta.dir, "../src/remove.ts"), "utf8"), names = /\.\.\.\[([^\]]+)\]\.map\(\(n\) => `src/.exec(src)![1]!;
-  for (const f of readdirSync(join(import.meta.dir, "../src"))) expect([f, names.includes(`"${f.replace(/\.ts$/, "")}"`)]).toEqual([f, true]);
+  const src = readFileSync(join(import.meta.dir, "../hic/src/remove.ts"), "utf8"), names = /\.\.\.\[([^\]]+)\]\.map\(\(n\) => `src/.exec(src)![1]!;
+  for (const f of readdirSync(join(import.meta.dir, "../hic/src"))) expect([f, names.includes(`"${f.replace(/\.ts$/, "")}"`)]).toEqual([f, true]);
   for (const s of readdirSync(join(import.meta.dir, "../skills"))) expect([s, src.includes(`"skills/${s}/SKILL.md"`), existsSync(join(import.meta.dir, "../skills", s, "SKILL.md"))]).toEqual([s, true, true]);
 });

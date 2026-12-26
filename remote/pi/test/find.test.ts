@@ -4,8 +4,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Finder, score } from "../src/find.ts";
-import { isIgnored, rulesOf } from "../src/ignore.ts";
+import { Finder, score } from "../hic/src/find.ts";
+import { isIgnored, rulesOf } from "../hic/src/ignore.ts";
 
 let top = "", dir = "", f: Finder;
 beforeEach(() => { top = mkdtempSync(join(tmpdir(), "hic-find-")); dir = join(top, "work"); mkdirSync(dir); f = new Finder({ root: () => dir }); });

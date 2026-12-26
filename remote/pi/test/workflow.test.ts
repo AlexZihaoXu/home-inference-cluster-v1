@@ -5,13 +5,13 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { codemode, Pretend, type Json } from "./pi.ts";
-import { Computer } from "../src/computer.ts";
-import * as look from "../src/look.ts";
-const { Background, NEWS } = await import("../src/background.ts");
-const { AgentTool } = await import("../src/agent.ts");
-const { Follow } = await import("../src/follow.ts");
-const { psView } = await import("../src/ps.ts");
-const { WorkflowTool } = await import("../src/workflow.ts"), { isFlow, treeOf } = await import("../src/flows.ts"), { shortTree, wholeTree } = await import("../src/treeview.ts");
+import { Computer } from "../hic/src/computer.ts";
+import * as look from "../hic/src/look.ts";
+const { Background, NEWS } = await import("../hic/src/background.ts");
+const { AgentTool } = await import("../hic/src/agent.ts");
+const { Follow } = await import("../hic/src/follow.ts");
+const { psView } = await import("../hic/src/ps.ts");
+const { WorkflowTool } = await import("../hic/src/workflow.ts"), { isFlow, treeOf } = await import("../hic/src/flows.ts"), { shortTree, wholeTree } = await import("../hic/src/treeview.ts");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
@@ -389,7 +389,7 @@ test("what thinks in each helper is in the tree from the beginning, by the name 
 });
 
 test("the guide: its examples are what the tools take, and both tools tell to read it first", async () => {
-  const text = readFileSync(join(import.meta.dir, "../skills/helpers/SKILL.md"), "utf8"), t = make();
+  const text = readFileSync(join(import.meta.dir, "../hic-agents/skills/helpers/SKILL.md"), "utf8"), t = make();
   await t.ready();
   const { properties, required } = t.tools.get("agent")!.parameters, examples = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!) as Json);
   expect(examples.length).toBe(4);

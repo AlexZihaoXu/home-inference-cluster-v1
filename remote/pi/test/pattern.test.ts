@@ -1,7 +1,7 @@
 // What monitor and notify_on take as a pattern, what it finds, and that a bad one can't stop pi.
 
 import { expect, test } from "bun:test";
-import { finder, known, Refused, TooSlow } from "../src/pattern.ts";
+import { finder, known, Refused, TooSlow } from "../hic/src/pattern.ts";
 
 const has = (what: string, ...lines: string[]) => finder(what).find(lines).map((i) => lines[i]!);
 const refusal = (what: string) => { try { finder(what); } catch (e) { expect(e).toBeInstanceOf(Refused); return (e as Error).message; } throw new Error(`${what} was taken`); };

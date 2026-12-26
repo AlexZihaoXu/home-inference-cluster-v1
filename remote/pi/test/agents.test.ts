@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./pi.ts";
-const { BUILT_IN, Kinds, readKind } = await import("../src/agents.ts");
+const { BUILT_IN, Kinds, readKind } = await import("../hic/src/agents.ts");
 
 const dir = mkdtempSync(join(tmpdir(), "hic-kinds-"));
 afterAll(() => rmSync(dir, { recursive: true }));

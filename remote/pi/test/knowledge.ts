@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const FOLDER = join(import.meta.dir, "../skills/hic-knowledge");
+export const FOLDER = join(import.meta.dir, "../hic/skills/hic-knowledge");
 export const areas = () => readdirSync(FOLDER, { withFileTypes: true }).filter((d) => d.isDirectory() && readdirSync(join(FOLDER, d.name)).length > 0).map((d) => d.name).sort();
 export const pages = () => areas().flatMap((a) => readdirSync(join(FOLDER, a)).sort().map((f) => {
   const text = readFileSync(join(FOLDER, a, f), "utf8"), [title, about] = text.split("\n").filter((l) => l.trim());

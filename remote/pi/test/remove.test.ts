@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { member, parse, take } from "../src/json.ts";
-import { goes, plainText, removed } from "../src/look.ts";
-import { carryOut, makePlan } from "../src/remove.ts";
+import { member, parse, take } from "../hic/src/json.ts";
+import { goes, plainText, removed } from "../hic/src/look.ts";
+import { carryOut, makePlan } from "../hic/src/remove.ts";
 
 let dir = "";
 const ID = "chat.example.com", KEY = `sk-${"inf-"}abcdef1234`;
@@ -144,8 +144,8 @@ test.skipIf(process.platform === "win32")("links are taken away, and nothing beh
 
 test("the command line: a plan changes nothing, and it does what it says", async () => {
   const { cpSync } = await import("node:fs");
-  cpSync(join(import.meta.dir, "..", "src"), at("hic/src"), { recursive: true });
-  cpSync(join(import.meta.dir, "..", "remove.mjs"), at("hic/remove.mjs"));
+  cpSync(join(import.meta.dir, "../hic/src"), at("hic/src"), { recursive: true });
+  cpSync(join(import.meta.dir, "../hic/remove.mjs"), at("hic/remove.mjs"));
   put("settings.json", '{"packages":["./hic"],"a":1}');
   const run = (...a: string[]) => { const p = Bun.spawnSync([process.execPath, at("hic/remove.mjs"), ...a], { env: { ...process.env, PI_CODING_AGENT_DIR: dir } }); return { out: p.stdout.toString() + p.stderr.toString(), code: p.exitCode }; };
   expect(run().out).toContain("--plan");

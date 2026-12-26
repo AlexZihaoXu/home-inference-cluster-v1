@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { FRAME, Glide, step, type Moving } from "../src/glide.ts";
+import { FRAME, Glide, step, type Moving } from "../hic/src/glide.ts";
 
 test("a step: near in half a second, never past it, and the same way however often it's drawn", () => {
   const go = (from: number, to: number, fps: number, seconds: number) => { let m: Moving = { at: from, speed: 0 }; const way: number[] = []; for (let i = 0; i < Math.round(seconds * fps); i++) way.push((m = step(m, to, 1 / fps)).at); return way; };

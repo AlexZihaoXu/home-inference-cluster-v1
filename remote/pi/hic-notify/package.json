@@ -1,0 +1,20 @@
+{
+  "name": "hic-notify",
+  "version": "1.22.0",
+  "description": "Notifications from pi to the user's devices, by HIC. Needs the package hic",
+  "private": true,
+  "type": "module",
+  "keywords": ["pi-package"],
+  "engines": {
+    "node": ">=22.19"
+  },
+  "pi": {
+    "extensions": ["./src/index.ts"],
+    "changelogPath": ""
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  }
+}

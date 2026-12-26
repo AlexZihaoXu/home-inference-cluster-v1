@@ -4,8 +4,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ARTIFACT, ArtifactTool } from "../src/artifacts.ts";
-import { Computer } from "../src/computer.ts";
+import { ARTIFACT, ArtifactTool } from "../hic/src/artifacts.ts";
+import { Computer } from "../hic/src/computer.ts";
 
 type Json = Record<string, any>;
 const KEY = "the-very-secret-key";
@@ -165,7 +165,7 @@ test("list, a server that has none of it yet, and one that can't be reached", as
 });
 
 test("the examples of the guide are calls of the tool", () => {
-  const guide = readFileSync(join(import.meta.dir, "../skills/artifacts/SKILL.md"), "utf8"), examples = [...guide.matchAll(/```json\n([^`]+)```/g)].map((m) => JSON.parse(m[1]!) as Json);
+  const guide = readFileSync(join(import.meta.dir, "../hic-artifacts/skills/artifacts/SKILL.md"), "utf8"), examples = [...guide.matchAll(/```json\n([^`]+)```/g)].map((m) => JSON.parse(m[1]!) as Json);
   expect(new Set(examples.map((e) => e.action))).toEqual(new Set(ARTIFACT.parameters.properties.action.enum));
   for (const e of examples) for (const k of Object.keys(e)) expect(Object.keys(ARTIFACT.parameters.properties)).toContain(k);
 });

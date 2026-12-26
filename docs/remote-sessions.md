@@ -201,17 +201,17 @@ second. `folder {list [{name, dir, size}], more}`: folders first, at most 1,000 
 secrets are hidden as everywhere. Looks at files, commands and helpers count together, at most 8. Of a link that leads out a list has only the name. A size is as it was when the folder last changed.
 
 <a id="tree"></a>
-**A tree of folders** is one stream for all that are open in a page (`remote/pi/src/tree.ts`): at most 200 besides the session's own, which always is, and 4 such pages of a session, apart from the 8 looks.
+**A tree of folders** is one stream for all that are open in a page (`remote/pi/hic/src/tree.ts`): at most 200 besides the session's own, which always is, and 4 such pages of a session, apart from the 8 looks.
 The page says with each click which are open now; what stays open isn't sent again. For a folder: `fresh` begins with nothing; `list` has the entries that are new or different and `gone` the names that went; `more` as above; `none` is why there's nothing.
 A page sorts them itself, as pi does. A message has about 64 KB, so a large folder comes in several; all open folders of a page together have at most 20,000 entries, and what is over that is `more`.
 pi asks the disk once a second with one question (`stat`) for each folder, whoever has it open, and reads only those that changed: for 200 folders that's about 10 ms of a processor a second, and never more than a tenth of the
 time on a slow disk. After reading a folder it looks once more whether it's still the same one: if a link took its place meanwhile, nothing of it is told. (A file is only read if it's the very one that was found in the folder.)
 Reading counts 50 and the entries for each folder: 50,000 at once, then 20,000 a second, so whoever opens and closes folders without end doesn't keep the computer busy. A pi that can't read as fast as folders are opened only hears of the last ones.
 
-**Finding files** (`remote/pi/src/find.ts`): each word has to be somewhere in the path, large or small letters are the same, and the best come first: the name itself, its beginning, the beginning of a word in it, a part of it, then its folders. The answer
+**Finding files** (`remote/pi/hic/src/find.ts`): each word has to be somewhere in the path, large or small letters are the same, and the best come first: the name itself, its beginning, the beginning of a word in it, a part of it, then its folders. The answer
 has at most 100 paths of files, relative to the session's folder. pi walks through the folder once and keeps the names for 10 s, as people type one letter after the other; it stops after 4 s, 100,000 files or 20,000 folders (`more`), or half a
 second after nobody waits any more. Then it looks for the best for at most 4 s. It doesn't go into `.git`, `node_modules`, `dist`, `build`, `target`, `.gradle`, `venv` and the like, nor into folders for keys, nor over links, and leaves out what the `.gitignore` files in the session's folder say
-(`remote/pi/src/ignore.ts`, as git reads them, up to 32,000 characters of patterns for a folder; those above it and git's own settings aren't asked). Each path that is told was looked at just before: a file, and in the folder. At most 3 at a time in a session: another one calls off the oldest.
+(`remote/pi/hic/src/ignore.ts`, as git reads them, up to 32,000 characters of patterns for a folder; those above it and git's own settings aren't asked). Each path that is told was looked at just before: a file, and in the folder. At most 3 at a time in a session: another one calls off the oldest.
 
 **A package before 1.14.0** has neither. The server answers 501, and the page looks at 2 folders at a time instead, which take turns: one that was just opened at once, the others every 1.5 s; there's no search.
 
@@ -257,11 +257,11 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - Both are told in the same round (`load.ts`), at once when something changed: a request begins, ends or starts to wait, or the node says another power or heat, which it does up to 10 times a second
   ([electricity.md](electricity.md)). That is 10 times a second at most, and nothing without a change, only every 20 s that all is as before. Each figure is the average of about the last 0.2 s: while a prompt is read, the
   card's power jumps by 60 W and more from one sample to the next. The power is the average of the last 2 s on top of that, so a new load is fully there after about 2 s. It's in steps of 10 W; it and the temperature change only when they're clearly others. After 45 s without a word, or 5 s without a connection, nothing is shown, and never an error. The package takes only whole numbers that can be right.
-- **Numbers glide** to their new value in about half a second (`remote/pi/src/glide.ts`), drawn at most 30 times a second and only while one moves. So does the time that HIC takes to answer, and in `/ps` the tokens
+- **Numbers glide** to their new value in about half a second (`remote/pi/hic/src/glide.ts`), drawn at most 30 times a second and only while one moves. So does the time that HIC takes to answer, and in `/ps` the tokens
   of helpers at work. The first value, and one after a break, is there at once. Slots and requests don't glide: there is no half request.
 - **Narrow:** first `(time slicing)` goes, then `slots`, the speed, the temperature, the power, how far HIC is, the end of the title, the beginning of the folder, and the marks. `RC ON` is always there.
 - **HIC's models have their names** in the second line instead of their ids, as in pi's own list.
-- pi has no way for a package to write there. So the package changes what pi's own footer draws, and takes that back when the session ends or the package is loaded again (`remote/pi/src/footer.ts`). A line that
+- pi has no way for a package to write there. So the package changes what pi's own footer draws, and takes that back when the session ends or the package is loaded again (`remote/pi/hic/src/footer.ts`). A line that
   isn't as expected stays as pi wrote it. If that is the first one, or another extension has its own footer there, all of it is a status after the others: `● RC ON: Fix the login (32ms)  450 W  78°C  ▌▌▌▌ 1/4 slots`.
 
 ## The page and the server
@@ -312,7 +312,7 @@ package once, so it follows one server; the script of another one says so before
 
 `state.json` there has the computer's id and which sessions are shared, and stays when the files are replaced. The id holds only on the computer it was made on: beside it
 is a hash of what tells the machine from others (host name, home folder and machine id; on a Mac, whose host name changes, the hardware),
-which is never sent. On another one the file gives a new id. Files: `remote/pi/README.md`.
+which is never sent. On another one the file gives a new id. Files: `remote/pi/hic/README.md`.
 
 After `/reload` a shared session goes on, and also when it's opened again (`pi -r`, `pi -c`, `/resume`): `state.json` has the ids of the last 200,
 with the server and the person. Stopped in pi or on the page it's forgotten, and with the key of someone else it isn't shared. A new session
@@ -337,7 +337,7 @@ A folder outside of pi's own isn't deleted, nor files in it that aren't ours; of
 
 ### To-do list
 
-For work with three or more steps the model keeps a to-do list with the tool `todo_write` (`remote/pi/src/todo.ts`). Each call gives the whole list: `todos [{content, activeForm, status}]`, with `pending`, `in_progress` or
+For work with three or more steps the model keeps a to-do list with the tool `todo_write` (`remote/pi/hic/src/todo.ts`). Each call gives the whole list: `todos [{content, activeForm, status}]`, with `pending`, `in_progress` or
 `completed`, at most 50 items. The list is in the `details` of the tool's results, so in pi's session file and nowhere else: after `/reload`, `/tree` and `pi -r` it's the one that the branch ends with, and it stays when the
 conversation is summarized.
 

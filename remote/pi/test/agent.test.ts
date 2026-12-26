@@ -5,10 +5,10 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Pretend, usage, type Json } from "./pi.ts";
-import { Computer } from "../src/computer.ts";
-const { Background, NEWS } = await import("../src/background.ts");
-const { AgentTool } = await import("../src/agent.ts");
-const tell = await import("../src/tell.ts");
+import { Computer } from "../hic/src/computer.ts";
+const { Background, NEWS } = await import("../hic/src/background.ts");
+const { AgentTool } = await import("../hic/src/agent.ts");
+const tell = await import("../hic/src/tell.ts");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };

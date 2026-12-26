@@ -27,7 +27,7 @@ const OLD_MS = 10_000;
 const AGAIN_MS = 2000;
 
 const order = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-/** As pi has them (remote/pi/src/browse.ts). */
+/** As pi has them (remote/pi/hic/src/browse.ts). */
 export const inOrder = (a: Listed, b: Listed) => Number(!!b.dir) - Number(!!a.dir) || order.compare(a.name, b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
 export function toldFolders(was: Folders, told: readonly ToldFolder[]): Folders {

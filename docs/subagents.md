@@ -123,5 +123,5 @@ You look for things in code. Answer with file paths and line numbers, and no mor
   pi-subagents, work beside it. When both want to wake pi at the same moment, only one does.
 - To turn helpers off: `"helpers": false` in `~/.pi/agent/hic/state.json`, then `/reload`.
 
-What the model knows of it is in the tool's description (`remote/pi/src/tell.ts`) and in the skill `remote/pi/skills/helpers/`: when a helper is worth it, when a
+What the model knows of it is in the tool's description (`remote/pi/hic/src/tell.ts`) and in the skill `remote/pi/hic-agents/skills/helpers/`: when a helper is worth it, when a
 workflow is, and how to write a task. pi is told to read it before it uses one of the two tools for the first time.

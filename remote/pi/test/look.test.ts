@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import "./pi.ts";
-import * as look from "../src/look.ts";
-import type { Program } from "../src/programs.ts";
-import type { Plan } from "../src/remove.ts";
-import type { Load } from "../src/protocol.ts";
+import * as look from "../hic/src/look.ts";
+import type { Program } from "../hic/src/programs.ts";
+import type { Plan } from "../hic/src/remove.ts";
+import type { Load } from "../hic/src/protocol.ts";
 
-const { paint } = await import("../src/view.ts");
+const { paint } = await import("../hic/src/view.ts");
 
 const host = "chat.example.com", url = `https://${host}/code/dUDzGUggKDViMcoH`;
 const plan: Plan = {

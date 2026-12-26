@@ -1,5 +1,5 @@
 // How the server that answers this session is doing: what it draws, how hot it is, and how many of its slots are in use. The same as at
-// the right end of pi's first line (remote/pi/src/look.ts).
+// the right end of pi's first line (remote/pi/hic/src/look.ts).
 
 import { follow } from "@/lib/stats";
 import { useEffect, useRef, useState } from "react";

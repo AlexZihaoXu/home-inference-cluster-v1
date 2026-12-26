@@ -1,7 +1,7 @@
 // Helpers by themselves: whose turn it is, how each ends, and what is known of it.
 
 import { expect, test } from "bun:test";
-import { AT_ONCE, Helpers, isOver, Pace, tokensOf, type Helper, type Session } from "../src/helpers.ts";
+import { AT_ONCE, Helpers, isOver, Pace, tokensOf, type Helper, type Session } from "../hic/src/helpers.ts";
 import { Memory, Pretend, type Json } from "./pi.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
