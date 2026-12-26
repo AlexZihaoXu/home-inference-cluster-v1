@@ -41,15 +41,16 @@ function useResting(turns: number, landed: boolean): number {
   return resting;
 }
 
-/** `landed`: the session has been on the page for a moment, so what is new came just now. `busy`: pi works. */
-export function Turns({ turns, landed, busy }: { turns: Turn[]; landed: boolean; busy: boolean }) {
+/** `landed`: the session has been on the page for a moment, so what is new came just now. `busy`: pi works. Not drawn again when only
+ * the server's numbers change, which they do up to 10 times a second. */
+export const Turns = memo(function Turns({ turns, landed, busy }: { turns: Turn[]; landed: boolean; busy: boolean }) {
   const resting = useResting(turns.length, landed);
   return turns.map((t, i) => {
     const before = i > 0 ? (turns[i - 1]!.user?.at ?? null) : null;
     const sep = t.user && needsSeparator(before, t.user.at) ? separatorLabel(t.user.at) : null;
     return <TurnView key={t.key} turn={t} sep={sep} far={i < turns.length - NEAR} landed={landed} done={!busy || i < turns.length - 1} rests={i < resting} />;
   });
-}
+});
 
 const TurnView = memo(function TurnView({ turn, sep, far, landed, done, rests }: { turn: Turn; sep: string | null; far: boolean; landed: boolean; done: boolean; rests: boolean }) {
   const { user } = turn;

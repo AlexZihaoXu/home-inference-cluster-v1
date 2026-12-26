@@ -275,7 +275,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
   `off`, `closed`, `removed` (the stream ends).
 - **How the server is doing** comes as `server`, with the fields that [pi gets](#server), when something changed: to an open page of a live session, as long as pi says that its model is one of HIC's (`own`; a package before
   1.19.0 doesn't, so nothing is shown). The line above the reply box has it between the model and the context, in the same order and with the same colors as pi's (`StateLine.tsx`, `ServerLoad.tsx`): `450 W  78°C`, a bar
-  for each slot, `1/4 slots`. What the bars mean is there in words, too. Power and temperature glide, but not for those who want less motion. Where there's little room it gets shorter in the same order, then the model's name does.
+  for each slot, `1/4 slots`. What the bars mean is there in words, too. Power and temperature glide, drawn at most 30 times a second too, but not for those who want less motion. Where there's little room it gets shorter in the same order, then the model's name does.
 - **The output of a command** is a stream of its own, so it ends with whoever looks: closing the page or the panel is enough. It also ends when pi's connection breaks
   off; the page asks again. Nothing of it or of the list is kept here: the server only knows how many run, while the session is live.
 - **The steps of a helper** are such a stream too, where each `agent {items, cut}` replaces what was there. That of a workflow has `tree` and `treeCut` too.

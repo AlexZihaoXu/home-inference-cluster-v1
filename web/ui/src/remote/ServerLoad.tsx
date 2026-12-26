@@ -8,12 +8,16 @@ import { slotBars, slotWords } from "./words";
 
 /** ms in which most of the way to a new number is done. */
 const GLIDE_MS = 160;
+/** ms between two pictures: 30 a second, and never more. (A little less, as frames don't come to the ms.) */
+const FRAME_MS = 33 - 4;
 
 /** A number that glides to a new value. The first one is there at once. */
 function Gliding({ n, unit }: { n: number; unit: string }) {
   const el = useRef<HTMLSpanElement>(null);
   const [first] = useState(n);
   const shown = useRef(n);
+  /** When it was last written: the next value may come before this one is reached. */
+  const at = useRef(-Infinity);
   useEffect(() => {
     const show = (x: number) => {
       shown.current = x;
@@ -22,8 +26,10 @@ function Gliding({ n, unit }: { n: number; unit: string }) {
       if (el.current && el.current.textContent !== text) el.current.textContent = text;
     };
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return show(n);
-    let last = performance.now();
+    let last = Math.max(at.current, performance.now() - FRAME_MS);
     let frame = requestAnimationFrame(function step(t) {
+      if (t - at.current < FRAME_MS) return void (frame = requestAnimationFrame(step));
+      at.current = t;
       const next = follow(shown.current, n, Math.min(250, Math.max(0, t - last)), GLIDE_MS);
       last = t;
       const there = Math.abs(next - n) < 0.5;
