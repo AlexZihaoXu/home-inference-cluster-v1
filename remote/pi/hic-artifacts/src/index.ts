@@ -12,6 +12,6 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("session_start", (_e, c) => {
     if (found() || global[TOLD] || !c.hasUI) return;
     global[TOLD] = true;
-    c.ui.notify(`${NAME} is off: it needs the package hic in the same version. HIC's setup command puts both right`, "warning");
+    c.ui.notify(`${NAME} is off: it needs the package hic in the same version. Try /reload, or run HIC's setup command again`, "warning");
   });
 }

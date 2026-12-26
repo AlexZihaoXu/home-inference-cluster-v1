@@ -24,7 +24,7 @@ async function pi(names: readonly string[], o: { old?: string[]; mode?: string }
 }
 const added = (w: Whole) => w.active.slice(4);
 const about = (w: Whole, name: string): string => w.commands.get(name)!.description;
-const OFF = (n: string) => `${n} is off: it needs the package hic in the same version. HIC's setup command puts both right`;
+const OFF = (n: string) => `${n} is off: it needs the package hic in the same version. Try /reload, or run HIC's setup command again`;
 
 // (tools.json was made by 1.21.3, the last version that was one package. A tool or a word that changes on purpose changes it there too.)
 test("all of them together: the tools of the one package, word for word and in its order, and its commands", async () => {
