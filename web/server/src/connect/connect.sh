@@ -2,11 +2,11 @@
 # Sets up a coding agent on this computer (pi or opencode) with the models of the server this came from, updates that, or takes
 # it out again.
 #
-# It asks for an API key, which agents to set up and whether to make a model their first one, and for pi two things more:
-# whether to follow it from the server's web page, and whether it may search the web. Then it writes to these files, and nowhere
-# else. Whatever else is in them stays, and a file that was there before gets a dated copy beside it:
-#   pi         ~/.pi/agent/auth.json (the key), models.json, and settings.json for the first model and the package;
-#              the package is the folder hic there, from @@ADDRESS@@/connect-pi.txt
+# It asks for an API key, which agents to set up and whether to make a model their first one, and for pi three things more:
+# whether to follow it from the server's web page, with which extras, and whether it may search the web. Then it writes to these
+# files, and nowhere else. Whatever else is in them stays, and a file that was there before gets a dated copy beside it:
+#   pi         ~/.pi/agent/auth.json (the key), models.json, and settings.json for the first model and the packages;
+#              these are the folders hic and hic-... there, one for each extra, from @@ADDRESS@@/connect-pi.txt
 #   opencode   ~/.local/share/opencode/SERVER.key (the key), ~/.config/opencode/opencode.json
 # In all of them the server goes by its host name. It was inference-v1 at first: a setup from then gets the new name. The same
 # goes for a model whose id has changed: what refers to it there gets the new one.
@@ -23,8 +23,14 @@ main() {
   ADDRESS='@@ADDRESS@@'
   PRODUCT='@@PRODUCT@@'
   ID='@@ID@@' OLD_ID=inference-v1
-  # Our package for pi, as this script expects it.
+  # Our package for pi, as this script expects it: hic, and its extras, each a package of its own beside it.
   HIC_VERSION='@@VERSION@@' HIC_SHA='@@SHA@@'
+  EXTRAS=(hic-background hic-agents hic-todos hic-artifacts hic-notify) # an extra is its place here in all lists about them
+  EXTRA_NAMES=('Background commands' Helpers 'To-do list' Artifacts Notifications)
+  EXTRA_NOTES=('long ones go on while pi does something else' 'agents that pi gives work to, also in workflows' 'pi keeps one for longer work, and you see it' 'pi publishes files to your artifacts when you ask' 'pi can notify your phone and computers')
+  # What is in their folders, now or in a version before, and the folders in there from the inside out. Only these are ever taken out.
+  HIC_FILES='@@FILES@@'
+  HIC_FOLDERS='@@FOLDERS@@'
   # Somebody else's package that lets pi search the web. Without a version here it isn't offered.
   WEB_VERSION=0.49.0 WEB_BEFORE=2026-12-18
   AGENTS=(pi opencode) # an agent is 0 or 1 in all lists about them
@@ -52,6 +58,7 @@ main() {
   ask_agents
   ask_first
   ask_follow
+  ask_extras
   ask_web
   prepare
   write_files
@@ -284,7 +291,7 @@ read_hidden() {
 }
 
 # Chooses among LABELS, with NOTES beside them, beginning at row AT, below what `block` has begun. "many": what is picked is 1 in
-# ON. "one": the row is AT.
+# ON. "any": the same, and it may be nothing. "one": the row is AT.
 menu() {
   local kind=$1 n=${#LABELS[@]} wide=0 below='' warn='' drawn='' i row mark
   [ "${#BLOCK[@]}" -le 2 ] || BLOCK+=('')
@@ -299,14 +306,14 @@ menu() {
     drawn=1 BLOCK=("${top[@]}")
     for ((i = 0; i < n; i++)); do
       mark=''
-      if [ "$kind" = many ]; then if [ "${ON[i]}" = 1 ]; then mark='● '; else mark='○ '; fi; fi
+      if [ "$kind" != one ]; then if [ "${ON[i]}" = 1 ]; then mark='● '; else mark='○ '; fi; fi
       if [ "$i" = "$AT" ]; then row="  ${ACCENT}› $mark"; else row="    $mark"; fi
       if [ -z "$below" ]; then BLOCK+=("$row$(pad "${LABELS[i]}" "$wide")$OFF   $DIM${NOTES[i]}$OFF"); continue; fi
       BLOCK+=("$row$(fit "${LABELS[i]}" $((COLS - 7)))$OFF")
       [ -z "${NOTES[i]}" ] || BLOCK+=("      $DIM$(fit "${NOTES[i]}" $((COLS - 7)))$OFF")
     done
     if [ -n "$warn" ]; then BLOCK+=("  ${RED}✗$OFF $warn")
-    elif [ "$kind" = many ]; then BLOCK+=("  ${DIM}↑↓ move, Space picks, Enter goes on$OFF")
+    elif [ "$kind" != one ]; then BLOCK+=("  ${DIM}↑↓ move, Space picks, Enter goes on$OFF")
     else BLOCK+=("  ${DIM}↑↓ choose, Enter goes on$OFF"); fi
     warn=''
     draw
@@ -335,17 +342,17 @@ menu_plain() {
     if [ -z "${NOTES[i]}" ]; then printf '  %*s  %s\n' "${#n}" $((i + 1)) "${LABELS[i]}"
     elif [ $(($2 + ${#NOTES[i]} + 9)) -le "$COLS" ]; then printf '  %*s  %s   %s\n' "${#n}" $((i + 1)) "$(pad "${LABELS[i]}" "$2")" "${NOTES[i]}"
     else printf '  %*s  %s\n     %s\n' "${#n}" $((i + 1)) "${LABELS[i]}" "${NOTES[i]}"; fi
-    if [ "$1" = many ]; then [ "${ON[i]}" != 1 ] || now="$now $((i + 1))"; fi
+    if [ "$1" != one ]; then [ "${ON[i]}" != 1 ] || now="$now $((i + 1))"; fi
   done
-  [ "$1" = many ] || now=" $((AT + 1))"
+  [ "$1" != one ] || now=" $((AT + 1))"
   while :; do
-    if [ "$1" = many ]; then printf '  Numbers, with spaces between them'; else printf '  Number'; fi
+    case $1 in one) printf '  Number' ;; many) printf '  Numbers, with spaces between them' ;; any) printf '  Numbers, with spaces between them, or 0 for none' ;; esac
     [ -z "$now" ] || printf ' [%s]' "${now# }"
     printf ': '
     IFS= read -r answer <&3 || stop
     answer=${answer:-$now}
+    case $1$answer in any | any0) good_ones=' ' ;; *) good_ones='' ;; esac
     answer=${answer//[!0-9]/ }
-    good_ones=''
     for one in $answer; do [ "${#one}" -lt 4 ] && [ "$one" -ge 1 ] && [ "$one" -le "$n" ] && good_ones="$good_ones $((one - 1))"; done
     [ -n "$good_ones" ] || continue
     for ((i = 0; i < n; i++)); do ON[i]=0; done
@@ -380,10 +387,12 @@ ending() { printf 'ending in %s' "${1:$((${#1} - 4))}"; }
 # Of each agent: HAD, whether it's set up; KEYS, its key, when it's for this server; DEFAULTS, the model it begins with; MOVE,
 # whether what has the old name there is this server's, or moves to it, and so gets the new one. FROM: another server it was for.
 # NAMES: those that are set up. Of our package for pi: HIC, its version, when pi has it; HIC_ASKED, whether it was offered before;
-# HIC_OTHER, another server it follows, as pi has it only once.
+# HIC_OTHER, another server it follows, as pi has it only once; HIC_WHOLE, whether it's from before the extras, with all of them in
+# it. Of each extra: IN, whether pi has it; IS, how it is with its folder: none, ours, a link of somebody who works on it, or other,
+# which isn't ours. OURS: the names of all that are.
 # WEB_IS: how pi-web-access is there already, or why it can't be offered; WEB_ASKED.
 find_earlier() {
-  local i was key old old_key
+  local i was key old old_key name at
   PI_DIR=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
   # shellcheck disable=SC2088 # as pi reads it
   case $PI_DIR in '~') PI_DIR=$HOME ;; '~/'*) PI_DIR=$HOME/${PI_DIR#??} ;; esac
@@ -393,6 +402,7 @@ find_earlier() {
   if [ ! -e "$OPENCODE_FILE" ] && [ -e "${OPENCODE_FILE}c" ]; then OPENCODE_FILE=${OPENCODE_FILE}c; fi
   OPENCODE_KEYS=$HOME/.local/share/opencode
 
+  OURS="hic ${EXTRAS[*]}"
   for i in "$ID" "$OLD_ID"; do
     { facts "$PI_DIR/auth.json" "$i"; facts "$PI_DIR/models.json" "$i"; facts "$PI_DIR/settings.json" "$i"; } >"$TMP/$i.0"
     { facts "$OPENCODE_FILE" "$i"; key_fact "$OPENCODE_KEYS/$i.key"; } >"$TMP/$i.1"
@@ -411,17 +421,31 @@ find_earlier() {
     if same_server "$was"; then if whole_key "$key"; then KEYS[i]=$key; fi; else FROM[i]=$(origin "$was") FROM[i]=${FROM[i]:-another server}; fi
   done
 
-  HIC='' HIC_ASKED='' HIC_OTHER='' WEB_IS=$(fact web "$TMP/$ID.0") WEB_ASKED=''
+  HIC='' HIC_ASKED='' HIC_OTHER='' HIC_WHOLE='' WEB_IS=$(fact web "$TMP/$ID.0") WEB_ASKED=''
   if [ -e "$HIC_DIR" ] || [ -L "$HIC_DIR" ]; then
     HIC_ASKED=1
     { facts "$HIC_DIR/package.json"; facts "$HIC_DIR/hic.json"; } >"$TMP/hic-was"
     WEB_ASKED=$(fact asked "$TMP/hic-was") HIC_OTHER=$(fact of "$TMP/hic-was")
     case $HIC_OTHER in "$ID" | "$OLD_ID") HIC_OTHER='' ;; esac
-    if [ -n "$(fact entry "$TMP/$ID.0")" ] && [ -f "$HIC_DIR/package.json" ]; then HIC=$(fact version "$TMP/hic-was") HIC=${HIC:-0}; else HIC_OTHER=''; fi
+    if has_entry hic && [ -f "$HIC_DIR/package.json" ]; then HIC=$(fact version "$TMP/hic-was") HIC=${HIC:-0}; else HIC_OTHER=''; fi
+    case $HIC in 0 | 0.* | 1.[0-9].* | 1.1[0-9].* | 1.2[01].*) HIC_WHOLE=1 ;; esac
     [ -z "$HIC_OTHER" ] || HIC=''
   fi
+  OURS=hic IS=() IN=()
+  for i in "${!EXTRAS[@]}"; do
+    name=${EXTRAS[i]} at=$PI_DIR/${EXTRAS[i]} IS[i]=none IN[i]=0
+    if [ -e "$at" ] || [ -L "$at" ]; then
+      if [ "$(facts "$at/package.json" | fact name -)" != "$name" ]; then IS[i]=other; continue; fi
+      if [ -L "$at" ]; then IS[i]=link; else IS[i]=ours; fi
+    fi
+    OURS="$OURS $name"
+    ! has_entry "$name" || IN[i]=1
+  done
   [ ! -e "$PI_DIR/extensions/pi-web-access" ] || WEB_IS=${WEB_IS:-$PI_DIR/extensions/pi-web-access}
 }
+
+# Whether pi's settings have one of our packages.
+has_entry() { grep -qx "entry	$1" "$TMP/$ID.0"; }
 
 # WHAT: set up, update, change or remove.
 ask_what() {
@@ -615,6 +639,38 @@ ask_follow() {
   if yes_no "$(if [ -n "$HIC" ] || [ -z "$HIC_ASKED" ]; then echo yes; else echo no; fi)"; then FOLLOW=1; answered 'Follow pi' 'yes, with /remote-control'; else answered 'Follow pi' no; fi
 }
 
+# EXTRA: of each extra, 1 when pi gets it. An update keeps those that are there. At first all are picked, and all come along from
+# a package that had them in it.
+ask_extras() {
+  local i at all=$HIC_WHOLE rows=() texts=() names=''
+  EXTRA=()
+  [ -n "$FOLLOW" ] || return
+  case "$HIC ${IN[*]}" in ' '*1*) ;; ' '*) all=1 ;; esac
+  LABELS=() NOTES=() ON=() AT=0
+  for i in "${!EXTRAS[@]}"; do
+    EXTRA[i]=${IN[i]}
+    case ${IS[i]} in
+      other) texts+=("${EXTRA_NAMES[i]} can't be added. There is another folder $(short "$PI_DIR/${EXTRAS[i]}")"); continue ;;
+      link) continue ;;
+    esac
+    [ -z "$all" ] || EXTRA[i]=1
+    rows+=("$i") LABELS+=("${EXTRA_NAMES[i]}") NOTES+=("${EXTRA_NOTES[i]}") ON+=("${EXTRA[i]}")
+  done
+  if [ -n "$HIC" ] && [ "$WHAT" = update ]; then
+    [ -z "$HIC_WHOLE" ] || for i in "${texts[@]}"; do not_now "$i"; done
+    return
+  fi
+  [ "${#rows[@]}" -gt 0 ] || return
+  block 'Which extras for pi?' '' "${texts[@]/#/! }" 'Each is a small package beside hic. You can add or remove them later, with Change.'
+  menu any
+  for at in "${!rows[@]}"; do
+    EXTRA[rows[at]]=${ON[at]}
+    [ "${ON[at]}" = 0 ] || names=${names:+$names, }${LABELS[at]}
+  done
+  case ${ON[*]} in '1 1 1 1 1') names=all ;; esac
+  answered Extras "${names:-none}"
+}
+
 # WEB: whether to install pi-web-access, which isn't ours. Only with npm behind pi: with another, its dependencies can't be held
 # at a date. An answer from before holds, unless it's to be changed.
 ask_web() {
@@ -634,7 +690,7 @@ ask_web() {
 # rest as it's written, to the last space. Ends with 0; 3: nothing to change; 4: it isn't plain JSON. With LOOSE it reads
 # comments too, and only says whether there is something to change (4) or not (3). With DO=facts it prints what a file has of
 # ours instead: address, key, default and model lines and some more, with tabs. With DO=rename it gives what has the name OLD
-# ours, ID, and our models the ids they have now, by the list MODELS, and says so in the file SAID, and with DO=strip it takes out what is ours, or with ONLY only our package; both end in the same way. DO=what says in
+# ours, ID, and our models the ids they have now, by the list MODELS, and says so in the file SAID, and with DO=strip it takes out what is ours, or with ONLY only our packages; both end in the same way. DO=what says in
 # words what that would be. (awk, because every computer has it. The one of a Mac is old: no {n} in patterns, no functions of
 # gawk. And no single quote in here.)
 # shellcheck disable=SC2016
@@ -711,25 +767,29 @@ function levels(map,  i, k, s) { for (i = 1; i <= COUNT[map]; i++) if (plain(MEM
 # A price, or 0.
 function price(v) { v = plain(v); return v == "" ? 0 : v }
 function model(id, m, context, answer, input, thinking, cached,  cost) { cost = member(m, "cost"); print "model\t" id "\t" (plain(member(m, "name")) == "" ? id : plain(member(m, "name"))) "\t" (plain(context) + 0) "\t" (plain(answer) + 0) "\t" pictures(input) "\t" levels(thinking) "\t" price(member(cost, "input")) "\t" price(member(cost, cached)) "\t" price(member(cost, "output")) }
-# Whether an entry of pi packages is ours: the folder hic beside its settings, however that is written.
+# Which package of ours an entry of pi packages is, of those in OURS: the folder of that name beside its settings, however that is
+# written. Nothing when it is none.
 function source(v) { return plain(v) == "" ? plain(member(v, "source")) : plain(v) }
-function is_us(s) {
-  if (s == "" || s ~ /^(npm|git|github|https?|ssh|builtin):/) return 0
+function is_us(s,  at) {
+  if (s == "" || s ~ /^(npm|git|github|https?|ssh|builtin):/) return ""
   if (substr(s, 1, 2) == "~/") s = ENVIRON["HOME"] substr(s, 2)
   if (s !~ /^\//) s = ENVIRON["PI_AT"] "/" s
   while (sub(/\/\.\//, "/", s)) continue
   sub(/\/+$/, "", s)
-  return s == ENVIRON["PI_AT"] "/hic"
+  at = ENVIRON["PI_AT"] "/"
+  if (index(s, at) != 1) return ""
+  s = substr(s, length(at) + 1)
+  return s !~ /[ \/]/ && index(" " ENVIRON["OURS"] " ", " " s " ") ? s : ""
 }
 function facts(  top, our, list, i, m) {
   top = object(T); list = member(top, "packages")
   for (i = 1; i <= COUNT[list]; i++) {
     m = source(MEMBER[list, i])
-    if (is_us(m)) fact("entry", m)
+    fact("entry", is_us(m))
     if (m ~ /(^|[\/:])pi-web-access([@#\/.]|$)/) fact("web", m)
   }
   if (member(top, "npmCommand")) fact("npm", "other")
-  fact("version", plain(member(top, "version"))); fact("of", plain(member(top, "provider"))); fact("asked", plain(member(top, "web"))); fact("device", plain(member(top, "device")))
+  fact("name", plain(member(top, "name"))); fact("version", plain(member(top, "version"))); fact("of", plain(member(top, "provider"))); fact("asked", plain(member(top, "web"))); fact("device", plain(member(top, "device")))
   fact("key", plain(member(member(top, ID), "key")))
   if (our = member(member(top, "providers"), ID)) {
     fact("address", plain(member(our, "baseUrl"))); list = member(our, "models")
@@ -791,7 +851,7 @@ function rename(id, path,  i, k, v, n) {
 function of_us(path, k, v,  n) {
   # What is empty only because of us.
   if ((path "\t" k) in EMPTIED && !COUNT[v]) return "-"
-  if (path == "\tpackages") return ONLY != "rest" && is_us(source(v)) ? "the package" : ""
+  if (path == "\tpackages") return ONLY != "rest" && is_us(source(v)) != "" ? "the package" (SEVERAL ? "s" : "") : ""
   if (ONLY == "plugin") return ""
   if (path ~ /^(\tproviders?)?$/ && k == ID && OBJECT[v]) { n = COUNT[member(v, "models")]; return path == "" ? "your key" : n == 1 ? "1 model" : n ? n " models" : "the provider" }
   if (path == "" && FIRST && (k == "defaultProvider" || k == "defaultModel")) return "first model"
@@ -855,14 +915,17 @@ function put(n, json,  at, i, k, found, new, last) {
   if (!COUNT[at] || !index(substr(T, last, TO[at] - last), "\n")) new = new LINE times(i - 1)
   T = substr(T, 1, last - 1) (COUNT[at] ? "," : "") new (COUNT[at] ? substr(T, last) : substr(T, TO[at] - 1))
 }
-# Our entry as the last one of a list, written like the one before it.
-function enter(list,  last, before) {
+# How many entries of a list are ours, or are this one of ours.
+function entries(list, name,  i, s, n) { n = 0; for (i = 1; i <= COUNT[list]; i++) { s = is_us(source(MEMBER[list, i])); if (s != "" && (name == "" || s == name)) n++ } return n }
+# An entry of ours as the last one of a list, written like the one before it.
+function enter(list, name,  last, before) {
   if (!LIST[list]) no()
-  if (!COUNT[list]) { T = substr(T, 1, FROM[list]) PACKAGE substr(T, TO[list] - 1); return }
+  name = "\"" name "\""
+  if (!COUNT[list]) { T = substr(T, 1, FROM[list]) name substr(T, TO[list] - 1); return }
   last = MEMBER[list, COUNT[list]]
   before = COUNT[list] > 1 ? substr(T, TO[MEMBER[list, COUNT[list] - 1]], FROM[last] - TO[MEMBER[list, COUNT[list] - 1]]) : "," substr(T, FROM[list] + 1, FROM[last] - FROM[list] - 1)
   if (COUNT[list] == 1 && before == ",") before = ", "
-  T = substr(T, 1, TO[last] - 1) before PACKAGE substr(T, TO[last])
+  T = substr(T, 1, TO[last] - 1) before name substr(T, TO[last])
 }
 { TEXT = TEXT (NR > 1 ? "\n" : "") $0 }
 END {
@@ -890,7 +953,7 @@ END {
   TAB = match(old, /^[ \t\r\n]*[{][ \t\r\n]*\n[ \t]+"/) ? substr(old, 1, RLENGTH - 1) : "  "
   while (index(TAB, "\n")) TAB = substr(TAB, index(TAB, "\n") + 1)
   if (DO == "what" || DO == "strip") {
-    T = old; top = object(T); FIRST = plain(member(top, "defaultProvider")) == ID
+    T = old; top = object(T); FIRST = plain(member(top, "defaultProvider")) == ID; SEVERAL = entries(member(top, "packages")) > 1
     if (DO == "what") { strip(top, ""); exit FOUND ? 0 : 3 }
     while (strip(top, "")) top = object(T)
     if (!FOUND) exit 3
@@ -901,7 +964,7 @@ END {
   for (i = 1; i <= COUNT[top]; i++) {
     at = MEMBER[top, i]
     if (KEY[top, i] == "$schema") continue
-    if (LIST[at]) { PACKAGE = substr(add, FROM[MEMBER[at, 1]], TO[MEMBER[at, 1]] - FROM[MEMBER[at, 1]]); LISTED = as_here(substr(add, FROM[at], TO[at] - FROM[at])); continue }
+    if (LIST[at]) { while (packages < COUNT[at]) { packages++; PACKAGE[packages] = plain(MEMBER[at, packages]) } LISTED = as_here(substr(add, FROM[at], TO[at] - FROM[at])); continue }
     NAME[++parts] = KEY[top, i]; DEEP[parts] = 1
     if (KEY[top, i] != ID && OBJECT[at]) { DEEP[parts] = 2; at = member(at, ID) }
     JSON[parts] = as_here(substr(add, FROM[at], TO[at] - FROM[at])); WANTED[parts] = tight(at)
@@ -914,20 +977,20 @@ END {
     if (LOOSE) no()
     PATH[1] = NAME[i_]; PATH[2] = ID; put(DEEP[i_], JSON[i_])
   }
-  if (PACKAGE != "") {
-    at = member(object(T), "packages"); found = 0
-    for (i = 1; i <= COUNT[at]; i++) if (is_us(source(MEMBER[at, i]))) found = 1
-    if (!found && LOOSE) no()
-    if (!at) { PATH[1] = "packages"; put(1, LISTED) }
-    else if (!found) enter(at)
+  for (p = 1; p <= packages; p++) {
+    at = member(object(T), "packages")
+    if (entries(at, PACKAGE[p])) continue
+    if (LOOSE) no()
+    if (at) enter(at, PACKAGE[p])
+    else { PATH[1] = "packages"; put(1, LISTED) }
   }
   if (LOOSE) exit 3
   if (T == TEXT) exit 3
   ORS = ""; print T
 }
 '
-# Of a file: what to put in, LOOSE, what to do, the name to do it with, and "plugin" for only our package, "rest" for all but that.
-json() { { cat "$1" && printf x; } 2>/dev/null | PI_AT=$PI_DIR LC_ALL=C awk -v ADD="$2" -v ID="${5:-$ID}" -v OLD="$OLD" -v MODELS="$MODELS" -v SAID="$TMP/said" -v LOOSE="$3" -v DO="$4" -v ONLY="$6" "$JSON" 2>/dev/null; }
+# Of a file: what to put in, LOOSE, what to do, the name to do it with, and "plugin" for only our packages, "rest" for all but those.
+json() { { cat "$1" && printf x; } 2>/dev/null | PI_AT=$PI_DIR OURS=$OURS LC_ALL=C awk -v ADD="$2" -v ID="${5:-$ID}" -v OLD="$OLD" -v MODELS="$MODELS" -v SAID="$TMP/said" -v LOOSE="$3" -v DO="$4" -v ONLY="$6" "$JSON" 2>/dev/null; }
 merge() {
   json "$1" "$2" >"$3"
   case $? in 4) json "$1" "$2" 1 ;; *) return $? ;; esac
@@ -1000,8 +1063,8 @@ plan() {
       0) renamed=1 from=$TMP/renamed$i ;;
       4) rename "$real" "$4" 1 >/dev/null; [ ! -s "$TMP/said" ] || renamed=hand ;;
     esac
-    if [ -n "$DROP" ] && [ "$file" = "$PI_DIR/settings.json" ]; then
-      json "$from" '' '' strip '' plugin >"$TMP/dropped$i"
+    if [ "${#GO[@]}" -gt 0 ] && [ "$file" = "$PI_DIR/settings.json" ]; then
+      OURS="${GO[*]}" json "$from" '' '' strip '' plugin >"$TMP/dropped$i"
       case $? in 0) dropped=1 from=$TMP/dropped$i ;; 4) dropped=hand ;; esac
     fi
     merge "$from" "$add" "$TMP/new$i"
@@ -1053,61 +1116,97 @@ sha_of() {
     return
   done
 }
-# Our package for pi: gets it, checks it, and works out what there is to do with its folder. HIC_STATE is what goes into the list.
-prepare_package() {
-  local file now=$HIC_VERSION web=''
-  mkdir -p "$TMP/hic"
+# The first file of a package of ours that isn't in its folder as it should be; nothing when all are.
+differs() {
+  local file
+  while IFS= read -r file; do
+    case $file in "$1"/*) cmp -s "$TMP/files/$file" "$PI_DIR/$file" || { printf '%s' "${file#*/}"; return; } ;; esac
+  done <"$TMP/list"
+}
+# Our packages for pi: gets them, checks them, and works out what there is to do with their folders. PUT: those that are written.
+# GO: those that go, with their entries.
+prepare_packages() {
+  local file name i now=$HIC_VERSION web='' text
+  PUT=() GO=()
+  mkdir -p "$TMP/files/hic"
   if [ -n "$FOLLOW" ]; then
     curl -fsS -m 30 -o "$TMP/package" "$ADDRESS/connect-pi.txt" 2>/dev/null || give_up "Can't get the package for pi from $ADDRESS. Nothing was changed. Try again."
     [ "$(sha_of "$TMP/package")" = "$HIC_SHA" ] || give_up "The package for pi didn't arrive as it should be. Nothing was changed. Run the command again."
     # A file begins after a line with its name, and goes on until the next such line.
     awk '/^=====> /{ print $2 }' "$TMP/package" >"$TMP/list"
-    while IFS= read -r file; do mkdir -p "$TMP/hic/$(dirname "$file")"; done <"$TMP/list"
-    LC_ALL=C awk -v TO="$TMP/hic/" '/^=====> /{ if (f) close(f); f = TO $2; printf "" > f; next } f { print > f }' "$TMP/package" || give_up "Can't write to $TMP. Is the disk full? Nothing was changed."
+    while IFS= read -r file; do [ -d "$TMP/files/${file%/*}" ] || mkdir -p "$TMP/files/${file%/*}"; done <"$TMP/list"
+    LC_ALL=C awk -v TO="$TMP/files/" '/^=====> /{ if (f) close(f); f = TO $2; printf "" > f; next } f { print > f }' "$TMP/package" || give_up "Can't write to $TMP. Is the disk full? Nothing was changed."
   else : >"$TMP/list"; fi
   if [ -n "$WEB" ]; then web=yes; elif [ -n "$WEB_ASKED" ]; then web=$WEB_ASKED; elif [ -n "$WEB_OFFERED" ]; then web=no; fi
   printf '{\n  "provider": "%s",\n  "address": "%s"%s\n}\n' "$ID" "$ADDRESS" "${web:+,
-  \"web\": \"$web\"}" >"$TMP/hic/hic.json"
-  echo hic.json >>"$TMP/list"
+  \"web\": \"$web\"}" >"$TMP/files/hic/hic.json"
+  echo hic/hic.json >>"$TMP/list"
 
   if [ -L "$HIC_DIR" ] || { [ -n "$HIC_OTHER" ] && [ -z "$FOLLOW" ]; }; then return; fi
-  if [ -n "$DROP" ]; then also "$HIC_DIR" drop 'removed' 0 "not followed from $PRODUCT any more"; return; fi
   # The last one is hic.json.
-  while IFS= read -r file; do cmp -s "$TMP/hic/$file" "$HIC_DIR/$file" || break; file=''; done <"$TMP/list"
-  if [ -z "$file" ]; then also "$HIC_DIR" same '' 0; return; fi
-  if [ -z "$FOLLOW" ] || { [ -n "$HIC" ] && [ "$file" = hic.json ]; }; then also "$HIC_DIR/hic.json" answers 'your answers, for next time' 0; return; fi
-  if [ -z "$HIC" ]; then also "$HIC_DIR" package "hic $now" 0 "followed from $PRODUCT with /remote-control, by the package hic $now"
-  elif [ "$HIC" = "$now" ]; then also "$HIC_DIR" package "hic $now" 0 "hic $now as it should be"
-  else also "$HIC_DIR" package "hic $HIC → $now" 0 "hic $HIC → $now"; fi
+  file=$(differs hic)
+  if [ -n "$HIC" ] && [ -z "$FOLLOW" ]; then GO+=(hic)
+  elif [ -z "$file" ]; then also "$HIC_DIR" same '' 0
+  elif [ -z "$FOLLOW" ] || { [ -n "$HIC" ] && [ "$file" = hic.json ]; }; then also "$HIC_DIR/hic.json" answers 'your answers, for next time' 0
+  else
+    PUT+=(hic)
+    if [ -z "$HIC" ]; then also "$HIC_DIR" package "hic $now" 0 "followed from $PRODUCT with /remote-control, by the package hic $now"
+    elif [ "$HIC" = "$now" ]; then also "$HIC_DIR" package "hic $now" 0 "hic $now as it should be"
+    else also "$HIC_DIR" package "hic $HIC → $now" 0 "hic $HIC → $now"; fi
+  fi
+  for i in "${!EXTRAS[@]}"; do
+    name=${EXTRAS[i]} text=''
+    case ${IS[i]} in other | link) continue ;; esac
+    if [ "${EXTRA[i]}" = 1 ]; then
+      if [ -n "$HIC_WHOLE" ]; then text='hic is in parts now, each in a folder of its own'
+      elif [ "${IN[i]}" = 0 ]; then text="added: ${EXTRA_NAMES[i]}"
+      elif [ -z "$(differs "$name")" ]; then continue
+      elif [ "$HIC" = "$now" ]; then text="$name $now as it should be"; fi
+      PUT+=("$name")
+      also "$PI_DIR/$name" package "$name $now" 0 "$text"
+    # What pi doesn't have any more, but is still there, only goes when it was asked for.
+    elif [ "${IS[i]}${IN[i]}" != none0 ] && { [ "$WHAT" != update ] || [ -z "$HIC" ]; }; then GO+=("$name"); fi
+  done
 }
 
 prepare() {
-  local row add about
+  local row add about name i
   if [ "${PICKED[0]}" = 1 ]; then
-    row=${BEGIN[0]} DROP=''
-    [ -z "$HIC" ] || [ -n "$FOLLOW" ] || [ -L "$HIC_DIR" ] || DROP=1
+    row=${BEGIN[0]} name=''
     printf '{\n  "%s": {\n    "type": "api_key",\n    "key": "%s"\n  }\n}\n' "$ID" "$KEY" >"$TMP/pi-key"
     settings /v1/setup/pi "$TMP/pi" -d provider=host
     plan "$PI_DIR/models.json" "$TMP/pi" "$(models)" 0
     planned || MOVE[0]='' NAMED[0]='' # what still has the old names there needs its key and its first model
     plan "$PI_DIR/auth.json" "$TMP/pi-key" 'your key' 0 secret
-    prepare_package
+    prepare_packages
     add='' about=''
     if [ -n "$row" ]; then
       settings /v1/setup/pi/default "$TMP/first" -d provider=host --data-urlencode "default=${MODEL_IDS[row]}"
       about='first model' add=$(sed '1d;$d' "$TMP/first")
     fi
-    [ -z "$FOLLOW" ] || about="${about:+$about, }the package hic" add="${add:+$add,
+    if [ -n "$FOLLOW" ]; then
+      name='"hic"'
+      for i in "${!EXTRAS[@]}"; do [ "${EXTRA[i]}" != 1 ] || name="$name,
+    \"${EXTRAS[i]}\""; done
+      add="${add:+$add,
 }  \"packages\": [
-    \"hic\"
+    $name
   ]"
+    fi
+    case ${GO[*]}$name in '') ;; '"hic"') about="${about:+$about, }the package hic" ;; *) about="${about:+$about, }the packages" ;; esac
     printf '{\n%s\n}\n' "$add" >"$TMP/pi-settings"
     [ -n "$add" ] || echo '{}' >"$TMP/pi-settings"
     if [ -n "$add" ] || [ -f "$PI_DIR/settings.json" ]; then
       plan "$PI_DIR/settings.json" "$TMP/pi-settings" "$about" 0
       # Without anything to put in, it was only looked at.
-      if [ -z "$add$DROP" ] && { [ "${STATES[${#STATES[@]} - 1]}" = same ] || [ -z "${RENAME[${#RENAME[@]} - 1]}" ]; }; then STATES[${#STATES[@]} - 1]=same; fi
+      if [ -z "$add${GO[*]}" ] && { [ "${STATES[${#STATES[@]} - 1]}" = same ] || [ -z "${RENAME[${#RENAME[@]} - 1]}" ]; }; then STATES[${#STATES[@]} - 1]=same; fi
     fi
+    # Now that pi doesn't look for them any more.
+    for name in "${GO[@]}"; do
+      about="not followed from $PRODUCT any more"
+      for i in "${!EXTRAS[@]}"; do [ "${EXTRAS[i]}" != "$name" ] || about="removed: ${EXTRA_NAMES[i]}"; done
+      also "$PI_DIR/$name" drop removed 0 "$about"
+    done
   fi
   if [ "${PICKED[1]}" = 1 ]; then
     row=${BEGIN[1]}
@@ -1128,29 +1227,57 @@ put_file() {
   rm -f "$beside"
   return 1
 }
-# The package's folder, whole and beside its place too; what pi keeps in it (state.json) comes along.
-put_package() {
-  local beside=$HIC_DIR.new-$$ old=$HIC_DIR.old-$$ file
-  { [ ! -d "$HIC_DIR" ] || cp -Rp "$HIC_DIR" "$beside"; } && rm -rf "$beside/src" "$beside/skills" && mkdir -p "$beside" &&
-    while IFS= read -r file; do mkdir -p "$beside/$(dirname "$file")" && cat "$TMP/hic/$file" >"$beside/$file" || break; file=''; done <"$TMP/list" && [ -z "$file" ] &&
-    { [ ! -d "$HIC_DIR" ] || mv "$HIC_DIR" "$old"; } && mv "$beside" "$HIC_DIR" && { rm -rf "$old"; return; }
-  [ ! -d "$old" ] || [ -d "$HIC_DIR" ] || mv "$old" "$HIC_DIR"
-  rm -rf "$beside"
-  return 1
+# The folders in PUT, all of them or none: each whole beside its place, then one after the other into it. What else is in a folder
+# stays in it, such as state.json, which pi keeps there. The old ones stay beside until all is written.
+put_packages() {
+  local name at
+  for name in "${PUT[@]}"; do
+    at=$PI_DIR/$name.new-$$
+    { [ ! -d "$PI_DIR/$name" ] || cp -Rp "$PI_DIR/$name" "$at"; } && mkdir -p "$at" && take_ours "$at" && cp -R "$TMP/files/$name/." "$at" || { undo_packages; return 1; }
+  done
+  for name in "${PUT[@]}"; do
+    at=$PI_DIR/$name MOVED+=("$name")
+    { [ ! -d "$at" ] || mv "$at" "$at.old-$$"; } && mv "$at.new-$$" "$at" || { undo_packages; return 1; }
+  done
 }
-# Takes the package out, but nothing that isn't its own.
+# All of them as they were.
+undo_packages() {
+  local name at
+  for name in "${MOVED[@]}"; do
+    at=$PI_DIR/$name
+    # Without one beside it, the one in its place is the new one.
+    [ -d "$at.new-$$" ] || rm -rf "${PI_DIR:?}/${name:?}"
+    [ ! -d "$at.old-$$" ] || mv "$at.old-$$" "$at"
+  done
+  for name in "${PUT[@]}"; do rm -rf "${PI_DIR:?}/${name:?}.new-$$"; done
+  MOVED=()
+}
+forget_old_packages() { local name; for name in "${MOVED[@]}"; do rm -rf "${PI_DIR:?}/${name:?}.old-$$"; done; }
+# Takes what is ours out of a folder, by its name. Where a link leads is somebody else's.
+# shellcheck disable=SC2086
+take_ours() {
+  (
+    cd "$1" || exit 1
+    outer=''
+    for folder in $HIC_FOLDERS; do outer="$folder $outer"; done
+    for folder in $outer; do [ ! -L "$folder" ] || rm -f "$folder" || exit 1; done
+    rm -f $HIC_FILES || exit 1
+    rmdir $HIC_FOLDERS 2>/dev/null
+    exit 0
+  )
+}
+# Takes out a folder of ours, but nothing in it that isn't.
 drop_package() {
-  local file
-  [ ! -L "$HIC_DIR" ] || { rm -f "$HIC_DIR"; return; }
-  [ -d "$HIC_DIR" ] || return 0
-  for file in "$HIC_DIR"/package.json "$HIC_DIR"/hic.json "$HIC_DIR"/state.json "$HIC_DIR"/remove.mjs "$HIC_DIR"/README.md "$HIC_DIR"/skills/hic/SKILL.md "$HIC_DIR"/skills/helpers/SKILL.md "$HIC_DIR"/skills/background-commands/SKILL.md "$HIC_DIR"/skills/artifacts/SKILL.md "$HIC_DIR"/skills/hic-knowledge/SKILL.md "$HIC_DIR"/skills/hic-knowledge/{basics,chat,pi,api,account,problems}/*.md "$HIC_DIR"/src/*.ts; do rm -f "$file" || return 1; done
-  rmdir "$HIC_DIR/src" "$HIC_DIR/skills/hic" "$HIC_DIR/skills/helpers" "$HIC_DIR/skills/background-commands" "$HIC_DIR/skills/artifacts" "$HIC_DIR"/skills/hic-knowledge/{basics,chat,pi,api,account,problems} "$HIC_DIR/skills/hic-knowledge" "$HIC_DIR/skills" "$HIC_DIR" 2>/dev/null
+  [ ! -L "$1" ] || { rm -f "$1"; return; }
+  [ -d "$1" ] || return 0
+  take_ours "$1" && rm -f "$1/hic.json" "$1/state.json" || return 1
+  rmdir "$1" 2>/dev/null
   return 0
 }
 
 write_files() {
   local i real backup
-  STAMP=$(date +%Y%m%d-%H%M%S) KEPT=''
+  STAMP=$(date +%Y%m%d-%H%M%S) KEPT='' MOVED=()
   trap '' INT TERM HUP # from here it's a moment, and all or nothing is better
   : >"$TMP/did"
   for ((i = 0; i < ${#FILES[@]}; i++)); do
@@ -1163,9 +1290,9 @@ write_files() {
         put_file "$real" "$TMP/new$i" "${SECRET[i]}" || { rm -f "$backup"; write_failed "$i"; }
         KEPT=1
         ;;
-      package) put_package || write_failed "$i" ;;
-      answers) put_file "$real" "$TMP/hic/hic.json" || write_failed "$i" ;;
-      drop) drop_package && put_file "$HIC_DIR/hic.json" "$TMP/hic/hic.json" || write_failed "$i" ;;
+      package) [ "${#MOVED[@]}" -gt 0 ] || put_packages || write_failed "$i" ;; # the first of them is for all
+      answers) put_file "$real" "$TMP/files/hic/hic.json" || write_failed "$i" ;;
+      drop) drop_package "$real" && { [ "$real" != "$HIC_DIR" ] || put_file "$real/hic.json" "$TMP/files/hic/hic.json"; } || write_failed "$i" ;;
       remove) rm -f "$real" || write_failed "$i" ;;
       same) continue ;;
       *) BY_HAND+=("$i"); continue ;;
@@ -1173,9 +1300,20 @@ write_files() {
     WRITTEN+=("$i")
     sed "s/^/${OF[i]}	/" "$TMP/did$i" >>"$TMP/did"
   done
+  forget_old_packages
   trap stop INT TERM HUP
 }
 write_failed() {
+  local i written=()
+  case ${STATES[$1]}${OF[$1]} in
+    # Without their entries in settings.json, the new packages would be less than the old one was.
+    new0 | change0)
+      undo_packages
+      for i in "${WRITTEN[@]}"; do [ "${STATES[i]}" = package ] || written+=("$i"); done
+      WRITTEN=("${written[@]}")
+      ;;
+    *) forget_old_packages ;;
+  esac
   show_written
   give_up "Couldn't write $(short "${FILES[$1]}"). Is the disk full?$([ "${#WRITTEN[@]}" = 0 ] || printf ' What is listed above was written.')"
 }
@@ -1213,6 +1351,7 @@ by_hand() {
     printf '\n'
     bad "$(short "${FILES[i]}") ${STATES[i]}, so it was left as it is"
     while IFS=$'\t' read -r _ add; do say '' "$add" 4; done <"$TMP/did$i"
+    [ "${#GO[@]}" = 0 ] || [ "${FILES[i]}" != "$PI_DIR/settings.json" ] || say '' "Take out of packages there: ${GO[*]}" 4
     [ -z "${RENAME[i]}" ] || say '' 'Put the new names in the place of the old ones there, wherever they are, and take out what is there twice.' 4
     add=$(cat "${ADDS[i]}")
     [ "$add" != '{}' ] || continue
@@ -1297,13 +1436,18 @@ finish() {
 ours_in() { [ ! -f "$1" ] || json "$1" '' 1 what "$2" "${HIC_OTHER:+rest}" | awk '!($0 in SEEN) { SEEN[$0]; ALL = ALL (ALL == "" ? "" : ", ") $0 } END { printf "%s", ALL }'; }
 
 remove() {
-  local file name what device i ids=("$ID") goes=() copies=() problems=() parts hand=() here=''
+  local file name what device i ids=("$ID") goes=() copies=() problems=() parts hand=() here='' folders=()
   [ -z "${MOVE[0]}${MOVE[1]}" ] || ids+=("$OLD_ID")
   LEFT=() RIGHT=()
   for file in "$PI_DIR/settings.json" "$PI_DIR/models.json" "$PI_DIR/auth.json" "$OPENCODE_FILE"; do
-    if [ "$file" = "$OPENCODE_FILE" ] && [ -d "$HIC_DIR" ] && [ -z "$HIC_OTHER" ]; then
-      here=1 LEFT+=("$(short "$HIC_DIR")")
-      if [ -f "$HIC_DIR/package.json" ]; then RIGHT+=('the package'); else RIGHT+=('your answers'); fi
+    if [ "$file" = "$OPENCODE_FILE" ] && [ -z "$HIC_OTHER" ]; then
+      if [ -d "$HIC_DIR" ]; then
+        here=1 LEFT+=("$(short "$HIC_DIR")")
+        if [ -f "$HIC_DIR/package.json" ]; then RIGHT+=('the package'); else RIGHT+=('your answers'); fi
+      fi
+      for i in "${!EXTRAS[@]}"; do case ${IS[i]} in ours | link) folders+=("${EXTRAS[i]}") ;; esac; done
+      i=${#folders[@]}
+      [ "$i" = 0 ] || { here=1 LEFT+=("$i $([ "$i" = 1 ] && echo folder || echo folders) in $(short "$PI_DIR")") RIGHT+=("$([ "$i" = 1 ] && echo "its extra, ${folders[0]}" || echo 'its extras, hic-*')"); }
     fi
     parts=''
     for name in "${ids[@]}"; do what=$(ours_in "$file" "$name"); case ", $parts, " in *", $what, "*) ;; *) parts=${parts:+$parts, }$what ;; esac; done
@@ -1359,8 +1503,8 @@ remove() {
     done
   done
   for file in "${copies[@]}"; do rm -f "$file" || problems+=("$(short "$file")"); done
-  # The package stays if something went wrong, so that this finds it again.
-  if [ "${#problems[@]}" = 0 ] && [ -z "$HIC_OTHER" ] && ! drop_package; then problems+=("$(short "$HIC_DIR")"); fi
+  # The packages stay if something went wrong, so that this finds them again.
+  if [ "${#problems[@]}" = 0 ] && [ -z "$HIC_OTHER" ]; then for name in "${folders[@]}" hic; do drop_package "$PI_DIR/$name" || problems+=("$(short "$PI_DIR/$name")"); done; fi
 
   if [ "${#problems[@]}" -gt 0 ]; then bad "$PRODUCT is only partly removed"; say '' "Couldn't change ${problems[*]}. Try again." 4
   else good "$PRODUCT is removed from ${NAMES:-pi}"; fi

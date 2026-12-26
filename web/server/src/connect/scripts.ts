@@ -1,7 +1,7 @@
 // GET /connect.sh and /connect.ps1: the scripts that set up a coding agent on someone's computer (docs/api.md). For anyone,
 // and the same for everyone but for three texts: the app's name, the address it was asked at, and what that server is called in
-// the agents' settings. Nothing secret is in them. GET /connect-pi.txt: the package for pi that they install, all of it as text;
-// they have its version and its hash.
+// the agents' settings. Nothing secret is in them. GET /connect-pi.txt: the packages for pi that they install, all of it as text;
+// they have its version, its hash and the names of its files.
 
 import type { Config } from "../config.ts";
 import { providerId } from "../outside/setup.ts";
@@ -38,7 +38,7 @@ export function connectScript(req: Request, path: string, config: Pick<Config, "
   if (!script) return null;
   const address = addressOf(req, config.https);
   if (!address) return new Response("This server doesn't answer under this name.\n", { status: 421, headers });
-  const texts: Record<string, string> = { ADDRESS: address, PRODUCT: config.productName, ID: providerId(address), VERSION: PACKAGE.version, SHA: PACKAGE_SHA };
-  const filled = script.text.replace(/@@(ADDRESS|PRODUCT|ID|VERSION|SHA)@@/g, (_, what) => script.quoted(texts[what]!));
+  const texts: Record<string, string> = { ADDRESS: address, PRODUCT: config.productName, ID: providerId(address), VERSION: PACKAGE.version, SHA: PACKAGE_SHA, FILES: PACKAGE.files.join(" "), FOLDERS: PACKAGE.folders.join(" ") };
+  const filled = script.text.replace(/@@(ADDRESS|PRODUCT|ID|VERSION|SHA|FILES|FOLDERS)@@/g, (_, what) => script.quoted(texts[what]!));
   return new Response(filled, { headers });
 }

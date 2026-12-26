@@ -1,11 +1,11 @@
 # Sets up a coding agent on this computer (pi or opencode) with the models of the server this came from, updates that, or takes
 # it out again.
 #
-# It asks for an API key, which agents to set up and whether to make a model their first one, and for pi two things more:
-# whether to follow it from the server's web page, and whether it may search the web. Then it writes to these files, and nowhere
-# else. Whatever else is in them stays, and a file that was there before gets a dated copy beside it:
-#   pi         ~\.pi\agent\auth.json (the key), models.json, and settings.json for the first model and the package;
-#              the package is the folder hic there, from @@ADDRESS@@/connect-pi.txt
+# It asks for an API key, which agents to set up and whether to make a model their first one, and for pi three things more:
+# whether to follow it from the server's web page, with which extras, and whether it may search the web. Then it writes to these
+# files, and nowhere else. Whatever else is in them stays, and a file that was there before gets a dated copy beside it:
+#   pi         ~\.pi\agent\auth.json (the key), models.json, and settings.json for the first model and the packages;
+#              these are the folders hic and hic-... there, one for each extra, from @@ADDRESS@@/connect-pi.txt
 #   opencode   ~\.local\share\opencode\SERVER.key (the key), ~\.config\opencode\opencode.json
 # In all of them the server goes by its host name. It was inference-v1 at first: a setup from then gets the new name. The same
 # goes for a model whose id has changed: what refers to it there gets the new one.
@@ -24,8 +24,20 @@
   $Product = '@@PRODUCT@@'
   $Id = '@@ID@@'
   $OldId = 'inference-v1'
-  # Our package for pi, as this script expects it.
+  # Our package for pi, as this script expects it: hic, and its extras, each a package of its own beside it. Of each: In, whether pi
+  # has it; On, whether pi gets it; Is, how it is with its folder: none, ours, a link of somebody who works on it, or other, which
+  # isn't ours.
   $HicVersion = '@@VERSION@@'; $HicSha = '@@SHA@@'
+  $Extras = @(
+    @{ Name = 'hic-background'; Title = 'Background commands'; Note = 'long ones go on while pi does something else' }
+    @{ Name = 'hic-agents'; Title = 'Helpers'; Note = 'agents that pi gives work to, also in workflows' }
+    @{ Name = 'hic-todos'; Title = 'To-do list'; Note = 'pi keeps one for longer work, and you see it' }
+    @{ Name = 'hic-artifacts'; Title = 'Artifacts'; Note = 'pi publishes files to your artifacts when you ask' }
+    @{ Name = 'hic-notify'; Title = 'Notifications'; Note = 'pi can notify your phone and computers' }
+  )
+  # What is in their folders, now or in a version before, and the folders in there from the inside out. Only these are ever taken out.
+  $HicFiles = '@@FILES@@'.Split(' ')
+  $HicFolders = '@@FOLDERS@@'.Split(' ')
   # Somebody else's package that lets pi search the web. Without a version here it isn't offered.
   $WebVersion = '0.49.0'; $WebBefore = '2026-12-18'
   $Agents = 'pi', 'opencode' # an agent is 0 or 1 in all lists about them
@@ -165,14 +177,14 @@
   function EraseBlock { if ($Fancy) { Put "$Esc[$($Now.Block.Count)A`r$Esc[J" } }
 
   # Chooses among the labels, with notes beside them, beginning at row $at, below what Block has begun. Gives the picked rows
-  # ($many), or the row.
-  function Menu([bool]$many, [string[]]$labels, [string[]]$notes, [bool[]]$on, [int]$at) {
+  # ($many, and with $none it may be nothing), or the row.
+  function Menu([bool]$many, [string[]]$labels, [string[]]$notes, [bool[]]$on, [int]$at, [bool]$none) {
     if ($Now.Block.Count -gt 2) { $Now.Block += '' }
     $top = $Now.Block
     $n = $labels.Count; $wide = Longest $labels
     $below = $false
     foreach ($note in $notes) { if ($note -and $wide + $note.Length + 10 -gt $Cols) { $below = $true } }
-    if (-not $Fancy -or $top.Count + $n * $(if ($below) { 2 } else { 1 }) + 2 -gt $Rows) { return MenuPlain $many $labels $notes $on $at }
+    if (-not $Fancy -or $top.Count + $n * $(if ($below) { 2 } else { 1 }) + 2 -gt $Rows) { return MenuPlain $many $labels $notes $on $at $none }
     ForgetKeys
     Put "$Esc[?25l"
     $drawn = $false; $warn = ''
@@ -195,7 +207,7 @@
       if ($k.Key -eq 'UpArrow' -or $k.KeyChar -ceq 'k') { $at = ($at + $n - 1) % $n }
       elseif ($k.Key -eq 'DownArrow' -or $k.KeyChar -ceq 'j') { $at = ($at + 1) % $n }
       elseif ($many -and $k.Key -eq 'Spacebar') { $on[$at] = -not $on[$at] }
-      elseif ($k.Key -eq 'Enter') { if (-not $many -or $on -contains $true) { break } else { $warn = 'Pick at least one with Space' } }
+      elseif ($k.Key -eq 'Enter') { if (-not $many -or $none -or $on -contains $true) { break } else { $warn = 'Pick at least one with Space' } }
     }
     EraseBlock
     Put "$Esc[?25h"
@@ -203,7 +215,7 @@
   }
 
   # The same for a console that can't move the cursor, by number.
-  function MenuPlain([bool]$many, [string[]]$labels, [string[]]$notes, [bool[]]$on, [int]$at) {
+  function MenuPlain([bool]$many, [string[]]$labels, [string[]]$notes, [bool[]]$on, [int]$at, [bool]$none) {
     $current = @(if ($many) { for ($i = 0; $i -lt $labels.Count; $i++) { if ($on[$i]) { $i + 1 } } } else { $at + 1 })
     DrawBlock
     $wide = Longest $labels
@@ -214,8 +226,9 @@
       else { Say "  $number  $($labels[$i])`n     $($notes[$i])" }
     }
     while ($true) {
-      $answer = ReadText "  $(if ($many) { 'Numbers, with spaces between them' } else { 'Number' })$(if ($current) { " [$($current -join ' ')]" }): " $false
+      $answer = ReadText "  $(if ($none) { 'Numbers, with spaces between them, or 0 for none' } elseif ($many) { 'Numbers, with spaces between them' } else { 'Number' })$(if ($current) { " [$($current -join ' ')]" }): " $false
       if (-not $answer) { $answer = $current -join ' ' }
+      if ($none -and (-not $answer -or $answer -eq '0')) { return }
       $rows = @([regex]::Matches($answer, '\d{1,3}') | ForEach-Object { [int]$_.Value - 1 } | Where-Object { $_ -ge 0 -and $_ -lt $labels.Count } | Select-Object -Unique)
       if ($rows.Count) { if ($many) { return $rows } else { return $rows[0] } }
     }
@@ -311,28 +324,29 @@
   # What a text or a number says; nothing for anything else.
   function Plain($v) { if ($v -and $v.IsText) { [regex]::Unescape($v.Text.Substring(1, $v.Text.Length - 2)) -replace '\p{C}', ' ' } elseif ($v -and $null -eq $v.Members -and $null -eq $v.Items) { $v.Text } else { '' } }
 
-  # Whether an entry of pi's packages is ours: the folder hic beside its settings, however that is written.
+  # Which package of ours an entry of pi's packages is: the folder of that name beside its settings, however that is written. Nothing
+  # when it is none.
   function SourceOf($v) { if ($v.IsText) { Plain $v } else { Plain (Inside $v 'source') } }
-  function IsUs([string]$from) {
-    if (-not $from -or $from -match '^(npm|git|github|https?|ssh|builtin):') { return $false }
-    try { $path = [IO.Path]::GetFullPath([IO.Path]::Combine($PiFolder, ($from -replace '^~(?=[\\/])', $UserHome.Replace('$', '$$')))).TrimEnd('\', '/') } catch { return $false }
-    [string]::Equals($path, $HicFolder, $(if ($IsWindows -eq $false) { 'Ordinal' } else { 'OrdinalIgnoreCase' }))
+  function WhichOfUs([string]$from) {
+    if (-not $from -or $from -match '^(npm|git|github|https?|ssh|builtin):') { return }
+    try { $path = [IO.Path]::GetFullPath([IO.Path]::Combine($PiFolder, ($from -replace '^~(?=[\\/])', $UserHome.Replace('$', '$$')))).TrimEnd('\', '/') } catch { return }
+    foreach ($name in $Hic.Ours) { if ([string]::Equals($path, (Join-Path $PiFolder $name), $(if ($IsWindows -eq $false) { 'Ordinal' } else { 'OrdinalIgnoreCase' }))) { return $name } }
   }
 
   # What a file has of ours, or of the part with another name: address, key, first model and models. Nothing of what can't be
   # read.
   function Facts([string]$text, [string]$name = $Id) {
-    $f = @{ Address = ''; ApiKey = ''; Default = ''; Models = @(); Entry = ''; Web = ''; Npm = $false; Version = ''; Asked = ''; Device = ''; Of = '' }
+    $f = @{ Address = ''; ApiKey = ''; Default = ''; Models = @(); Entries = @(); Web = ''; Npm = $false; Name = ''; Version = ''; Asked = ''; Device = ''; Of = '' }
     try { $top = ReadObject $text $true } catch { return $f }
     $list = Inside $top 'packages'
     if ($list -and $null -ne $list.Items) {
       foreach ($item in $list.Items) {
         $from = SourceOf $item
-        if (IsUs $from) { $f.Entry = $from }
+        $f.Entries += @(WhichOfUs $from)
         if ($from -match '(^|[\\/:])pi-web-access([@#\\/.]|$)') { $f.Web = $from }
       }
     }
-    $f.Npm = [bool](Inside $top 'npmCommand'); $f.Version = Plain (Inside $top 'version'); $f.Of = Plain (Inside $top 'provider'); $f.Asked = Plain (Inside $top 'web'); $f.Device = Plain (Inside $top 'device')
+    $f.Npm = [bool](Inside $top 'npmCommand'); $f.Name = Plain (Inside $top 'name'); $f.Version = Plain (Inside $top 'version'); $f.Of = Plain (Inside $top 'provider'); $f.Asked = Plain (Inside $top 'web'); $f.Device = Plain (Inside $top 'device')
     $f.ApiKey = Plain (Inside $top $name, 'key')
     $takes = { param($list) if ($list -and $null -ne $list.Items -and @($list.Items | Where-Object { (Plain $_) -ceq 'image' }).Count) { 'pictures' } else { 'text' } }
     # The names of the thinking levels; those with null there are not.
@@ -484,11 +498,11 @@
   }
 
   # What is ours, in words, of a member of an object or a list; nothing for anything else. $s.First: whether the first model is one
-  # of ours. $s.Plugin: only our package counts.
+  # of ours. $s.Only: only these packages of ours count.
   function OfUs([string]$path, $m, $s) {
     $v = $m.Value; $key = $m.Key; $of = "$($s.Name)/"
-    if ($path -ceq '/packages') { if (-not $Hic.Other -and (IsUs (SourceOf $v))) { return 'the package' } }
-    if (-not $s.Plugin) {
+    if ($path -ceq '/packages') { $name = WhichOfUs (SourceOf $v); if ($name -and $(if ($s.Only) { $s.Only -ccontains $name } else { -not $Hic.Other })) { return $(if ($s.Several) { 'the packages' } else { 'the package' }) } }
+    if (-not $s.Only) {
       $text = if ($v.IsText) { Plain $v } else { '' }
       if ($path -cmatch '^(/providers?)?$' -and $key -ceq $s.Name -and $null -ne $v.Members) {
         if (-not $path) { return 'your key' }
@@ -535,13 +549,13 @@
       if ($null -ne $in.Members -or $null -ne $in.Items) { $found = FindOurs $in "$path/$("$($all[$i].Key)".Replace('/', '|'))" $s; if ($s.Say) { $found } elseif ($found) { return $true } }
     }
   }
-  function Looking([string]$text, $top, [string]$name) { @{ Text = $text; Name = $name; First = (Plain (Inside $top 'defaultProvider')) -ceq $name; Plugin = $false; Say = $false; Emptied = @() } }
-  # A text without what is ours, or with $plugin only without our package.
-  function Strip([string]$text, [string]$name, [bool]$plugin) {
+  function Looking([string]$text, $top, [string]$name) { @{ Text = $text; Name = $name; First = (Plain (Inside $top 'defaultProvider')) -ceq $name; Only = @(); Several = $false; Say = $false; Emptied = @() } }
+  # A text without what is ours, or only without these packages of ours.
+  function Strip([string]$text, [string]$name, [string[]]$only) {
     if (-not $text.Trim()) { return $text }
     $top = ReadObject $text
     $s = Looking $text $top $name
-    $s.Plugin = $plugin
+    $s.Only = $only
     while (FindOurs (ReadObject $s.Text) '' $s) { }
     $s.Text
   }
@@ -549,21 +563,25 @@
   function OursIn([string]$text, [string]$name) {
     try { $top = ReadObject $text $true } catch { return }
     $s = Looking $text $top $name
-    $s.Say = $true
+    $s.Say = $true; $s.Several = (Facts $text $name).Entries.Count -gt 1
     FindOurs $top '' $s
   }
-  # $text with our package as the last entry of pi's packages, written like the one before it.
-  function AddPackage([string]$text, [string]$list, [bool]$loose) {
-    $at = Inside (ReadObject $text $loose) 'packages'
-    if ($at -and $null -eq $at.Items) { throw $NotJson }
-    if ($at -and @($at.Items | Where-Object { IsUs (SourceOf $_) }).Count) { return $text }
-    if ($loose) { throw $NotJson }
-    if (-not $at) { return SetValue $text @('packages') $list }
-    if (-not $at.Items.Count) { return $text.Substring(0, $at.Start + 1) + '"hic"' + $text.Substring($at.End - 1) }
-    $last = $at.Items[$at.Items.Count - 1]
-    $before = if ($at.Items.Count -gt 1) { $end = $at.Items[$at.Items.Count - 2].End; $text.Substring($end, $last.Start - $end) } else { ',' + $text.Substring($at.Start + 1, $last.Start - $at.Start - 1) }
-    if ($at.Items.Count -eq 1 -and $before -eq ',') { $before = ', ' }
-    $text.Substring(0, $last.End) + $before + '"hic"' + $text.Substring($last.End)
+  # $text with our packages as the last entries of pi's packages, written like the one before them. $list: all of them, as JSON.
+  function AddPackages([string]$text, $items, [string]$list, [bool]$loose) {
+    foreach ($item in $items) {
+      $name = Plain $item
+      $at = Inside (ReadObject $text $loose) 'packages'
+      if ($at -and $null -eq $at.Items) { throw $NotJson }
+      if ($at -and @($at.Items | Where-Object { (WhichOfUs (SourceOf $_)) -ceq $name }).Count) { continue }
+      if ($loose) { throw $NotJson }
+      if (-not $at) { return SetValue $text @('packages') $list }
+      if (-not $at.Items.Count) { $text = $text.Substring(0, $at.Start + 1) + """$name""" + $text.Substring($at.End - 1); continue }
+      $last = $at.Items[$at.Items.Count - 1]
+      $before = if ($at.Items.Count -gt 1) { $end = $at.Items[$at.Items.Count - 2].End; $text.Substring($end, $last.Start - $end) } else { ',' + $text.Substring($at.Start + 1, $last.Start - $at.Start - 1) }
+      if ($at.Items.Count -eq 1 -and $before -eq ',') { $before = ', ' }
+      $text = $text.Substring(0, $last.End) + $before + """$name""" + $text.Substring($last.End)
+    }
+    $text
   }
 
   # Puts our part of $add into $old. With $loose it reads comments too, and only finds out whether all of it is there already.
@@ -573,7 +591,7 @@
     foreach ($m in (ReadObject $add).Members) {
       if ($m.Key -ceq '$schema') { continue }
       $path = @($m.Key); $v = $m.Value
-      if ($null -ne $v.Items) { $old = AddPackage $old $add.Substring($v.Start, $v.End - $v.Start) $loose; continue }
+      if ($null -ne $v.Items) { $old = AddPackages $old $v.Items $add.Substring($v.Start, $v.End - $v.Start) $loose; continue }
       if ($m.Key -cne $Id -and $null -ne $v.Members) { $path = @($m.Key, $Id); $v = (Member $v $Id).Value }
       $there = Inside (ReadObject $old $loose) $path
       if ($there -and (Tight $there) -ceq (Tight $v)) { continue }
@@ -606,8 +624,8 @@
   }
 
   # Works out what a file will be, without touching it. Its state: new, change, same, or why it has to be done by hand.
-  # What is different from before is in Did. $drop: takes our package out of it.
-  function Plan([string]$file, [string]$add, [string]$about, [int]$agent, [bool]$json = $true, [bool]$drop = $false) {
+  # What is different from before is in Did. $go: takes these packages of ours out of it.
+  function Plan([string]$file, [string]$add, [string]$about, [int]$agent, [bool]$json = $true, [string[]]$go = @()) {
     $old = ''; $did = @(); $secret = $about -eq $YourKey
     $real = RealOf $file
     $new = $add; $from = ''; $byHand = $false; $renamed = @()
@@ -618,12 +636,12 @@
           try {
             $from = Rename $old $agent
             $renamed = $Now.Renamed
-            $new = Merge $(if ($drop) { Strip $from $Id $true } else { $from }) $add
+            $new = Merge $(if ($go) { Strip $from $Id $go } else { $from }) $add
           } catch {
             if ("$_" -ne $NotJson) { throw }
             $from = $old
             try { [void](Rename $old $agent $true) } catch { try { [void](ReadObject $old $true); $byHand = $true; $renamed = $Now.Renamed } catch { } ; throw $NotJson }
-            if ($drop) { throw }
+            if ($go) { throw }
             $new = Merge $old $add $true
           }
         }
@@ -638,11 +656,11 @@
       } else { $a = Facts ''; $b = Facts ''; $a.ApiKey = "$old".Trim(); $b.ApiKey = $add; $did = @(Changes $a $b) }
       if ($did.Count) { $about = @($did | ForEach-Object { $_.Sort } | Select-Object -Unique) -join ', ' }
     }
-    @{ File = $file; Real = $real; Add = $add; New = $new; State = $state; About = $about; Agent = $agent; Secret = $secret; Did = $did; Rename = $byHand }
+    @{ File = $file; Real = $real; Add = $add; New = $new; State = $state; About = $about; Agent = $agent; Secret = $secret; Did = $did; Rename = $byHand; Go = $go }
   }
   # Something else to do, in the same list.
   function Also([string]$file, [string]$state, [string]$about, [int]$agent, [string]$change) {
-    @{ File = $file; Real = $file; Add = ''; New = ''; State = $state; About = $about; Agent = $agent; Secret = $false; Did = @(if ($change) { @{ Sort = $about; Text = $change } }); Rename = $false }
+    @{ File = $file; Real = $file; Add = ''; New = ''; State = $state; About = $about; Agent = $agent; Secret = $false; Did = @(if ($change) { @{ Sort = $about; Text = $change } }); Rename = $false; Go = @() }
   }
 
   # Text into a file: made whole beside its place, then in one step. With the rights the old one had, or for a key only the user's.
@@ -664,8 +682,8 @@
   }
   function IsLink([string]$path) { $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue; [bool]($item -and $item.LinkType) }
 
-  # Our package for pi: gets it and checks it. Its files, by name.
-  function GetPackage {
+  # Our packages for pi: gets them and checks them. Their files, by name, each with the folder of its package.
+  function GetPackages {
     try { $bytes = (Invoke-WebRequest -UseBasicParsing -Uri "$Address/connect-pi.txt" -TimeoutSec 30).RawContentStream.ToArray() } catch { GiveUp "Can't get the package for pi from $Address. Nothing was changed. Try again." }
     $sha = [Security.Cryptography.SHA256]::Create()
     if ((-join ($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') })) -ne $HicSha) { GiveUp "The package for pi didn't arrive as it should be. Nothing was changed. Run the command again." }
@@ -674,36 +692,58 @@
     foreach ($m in [regex]::Matches([Text.Encoding]::UTF8.GetString($bytes), '(?ms)^=====> ([^\n]+)\n(.*?)(?=^=====> |\z)')) { $files[$m.Groups[1].Value] = $m.Groups[2].Value }
     $files
   }
-  # The package's folder, whole and beside its place too; what pi keeps in it (state.json) comes along.
-  function PutPackage($files) {
-    $beside = "$HicFolder.new-$PID"; $old = "$HicFolder.old-$PID"
+  # The files of a package of ours that aren't in its folder as they should be.
+  function Different($files, [string]$name) { $files.Keys | Where-Object { $_.StartsWith("$name/", 'Ordinal') } | Where-Object { $file = Join-Path $PiFolder $_; -not (Test-Path -LiteralPath $file) -or [IO.File]::ReadAllText($file) -cne $files[$_] } }
+  # The folders of these, all of them or none: each whole beside its place, then one after the other into it. What else is in a
+  # folder stays in it, such as state.json, which pi keeps there. The old ones stay beside until all is written.
+  function PutPackages($files, [string[]]$names) {
+    $Now.Put = $names
     try {
-      if (Test-Path -LiteralPath $HicFolder) { Copy-Item -LiteralPath $HicFolder -Destination $beside -Recurse -Force }
-      foreach ($part in 'src', 'skills') { $part = Join-Path $beside $part; if (Test-Path -LiteralPath $part) { [IO.Directory]::Delete($part, $true) } }
-      foreach ($name in $files.Keys) {
-        $to = Join-Path $beside $name
-        [void][IO.Directory]::CreateDirectory((Split-Path $to))
-        [IO.File]::WriteAllText($to, $files[$name], (New-Object Text.UTF8Encoding $false))
+      foreach ($name in $names) {
+        $at = Join-Path $PiFolder $name; $beside = "$at.new-$PID"
+        if (Test-Path -LiteralPath $at) { Copy-Item -LiteralPath $at -Destination $beside -Recurse -Force }
+        [void][IO.Directory]::CreateDirectory($beside)
+        TakeOurs $beside
+        foreach ($file in $files.Keys) {
+          if (-not $file.StartsWith("$name/", 'Ordinal')) { continue }
+          $to = Join-Path $beside $file.Substring($name.Length + 1)
+          [void][IO.Directory]::CreateDirectory((Split-Path $to))
+          [IO.File]::WriteAllText($to, $files[$file], (New-Object Text.UTF8Encoding $false))
+        }
       }
-      if (Test-Path -LiteralPath $HicFolder) { [IO.Directory]::Move($HicFolder, $old) }
-      [IO.Directory]::Move($beside, $HicFolder)
-    } catch {
-      if ((Test-Path -LiteralPath $old) -and -not (Test-Path -LiteralPath $HicFolder)) { [IO.Directory]::Move($old, $HicFolder) }
-      if (Test-Path -LiteralPath $beside) { Remove-Item -LiteralPath $beside -Recurse -Force -ErrorAction SilentlyContinue }
-      throw
-    }
-    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
+      foreach ($name in $names) {
+        $at = Join-Path $PiFolder $name; $Now.Moved += $name
+        if (Test-Path -LiteralPath $at) { [IO.Directory]::Move($at, "$at.old-$PID") }
+        [IO.Directory]::Move("$at.new-$PID", $at)
+      }
+    } catch { UndoPackages; throw }
   }
-  # Takes the package out, but nothing that isn't its own.
-  function DropPackage {
-    if (-not (Test-Path -LiteralPath $HicFolder)) { return }
-    if (IsLink $HicFolder) { [IO.Directory]::Delete($HicFolder); return }
-    foreach ($name in 'package.json', 'hic.json', 'state.json', 'remove.mjs', 'README.md', 'skills/hic/SKILL.md', 'skills/helpers/SKILL.md', 'skills/background-commands/SKILL.md', 'skills/artifacts/SKILL.md', 'skills/hic-knowledge/SKILL.md') { $file = Join-Path $HicFolder $name; if (Test-Path -LiteralPath $file) { [IO.File]::Delete($file) } }
-    $src = Join-Path $HicFolder 'src'
-    if (Test-Path -LiteralPath $src) { foreach ($file in [IO.Directory]::GetFiles($src, '*.ts')) { [IO.File]::Delete($file) } }
-    $areas = foreach ($area in 'basics', 'chat', 'pi', 'api', 'account', 'problems') { "skills/hic-knowledge/$area" }
-    foreach ($area in $areas) { $part = Join-Path $HicFolder $area; if (Test-Path -LiteralPath $part) { foreach ($file in [IO.Directory]::GetFiles($part, '*.md')) { [IO.File]::Delete($file) } } }
-    foreach ($name in @('src') + $areas + 'skills/hic-knowledge', 'skills/hic', 'skills/helpers', 'skills/background-commands', 'skills/artifacts', 'skills', '.') { $part = [IO.Path]::GetFullPath((Join-Path $HicFolder $name)); if ((Test-Path -LiteralPath $part) -and -not [IO.Directory]::GetFileSystemEntries($part).Count) { [IO.Directory]::Delete($part) } }
+  # All of them as they were.
+  function UndoPackages {
+    foreach ($name in $Now.Moved) {
+      $at = Join-Path $PiFolder $name
+      # Without one beside it, the one in its place is the new one.
+      if (-not (Test-Path -LiteralPath "$at.new-$PID") -and (Test-Path -LiteralPath $at)) { [IO.Directory]::Delete($at, $true) }
+      if (Test-Path -LiteralPath "$at.old-$PID") { [IO.Directory]::Move("$at.old-$PID", $at) }
+    }
+    RemoveBeside $Now.Put 'new'
+    $Now.Moved = @()
+  }
+  function RemoveBeside([string[]]$names, [string]$which) { foreach ($name in $names) { $at = Join-Path $PiFolder "$name.$which-$PID"; if (Test-Path -LiteralPath $at) { Remove-Item -LiteralPath $at -Recurse -Force -ErrorAction SilentlyContinue } } }
+  # Takes what is ours out of a folder, by its name. Where a link leads is somebody else's.
+  function TakeOurs([string]$folder) {
+    for ($i = $HicFolders.Count - 1; $i -ge 0; $i--) { $part = Join-Path $folder $HicFolders[$i]; if (IsLink $part) { [IO.Directory]::Delete($part) } }
+    foreach ($name in $HicFiles) { $file = Join-Path $folder $name; if (Test-Path -LiteralPath $file) { [IO.File]::Delete($file) } }
+    foreach ($name in $HicFolders) { DropEmpty (Join-Path $folder $name) }
+  }
+  function DropEmpty([string]$folder) { if ((Test-Path -LiteralPath $folder) -and -not [IO.Directory]::GetFileSystemEntries($folder).Count) { [IO.Directory]::Delete($folder) } }
+  # Takes out a folder of ours, but nothing in it that isn't.
+  function DropPackage([string]$folder) {
+    if (IsLink $folder) { [IO.Directory]::Delete($folder); return }
+    if (-not (Test-Path -LiteralPath $folder)) { return }
+    TakeOurs $folder
+    foreach ($name in 'hic.json', 'state.json') { $file = Join-Path $folder $name; if (Test-Path -LiteralPath $file) { [IO.File]::Delete($file) } }
+    DropEmpty $folder
   }
 
   # The version of a program, or nothing.
@@ -736,7 +776,8 @@
   # $Move, whether what has the old name there is this server's, or moves to it, and so gets the new one; $Stays, whether what refers
   # to a model there stays as it is; $Before, another server
   # it was for. In $Hic: the version of our package when pi has it, whether it was offered before, another server it follows, as pi
-  # has it only once, and how it is with pi-web-access.
+  # has it only once, whether it's from before the extras, with all of them in it, the names of all packages that are ours, and how it
+  # is with pi-web-access.
   function FindEarlier {
     for ($i = 0; $i -lt 2; $i++) {
       $urls = @{}; $found = @{}
@@ -770,8 +811,20 @@
       $was = FactsOf (Join-Path $HicFolder 'hic.json') $Id
       $Hic.WebAsked = $was.Asked
       $package = Join-Path $HicFolder 'package.json'
-      if ($settings.Entry -and (Test-Path -LiteralPath $package)) { $Hic.Version = (FactsOf $package $Id).Version; if (-not $Hic.Version) { $Hic.Version = '0' } }
+      if ($settings.Entries -ccontains 'hic' -and (Test-Path -LiteralPath $package)) { $Hic.Version = (FactsOf $package $Id).Version; if (-not $Hic.Version) { $Hic.Version = '0' } }
+      $Hic.Whole = $Hic.Version -match '^(0|1\.(\d|1\d|2[01]))(\.|$)'
       if ($Hic.Version -and $was.Of -and $was.Of -cne $Id -and $was.Of -cne $OldId) { $Hic.Other = $was.Of; $Hic.Version = '' }
+    }
+    $Hic.Ours = @('hic')
+    foreach ($e in $Extras) {
+      $at = Join-Path $PiFolder $e.Name
+      $e.Is = 'none'; $e.In = $e.On = $false
+      if (Get-Item -LiteralPath $at -Force -ErrorAction SilentlyContinue) {
+        if ((FactsOf (Join-Path $at 'package.json') $Id).Name -cne $e.Name) { $e.Is = 'other'; continue }
+        $e.Is = if (IsLink $at) { 'link' } else { 'ours' }
+      }
+      $Hic.Ours += $e.Name
+      $e.In = $settings.Entries -ccontains $e.Name
     }
   }
 
@@ -906,6 +959,27 @@
         Answered 'Follow pi' $(if ($follow) { 'yes, with /remote-control' } else { 'no' })
       }
     }
+    # Which extras pi gets. An update keeps those that are there. At first all are picked, and all come along from a package that had
+    # them in it.
+    $asks = -not $Hic.Version -or $what -ne 'update'
+    if ($follow) {
+      $all = $Hic.Whole -or (-not $Hic.Version -and -not @($Extras | Where-Object { $_.In }).Count)
+      $texts = @(); $offered = @()
+      foreach ($e in $Extras) {
+        $e.On = $e.In
+        if ($e.Is -eq 'other') { $texts += "$($e.Title) can't be added. There is another folder $(Short (Join-Path $PiFolder $e.Name))"; continue }
+        if ($e.Is -eq 'link') { continue }
+        if ($all) { $e.On = $true }
+        $offered += $e
+      }
+      if (-not $asks) { if ($Hic.Whole) { foreach ($text in $texts) { NotNow $text } } }
+      elseif ($offered.Count) {
+        Block 'Which extras for pi?' '' (@($texts | ForEach-Object { "! $_" }) + 'Each is a small package beside hic. You can add or remove them later, with Change.')
+        $on = @(Menu $true @($offered | ForEach-Object { $_.Title }) @($offered | ForEach-Object { $_.Note }) @($offered | ForEach-Object { $_.On }) 0 $true)
+        for ($i = 0; $i -lt $offered.Count; $i++) { $offered[$i].On = $on -contains $i }
+        Answered 'Extras' $(if ($on.Count -eq $Extras.Count) { 'all' } elseif ($on.Count) { @($on | ForEach-Object { $offered[$_].Title }) -join ', ' } else { 'none' })
+      }
+    }
     # Whether to install pi-web-access, which isn't ours. Only with npm behind pi: with another, its dependencies can't be held at
     # a date. An answer from before holds, unless it's to be changed.
     if ($WebVersion -and $picked -contains 0 -and $have[0] -and -not $Hic.WebIs -and -not $Hic.OtherNpm -and ($what -ne 'update' -or $Hic.WebAsked -ne 'no')) {
@@ -921,26 +995,47 @@
       if ($Fine -notcontains $plans[0].State) { $Move[0] = $false; $Stays[0] = $true } # what still has the old names there needs its key and its first model
       $plans += Plan (Join-Path $PiFolder 'auth.json') "{`n  ""$Id"": {`n    ""type"": ""api_key"",`n    ""key"": ""$($Now.ApiKey)""`n  }`n}`n" $YourKey 0
 
-      $drop = [bool]$Hic.Version -and -not $follow -and -not $link
-      if ($follow) { $package = GetPackage }
+      $put = @(); $go = @() # the folders that are written, and those that go, with their entries
+      if ($follow) { $package = GetPackages }
       $answered = if ($web) { $web } else { $Hic.WebAsked }
       if ($answered) { $answered = ",`n  ""web"": ""$answered""" }
-      $package['hic.json'] = "{`n  ""provider"": ""$Id"",`n  ""address"": ""$Address""$answered`n}`n"
-      $different = @($package.Keys | Where-Object { $file = Join-Path $HicFolder $_; -not (Test-Path -LiteralPath $file) -or [IO.File]::ReadAllText($file) -cne $package[$_] })
-      if ($link -or ($Hic.Other -and -not $follow)) { }
-      elseif ($drop) { $plans += Also $HicFolder 'drop' 'removed' 0 "not followed from $Product any more" }
-      elseif (-not $different.Count) { }
-      elseif (-not $follow -or ($Hic.Version -and $different.Count -eq 1 -and $different[0] -eq 'hic.json')) { $plans += Also (Join-Path $HicFolder 'hic.json') 'answers' 'your answers, for next time' 0 }
-      elseif (-not $Hic.Version) { $plans += Also $HicFolder 'package' "hic $HicVersion" 0 "followed from $Product with /remote-control, by the package hic $HicVersion" }
-      elseif ($Hic.Version -eq $HicVersion) { $plans += Also $HicFolder 'package' "hic $HicVersion" 0 "hic $HicVersion as it should be" }
-      else { $plans += Also $HicFolder 'package' "hic $($Hic.Version) $Arrow $HicVersion" 0 "hic $($Hic.Version) $Arrow $HicVersion" }
+      $package['hic/hic.json'] = "{`n  ""provider"": ""$Id"",`n  ""address"": ""$Address""$answered`n}`n"
+      if (-not $link -and ($follow -or -not $Hic.Other)) {
+        $different = @(Different $package 'hic')
+        if ($Hic.Version -and -not $follow) { $go += 'hic' }
+        elseif (-not $different.Count) { }
+        elseif (-not $follow -or ($Hic.Version -and $different.Count -eq 1 -and $different[0] -eq 'hic/hic.json')) { $plans += Also (Join-Path $HicFolder 'hic.json') 'answers' 'your answers, for next time' 0 }
+        else {
+          $put += 'hic'
+          if (-not $Hic.Version) { $plans += Also $HicFolder 'package' "hic $HicVersion" 0 "followed from $Product with /remote-control, by the package hic $HicVersion" }
+          elseif ($Hic.Version -eq $HicVersion) { $plans += Also $HicFolder 'package' "hic $HicVersion" 0 "hic $HicVersion as it should be" }
+          else { $plans += Also $HicFolder 'package' "hic $($Hic.Version) $Arrow $HicVersion" 0 "hic $($Hic.Version) $Arrow $HicVersion" }
+        }
+        foreach ($e in $Extras) {
+          if ($e.Is -eq 'other' -or $e.Is -eq 'link') { continue }
+          if ($e.On) {
+            $text = ''
+            if ($Hic.Whole) { $text = 'hic is in parts now, each in a folder of its own' }
+            elseif (-not $e.In) { $text = "added: $($e.Title)" }
+            elseif (-not @(Different $package $e.Name).Count) { continue }
+            elseif ($Hic.Version -eq $HicVersion) { $text = "$($e.Name) $HicVersion as it should be" }
+            $put += $e.Name
+            $plans += Also (Join-Path $PiFolder $e.Name) 'package' "$($e.Name) $HicVersion" 0 $text
+          # What pi doesn't have any more, but is still there, only goes when it was asked for.
+          } elseif ($asks -and ($e.In -or $e.Is -eq 'ours')) { $go += $e.Name }
+        }
+      }
 
       $parts = @(); $about = @()
       if ($choice.Who -contains 0) { $about += 'first model'; $parts += ((Settings "/v1/setup/pi/default?provider=host$asked").Trim().Trim('{}'.ToCharArray()).Trim("`n".ToCharArray())) }
-      if ($follow) { $about += 'the package hic'; $parts += "  ""packages"": [`n    ""hic""`n  ]" }
+      $ours = @(if ($follow) { 'hic'; foreach ($e in $Extras) { if ($e.On -and $e.Is -ne 'link') { $e.Name } } })
+      if ($ours.Count) { $parts += "  ""packages"": [`n$(@($ours | ForEach-Object { "    ""$_""" }) -join ",`n")`n  ]" }
+      if ($go.Count -or $ours.Count -gt 1) { $about += 'the packages' } elseif ($ours.Count) { $about += 'the package hic' }
       $file = Join-Path $PiFolder 'settings.json'
-      if ($parts.Count) { $plans += Plan $file "{`n$($parts -join ",`n")`n}`n" ($about -join ', ') 0 }
-      elseif (Test-Path -LiteralPath $file) { $p = Plan $file '{}' '' 0 $true $drop; if ($p.State -ne 'same' -and ($drop -or $p.Rename -or $p.Did.Count)) { $plans += $p } }
+      if ($parts.Count) { $plans += Plan $file "{`n$($parts -join ",`n")`n}`n" ($about -join ', ') 0 $true $go }
+      elseif (Test-Path -LiteralPath $file) { $p = Plan $file '{}' ($about -join ', ') 0 $true $go; if ($p.State -ne 'same' -and ($go -or $p.Rename -or $p.Did.Count)) { $plans += $p } }
+      # Now that pi doesn't look for them any more.
+      foreach ($name in $go) { $plans += Also (Join-Path $PiFolder $name) 'drop' 'removed' 0 $(if ($name -eq 'hic') { "not followed from $Product any more" } else { "removed: $(($Extras | Where-Object { $_.Name -eq $name }).Title)" }) }
     }
     if ($picked -contains 1) {
       $default = $choice.Who -contains 1
@@ -973,17 +1068,21 @@
             try { [IO.File]::Copy($p.Real, $backup, $true); PutFile $p.Real $p.New $p.Secret } catch { [IO.File]::Delete($backup); throw }
             $copied = $true
           }
-          elseif ($p.State -eq 'package') { PutPackage $package }
-          elseif ($p.State -eq 'answers') { PutFile $p.Real $package['hic.json'] $false }
-          elseif ($p.State -eq 'drop') { DropPackage; PutFile (Join-Path $HicFolder 'hic.json') $package['hic.json'] $false }
+          elseif ($p.State -eq 'package') { if (-not $Now.Moved.Count) { PutPackages $package $put } } # the first of them is for all
+          elseif ($p.State -eq 'answers') { PutFile $p.Real $package['hic/hic.json'] $false }
+          elseif ($p.State -eq 'drop') { DropPackage $p.Real; if ($p.Real -eq $HicFolder) { PutFile (Join-Path $HicFolder 'hic.json') $package['hic/hic.json'] $false } }
           elseif ($p.State -eq 'remove') { [IO.File]::Delete($p.File) }
           else { $byHand += $p; continue }
         } catch {
+          # Without their entries in settings.json, the new packages would be less than the old one was.
+          if ($p.Agent -eq 0 -and $p.State -match '^(new|change)$') { UndoPackages; $written = @($written | Where-Object { $_.State -ne 'package' }) }
+          RemoveBeside $Now.Moved 'old'
           . $showWritten
           GiveUp "Couldn't write $(Short $p.File). Is the disk full, or a program using it?$(if ($written.Count) { ' What is listed above was written.' })"
         }
         $written += $p
       }
+      RemoveBeside $Now.Moved 'old'
     } finally { [Console]::TreatControlCAsInput = $false }
 
     # In a few lines what is different from before. What is true of one agent only, where both were set up, says which.
@@ -1004,6 +1103,7 @@
       Say ''
       Bad "$(Short $p.File) $($p.State), so it was left as it is"
       foreach ($d in $p.Did) { Tell '' $d.Text 4 }
+      if ($p.Go) { Tell '' "Take out of packages there: $($p.Go -join ' ')" 4 }
       if ($p.Rename) { Tell '' 'Put the new names in the place of the old ones there, wherever they are, and take out what is there twice.' 4 }
       if ($p.Add -eq '{}') { continue }
       Tell '' 'Add this to it yourself, each part to the one of the same name if there is one:' 4
@@ -1057,9 +1157,11 @@
 
   function Remove([string]$names) {
     $ids = @($Id) + @(if ($Move -contains $true) { $OldId })
-    $table = @(); $goes = @(); $copies = @(); $here = -not $Hic.Other -and (Test-Path -LiteralPath $HicFolder)
+    $table = @(); $goes = @(); $copies = @(); $folders = @(if (-not $Hic.Other) { $Extras | Where-Object { $_.Is -eq 'ours' -or $_.Is -eq 'link' } | ForEach-Object { $_.Name } })
+    $base = -not $Hic.Other -and (Test-Path -LiteralPath $HicFolder); $here = $base -or $folders.Count
     foreach ($file in (Join-Path $PiFolder 'settings.json'), (Join-Path $PiFolder 'models.json'), (Join-Path $PiFolder 'auth.json'), $OpencodeFile) {
-      if ($file -eq $OpencodeFile -and $here) { $table += , @((Short $HicFolder), $(if (Test-Path -LiteralPath (Join-Path $HicFolder 'package.json')) { 'the package' } else { 'your answers' })) }
+      if ($file -eq $OpencodeFile -and $base) { $table += , @((Short $HicFolder), $(if (Test-Path -LiteralPath (Join-Path $HicFolder 'package.json')) { 'the package' } else { 'your answers' })) }
+      if ($file -eq $OpencodeFile -and $folders.Count) { $table += , @("$($folders.Count) $(if ($folders.Count -eq 1) { 'folder' } else { 'folders' }) in $(Short $PiFolder)", $(if ($folders.Count -eq 1) { "its extra, $($folders[0])" } else { 'its extras, hic-*' })) }
       if (-not (Test-Path -LiteralPath $file)) { continue }
       try { $text = [IO.File]::ReadAllText($file) } catch { continue }
       $parts = @($ids | ForEach-Object { OursIn $text $_ } | Select-Object -Unique) -join ', '
@@ -1093,13 +1195,13 @@
         if ($p.Hand) { continue }
         try {
           $real = RealOf $p.File; $text = [IO.File]::ReadAllText($real)
-          foreach ($name in $ids) { $text = Strip $text $name $false }
+          foreach ($name in $ids) { $text = Strip $text $name }
           PutFile $real $text $false
         } catch { $problems += Short $p.File }
       }
       foreach ($file in $copies) { try { [IO.File]::Delete($file) } catch { $problems += Short $file } }
-      # The package stays if something went wrong, so that this finds it again.
-      if (-not $problems.Count -and -not $Hic.Other) { try { DropPackage } catch { $problems += Short $HicFolder } }
+      # The packages stay if something went wrong, so that this finds them again.
+      if (-not $problems.Count -and -not $Hic.Other) { foreach ($name in $folders + 'hic') { $at = Join-Path $PiFolder $name; try { DropPackage $at } catch { $problems += Short $at } } }
     } finally { [Console]::TreatControlCAsInput = $false }
 
     if ($problems.Count) { Bad "$Product is only partly removed"; Tell '' "Couldn't change $($problems -join ' '). Try again." 4 }
@@ -1121,10 +1223,10 @@
   $Cols = $Host.UI.RawUI.WindowSize.Width; if ($Cols -lt 1) { $Cols = 80 }
   $Wide = [Math]::Min($Cols - 1, 76) # how far text goes
   $Values = if ($Cols -lt 48) { 4 } else { 17 } # where long answers stand: behind their names, or below them where that's too narrow
-  $Now = @{ ApiKey = ''; Answer = $null; Writing = $false; Gap = $false; Block = @(); Wrong = @(); Renamed = @() }
+  $Now = @{ ApiKey = ''; Answer = $null; Writing = $false; Gap = $false; Block = @(); Wrong = @(); Renamed = @(); Put = @(); Moved = @() }
   $WholeKey = '^sk-inf-[A-Za-z0-9]+$'
   $Had = $false, $false; $Keys = '', ''; $Defaults = '', ''; $Move = $false, $false; $Stays = $false, $false; $Before = '', ''
-  $Hic = @{ Version = ''; Asked = $false; WebIs = ''; WebAsked = ''; OtherNpm = $false; Other = '' }
+  $Hic = @{ Version = ''; Asked = $false; WebIs = ''; WebAsked = ''; OtherNpm = $false; Other = ''; Whole = $false; Ours = @('hic') + @($Extras | ForEach-Object { $_.Name }) }
   $Fine = 'new', 'change', 'same'
   $PiFolder = Join-Path $UserHome '.pi/agent'
   if ($env:PI_CODING_AGENT_DIR) { $PiFolder = $env:PI_CODING_AGENT_DIR -replace '^~(?=$|[\\/])', $UserHome.Replace('$', '$$') }

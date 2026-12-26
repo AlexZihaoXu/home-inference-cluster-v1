@@ -1,9 +1,9 @@
 // Setting up a coding agent (INF-11): the settings the server makes for pi and opencode, and the two scripts that put them in.
 
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createApp } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
 import { addressOf, connectScript, forBash, forPowerShell } from "../src/connect/scripts.ts";
@@ -12,6 +12,8 @@ import type { NodeModelInfo } from "../src/llm.ts";
 import { forOpencode, forPi, modelLines, offers, OLD_PROVIDER, piDefault, providerId, type SetupModel, type SetupOf } from "../src/outside/setup.ts";
 
 type Json = Record<string, any>;
+// Some run a whole setup several times.
+setDefaultTimeout(30_000);
 const root = mkdtempSync(join(tmpdir(), "web-connect-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -76,6 +78,10 @@ describe("the settings", () => {
   });
 });
 
+// What was in the folder of the package when all was in one, and in its first version.
+const V1_21 = `README.md package.json remove.mjs ${["artifacts", "background-commands", "helpers", "hic", "hic-knowledge"].map((s) => `skills/${s}/SKILL.md`).join(" ")} ${"account/admins account/privacy account/settings account/usage-and-electricity api/errors-and-limits api/using-the-api basics/models basics/speed chat/artifacts-and-sharing chat/files-and-tools chat/using-the-chat pi/code-page pi/helpers-and-workflows pi/setup pi/tools-and-commands problems/chat problems/pi".split(" ").map((p) => `skills/hic-knowledge/${p}.md`).join(" ")} ${"agent agents artifacts background browse commands computer feed files find flows follow footer glide helpers ignore index items json link load look monitor notify pattern programs protocol provider ps questions remove sandbox search secrets share tell threads todo tree treeview view waiting wake watch workflow".split(" ").map((n) => `src/${n}.ts`).join(" ")}`;
+const V1_0 = `package.json remove.mjs skills/hic/SKILL.md ${"feed index items json link look permission protocol questions remove secrets share view".split(" ").map((n) => `src/${n}.ts`).join(" ")}`;
+
 describe("the scripts", () => {
   const site = (raw: object = {}) => createApp(parseConfig({ data_dir: join(root, "data"), ui_dir: root, web_tools: "off", ...raw }, () => ""));
   const from = async (raw: object, path: string, host: string, method = "GET") => {
@@ -116,16 +122,32 @@ describe("the scripts", () => {
     expect(forPowerShell("O'Neil \u2019s")).toBe("O''Neil \u2019\u2019s");
   });
 
-  test("the package for pi: all of it as text, and both scripts have its hash", async () => {
+  /** Of a script, what a line has between single quotes after this. */
+  const said = (script: string, before: string) => script.slice(script.indexOf(before) + before.length).split("'")[1]!;
+  test("the packages for pi: all of them as text, and both scripts have its hash, and know the packages and every file in them", async () => {
     const s = await from({ allowed_hosts: ["host:8490"] }, "/connect-pi.txt", "host:8490");
     expect([s.status, s.type]).toEqual([200, "text/plain; charset=utf-8"]);
     const at = resolve(import.meta.dir, "../../../remote/pi"), files = [...s.text.matchAll(/^=====> ([^\n]+)\n([\s\S]*?)(?=^=====> |$(?![\s\S]))/gm)].map((m) => [m[1]!, m[2]!] as const);
     for (const [name, text] of files) expect([name, readFileSync(join(at, name), "utf8") === text]).toEqual([name, true]);
-    const names = files.map(([n]) => n);
-    for (const name of ["package.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", "skills/helpers/SKILL.md", "skills/background-commands/SKILL.md", "skills/artifacts/SKILL.md", "skills/hic-knowledge/SKILL.md", "skills/hic-knowledge/basics/speed.md", ...readdirSync(join(at, "src")).map((f) => `src/${f}`)]) expect(names).toContain(name);
-    expect(names.some((n) => n.startsWith("test"))).toBe(false);
-    const sha = new Bun.CryptoHasher("sha256").update(s.text).digest("hex"), { version } = JSON.parse(files.find(([n]) => n === "package.json")![1]) as { version: string };
-    for (const path of ["/connect.sh", "/connect.ps1"]) { const text = await of("host")(path)!.text(); expect(text).toContain(`'${sha}'`); expect(text).toContain(`'${version}'`); expect(text).not.toContain("@@"); }
+    const names = files.map(([n]) => n), packages = readdirSync(at).filter((n) => n === "hic" || n.startsWith("hic-")).sort();
+    expect([...new Set(names.map((n) => n.split("/")[0]!))].sort()).toEqual(packages);
+    for (const p of packages) {
+      const here = (readdirSync(join(at, p), { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name).slice(at.length + 1));
+      expect(names.filter((n) => n.startsWith(`${p}/`)).sort()).toEqual(here.sort());
+    }
+    const sha = new Bun.CryptoHasher("sha256").update(s.text).digest("hex"), { version } = JSON.parse(files.find(([n]) => n === "hic/package.json")![1]) as { version: string };
+    const inside = new Set([...names.map((n) => n.slice(n.indexOf("/") + 1)), ...V1_21.split(" "), ...V1_0.split(" ")]);
+    for (const path of ["/connect.sh", "/connect.ps1"]) {
+      const text = await of("host")(path)!.text();
+      expect(text).toContain(`'${sha}'`); expect(text).toContain(`'${version}'`); expect(text).not.toContain("@@");
+      expect([...text.matchAll(/hic-[a-z]+(?=[ )'])/g)].map((m) => m[0]).filter((n) => n !== "hic-knowledge" && !packages.includes(n))).toEqual([]);
+      for (const p of packages) expect(text).toContain(p);
+      const all = said(text, path.endsWith("sh") ? "HIC_FILES=" : "$HicFiles = ").split(" "), folders = said(text, path.endsWith("sh") ? "HIC_FOLDERS=" : "$HicFolders = ").split(" ");
+      expect([...inside].filter((n) => !all.includes(n))).toEqual([]);
+      expect(folders.at(-1)).toBe("src");
+      for (const f of all) if (f.includes("/")) expect(folders).toContain(dirname(f));
+      for (const f of folders) for (const g of folders) if (g.startsWith(`${f}/`)) expect(folders.indexOf(g)).toBeLessThan(folders.indexOf(f));
+    }
   });
 
   test("no function in connect.ps1 has the name of an alias: PowerShell would run the other one", async () => {
@@ -284,9 +306,9 @@ describe("the scripts", () => {
     expect(await bash('NAMED=("$1/list") TMP=$1; rename "$1/f" 0 1; cat "$1/said"')).toBe(`names\tmodel renamed: big \u2192 ${NEW}\n`);
   });
 
-  test("our package among pi's: added once and written like the others, and out again to the last space", async () => {
-    const PI = "/h/.pi/agent", at = `PI_DIR=${PI} HOME=/h; `;
-    const put = async (f: string) => { const code = Number(await bash(`${at}merge "$1/f" "$1/add" "$1/g"; echo $?`, { f, add: file({ packages: ["hic"] }) })); return code ? code : Bun.file(join(root, "g")).text(); };
+  test("our packages among pi's: each added once and written like the others, and out again to the last space", async () => {
+    const PI = "/h/.pi/agent", at = `PI_DIR=${PI} HOME=/h OURS="hic hic-agents hic-todos"; `;
+    const put = async (f: string, packages = ["hic"]) => { const code = Number(await bash(`${at}merge "$1/f" "$1/add" "$1/g"; echo $?`, { f, add: file({ packages }) })); return code ? code : Bun.file(join(root, "g")).text(); };
     const out = async (f: string, only = "") => { const code = Number(await bash(`${at}json "$1/f" "" "" strip "" "${only}" >"$1/g"; echo $?`, { f })); return code ? code : Bun.file(join(root, "g")).text(); };
     for (const [before, after] of [
       ['{\n  "a": 1\n}\n', '{\n  "a": 1,\n  "packages": [\n    "hic"\n  ]\n}\n'],
@@ -305,11 +327,27 @@ describe("the scripts", () => {
     for (const ours of ['"./hic"', '"hic/"', '"~/.pi/agent/hic"', '"/h/.pi/agent/./hic"', '{ "source": "./hic", "skills": [] }']) expect([ours, await put(`{"packages": [${ours}]}`)]).toEqual([ours, 3]);
     for (const other of ['"npm:hic"', '"../hic"', '"/x/hic"', '"hic2"']) expect([other, await put(`{"packages": [${other}]}`)]).toEqual([other, `{"packages": [${other}, "hic"]}`]);
     expect(await put('{"packages": "x"}')).toBe(4);
+    // All of them, and those that are missing.
+    const ALL = ["hic", "hic-agents", "hic-todos"];
+    for (const [before, after] of [
+      ['{\n  "a": 1\n}\n', '{\n  "a": 1,\n  "packages": [\n    "hic",\n    "hic-agents",\n    "hic-todos"\n  ]\n}\n'],
+      ['{"packages": ["npm:x"]}', '{"packages": ["npm:x", "hic", "hic-agents", "hic-todos"]}'],
+      ['{\r\n\t"packages": [\r\n\t\t{ "source": "../y" }\r\n\t]\r\n}', '{\r\n\t"packages": [\r\n\t\t{ "source": "../y" },\r\n\t\t"hic",\r\n\t\t"hic-agents",\r\n\t\t"hic-todos"\r\n\t]\r\n}'],
+    ] as const) {
+      expect(await put(before, ALL)).toBe(after);
+      expect(await put(after, ALL)).toBe(3);
+      expect(await out(after, "plugin")).toBe(before);
+    }
+    expect(await put('{"packages": ["./hic", "npm:x", "hic-todos/"], "a": 1}', ALL)).toBe('{"packages": ["./hic", "npm:x", "hic-todos/", "hic-agents"], "a": 1}');
+    expect(await put('{"packages": ["hic", "npm:x"]} // c', ["hic"])).toBe(3);
+    expect(await put('{"packages": ["hic", "npm:x"]} // c', ALL)).toBe(4);
+    // One that isn't in OURS is somebody else's.
+    expect(await out('{"packages": ["hic", "hic-notify"]}')).toBe('{"packages": ["hic-notify"]}');
     expect(await put('{"packages": ["hic", /* c */]}')).toBe(3);
   });
 
   test("taking all of it out: what is ours, in words, and all else as it was", async () => {
-    const out = async (f: string) => { const say = await bash('PI_DIR=/h/a; ours_in "$1/f" "$ID"; echo; json "$1/f" "" "" strip >"$1/g"; echo $?', { f }); return [say.split("\n")[0], (await Bun.file(join(root, "g")).text())]; };
+    const out = async (f: string) => { const say = await bash('PI_DIR=/h/a OURS=hic; ours_in "$1/f" "$ID"; echo; json "$1/f" "" "" strip >"$1/g"; echo $?', { f }); return [say.split("\n")[0], (await Bun.file(join(root, "g")).text())]; };
     const ID = PROVIDER;
     expect(await out(`{\n  "defaultProvider": "${ID}",\n  "theme": "x",\n  "defaultModel": "m",\n  "packages": ["hic"],\n  "enabledModels": ["${ID}/m", "a/b"],\n  "modelThinkingLevels": {"${ID}/m": "high"},\n  "compaction": {"modelOverrides": {"${ID}/m": {}}}\n}\n`))
       .toEqual(["first model, the package, choices for its models", '{\n  "theme": "x",\n  "enabledModels": ["a/b"]\n}\n']);
@@ -322,5 +360,213 @@ describe("the scripts", () => {
       const there = await merged(before, { providers: { [ID]: { models: [{ id: "m" }] } } });
       expect((await out(there.text!))).toEqual(["1 model", before]);
     }
+  });
+
+  // ---- the packages on a computer: the steps of connect.sh after the questions about agents, with the keyboard, the server's
+  // settings and curl made up ----
+
+  const EXTRAS = ["hic-background", "hic-agents", "hic-todos", "hic-artifacts", "hic-notify"], NOW = (JSON.parse(readFileSync(resolve(import.meta.dir, "../../../remote/pi/hic/package.json"), "utf8")) as { version: string }).version;
+  let homes = 0;
+  const computer = () => {
+    const home = join(root, `home${homes++}`), pi = join(home, ".pi/agent");
+    mkdirSync(pi, { recursive: true });
+    const put = (name: string, text: string) => { mkdirSync(dirname(join(pi, name)), { recursive: true }); writeFileSync(join(pi, name), text); };
+    const get = (name: string) => readFileSync(join(pi, name), "utf8"), has = (name: string) => existsSync(join(pi, name));
+    return {
+      home, pi, put, get, has,
+      folders: () => readdirSync(pi).filter((n) => n.startsWith("hic")).sort(),
+      files: (name = "") => readdirSync(join(pi, name), { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && !f.name.includes(".backup-")).map((f) => join(f.parentPath, f.name).slice(join(pi, name).length + 1)).sort(),
+      packages: () => (JSON.parse(get("settings.json")) as { packages?: string[] }).packages,
+      /** The package of a version from before the extras, as its script put it there. */
+      old: (names: string, version: string) => {
+        for (const n of names.split(" ")) put(`hic/${n}`, "old\n");
+        put("hic/package.json", `{"name": "hic", "version": "${version}"}`);
+        put("hic/hic.json", `{\n  "provider": "${PROVIDER}",\n  "address": "http://host",\n  "web": "no"\n}\n`);
+        put("hic/state.json", '{"device":"d","allowed":[]}');
+        put("auth.json", `{\n  "${PROVIDER}": {\n    "type": "api_key",\n    "key": "${KEY}"\n  }\n}\n`);
+        put("models.json", file(forPi(LIST, OF)));
+      },
+      /** Runs it: what is chosen at the start, the extras that are picked ("1 0 1 0 1"), 1 for no to following pi, and what else. */
+      run: async (what: string, o: { pick?: string; no?: boolean; first?: string } = {}) => {
+        const pack = join(root, "pack.txt");
+        if (!existsSync(pack)) writeFileSync(pack, await of("host")("/connect-pi.txt")!.text());
+        writeFileSync(join(root, "models.txt"), modelLines(offers(LIST, OF.maxOutput), true, true));
+        writeFileSync(join(root, "pi.txt"), file(forPi(LIST, OF)));
+        return bash(`HOME='${home}'; unset PI_CODING_AGENT_DIR XDG_CONFIG_HOME
+          eval "$(sed -n '/^main() {/,/^  umask/p' "$1/sh" | sed 1d)"; ID=${PROVIDER} ADDRESS=http://host KEY=${KEY}
+          TMP=$(mktemp -d "$1/tmp.XXXXXX") COLS=100 ROWS=60 WIDE=76 VALUES=17 FANCY=; cp "$1/models.txt" "$TMP/models"; NAMED=("$TMP/models" "$TMP/models")
+          while IFS=$'\t' read -r id name _; do MODEL_IDS+=("$id") MODEL_NAMES+=("$name"); done <"$TMP/models"
+          curl() { while [ $# -gt 0 ]; do [ "$1" != -o ] || cp '${pack}' "$2"; shift; done; }
+          settings() { cp '${join(root, "pi.txt")}' "$2"; }
+          menu() { draw; case $1 in one) AT=${o.no ? 1 : 0} ;; *) echo "picked at first: \${ON[*]}"; ${o.pick ? `ON=(${o.pick})` : ":"} ;; esac; }
+          find_earlier; WHAT='${what}' PICKED=(1 0) INSTALLED=(1 0) BEGIN=('' '')
+          ${o.first ?? ""}
+          if [ "$WHAT" = remove ]; then remove; else ask_follow; ask_extras; prepare; write_files; summary; show_written; by_hand; fi`);
+      },
+    };
+  };
+  const ALL = ["hic", ...EXTRAS], sorted = [...ALL].sort();
+  /** Every file of a package as the server hands it out, and nothing else but these. */
+  const whole = (c: ReturnType<typeof computer>, name: string, more: string[] = name === "hic" ? ["hic.json"] : []) => {
+    const at = resolve(import.meta.dir, "../../../remote/pi", name), files = readdirSync(at, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name).slice(at.length + 1));
+    expect([name, c.files(name)]).toEqual([name, [...files, ...more].sort()]);
+    for (const f of files) expect([f, c.get(`${name}/${f}`) === readFileSync(join(at, f), "utf8")]).toEqual([f, true]);
+  };
+
+  test("new: all extras are picked, and each package gets its folder and its entry", async () => {
+    const c = computer();
+    c.put("settings.json", '{\n  "theme": "x",\n  "packages": ["npm:y"]\n}\n');
+    const out = await c.run("set up");
+    expect(out).toContain("Which extras for pi?");
+    expect(out).toContain("picked at first: 1 1 1 1 1");
+    expect(out).toMatch(/Extras +all/);
+    expect(c.folders()).toEqual(sorted);
+    for (const n of ALL) whole(c, n);
+    expect(c.get("settings.json")).toBe(`{\n  "theme": "x",\n  "packages": ["npm:y", ${ALL.map((n) => `"${n}"`).join(", ")}]\n}\n`);
+    // Again: nothing to do.
+    const before = c.files();
+    expect(await c.run("update")).toContain("Nothing was written");
+    expect(c.files()).toEqual(before);
+  });
+
+  test("new: with none, with some, and without following pi", async () => {
+    const none = computer();
+    expect(await none.run("set up", { pick: "0 0 0 0 0" })).toMatch(/Extras +none/);
+    expect([none.folders(), none.packages()]).toEqual([["hic"], ["hic"]]);
+    const some = computer();
+    expect(await some.run("set up", { pick: "0 1 1 0 0" })).toMatch(/Extras +Helpers, To-do list/);
+    expect([some.folders(), some.packages()]).toEqual([["hic", "hic-agents", "hic-todos"], ["hic", "hic-agents", "hic-todos"]]);
+    const no = computer(), out = await no.run("set up", { no: true });
+    expect(out).not.toContain("extras");
+    expect(no.files("hic")).toEqual(["hic.json"]);
+    expect(no.has("settings.json")).toBe(false);
+  });
+
+  test("an update from when all was in one package: every extra comes along, and what isn't the package's stays", async () => {
+    for (const [names, version] of [[V1_21, "1.21.1"], [V1_0, "1.0.0"]] as const) {
+      const c = computer();
+      c.old(names, version);
+      c.put("hic/notes.txt", "mine"); c.put("hic/src/mine.ts", "mine"); c.put("hic/skills/mine/SKILL.md", "mine");
+      const settings = '{\r\n\t"packages": [\r\n\t\t"npm:y",\r\n\t\t{ "source": "./hic", "themes": [] },\r\n\t\t"../z"\r\n\t]\r\n}';
+      c.put("settings.json", settings);
+      const answers = c.get("hic/hic.json"), out = await c.run("update");
+      expect(out).not.toContain("Which extras");
+      expect(out).toContain(`hic ${version} → ${NOW}\n`);
+      expect(out.split("hic is in parts now, each in a folder of its own").length).toBe(2);
+      expect(c.folders()).toEqual(sorted);
+      whole(c, "hic", ["hic.json", "state.json", "notes.txt", "src/mine.ts", "skills/mine/SKILL.md"]);
+      for (const n of EXTRAS) whole(c, n);
+      expect(readdirSync(join(c.pi, "hic/skills")).sort()).toEqual(["hic", "hic-knowledge", "mine"]);
+      expect([c.get("hic/state.json"), c.get("hic/hic.json"), c.get("hic/src/mine.ts")]).toEqual(['{"device":"d","allowed":[]}', answers, "mine"]);
+      expect(c.get("settings.json")).toBe(settings.replace('"../z"', `"../z"${EXTRAS.map((n) => `,\r\n\t\t"${n}"`).join("")}`));
+    }
+  });
+
+  test("an update keeps the extras that are there, also when one was taken out with pi remove", async () => {
+    const c = computer();
+    await c.run("set up", { pick: "1 1 0 0 0" });
+    c.put("settings.json", '{"packages": ["hic", "hic-agents"]}');
+    for (const n of ["hic", "hic-agents", "hic-background"]) c.put(`${n}/package.json`, `{"name": "${n}", "version": "1.22.0-before"}`);
+    c.put("hic-agents/mine.txt", "mine");
+    await c.run("update");
+    whole(c, "hic"); whole(c, "hic-agents", ["mine.txt"]);
+    expect([c.packages(), c.folders()]).toEqual([["hic", "hic-agents"], ["hic", "hic-agents", "hic-background"]]);
+    expect(c.get("hic-background/package.json")).toContain("before");
+    // With Change it isn't picked, and what is left of it goes; picked, it comes back.
+    expect(await c.run("change")).toContain("picked at first: 0 1 0 0 0");
+    expect([c.packages(), c.folders()]).toEqual([["hic", "hic-agents"], ["hic", "hic-agents"]]);
+    expect(await c.run("change", { pick: "1 1 0 0 0" })).toContain("added: Background commands");
+    expect(c.packages()).toEqual(["hic", "hic-agents", "hic-background"]);
+    // Only its entry is there: an update puts the folder back.
+    rmSync(join(c.pi, "hic-agents"), { recursive: true });
+    await c.run("update");
+    whole(c, "hic-agents");
+  });
+
+  test("change: extras are added and taken out, and all of them go with hic", async () => {
+    const c = computer();
+    await c.run("set up", { pick: "1 1 0 0 0" });
+    c.put("hic-agents/mine.txt", "mine");
+    const out = await c.run("change", { pick: "1 0 1 0 0" });
+    expect(out).toContain("added: To-do list");
+    expect(out).toContain("removed: Helpers");
+    expect([c.packages(), c.files("hic-agents")]).toEqual([["hic", "hic-background", "hic-todos"], ["mine.txt"]]);
+    // What is left isn't ours, so it's in the way.
+    expect(await c.run("change")).toContain("Helpers can't be added. There is another folder ~/.pi/agent/hic-agents");
+    rmSync(join(c.pi, "hic-agents"), { recursive: true });
+    await c.run("change", { no: true });
+    expect([c.folders(), c.files("hic"), c.get("settings.json")]).toEqual([["hic"], ["hic.json"], "{\n}\n".replace("\n", "")]);
+  });
+
+  test("a folder of somebody else with the name of an extra is never touched, nor its entry", async () => {
+    const c = computer(), theirs = '{"name": "their-agents"}';
+    c.old(V1_21, "1.21.1");
+    c.put("hic-agents/package.json", theirs); c.put("hic-agents/src/index.ts", "theirs"); c.put("hic-todos/x", "theirs");
+    c.put("settings.json", '{"packages": ["hic", "hic-agents"]}');
+    expect(await c.run("update")).toContain("Helpers can't be added. There is another folder ~/.pi/agent/hic-agents");
+    expect(c.packages()).toEqual(["hic", "hic-agents", "hic-background", "hic-artifacts", "hic-notify"]);
+    expect(await c.run("change")).toContain("picked at first: 1 1 1\n");
+    await c.run("remove");
+    expect(c.get("settings.json")).toBe('{"packages": ["hic-agents"]}');
+    expect(c.files().filter((f) => f.startsWith("hic"))).toEqual(["hic-agents/package.json", "hic-agents/src/index.ts", "hic-todos/x"]);
+    expect(c.get("hic-agents/package.json")).toBe(theirs);
+  });
+
+  test("removing takes out all that is there: some are missing, one is without its entry, one is a link", async () => {
+    const c = computer();
+    await c.run("set up", { pick: "1 1 1 0 0" });
+    c.put("hic/state.json", "{}"); c.put("hic-todos/mine.txt", "mine");
+    const work = join(c.home, "work");
+    cpSync(join(c.pi, "hic-background"), work, { recursive: true });
+    rmSync(join(c.pi, "hic-background"), { recursive: true });
+    symlinkSync(work, join(c.pi, "hic-background"));
+    c.put("settings.json", '{"packages": ["hic", "npm:y", "hic-background", "hic-todos"]}');
+    const out = await c.run("remove");
+    expect(out).toMatch(/~\/\.pi\/agent\/hic +the package\n/);
+    expect(out).toMatch(/3 folders in ~\/\.pi\/agent +its extras, hic-\*/);
+    expect(out).toMatch(/settings\.json +the packages\n/);
+    expect(c.get("settings.json")).toBe('{"packages": ["npm:y"]}');
+    expect(c.files().filter((f) => f.startsWith("hic"))).toEqual(["hic-todos/mine.txt"]);
+    expect(existsSync(join(work, "src/index.ts"))).toBe(true);
+    // A link isn't written to either.
+    symlinkSync(work, join(c.pi, "hic-background"));
+    writeFileSync(join(work, "package.json"), '{"name": "hic-background", "version": "0"}');
+    c.put("settings.json", '{"packages": ["hic-background"]}');
+    await c.run("change", { pick: "1 0 0 0" });
+    expect(readFileSync(join(work, "package.json"), "utf8")).toContain('"0"');
+    expect(c.packages()).toEqual(["hic-background", "hic", "hic-agents"]);
+  });
+
+  test("when something can't be written, all is as it was before", async () => {
+    for (const first of [
+      "mv() { case $2 in */hic-todos) return 1 ;; esac; command mv \"$@\"; }", // half of the folders are in their places
+      "cp() { case $2 in */hic-todos/.) return 1 ;; esac; command cp \"$@\"; }",
+      "put_file() { return 1; }", // that is settings.json
+    ]) {
+      const c = computer();
+      c.old(V1_21, "1.21.1");
+      c.put("settings.json", '{"packages": ["hic"]}');
+      const before = c.files().map((f) => [f, c.get(f)]);
+      expect(await c.run("update", { first })).toContain("Couldn't write");
+      expect(c.files().map((f) => [f, c.get(f)])).toEqual(before);
+      expect(c.folders()).toEqual(["hic"]);
+      // And the next time it works.
+      await c.run("update");
+      expect([c.folders(), c.packages()]).toEqual([sorted, ALL]);
+    }
+  });
+
+  test("settings with comments: the folders are there, and it says which entries to add or to take out", async () => {
+    const c = computer();
+    c.old(V1_21, "1.21.1");
+    c.put("settings.json", '{\n  // mine\n  "packages": ["hic"]\n}\n');
+    const out = await c.run("update");
+    expect(out).toContain("settings.json has comments or isn't plain JSON, so it was");
+    expect(out).toContain('"hic-agents",\n');
+    expect([c.folders(), c.get("settings.json")]).toEqual([sorted, '{\n  // mine\n  "packages": ["hic"]\n}\n']);
+    c.put("settings.json", `{\n  // mine\n  "packages": ${JSON.stringify(ALL)}\n}\n`);
+    expect(await c.run("update")).toContain("Nothing was written");
+    expect(await c.run("change", { pick: "1 0 1 1 0" })).toContain("Take out of packages there: hic-agents hic-notify");
+    expect(c.folders()).toEqual(["hic", "hic-artifacts", "hic-background", "hic-todos"]);
   });
 });
