@@ -511,6 +511,15 @@
 [data-ticks] .clock-hand { animation: clock-hand 3s linear infinite; }
 @keyframes clock-hand { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { [data-ticks] * { animation: none !important; } }
+/* Three things on top of each other that give way for a moment, the front one first (StackIcon.tsx). */
+.stack-back, .stack-middle, .stack-front { transform-box: fill-box; transform-origin: center; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  button:hover .stack-front { animation: stack-front 400ms ease-in-out; }
+  button:hover .stack-middle { animation: stack-behind 200ms ease-in-out 200ms; }
+  button:hover .stack-back { animation: stack-behind 400ms ease-in-out 300ms; }
+}
+@keyframes stack-front { 50% { transform: scale(0.8); } }
+@keyframes stack-behind { 50% { transform: scale(0.9); } }
 /* An hourglass that turns over, rests and turns on (HourglassIcon.tsx). The dot makes room for it. */
 .hourglass { transform-origin: 12px 12px; animation: hourglass 4s cubic-bezier(0.34, 1.25, 0.64, 1) infinite; }
 @keyframes hourglass { 0%, 10% { transform: rotate(0); } 35%, 60% { transform: rotate(180deg); } 85%, 100% { transform: rotate(360deg); } }
