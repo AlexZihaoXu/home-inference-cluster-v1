@@ -39,7 +39,11 @@ function Count({ h, still, className }: { h: PlacedHelper; still: boolean; class
 }
 const Counts = ({ h }: { h: PlacedHelper }) => helperCount(h, useNow(1000) - h.began);
 /** Once it's over: like the time of a command. On a phone what it was asked needs the room more than its steps. */
-const Over = ({ h }: { h: PlacedHelper }) => (h.ms || h.steps ? <>{h.steps > 0 && <span className="max-sm:hidden">{h.steps === 1 ? "1 step" : `${h.steps} steps`}, </span>}{seconds(h.ms)}</> : null);
+const Over = ({ h }: { h: PlacedHelper }) => (h.ms || h.steps ? <>{h.steps > 0 && <span className="max-sm:hidden">{h.steps === 1 ? "1 step" : `${h.steps} steps`}, </span>}{seconds(h.ms)}{h.speed && <span className="max-sm:hidden">, {h.speed} tok/s</span>}</> : null);
+/** What thinks in it. Where there is little room, only the model's name gets shorter: how much it thinks can always be read. */
+export const Mind = ({ h, className }: { h: Pick<PlacedHelper, "model" | "level">; className?: string }) => (h.model ? (
+  <span className={cn("flex min-w-[7em] whitespace-pre text-[13px] text-muted-foreground", className)}><span className="truncate">{h.model}</span>{h.level && <span className="shrink-0"> ({h.level})</span>}</span>
+) : null);
 
 /** "Reading: src/auth/login.ts" */
 function Now({ h }: { h: PlacedHelper }) {
@@ -64,6 +68,7 @@ function Single({ h, helping: { still, open } }: { h: PlacedHelper; helping: Hel
         <span className="flex min-w-0 items-baseline gap-1.5">
           <span className={cn("shrink-0", h.state === "running" && "shimmer-text")}>{askedWords(h.state, h.name)}:</span>
           <span className="min-w-0 truncate">{h.task}</span>
+          <Mind h={h} className="pl-1" />
           {!live && <Count h={h} still={still} className="remote-in pl-1" />}
         </span>
         {open && <ChevronRightIcon className="size-3.5 shrink-0" aria-hidden />}
@@ -128,6 +133,7 @@ export function HelperLine({ h, state = h?.state ?? "done", task, error, before,
         <span className="flex min-w-0 items-baseline gap-1.5">
           {before}
           <span className={cn("min-w-0 truncate", live && "text-foreground")}>{h?.name && `${h.name}: `}{h?.task ?? task}</span>
+          {h && <Mind h={h} className="pl-1" />}
           {h && !live && <Count h={h} still={still} className="remote-in pl-1" />}
         </span>
         {h && live && (

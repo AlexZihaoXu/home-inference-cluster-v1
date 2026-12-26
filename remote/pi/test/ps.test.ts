@@ -5,6 +5,7 @@ import "./pi.ts";
 import type { Helper } from "../src/helpers.ts";
 import * as look from "../src/look.ts";
 import type { Program } from "../src/programs.ts";
+import { result } from "../src/tell.ts";
 const { psView } = await import("../src/ps.ts");
 
 const now = Date.now();
@@ -61,4 +62,12 @@ test("/ps has both, the newest that is at work first; opened it shows the steps,
   view.handleInput("cancel");
   view.handleInput("cancel");
   expect(closed).toBe(true);
+});
+
+test("with what thinks in it, and how fast one of ours writes; the model isn't told", () => {
+  const mind = { model: "Nano", level: "high", ours: true as const };
+  expect(text(look.agentResult(look.drawn(helper({ mind, speed: 62 })), false, ""))).toEndWith("\n  a1: Nano (high), 4 steps, 42 s, 51k tokens, 62 tok/s");
+  expect(text(look.agentResult(look.drawn(over({ state: "done", mind: { model: "far" } })), false, "x"))).toBe("✓ Done: far, 4 steps, 42 s, 51k tokens (a1)");
+  expect(text(look.agentResult(look.drawn(helper({ state: "waiting", mind })), false, ""))).toBe("○ Waits for its turn\n  a1: Nano (high)");
+  expect(result(over({ state: "done", answer: "x", mind, speed: 62 }))).not.toContain("Nano");
 });

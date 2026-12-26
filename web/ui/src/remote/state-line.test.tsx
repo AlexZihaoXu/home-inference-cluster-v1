@@ -17,6 +17,17 @@ test("in this order: what pi does, the model, what the server draws, how hot it 
   expect(html(at(load()))).toContain('aria-label="1 of 4 slots in use"');
 });
 
+test("how fast a reply is written stands before that, and heat is seen", () => {
+  expect(text(at(load({ speed: 62 })))).toContain("|62 tok/s|450 W|78°C|");
+  const heat = (temp: number) => /data-heat="(\w+)"/.exec(html(at(load({ temp }))))?.[1];
+  expect([85, 86, 90, 91].map(heat)).toEqual([undefined, "warm", "warm", "hot"]);
+});
+
+test("how full the context is: yellow from 75% on, red from 90% on", () => {
+  const full = (used: number) => /data-full="(\w+)"/.exec(html(follow(EMPTY, [{ ...facts, context: { used, size: 200_000 } } as SessionEvent])))?.[1];
+  expect([0, 149_999, 150_000, 179_999, 180_000, 250_000].map(full)).toEqual([undefined, undefined, "much", "much", "nearly", "nearly"]);
+});
+
 test("a bar for each slot", () => {
   const of = (requests: number, waiting = 0) => bars(at(load({ requests, waiting })));
   expect([of(0), of(1), of(4)]).toEqual(["empty empty empty empty", "free empty empty empty", "full full full full"]);

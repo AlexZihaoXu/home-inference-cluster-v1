@@ -1,12 +1,12 @@
 // A workflow as it's kept: what it's about, its helpers, and what happened. workflow.ts runs it; tell.ts, look.ts and follow.ts say how
 // far it is. Its tree is phase > parallel or pipeline > item > helper, as the script called them (sandbox.ts says where a call stands).
 
-import { tokensOf, workedFor, type Helper } from "./helpers.ts";
+import { tokensOf, workedFor, type Helper, type Mind } from "./helpers.ts";
 import { oneLine, sizeOf, type FlowCount, type FlowNow, type TreeNode } from "./protocol.ts";
 import type { Place } from "./sandbox.ts";
 
 /** One helper of a workflow, also after helpers.ts has forgotten it. */
-export interface Part { /** In the tree. */ node: string; step?: number; label: string; state: Helper["state"]; id?: string; helper?: Helper | undefined; steps: number; ms: number; tokens: number; error?: string }
+export interface Part { /** In the tree. */ node: string; step?: number; label: string; state: Helper["state"]; id?: string; helper?: Helper | undefined; steps: number; ms: number; tokens: number; mind?: Mind | undefined; speed?: number | undefined; error?: string }
 /** A branch of the tree, with what is below it in the order of the script. `n`: how many parts it was given; `steps`: of a pipeline; `step`: which one of them an
  * item is at, or something below it belongs to; `index`: which item; `error`: why it gave null. */
 export interface Branch { node: string; kind: "phase" | "parallel" | "pipeline" | "item"; title: string; n?: number; steps?: number; step?: number; index?: number; error?: string; below: (Branch | Part)[] }
@@ -33,7 +33,7 @@ export const isFlow = (x: object): x is Flow => "parts" in x;
 export const flowOver = (f: Pick<Flow, "state">): boolean => f.state !== "running" && f.state !== "stopping";
 
 /** One of its helpers right now. */
-export const partNow = (p: Part): Part => (p.helper ? { ...p, state: p.helper.state, steps: p.helper.steps, ms: workedFor(p.helper), tokens: tokensOf(p.helper) } : p);
+export const partNow = (p: Part): Part => (p.helper ? { ...p, state: p.helper.state, steps: p.helper.steps, ms: workedFor(p.helper), tokens: tokensOf(p.helper), mind: p.helper.mind ?? p.mind, speed: p.helper.speed } : p);
 const count = (parts: readonly Part[]): FlowCount => {
   const all = parts.map((p) => partNow(p).state), n = (...s: string[]) => all.filter((x) => s.includes(x)).length;
   return { total: all.length, done: n("done"), failed: n("failed", "stopped"), running: n("running", "stopping"), waiting: n("waiting") };
@@ -108,7 +108,7 @@ export function treeOf(f: Flow, line: (s: string) => string = (s) => oneLine(s),
         const up = parent === undefined ? {} : { parent }, step = x.step ? { step: x.step } : {};
         if (isPart(x)) {
           const p = partNow(x), now = p.helper?.now;
-          out.push({ id: p.node, ...up, kind: "helper", title: line(p.label), state: p.state, ...(p.id ? { helper: p.id } : {}), ...step, ...(p.state === "waiting" ? {} : { ms: Math.max(0, p.ms), steps: p.steps, tokens: p.tokens }), ...(now ? { now: { tool: now.tool, what: line(now.what || now.name) } } : {}), ...(p.error ? { error: line(p.error) } : {}) });
+          out.push({ id: p.node, ...up, kind: "helper", title: line(p.label), state: p.state, ...(p.id ? { helper: p.id } : {}), ...step, ...(p.state === "waiting" ? {} : { ms: Math.max(0, p.ms), steps: p.steps, tokens: p.tokens, ...(p.speed ? { speed: p.speed } : {}) }), ...(p.mind ? { model: p.mind.model, ...(p.mind.level ? { level: p.mind.level } : {}) } : {}), ...(now ? { now: { tool: now.tool, what: line(now.what || now.name) } } : {}), ...(p.error ? { error: line(p.error) } : {}) });
           continue;
         }
         if (gone.has(x)) continue;

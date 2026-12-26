@@ -459,8 +459,8 @@ describe("replies", () => {
     const page = await ada.page(id);
     await until(() => page.of("agents").length);
     const [first, second] = page.of("agents")[0]!.list;
-    expect(first).toEqual({ id: "a1", name: "reviewer", task: "Read the secret plan", state: "running", ms: expect.any(Number), steps: 0, tokens: 0, call: "i7" });
-    expect(second).toEqual({ id: "a2", task: "Wait", state: "waiting", ms: 0, steps: 0, tokens: 0 });
+    expect(first).toEqual({ id: "a1", name: "reviewer", task: "Read the secret plan", state: "running", ms: expect.any(Number), steps: 0, tokens: 0, model: "Example Nano", level: "high", call: "i7" });
+    expect(second).toEqual({ id: "a2", task: "Wait", state: "waiting", ms: 0, steps: 0, tokens: 0, model: "Example Nano", level: "high" });
 
     const look = await ada.agent(id, "a1");
     await until(() => look.of("agent").length);
@@ -1449,6 +1449,9 @@ describe("what pi says of helpers", () => {
     for (const v of [undefined, null, "x", { length: 3 }]) expect(agents(v)).toEqual([]);
     const many = agents(Array.from({ length: 80 }, (_, i) => ({ id: `a${i}`, state: "done" })));
     expect([many.length, many[0]!.id, many.at(-1)!.id]).toEqual([HELPERS.list, "a30", "a79"]);
+    const mind = { model: `Nano\n${"x".repeat(90)}`, level: "high", speed: 62 }, seen = { model: `Nano ${"x".repeat(90)}`.slice(0, 60), level: "high", speed: 62 };
+    expect(clean(agents([{ ...ok, ...mind }, { id: "a2", state: "done", model: 5, level: {}, speed: "62" }]))).toEqual([{ id: "a1", ...bare, ...seen }, { id: "a2", ...bare }]);
+    expect(clean(tree([{ id: "h", kind: "helper", state: "done", title: "h", ...mind }, { id: "i", kind: "item", state: "done", title: "i", ...mind }])!.tree)).toEqual([{ id: "h", kind: "helper", title: "h", state: "done", ...seen }, { id: "i", kind: "item", title: "i", state: "done" }]);
   });
   test("a workflow in the list: its phase and numbers, nothing else", () => {
     const [f, h] = clean(agents([{ id: "w1", state: "running", flow: { phase: "a\nb", total: 12, done: "4", failed: -1, running: 3, waiting: 1e9, x: 1 } }, { id: "a1", state: "done", workflow: "w1", flow: "x" }]));
@@ -1485,7 +1488,7 @@ describe("what pi says of helpers", () => {
 });
 
 describe("how the node is doing", () => {
-  const load = (o: Partial<Load> = {}): Load => ({ state: "ready", slots: 4, requests: 1, waiting: 0, watts: 310, temp: 78, ...o });
+  const load = (o: Partial<Load> = {}): Load => ({ state: "ready", slots: 4, requests: 1, waiting: 0, speed: 62, watts: 310, temp: 78, ...o });
   const heard = (p: FakePi) => p.got.filter((m) => m.t === "server");
   /** Its node is as `now` says. */
   const played = (s: Site) => {
@@ -1598,7 +1601,7 @@ describe("how the node is doing", () => {
       expect(node.asked - a).toBe(node.rounds - r);
       await Bun.sleep(350);
       expect(one.events).toHaveLength(1);
-      node.now = load({ state: "offline", slots: null, requests: null, waiting: null, watts: null, temp: null });
+      node.now = load({ state: "offline", slots: null, requests: null, waiting: null, speed: null, watts: null, temp: null });
       await until(() => one.of("server").length === 2);
       pi.leave();
       one.close();
@@ -1626,7 +1629,7 @@ describe("how the node is doing", () => {
   });
 
   test("numbers of the node that this person's requests are at, without a word about whose they are", () => {
-    const node = (id: string, slots: number | null, running: number, waiting: number, slicing: number) => ({ id, slots, busy: { running, waiting }, queue: { turns: { slicing } }, name: `Secret ${id}` });
+    const node = (id: string, slots: number | null, running: number, waiting: number, slicing: number) => ({ id, slots, busy: { running, waiting }, queue: { turns: { slicing } }, tokensPerS: id === "a" ? 61.7 : null, name: `Secret ${id}` });
     const [a, b] = [node("a", 4, 4, 2, 2), node("b", null, 0, 0, 1)];
     let [watts, temp]: [number, number | null] = [313, 78.4];
     let looked = 0;
@@ -1635,9 +1638,14 @@ describe("how the node is doing", () => {
     const next = loads(pool, { wattsOf: (id) => (looked++, id === "a" ? watts : null), tempOf: (id) => (id === "a" ? temp : null) }, () => at);
     const round = (ms = 5000) => ((at += ms), next());
     let of = round();
-    const none = { slots: null, requests: null, waiting: null, watts: null, temp: null };
+    const none = { slots: null, requests: null, waiting: null, speed: null, watts: null, temp: null };
     expect([of("ada"), of("ada"), of("bob"), of("eve")]).toEqual([load({ requests: 6, waiting: 2 }), load({ requests: 6, waiting: 2 }), { ...none, state: "ready", requests: 0, waiting: 0 }, { ...none, state: null }]);
     expect(looked).toBe(2);
+    // Some went to the node another way: this queue doesn't know them, and yet some of them wait.
+    a.busy = { running: 4, waiting: 5 };
+    a.queue.turns.slicing = 0;
+    expect(round()("ada")).toMatchObject({ requests: 9, waiting: 5 });
+    [a.busy, a.queue.turns.slicing] = [{ running: 4, waiting: 2 }, 2];
     pool.trouble = "starting";
     expect(round()("eve")).toEqual({ ...none, state: "starting" });
     [watts, temp] = [317, 79.2]; // not clearly others

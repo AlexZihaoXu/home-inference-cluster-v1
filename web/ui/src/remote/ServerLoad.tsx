@@ -41,17 +41,21 @@ function Gliding({ n, unit }: { n: number; unit: string }) {
   return <span ref={el}>{`${first}${unit}`}</span>;
 }
 
+/** Above 85 °C it's orange, above 90 °C red, as in pi. */
+const heatOf = (temp: number) => (temp > 90 ? "hot" : temp > 85 ? "warm" : undefined);
+
 /** What has a `data-part` is left out first where there's no room (`data-fit` in StateLine.tsx, remote.css). */
 export function ServerLoad({ server }: { server: Load }) {
-  const { state, slots, requests, watts, temp } = server;
+  const { state, slots, requests, speed = null, watts, temp } = server;
   if (state === "offline") return <span className="remote-server text-(--wg-bad)">Model offline</span>;
   if (state === "starting") return <span className="remote-server text-(--wg-warn)">Model starting</span>;
   if (state !== "ready") return null;
   const waiting = server.waiting ?? 0;
   return (
     <span className="remote-server">
+      {speed !== null && <span data-part="speed" title="How fast one reply is written, on average"><Gliding n={speed} unit=" tok/s" /></span>}
       {watts !== null && <span data-part="watts" title="What the server draws from the wall"><Gliding n={watts} unit=" W" /></span>}
-      {temp !== null && <span data-part="temp" title="Hottest part of the graphics card"><Gliding n={temp} unit="°C" /></span>}
+      {temp !== null && <span data-part="temp" data-heat={heatOf(temp)} title="Hottest part of the graphics card"><Gliding n={temp} unit="°C" /></span>}
       {slots !== null && requests !== null && (
         <span className="flex items-center gap-1.5" role="img" aria-label={slotWords(slots, requests, waiting)} title={slotWords(slots, requests, waiting)}>
           <span className="remote-slots">{slotBars(slots, requests, waiting).map((tone, i) => <i key={i} data-tone={tone} />)}</span>

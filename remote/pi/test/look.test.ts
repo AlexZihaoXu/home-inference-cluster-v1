@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
+import "./pi.ts";
 import * as look from "../src/look.ts";
 import type { Program } from "../src/programs.ts";
 import type { Plan } from "../src/remove.ts";
 import type { Load } from "../src/protocol.ts";
+
+const { paint } = await import("../src/view.ts");
 
 const host = "chat.example.com", url = `https://${host}/code/dUDzGUggKDViMcoH`;
 const plan: Plan = {
@@ -47,6 +50,12 @@ test("how the server is doing: green what is in use, yellow with none free, and 
     "450 W  78°C  ▌▌▌▌ 0/4 slots", "450 W  78°C  ▌▌▌▌ 4/4 slots", "450 W  78°C  ▌▌▌▌ 6/4 slots (time slicing)", "450 W  78°C  ▌▌▌▌ 3/4 slots (time slicing)", "450 W  78°C  12/9 slots (time slicing)"]);
   // What goes when there's no room, one after the other.
   expect(forms({ slots: 4, requests: 6, waiting: 2, watts: 95, temp: 8 })).toEqual([" 95 W   8°C  ▌▌▌▌ 6/4 slots (time slicing)", " 95 W   8°C  ▌▌▌▌ 6/4 slots", " 95 W   8°C  ▌▌▌▌ 6/4", " 95 W  ▌▌▌▌ 6/4", "▌▌▌▌ 6/4"]);
+  expect(forms({ slots: 4, requests: 1, waiting: 1, speed: 62, watts: 450, temp: 78 })).toEqual([" 62 tok/s  450 W  78°C  ▌▌▌▌ 1/4 slots (time slicing)", " 62 tok/s  450 W  78°C  ▌▌▌▌ 1/4 slots", " 62 tok/s  450 W  78°C  ▌▌▌▌ 1/4", "450 W  78°C  ▌▌▌▌ 1/4", "450 W  ▌▌▌▌ 1/4", "▌▌▌▌ 1/4"]);
+  // Hot is seen: orange above 85, red above 90.
+  const heat = (temp: number) => look.server({ slots: 4, requests: 0, watts: 450, temp })[0]!.find((p) => p.text.includes("°C"))!;
+  expect([85, 86, 90, 91].map((n) => heat(n).role)).toEqual(["dim", "orange", "orange", "error"]);
+  expect(look.server({ watts: 450, temp: 88 })[0]).toEqual([{ role: "dim", text: "450 W  " }, { role: "orange", text: "88°C" }]);
+  expect(paint({ fg: (c, t) => `<${c}>${t}`, bold: (t) => t }, [{ role: "orange", text: "88°C" }, { role: "error", text: "x" }])).toBe("\u001b[38;5;208m88°C\u001b[39m<error>x");
   expect([forms({ watts: 50, temp: 40 }), forms({ temp: 40 }), forms({}), forms({ slots: 2, requests: 0 })]).toEqual([[" 50 W  40°C", " 50 W"], ["40°C"], [], ["▌▌ 0/2 slots", "▌▌ 0/2"]]);
   expect([look.server({ state: "offline" }), look.server({ state: "starting", slots: 4, requests: 1, watts: 50 })]).toEqual([[[{ role: "error", text: "model offline" }]], [[{ role: "warning", text: "model starting" }]]]);
 });
@@ -74,4 +83,12 @@ test("who can use pi is said where it matters", () => {
   expect(dialog(true)).toContain("Whoever is signed in to HIC as you can use pi here.");
   expect(dialog(true)).toContain(`${host}, 32 ms away`);
   expect(dialog(false)).not.toContain("Whoever");
+});
+
+test("/hic: how many helpers work at once, and the question for another number", () => {
+  const d = look.hicDialog({ provider: host, shared: false, up: false, pages: 0, ms: undefined, helpers: 3 });
+  expect([look.plainText(d.body).split("\n").at(-1), d.choices.map((c) => c.value)]).toEqual(["Helpers       3 work at once", ["share", "helpers", "remove"]]);
+  expect(look.hicDialog({ provider: host, shared: false, up: false, pages: 0, ms: undefined }).choices.map((c) => c.value)).toEqual(["share", "remove"]);
+  expect(look.helpersDialog(6, 8).choices.map((c) => c.label)).toEqual(["1", "2", "3 (usual)", "4", "5", "6 (now)", "7", "8"]);
+  expect([look.helpersSet(6), look.helpersSet(1), look.helpersNumber(8)].map(look.plainText)).toEqual(["✓ 6 helpers work at once now\n  Change it with /hic helpers", "✓ 1 helper works at once now\n  Change it with /hic helpers", "✗ Choose a number from 1 to 8, such as /hic helpers 6"]);
 });

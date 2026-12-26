@@ -1,18 +1,18 @@
 # Helpers (subagents)
 
 For pi with the package `hic` (1.15.0 and newer), whether a session is shared with HIC or not. pi can give a piece of work to a helper: another
-agent with a fresh context, which works on its own and gives back only its answer. A search through hundreds of files then costs the main
+agent, mostly with a fresh context, which works on its own and gives back only its answer. A search through hundreds of files then costs the main
 conversation a few lines instead of all that was read.
 
 You don't have to do anything: pi uses helpers when they fit, for wide searches and for work that has independent parts. You can also ask for
 it: "use three helpers to look through the logs of these services".
 
-- **In the conversation** a helper has one or two lines: what it's doing now, its steps, time and tokens. `ctrl+o` opens its last steps and its
-  whole answer.
+- **In the conversation** a helper has one or two lines: what it's doing now, its model and level of thinking, its steps, time and tokens, and with
+  one of HIC's models how many tokens a second it writes, on average. `ctrl+o` opens its last steps and its whole answer.
 - **`/ps`** lists the helpers beside the commands in the background. Enter shows what one did, `x` twice stops it, `m` writes to it. While some work, the status line
   has `2 running`.
 - **On HIC's Code page,** in a shared session: the same, live ([remote-sessions.md](remote-sessions.md)).
-- **3 work at once,** the rest wait for their turn, in order. Up to 20 can work or wait.
+- **3 work at once,** the rest wait for their turn, in order. [You can change that number](#at-once). Up to 20 can work or wait.
 - **In the background,** if pi wants to go on meanwhile: it's told when a helper is done, as with a command.
 - **Writing a message** while pi waits for a helper lets go of it, so pi reads your message at once. The helper goes on in the background.
 - **Esc** stops the helper that pi waits for. Those in the background go on; stop them in `/ps`, or tell pi.
@@ -23,13 +23,45 @@ it: "use three helpers to look through the logs of these services".
 - **When pi closes,** also with `/new` and `/resume`, all are stopped and what they knew is gone. Open the session again and it says which ones.
 - **What they use** is in pi's totals (`/session`, and the line at the bottom).
 
+<a id="at-once"></a>
+## How many work at once
+
+3, unless you change it. In pi:
+
+```
+/hic helpers 6
+```
+
+- **From 1 to 8.** `/hic helpers` without a number lets you choose from a list, and `/hic` shows which one it is now.
+- **It counts right away** and for all sessions on this computer, those that are open too. Helpers that wait begin at once; with a smaller number nobody is
+  stopped, fewer begin.
+- **It stays** when pi closes and when the package is updated. It's in `~/.pi/agent/hic/state.json`, where you can also write it by hand:
+  `"helpers": { "at_once": 6 }`. Without it, it's 3.
+- **For one [workflow](workflows.md) only,** say it in your message ("at least 6 in parallel"). Your setting stays as it is.
+
+More at once isn't faster by itself: they share the graphics cards, so each one writes more slowly, and with more requests than the server has slots they
+take turns. It helps most when helpers spend their time on commands and searches, or use another provider's model. 8 is the most because one API key can have 10
+requests at the same time, and pi needs one for itself. Two pi sessions with 8 helpers each can go over that; the server then refuses some, and pi tries again.
+
+## Fresh, or a branch of the conversation
+
+pi chooses for each helper (from 1.21.0), also in a [workflow](workflows.md), and you can ask for either:
+
+- **Fresh:** it knows nothing but its task. pi can give it a system prompt of its own, which says who it is: a strict judge, a new user, a character in a story. It takes the place of pi's prompt; your `AGENTS.md` still holds.
+- **A branch:** it begins with the whole conversation up to now, all that was read and said, and goes on from there with one task. "Branch off two helpers that each try one of these ways."
+
+A branch needs no long explanation and starts quickly, as the server still knows the beginning. But it carries the whole conversation, and needs a slot that is as large. Of the large ones there are
+only a few: several branches of a long conversation mostly take turns, which makes all of them slower. Fresh helpers are small and really work side by side, and they look at things without what the conversation already believes.
+
+A branch has the same tools as the main session, in name: those that a helper may not use refuse. Its context may grow by 100,000 tokens (190,000 in all, if that is more) before it's summarized.
+
 ## What a helper can do
 
 A helper has the tools that the main session has at that moment, those of your other packages too, and calls each of them through the main session.
 
 - **What is blocked for pi is blocked for its helpers.** A package with permission rules sees each call of a helper as it sees pi's own, before it
   runs, and can refuse it or ask you. The question comes up in pi as always, also for a helper in the background.
-- It can't start helpers, commands in the background or monitors, publish artifacts, or ask you something.
+- It can't start helpers, commands in the background or monitors, change pi's to-do list, publish artifacts, or ask you something.
 - Its commands are ended after 10 minutes, unless it gives them another time.
 - It follows the same `AGENTS.md` files and has the same skills as the main session, except those of this package.
 - It uses the main session's model and level of thinking, unless its file or your request says otherwise. Its context is 190,000 tokens at
@@ -81,7 +113,7 @@ You look for things in code. Answer with file paths and line numbers, and no mor
   for, pi itself also notes which tools it called, and with what. The file goes away with the session.
 - **HIC** passes on what a helper is doing only while somebody looks, with passwords and keys hidden, and saves nothing of it. The steps in the
   conversation are handled as all others.
-- **`~/.pi/agent/hic/state.json`** has the project folders whose kinds you agreed to, as a path and a hash.
+- **`~/.pi/agent/hic/state.json`** has the project folders whose kinds you agreed to, as a path and a hash, and how many helpers work at once if you changed it.
 - When a command writes a lot, pi's `bash` puts all of it into a file in the system's temporary folder, as it does for pi itself.
 
 ## Good to know
@@ -91,4 +123,5 @@ You look for things in code. Answer with file paths and line numbers, and no mor
   pi-subagents, work beside it. When both want to wake pi at the same moment, only one does.
 - To turn helpers off: `"helpers": false` in `~/.pi/agent/hic/state.json`, then `/reload`.
 
-What the model knows of it is in the tool's description (`remote/pi/src/tell.ts`).
+What the model knows of it is in the tool's description (`remote/pi/src/tell.ts`) and in the skill `remote/pi/skills/helpers/`: when a helper is worth it, when a
+workflow is, and how to write a task. pi is told to read it before it uses one of the two tools for the first time.

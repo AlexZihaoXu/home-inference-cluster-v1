@@ -9,7 +9,9 @@ let last = 0;
 /** Never the same twice, as in life. */
 const now = () => (last = Math.max(last + 1, Date.now()));
 export class Memory {
-  entries: Json[] = [];
+  entries: Json[];
+  constructor(entries: Json[] = []) { this.entries = entries.filter((e) => e.type !== "session"); }
+  appendCustomMessageEntry(customType: string, content: string, display: boolean) { this.entries.push({ type: "custom_message", id: `e${this.entries.length + 1}`, timestamp: new Date().toISOString(), customType, content, display }); }
   getEntries() { return [...this.entries]; }
   add(message: Json) { this.entries.push({ type: "message", id: `e${this.entries.length + 1}`, timestamp: new Date().toISOString(), message: { timestamp: now(), ...message } }); }
 }
@@ -25,6 +27,7 @@ export class Pretend {
   steer(text: string, at: number) { this.told.push({ text, at }); }
   unsteer() { this.told = []; }
   reads(): string[] { const all = this.told; this.told = []; for (const { text, at } of all) { const m = { role: "user", content: [{ type: "text", text }], timestamp: at }; this.tell({ type: "message_start", message: m }); this.o.sessionManager.add(m); this.tell({ type: "message_end", message: m }); } return all.map((x) => x.text); }
+  get thinkingLevel() { return this.o.model?.reasoning ? this.o.thinkingLevel : "off"; }
   constructor(o: Json) { this.o = o; Pretend.all.push(this); }
   subscribe(f: (e: Json) => void) { this.heard.add(f); return () => this.heard.delete(f); }
   tell(e: Json) { for (const f of this.heard) f(e); }
@@ -76,7 +79,7 @@ mock.module("@earendil-works/pi-coding-agent", () => ({
   createCodemodeExtension: () => (pi: Json) => { pi.on("session_start", () => {}); pi.registerTool({ name: "codemode", execute: codemode.execute }); },
   parseFrontmatter: (t: string) => { const [, head, body] = /^---\n([^]*?)\n---\n?([^]*)$/.exec(t) ?? [, "", t]; return { frontmatter: (head ? Bun.YAML.parse(head!) : {}) ?? {}, body }; },
   SettingsManager: { inMemory: (s: Json) => s },
-  SessionManager: { inMemory: () => new Memory() },
+  SessionManager: { inMemory: (_cwd: string, _o: unknown, entries?: Json[]) => new Memory(entries) },
   ModelRuntime: { create: async () => ({ own: true }) },
   DefaultResourceLoader: class { o: Json; constructor(o: Json) { this.o = o; } async reload() { /* nothing to read */ } },
   createAgentSession: async (o: Json) => ({ session: new Pretend(o) }),

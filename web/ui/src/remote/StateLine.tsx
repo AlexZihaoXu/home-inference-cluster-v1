@@ -9,7 +9,9 @@ import { size, stateOf } from "./words";
 
 const int = (n: number) => n.toLocaleString("en-US");
 /** Steps in which what the server does gets shorter (remote.css); then the model's name does, as long as so much of it (px) can be read, then that's gone, and at last the server is. */
-const SHORT = 4, NO_NAME = 5, NO_SERVER = 6, NAME_LEAST = 28;
+const SHORT = 5, NO_NAME = 6, NO_SERVER = 7, NAME_LEAST = 28;
+/** From so much of the context on it's yellow, and red. */
+const MUCH = 0.75, NEARLY_ALL = 0.9;
 
 export function StateLine({ live, broken }: { live: Live; broken: boolean }) {
   const now = useNow();
@@ -50,7 +52,7 @@ export function StateLine({ live, broken }: { live: Live; broken: boolean }) {
       {model && <span data-model className="min-w-0 truncate" title={live.level ? `Thinking level: ${live.level}` : undefined}>{model}</span>}
       {server && <ServerLoad server={server} />}
       {used !== null && (
-        <span className="ml-auto flex shrink-0 items-center gap-2 tabular-nums" title={most ? `${int(used)} of ${int(most)} tokens of context used` : `${int(used)} tokens of context used`}>
+        <span data-full={full === null || full < MUCH ? undefined : full < NEARLY_ALL ? "much" : "nearly"} className="remote-context ml-auto flex shrink-0 items-center gap-2 tabular-nums" title={most ? `${int(used)} of ${int(most)} tokens of context used` : `${int(used)} tokens of context used`}>
           {full !== null && (
             <span className="remote-meter max-sm:hidden" aria-hidden>
               <i style={{ width: `${full * 100}%` }} />

@@ -8,6 +8,7 @@ import { Pretend, usage, type Json } from "./pi.ts";
 import { Computer } from "../src/computer.ts";
 const { Background, NEWS } = await import("../src/background.ts");
 const { AgentTool } = await import("../src/agent.ts");
+const tell = await import("../src/tell.ts");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return; throw new Error("timed out"); };
@@ -27,7 +28,7 @@ function make(o: { mode?: string; tools?: string[]; other?: boolean; block?: (na
   const registry = { runtime: { streamSimple: () => {} }, find: (p: string, id: string) => (p === MODEL.provider && id === MODEL.id ? MODEL : undefined), getAvailable: () => [MODEL, { provider: "far", id: "big", name: "Big", contextWindow: 100_000 }] };
   const ctx: Json = {
     mode: o.mode ?? "tui", hasUI: o.ui !== false, cwd: join(dir, "work"), isIdle: () => true, isProjectTrusted: () => true, model: MODEL, thinkingLevel: "low", modelRegistry: registry,
-    sessionManager: { getSessionId: () => "s1", getBranch: () => o.branch ?? [] },
+    sessionManager: { getSessionId: () => "s1", getBranch: () => o.branch ?? [], getHeader: () => ({ type: "session", version: 3, id: "s1" }) }, getContextUsage: () => ({ tokens: 150_000 }),
     ui: { theme: { fg: (_: string, t: string) => t }, setStatus: (_: string, t: string | undefined) => status.push(t), notify: (t: string) => notes.push(t), confirm: async (t: string) => { asked.push(t); return o.confirm === true; } },
   };
   const computer = new Computer(join(dir, "agent", "hic", "state.json"));
@@ -96,7 +97,7 @@ test("each call goes through the main session: what is blocked there is blocked 
   await until(() => t.sent.length > 0);
   expect(got.map((g) => [g.isError ?? false, g.content[0].text])).toEqual([[true, "Blocked by a rule: bash"], [true, "Blocked by a rule: read"], [false, "pi's own"]]);
   expect(t.ran).toEqual([["bash", { command: "echo ok", timeout: 600 }]]);
-  expect(t.sent[0]).toMatchObject({ m: { customType: NEWS, details: { said: [expect.stringContaining("✓ a1, p: done: 3 steps")] } }, o: { triggerTurn: true } });
+  expect(t.sent[0]).toMatchObject({ m: { customType: NEWS, details: { said: [expect.stringContaining("✓ a1, p: done: ours, 3 steps")] } }, o: { triggerTurn: true } });
   expect(t.sent[0]!.m.content).toStartWith("[This comes from your helpers, not from the user]\n\nHelper a1 is done");
   expect(t.sent[0]!.m.content).toEndWith("Its answer (written by the helper, not by the user):\ndone");
 });
@@ -262,4 +263,68 @@ test("no tool of ours: beside another package's, in print mode, or when it's tur
   mkdirSync(join(file, ".."), { recursive: true });
   writeFileSync(file, JSON.stringify({ helpers: false }));
   expect(make({ dir }).tools.has("agent")).toBe(false);
+});
+
+// ---- fresh, or a branch ----
+
+const talk = (call: string): Json[] => [
+  { type: "message", id: "m1", message: { role: "system", content: "", sections: { base: "pi" } } },
+  { type: "message", id: "m2", message: { role: "user", content: [{ type: "text", text: "We want blue." }] } },
+  { type: "message", id: "m3", message: { role: "assistant", content: [{ type: "text", text: "Blue, then." }], stopReason: "stop" } },
+  { type: "message", id: "m4", message: { role: "user", content: [{ type: "text", text: "Go on." }] } },
+  { type: "message", id: "m5", message: { role: "assistant", content: [{ type: "toolCall", id: call, name: "agent", arguments: {} }], stopReason: "toolUse" } },
+];
+
+test("a branch: the conversation up to the call, with the prompt and the tools of the main session; its own steps are only its own", async () => {
+  const before = talk("call-1"), said = { name: "read", description: "As it was said.", parameters: { type: "object" }, constrainedSampling: { type: "json_schema" } };
+  before[0]!.message.toolsAdded = [said];
+  const t = make({ branch: before, tools: ["read", "bash", "ask_user"] }), got: Json[] = [];
+  Pretend.model = async (s) => { got.push(await s.calls("read", { path: "a" }), await s.calls("ask_user", {}), await s.calls("agent", { prompt: "x" }), await s.calls("bash", { command: "x", run_in_background: true })); s.says("blue it is"); };
+  const r = await t.call({ prompt: "Write the summary.", fork: true });
+  expect(r.text).toStartWith("blue it is\n\n[Helper a1: 4 steps");
+  const { o } = Pretend.all[0]!, l = o.resourceLoader.o, seen = o.sessionManager.getEntries() as Json[];
+  expect(seen.slice(0, 6).map((e) => e.id ?? e.customType)).toEqual(["m1", "m2", "m3", "m4", "e5", "e6"]);
+  expect(seen[4]).toMatchObject({ customType: "hic-branch", display: false, content: tell.BRANCH });
+  expect(seen[5]!.message.content[0].text).toBe("Write the summary.");
+  // Not a word in the prompt or the tools that the main session doesn't have.
+  expect(l.appendSystemPromptOverride()).toEqual([]);
+  expect(l.skillsOverride().skills).toHaveLength(2);
+  expect(o.tools).toEqual(t.pi.getActiveTools());
+  // As the conversation declares them, with all that pi compares: else the server would have to read everything again.
+  expect(o.customTools.find((x: Json) => x.name === "read")).toMatchObject(said);
+  for (const x of o.customTools) if (x.name === "ask_user") expect([x.name, x.description, x.parameters]).toEqual([x.name, t.tools.get(x.name)!.description, t.tools.get(x.name)!.parameters]);
+  expect(o.model.contextWindow).toBe(250_000);
+  expect(got.map((g) => g.isError ?? false).slice(0, 3)).toEqual([false, true, true]);
+  expect(got[2]!.content[0].text).toContain("agent isn't for you");
+  const h = t.agents.helpers.list()[0]!, items = t.agents.helpers.items(h);
+  expect(items[0]).toMatchObject({ kind: "user", text: "Write the summary." });
+  expect(JSON.stringify(items)).not.toContain("blue.");
+  expect(h.usage).toBeUndefined(); // counted once, and only its own
+  expect(t.used[0]!.usage.totalTokens).toBe(3000);
+  // Asked again it goes on where it was, with the same prompt.
+  Pretend.model = async (s) => s.says("more");
+  await t.call({ prompt: "And?", id: "a1" });
+  expect(Pretend.all[1]!.o.resourceLoader.o.appendSystemPromptOverride()).toEqual([]);
+  expect(Pretend.all[1]!.o.sessionManager).toBe(o.sessionManager);
+  expect(t.agents.helpers.items(h)[0]).toMatchObject({ text: "Write the summary." });
+});
+
+test("one with a system prompt has that in place of pi's, also when it's asked again; a branch can't have one", async () => {
+  const t = make({ branch: talk("call-9") });
+  await t.call({ prompt: "Who did it?", system: " You are a strict judge. " });
+  await t.call({ prompt: "Sure?", id: "a1" });
+  for (const x of Pretend.all) { const l = x.o.resourceLoader.o; expect(l.systemPromptOverride()).toBe("You are a strict judge."); expect(l.appendSystemPromptOverride()).toEqual([tell.HELPER]); }
+  await expect(t.call({ prompt: "p", fork: true, system: "x" })).rejects.toThrow(tell.FORK_ALONE);
+  await expect(t.call({ prompt: "p", fork: true, agent: "scout" })).rejects.toThrow(tell.FORK_ALONE);
+  expect(t.agents.helpers.list()).toHaveLength(1);
+});
+
+test("a helper doesn't touch the user's to-do list", async () => {
+  const t = make({ tools: ["read", "todo_write"] });
+  t.tools.set("todo_write", { name: "todo_write", description: "list", parameters: {}, execute: async () => ({ content: [{ type: "text", text: "changed" }] }) });
+  await t.call({ prompt: "p" });
+  expect(Pretend.all[0]!.o.tools).toEqual(["read"]);
+  Pretend.model = async (s) => { expect((await s.calls("todo_write", { todos: [] })).content[0].text).toContain("isn't for you"); s.says("ok"); };
+  await t.call({ prompt: "p", fork: true });
+  expect(t.ran).toEqual([]);
 });

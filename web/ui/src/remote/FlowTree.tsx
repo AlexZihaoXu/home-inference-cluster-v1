@@ -16,6 +16,7 @@ import { runs } from "./running";
 import { What } from "./Steps";
 import type { Grown } from "./use-flow";
 import { useNow } from "./use-now";
+import { Mind } from "./HelperSteps";
 import { helperCount, helperWords, lastingExact, size } from "./words";
 
 /** As high as this, by what it is. */
@@ -167,6 +168,7 @@ const Row = memo(function Row({ r, height, tab, still, now, onPress }: { r: Flow
         <span className="flex min-w-0 items-baseline gap-1.5">
           <StepNumber t={t} />
           <span className={cn("flow-name", works && "text-foreground")}>{r.name}</span>
+          {helper && <Mind h={n} className="pl-1 text-inherit" />}
           {!helper && <BranchCount t={t} className="ml-auto pl-2 text-[13px]" />}
           {helper && n.state !== "waiting" && <span className="ml-auto shrink-0 pl-2 text-[13px] tabular-nums">{lastingExact(now ? now - n.began : n.ms)}</span>}
         </span>
@@ -188,7 +190,7 @@ function Does({ n }: { n: Twig["n"] }) {
           {what && n.now && <What item={{ kind: "tool", id: "", at: 0, state: "running", tool: n.now.tool, what }} />}
         </>
       )}
-      <span className="ml-auto shrink-0 pl-2">{[n.steps ? helperCount({ steps: n.steps }, null) : "", n.tokens ? `${size(n.tokens)} tokens` : ""].filter(Boolean).map((s, i) => <span key={i} className={i ? "flow-tokens" : undefined}>{i > 0 && ", "}{s}</span>)}</span>
+      <span className="ml-auto shrink-0 pl-2">{[n.steps ? helperCount({ steps: n.steps }, null) : "", n.tokens ? `${size(n.tokens)} tokens` : "", n.speed ? `${n.speed} tok/s` : ""].flatMap((s, i) => (s ? [{ s, i }] : [])).map(({ s, i }, at) => <span key={i} className={i === 1 ? "flow-tokens" : undefined}>{at > 0 && ", "}{s}</span>)}</span>
     </span>
   );
 }

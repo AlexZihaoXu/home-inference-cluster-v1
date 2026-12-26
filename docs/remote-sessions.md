@@ -55,7 +55,7 @@ pi says:
 | `item` | `item` | a new item, or a whole new state of one with the same `id` |
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
 | `programs` | `list [{id, command, state, ms, code, left, watched}]` | the commands in the background, all of them: when a page opens, and when one begins, ends or is over |
-| `agents` | `list [{id, name, task, state, ms, steps, tokens, now {tool, what}, background, call, workflow, flow}]` | pi's [helpers](#helpers) and [workflows](#workflows), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
+| `agents` | `list [{id, name, task, state, ms, steps, tokens, model, level, speed, now {tool, what}, background, call, workflow, flow}]` | pi's [helpers](#helpers) and [workflows](#workflows), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
 | `waits` | `list [{text, cut, files}]` | the messages from HIC that pi hasn't begun with, the last 20, `files` as names, since 1.14.0: when a page opens, and when one is added or read. So a page that is loaded anew still shows them |
 | `todos` | `list [{text, now, state}]`, `state: "open" \| "now" \| "done"` | the [to-do list](#to-do-list) that the model keeps, all of it, since 1.20.0: when a page opens (also an empty one), and on each change. `now`: the item in other words, for while it's at it |
@@ -186,7 +186,7 @@ yet), `empty` or `long`; the text is then in the box again. On its way to pi the
 that were stopped). Its helpers have its id as `workflow`; the strip and the list show the workflow in place of them. The step in the conversation (a `tool` item with the name `workflow`) finds it by `call`. It shows a small tree while it runs:
 of more than 6 beside each other only those at work, the others are counted. The panel has all of it, and a click on a helper opens its steps in front of the tree. The workflow can be stopped there, and each helper alone once it has begun.
 
-`tree` is a list of `{id, parent, kind, title, state, helper, step, steps, ms, tokens, now, error, count, n}` in the order of the script, parents before their children. `kind` is `phase`, `parallel` (all of its items at once), `pipeline` (each
+`tree` is a list of `{id, parent, kind, title, state, helper, step, steps, ms, tokens, model, level, speed, now, error, count, n}` in the order of the script, parents before their children. `kind` is `phase`, `parallel` (all of its items at once), `pipeline` (each
 item goes through the steps on its own), `item` or `helper`. `helper` is the id to look at or stop, once it has begun. `steps` of a `pipeline` is how many steps it has; `step` of its `item` the one it's at, and of what hangs on that item the one
 it belongs to. `count` are the helpers below a branch, also those that were left out, and `n` how many parts a group was given, also those that needed no helper. `error` of an `item`: the script went wrong there. An `item` with a single helper is
 shown as that helper, except in a pipeline of several steps. `items` has what the script said (`note`), its error and its result (`text`), which stand below the tree. An `id` stays the same, so nothing moves while states change.
@@ -237,13 +237,17 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 <a id="server"></a>
 **How the server is doing** stands in pi's own line below the editor as long as one of HIC's models is chosen, shared or not:
 
-    ~/shop (main) | RC ON: Fix the login (32ms)          450 W  78°C  ▌▌▌▌ 1/4 slots
+    ~/shop (main) | RC ON: Fix the login (32ms)    62 tok/s  450 W  78°C  ▌▌▌▌ 1/4 slots
     ↑156k ↓9.8k 18.7%/200k (auto)                                Example Nano • high
 
 - **Slots:** one mark for each, as so many requests can be written at once, then all requests there, running or waiting, and the slots. Those in use are green, the others gray. With none free they are yellow.
   Requests that have to take turns are red, from the left, and `(time slicing)` stands behind them. That can be so while slots are free, as not every slot is large enough for a long conversation:
-  `3/4 slots (time slicing)`. The queue itself says how many wait (`waiting`: `Turns.slicing` in `node-queue.ts`); it counts once it has lasted a second, and is still said 3 s afterwards. More than 8 slots are only counted.
+  `3/4 slots (time slicing)`. The queue itself says how many wait (`waiting`: `Turns.slicing` in `node-queue.ts`); it counts once it has lasted a second, and is still said 3 s afterwards. With more requests than slots those beyond
+  count as well, also when they reached the node without this server. More than 8 slots are only counted.
 - **Power and heat:** what the node draws from the wall ([electricity.md](electricity.md)), and the hottest of what its graphics cards say of themselves: memory, hotspot, edge.
+  The temperature is orange above 85 °C and red above 90 °C.
+- **Speed:** how fast one reply is written there, whoever it's for: the average of about the last 5,000 tokens, by the engine's own times, so without waiting and reading (`NodeQueue.tokensPerS`). Right after a start of the
+  server it's the node's own figure.
 - **No replies:** instead of all that it's `model offline` in red or `model starting` in yellow (`state`).
 - They are the numbers of the node that this person's requests are at, else of the one that the next would go to. Which one that is isn't said, nor whose the requests are or what they cost.
   With a model from elsewhere they say nothing about this session, so they aren't shown.
@@ -255,7 +259,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
   card's power jumps by 60 W and more from one sample to the next. The power is the average of the last 2 s on top of that, so a new load is fully there after about 2 s. It's in steps of 10 W; it and the temperature change only when they're clearly others. After 45 s without a word, or 5 s without a connection, nothing is shown, and never an error. The package takes only whole numbers that can be right.
 - **Numbers glide** to their new value in about half a second (`remote/pi/src/glide.ts`), drawn at most 30 times a second and only while one moves. So does the time that HIC takes to answer, and in `/ps` the tokens
   of helpers at work. The first value, and one after a break, is there at once. Slots and requests don't glide: there is no half request.
-- **Narrow:** first `(time slicing)` goes, then `slots`, the temperature, the power, how far HIC is, the end of the title, the beginning of the folder, and the marks. `RC ON` is always there.
+- **Narrow:** first `(time slicing)` goes, then `slots`, the speed, the temperature, the power, how far HIC is, the end of the title, the beginning of the folder, and the marks. `RC ON` is always there.
 - **HIC's models have their names** in the second line instead of their ids, as in pi's own list.
 - pi has no way for a package to write there. So the package changes what pi's own footer draws, and takes that back when the session ends or the package is loaded again (`remote/pi/src/footer.ts`). A line that
   isn't as expected stays as pi wrote it. If that is the first one, or another extension has its own footer there, all of it is a status after the others: `● RC ON: Fix the login (32ms)  450 W  78°C  ▌▌▌▌ 1/4 slots`.
@@ -277,6 +281,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - **How the server is doing** comes as `server`, with the fields that [pi gets](#server), when something changed: to an open page of a live session, as long as pi says that its model is one of HIC's (`own`; a package before
   1.19.0 doesn't, so nothing is shown). The line above the reply box has it between the model and the context, in the same order and with the same colors as pi's (`StateLine.tsx`, `ServerLoad.tsx`): `450 W  78°C`, a bar
   for each slot, `1/4 slots`. What the bars mean is there in words, too. Power and temperature glide, drawn at most 30 times a second too, but not for those who want less motion. Where there's little room it gets shorter in the same order, then the model's name does.
+  At the right end is how full the context is: the bar is blue, yellow from 75% on and red from 90% on; on a phone, without the bar, the numbers are yellow or red.
 - **The output of a command** is a stream of its own, so it ends with whoever looks: closing the page or the panel is enough. It also ends when pi's connection breaks
   off; the page asks again. Nothing of it or of the list is kept here: the server only knows how many run, while the session is live.
 - **The steps of a helper** are such a stream too, where each `agent {items, cut}` replaces what was there. That of a workflow has `tree` and `treeCut` too.

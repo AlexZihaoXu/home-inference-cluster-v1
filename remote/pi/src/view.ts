@@ -15,7 +15,9 @@ const MARK = 2;
 /** As much room a table's second column needs, or it goes under the first. */
 const VALUE = 20;
 
-export const paint = (theme: Theme, parts: readonly Part[]) => parts.map((p) => theme.fg(p.role, p.bold ? theme.bold(p.text) : p.text)).join("");
+/** pi's themes have no orange. This one of the 256 colors is in every terminal, and can be read on dark and on light. */
+const ORANGE = "\x1b[38;5;208m", PLAIN = "\x1b[39m";
+export const paint = (theme: Theme, parts: readonly Part[]) => parts.map((p) => { const text = p.bold ? theme.bold(p.text) : p.text; return p.role === "orange" ? `${ORANGE}${text}${PLAIN}` : theme.fg(p.role, text); }).join("");
 
 /** `pad` is the free column on the left that everything in pi has; without `marks` there's no room for them. */
 export function draw(block: Block, width: number, theme: Theme, pad = 1, marks = true): string[] {

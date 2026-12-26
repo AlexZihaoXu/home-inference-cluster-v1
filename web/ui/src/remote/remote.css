@@ -60,11 +60,26 @@
 
 /* ---- the foot ---- */
 .remote-meter { flex-shrink: 0; width: 56px; height: 4px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 12%, transparent); }
-.remote-meter > i { display: block; height: 100%; border-radius: inherit; background: var(--ring); transition: width 400ms ease-out; }
+.remote-meter > i { display: block; height: 100%; border-radius: inherit; background: #4a8ddc; transition: width 400ms ease-out, background-color 300ms ease-out; }
+[data-full="much"] > .remote-meter > i { background: var(--wg-warn-fill); }
+[data-full="nearly"] > .remote-meter > i { background: var(--wg-bad-fill); }
+/* Without room for the bar the numbers have its color. */
+@media (max-width: 639px) {
+  .remote-context[data-full="much"] { color: #b45309; }
+  .remote-context[data-full="nearly"] { color: #c62828; }
+  .dark .remote-context[data-full="much"] { color: #ff9a3d; }
+  .dark .remote-context[data-full="nearly"] { color: #ff5f57; }
+}
 /* How the server is doing. The numbers have a fixed width, so nothing moves as they change. */
 .remote-server { display: flex; flex-shrink: 0; align-items: center; gap: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.remote-server > [data-part="speed"] { min-width: 8ch; text-align: right; }
 .remote-server > [data-part="watts"] { min-width: 5ch; text-align: right; }
 .remote-server > [data-part="temp"] { min-width: 4ch; text-align: right; }
+.remote-server > [data-part="temp"] { transition: color 300ms ease-out; }
+.remote-server > [data-heat="warm"] { color: #b45309; }
+.remote-server > [data-heat="hot"] { color: #c62828; }
+.dark .remote-server > [data-heat="warm"] { color: #ff9a3d; }
+.dark .remote-server > [data-heat="hot"] { color: #ff5f57; }
 .remote-slots { display: flex; gap: 2px; }
 .remote-slots > i { width: 4px; height: 11px; border-radius: 1px; background: color-mix(in srgb, var(--foreground) 18%, transparent); }
 .remote-slots > [data-tone="free"] { background: var(--wg-good-fill); }
@@ -73,10 +88,11 @@
 /* Where there's little room (StateLine.tsx) the least important goes first. */
 [data-fit]:not([data-fit="0"]) [data-part="slicing"],
 [data-fit]:not([data-fit="0"], [data-fit="1"]) [data-part="slots"],
-:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) [data-part="temp"],
-:is([data-fit="4"], [data-fit="5"]) [data-part="watts"],
-[data-fit="5"] [data-model],
-[data-fit="6"] .remote-server { display: none; }
+:is([data-fit="3"], [data-fit="4"], [data-fit="5"], [data-fit="6"]) [data-part="speed"],
+:is([data-fit="4"], [data-fit="5"], [data-fit="6"]) [data-part="temp"],
+:is([data-fit="5"], [data-fit="6"]) [data-part="watts"],
+[data-fit="6"] [data-model],
+[data-fit="7"] .remote-server { display: none; }
 .remote-in { animation: remote-in 220ms ease-out; }
 @keyframes remote-in { from { opacity: 0; } }
 

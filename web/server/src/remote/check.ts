@@ -108,11 +108,13 @@ export const agents = (v: unknown): Json[] => {
     seen.add(name);
     const { name: kind, task, ms, steps, tokens, background, call, workflow, flow } = h as Json;
     return [{
-      id: name, name: line(kind, 60) || undefined, task: line(task, 200) ?? "", state, ms: number(ms) ?? 0, steps: number(steps) ?? 0, tokens: number(tokens) ?? 0,
+      id: name, name: line(kind, 60) || undefined, task: line(task, 200) ?? "", state, ms: number(ms) ?? 0, steps: number(steps) ?? 0, tokens: number(tokens) ?? 0, ...mind(h as Json),
       now: step((h as Json).now), background: background === true || undefined, call: id(call), workflow: id(workflow, 40), flow: isObject(flow) ? flowOf(flow) : undefined,
     }];
   });
 };
+/** What thinks in one, how much, and how many tokens a second it writes. */
+const mind = (h: Json) => ({ model: line(h.model, 60) || undefined, level: line(h.level, 20) || undefined, speed: number(h.speed) || undefined });
 /** What one does right now. */
 const step = (v: unknown) => {
   const tool = isObject(v) ? oneOf(v.tool, TOOLS) : undefined;
@@ -138,7 +140,7 @@ export function tree(v: unknown): { tree: Json[]; treeCut?: true } | undefined {
     if (name === undefined || !kind || !state || levels.has(name) || above === undefined || above >= TREE.levels) continue;
     const node = {
       id: name, parent: n.parent, kind, title: line(n.title, 200) ?? "", state, helper: kind === "helper" ? id(n.helper, 40) : undefined, step: number(n.step) || undefined,
-      ms: number(n.ms), steps: number(n.steps), tokens: number(n.tokens), now: step(n.now), error: line(n.error, 200) || undefined,
+      ms: number(n.ms), steps: number(n.steps), tokens: number(n.tokens), ...(kind === "helper" ? mind(n) : {}), now: step(n.now), error: line(n.error, 200) || undefined,
       count: kind !== "helper" && isObject(n.count) ? counts(n.count) : undefined, n: kind === "parallel" || kind === "pipeline" ? number(n.n) : undefined,
     };
     bytes += Buffer.byteLength(JSON.stringify(node)) + 1;

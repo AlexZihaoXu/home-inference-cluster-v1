@@ -20,8 +20,8 @@ export type ItemOf<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 /** A command in the background. `ms`: how long it runs, or ran. `time`: its time was up. `left`: another command left it behind. `watched`: pi has a monitor on it. */
 export interface Listed { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean; watched?: boolean }
 
-/** A helper: another agent with a context of its own, at work on one task. `name`: which kind, from an agent file. `waiting`: for its turn, as only a few run at once. `now`: its step at the moment. `ms`: how long it works, or worked. `tokens`: all it read and wrote. `call`: the item of the step that started it. */
-export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; now?: { tool: ToolKind; what: string }; background?: true; call?: string; /** The workflow that it belongs to. */ workflow?: string; /** This is a workflow itself, "w1", in the same list: `task` is what it's about, `steps` how many of its helpers are over. */ flow?: FlowNow }
+/** A helper: another agent with a context of its own, at work on one task. `name`: which kind, from an agent file. `waiting`: for its turn, as only a few run at once. `now`: its step at the moment. `ms`: how long it works, or worked. `tokens`: all it read and wrote. `model`, `level`: what thinks in it, and how much. `speed`: tokens a second that it writes, of HIC's models. `call`: the item of the step that started it. */
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: ToolKind; what: string }; background?: true; call?: string; /** The workflow that it belongs to. */ workflow?: string; /** This is a workflow itself, "w1", in the same list: `task` is what it's about, `steps` how many of its helpers are over. */ flow?: FlowNow }
 /** How far a workflow is: its phase, and its helpers so far. `failed`: also those that were stopped. */
 export interface FlowNow { phase?: string; total: number; done: number; failed: number; running: number; waiting: number }
 
@@ -30,7 +30,7 @@ export interface FlowNow { phase?: string; total: number; done: number; failed: 
  * below it belongs to, from 1. */
 export interface TreeNode {
   id: string; parent?: string; kind: "phase" | "parallel" | "pipeline" | "item" | "helper"; title: string; state: Helper["state"];
-  helper?: string; step?: number; ms?: number; steps?: number; tokens?: number; now?: { tool: ToolKind; what: string }; error?: string; count?: FlowCount; n?: number;
+  helper?: string; step?: number; ms?: number; steps?: number; tokens?: number; model?: string; level?: string; speed?: number; now?: { tool: ToolKind; what: string }; error?: string; count?: FlowCount; n?: number;
 }
 export type FlowCount = Omit<FlowNow, "phase">;
 
@@ -46,13 +46,13 @@ export interface Facts { model: string; level: string; context: { used: number; 
 
 /** How the server is doing, as far as it's known. `state`: its model can't write now. `requests`: all that run or wait there. `waiting`: those of them
  * that take turns, which can be some while slots are free, as not every slot is large enough for every conversation. `temp`: °C, of the hottest part of its graphics cards. */
-export interface Load { state?: "starting" | "offline"; slots?: number; requests?: number; waiting?: number; watts?: number | undefined; temp?: number | undefined }
+export interface Load { state?: "starting" | "offline"; slots?: number; requests?: number; waiting?: number; speed?: number | undefined; watts?: number | undefined; temp?: number | undefined }
 /** From what the server says, only what makes sense. */
 export function loadOf(m: Record<string, unknown>): Load | undefined {
   if (m.state === "starting" || m.state === "offline") return { state: m.state };
   const whole = (v: unknown, from: number, to: number) => (typeof v === "number" && Number.isInteger(v) && v >= from && v <= to ? v : undefined);
-  const slots = whole(m.slots, 1, 999), requests = whole(m.requests, 0, 9999), waiting = whole(m.waiting, 1, 9999), watts = whole(m.watts, 0, 99_999), temp = whole(m.temp, 1, 199);
-  const l: Load = { ...(slots !== undefined && requests !== undefined ? { slots, requests, ...(waiting !== undefined ? { waiting } : {}) } : {}), ...(watts !== undefined ? { watts } : {}), ...(temp !== undefined ? { temp } : {}) };
+  const slots = whole(m.slots, 1, 999), requests = whole(m.requests, 0, 9999), waiting = whole(m.waiting, 1, 9999), speed = whole(m.speed, 1, 9999), watts = whole(m.watts, 0, 99_999), temp = whole(m.temp, 1, 199);
+  const l: Load = { ...(slots !== undefined && requests !== undefined ? { slots, requests, ...(waiting !== undefined ? { waiting } : {}) } : {}), ...(speed !== undefined ? { speed } : {}), ...(watts !== undefined ? { watts } : {}), ...(temp !== undefined ? { temp } : {}) };
   return Object.keys(l).length > 0 ? l : undefined;
 }
 

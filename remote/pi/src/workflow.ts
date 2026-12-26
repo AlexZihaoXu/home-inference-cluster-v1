@@ -11,9 +11,9 @@ import type { AgentTool, Caller } from "./agent.ts";
 import { NEWS, type Post, type Said } from "./background.ts";
 import type { Computer } from "./computer.ts";
 import { copyOf, flowFrom, flowOver, Tree, treeOf, type Flow, type FlowCopy, type Part } from "./flows.ts";
-import { AT_ONCE, isOver, tokensOf, type Helper } from "./helpers.ts";
+import { isOver, MOST_AT_ONCE, tokensOf, type Helper } from "./helpers.ts";
 import { seal } from "./feed.ts";
-import { titleOf, type Entry } from "./items.ts";
+import { textOf, titleOf, type Entry } from "./items.ts";
 import * as look from "./look.ts";
 import { oneLine, sizeOf, type Item } from "./protocol.ts";
 import { ARGS, capture, check, run, SCRIPT, type Asked, type Codemode, type Note, type Outcome } from "./sandbox.ts";
@@ -39,6 +39,7 @@ const COPY = "hic-workflow";
 
 type Json = Record<string, any>;
 type Result = { content: { type: "text"; text: string }[]; details?: unknown; isError?: boolean };
+const words = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
 const record = (v: unknown): Json => (v !== null && typeof v === "object" ? (v as Json) : {});
 
 /** What goes over /reload. */
@@ -60,7 +61,7 @@ export interface WorkflowOptions {
 }
 /** What one of its helpers did. */
 export interface Kept { id: string; items: Item[]; bytes: number }
-interface Work { f: Flow; stop: AbortController; over: Promise<void>; begun: Promise<void>; /** Ends one of its helpers, by its node. */ parts: Map<string, () => void> }
+interface Work { f: Flow; stop: AbortController; over: Promise<void>; begun: Promise<void>; /** Ends one of its helpers, by its node. */ parts: Map<string, () => void>; /** Those begin that may now, when more may work than before. */ more: () => void }
 
 export class WorkflowTool {
   /** This pi has the tool, and it's ours. */
@@ -71,6 +72,7 @@ export class WorkflowTool {
   private count = 0;
   private kept = new Map<string, Kept>();
   private work: Work | undefined;
+  private readonly before = new WeakMap<Flow, readonly Json[]>();
   private session = "";
   private tool: Codemode | undefined;
   /** The one whose thread can't be ended. */
@@ -158,6 +160,8 @@ export class WorkflowTool {
     if (this.on) this.pi.sendMessage({ customType: NEWS, content: tell.flowByUser(f), display: true, details: { said: [look.flowSaid(f)], ids: [f.id] } satisfies Said }, { triggerTurn: false });
     return true;
   }
+  /** The user chose how many helpers may work at once. */
+  more(): void { if (this.running) this.work?.more(); }
   async stopAll(): Promise<void> { if (this.running) await this.end(this.running, "closed"); }
 
   // ---- the tool ----
@@ -189,7 +193,8 @@ export class WorkflowTool {
     if (script.length > SCRIPT || (JSON.stringify(a.args ?? null) ?? "").length > ARGS) throw new Error("script or args is too long. Helpers can read files: give them paths instead of contents.");
     if (now) throw new Error(tell.oneFlow(now));
     if (this.stuck) throw new Error(tell.stuckFlow(this.stuck));
-    const work = this.start(call, script, a.args, c), { f } = work, stop = () => { void this.end(f, "user"); };
+    const n = Number(a.at_once), atOnce = Number.isInteger(n) && n > 0 ? Math.min(n, MOST_AT_ONCE) : undefined;
+    const work = this.start(call, script, a.args, atOnce, c), { f } = work, stop = () => { void this.end(f, "user"); };
     signal?.addEventListener("abort", stop, { once: true });
     if (signal?.aborted) stop();
     let late: ReturnType<typeof setTimeout> | undefined;
@@ -205,24 +210,26 @@ export class WorkflowTool {
     return { content: [{ type: "text", text: tell.flowWorks(f) }], details: details(look.flowLine(f)) };
   }
 
-  private start(call: string, script: string, args: unknown, c: Caller): Work {
+  private start(call: string, script: string, args: unknown, atOnce: number | undefined, c: Caller): Work {
     const f: Flow = { id: `w${++this.count}`, title: titleOf(script), call, started: Date.now(), state: "running", parts: [], tree: [], events: [], failures: [] }, stop = new AbortController(), tree = new Tree(f);
+    // Before the conversation goes on, or is summarized.
+    if (/\bfork\b/.test(script)) this.sinceOf(f, c);
     this.flows = [...this.flows, f].slice(-KEPT);
     let begun!: () => void;
     const first = new Promise<void>((r) => { begun = r; }), helping = new Set<Promise<unknown>>(), queue: (() => void)[] = [];
     let handed = 0;
-    const work: Work = { f, stop, over: Promise.resolve(), begun: first, parts: new Map() };
+    const work: Work = { f, stop, over: Promise.resolve(), begun: first, parts: new Map(), more: () => { while (queue.length > 0 && handed < (atOnce ?? this.o.computer.atOnce())) { handed++; queue.shift()!(); } } };
     // Not more than can work are handed over, so that a helper outside of the workflow isn't behind all of these.
     const turn = async (signal: AbortSignal) => {
-      if (handed < AT_ONCE) { handed++; return; }
       await new Promise<void>((go, no) => {
         const mine = () => { signal.removeEventListener("abort", off); go(); }, off = () => { queue.splice(queue.indexOf(mine), 1); no(new Error("stopped")); };
         queue.push(mine);
         signal.addEventListener("abort", off, { once: true });
+        work.more();
       });
     };
     const ask = async (a: Asked, outer: AbortSignal): Promise<unknown> => {
-      const part: Part = { node: `h${f.parts.length + 1}`, label: oneLine(a.label, 80) || oneLine(a.prompt, 80), state: "waiting", steps: 0, ms: 0, tokens: 0 };
+      const part: Part = { node: `h${f.parts.length + 1}`, label: oneLine(a.label, 80) || oneLine(a.prompt, 80), state: "waiting", steps: 0, ms: 0, tokens: 0, mind: this.o.agents.guess({ agent: words(a.agent), model: words(a.model) }, c) };
       const own = new AbortController(), off = () => own.abort();
       let mine = false; // the user stopped only this one
       f.parts.push(part);
@@ -237,8 +244,8 @@ export class WorkflowTool {
         await turn(signal);
         try {
           if (signal.aborted) throw new Error("stopped");
-          return await this.helper(f, part, a, form, signal, c);
-        } finally { const next = queue.shift(); if (next) next(); else handed--; }
+          return await this.helper(f, part, a, form, signal, atOnce, c);
+        } finally { handed--; work.more(); }
       } catch (e) {
         part.error ??= mine ? tell.PART_STOPPED : oneLine(e instanceof Error ? e.message : String(e), 600);
         if (part.state !== "stopped" && part.state !== "failed") part.state = own.signal.aborted ? "stopped" : "failed";
@@ -282,9 +289,12 @@ export class WorkflowTool {
   private changed(f: Flow, state: boolean): void { try { this.o.changed(f, state); } catch { /* only those who watch */ } }
 
   /** One of its helpers, from its turn to its answer. */
-  private async helper(f: Flow, part: Part, a: Asked, form: Form | undefined, signal: AbortSignal, c: Caller): Promise<unknown> {
-    let got: { value: Json } | undefined, rounds = 1;
-    const answer = form && {
+  private async helper(f: Flow, part: Part, a: Asked, form: Form | undefined, signal: AbortSignal, atOnce: number | undefined, c: Caller): Promise<unknown> {
+    let got: { value: Json } | undefined, rounds = 1, wrong = "";
+    const fork = a.fork === true ? this.sinceOf(f, c) : undefined;
+    // A tool of its own would change what stands before the conversation, and all of it would be read again: a branch writes it.
+    const written = () => { const r = jsonOf(this.wrote(h), form!.schema); if (typeof r === "string") { wrong = r; return undefined; } return (got = { value: r }); };
+    const answer = form && !fork && {
       name: "answer", label: "answer", description: tell.ANSWER_TOOL, parameters: form.schema,
       execute: async (_id: string, value: Json) => {
         const n = JSON.stringify(value).length;
@@ -293,16 +303,16 @@ export class WorkflowTool {
         return { content: [{ type: "text", text: "Received." }], terminate: true };
       },
     };
-    const text = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
-    const h = await this.o.agents.start({
-      prompt: answer ? `${a.prompt}\n\n${tell.USE_ANSWER}` : a.prompt, call: f.call, label: part.label, workflow: f.id, agent: text(a.agent), model: text(a.model), signal,
+    const h: Helper = await this.o.agents.start({
+      prompt: answer ? `${a.prompt}\n\n${tell.USE_ANSWER}` : form ? `${a.prompt}\n\n${tell.writeJson(form.schema)}` : a.prompt, fork, system: words(a.system), call: f.call, label: part.label, workflow: f.id, agent: words(a.agent), model: words(a.model), among: atOnce, signal,
       ...(answer ? { extra: [answer], more: () => (got || rounds++ >= ROUNDS ? undefined : tell.NO_ANSWER), given: () => got && JSON.stringify(form.whole ? got.value : got.value.answer) } : {}),
+      ...(form && fork ? { more: () => (written() || rounds++ >= ROUNDS ? undefined : tell.notJson(wrong)) } : {}),
     }, c);
     part.helper = h;
     part.id = h.id;
     this.changed(f, true);
     await this.o.agents.helpers.wait(h);
-    Object.assign(part, { state: h.state, steps: h.steps, ms: Math.max(0, (h.ended ?? Date.now()) - (h.started ?? h.ended ?? Date.now())), tokens: tokensOf(h) });
+    Object.assign(part, { state: h.state, steps: h.steps, ms: Math.max(0, (h.ended ?? Date.now()) - (h.started ?? h.ended ?? Date.now())), tokens: tokensOf(h), mind: h.mind ?? part.mind, speed: h.speed });
     // helpers.ts forgets it before long; what it did can be opened longer than that.
     this.keep(h);
     part.helper = undefined;
@@ -311,6 +321,17 @@ export class WorkflowTool {
     if (form) { if (!got) { part.state = "failed"; throw new Error("it gave no answer in the form of the schema"); } return form.whole ? got.value : got.value.answer; }
     const said = h.answer ?? "";
     return said.length > ANSWER ? `${said.slice(0, ANSWER)}\n[Cut here: ${said.length - ANSWER} more characters]` : said;
+  }
+  /** The conversation as it was when the workflow began: the same for all its branches. */
+  private sinceOf(f: Flow, c: Caller): readonly Json[] {
+    let all = this.before.get(f);
+    if (!all) this.before.set(f, (all = this.o.agents.since(f.call, c)));
+    return all;
+  }
+  /** Its last words so far. */
+  private wrote(h: Helper): string {
+    const last = (h.memory?.getEntries().slice(h.shared ?? 0) as Entry[] | undefined)?.findLast((e) => e.type === "message" && e.message?.role === "assistant");
+    return last ? textOf(last.message!.content) : "";
   }
   /** Its steps as they'd be sent: without what is too long, and with secrets hidden. The oldest go when there are too many. */
   private keep(h: Helper): void {
@@ -352,4 +373,18 @@ function formOf(schema: unknown): Form | undefined {
   const s = record(schema), object = s.type === "object" || (s.type === undefined && s.properties !== undefined);
   if (Array.isArray(schema) || (!object && s.type === undefined && !s.enum && !s.anyOf && !s.oneOf) || JSON.stringify(s).length > 20_000) throw new Error('schema must be a JSON Schema such as { type: "object", properties: { found: { type: "boolean" } }, required: ["found"] }');
   return object ? { schema: { ...s, type: "object" }, whole: true } : { schema: { type: "object", properties: { answer: s }, required: ["answer"] }, whole: false };
+}
+/** The object in what a branch wrote, or what is wrong with it. Only the first level is looked at: what's in it is the script's matter. */
+export function jsonOf(text: string, schema: Json): Json | string {
+  const inside = /```(?:json)?\s*\n([^]*?)\n\s*```\s*$/.exec(text.trim())?.[1] ?? text, from = inside.indexOf("{"), to = inside.lastIndexOf("}");
+  let v: unknown;
+  try { v = JSON.parse(inside.slice(from, to + 1)); } catch { return "it isn't JSON"; }
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return "it isn't an object";
+  const has = v as Json, is = (x: unknown) => (Array.isArray(x) ? "array" : x === null ? "null" : typeof x);
+  for (const k of (Array.isArray(schema.required) ? schema.required : []) as string[]) if (!(k in has)) return `"${k}" is missing`;
+  for (const [k, s] of Object.entries(record(schema.properties))) {
+    const want = ([] as unknown[]).concat(record(s).type ?? []).map((t) => (t === "integer" ? "number" : t));
+    if (k in has && want.length > 0 && !want.includes(is(has[k]))) return `"${k}" must be ${want.join(" or ")}`;
+  }
+  return JSON.stringify(has).length > ANSWER ? "it is too long" : has;
 }

@@ -1,7 +1,7 @@
 // Helpers by themselves: whose turn it is, how each ends, and what is known of it.
 
 import { expect, test } from "bun:test";
-import { AT_ONCE, Helpers, isOver, tokensOf, type Helper, type Session } from "../src/helpers.ts";
+import { AT_ONCE, Helpers, isOver, Pace, tokensOf, type Helper, type Session } from "../src/helpers.ts";
 import { Memory, Pretend, type Json } from "./pi.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -151,4 +151,20 @@ test("told something on the way: shown as not read until it is, read before its 
   t.helpers.again(w, { prompt: "more", call: "c9", make: t.session });
   await t.helpers.wait(w);
   expect([w.answer, w.unread, w.told]).toEqual(["then more", undefined, undefined]);
+});
+
+test("how fast it writes: from the first piece to the last, the wait before it doesn't count", () => {
+  const p = new Pace(), m = (n: number) => ({ role: "assistant", content: [{ type: "thinking", thinking: "x".repeat(n) }, { type: "toolCall", arguments: { a: "x".repeat(n) } }] }) as never;
+  expect([p.piece(m(0), 10_000), p.piece(m(100), 10_400), p.piece(m(200), 10_600)]).toEqual([undefined, undefined, undefined]); // less than a second says little
+  expect(p.piece(m(400), 12_000)).toBe(101); // 808 characters are about 202 tokens
+  expect(p.end(m(400), 120, 12_000)).toBe(60);
+  // The next one after a long wait; one that comes all at once changes nothing.
+  p.piece(m(0), 60_000);
+  expect(p.end(m(400), 240, 62_000)).toBe(90);
+  p.piece(m(0), 70_000);
+  expect(p.end(m(9000), 5000, 70_010)).toBe(90);
+  // While it writes, by what the ones before came to.
+  p.piece(m(0), 80_000);
+  expect(p.piece(m(400), 82_000)).toBe(Math.round((360 + 808 / (1616 / 360)) / 6));
+  expect(new Pace().end(m(400), 100, 1)).toBeUndefined();
 });

@@ -126,7 +126,7 @@ describe("a node that says by itself what it draws", () => {
 });
 
 describe("those who watch", () => {
-  const load = (watts: number): Load => ({ state: "ready", slots: 4, requests: 0, waiting: 0, watts, temp: 50 });
+  const load = (watts: number): Load => ({ state: "ready", slots: 4, requests: 0, waiting: 0, speed: 62, watts, temp: 50 });
 
   test("hear of a change at once, ten times a second at most, and nothing when nothing is different", async () => {
     let [watts, looks] = [10, 0];

@@ -7,7 +7,6 @@ import { isOver, tokensOf, type Helper } from "./helpers.ts";
 import * as look from "./look.ts";
 import { lines, type Program } from "./programs.ts";
 import type { TreeNode } from "./protocol.ts";
-import { effort } from "./tell.ts";
 import { wholeTree } from "./treeview.ts";
 import { draw, paint, row, type Theme } from "./view.ts";
 
@@ -53,7 +52,7 @@ export function psView(o: PsOptions) {
   const part = <T,>(all: readonly T[], i: number, fit: number) => { const from = Math.max(0, Math.min(i - Math.floor(fit / 2), all.length - fit)); return { rows: all.slice(from, from + fit), above: from, below: Math.max(0, all.length - from - fit) }; };
 
   const count = (name: string, n: number) => o.count?.(name, n) ?? n;
-  const much = (h: Helper) => effort(h, undefined, isOver(h) ? undefined : count(h.id, tokensOf(h)));
+  const much = (h: Helper) => look.much(h, isOver(h) ? undefined : count(h.id, tokensOf(h)));
   const rowOf = (x: Shown, chosen: boolean, room: number) => (isFlow(x) ? look.flowRow(x, chosen, room) : isHelper(x) ? look.helperRow(x, chosen, room, much(x)) : look.programRow(x, chosen, room));
 
   function treeRows(f: Flow, width: number, end: string[]): string[] {

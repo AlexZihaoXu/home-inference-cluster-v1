@@ -5,10 +5,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, homedir, hostname, totalmem } from "node:os";
 import { dirname } from "node:path";
+import { AT_ONCE, MOST_AT_ONCE } from "./helpers.ts";
 
 /** `person`: whose HIC it was, by the server's number of them; "" when it was never reached. */
 export interface Shared { id: string; server: string; person: string }
-interface Kept { device: string; machine: string; shared?: Shared[]; threads?: boolean; background?: boolean | { after: number }; helpers?: boolean; workflows?: boolean; /** The pi with which scripts were tried (workflow.ts). */ tried?: string; /** Projects whose kinds of helpers the user agreed to (agents.ts), and a hash of their files. */ agents?: Agreed[] }
+interface Kept { device: string; machine: string; shared?: Shared[]; threads?: boolean; background?: boolean | { after: number }; helpers?: boolean | { at_once: number }; workflows?: boolean; /** The pi with which scripts were tried (workflow.ts). */ tried?: string; /** Projects whose kinds of helpers the user agreed to (agents.ts), and a hash of their files. */ agents?: Agreed[] }
 interface Agreed { folder: string; hash: string }
 
 /** So many sessions are remembered, the last ones. */
@@ -36,7 +37,7 @@ export class Computer {
     let o: unknown;
     try { o = JSON.parse(readFileSync(this.file, "utf8")); } catch { /* none yet, or broken */ }
     const k = (o !== null && typeof o === "object" ? o : {}) as Partial<Kept>;
-    const b = k.background, more = { ...(k.threads === false ? { threads: false } : {}), ...(k.helpers === false ? { helpers: false } : {}), ...(k.workflows === false ? { workflows: false } : {}), ...(typeof k.tried === "string" ? { tried: k.tried } : {}), ...(b === false || (b && typeof b === "object" && typeof b.after === "number") ? { background: b } : {}) };
+    const b = k.background, h = k.helpers, more = { ...(k.threads === false ? { threads: false } : {}), ...(h === false || (h && typeof h === "object" && Number.isInteger(h.at_once)) ? { helpers: h } : {}), ...(k.workflows === false ? { workflows: false } : {}), ...(typeof k.tried === "string" ? { tried: k.tried } : {}), ...(b === false || (b && typeof b === "object" && typeof b.after === "number") ? { background: b } : {}) };
     const device = typeof k.device === "string" ? k.device : "";
     // Files that were copied to another computer: that one gets a number of its own.
     if (!device || k.machine !== this.mark(device)) return { device: "", machine: "", ...more };
@@ -65,6 +66,9 @@ export class Computer {
 
   /** Whether pi can have helpers (agent.ts). `"helpers": false` in the file turns them off. */
   helpers(): boolean { return this.read().helpers !== false; }
+  /** How many of them work at once. `"helpers": { "at_once": 6 }` in the file, or `/hic helpers 6`. */
+  atOnce(): number { const h = this.read().helpers; return typeof h === "object" ? Math.min(MOST_AT_ONCE, Math.max(1, h.at_once)) : AT_ONCE; }
+  setAtOnce(n: number): void { this.device(); this.write({ ...this.read(), helpers: { at_once: n } }); }
   /** Whether there are workflows (workflow.ts), which need helpers. `"workflows": false` in the file turns only them off. */
   workflows(): boolean { return this.read().workflows !== false; }
   /** Whether scripts work with this version of pi: it's only tried once. */

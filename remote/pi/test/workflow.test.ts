@@ -1,7 +1,7 @@
 // The tool `workflow` in a pretend pi: its helpers, what the model and the user are told, and how it ends. Its sandbox: sandbox.test.ts.
 
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { codemode, Pretend, type Json } from "./pi.ts";
@@ -19,7 +19,7 @@ const all: { close: (reason: string) => Promise<void> }[] = [];
 afterEach(async () => { for (const x of all.splice(0)) await x.close("quit"); Pretend.model = async (s, t) => s.says(`did: ${t}`); Pretend.all = []; codemode.broken = false; delete (globalThis as Json)[Symbol.for("hic.workflow.told")]; });
 const MODEL = { provider: "hic", id: "ours", name: "Ours", contextWindow: 300_000 };
 
-function make(o: { dir?: string; branch?: Json[]; reason?: string; other?: boolean; mode?: string } = {}) {
+function make(o: { dir?: string; branch?: Json[]; reason?: string; other?: boolean; mode?: string; model?: Json } = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "hic-flow-")), tools = new Map<string, Json>(), sent: { m: Json; o: Json }[] = [], entries: Json[] = [], notes: string[] = [], said: Json[] = [], states: string[] = [];
   const active = ["read", "bash"];
   tools.set("read", { name: "read", description: "r", parameters: { type: "object", properties: {} }, execute: async () => ({ content: [{ type: "text", text: "file" }] }) });
@@ -29,12 +29,12 @@ function make(o: { dir?: string; branch?: Json[]; reason?: string; other?: boole
     sendMessage: (m: Json, how: Json) => sent.push({ m, o: how }), appendEntry: (customType: string, data: Json) => entries.push({ type: "custom", customType, data }), appendUsage: () => {},
   };
   const ctx: Json = {
-    mode: o.mode ?? "tui", hasUI: true, cwd: dir, isIdle: () => true, isProjectTrusted: () => true, model: MODEL, thinkingLevel: "low", modelRegistry: { runtime: { streamSimple: () => {} }, find: () => MODEL, getAvailable: () => [MODEL] },
-    sessionManager: { getSessionId: () => "s1", getBranch: () => o.branch ?? [] }, ui: { theme: { fg: (_: string, t: string) => t }, setStatus: () => {}, notify: (t: string) => notes.push(t) },
+    mode: o.mode ?? "tui", hasUI: true, cwd: dir, isIdle: () => true, isProjectTrusted: () => true, model: o.model ?? MODEL, thinkingLevel: "low", modelRegistry: { runtime: { streamSimple: () => {} }, find: () => MODEL, getAvailable: () => [MODEL] },
+    sessionManager: { getSessionId: () => "s1", getBranch: () => o.branch ?? [], getHeader: () => ({ type: "session", version: 3 }) }, getContextUsage: () => undefined, ui: { theme: { fg: (_: string, t: string) => t }, setStatus: () => {}, notify: (t: string) => notes.push(t) },
   };
   const computer = new Computer(join(dir, "hic", "state.json"));
   let b!: InstanceType<typeof Background>, flows!: InstanceType<typeof WorkflowTool>, follow!: InstanceType<typeof Follow>;
-  const agents = new AgentTool(pi as never, { computer, agentDir: dir, post: (p) => b.post(p), there: () => b.registerStop(), changed: (h, s) => { follow.changed(h, s); if (h.workflow) flows.helperChanged(h, s); } });
+  const agents = new AgentTool(pi as never, { computer, agentDir: dir, ours: () => "hic", post: (p) => b.post(p), there: () => b.registerStop(), changed: (h, s) => { follow.changed(h, s); if (h.workflow) flows.helperChanged(h, s); } });
   flows = new WorkflowTool(pi as never, { computer, agents, post: (p) => b.post(p), changed: (f, s) => { if (s) states.push(look.flowNow(f).replace(/, [^,]*$/, "")); follow.changed(f, s); } });
   b = new Background(pi as never, { after: () => 60_000, guide: "g", ready: () => true, helpers: { count: () => 0, stop: (id) => flows.stopById(id) ?? agents.stopById(id) } });
   follow = new Follow({ helpers: agents.helpers, say: (m) => said.push(m), open: () => true, secrets: () => [], itemOf: (c) => `t.${c}`, stop: (h) => agents.stopByUser(h), flows: () => flows.list(), stopFlow: (f) => flows.stopByUser(f), kept: (id) => flows.steps(id) });
@@ -202,7 +202,7 @@ test("on the page: an entry with its phase, its helpers under it, its steps; in 
   expect(t.said.at(-1)).toMatchObject({ t: "agent", to: "L", id: "w1", items: [{ kind: "user", text: "Try it" }, { kind: "note", text: "Find" }, { kind: "note", text: "a line" }, { kind: "tool", name: "agent", what: "first", state: "ok" }, { kind: "note", text: "Check" }, { kind: "tool", state: "running" }, { kind: "tool" }, { kind: "tool" }] });
   const f = t.flows.running!, text = look.flowText(f);
   expect(isFlow(f)).toBe(true);
-  expect(text).toBe("Find\n- a line\n✓ first: 0 steps, 0 s\n\nCheck\n● n1: thinking (0 steps, 0 s)\n● n2: thinking (0 steps, 0 s)\n● n3: thinking (0 steps, 0 s)\n○ n4");
+  expect(text).toBe("Find\n- a line\n✓ first, Ours: 0 steps, 0 s\n\nCheck\n● n1, Ours: thinking (0 steps, 0 s)\n● n2, Ours: thinking (0 steps, 0 s)\n● n3, Ours: thinking (0 steps, 0 s)\n○ n4, Ours");
   const view = psView({ theme: { fg: (_: string, x: string) => x, bold: (x: string) => x } as never, rows: () => 40, list: () => [f], redraw: () => {}, done: () => {}, stop: async () => true, read: () => text, tree: () => [], steps: () => undefined, stopPart: async () => true, keys: { getKeys: (id) => [id.split(".").at(-1)!], matches: (d, id) => d === id.split(".").at(-1) } });
   expect(view.render(100).join("\n")).toMatch(/→ ● w1 {4}Try it\n {11}Check: 1 done, 3 running, 1 waiting, 0 s/);
   expect(look.flowStatus(f).map((p) => p.text).join("")).toBe("workflow Check: 1 done, 3 running, 1 waiting, 0 s (/ps)");
@@ -241,7 +241,7 @@ test("the tree: groups inside of steps, two pipelines at once, and a call after 
   const { tree } = treeOf(t.flows.list()[0]!);
   expect(tree.find((n) => n.kind === "pipeline")).toMatchObject({ n: 2, steps: 2, count: { total: 6, done: 6 } });
   expect(new Set(tree.map((n) => n.id)).size).toBe(tree.length);
-  expect(wholeTree(tree).map((l) => l.parts.map((p) => p.text).join("")).slice(0, 7).map((l) => l.replace(/ \d+ s$/, " 0 s"))).toEqual(["├ ✓ Look: 8 helpers", "│ ├ ✓ pipeline, 2 items, 2 steps: 6 helpers", "│ │ ├ ✓ a: 3 helpers", "│ │ │ ├ ✓ read a: 0 steps, 0 s", "│ │ │ └ ✓ parallel, 2 parts: 2 helpers", "│ │ │   ├ ✓ p a: 0 steps, 0 s", "│ │ │   └ ✓ q a: 0 steps, 0 s"]);
+  expect(wholeTree(tree).map((l) => l.parts.map((p) => p.text).join("")).slice(0, 7).map((l) => l.replace(/ \d+ s$/, " 0 s"))).toEqual(["├ ✓ Look: 8 helpers", "│ ├ ✓ pipeline, 2 items, 2 steps: 6 helpers", "│ │ ├ ✓ a: 3 helpers", "│ │ │ ├ ✓ read a, Ours: 0 steps, 0 s", "│ │ │ └ ✓ parallel, 2 parts: 2 helpers", "│ │ │   ├ ✓ p a, Ours: 0 steps, 0 s", "│ │ │   └ ✓ q a, Ours: 0 steps, 0 s"]);
 });
 
 test("ending one helper of it, at work or waiting: null in its place, and the rest goes on; its steps can be opened later", async () => {
@@ -308,7 +308,7 @@ test("/ps: the tree, a helper of it with its steps, back again, and x for the on
     const shown = () => { const all = view.render(width); expect(all.length).toBeLessThanOrEqual(24); expect(all.every((l) => Bun.stringWidth(l) <= width)).toBe(true); return all.join("\n"); };
     expect(shown()).toContain("confirm tree");
     view.handleInput("confirm");
-    expect(shown()).toMatch(/→ ● w1 {4}Try it\n.*Find: 3 running, 1 waiting[^]*└ ● Find: 3 running, 1 waiting\n {5}└ ● parallel, 4 parts\n[^]*├ ● n1: thinking[^]*└ ○ n4\n/);
+    expect(shown()).toMatch(/→ ● w1 {4}Try it\n.*Find: 3 running, 1 waiting[^]*└ ● Find: 3 running, 1 waiting\n {5}└ ● parallel, 4 parts\n[^]*├ ● n1, Ours: thinking[^]*└ ○ n4, Ours\n/);
     for (let i = 0; i < 2; i++) view.handleInput("down");
     expect(shown()).toMatch(/→ {5}├ ● n2/);
     view.handleInput("confirm");
@@ -323,8 +323,104 @@ test("/ps: the tree, a helper of it with its steps, back again, and x for the on
     view.handleInput("x"); view.handleInput("x");
     expect(stopped.splice(0)).toEqual(["h2", "w1"]);
     view.handleInput("confirm");
-    expect(shown()).toContain("● n3: thinking");
+    expect(shown()).toContain("● n3, Ours: thinking");
     view.handleInput("cancel"); view.handleInput("cancel");
     expect(shown()).toContain("Helpers and commands in the background");
   }
+});
+
+test("more at once if the user wants it, up to 8; another helper isn't let in for that", async () => {
+  for (const [asked, runs] of [[6, 6], [50, 8], [1, 1], ["x", 3]] as const) {
+    const t = make();
+    await t.ready();
+    const free = slow();
+    await t.call({ at_once: asked, script: 'return await parallel(Array.from({ length: 9 }, (_, i) => () => agent("p" + i, { label: "p" + i })))' });
+    await until(() => free.length === runs);
+    await sleep(30);
+    expect(t.agents.helpers.list().filter((h) => h.state === "running").length).toBe(runs);
+    if (asked === 6) {
+      const other = await t.agents.start({ prompt: "alone", call: "c" }, { modelRegistry: { getAvailable: () => [MODEL] }, model: MODEL, cwd: t.dir, isProjectTrusted: () => true, tools: [] } as never);
+      expect(other.state).toBe("waiting");
+    }
+    await t.flows.stopByUser(t.flows.running!);
+  }
+});
+
+test("the user's number: kept on this computer, counts at once also for a workflow that runs, unless that has one of its own", async () => {
+  const t = make(), script = 'return await parallel(Array.from({ length: 9 }, (_, i) => () => agent("p" + i)))', works = () => t.agents.helpers.list().filter((h) => h.state === "running").length;
+  await t.ready();
+  expect(t.computer.atOnce()).toBe(3);
+  const free = slow(), set = (n: number) => { t.computer.setAtOnce(n); t.agents.helpers.next(); t.flows.more(); };
+  await t.call({ script });
+  await until(() => works() === 3);
+  set(6);
+  await until(() => works() === 6);
+  // With fewer nobody is stopped; they only end one after the other.
+  set(2);
+  await sleep(20);
+  expect(works()).toBe(6);
+  for (const go of free.splice(0, 4)) go();
+  await sleep(50);
+  expect(works()).toBe(2);
+  await t.flows.stopByUser(t.flows.running!);
+  await t.call({ script, at_once: 5 });
+  await until(() => works() === 5);
+  await t.flows.stopByUser(t.flows.running!);
+  expect(new Computer(t.computer.file).atOnce()).toBe(2);
+  expect(t.computer.helpers()).toBe(true);
+  for (const [kept, is] of [["{\"at_once\":50}", 8], ["{\"at_once\":0}", 1], ["{\"at_once\":\"6\"}", 3], ["true", 3], ["{}", 3]] as const) { writeFileSync(t.computer.file, `{"helpers":${kept}}`); expect([kept, t.computer.atOnce(), t.computer.helpers()]).toEqual([kept, is, true]); }
+});
+
+test("what thinks in each helper is in the tree from the beginning, by the name of our model and as much as it can think; also after pi was opened again", async () => {
+  const t = make({ model: { ...MODEL, reasoning: true } });
+  await t.ready();
+  const free = slow();
+  await t.call({ script: 'return await parallel([() => agent("a", { label: "a" }), () => agent("b", { label: "b" }), () => agent("c", { label: "c" }), () => agent("d", { label: "d", agent: "reviewer" })])' });
+  await until(() => free.length === 3);
+  const f = t.flows.running!, minds = () => treeOf(f).tree.filter((n) => n.kind === "helper").map((n) => [n.state, n.model, n.level]);
+  expect(minds()).toEqual([...Array(3).fill(["running", "Ours", "low"]), ["waiting", "Ours", "high"]]);
+  expect(wholeTree(treeOf(f).tree).at(-1)!.parts.map((p) => p.text).join("")).toEndWith("○ d, Ours (high)");
+  t.agents.helpers.list()[0]!.speed = 61;
+  expect(shortTree(treeOf(f).tree).map((l) => l.parts.map((p) => p.text).join("")).find((l) => l.includes(" a,"))).toMatch(/● a, Ours \(low\): thinking \(0 steps, \d s, 61 tok\/s\)$/);
+  t.follow.tell();
+  expect(t.said.findLast((m) => m.t === "agents")!.list.find((h: Json) => h.id === "a1")).toMatchObject({ model: "Ours", level: "low", speed: 61 });
+  await until(() => { for (const go of free.splice(0)) go(); return t.entries.length > 0; });
+  expect(t.entries[0]!.data.tree.filter((n: Json) => n.kind === "helper").map((n: Json) => [n.model, n.level])).toEqual([["Ours", "low"], ["Ours", "low"], ["Ours", "low"], ["Ours", "high"]]);
+});
+
+test("the guide: its examples are what the tools take, and both tools tell to read it first", async () => {
+  const text = readFileSync(join(import.meta.dir, "../skills/helpers/SKILL.md"), "utf8"), t = make();
+  await t.ready();
+  const { properties, required } = t.tools.get("agent")!.parameters, examples = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!) as Json);
+  expect(examples.length).toBe(4);
+  for (const e of examples) { for (const need of required) expect(e).toHaveProperty(need); for (const [k, v] of Object.entries(e)) expect([k, properties[k]?.type]).toEqual([k, typeof v]); }
+  await t.call({ script: /```js\n([\s\S]*?)```/.exec(text)![1]!, args: { matter: "the parser" } });
+  const { m } = await t.news();
+  expect(m.content).toContain("Workflow w1 is done (4 helpers");
+  expect(m.content).toContain("against a rewrite:\ndid: The matter: the parser");
+  for (const name of ["agent", "workflow"]) expect(t.tools.get(name)!.description).toContain("read the skill `helpers`");
+  expect(text.split("\n").length).toBeLessThan(130);
+});
+
+test("in a workflow: roles with a system prompt, and branches that share the conversation as it was, also with a schema", async () => {
+  const branch: Json[] = [{ type: "message", id: "m1", message: { role: "user", content: [{ type: "text", text: "We want blue." }] } }, { type: "message", id: "m2", message: { role: "assistant", content: [{ type: "toolCall", id: "call-1", name: "workflow", arguments: {} }], stopReason: "toolUse" } }];
+  const t = make({ branch }), all: Json[] = [];
+  await t.ready();
+  Pretend.all = [];
+  let n = 0;
+  Pretend.model = async (s, p) => {
+    all.push([p.split("\n")[0], s.o.resourceLoader.o.systemPromptOverride(), s.o.sessionManager.entries.map((e: Json) => e.id ?? "")]);
+    // The conversation goes on meanwhile.
+    branch.push({ type: "message", id: `later${branch.length}`, message: { role: "user", content: [] } });
+    if (p.startsWith("Is it")) { s.says("Yes, I think"); return; }
+    if (p.startsWith("Your last message")) { s.says(++n === 1 ? '```json\n{"real": "yes"}\n```' : '{"real": true}'); return; }
+    s.says(`did: ${p}`);
+  };
+  await t.call({ script: 'const a = await agent("Judge it", { system: "You are a judge." }); const [b, c] = await parallel([() => agent("Go on", { fork: true }), () => agent("Is it", { fork: true, schema: { type: "object", properties: { real: { type: "boolean" } }, required: ["real"] } })]); let no; try { await agent("x", { fork: true, system: "y" }); } catch (e) { no = e.message; } return { a, b, c, no };' });
+  const { m } = await t.news();
+  expect(m.content).toContain(JSON.stringify({ a: "did: Judge it", b: "did: Go on", c: { real: true }, no: "A branch (fork) keeps your own system prompt and tools. Leave out `system` and `agent`, or leave out `fork` for a fresh helper." }));
+  expect(all[0]!.slice(0, 2)).toEqual(["Judge it", "You are a judge."]);
+  for (const x of all.slice(1)) { expect(x[1]).toBeUndefined(); expect(x[2].slice(0, 2)).toEqual(["m1", "e2"]); expect(x[2].join()).not.toContain("later"); }
+  // No tool that the conversation didn't have.
+  expect(Pretend.all.at(-1)!.o.tools).not.toContain("answer");
 });

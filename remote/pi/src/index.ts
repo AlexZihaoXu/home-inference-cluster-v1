@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { AgentTool } from "./agent.ts";
+import { MOST_AT_ONCE } from "./helpers.ts";
 import { ArtifactTool } from "./artifacts.ts";
 import { Background, NEWS, type Said } from "./background.ts";
 import { Feed, isWhole } from "./feed.ts";
@@ -82,7 +83,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (!footer.on) return;
     const { load } = server, show = (name: string, to: number | undefined) => glide.show(name, to, line), ms = show("ms", share?.up ? share.ms : undefined);
     const shared = share && { up: share.up, gone: share.gone, slow: share.slow, ms: share.ms, title: share.title, shown: ms };
-    footer.show({ forms: load ? look.server({ ...load, watts: show("watts", load.watts), temp: show("temp", load.temp) }) : [], ...(shared ? { remote: look.remote(shared), status: look.status(shared) } : {}) });
+    footer.show({ forms: load ? look.server({ ...load, speed: show("speed", load.speed), watts: show("watts", load.watts), temp: show("temp", load.temp) }) : [], ...(shared ? { remote: look.remote(shared), status: look.status(shared) } : {}) });
   });
 
   const status = safe(() => {
@@ -325,9 +326,21 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     tell();
   }
 
+  /** How many helpers work at once: kept for all sessions of this computer, and those that wait begin right away. */
+  async function atOnce(c: ExtensionCommandContext, asked: string): Promise<void> {
+    const n = Number(asked || (await choose(c, look.helpersDialog(computer.atOnce(), MOST_AT_ONCE))) || NaN);
+    if (!asked && Number.isNaN(n)) return;
+    if (!Number.isInteger(n) || n < 1 || n > MOST_AT_ONCE) { show(look.helpersNumber(MOST_AT_ONCE)); return; }
+    try { computer.setAtOnce(n); } catch { show(look.cantWrite(computer.file, "This setting")); return; }
+    agents.helpers.next();
+    workflows.more();
+    show(look.helpersSet(n));
+  }
+
+  const HIC = [{ value: "helpers", label: "helpers", description: "How many helpers work at once: /hic helpers 6" }, { value: "remove", label: "remove", description: "Remove HIC from pi" }];
   pi.registerCommand("hic", {
-    description: "HIC on this computer: sharing, remove",
-    getArgumentCompletions: (prefix: string) => ("remove".startsWith(prefix) ? [{ value: "remove", label: "remove", description: "Remove HIC from pi" }] : null),
+    description: "HIC on this computer: sharing, how many helpers work at once, remove",
+    getArgumentCompletions: (prefix: string) => { const all = HIC.filter((x) => x.value.startsWith(prefix)); return all.length > 0 ? all : null; },
     handler: async (args: string, c: ExtensionCommandContext) => {
       ctx = c;
       if (gone()) return;
@@ -338,9 +351,12 @@ export default async function (pi: ExtensionAPI): Promise<void> {
         return;
       }
       if (args.trim().toLowerCase() === "remove") { await remove(c); return; }
+      const helpers = /^helpers?(?:\s+(.*))?$/i.exec(args.trim());
+      if (helpers) { await atOnce(c, helpers[1] ?? ""); return; }
       const setup = readSetup(folder);
       if (!setup) { show(look.notSetUp()); return; }
-      const pick = await choose(c, look.hicDialog({ provider: setup.provider, shared: share !== undefined, up: share?.up ?? false, pages: share?.pages ?? 0, ms: share?.ms }));
+      const pick = await choose(c, look.hicDialog({ provider: setup.provider, shared: share !== undefined, up: share?.up ?? false, pages: share?.pages ?? 0, ms: share?.ms, helpers: agents.on ? computer.atOnce() : undefined }));
+      if (pick === "helpers") await atOnce(c, "");
       if (pick === "share" && !share) { show(undefined); await start(c); }
       if (pick === "stop" && share) stop();
       if (pick === "remove") await remove(c);
@@ -355,7 +371,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   // ---- commands in the background, shared or not ----
 
-  const agents = new AgentTool(pi, { computer, agentDir, post: (p) => background.post(p), there: () => background.registerStop(), changed: (h, state) => { if (state) { background.count(); share?.sayHelpers(); } follow.changed(h, state); if (h.workflow) workflows.helperChanged(h, state); } });
+  const agents = new AgentTool(pi, { computer, agentDir, ours: () => here?.provider, post: (p) => background.post(p), there: () => background.registerStop(), changed: (h, state) => { if (state) { background.count(); share?.sayHelpers(); } follow.changed(h, state); if (h.workflow) workflows.helperChanged(h, state); } });
   /** Without the full screen, a line that changes above what is on the screen makes pi write everything again and clear the terminal's scrollback:
    * the tree of a workflow is above the editor then. */
   const regular = (): boolean => { const said = /--tui-mode[ =](\w+)/.exec(process.argv.join(" "))?.[1]; try { return (said ?? (pi as unknown as { getSettings(): { tuiMode?: string } }).getSettings().tuiMode) === "regular"; } catch { return false; } };

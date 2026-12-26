@@ -205,12 +205,14 @@ export const closed = (all: readonly { id: string; command: string }[]) => `[Whe
 /** `kinds`: "name: what it's for", for each. */
 export const agent = (kinds: readonly string[]) => ({
   name: "agent", label: "agent",
-  description: "Give a piece of work to a helper (subagent): another agent with a fresh context that works on its own and gives back only its answer. Use it for wide searches through many files, and for independent pieces of work, which can run at the same time (call it several times at once; 3 work, the rest wait). Not for what you can do in a few calls. Never let two helpers, or a helper and you, change the same files.",
+  description: "Give a piece of work to a helper (subagent): another agent that works on its own and gives back only its answer. It starts fresh and knows only its task, or with `fork` as a branch of you that knows this whole conversation. Use it for wide searches through many files, and for independent pieces of work, which can run at the same time (call it several times at once; a few work, the rest wait). Not for what you can do in a few calls. Never let two helpers, or a helper and you, change the same files. Before you use it the first time, read the skill `helpers`: when it's worth it, fresh or branch, and how to write the task.",
   promptSnippet: "Give a wide search or an independent piece of work to a helper",
   parameters: {
     type: "object",
     properties: {
-      prompt: { type: "string", description: "The whole task. The helper knows nothing of this conversation: say what it's about, which folders or files, and what its answer must have in it." },
+      prompt: { type: "string", description: "The whole task. Without `fork` the helper knows nothing of this conversation: say what it's about, which folders or files, and what its answer must have in it." },
+      fork: { type: "boolean", description: "Set to true to branch off: the helper knows all of this conversation. For work that depends on much of it. Not with `system` or `agent`." },
+      system: { type: "string", description: "For a fresh helper: a system prompt that says who it is and how it works, such as a strict judge or a new user. Leave it out for ordinary work on files." },
       agent: { type: "string", description: kinds.length > 0 ? `Which kind of helper, if one fits. ${kinds.join(". ")}` : "Which kind of helper, only if the user names one" },
       model: { type: "string", description: "Another model, only if the user asks for it" },
       run_in_background: { type: "boolean", description: "Set to true to go on with something else meanwhile. You get a message with its answer." },
@@ -225,6 +227,15 @@ export const HELPER = `You are a helper. Another agent gave you one task and wai
 - Do what the task says and no more. Nobody can answer questions: if something is unclear, choose what fits best and say so.
 - If you get another message while you work, it adds to your task or corrects it. Follow it and go on; don't begin again. Your answer is still one, for all of it.
 - Your last message is the answer. Put in all that was asked for: what you found with file paths and line numbers, what you changed, and what you couldn't do or aren't sure of. No introduction.`;
+
+/** What a branch is told after the conversation that it shares, instead: its prompt stays the main session's. */
+export const BRANCH = `[You are now a helper: a branch of the agent in the conversation above. That agent goes on by itself. It gives you one task, which comes next, and sees only your last message.
+- The conversation is what you know, not what you have to do. Don't go on with it, and don't answer the user: do only the task.
+- Nobody can answer questions: if something is unclear, choose what fits best and say so. Another message while you work adds to the task or corrects it.
+- You can't start helpers, workflows or commands in the background, keep a to-do list, or notify or ask the user.
+- Your last message is the answer. Put in all that was asked for, with file paths and line numbers where they help. No introduction.]`;
+export const FORK_ALONE = "A branch (fork) keeps your own system prompt and tools. Leave out `system` and `agent`, or leave out `fork` for a fresh helper.";
+export const notInBranch = (name: string, never: boolean) => (never ? `You are a helper, so ${name} isn't for you. Do the task without it.` : "You are a helper, so nothing can run in the background. Run it without run_in_background.");
 
 const ANSWER = 16_000;
 export const tokens = (n: number) => (n < 1000 ? `${n}` : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
@@ -277,16 +288,16 @@ export const noModel = (name: string, all: readonly string[]) => `There is no mo
 
 export const WORKFLOW = {
   name: "workflow", label: "workflow",
-  description: `Run a JavaScript script that hands work to helpers (subagents) in steps and combines their answers. For work with several parts or steps; for a single piece of work use \`agent\`. It runs in the background: you get a message with what it returns.
+  description: `Run a JavaScript script that hands work to helpers (subagents) in steps and combines their answers. For work with several parts or steps; for a single piece of work use \`agent\`. Before you use it the first time, read the skill \`helpers\`: when it's worth it, fresh or branch, and scripts that work well. It runs in the background: you get a message with what it returns.
 
 The script is the body of an async function. It can't read files, run commands, import or wait: only helpers can. Return the result, not everything.
 
-- \`agent(prompt, { label, schema, agent })\`: a helper does the task and answers with text. It knows nothing of this conversation or of other helpers: put all it needs into \`prompt\`. \`agent\`: a kind of helper, such as "scout" to search or "reviewer" to check. With \`schema\` (JSON Schema, type object) the answer is such an object. Throws if the helper fails.
+- \`agent(prompt, { label, schema, agent, system, fork })\`: a helper does the task and answers with text. It knows nothing of this conversation or of other helpers: put all it needs into \`prompt\`. \`system\`: a system prompt that says who it is, for roles. \`fork: true\`: a branch of you that knows this whole conversation; not with \`system\` or \`agent\`. \`agent\`: a kind of helper, such as "scout" to search or "reviewer" to check. With \`schema\` (JSON Schema, type object) the answer is such an object. Throws if the helper fails.
 - \`parallel([() => agent(...), ...])\`: together; answers in order, null for a failed one.
 - \`pipeline(items, step1, step2, ...)\`: each item goes through the steps on its own; a step gets (previous answer, item, index). null for a failed item.
 - \`phase(title)\`, \`log(text)\`: tell the user where it is.
 
-3 helpers work at a time, the rest wait. \`await\` every call. Never let two helpers change the same file. Prefer \`pipeline\`, and keep an answer together with its item, as here:
+A few helpers work at a time, the rest wait; if the user wants more at once, set \`at_once\`. \`await\` every call. Never let two helpers change the same file. Prefer \`pipeline\`, and keep an answer together with its item, as here:
 
 // Bugs in two files, each checked
 const bugs = { type: "object", properties: { bugs: { type: "array", items: { type: "string" } } }, required: ["bugs"] };
@@ -300,6 +311,7 @@ return await pipeline(["src/a.ts", "src/b.ts"],
     properties: {
       script: { type: "string", description: "The JavaScript. Its first line is a comment that says in a few words what it does" },
       args: { description: "Data for the script, which has it as `args`" },
+      at_once: { type: "integer", minimum: 1, maximum: 8, description: "How many helpers work at a time, 1 to 8. Only if the user asks for a number, such as \"at least 6 in parallel\". Otherwise their setting counts, which is 3 at first; they change it with /hic helpers" },
     },
     required: ["script"],
   },
@@ -308,6 +320,10 @@ return await pipeline(["src/a.ts", "src/b.ts"],
 export const ANSWER_TOOL = "Give your result. Call it once, when you're done, instead of writing an answer.";
 export const USE_ANSWER = "When you're done, give your result by calling the tool `answer`, not as text.";
 export const NO_ANSWER = "You ended without calling the tool `answer`, so your result didn't arrive. Call it now with the result.";
+
+/** To a branch, which has no such tool. */
+export const writeJson = (schema: unknown) => `When you're done, your last message is only a JSON object, with nothing before or after it. It fits this JSON Schema:\n${JSON.stringify(schema)}`;
+export const notJson = (why: string) => `Your last message isn't the JSON object that was asked for: ${why}. Write only that object now.`;
 
 /** "12 helpers, 3 min, 450k tokens" */
 export const flowEffort = (f: Flow, now = Date.now()) => [`${countOf(f).total} ${countOf(f).total === 1 ? "helper" : "helpers"}`, span((f.ended ?? now) - f.started), ...(flowTokens(f) > 0 ? [`${tokens(flowTokens(f))} tokens`] : [])].join(", ");

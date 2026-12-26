@@ -72,7 +72,7 @@ export function findIn(tree: readonly Twig[], helper: string): { twig: Twig; abo
 }
 
 /** A helper of the tree, as one of the list, which has only the newest. */
-export const helperOf = (n: PlacedNode): PlacedHelper => ({ id: n.helper ?? n.id, task: n.title, state: n.state, ms: n.ms, began: n.began, steps: n.steps ?? 0, tokens: n.tokens ?? 0, now: n.now });
+export const helperOf = (n: PlacedNode): PlacedHelper => ({ id: n.helper ?? n.id, task: n.title, state: n.state, ms: n.ms, began: n.began, steps: n.steps ?? 0, tokens: n.tokens ?? 0, model: n.model, level: n.level, speed: n.speed, now: n.now });
 
 // ---- its rows ----
 

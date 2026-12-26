@@ -1,6 +1,6 @@
 ---
 name: hic
-description: What the user sees and can do when they follow this session from HIC's web page or their phone (/remote-control), such as showing them a picture or a file there. Also how to remove HIC (models, key, sharing) from pi.
+description: What the user sees and can do when they follow this session from HIC's web page or their phone (/remote-control), such as showing them a picture or a file there. Also how many helpers (subagents) work at once and how to change that, and how to remove HIC (models, key, sharing) from pi.
 ---
 
 # HIC in pi
@@ -25,6 +25,12 @@ The user may be on a phone, away from this computer. You aren't told whether the
 - **Notifications:** `notify`, if you have it, reaches their phone and computers. In a shared session they're also told by themselves when you ask a question, and when you're done after a minute or more, if they left that on. `notification_settings` says what they get right now.
 - **What they send:** a message that ends with "[Files sent from HIC, saved on this computer: …]" lists files in a temporary folder. Read them there, and copy what should stay into the project.
 - **Slash commands** work there too: `/model`, `/thinking`, `/compact`, `/new`, skills and prompt templates. Those that need pi's screen, such as `/settings` and `/tree`, don't.
+
+## How many helpers work at once
+
+3 helpers (tools `agent` and `workflow`) work at once, the rest wait for their turn. The user can change that: `/hic helpers 6`, from 1 to 8, or `/hic helpers` to choose from a list. It counts from then on for all sessions on this computer, also for helpers that wait right now, and is kept in `state.json` beside this package as `"helpers": { "at_once": 6 }`. With more at once each one is slower, as they share the server.
+
+For a single workflow they can just say so ("at least 6 in parallel"): you then set `at_once` in the call. You can't type `/hic helpers` yourself.
 
 ## Remove it
 

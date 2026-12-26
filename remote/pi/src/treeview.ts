@@ -1,7 +1,7 @@
 // A workflow's tree in the terminal: in short under its step or above the editor, and whole when it's opened and in /ps. Made of the same
 // nodes that HIC's page gets (flows.ts), so also of those that a conversation has kept. view.ts gives the roles their colors.
 
-import type { Part } from "./look.ts";
+import { mindOf, type Part } from "./look.ts";
 import type { TreeNode } from "./protocol.ts";
 import { flowCount, short, span } from "./tell.ts";
 
@@ -38,9 +38,9 @@ function nameOf(n: TreeNode, under: string): string {
   }
 }
 function line(n: TreeNode, under = "", same = false): Part[] {
-  const much = `${many(n.steps ?? 0, "step")}, ${span(n.ms ?? 0)}`;
+  const much = `${many(n.steps ?? 0, "step")}, ${span(n.ms ?? 0)}${n.speed ? `, ${n.speed} tok/s` : ""}`, mind = n.kind === "helper" ? mindOf(n) : "";
   const said = n.kind !== "helper" ? (n.error ?? (same ? "" : counted(n))) : n.state === "waiting" ? "" : n.state === "stopping" ? "stopping…" : n.state === "running" ? `${n.now ? short(`${n.now.tool} ${n.now.what}`, 80) : "thinking"} (${much})` : n.state === "done" ? much : (n.error ?? n.state);
-  return [mark(n), part("text", ` ${nameOf(n, under)}`, n.kind === "phase"), ...(said ? [part("muted", `: ${said}`)] : [])];
+  return [mark(n), part("text", ` ${nameOf(n, under)}`, n.kind === "phase"), ...(mind ? [part("dim", `, ${mind}`)] : []), ...(said ? [part("muted", `: ${said}`)] : [])];
 }
 /** An item with one helper is one line, as they say the same: that of the helper, by its own name. */
 const alone = (n: TreeNode, kids: readonly TreeNode[] = []): TreeNode | undefined => (n.kind === "item" && kids.length === 1 && kids[0]!.kind === "helper" ? kids[0] : undefined);

@@ -8,7 +8,7 @@ import { oneLine } from "./protocol.ts";
 
 type Json = Record<string, any>;
 /** What a script asks for. */
-export interface Asked { prompt: string; label?: unknown; schema?: unknown; agent?: unknown; model?: unknown; /** Where in the script. */ at?: unknown }
+export interface Asked { prompt: string; label?: unknown; schema?: unknown; fork?: unknown; system?: unknown; agent?: unknown; model?: unknown; /** Where in the script. */ at?: unknown }
 /** What it says meanwhile; `failed`: a part that gave null, and why; `group`: the number of a `parallel` or `pipeline` that begins. `at`: where it stands. */
 export interface Note { phase?: unknown; log?: unknown; failed?: unknown; error?: unknown; group?: unknown; kind?: unknown; n?: unknown; steps?: unknown; at?: unknown }
 /** A place in a script: in group `g` the item `i`, and which step of a pipeline. */

@@ -41,6 +41,8 @@ test("words for how one is", () => {
   expect([w({ state: "stopping" }), w({ state: "done", ms: 84_000, steps: 12 }), w({ state: "failed", ms: 3000 }), w({ state: "stopped", ms: 9000, steps: 2 }), w({ state: "stopped", ms: 0 }), w({ state: "done", ms: 9000, steps: 2 }, "state")])
     .toEqual(["Stopping…", "Finished after 1 min, 12 steps", "Failed after 3 s", "Stopped after 9 s, 2 steps", "Stopped before it began", "Finished after 9 s"]);
   expect([helperCount({ steps: 0 }, 0), helperCount({ steps: 1 }, 32_000), helperCount({ steps: 7 }, 84_000)]).toEqual(["1 s", "1 step, 32 s", "7 steps, 1 min 24 s"]);
+  const mind = { model: "Nano", level: "high", speed: 62 };
+  expect([w({ began: 68_000, steps: 4, ...mind }), w({ state: "waiting", ...mind }), w({ state: "done", ms: 9000, ...mind }, "state"), helperCount({ steps: 1, speed: 62 }, 32_000)]).toEqual(["Working for 32 s, 4 steps, 62 tok/s, Nano (high)", "Waiting for its turn, Nano (high)", "Finished after 9 s", "1 step, 32 s, 62 tok/s"]);
 });
 
 test("words for what one was asked and does", () => {

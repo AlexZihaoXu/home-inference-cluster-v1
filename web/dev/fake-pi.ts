@@ -56,7 +56,7 @@ export interface FakeOptions {
 export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; started: number; ended?: number; code?: number; left?: boolean; watched?: boolean; out: string; cut?: boolean; /** Can't be stopped. */ stays?: boolean }
 
 /** Another agent with a task of its own, and what it did. */
-export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; started?: number; ended?: number; steps: number; tokens: number; now?: { tool: string; what: string }; background?: true; call?: string; workflow?: string; error?: string; items: Json[]; cut?: boolean }
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; started?: number; ended?: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: string; what: string }; background?: true; call?: string; workflow?: string; error?: string; items: Json[]; cut?: boolean }
 /** A script that has helpers work in steps. `nodes`: its tree, without how far each is. */
 export interface Flow { id: string; title: string; state: Helper["state"]; started: number; ended?: number; call: string; phase?: string; nodes: Branch[]; items: Json[] }
 export interface Branch { id: string; parent?: string; kind: "phase" | "parallel" | "pipeline" | "item" | "helper"; title: string; step?: number; steps?: number; /** How many parts it was given. */ n?: number; /** Why a part went wrong. */ error?: string; h?: Helper; /** It was begun, and it's over. */ begun?: boolean; over?: boolean }
@@ -474,9 +474,10 @@ export class FakePi {
   }
   /** A new one, or something else about one. */
   helper(h: Helper | (Omit<Helper, "id" | "steps" | "tokens" | "items"> & Partial<Helper>), change: Partial<Helper> = {}): Helper {
-    const now = Object.assign("id" in h && this.helpers.includes(h as Helper) ? h : { id: `a${this.helpers.length + 1}`, steps: 0, tokens: 0, items: [], ...h }, change) as Helper;
+    const now = Object.assign("id" in h && this.helpers.includes(h as Helper) ? h : { id: `a${this.helpers.length + 1}`, steps: 0, tokens: 0, items: [], model: "Example Nano", level: h.name === "scout" ? "low" : "high", ...h }, change) as Helper;
     if (!this.helpers.includes(now)) this.helpers.push(now);
     if (now.state === "running") now.started ??= Date.now();
+    if (now.steps > 0) now.speed = 48 + ((now.steps * 7 + Number(now.id.slice(1))) % 23);
     if (!works(now)) { now.ended ??= Date.now(); now.started ??= now.ended; delete now.now; }
     const f = this.flows.find((f) => f.id === now.workflow);
     if (f) return this.later(f), now;
@@ -524,8 +525,8 @@ export class FakePi {
   }
   treeOf(f: Flow): Json[] {
     const below = (parent?: string): Json[] => f.nodes.filter((n) => n.parent === parent).flatMap(({ h, begun, over, ...n }) => {
-      if (h?.state === "waiting") return [{ ...n, state: h.state }];
-      if (h) return [{ ...n, state: h.state, helper: h.id, ms: h.started ? (h.ended ?? Date.now()) - h.started : 0, steps: h.steps, tokens: h.tokens, now: h.now, error: h.error }];
+      if (h?.state === "waiting") return [{ ...n, state: h.state, model: h.model, level: h.level }];
+      if (h) return [{ ...n, state: h.state, helper: h.id, ms: h.started ? (h.ended ?? Date.now()) - h.started : 0, steps: h.steps, tokens: h.tokens, model: h.model, level: h.level, speed: h.speed, now: h.now, error: h.error }];
       const kids = below(n.id), leaves = kids.filter((k) => k.kind === "helper" || !kids.some((x) => x.parent === k.id)), is = (s: string) => leaves.some((k) => k.state === s);
       const state = is("stopping") ? "stopping" : is("running") || (begun && !over && !kids.length) ? "running" : is("waiting") || (!over && !f.ended && !leaves.length) ? "waiting" : leaves.length && leaves.every((k) => k.state === "failed") ? "failed" : is("stopped") && f.state === "stopped" ? "stopped" : !over && !f.ended ? "running" : "done";
       const at = (...s: string[]) => kids.filter((k) => k.kind === "helper" && (!s.length || s.includes(k.state as string))).length;

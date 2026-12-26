@@ -39,7 +39,7 @@ export function HelperView({ id, h, off, small }: { id: string; h: PlacedHelper;
     return () => clearTimeout(t);
   }, [there]);
   if (!items?.length && !told.length) {
-    const words = trouble ?? (h.state === "waiting" ? "It begins once another helper is done." : items && !runs(h) ? "It has done nothing." : null);
+    const words = trouble ?? (h.state === "waiting" ? "It begins once another helper is done. How many work at once can be changed in pi: /hic helpers" : items && !runs(h) ? "It has done nothing." : null);
     if (words) return <p role="status" className={cn("remote-in py-3 text-[13px] leading-5 text-muted-foreground", small ? "px-3.5" : "px-[18px]")}>{words}</p>;
     return <p className={cn("remote-late flex py-4", small ? "px-3.5" : "px-[18px]")} role="status" aria-label="Loading"><span className="pending-dot" aria-hidden /></p>;
   }

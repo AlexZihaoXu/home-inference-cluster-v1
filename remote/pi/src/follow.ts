@@ -53,7 +53,7 @@ export class Follow {
   private listed(h: Helper): Listed {
     const call = this.o.itemOf(h.call);
     return {
-      id: h.id, ...(h.name ? { name: this.line(h.name) } : {}), task: this.line(h.label ?? h.prompt), state: h.state, ms: Math.max(0, workedFor(h)), steps: h.steps, tokens: tokensOf(h),
+      id: h.id, ...(h.name ? { name: this.line(h.name) } : {}), task: this.line(h.label ?? h.prompt), state: h.state, ms: Math.max(0, workedFor(h)), steps: h.steps, tokens: tokensOf(h), ...(h.mind ? { model: h.mind.model, ...(h.mind.level ? { level: h.mind.level } : {}) } : {}), ...(h.speed ? { speed: h.speed } : {}),
       ...(h.now ? { now: { tool: h.now.tool, what: this.line(h.now.what || h.now.name) } } : {}), ...(h.background || h.workflow ? { background: true } : {}), ...(call ? { call } : {}), ...(h.workflow ? { workflow: h.workflow } : {}),
     };
   }

@@ -8,7 +8,8 @@ Ask for it in your own words ("use a workflow to …"), or pi decides for it whe
 takes a helper alone.
 
 - **It runs in the background.** pi goes on or waits for you, and is told when there is a result.
-- **3 helpers work at once,** those of `agent` included; the rest wait. A workflow can have 200 in all.
+- **3 helpers work at once,** those of `agent` included; the rest wait. **You can change that number:** `/hic helpers 6` in pi, from 1 to 8, for all from now on
+  ([more about it](subagents.md#at-once)). For one workflow only, ask for it ("at least 6 in parallel"). A workflow can have 200 in all.
 - **One workflow at a time.** pi is told so if it wants to start a second one.
 - **If a helper fails,** the others go on. pi gets the result with a gap and is told which one failed and why.
 
@@ -22,8 +23,12 @@ A workflow is drawn as a tree: phases, in them groups that run together (`parall
 └ ● Check: 2 done, 3 running, 5 waiting
   └ ● pipeline, 4 items, 2 steps
     ├ ● src/cart.ts: 1 done, 2 running
+    │ └ ● Is the total right?, NemoChonk Nano (high): thinking (2 steps, 13 s, 62 tok/s)
     ...
 ```
+
+Each helper has its model and level of thinking behind its name, also while it waits, and with one of HIC's models how many tokens a second it
+writes: on average, without the time before an answer begins.
 
 - **In the conversation,** its step shows this live: what works now, and one line for what is over. `ctrl+o` opens the script and the whole tree.
 - **`/ps`,** then Enter on the workflow: the whole tree. Up and down go from helper to helper, Enter shows what one is doing or did, Escape goes back.
@@ -47,7 +52,8 @@ know which step that was: the helper is then drawn directly in its phase.
 
 It's JavaScript, and runs in the sandbox that pi has for its own scripts (`codemode`): separate from pi, with memory of its own. It can only
 
-- `agent(prompt, { label, schema, agent, model })`: give work to a helper. With `schema` the answer is an object of that form; a helper that
+- `agent(prompt, { label, schema, agent, model, system, fork })`: give work to a helper. With `system` it has a system prompt of its own, for roles; with `fork: true` it's
+  [a branch](subagents.md#fresh-or-a-branch-of-the-conversation) that knows the conversation as it was when the workflow began. With `schema` the answer is an object of that form; a helper that
   doesn't give one is asked again, up to three times in all.
 - `parallel([...])` and `pipeline(items, step, ...)`: run several, together or each item step by step.
 - `phase(title)` and `log(text)`: tell you where it is.
@@ -77,5 +83,5 @@ affected.
 - To turn them off: `"workflows": false` in `~/.pi/agent/hic/state.json`, then `/reload`.
 - pi's session file has the script, the result as pi reads it, and a small copy of the tree: titles and errors, passwords and keys hidden.
 
-What the model knows of it is in the tool's description (`remote/pi/src/tell.ts`). After an update of pi, `remote/pi/test/sandbox.test.ts` tries the sandbox
+What the model knows of it is in the tool's description (`remote/pi/src/tell.ts`) and in the skill `remote/pi/skills/helpers/`, which it's told to read first. After an update of pi, `remote/pi/test/sandbox.test.ts` tries the sandbox
 for real: `PI_PACKAGE=<folder of pi-coding-agent> bun test test/sandbox.test.ts`.

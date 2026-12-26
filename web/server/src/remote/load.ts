@@ -18,14 +18,17 @@ export interface Load {
   slots: number | null;
   /** All that run or wait there. */
   requests: number | null;
-  /** Those of them that take turns, as others have the slots, or the only ones that are large enough (Turns.slicing). */
+  /** Those of them that take turns, as others have the slots, or the only ones that are large enough (Turns.slicing). With more requests than slots
+   * some always do, also when they went to the node another way than through here. */
   waiting: number | null;
+  /** Tokens a second in which one reply is written there: the average of the last ones, without waiting and reading. */
+  speed: number | null;
   /** What it draws from the wall, in steps of 10. */
   watts: number | null;
   /** °C, of the hottest part of its graphics cards. */
   temp: number | null;
 }
-const UNKNOWN: Load = { state: null, slots: null, requests: null, waiting: null, watts: null, temp: null };
+const UNKNOWN: Load = { state: null, slots: null, requests: null, waiting: null, speed: null, watts: null, temp: null };
 
 /** They go up and down a little all the time: a new figure only when it's clearly another. */
 export const steady = (n: number, before: number | null | undefined, step: number, apart: number): number => (typeof before === "number" && Math.abs(n - before) < apart ? before : Math.round(n / step) * step);
@@ -57,6 +60,9 @@ export class Window {
   }
 }
 
+/** At least 1: a reply that is written at all isn't written at 0. */
+const whole = (speed: number | null) => (speed === null ? null : Math.max(1, Math.round(speed)));
+
 /** What Loads asks: each round, every node is looked at once. */
 export function loads(pool: Pick<NodePool, "nodeOf" | "trouble">, meter: Pick<Meter, "wattsOf" | "tempOf">, clock: () => number = () => performance.now()): () => (user: string) => Load {
   const before = new Map<string, { at: number; w: number | null; t: number | null; power: Window; watts: number | null; temp: number | null }>();
@@ -69,7 +75,7 @@ export function loads(pool: Pick<NodePool, "nodeOf" | "trouble">, meter: Pick<Me
     const now = { watts: shown === null ? null : steady(shown, was?.watts, 10, 8), temp: t === null ? null : steady(t, was?.temp, 1, 1.5) };
     before.set(n.id, { at, w, t, power, ...now });
     const requests = running + waiting;
-    return { state: "ready", slots: n.slots, requests, waiting: Math.min(requests, n.queue.turns.slicing), ...now };
+    return { state: "ready", slots: n.slots, requests, waiting: Math.min(requests, Math.max(n.queue.turns.slicing, requests - (n.slots ?? requests))), speed: whole(n.tokensPerS), ...now };
   };
   return () => {
     const round = new Map<ComputeNode, Load>();
