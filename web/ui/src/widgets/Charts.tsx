@@ -258,13 +258,14 @@ export function Chart({ p }: { p: Props }) {
   );
 }
 
+/** For screen readers. In a box, as a table itself is never narrower than its words: it would make the page wider than the screen. */
 function Data({ caption, head, rows }: { caption?: string; head: string[]; rows: string[][] }) {
   return (
-    <table className="sr-only">
+    <div className="sr-only"><table>
       <caption>{caption ?? "Chart data"}</caption>
       <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
       <tbody>{rows.slice(0, 100).map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
-    </table>
+    </table></div>
   );
 }
 

@@ -254,7 +254,7 @@ function SectionLink({ section: { id, title, Icon }, active, className, children
 
 function SectionPage({ section: { title, description, Body }, rest }: { section: Section; rest: string }) {
   return (
-    <main key={rest} data-settings-scroll className="thin-scroll set-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">
+    <main key={rest} data-settings-scroll className="thin-scroll set-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
       <div className="set-column">
         {description && <Head title={title}>{description}</Head>}
         <Body rest={rest} />

@@ -2,7 +2,7 @@
 // (registry sha256 ac2589ea88b2a231…, Apache-2.0, see ./LICENSE).
 // Changes: import paths; ConversationEmptyState, ConversationDownload and the `ai` UIMessage type removed;
 // the scroll button restyled; `initial` scroll is instant, and so is the one of a page that is behind (lib/behind.ts); soft fades at the top and bottom edge (EdgeFades);
-// at its end it stays there when its box gets smaller or larger (StaysAtEnd).
+// it never moves sideways, what is wider scrolls in its own box; at its end it stays there when its box gets smaller or larger (StaysAtEnd).
 
 import { Button } from "@/components/ui/button";
 import { useBehind } from "@/lib/behind";
@@ -91,8 +91,8 @@ function EdgeFades() {
 
 export type ConversationContentProps = ComponentProps<typeof StickToBottom.Content>;
 
-export const ConversationContent = ({ className, ...props }: ConversationContentProps) => (
-  <StickToBottom.Content className={cn("flex flex-col gap-8 p-4", className)} {...props} />
+export const ConversationContent = ({ className, scrollClassName, ...props }: ConversationContentProps) => (
+  <StickToBottom.Content className={cn("flex flex-col gap-8 p-4", className)} scrollClassName={cn("overflow-x-hidden overflow-y-auto", scrollClassName)} {...props} />
 );
 
 export type ConversationScrollButtonProps = ComponentProps<typeof Button>;

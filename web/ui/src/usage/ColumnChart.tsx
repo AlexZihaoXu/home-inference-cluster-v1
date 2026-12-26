@@ -143,7 +143,7 @@ export function ColumnChart({ title, series, unit, tz, parts, valueOf, height = 
           </div>
         )}
       </div>
-      <table className="sr-only">
+      <div className="sr-only"><table>
         <caption>{title}</caption>
         <thead>
           <tr>
@@ -163,7 +163,7 @@ export function ColumnChart({ title, series, unit, tz, parts, valueOf, height = 
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </figure>
   );
 }

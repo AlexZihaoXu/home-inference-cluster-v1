@@ -56,7 +56,7 @@ export function Sidebar({ onCollapse, onNavigate }: { onCollapse: () => void; on
 
       {/* A 6 px scrollbar in a space kept for it, plus 1 px: the same 7 px as px-2, so the rows' "..." stay
           under the gear whether the list scrolls or not. */}
-      <nav className="fade-end thin-scroll sidebar-scroll min-h-0 flex-1 overflow-y-auto pb-5 pl-2 pr-px" aria-label={mode === "chat" ? "Chats" : "Sessions"}>
+      <nav className="fade-end thin-scroll sidebar-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-5 pl-2 pr-px" aria-label={mode === "chat" ? "Chats" : "Sessions"}>
         {mode === "chat" ? (
           <>
             {pinned.length > 0 && <Section title="Pinned" chats={pinned} path={path} go={go} />}
