@@ -25,9 +25,11 @@ main() {
   ID='@@ID@@' OLD_ID=inference-v1
   # Our package for pi, as this script expects it: hic, and its extras, each a package of its own beside it.
   HIC_VERSION='@@VERSION@@' HIC_SHA='@@SHA@@'
-  EXTRAS=(hic-background hic-agents hic-todos hic-artifacts hic-notify) # an extra is its place here in all lists about them
-  EXTRA_NAMES=('Background commands' Helpers 'To-do list' Artifacts Notifications)
-  EXTRA_NOTES=('long ones go on while pi does something else' 'agents that pi gives work to, also in workflows' 'pi keeps one for longer work, and you see it' 'pi publishes files to your artifacts when you ask' 'pi can notify your phone and computers')
+  EXTRAS=(hic-background hic-agents hic-cron hic-todos hic-artifacts hic-notify) # an extra is its place here in all lists about them
+  EXTRA_NAMES=('Background commands' Helpers 'Scheduled jobs' 'To-do list' Artifacts Notifications)
+  EXTRA_NOTES=('long ones go on while pi does something else' 'agents that pi gives work to, also in workflows' 'pi checks things at set times or every few minutes' 'pi keeps one for longer work, and you see it' 'pi publishes files to your artifacts when you ask' 'pi can notify your phone and computers')
+  # Scheduled jobs are looked after by helpers: one needs the other.
+  NEEDY=hic-cron NEEDED=hic-agents
   # What is in their folders, now or in a version before, and the folders in there from the inside out. Only these are ever taken out.
   HIC_FILES='@@FILES@@'
   HIC_FOLDERS='@@FOLDERS@@'
@@ -293,7 +295,7 @@ read_hidden() {
 # Chooses among LABELS, with NOTES beside them, beginning at row AT, below what `block` has begun. "many": what is picked is 1 in
 # ON. "any": the same, and it may be nothing. "one": the row is AT.
 menu() {
-  local kind=$1 n=${#LABELS[@]} wide=0 below='' warn='' drawn='' i row mark
+  local kind=$1 n=${#LABELS[@]} wide=0 below='' warn='' said='' drawn='' i row mark
   [ "${#BLOCK[@]}" -le 2 ] || BLOCK+=('')
   local top=("${BLOCK[@]}")
   for ((i = 0; i < n; i++)); do [ "${#LABELS[i]}" -le "$wide" ] || wide=${#LABELS[i]}; done
@@ -313,15 +315,16 @@ menu() {
       [ -z "${NOTES[i]}" ] || BLOCK+=("      $DIM$(fit "${NOTES[i]}" $((COLS - 7)))$OFF")
     done
     if [ -n "$warn" ]; then BLOCK+=("  ${RED}✗$OFF $warn")
+    elif [ -n "$said" ]; then BLOCK+=("  $(fit "$said" $((COLS - 3)))")
     elif [ "$kind" != one ]; then BLOCK+=("  ${DIM}↑↓ move, Space picks, Enter goes on$OFF")
     else BLOCK+=("  ${DIM}↑↓ choose, Enter goes on$OFF"); fi
-    warn=''
+    warn='' said=''
     draw
     key
     case $K in
       up | k) AT=$(((AT + n - 1) % n)) ;;
       down | j) AT=$(((AT + 1) % n)) ;;
-      space) [ "$kind" = one ] || ON[AT]=$((1 - ON[AT])) ;;
+      space) [ "$kind" = one ] || { ON[AT]=$((1 - ON[AT])); in_pairs "$AT"; } ;;
       enter)
         [ "$kind" = many ] || break
         case ${ON[*]} in *1*) break ;; esac
@@ -332,6 +335,15 @@ menu() {
   erase
   printf '\033[?25h'
   keys_off
+}
+
+# Of the rows in `pair` the first needs the second, so it's never picked alone. $1: the row that was just changed; the other one
+# follows it, and `said` says so.
+in_pairs() {
+  local needy=${pair% *} needed=${pair#* }
+  if [ -z "$pair" ] || [ "${ON[needy]}${ON[needed]}" != 10 ]; then return; fi
+  if [ "$1" = "$needed" ]; then ON[needy]=0 said="${LABELS[needy]} need ${LABELS[needed]}: both out"
+  else ON[needed]=1 said="${LABELS[needy]} need ${LABELS[needed]}: both in"; fi
 }
 
 # The same for a terminal that can't move the cursor, by number.
@@ -642,33 +654,41 @@ ask_follow() {
 # EXTRA: of each extra, 1 when pi gets it. An update keeps those that are there. At first all are picked, and all come along from
 # a package that had them in it.
 ask_extras() {
-  local i at all=$HIC_WHOLE rows=() texts=() names=''
+  local i at all=$HIC_WHOLE rows=() texts=() names='' pair='' said='' needed=''
   EXTRA=()
   [ -n "$FOLLOW" ] || return
   case "$HIC ${IN[*]}" in ' '*1*) ;; ' '*) all=1 ;; esac
   LABELS=() NOTES=() ON=() AT=0
   for i in "${!EXTRAS[@]}"; do
     EXTRA[i]=${IN[i]}
+    [ "${EXTRAS[i]}" != "$NEEDED" ] || needed=$i
     case ${IS[i]} in
       other) texts+=("${EXTRA_NAMES[i]} can't be added. There is another folder $(short "$PI_DIR/${EXTRAS[i]}")"); continue ;;
       link) continue ;;
     esac
+    if [ "${EXTRAS[i]}" = "$NEEDY" ]; then
+      case ${IS[needed]} in other) texts+=("${EXTRA_NAMES[i]} can't be added without ${EXTRA_NAMES[needed]}"); continue ;; link) ;; *) pair="${#rows[@]} $((${#rows[@]} - 1))" ;; esac
+    fi
     [ -z "$all" ] || EXTRA[i]=1
     rows+=("$i") LABELS+=("${EXTRA_NAMES[i]}") NOTES+=("${EXTRA_NOTES[i]}") ON+=("${EXTRA[i]}")
   done
   if [ -n "$HIC" ] && [ "$WHAT" = update ]; then
     [ -z "$HIC_WHOLE" ] || for i in "${texts[@]}"; do not_now "$i"; done
+    # Told once: by the update from the version before it.
+    for i in "${!EXTRAS[@]}"; do case ${EXTRAS[i]}${IS[i]}${IN[i]}$HIC in hic-cronnone01.22.*) not_now "There is a new extra, ${EXTRA_NAMES[i]}. Change adds it" ;; esac; done
     return
   fi
   [ "${#rows[@]}" -gt 0 ] || return
   block 'Which extras for pi?' '' "${texts[@]/#/! }" 'Each is a small package beside hic. You can add or remove them later, with Change.'
   menu any
+  in_pairs ''
   for at in "${!rows[@]}"; do
     EXTRA[rows[at]]=${ON[at]}
     [ "${ON[at]}" = 0 ] || names=${names:+$names, }${LABELS[at]}
   done
-  case ${ON[*]} in '1 1 1 1 1') names=all ;; esac
+  case ${#rows[@]}${ON[*]} in *0*) ;; "${#EXTRAS[@]}"*) names=all ;; esac
   answered Extras "${names:-none}"
+  [ -z "$said" ] || not_now "$said"
 }
 
 # WEB: whether to install pi-web-access, which isn't ours. Only with npm behind pi: with another, its dependencies can't be held
