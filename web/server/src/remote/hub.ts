@@ -24,7 +24,7 @@ export interface Times {
   answerMs: number;
   /** The same if it has to fetch files first. (Cloudflare waits for 100 s.) */
   filesMs: number;
-  /** After "end the sharing": for pi to leave by itself. */
+  /** After remote control was turned off: for pi to leave by itself. */
   leaveMs: number;
   /** Changed rows go out together. */
   rowsMs: number;
@@ -245,7 +245,7 @@ export class Hub {
     if (wait > 0) return this.no(c, "busy", "Your sessions connect too often. Try again in a moment.", wait);
     const device = { ...h.device, id: deviceId(user, h.device.id) };
     const known = this.d.rows.find(user, device.id, h.session.id);
-    if (this.live(user).filter((r) => r.id !== known?.id).length >= MAX_LIVE) return this.no(c, "limit", `At most ${MAX_LIVE} sessions can be shared at the same time. Stop sharing one first.`);
+    if (this.live(user).filter((r) => r.id !== known?.id).length >= MAX_LIVE) return this.no(c, "limit", `At most ${MAX_LIVE} sessions can have remote control at the same time. Turn it off for one first.`);
 
     const row = this.d.rows.seenNow(user, device, h.session);
     if (!known) for (const id of this.d.rows.trim(user, (id) => id === row.id || !!this.rooms.get(id)?.conn)) this.tellLists(user, sse("removed", { id }));
@@ -258,7 +258,7 @@ export class Hub {
     const old = room.conn;
     if (old) {
       this.detach(room); // first, so that the pages don't hear of an end
-      this.no(old, "busy", "This session is shared from somewhere else now.");
+      this.no(old, "busy", "Another pi has this session open now, and has its remote control.");
     }
     c.keyId = key.id;
     c.room = room;
@@ -744,14 +744,14 @@ export class Hub {
     });
   }
 
-  /** Ends the sharing. Pi is asked to leave; if it doesn't, it's shown out. */
+  /** Turns remote control off. Pi is asked to leave; if it doesn't, it's shown out. */
   async off(row: RemoteRow): Promise<void> {
     const conn = this.rooms.get(row.id)?.conn;
     if (!conn) return;
     void this.command(row, { t: "off" });
     for (const end = performance.now() + this.times.leaveMs; !conn.over && performance.now() < end; ) await Bun.sleep(20);
     if (conn.over || this.stopped) return;
-    this.no(conn, "off", "The sharing was ended in HIC.", undefined, "off");
+    this.no(conn, "off", "Remote control was turned off in HIC.", undefined, "off");
   }
 
   // ---- now and then ----

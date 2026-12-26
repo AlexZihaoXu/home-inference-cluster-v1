@@ -45,7 +45,7 @@ test("files go along with a message or a skill, not with a command or a prompt t
   expect(["", "look", "/home/me/x", "/new files aren't seen", "/skill:pdf read it"].map((t) => refusesFiles(t, all))).toEqual([false, false, false, false, false]);
 });
 
-test("the sharing can be ended from here, whatever pi's package offers", () => {
+test("remote control can be turned off from here, whatever pi's package offers", () => {
   const all = withOff(ALL)!;
   expect(choicesFor("/remote", all).map((c) => [c.text, c.whole])).toEqual([["/remote-control-off", true]]);
   expect(withOff(all)!.length).toBe(all.length);

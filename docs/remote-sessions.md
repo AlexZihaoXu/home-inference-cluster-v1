@@ -32,7 +32,7 @@ Sharing a session is like giving someone the keyboard while pi runs there: pi ca
 - **A computer that HIC sees for the first time** is marked "New computer" until you open one of its sessions on the page, for a day at most. If you didn't share anything
   from it, someone may have your key: write nothing there, and delete the key in Settings, API keys.
 
-**To turn it off:** `/remote-control-off`, in pi or in the message box of the page, ends one session; so does "Stop sharing" in the menu of its row in the list (right click, or a long press). `/hic remove` takes everything out of pi.
+**To turn it off:** `/remote-control-off`, in pi or in the message box of the page, ends one session; so does "Turn off remote control" in the menu of its row in the list (right click, or a long press). `/hic remove` takes everything out of pi.
 Deleting the key in HIC ends all sessions that use it, at once.
 
 ## pi and the server: `wss://HOST/v1/remote`

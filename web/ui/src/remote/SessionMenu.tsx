@@ -48,7 +48,7 @@ export function SessionMenu({ row, onRemove, children }: { row: Row; onRemove?: 
               <ContextMenuSeparator />
               <ContextMenuItem className={MENU_ITEM} onSelect={to("off")}>
                 <UnplugIcon />
-                Stop sharing
+                Turn off remote control
               </ContextMenuItem>
             </>
           ) : (
@@ -60,7 +60,7 @@ export function SessionMenu({ row, onRemove, children }: { row: Row; onRemove?: 
         </ContextMenuContent>
       </ContextMenu>
       {dialog === "rename" && <RenameSession row={row} onOpenChange={close} />}
-      <StopSharing row={row} open={dialog === "off"} onOpenChange={close} />
+      <RemoteOff row={row} open={dialog === "off"} onOpenChange={close} />
     </>
   );
 }
@@ -107,8 +107,8 @@ function RenameSession({ row, onOpenChange }: { row: Row; onOpenChange: (open: b
   );
 }
 
-/** Asks first: it can only be shared again on the computer. */
-export function StopSharing({ row, open, onOpenChange }: { row: Row; open: boolean; onOpenChange: (open: boolean) => void }) {
+/** Asks first: it can only be turned on again on the computer. */
+export function RemoteOff({ row, open, onOpenChange }: { row: Row; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { path, navigate, notify } = useApp();
   const off = () => {
     remote.off(row.id).then(() => path === `/code/${row.id}` && navigate("/code"), (err: Error) => notify(err.message));
@@ -117,12 +117,12 @@ export function StopSharing({ row, open, onOpenChange }: { row: Row; open: boole
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent className="rounded-2xl sm:max-w-md">
         <AlertDialogHeader>
-          <AlertDialogTitle>Stop sharing this session?</AlertDialogTitle>
-          <AlertDialogDescription>It goes on in pi on {row.device.name}, but can't be seen here any more. Type /remote-control there to share it again.</AlertDialogDescription>
+          <AlertDialogTitle>Turn off remote control?</AlertDialogTitle>
+          <AlertDialogDescription>The session goes on in pi on {row.device.name}, but can't be seen here any more. Type /remote-control there to turn it on again.</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel className="rounded-full">Cancel</AlertDialogCancel>
-          <AlertDialogAction className="rounded-full" onClick={off}>Stop sharing</AlertDialogAction>
+          <AlertDialogAction className="rounded-full" onClick={off}>Turn off</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

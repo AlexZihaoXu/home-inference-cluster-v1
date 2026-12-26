@@ -32,7 +32,7 @@ export function CodePage({ path }: { path: string }) {
     <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[12vh] text-center">
       <Face mood={rows.some((r) => r.live) ? "awake" : "asleep"} className="mb-5 size-[72px]" />
       <p className="max-w-sm text-[15px] leading-6 text-pretty text-muted-foreground">
-        {rows.some((r) => r.live) ? "Choose a session to follow it." : <>All your sessions are offline. Type <code className="remote-code text-foreground">/remote-control</code> in pi to share one again.</>}
+        {rows.some((r) => r.live) ? "Choose a session to follow it." : <>All your sessions are offline. Type <code className="remote-code text-foreground">/remote-control</code> in pi to see one here again.</>}
       </p>
     </div>
   );
@@ -47,7 +47,7 @@ function NotHere({ row }: { row: Row | null }) {
       <p className="max-w-sm text-[15px] leading-6 text-pretty">
         {row ? <><span className="font-medium break-words">{row.name}</span> is offline.</> : "This session isn't on your list."}
       </p>
-      {row && <p className="-mt-1 max-w-sm text-[15px] leading-6 text-pretty text-muted-foreground">It opens again once pi shares it on {row.device.name}.</p>}
+      {row && <p className="-mt-1 max-w-sm text-[15px] leading-6 text-pretty text-muted-foreground">It opens again once remote control is on for it in pi on {row.device.name}.</p>}
       <Button className="mt-1 rounded-full" onClick={() => navigate("/code", true)}>
         All sessions
       </Button>

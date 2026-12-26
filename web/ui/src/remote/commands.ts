@@ -33,8 +33,8 @@ const sorted = <T>(all: readonly T[], of: (x: T) => number): T[] =>
 
 const parse = (text: string) => /^\/(\S*)(?:(\s+)([\s\S]*))?$/.exec(text);
 
-/** Ends the sharing, as in pi. The page does it, which asks first. */
-export const OFF: Command = { name: "remote-control-off", kind: "pi", about: "Stop sharing this session here" };
+/** Turns remote control off, as in pi. The page does it, which asks first. */
+export const OFF: Command = { name: "remote-control-off", kind: "pi", about: "Turn off remote control for this session" };
 export const withOff = (commands: Command[] | null) => commands && [...commands.filter((c) => c.name !== OFF.name), OFF];
 
 /** What to suggest for what is in the box: commands, or what can come after one. */

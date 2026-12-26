@@ -324,7 +324,7 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
 
     signedIn("DELETE", "/api/remote/:id", (c, me) => {
       const row = own(c, me);
-      if (hub.isLive(row)) throw new HttpError(409, "This session is live. Stop sharing it first.");
+      if (hub.isLive(row)) throw new HttpError(409, "This session is live. Turn off its remote control first.");
       hub.remove(me.user.id, [row]);
       return json({ ok: true });
     }),

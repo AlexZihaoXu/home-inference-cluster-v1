@@ -26,7 +26,7 @@ export function SessionList({ path, go }: { path: string; go: (to: string) => vo
   const computers = useMemo(() => byComputer(rows ?? []), [rows]);
   const trouble = useTrouble();
   if (!rows) return trouble && <p role="alert" className="px-2.5 pt-2 leading-5 text-pretty text-muted-foreground">{trouble}</p>;
-  if (!rows.length) return <p className="px-2.5 pt-2 text-muted-foreground">No shared sessions</p>;
+  if (!rows.length) return <p className="px-2.5 pt-2 text-muted-foreground">No sessions</p>;
 
   /** Off the page first, then on the server. */
   const remove = (ids: string[], ask: () => Promise<unknown>) => {

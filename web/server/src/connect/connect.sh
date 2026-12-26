@@ -648,7 +648,7 @@ ask_follow() {
   [ "${PICKED[0]}" = 1 ] || return
   if [ -L "$HIC_DIR" ]; then return; fi # somebody works on it
   if [ -n "$HIC" ] && [ "$WHAT" = update ]; then FOLLOW=1; return; fi
-  block "Follow pi from $PRODUCT?" '' 'Adds /remote-control to pi: it shows a session on your page, live, and you can reply from there. Nothing is shared until you type it.' ${HIC_OTHER:+"Now it's $HIC_OTHER that it is followed from. This takes its place."}
+  block "Follow pi from $PRODUCT?" '' 'Adds /remote-control to pi: it shows a session on your page, live, and you can reply from there. No session is shown until you type it.' ${HIC_OTHER:+"Now it's $HIC_OTHER that it is followed from. This takes its place."}
   if yes_no "$(if [ -n "$HIC" ] || [ -z "$HIC_ASKED" ]; then echo yes; else echo no; fi)"; then FOLLOW=1; answered 'Follow pi' 'yes, with /remote-control'; else answered 'Follow pi' no; fi
 }
 

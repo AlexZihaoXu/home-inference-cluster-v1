@@ -970,7 +970,7 @@
     if ($picked -contains 0 -and -not $link) {
       if ($Hic.Version -and $what -eq 'update') { $follow = $true }
       else {
-        Block "Follow pi from $($Product)?" '' (@('Adds /remote-control to pi: it shows a session on your page, live, and you can reply from there. Nothing is shared until you type it.') + @(if ($Hic.Other) { "Now it's $($Hic.Other) that it is followed from. This takes its place." }))
+        Block "Follow pi from $($Product)?" '' (@('Adds /remote-control to pi: it shows a session on your page, live, and you can reply from there. No session is shown until you type it.') + @(if ($Hic.Other) { "Now it's $($Hic.Other) that it is followed from. This takes its place." }))
         $follow = YesNo ($Hic.Version -or -not $Hic.Asked)
         Answered 'Follow pi' $(if ($follow) { 'yes, with /remote-control' } else { 'no' })
       }
