@@ -95,7 +95,7 @@ export function psView(o: PsOptions) {
       if (inside) return treeRows(p, width, end);
       const { rows, above, below } = part(all, all.indexOf(p), Math.max(1, Math.floor(left(6 + end.length) / 2)));
       const drawn = rows.flatMap((x) => x.rows(x === p, room(width), count).map((r) => ` ${paint(o.theme, r)}`));
-      return [line(width), "", ...draw(look.psTitle({ ...o.can, helpers: all.some((x) => x.has === "steps" || x.has === "tree"), jobs: all.some((x) => x.has === "details") }), width, o.theme), "", ...drawn, ...(above + below > 0 ? draw(look.moreOf(above, below), width, o.theme) : []), ...end];
+      return [line(width), "", ...draw(look.psTitle({ ...o.can, helpers: all.some((x) => x.has === "steps" || x.has === "tree"), jobs: all.some((x) => x.id.startsWith("j")) }), width, o.theme), "", ...drawn, ...(above + below > 0 ? draw(look.moreOf(above, below), width, o.theme) : []), ...end];
     },
     invalidate() { /* nothing is kept */ },
     handleInput(data: string) {

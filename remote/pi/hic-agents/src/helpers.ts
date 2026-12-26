@@ -5,8 +5,8 @@ import { AT_ONCE } from "../../hic/src/computer.ts";
 import { Mapping, stepOf, textOf, type Entry, type Message } from "../../hic/src/items.ts";
 import { oneLine, type Item, type ItemOf, type ToolKind } from "../../hic/src/protocol.ts";
 
-/** Those that work or wait, at most; and those that are over and can still be asked. */
-const MOST = 20, OVER = 20;
+/** Those that work or wait, at most; and those that are over and can still be asked. Of runs of jobs and monitors fewer: nobody asks those again. */
+const MOST = 20, OVER = 20, ASIDE = 5;
 /** The last steps, for the terminal. */
 const TRAIL = 8;
 /** Whoever doesn't hear that it's over is left behind after so long. */
@@ -58,6 +58,8 @@ export interface Helper {
   background?: true;
   /** pi's id of the call that asked it, and the workflow that did (workflow.ts). */
   call: string; workflow?: string;
+  /** A run of a job or a monitor (beside.ts). */
+  aside?: true;
   by?: By;
   /** Its last message, or what it wrote last if it didn't get that far. */
   answer?: string; error?: string;
@@ -73,7 +75,7 @@ export interface Helper {
 }
 
 export interface Order {
-  prompt: string; call: string; name?: string | undefined; label?: string | undefined; workflow?: string | undefined; background?: boolean; mind?: Mind | undefined; among?: number | undefined; make: (h: Helper) => Promise<Session>;
+  prompt: string; call: string; name?: string | undefined; label?: string | undefined; workflow?: string | undefined; aside?: true | undefined; background?: boolean; mind?: Mind | undefined; among?: number | undefined; make: (h: Helper) => Promise<Session>;
   /** Each time it has said all that it wanted to: what it's told then, without a new turn in the queue. Undefined: it's over. */
   more?: (() => string | undefined) | undefined;
   /** What it gave in another way than with its last words: that is its answer then. */
@@ -154,7 +156,7 @@ export class Helpers {
   get full(): boolean { return this.running().length >= MOST; }
 
   start(o: Order): Helper {
-    const h: Helper = { id: `a${++this.count}`, ...(o.name ? { name: o.name } : {}), ...(o.label ? { label: o.label } : {}), ...(o.workflow ? { workflow: o.workflow } : {}), prompt: o.prompt, state: "waiting", asked: Date.now(), before: 0, steps: 0, read: { before: 0, now: 0 }, trail: [], call: o.call, ...(o.background ? { background: true as const } : {}), ...(o.mind ? { mind: o.mind } : {}), ...(o.among ? { among: o.among } : {}) };
+    const h: Helper = { id: `a${++this.count}`, ...(o.name ? { name: o.name } : {}), ...(o.label ? { label: o.label } : {}), ...(o.workflow ? { workflow: o.workflow } : {}), ...(o.aside ? { aside: o.aside } : {}), prompt: o.prompt, state: "waiting", asked: Date.now(), before: 0, steps: 0, read: { before: 0, now: 0 }, trail: [], call: o.call, ...(o.background ? { background: true as const } : {}), ...(o.mind ? { mind: o.mind } : {}), ...(o.among ? { among: o.among } : {}) };
     this.order(h, o);
     return h;
   }
@@ -227,9 +229,9 @@ export class Helpers {
     else if (error === undefined && text && last?.stopReason !== "aborted") h.state = "done";
     else { h.state = "failed"; h.error = error ?? (last?.stopReason === "aborted" ? "it was interrupted" : "it ended without an answer"); }
     this.all.set(h, undefined);
-    // Those of a workflow are many, and nobody is told their ids: they mustn't take the place of the others.
-    const old = this.list().filter((x) => isOver(x) && !x.workflow === !h.workflow);
-    for (const x of old.slice(0, -OVER)) this.all.delete(x);
+    // Those of a workflow, or of a job or a monitor, are many, and nobody is told their ids: they mustn't take the place of the others.
+    const old = this.list().filter((x) => isOver(x) && !x.workflow === !h.workflow && !x.aside === !h.aside);
+    for (const x of old.slice(0, h.aside ? -ASIDE : -OVER)) this.all.delete(x);
     run.done();
     this.changed(h, true);
     try { if (h.background) this.on.ended?.(h); } catch { /* pi closes */ }

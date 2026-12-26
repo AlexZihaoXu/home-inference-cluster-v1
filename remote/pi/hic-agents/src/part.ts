@@ -4,7 +4,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { joinHic, versionOf, type Agents, type Base } from "../../hic/src/hub.ts";
 import type { Count, Shown } from "../../hic/src/ps.ts";
 import { linesView, type Theme } from "../../hic/src/view.ts";
-import { AgentTool, type Caller } from "./agent.ts";
+import { AgentTool } from "./agent.ts";
+import { Beside } from "./beside.ts";
 import { flowOver, treeOf, type Flow } from "./flows.ts";
 import { Follow } from "./follow.ts";
 import { isOver, tokensOf, type Helper } from "./helpers.ts";
@@ -26,6 +27,7 @@ export function make(pi: ExtensionAPI, base: Base): Agents {
   const agents = new AgentTool(pi, { computer, agentDir, ours: base.ours, post, there: () => runs.offerStop(), changed: (h, state) => { if (state) base.ran(); page.changed(h, state); if (h.workflow) workflows.helperChanged(h, state); } }), { helpers } = agents;
   const workflows = new WorkflowTool(pi, { computer, agents, post, changed: (f, state) => { if (state) base.ran(); status.show(f); page.changed(f, state); }, secrets, above: regular });
   const page = new Follow({ helpers, say: base.say, open: base.open, secrets, itemOf: base.itemOf, stop: (h) => agents.stopByUser(h), write: (h, text) => agents.tellByUser(h, text, "hic"), flows: () => workflows.list(), stopFlow: (f) => workflows.stopByUser(f), kept: (id) => workflows.steps(id) });
+  const beside = new Beside(pi, { agents, prompt: base.prompt });
   /** Those of a workflow are in its tree, and it has a line of its own. */
   const own = (all: Helper[]) => all.filter((h) => !h.workflow);
   return {
@@ -34,17 +36,19 @@ export function make(pi: ExtensionAPI, base: Base): Agents {
     get busy() { return helpers.running().length > 0 || workflows.running !== undefined; },
     begin(c, reason) {
       status.ctx = c;
+      beside.begin(c);
       try { agents.begin(c, reason); } catch { /* pi works without helpers */ }
       try { workflows.begin(c, reason); } catch { /* and without workflows */ }
     },
     async close(reason) {
       status.close();
+      try { await beside.close(); } catch { /* it ends with the others */ }
       try { await workflows.close(reason); } catch { /* its thread ends with the process */ }
       try { await agents.close(reason); } catch { /* they end with the process */ }
       status.ctx = undefined;
     },
     get knows() { return agents.knows; },
-    work: ({ branch, own: extra, ...w }, c) => agents.start({ ...w, call: "", extra, ...(branch === undefined ? {} : { fork: agents.since("", c), branch }) }, c as Caller), wait: (h) => helpers.wait(h as Helper),
+    beside,
     prompted: (options) => agents.prompted(options), wrote: () => agents.wrote(), more() { helpers.next(); workflows.more(); },
     async stopAll() { await workflows.stopAll(); await helpers.stopAll("closed"); },
     count: () => own(helpers.running()).length, stop: (id) => workflows.stopById(id) ?? agents.stopById(id),

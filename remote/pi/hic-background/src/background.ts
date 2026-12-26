@@ -5,12 +5,14 @@ import { homedir } from "node:os";
 import { accessSync } from "node:fs";
 import { createBashToolDefinition, getShellConfig, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Computer } from "../../hic/src/computer.ts";
+import type { Beside } from "../../hic/src/hub.ts";
 import { clearFiles } from "../../hic/src/files.ts";
 import type { Entry } from "../../hic/src/items.ts";
 import { NEWS, type Mailbox, type Post, type Said } from "../../hic/src/mailbox.ts";
 import { clearLogs } from "../../hic/src/programs.ts";
 import { blockView, type Theme } from "../../hic/src/view.ts";
 import * as look from "./look.ts";
+import { Looks } from "./looks.ts";
 import { Monitors, type Monitor } from "./monitor.ts";
 import { finder, TooSlow } from "./pattern.ts";
 import { Programs, sleep, type Handed, type How, type Program, type Shell } from "./programs.ts";
@@ -47,6 +49,8 @@ const forOurs = (context: unknown) => { const c = record(context), last = c.last
 
 export interface BackgroundOptions {
   computer: Computer; mail: Mailbox;
+  /** For looks at what monitors find; undefined without helpers. */
+  beside?: () => Beside | undefined;
   /** The skill's file. */
   guide: string;
   /** Our tools are there: so is task_stop. */
@@ -55,15 +59,18 @@ export interface BackgroundOptions {
   changed: () => void;
   /** For tests: after how many ms without a word one is asked about. */
   silent?: number;
+  /** For tests: ms from one look of a monitor to the next. */
+  apart?: number;
 }
 
 export class Background {
   readonly programs = new Programs();
-  private readonly monitors = new Monitors({
-    line: (m) => { if (!this.news.some(([what, , x]) => what === "lines" && x === m)) this.tell("lines", m.p, m); },
-    slow: (m) => { this.tell("slow", m.p, m); if (m.own) void this.programs.stop(m.p, "stopped", true); else this.changed(); },
-    expired: (m) => { this.tell("expired", m.p, m); this.changed(); },
+  readonly monitors = new Monitors({
+    line: (m) => { if (this.looks.has(m)) { if (!this.fresh.has(m.p)) this.looks.due(m); } else if (!this.news.some(([what, , x]) => what === "lines" && x === m)) this.tell("lines", m.p, m); },
+    slow: (m) => { this.hush(m); this.tell("slow", m.p, m); if (m.own) void this.programs.stop(m.p, "stopped", true); else this.changed(); },
+    expired: (m) => { this.hush(m); this.tell("expired", m.p, m); this.changed(); },
   });
+  readonly looks: Looks;
   private readonly pi: ExtensionAPI;
   private readonly o: BackgroundOptions;
   private ctx: ExtensionContext | undefined;
@@ -85,10 +92,20 @@ export class Background {
     this.pi = pi;
     this.o = o;
     this.silent = o.silent ?? SILENT;
+    this.looks = new Looks({
+      apart: o.apart,
+      monitors: this.monitors, beside: () => o.beside?.(), post: (p) => o.mail.post(p), changed: () => this.changed(), nothing: (m, at) => this.quiet(m, at),
+      quietly: (p) => { if (this.on) pi.sendMessage({ customType: NEWS, content: tell.allNews([p.text], false, false, false, true), display: true, details: { said: [p.said].flat(), ids: [p.id] } satisfies Said }, { triggerTurn: false }); },
+      left: (m) => { this.news.push(["lines", m.p, m]); },
+      over: (m) => { if (m.own) void this.programs.stop(m.p, "stopped", true); else this.drop(m); },
+    });
     o.mail.commands = { any: () => this.news.length > 0, take: () => this.take() };
     this.programs.on = {
       ended: (p) => {
+        // What is being looked at is looked at to its end, unless nobody wants that any more.
+        if (p.why === "stopped" || p.why === "closed") for (const m of this.monitors.of(p)) this.looks.stop(m);
         const others = this.monitors.ended(p).filter((m) => !m.slow), more = others.some((m) => !m.own);
+        for (const m of others) this.hush(m);
         if (others.length > 0) p.ends = others.map(tell.had);
         // Who stopped it knows, and its last words are no news.
         if (p.why === "stopped" || p.why === "closed") { this.news = this.news.filter((n) => n[1] !== p || !n[2] || n[0] === "slow"); return; }
@@ -149,6 +166,8 @@ export class Background {
   async close(reason: string): Promise<void> {
     for (const t of this.watches) clearTimeout(t);
     this.on = false;
+    this.looks.close();
+    try { this.ctx?.ui.setStatus("hic-monitor", undefined); } catch { /* pi closes */ }
     const c = this.ctx;
     this.ctx = undefined;
     if (reason === "reload" && c) {
@@ -243,13 +262,19 @@ export class Background {
     this.registerMonitor(own as never);
   }
 
+  /** One on a command: nothing more is said of it. */
+  private drop(m: Monitor): void {
+    this.looks.stop(m);
+    this.hush(m);
+    this.monitors.drop(m);
+    this.news = this.news.filter((n) => n[2] !== m);
+    this.changed();
+  }
   /** By the model. */
   async stop(id: string): Promise<Result> {
     const number = /(\d+)\s*$/.exec(id)?.[1], m = this.monitors.list().find((x) => !x.own && x.id === `bg-${number}`);
     if (m) {
-      this.monitors.drop(m);
-      this.news = this.news.filter((n) => n[2] !== m);
-      this.changed();
+      this.drop(m);
       return say(tell.monitorStopped(m), { id: m.id, command: tell.monitorOf(m) });
     }
     const p = this.programs.get(id);
@@ -262,9 +287,11 @@ export class Background {
   /** Another package may have a tool of this name. */
   private registerMonitor(own: (cwd: string, exec?: never) => ReturnType<typeof createBashToolDefinition>): void {
     if (this.pi.getAllTools().some((t) => t.name === tell.MONITOR.name)) return;
-    type Asked = { task?: string; pattern?: string; command?: string; minutes?: number; every?: number };
+    type Asked = { task?: string; pattern?: string; command?: string; minutes?: number; every?: number; where?: string; prompt?: string; note?: string };
+    const beside = this.o.beside?.();
+    beside?.offer();
     this.pi.registerTool({
-      ...tell.MONITOR,
+      ...(beside ? tell.LOOKED : tell.MONITOR),
       prepareArguments: (a: unknown) => { const r = record(a), id = r.task_id ?? r.id; return r.task === undefined && id !== undefined ? { ...r, task: String(id) } : a; },
       renderResult: (r: Result, options: { expanded: boolean }, theme: Theme) => {
         const { line } = record(record(r.details).background), text = r.content[0]?.text ?? "";
@@ -274,8 +301,8 @@ export class Background {
         const task = a.task?.trim(), command = a.command?.trim(), pattern = a.pattern?.trim() || undefined, minutes = Math.min(a.minutes ?? WATCH, WATCH_MOST);
         if (!task === !command || (task && !pattern) || (pattern && !/[^|\s]/.test(pattern))) throw new Error(tell.HOW);
         if (!(minutes > 0)) throw new Error("minutes must be more than 0");
-        const find = pattern ? finder(pattern) : undefined, every = a.every && a.every > 0 ? Math.max(a.every, EVERY) * 1000 : undefined;
-        if (command) return this.apart(id, { command }, { command, timeout: minutes * 60 }, c?.cwd ?? this.ctx?.cwd ?? process.cwd(), own, signal, c, { pattern, minutes, every, note: find?.note });
+        const first = this.asked(a), find = pattern ? finder(pattern) : undefined, every = a.every && a.every > 0 ? Math.max(a.every, EVERY) * 1000 : undefined;
+        if (command) return this.apart(id, { command }, { command, timeout: minutes * 60 }, c?.cwd ?? this.ctx?.cwd ?? process.cwd(), own, signal, c, { pattern, minutes, every, note: find?.note, look: first });
         const p = this.programs.get(task!), all = this.monitors.list().filter((m) => !m.own);
         if (!p) throw new Error(tell.unknown(task!, this.programs.running()));
         if (p.ended !== undefined) throw new Error(tell.notWatched(p));
@@ -283,11 +310,21 @@ export class Background {
         const last = this.programs.last(p, 1000, 500);
         let before: string[];
         try { before = find!.find(last).map((i) => last[i]!.trim()); } catch (e) { throw e instanceof TooSlow ? new Error(tell.slowPattern(pattern!)) : e; }
-        const m = this.monitors.add({ id: this.programs.number(), p, own: false, pattern, minutes, every });
+        const m = this.monitors.add({ id: this.programs.number(), p, own: false, pattern, minutes, every, look: first });
         this.changed();
-        return say(tell.monitoring(m, { n: before.length, lines: before.slice(-3), rest: 0, ms: 0 }, find!.note), { id: m.id, command: tell.monitorOf(m) }, false, look.watchingLine(m));
+        return say(tell.monitoring(m, { n: before.length, lines: before.slice(-3), rest: 0, ms: 0 }, find!.note, this.looks.has(m), first === undefined), { id: m.id, command: tell.monitorOf(m) }, false, look.watchingLine(m));
       },
     } as never);
+  }
+
+  /** Who looks at the lines first. Undefined: it was asked for, and nobody can. */
+  private asked(a: { where?: string; prompt?: string; note?: string }): Pick<Monitor, "where" | "prompt" | "note"> | undefined {
+    const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined), where = text(a.where), prompt = text(a.prompt), note = text(a.note), wrong = tell.tooLong({ prompt, note });
+    if (where !== undefined && where !== "branch" && where !== "fresh" && where !== "direct") throw new Error(tell.WHERE);
+    if (!this.o.beside?.()) return where === "branch" || where === "fresh" || prompt ? undefined : { where: "direct" };
+    if (where === "fresh" && !prompt) throw new Error(tell.NEEDS_PROMPT);
+    if (wrong) throw new Error(wrong);
+    return { where: where ?? "branch", ...(prompt ? { prompt } : {}), ...(note ? { note } : {}) };
   }
 
   /** A normal command: pi's own way, until it takes too long or the user writes something. */
@@ -349,7 +386,7 @@ export class Background {
   }
 
   /** In the background from the start. */
-  private async apart(id: string, a: { command: string; notify_on?: string; note?: string | undefined }, asked: object, cwd: string, own: (cwd: string, exec: never) => ReturnType<typeof createBashToolDefinition>, signal: AbortSignal | undefined, c: ExtensionContext | undefined, watch?: { pattern: string | undefined; minutes: number; every: number | undefined; note: string | undefined }): Promise<Result> {
+  private async apart(id: string, a: { command: string; notify_on?: string; note?: string | undefined }, asked: object, cwd: string, own: (cwd: string, exec: never) => ReturnType<typeof createBashToolDefinition>, signal: AbortSignal | undefined, c: ExtensionContext | undefined, watch?: { pattern: string | undefined; minutes: number; every: number | undefined; note: string | undefined; look: Pick<Monitor, "where" | "prompt" | "note"> | undefined }): Promise<Result> {
     const others = this.programs.running().filter((x) => x.how !== "left");
     if (others.length >= MOST) throw new Error(tell.tooMany(others));
     let p: Program | undefined, m: Monitor | undefined;
@@ -368,7 +405,7 @@ export class Background {
     if (signal?.aborted && is.ended === undefined) { await this.programs.stop(is, "stopped", true); this.fresh.delete(is); throw new Error("Command aborted"); }
     if (m?.slow) { await this.programs.stop(is, "stopped", true); this.fresh.delete(is); throw new Error(tell.monitorNews("slow", m, this.monitors.told(m, false))); }
     this.fresh.delete(is);
-    if (m && is.ended === undefined) { this.changed(); return say(tell.monitoring(m, this.monitors.told(m, false), watch!.note), is, false, look.watchingLine(m)); }
+    if (m && is.ended === undefined) { this.changed(); return say(tell.monitoring(m, this.monitors.told(m, false), watch!.note, this.looks.has(m), watch!.look === undefined), is, false, look.watchingLine(m)); }
     if (is.ended === undefined) return say(tell.started(is, this.programs.last(is, 10), a.note), is, false, look.movedLine(is));
     if (is.why === "failed") throw new Error(is.error);
     if (m) return say(tell.monitorOver(is, this.programs.last(is, 50, 500)), is, is.code !== 0);
@@ -381,8 +418,24 @@ export class Background {
     return this.programs.start({ command: o.command, run: o.run, cwd: o.at, env: o.env ?? process.env, shell: this.config(), ...(o.data ? { data: o.data } : {}), ...(o.limit === undefined ? {} : { limit: o.limit }), ...(o.watch ? { watch: o.watch } : {}) });
   }
 
+  /** A look that found nothing: one line for the user, which the next one takes the place of. */
+  private said: Monitor | undefined;
+  private quiet(m: Monitor, at: number): void {
+    if (!this.monitors.list().includes(m)) return;
+    this.said = m;
+    try { const theme = this.ctx?.ui.theme as unknown as Theme; this.ctx?.ui.setStatus("hic-monitor", look.quiet(m, at).map((p) => theme.fg(p.role, p.text)).join("")); } catch { /* only the terminal */ }
+  }
+  private hush(m: Monitor): void { if (this.said !== m) return; this.said = undefined; try { this.ctx?.ui.setStatus("hic-monitor", undefined); } catch { /* the same */ } }
+
   private changed(): void { try { this.o.changed(); } catch { /* only those who watch */ } }
 
+  /** The user ends one on a command, which goes on. */
+  async stopMonitor(m: Monitor): Promise<boolean> {
+    if (!this.monitors.list().includes(m)) return true;
+    this.drop(m);
+    if (this.on) this.pi.sendMessage({ customType: NEWS, content: tell.monitorByUser(m), display: true, details: { said: [look.monitorStopped(m)], ids: [m.id] } satisfies Said }, { triggerTurn: false });
+    return true;
+  }
   /** The user ends one. The model is told, but not woken. */
   async stopByUser(p: Program): Promise<boolean> {
     if (p.ended !== undefined) return true;

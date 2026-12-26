@@ -54,7 +54,7 @@ pi says:
 | `snap` | `to` (viewer), `n`, `items[]`, `more`, `last` | the answer to `open`, in parts of at most 200 KB |
 | `item` | `item` | a new item, or a whole new state of one with the same `id` |
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
-| `programs` | `list [{id, command, state, ms, code, left, watched}]` | the commands in the background, all of them: when a page opens, and when one begins, ends or is over |
+| `programs` | `list [{id, command, state, ms, code, left, watched}]` | the commands in the background, all of them, and since 1.24.0 the monitors on them (`command` is `monitor "PATTERN": COMMAND`, and their output says how the looks went): when a page opens, and when one begins, ends or is over |
 | `agents` | `list [{id, name, task, state, ms, steps, tokens, model, level, speed, now {tool, what}, background, call, workflow, flow}]` | pi's [helpers](#helpers) and [workflows](#workflows), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
 | `jobs` | `list [{id, name, when, where, state, next, runs, most, helper, last {ago, end, line}}]` | pi's [scheduled jobs](scheduled-jobs.md), at most 50: when a page opens, and when one of them changes. Its run is a helper, `helper` is its id. The server keeps none of it. Only if `can` has `jobs` |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |

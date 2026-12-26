@@ -166,3 +166,64 @@ export const noFlow = (id: string, now: Flow | undefined) => `There is no workfl
 export const flowClosed = (f: FlowCopy) => `[When pi was closed, this workflow was stopped]\n- ${f.id}: ${f.title} (${f.count.done} of ${f.count.total} helpers were done)\nIts answers are gone. Run it again if the work is still needed.`;
 export const flowStuck = (f: Flow) => `[The script of workflow ${f.id} is over for pi, but one long calculation in it can't be interrupted and goes on until it's finished. There can't be another workflow until then.]`;
 export const stuckFlow = (f: Flow) => `The script of workflow ${f.id} still computes, and nothing can interrupt that in this pi. There can be another workflow when it's finished, or when the user has closed and opened pi. Use agent instead.`;
+
+// ---- runs beside the conversation: of jobs and of monitors ----
+
+/** Minutes that one may take, with waiting for its turn among the helpers. */
+export const RUN = 20;
+const aside = { job: { run: "run", what: "a run of a scheduled job", next: "The job comes next", only: "the job", over: "the job is over for good" }, monitor: { run: "look", what: "a look at what a monitor found", next: "What it found comes next", only: "that look", over: "nobody needs the monitor any more" } } as const;
+type Kind = keyof typeof aside;
+const say = (description: string) => ({ type: "string", description });
+
+export const RUN_CONTEXT = {
+  name: "run_context", label: "run_context",
+  description: "Only for a run beside the conversation (of a scheduled job, or a look at what a monitor found), as the step before run_decide: says how large its own steps are, how much room the main conversation has left, whether it has moved on, and whether a merge fits.",
+  promptSnippet: "In a run of a job or a monitor: what the decision needs",
+  parameters: { type: "object", properties: {} },
+};
+export const RUN_DECIDE = {
+  name: "run_decide", label: "run_decide",
+  description: "Only for a run beside the conversation (of a scheduled job, or a look at what a monitor found): ends it, and decides what goes back to the main agent. Call run_context right before it, always: without that it's an error. nothing: the main agent needn't know, the normal end. report: a few lines, when it matters. merge: all steps of the run, only if the main agent needs the steps themselves.",
+  promptSnippet: "In a run of a job or a monitor: end it, and decide what goes back",
+  parameters: {
+    type: "object",
+    properties: {
+      end: { type: "string", enum: ["nothing", "report", "merge"] },
+      report: say("For report and merge: what happened first, then what follows from it, in a few lines"),
+      note: say("For the next run, which remembers nothing else: what was seen last, and when. Replaces the old note; without it the old one stays"),
+      done: { type: "boolean", description: "true: the job or the monitor is over for good" },
+    },
+    required: ["end"],
+  },
+};
+export const NOT_HERE = "This is only for a run beside the conversation, of a scheduled job or a monitor. You're the main agent: what such a run finds comes to you as a message.";
+
+/** For a branch, between the conversation and the task. */
+export const asideBranch = (kind: Kind) => `[You are now ${aside[kind].what}: a branch of the agent in the conversation above, which goes on by itself. ${aside[kind].next}.
+- The conversation is what you know, not what you have to do. Don't go on with it, and don't answer the user: do only ${aside[kind].only}.
+- Nobody can answer questions: if something is unclear, choose what fits best and say so.
+- You can't start helpers, workflows or commands in the background, keep a to-do list, or notify or ask the user.
+- You end with run_context and then run_decide, not with a message.]`;
+/** Behind each task. */
+export const ending = (kind: Kind, branch: boolean) => `When you're done, call run_context, and after it run_decide:
+- end "nothing" if ${kind === "job" ? "there is no news" : "the main agent needn't know: noise, or known already"}. That is the normal end, and nobody is disturbed.
+- end "report" with a few lines if ${kind === "job" ? "the result" : "it"} matters.${branch ? '\n- end "merge" only if the main agent needs your steps themselves, and with a report.' : ""}
+- note: what the next ${aside[kind].run} has to know to see what is new. It remembers nothing else.
+- done: true if ${aside[kind].over}.`;
+/** `size`: the run's own steps, `room`: what the conversation can take, both in tokens. */
+export function context(o: { branch: boolean; size: number; room: number; most: number; moved: boolean; fits: boolean; shortened: boolean }): string {
+  return join(
+    `Your own steps: about ${tokens(o.size)} tokens.`,
+    `The main conversation has room for about ${tokens(o.room)} more. It ${o.moved ? "has moved on since you branched off" : "hasn't moved on since you began"}.`,
+    !o.branch ? "You are a new agent, so merge isn't possible: nothing or report." : o.shortened ? "merge isn't possible: your first steps were summarized, as you had too many. nothing or report." : o.fits ? `A merge fits, and would fill about ${tokens(o.size)} tokens of the conversation for good. Take it only if a report isn't enough.` : `A merge doesn't fit${o.size > o.most ? `: at most ${tokens(o.most)} tokens can be merged` : ""}. nothing or report.`,
+    "Now call run_decide. If you do anything else first, call run_context again.",
+  );
+}
+export const CONTEXT_FIRST = "Call run_context first: it says how much a merge would add and whether it fits. Then call run_decide again.";
+export const CONTEXT_AGAIN = "You did something else since run_context, so what it said isn't right any more. Call run_context again, by itself. Then call run_decide again.";
+export const NO_MERGE = (why: "fresh" | "size") => (why === "fresh" ? "You are a new agent, and your steps don't belong to the main conversation, so there is no merge." : "A merge doesn't fit into the main conversation.") + ' Call run_decide with end "report", and put in what matters, with paths and line numbers.';
+export const NO_REPORT = (end: string) => `\`report\` is missing: for ${end} write a few lines, what happened and what follows from it. If there is nothing to say, end with "nothing".`;
+export const NO_END = '`end` is "nothing", "report" or "merge".';
+export const DECIDED = "Decided. This run is over, write nothing more.";
+export const REMIND = "This run hasn't ended yet. Call run_context, then run_decide: nothing if there's no news, report if the result matters. Without that your last message goes to the main agent as a report.";
+export const LATE = `it took longer than ${RUN} minutes`;

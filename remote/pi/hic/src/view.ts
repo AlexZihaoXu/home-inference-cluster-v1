@@ -3,7 +3,9 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import type { Block, Dialog, Part } from "./look.ts";
+import { textOf } from "./items.ts";
+import { problem, toolResult, toolStep, type Block, type Dialog, type Part } from "./look.ts";
+import { oneLine } from "./protocol.ts";
 
 export interface Theme { fg(color: string, text: string): string; bold(text: string): string }
 interface Component { render(width: number): string[]; invalidate(): void; handleInput?(data: string): void }
@@ -81,6 +83,15 @@ export function stillView(make: () => readonly Part[][], theme: Theme, pad = 0):
 /** How a tool's steps are drawn while pi doesn't have the tool yet. (A pi that is too old for it shows them plainly until then.) */
 export function drawnBefore(pi: ExtensionAPI, name: string, drawn: object): void {
   (pi as { registerToolRenderer?: (f: (tool: string, next: () => unknown) => unknown) => void }).registerToolRenderer?.((tool, next) => next() ?? (tool === name ? drawn : undefined));
+}
+
+/** The steps of tools whose words are for the model: the name with a word or two, and of the result two lines while it's folded. */
+export function drawSteps(pi: ExtensionAPI, names: readonly string[], said: (name: string, a: Record<string, unknown>) => string): void {
+  type Result = { content?: unknown };
+  (pi as { registerToolRenderer?: (f: (tool: string, next: () => unknown) => unknown) => void }).registerToolRenderer?.((tool, next) => (names.includes(tool) ? {
+    renderCall: (a: Record<string, unknown> | undefined, theme: Theme) => blockView(toolStep(tool, said(tool, a ?? {})), theme, 0, false),
+    renderResult: (r: Result, o: { expanded: boolean }, theme: Theme, c: { isError?: boolean }) => { const text = textOf(r.content); return blockView([null, ...(c?.isError ? problem(oneLine(text, 300)) : toolResult(text, o.expanded))], theme, 0); },
+  } : next()));
 }
 
 /** A dialog as pi's own ones: a line above and below, the choices with an arrow, and at the end the keys. */

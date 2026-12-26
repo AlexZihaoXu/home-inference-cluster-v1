@@ -153,53 +153,6 @@
    }
   },
   {
-   "name": "task_stop",
-   "description": "Stop a command that runs in the background, with everything it started. Also ends a monitor, a helper or a workflow.",
-   "promptSnippet": "Stop a background command, a monitor, a helper or a workflow",
-   "parameters": {
-    "type": "object",
-    "properties": {
-     "id": {
-      "type": "string",
-      "description": "The id of what to stop, for example \"bg-1\", \"a1\" or \"w1\""
-     }
-    },
-    "required": [
-     "id"
-    ]
-   }
-  },
-  {
-   "name": "monitor",
-   "description": "Get a message each time something happens, for example each error of a dev server. Either give task and pattern: each new line of that background command that matches is sent to you. Or give command: it runs in the background, and each line it writes is sent to you. If there are too many, you get summaries, and a file has all lines. Ends with the command, when its time is up, or with task_stop. To wait for one thing only, use bash with notify_on instead.",
-   "promptSnippet": "Get a message each time something happens",
-   "parameters": {
-    "type": "object",
-    "properties": {
-     "task": {
-      "type": "string",
-      "description": "The id of a running background command, for example \"bg-1\". Needs pattern."
-     },
-     "pattern": {
-      "type": "string",
-      "description": "A regular expression to look for in each line, upper and lower case ignored, for example \"error|failed\". Put \\ before signs meant as text. Include what a failure looks like, not only success."
-     },
-     "command": {
-      "type": "string",
-      "description": "Instead of task: a command that writes a line only when something happens, for example a loop with sleep that checks and prints changes."
-     },
-     "minutes": {
-      "type": "number",
-      "description": "How long to watch. Default: 30"
-     },
-     "every": {
-      "type": "number",
-      "description": "At most one message in this many seconds, 60 or more, for lines that come often. Default: each line at once while there are few."
-     }
-    }
-   }
-  },
-  {
    "name": "agent",
    "description": "Give a piece of work to a helper (subagent): another agent that works on its own and gives back only its answer. It starts fresh and knows only its task, or with `fork` as a branch of you that knows this whole conversation. Use it for wide searches through many files, and for independent pieces of work, which can run at the same time (call it several times at once; a few work, the rest wait). Not for what you can do in a few calls. Never let two helpers, or a helper and you, change the same files. Before you use it the first time, read the skill `helpers`: when it's worth it, fresh or branch, and how to write the task.",
    "promptSnippet": "Give a wide search or an independent piece of work to a helper",
@@ -238,6 +191,112 @@
     "required": [
      "prompt"
     ]
+   }
+  },
+  {
+   "name": "task_stop",
+   "description": "Stop a command that runs in the background, with everything it started. Also ends a monitor, a helper or a workflow.",
+   "promptSnippet": "Stop a background command, a monitor, a helper or a workflow",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The id of what to stop, for example \"bg-1\", \"a1\" or \"w1\""
+     }
+    },
+    "required": [
+     "id"
+    ]
+   }
+  },
+  {
+   "name": "run_context",
+   "description": "Only for a run beside the conversation (of a scheduled job, or a look at what a monitor found), as the step before run_decide: says how large its own steps are, how much room the main conversation has left, whether it has moved on, and whether a merge fits.",
+   "promptSnippet": "In a run of a job or a monitor: what the decision needs",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "run_decide",
+   "description": "Only for a run beside the conversation (of a scheduled job, or a look at what a monitor found): ends it, and decides what goes back to the main agent. Call run_context right before it, always: without that it's an error. nothing: the main agent needn't know, the normal end. report: a few lines, when it matters. merge: all steps of the run, only if the main agent needs the steps themselves.",
+   "promptSnippet": "In a run of a job or a monitor: end it, and decide what goes back",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "end": {
+      "type": "string",
+      "enum": [
+       "nothing",
+       "report",
+       "merge"
+      ]
+     },
+     "report": {
+      "type": "string",
+      "description": "For report and merge: what happened first, then what follows from it, in a few lines"
+     },
+     "note": {
+      "type": "string",
+      "description": "For the next run, which remembers nothing else: what was seen last, and when. Replaces the old note; without it the old one stays"
+     },
+     "done": {
+      "type": "boolean",
+      "description": "true: the job or the monitor is over for good"
+     }
+    },
+    "required": [
+     "end"
+    ]
+   }
+  },
+  {
+   "name": "monitor",
+   "description": "Hear of it when something happens that matters, for example an error of a dev server. Either give task and pattern: each new line of that background command that matches counts. Or give command: it runs in the background, and each line it writes counts. New lines are looked at beside this conversation, by a branch of you that decides whether you need to know. So noise and what you know already don't fill your context. With `where` a new agent looks, or each line comes to you directly. Ends with the command, when its time is up, or with task_stop. To wait for one thing only, use bash with notify_on instead.",
+   "promptSnippet": "Hear of it when something happens that matters",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "task": {
+      "type": "string",
+      "description": "The id of a running background command, for example \"bg-1\". Needs pattern."
+     },
+     "pattern": {
+      "type": "string",
+      "description": "A regular expression to look for in each line, upper and lower case ignored, for example \"error|failed\". Put \\ before signs meant as text. Include what a failure looks like, not only success."
+     },
+     "command": {
+      "type": "string",
+      "description": "Instead of task: a command that writes a line only when something happens, for example a loop with sleep that checks and prints changes."
+     },
+     "minutes": {
+      "type": "number",
+      "description": "How long to watch. Default: 30"
+     },
+     "every": {
+      "type": "number",
+      "description": "At most one look, or one message if direct, in this many seconds, 60 or more, for lines that come often. Default: a look at most every 45 seconds, and direct each line at once while there are few."
+     },
+     "where": {
+      "type": "string",
+      "enum": [
+       "branch",
+       "fresh",
+       "direct"
+      ],
+      "description": "Who gets the lines first. branch (default): a copy of you that knows this conversation. fresh: a new agent that knows only prompt and note; smaller and quicker, so take it if it runs for long or lines come often. direct: nobody, each line comes to you; for a few lines that all matter"
+     },
+     "prompt": {
+      "type": "string",
+      "description": "What counts as news, what doesn't, and what to do then, for whoever looks. Needed with fresh; a branch can do without it if it's clear from the conversation. The skill `background-commands` has examples"
+     },
+     "note": {
+      "type": "string",
+      "description": "What the first look needs to know what is new, like errors that you know of. Each look replaces it for the next one"
+     }
+    }
    }
   },
   {
@@ -329,48 +388,6 @@
     },
     "required": [
      "action"
-    ]
-   }
-  },
-  {
-   "name": "job_context",
-   "description": "Only for a run of a scheduled job, as the step before job_decide: says how large the run's own steps are, how much room the main conversation has left, whether it has moved on, and whether a merge fits.",
-   "promptSnippet": "In a run of a scheduled job: what the decision needs",
-   "parameters": {
-    "type": "object",
-    "properties": {}
-   }
-  },
-  {
-   "name": "job_decide",
-   "description": "Only for a run of a scheduled job: ends it, and decides what goes back to the main agent. Call job_context right before it, always: without that it's an error. nothing: all as before, the normal end. report: a few lines, when the result matters. merge: all steps of the run, only if the main agent needs the steps themselves.",
-   "promptSnippet": "In a run of a scheduled job: end it, and decide what goes back",
-   "parameters": {
-    "type": "object",
-    "properties": {
-     "end": {
-      "type": "string",
-      "enum": [
-       "nothing",
-       "report",
-       "merge"
-      ]
-     },
-     "report": {
-      "type": "string",
-      "description": "For report and merge: what happened first, then what follows from it, in a few lines"
-     },
-     "note": {
-      "type": "string",
-      "description": "For the next run, which remembers nothing else: what was seen last, and when. Replaces the old note; without it the old one stays"
-     },
-     "done": {
-      "type": "boolean",
-      "description": "true: the job is over for good"
-     }
-    },
-    "required": [
-     "end"
     ]
    }
   },

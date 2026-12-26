@@ -63,7 +63,7 @@ export class Whole {
     this.drawers = [];
     [this.tools, this.commands, this.on, this.bus, this.active] = [new Map(), new Map(), new Map(), new Map(), ["read", "bash", "edit", "write"]];
     await this.packages(dir, order);
-    this.early = { tools: [...this.tools.keys()], drawn: ["agent", "workflow", "other"].filter((n) => this.drawers.some((f) => f(n, () => undefined)?.renderResult)) };
+    this.early = { tools: [...this.tools.keys()], drawn: ["agent", "workflow", "run_decide", "job_context", "job_decide", "other"].filter((n) => this.drawers.some((f) => f(n, () => undefined)?.renderResult)) };
     await this.begin("reload");
   }
   async call(name: string, a: Json): Promise<string> { const r = await this.tools.get(name)!.execute(`c${Math.random()}`, a, undefined, undefined, { ...this.ctx, tools: [], executeTool: async () => ({ isError: false, result: { content: [] } }) }); return r.content[0].text; }

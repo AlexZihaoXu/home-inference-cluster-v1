@@ -45,6 +45,12 @@ export interface Monitor {
   open: [string, string]; decode: [StringDecoder, StringDecoder];
   /** It was ended, as its pattern takes too long. */
   slow?: true;
+  /** Who looks at its lines before pi does (looks.ts), what counts as news then, and what one look leaves for the next. Without it, and from before 1.24.0, they go to pi. */
+  where?: "branch" | "fresh" | "direct"; prompt?: string; note?: string;
+  /** What is being looked at. It stays here until the look is over. */
+  taken?: Pick<Monitor, "n" | "lines" | "kinds"> & { /** Kinds that pi didn't know of. */ fresh: string[] };
+  /** How many looks there were, how the last one went, and how many in a row have failed. */
+  looks?: number; looked?: { at: number; end: "nothing" | "report" | "merge" | "failed"; line: string }; fails?: number;
 }
 export interface Told {
   n: number;
@@ -83,10 +89,10 @@ export class Monitors {
   list(): Monitor[] { return [...this.all.keys()]; }
   of(p: Program): Monitor[] { return this.list().filter((m) => m.p === p); }
 
-  add(o: { id: string; p: Program; own: boolean; pattern?: string | undefined; minutes: number; every?: number | undefined }): Monitor {
+  add(o: { id: string; p: Program; own: boolean; pattern?: string | undefined; minutes: number; every?: number | undefined; look?: Pick<Monitor, "where" | "prompt" | "note"> | undefined }): Monitor {
     const now = Date.now(), m: Monitor = {
       id: o.id, p: o.p, own: o.own, minutes: o.minutes, ...(o.pattern ? { pattern: o.pattern } : {}), ...(o.every ? { every: o.every } : {}), ...(o.own ? {} : { until: now + o.minutes * 60_000 }),
-      ...fresh(o, now), open: ["", ""], decode: [new StringDecoder("utf8"), new StringDecoder("utf8")],
+      ...fresh(o, now), ...o.look, open: ["", ""], decode: [new StringDecoder("utf8"), new StringDecoder("utf8")],
     };
     this.keep(m);
     return m;
@@ -179,7 +185,7 @@ export class Monitors {
 
   private refill(m: Monitor, now: number): void { m.free = Math.min(FREE, m.free + Math.max(0, now - m.at) / REFILL); m.at = now; }
   /** Now, or when the time for the next message has come. */
-  private due(m: Monitor): void {
+  due(m: Monitor): void {
     const now = Date.now(), t = this.all.get(m);
     if (m.n === 0 || !t) return;
     if (now < m.next) { if (!t.next) this.timer(t, "next", m.next - now, () => this.due(m)); return; }
@@ -213,6 +219,24 @@ export class Monitors {
     return t;
   }
 
+  /** The same for a look, and the next one isn't sooner than in `apart` ms. If this one isn't finished, `back` has it all again. */
+  look(m: Monitor, apart: number): Told {
+    this.back(m);
+    const taken = { n: m.n, lines: m.lines, kinds: m.kinds, fresh: [...m.kinds.keys()].filter((k) => !m.known.has(k)) }, t = this.told(m, true);
+    m.taken = taken;
+    m.next = Math.max(m.next, Date.now() + apart);
+    return t;
+  }
+  back(m: Monitor): void {
+    const { taken } = m;
+    if (!taken) return;
+    delete m.taken;
+    const kinds = new Map([...taken.kinds].map(([key, k]) => [key, { ...k }]));
+    for (const [key, k] of m.kinds) { const was = kinds.get(key); if (was) was.n += k.n; else if (kinds.size < KINDS) kinds.set(key, k); }
+    for (const key of taken.fresh) m.known.delete(key);
+    Object.assign(m, { n: taken.n + m.n, lines: [...taken.lines, ...m.lines].slice(-SHOWN), kinds, next: 0 });
+  }
+
   /** Over /reload. */
   hand(): Monitor[] {
     for (const [m, t] of this.all) { for (const x of Object.values(t)) clearTimeout(x); shut(m.saved); }
@@ -225,6 +249,7 @@ export class Monitors {
       // Before 1.11.0 there was less to a monitor, and the lines had a count of those left out.
       if (m.total === undefined) { const n = m.lines.length + ((m as { more?: number }).more ?? 0); Object.assign(m, { ...fresh(m, Date.now()), n, total: n, lines: m.lines }); }
       this.keep(m);
+      this.back(m);
       this.due(m);
       this.wrote(m.p, Buffer.alloc(0), 0);
     }

@@ -1,6 +1,6 @@
 ---
 name: background-commands
-description: How to run dev servers, watchers, long builds and tests in the background with bash, how to be told of errors or changes with monitor, and what to do when a command hangs or timed out.
+description: How to run dev servers, watchers, long builds and tests in the background with bash, how to be told of errors or changes with monitor and who looks at them first (branch, fresh, direct), and what to do when a command hangs or timed out.
 ---
 
 # Commands in the background
@@ -36,15 +36,17 @@ On a command that runs in the background, each new line that matches:
 { "task": "bg-1", "pattern": "error|failed|exception" }
 ```
 
-Or a command of its own. Each line it writes is a message, so it writes only what is new, and it sleeps in between:
+Or a command of its own. Each line it writes counts, so it writes only what is new, and it sleeps in between:
 
 ```json
 { "command": "old=; while true; do new=$(git ls-remote origin main); [ \"$new\" != \"$old\" ] && echo \"main: $new\"; old=$new; sleep 60; done", "minutes": 120 }
 ```
 
+If `monitor` has the field `where`, a branch of you looks at new lines beside this conversation, and you only hear of what matters. For lines that come often take a new agent, `"where": "fresh"`, with a `prompt`. For a few that all matter, `"where": "direct"`. **Read `monitor.md` beside this file first:** which to take, how to write the prompt, and how a look ends.
+
 - `pattern` and `notify_on` are regular expressions as in JavaScript, for one line at a time, upper and lower case ignored: `\d+ failed`, `^error`. Put `\` before signs that are meant as text: `main\(\)`. Name what a failure looks like too, or a crash is silent.
-- Few lines come at once. If there are many you get a summary: each kind of line, how often it came, and an example. Summaries come less and less often while it goes on. All lines are in the file that the message names, with their time. Search in it: `tail -n 50 FILE`, `grep -i "timeout" FILE | tail`.
-- `every` is the least time between two messages, in seconds, for example 600.
+- Many lines come as a summary: each kind of line, how often it came, and an example, less and less often while it goes on. All lines are in the file that the message names, with their time. Search in it: `tail -n 50 FILE`, `grep -i "timeout" FILE | tail`.
+- `every` is the least time between two looks or messages, in seconds, for example 600.
 - With `tail -n 0 -f LOG | grep`, use `grep --line-buffered`.
 - After 30 minutes it ends, unless `minutes` says more. You are told.
 

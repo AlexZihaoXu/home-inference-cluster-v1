@@ -1,6 +1,6 @@
 {
   "name": "hic",
-  "version": "1.23.1",
+  "version": "1.24.0",
   "description": "HIC in pi: its models, sharing a session with its web page, how busy the server is. The other hic packages need this one",
   "private": true,
   "type": "module",

@@ -24,7 +24,7 @@ A job doesn't run in the conversation. Each run is a [helper](subagents.md) of i
 Before it chooses, it has to look at how large its steps are and how much room your conversation has left. Without that look the choice is refused, and it's told what to do. A merge that doesn't fit is refused, and becomes a report. At most 60,000 tokens can be merged, and 10,000 have to stay free. A run that ends without choosing is
 reminded once; then its last answer is the report.
 
-pi gets a result only when it isn't at work, and a message from you always goes first.
+pi gets a result only when it isn't at work, and a message from you always goes first. [Monitors](background-commands.md) look at what they find in the same way since 1.24.0, and of both only one run works at a time.
 
 ## When
 

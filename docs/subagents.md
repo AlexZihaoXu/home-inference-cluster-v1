@@ -16,7 +16,7 @@ it: "use three helpers to look through the logs of these services".
 - **In the background,** if pi wants to go on meanwhile: it's told when a helper is done, as with a command.
 - **Writing a message** while pi waits for a helper lets go of it, so pi reads your message at once. The helper goes on in the background.
 - **Esc** stops the helper that pi waits for. Those in the background go on; stop them in `/ps`, or tell pi.
-- **Asking more:** pi can ask the last 20 helpers again. They still know what they did, also one that was stopped.
+- **Asking more:** pi can ask the last 20 helpers again. They still know what they did, also one that was stopped. Runs of [jobs](scheduled-jobs.md) and looks of [monitors](background-commands.md) are helpers too, but don't count here: only their last 5 stay in the list.
 - **Correcting one that is at work:** tell pi, or write to the helper yourself, with `m` in `/ps` or on the Code page. It reads your message after the
   step it's at and goes on; nothing begins again. pi is told what you wrote, together with the answer. From 1.17.0.
 - **`/reload`** stops helpers that work. pi is told, and can let each go on where it was.

@@ -47,12 +47,14 @@ Each is a folder beside this one, has the same version, and brings one thing. Wi
 |---|---|---|
 | `hic-background` | `background.ts`, `programs.ts` | commands in the background: pi's bash with more options; and running, logging and stopping them |
 | | `monitor.ts`, `pattern.ts` | monitors: the lines that pi is told of, the file with all of them, when a message goes out; and what they look for: regular expressions with a time limit, as pi has one thread |
+| | `looks.ts` | who looks at a monitor's lines before pi does: when a look begins, and what comes of it |
 | | `watch.ts` | the same for HIC's page: the list, what one writes while somebody looks, ending one |
 | `hic-agents` | `agent.ts`, `helpers.ts` | helpers ([docs](../../../docs/subagents.md)): the tool `agent` and the session behind each; and whose turn it is, how far each is, ending one |
 | | `agents.ts`, `search.ts` | the kinds of helpers, three of ours and those from files; and grep, find and ls for them, as commands that the main session's bash runs |
 | | `workflow.ts`, `sandbox.ts`, `flows.ts`, `treeview.ts` | workflows ([docs](../../../docs/workflows.md)): the tool `workflow`; the script in pi's own sandbox; how far each is, with its tree; and that tree in the terminal |
+| | `beside.ts` | runs beside the conversation, for scheduled jobs and monitors: one at a time, the tools `run_context` and `run_decide`, and the rule between them |
 | | `follow.ts` | the same for HIC's page: the list, and the steps of one |
-| `hic-cron` | `cron.ts`, `jobs.ts`, `times.ts` | scheduled jobs ([docs](../../../docs/scheduled-jobs.md)): the tools `schedule`, `job_context` and `job_decide`, and a run from its script to its decision; the list and the clock; and when a job is due. The runs are helpers, so it needs `hic-agents` too |
+| `hic-cron` | `cron.ts`, `jobs.ts`, `times.ts` | scheduled jobs ([docs](../../../docs/scheduled-jobs.md)): the tool `schedule`, and a run from its script to what comes of it; the list and the clock; and when a job is due. The runs are helpers (`beside.ts` there), so it needs `hic-agents` too |
 | `hic-todos` | `todo.ts` | the model's to-do list: the tool `todo_write`, the list above the input, and the reminders to keep it current |
 | `hic-artifacts` | `artifacts.ts` | the tool for the user's artifacts in HIC (`docs/artifacts.md`): publish a file of the folder, list, get |
 | `hic-notify` | `notify.ts` | the tools `notify` and `notification_settings` (`docs/notifications.md`) |

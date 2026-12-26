@@ -1,6 +1,6 @@
 ---
 name: scheduled-jobs
-description: How to check something at set times or every few minutes with schedule, whether a job runs in a branch or a new agent, how to write its prompt and note, and how a run ends with job_context and job_decide. Read it before you create or change a job, and when job_decide gives an error.
+description: How to check something at set times or every few minutes with schedule, whether a job runs in a branch or a new agent, how to write its prompt and note, and how a run ends with run_context and run_decide. Read it before you create or change a job, and when run_decide gives an error.
 ---
 
 # Scheduled jobs
@@ -96,8 +96,8 @@ Without a note a job reports the same thing again and again.
 
 When you are the run, you have 20 minutes. The last two steps are always these, in this order, each alone in its own answer:
 
-1. **`job_context`**: says how large your own steps are, how much room the conversation has left, whether it has moved on, and whether a merge fits.
-2. **`job_decide`** with one of the three as `end`, the new `note`, and `done: true` if the job is over. A run never needs `schedule`.
+1. **`run_context`**: says how large your own steps are, how much room the conversation has left, whether it has moved on, and whether a merge fits.
+2. **`run_decide`** with one of the three as `end`, the new `note`, and `done: true` if the job is over. A run never needs `schedule`.
 
 | `end` | When | What the main agent gets |
 |---|---|---|
@@ -105,7 +105,7 @@ When you are the run, you have 20 minutes. The last two steps are always these, 
 | `report` | The result matters, not how you found it | your few lines. It goes on from there |
 | `merge` | It needs your steps themselves: files that you read, an error in full, a change that you began. Only from a branch | all of your steps |
 
-- **`job_decide` without `job_context` before it is an error,** also if you did anything else in between or called both at once, as the sizes are different then. Call `job_context`, read it, then call `job_decide` again.
+- **`run_decide` without `run_context` before it is an error,** also if you did anything else in between or called both at once, as the sizes are different then. Call `run_context`, read it, then call `run_decide` again.
 - **Not sure between `nothing` and `report`:** would the user want to be interrupted for it? If not, `nothing`.
 - **Not sure between `report` and `merge`:** `report`. A merge fills the conversation for good. Take it only if the main agent would otherwise have to do your work again.
 - **A merge that doesn't fit** is an error too: send a report with paths and line numbers. At most 60k tokens can be merged, and 10k must stay free. If the conversation has grown until your merge arrives, it gets the report instead, so write it as if it were all.

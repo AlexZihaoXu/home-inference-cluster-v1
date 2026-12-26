@@ -146,12 +146,12 @@ export function notifyWords(i: Pick<ToolItem, "name" | "state" | "out">): [strin
   return ["Notifying you", wasNotSent(i) ? not : "Notified you", not];
 }
 
-/** The package's tools for scheduled jobs: `schedule` ("create Watch the build", "list"), and the two at the end of a run, `job_context` and
- * `job_decide` ("nothing", "report", "merge"). The words for running, done and failed, and what it was about. Null: it's another tool. */
+/** The package's tools for scheduled jobs: `schedule` ("create Watch the build", "list"), and the two at the end of a run or of a look at what a monitor
+ * found, `run_context` and `run_decide` ("nothing", "report", "merge"; `job_…` until 1.23.1). The words for running, done and failed, and what it was about. Null: it's another tool. */
 export function jobStep({ tool, name, what = "" }: Pick<ToolItem, "tool" | "name" | "what">): { words: [string, string, string]; about: string } | null {
   if (tool !== "other") return null;
-  if (name === "job_context") return { words: ["Checking how much room there is", "Checked how much room there is", "Couldn't check how much room there is"], about: "" };
-  if (name === "job_decide") return { words: ["Deciding", "Decided", "Couldn't decide"], about: { nothing: "nothing new", report: "report it", merge: "add its steps to the conversation" }[what] ?? "" };
+  if (name === "run_context" || name === "job_context") return { words: ["Checking how much room there is", "Checked how much room there is", "Couldn't check how much room there is"], about: "" };
+  if (name === "run_decide" || name === "job_decide") return { words: ["Deciding", "Decided", "Couldn't decide"], about: { nothing: "nothing new", report: "report it", merge: "add its steps to the conversation" }[what] ?? "" };
   if (name !== "schedule") return null;
   const [, action = "", about = ""] = /^(\S*)\s*([^]*)$/.exec(what) ?? [];
   // (An id says nothing to a person.)

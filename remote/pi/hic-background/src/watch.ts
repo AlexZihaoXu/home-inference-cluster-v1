@@ -6,6 +6,8 @@ import { headless } from "../../hic/src/feed.ts";
 import type { Page } from "../../hic/src/hub.ts";
 import { bare, plain, type Listed, type Said } from "../../hic/src/protocol.ts";
 import { Hider, hideSecrets } from "../../hic/src/secrets.ts";
+import { monitorText } from "./look.ts";
+import type { Monitor } from "./monitor.ts";
 import type { Program, Programs } from "./programs.ts";
 
 /** Pages are told so often what was written, and how often at most when it's more than they can be told. */
@@ -50,6 +52,8 @@ export interface WatchOptions {
   secrets: () => readonly string[];
   /** Ends one, for the user. False: something of it still runs. */
   stop: (p: Program) => Promise<boolean>;
+  /** Monitors on a command: each is in the list too, and what one sees of it is how it goes. */
+  monitors?: () => readonly Monitor[]; stopMonitor?: (m: Monitor) => Promise<boolean>;
 }
 
 export class Watch implements Page {
@@ -74,15 +78,20 @@ export class Watch implements Page {
     };
   }
   /** Which there are, to every page. */
-  tell(): void { if (this.o.open()) this.o.say({ t: "programs", list: this.o.programs.list().map((p) => this.listed(p)) }); }
+  tell(): void { if (this.o.open()) this.o.say({ t: "programs", list: [...this.o.programs.list().map((p) => this.listed(p)), ...this.monitors.map((m): Listed => ({ id: m.id, command: this.hidden(`monitor "${m.pattern}": ${m.p.command}`, COMMAND), state: "running", ms: Math.max(0, Date.now() - m.until! + m.minutes * 60_000) }))] }); }
+  private get monitors(): readonly Monitor[] { return this.o.monitors?.() ?? []; }
+  private hidden(s: string, most: number): string { const t = hideSecrets(plain(s.slice(0, most * 2)).trim(), this.o.secrets()); return t.length > most ? `${t.slice(0, most)}…` : t; }
+  private readonly seen = new Map<string, Monitor>();
+  private show(to: string, m: Monitor): void { this.o.say({ t: "out", to, text: this.hidden(monitorText(m), 12_000), fresh: true }); }
   /** One began, ends or is over. */
-  changed(): void { this.tell(); if ([...this.looks.values()].some((l) => l.p.ended !== undefined && !l.over)) this.later(0); }
+  changed(): void { this.tell(); for (const [to, m] of this.seen) if (this.monitors.includes(m)) this.show(to, m); else { this.seen.delete(to); this.o.say({ t: "out", to, gone: true }); } if ([...this.looks.values()].some((l) => l.p.ended !== undefined && !l.over)) this.later(0); }
 
   /** Only one of ours, by the whole name that it has here. */
   private find(id: unknown): Program | undefined { return this.o.programs.list().find((p) => p.id === id); }
 
   async end(id: unknown): Promise<string | undefined> {
-    const p = this.find(id);
+    const p = this.find(id), m = p ? undefined : this.monitors.find((x) => x.id === id);
+    if (m) return (await this.o.stopMonitor?.(m)) ? undefined : "stays";
     if (!p) return "unknown";
     return (await this.o.stop(p)) ? undefined : "stays";
   }
@@ -90,16 +99,18 @@ export class Watch implements Page {
   // ---- output ----
 
   look(to: string, program: unknown): void {
-    const p = this.find(program);
+    const p = this.find(program), m = p ? undefined : this.monitors.find((x) => x.id === program);
+    if (m && this.seen.size < LOOKS) { this.seen.set(to, m); this.show(to, m); return; }
     if (!p || this.looks.size >= LOOKS) { this.o.say({ t: "out", to, gone: true }); return; }
     const l = this.fresh(p);
     this.looks.set(to, l);
     this.begin(to, l, BEGIN);
   }
-  unlook(to: string): void { this.looks.delete(to); if (this.looks.size === 0) this.close(); }
+  unlook(to: string): void { this.seen.delete(to); this.looks.delete(to); if (this.looks.size === 0) this.rests(); }
   /** What was sent got lost on the way. */
-  again(): void { for (const l of this.looks.values()) l.anew = true; this.later(0); }
-  close(): void { this.looks.clear(); clearTimeout(this.timer); this.timer = undefined; }
+  again(): void { for (const [to, m] of this.seen) this.show(to, m); for (const l of this.looks.values()) l.anew = true; this.later(0); }
+  close(): void { this.seen.clear(); this.looks.clear(); this.rests(); }
+  private rests(): void { clearTimeout(this.timer); this.timer = undefined; }
 
   private fresh = (p: Program): Look => ({ p, hider: new Hider(this.o.secrets()), clean: new Cleaner(), decode: new StringDecoder("utf8"), waiting: [], bytes: 0, anew: false, next: 0, settled: false, over: false });
 

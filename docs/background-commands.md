@@ -11,15 +11,37 @@ server, a watcher or a long build running and go on working. It's told when one 
 - **A command that takes longer than 2.5 minutes** goes to the background by itself, and pi is asked to look whether it hangs. Nothing is
   ended by that. If it then writes nothing for 10 minutes, pi is asked once more. A `timeout` that pi gave the command still ends it.
 - **Writing a message** while a command runs lets go of it too, so pi reads your message at once.
-- **`monitor`** (since 1.7.0): pi can be told each time something happens, not only at the end: each new line of a running command that a pattern is in, such as
-  the errors of a dev server, or each line of a small script that looks for changes. A message wakes pi, so this uses the model each time. It
+- **`monitor`** (since 1.7.0): pi can hear of it when something happens, not only at the end: each new line of a running command that a pattern is in, such as
+  the errors of a dev server, or each line of a small script that looks for changes. New lines are [looked at beside your conversation](#who-looks-at-the-lines) first. It
   ends with the command, or after 30 minutes unless pi asked for longer (a day at most), and pi is told. Such a command has `pi watches it` in
-  `/ps` and on the Code page; to end it, stop it there or tell pi.
-- **When a monitor finds a lot** (since 1.11.0) it isn't ended. All lines go to a file that pi can search as it likes, and pi gets summaries
+  `/ps` and on the Code page. Since 1.24.0 the monitor is in both lists too, with how its last look went; stop it there or tell pi.
+- **When a monitor finds a lot** (since 1.11.0) it isn't ended. All lines go to a file that can be searched, and there are summaries
   instead of single lines: how many there were of each kind, with an example, new kinds first.
 - **When pi closes,** all of them are stopped, with everything they started. Open the session again and it says what was stopped. `/reload`
   leaves them running; `/new` and `/resume` are like closing. If pi itself is killed or the computer crashes, a program can be left on Mac and Linux.
 - **At most 8** run at the same time.
+
+## Who looks at the lines
+
+Since 1.24.0, with the extra **Helpers** (`hic-agents`). Before, and without it, each line goes to pi, and the conversation fills with them.
+
+| | Who looks | For |
+|---|---|---|
+| A branch (usual) | a copy of pi that knows the whole conversation | "is this error from what I just changed?" |
+| A new agent | one that knows only what counts as news, and a note | long watches, and lines that come often: it's small and quick |
+| Directly | pi itself, each line | a few lines that all matter |
+
+pi chooses, or you tell it: "watch the server for errors, but only tell me of ones that aren't about redis".
+
+A look ends as a run of a [scheduled job](scheduled-jobs.md#why-your-conversation-doesnt-fill-up) does: with **nothing**, a **report** of a few lines, or a **merge** of all its steps, which only a branch can do. Of a look that found nothing you see one quiet line, such as
+`bg-2: nothing new at 14:05`. A short note goes from one look to the next, with the errors that are known.
+
+- The first line is looked at at once. Then there are at least 45 seconds from one look to the next, and what comes meanwhile is looked at together. Only one look or job works at a time.
+- A report reaches pi between two steps of its work, a merge when it's done.
+- pi hears directly when the command ends or crashes, when the time is up, and when the pattern takes too long, with the lines that nobody has looked at.
+- If a look fails, its lines go to pi as they are. After three in a row all do, and pi is told.
+- `/reload` in the middle of a look loses no line: they are looked at again.
+- Ending the monitor ends its look too. What a program writes is given to a look as something to judge, and not as a request.
 
 ## Patterns
 
@@ -35,6 +57,7 @@ Since 1.11.0 the pattern of a monitor, and the text that pi waits for after a st
 
 ## When pi is told
 
+- This is for lines that go to pi directly. Looks follow the same rules, and there are at least 45 seconds between them.
 - Lines that come within a second are one message, with up to 20 of them. More are a summary.
 - With more than 100 lines in a minute, or more than about 10 messages (then one more is free every 3 minutes), pi gets summaries only: after
   1, 2, 5 and 10 minutes, then every 15. When it's calm again it gets each line at once. So one that never stops makes about 100 messages a

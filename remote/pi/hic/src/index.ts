@@ -417,8 +417,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (c.mode === "tui" && here) try { c.ui.addAutocompleteProvider((current) => wholeNames(current as unknown as Suggests, here.provider) as unknown as typeof current); } catch { /* pi's own names stay */ }
     mail.begin(c, e.reason);
     runs.ctx = c;
-    try { parts.background?.begin(c, e.reason); } catch { /* pi's own bash stays */ }
+    // Helpers come first: monitors and jobs have runs of them.
     try { parts.agents?.begin(c, e.reason); } catch { /* pi works without helpers */ }
+    try { parts.background?.begin(c, e.reason); } catch { /* pi's own bash stays */ }
     try { parts.cron?.begin(c, e.reason); } catch { /* and without jobs */ }
     try { parts.todos?.begin(c, true); } catch { /* and without a to-do list */ }
     const over = box[HANDOVER];

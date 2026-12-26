@@ -17,7 +17,7 @@ export default (pi: ExtensionAPI): (() => boolean) => joinHic(pi, "cron", VERSIO
 
 export function make(pi: ExtensionAPI, base: Base, clock: Clock = CLOCK): Part {
   const cron: Cron = new Cron(pi, base, () => { base.ran(); tell(); }, clock), { jobs } = cron;
-  const line = (s: string, most = 200) => oneLine(hideSecrets(s, base.secrets()), most), helper = (j: Job) => (cron.run?.job === j ? cron.run.helper?.id : undefined);
+  const line = (s: string, most = 200) => oneLine(hideSecrets(s, base.secrets()), most), helper = (j: Job) => (cron.run?.job === j ? cron.run.helper : undefined);
   const listed = (j: Job): Listed => {
     const running = jobs.isRunning(j), now = clock.now(), id = helper(j);
     return {

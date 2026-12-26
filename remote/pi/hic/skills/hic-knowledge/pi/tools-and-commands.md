@@ -1,5 +1,5 @@
 # pi: HIC's tools and slash commands
-HIC's tools in pi: background commands, watching logs, notify, artifacts; missing tools, / commands, limits.
+HIC's tools in pi: background commands, watching logs with monitor, notify, artifacts; missing tools, / commands, limits.
 
 They come with extras of the package `hic`, which the user chose at the setup: `hic-background` (`bash` in the background, `monitor`), `hic-agents` (`agent`, `workflow`), `hic-cron` (`schedule`), `hic-todos`, `hic-artifacts`, `hic-notify`. The web chat has others: `chat/files-and-tools.md`.
 
@@ -9,7 +9,7 @@ They come with extras of the package `hic`, which the user chose at the setup: `
 |---|---|
 | Run a server, watcher, long build or test and go on working | `bash` with `run_in_background: true` |
 | Hear once when a text appears ("ready", "error") | `bash` with `notify_on` |
-| Hear each time something happens, such as each error in a log | `monitor` |
+| Hear when something happens that matters, such as a new error in a log | `monitor` |
 | End something that runs in the background | `task_stop` with its id |
 | Search widely, get fresh eyes, or do one separate part | `agent` |
 | Look at something at set times or every few minutes | `schedule` (`pi/scheduled-jobs.md`) |
@@ -24,7 +24,10 @@ How to use them well: skills `background-commands`, `helpers`, `scheduled-jobs`,
 ## Good to know about each
 
 - **Background commands:** a message comes when one ends. A normal command goes to the background by itself after 2.5 minutes: it has not finished. All end when pi closes and with `/new` or `/resume`, but not with `/reload`.
-- **monitor:** lasts 30 minutes unless `minutes` says otherwise. Each message uses the model, so choose a narrow pattern.
+- **monitor:** lasts 30 minutes unless `minutes` says otherwise. Choose a narrow pattern. From 1.24.0, if Helpers are installed, new lines are looked at beside the conversation, and pi only hears of what matters:
+  - `where`: `branch` (default, knows the conversation), `fresh` (a new agent that knows only `prompt` and `note`; for long watches and lines that come often) or `direct` (each line to pi, as before 1.24.0 and without Helpers).
+  - A look ends with `run_context` and then `run_decide`: nothing, a report, or a merge. There are at least 45 seconds from one look to the next.
+  - It says too much: write into `prompt` what doesn't count, and into `note` which errors are known. It says nothing: see its last look in `/ps`; a look that fails gives its lines to pi, and after 3 in a row all lines come directly.
 - **task_stop:** ids look like `bg-1` (command or monitor), `a1` (helper), `w1` (workflow).
 - **agent:** a helper begins fresh, so write all it needs into the task. With `fork: true` it is a branch that knows the whole conversation, but a long one makes it slow. With `id` an earlier helper is asked more.
 - **todo_write:** send the whole list each time. The user sees it.
@@ -53,7 +56,7 @@ The user types these in pi; the model can't.
 |---|---|
 | `/remote-control` or `/remote-control NAME` | Shares this session on HIC's Code page |
 | `/remote-control-off` | Stops sharing it |
-| `/ps` | Commands, helpers, workflows, as far as those extras are there: Enter opens, `x` twice stops, `m` writes to a helper |
+| `/ps` | Commands, monitors, helpers, workflows, as far as those extras are there: Enter opens, `x` twice stops, `m` writes to a helper |
 | `/hic` | Server, sharing, number of helpers, remove |
 | `/hic helpers 6` | Sets how many helpers work at once (1 to 8, at first 3) |
 | `/hic remove` | Removes HIC from pi (not from opencode) |

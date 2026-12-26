@@ -78,6 +78,9 @@ export const aboutPs = ({ commands, helpers, jobs }: Can): string => (jobs ? `${
 export const aboutHic = (helpers: boolean): string => `HIC on this computer: sharing, ${helpers ? "how many helpers work at once, " : ""}remove`;
 export const noOutput = (): Block => [muted("It has written nothing yet.")];
 export const problem = (s: string): Block => [failed(s)];
+/** A step of a tool that only the model reads: its name with a word or two, and what it gave. */
+export const toolStep = (name: string, said: string): Block => [row(part("text", name, true), ...(said ? [part("text", ` ${said}`)] : []))];
+export const toolResult = (said: string, open: boolean): Block => { const all = said.split("\n"); return (open ? all : all.slice(0, 2)).map((l) => (open ? (l ? text(l) : null) : dim(oneLine(l, 200)))); };
 export const moreOf = (above: number, below: number): Block => [dim([above > 0 ? `${above} more above` : "", below > 0 ? `${below} more below` : ""].filter(Boolean).join(", "))];
 export const keys = (all: readonly [string, string][]): Block => [row(...all.flatMap(([k, what], i) => [part("dim", `${i > 0 ? "  " : ""}${k}`), part("muted", ` ${what}`)]))];
 export const writeTo = (id: string): Block => [muted(`Message to ${id}. It reads it after the step it's at.`)];

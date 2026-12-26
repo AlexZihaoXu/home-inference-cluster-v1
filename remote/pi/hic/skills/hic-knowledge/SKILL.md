@@ -24,9 +24,9 @@ One page mostly answers a whole question. Choose it here and read it; the paths 
 - `chat/using-the-chat.md`: Send, stop, edit, branch, effort, search, incognito, read aloud, delete, memory, phone app, what it can't do.
 - `pi/code-page.md`: Follow pi with /remote-control: what the Code page can do, RC ON and its colors, notifications.
 - `pi/helpers-and-workflows.md`: Helpers (subagents) in pi: when to use them, fresh or branch, workflows, how many at once, kinds, stopping.
-- `pi/scheduled-jobs.md`: Scheduled jobs (cron) in pi: check something at set times or every few minutes, how a run ends, job_decide errors, jobs that fail.
+- `pi/scheduled-jobs.md`: Scheduled jobs (cron) in pi: check something at set times or every few minutes, how a run ends, run_decide errors, jobs that fail.
 - `pi/setup.md`: Connect or install HIC in pi or opencode, update, change the API key, uninstall, where files are, web search.
-- `pi/tools-and-commands.md`: HIC's tools in pi: background commands, watching logs, notify, artifacts; missing tools, / commands, limits.
+- `pi/tools-and-commands.md`: HIC's tools in pi: background commands, watching logs with monitor, notify, artifacts; missing tools, / commands, limits.
 - `problems/chat.md`: No answer, waiting, cut off, files, broken links, signing in, the Code page and missing notifications.
 - `problems/pi.md`: Setup script, 401, missing tools or models, RC OFFLINE, sharing, helpers, long conversations, opencode.
 

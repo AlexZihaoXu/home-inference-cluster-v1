@@ -105,7 +105,7 @@ function Icon({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
 
 /** Of a scheduled job: the clock, how much room there is, and what becomes of a run. */
 function JobIcon({ item: { name, what }, on, className }: { item: ToolItem; on: boolean; className: string }) {
-  if (name === "job_context") return <GaugeIcon className={className} aria-hidden />;
+  if (name === "run_context" || name === "job_context") return <GaugeIcon className={className} aria-hidden />;
   if (name === "schedule" || on) return <ClockIcon on={on} className={className} />;
   const Ended = what === "merge" ? MergeIcon : what === "report" ? MessageSquareIcon : CheckIcon;
   return <Ended className={className} aria-hidden />;

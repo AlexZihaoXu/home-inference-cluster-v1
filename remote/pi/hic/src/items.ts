@@ -82,8 +82,9 @@ function whatOf(tool: ToolKind, name: string, a: Record<string, unknown>): strin
       // What it does comes first: the page has words for each.
       if (name === "artifact" && string(a.action)) return `${string(a.action)} ${a.action === "list" ? string(a.query) : string(a.path) || string(a.artifact)}`.trim();
       if (name === "schedule") return `${string(a.action)} ${a.action === "list" ? "" : oneLine(string(a.name) || string(a.id), 100)}`.trim();
-      if (name === "job_context") return "";
-      if (name === "job_decide") return string(a.end);
+      // (job_: in 1.23.)
+      if (name === "run_context" || name === "job_context") return "";
+      if (name === "run_decide" || name === "job_decide") return string(a.end);
       if (name === "notify") return oneLine(string(a.message), 200);
       // What changed is known with the result.
       if (name === "todo_write") return "";

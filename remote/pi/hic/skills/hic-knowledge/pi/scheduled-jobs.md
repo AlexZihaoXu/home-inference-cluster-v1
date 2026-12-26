@@ -1,5 +1,5 @@
 # pi: scheduled jobs (cron)
-Scheduled jobs (cron) in pi: check something at set times or every few minutes, how a run ends, job_decide errors, jobs that fail.
+Scheduled jobs (cron) in pi: check something at set times or every few minutes, how a run ends, run_decide errors, jobs that fail.
 
 pi has them with the extra "Scheduled jobs" (`hic-cron`), which needs "Helpers" (`hic-agents`). From 1.23.0. The web chat doesn't have them.
 
@@ -32,8 +32,8 @@ Times are those of the user's computer.
 | A job didn't run | pi was closed or in another session, or the computer slept. Missed times aren't made up for; a job with an interval runs once when the computer is back | Leave pi open with that session |
 | It's gone | `/new` ends jobs. They come back only when the same session is opened again | Create it again |
 | A run was left out | the last one still worked | A longer interval, or a smaller task |
-| `job_decide` gives an error about `job_context` | A run must look at the context right before it decides, with nothing else in between, and not in the same answer | Call `job_context`, then `job_decide` in the next answer |
-| `job_decide` refuses a merge | it doesn't fit into the conversation (at most 60k tokens, 10k must stay free), or the run is a new agent and no branch | End with `report` |
+| `run_decide` (`job_decide` until 1.23.1) gives an error about `run_context` | A run must look at the context right before it decides, with nothing else in between, and not in the same answer | Call `run_context`, then `run_decide` in the next answer |
+| `run_decide` refuses a merge | it doesn't fit into the conversation (at most 60k tokens, 10k must stay free), or the run is a new agent and no branch | End with `report` |
 | It tells the same thing again and again | the note doesn't say what was seen | Tell pi to keep in the note what it saw last |
 | It makes everything slow | a branch of a long conversation needs one of the few large slots | `fresh` instead of a branch, a longer interval, or a script first |
 | It says "failed" | the script or the run gave an error or took too long (60 seconds, 20 minutes) | See its last line in `/ps`, then change the job. pi is told after 3 in a row |

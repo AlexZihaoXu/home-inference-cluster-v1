@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { baseOf } from "./base.ts";
 import { Pretend, usage, type Json } from "./pi.ts";
 import { Computer } from "../hic/src/computer.ts";
-const agentsPart = await import("../hic-agents/src/part.ts"), cronPart = await import("../hic-cron/src/part.ts"), tell = await import("../hic-cron/src/tell.ts");
+const agentsPart = await import("../hic-agents/src/part.ts"), cronPart = await import("../hic-cron/src/part.ts"), tell = { ...(await import("../hic-agents/src/tell.ts")), ...(await import("../hic-cron/src/tell.ts")) };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => unknown, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(5)) if (f()) return; throw new Error("timed out"); };
@@ -70,9 +70,9 @@ function make(o: { time?: Time; entries?: Json[]; reason?: string; tokens?: numb
   return { time, call, sent, notes, said, status, entries, ran, close, parts, mail, runs, tools, state, jobs, set: (a: Json) => call("schedule", { action: "create", name: "CI", prompt: "Look at the CI", repeat: "forever", ...a }) };
 }
 /** A run that looks, then decides. */
-const decides = (a: Json, ...before: [string, Json][]) => async (s: Pretend) => { for (const [n, x] of before) await s.calls(n, x); await s.calls("job_context", {}); await s.calls("job_decide", a); };
+const decides = (a: Json, ...before: [string, Json][]) => async (s: Pretend) => { for (const [n, x] of before) await s.calls(n, x); await s.calls("run_context", {}); await s.calls("run_decide", a); };
 const texts = (s: Pretend) => s.o.sessionManager.entries.filter((e: Json) => e.message?.role === "toolResult").map((e: Json) => e.message.content[0].text as string);
-const works = (n: number) => () => Pretend.all.length === n && Pretend.all.at(-1)!.o.sessionManager.entries.some((e: Json) => e.message?.toolName === "job_decide" && !e.message.isError);
+const works = (n: number) => () => Pretend.all.length === n && Pretend.all.at(-1)!.o.sessionManager.entries.some((e: Json) => e.message?.toolName === "run_decide" && !e.message.isError);
 
 test("a job is made, and the answer says when it runs; the list, a change, the end", async () => {
   const p = make();
@@ -104,7 +104,7 @@ test("what is missing or wrong is said with what is right, and too short times i
   for (let i = 0; i < 18; i++) await p.set({ every: "10m" });
   expect(await no(full)).toStartWith("There are 20 jobs already");
   // The two others are only for a run.
-  for (const t of ["job_context", "job_decide"]) expect(await p.call(t, { end: "nothing" }).catch((e) => e.message)).toBe(tell.NOT_HERE);
+  for (const t of ["run_context", "run_decide"]) expect(await p.call(t, { end: "nothing" }).catch((e) => e.message)).toBe(tell.NOT_HERE);
 });
 
 test("nothing: the main agent hears nothing, the note goes to the next run, and the user has one line that is renewed", async () => {
@@ -128,43 +128,43 @@ test("nothing: the main agent hears nothing, the note goes to the next run, and 
 
 test("a branch knows the conversation and has the same tools in the same words; a new agent has neither, and no merge", async () => {
   const p = make();
-  Pretend.model = async (s) => { await s.calls("schedule", { action: "list" }); await s.calls("job_context", {}); await s.calls("job_decide", { end: "merge", report: "x" }); await s.calls("job_context", {}); await s.calls("job_decide", { end: "nothing", done: true }); };
+  Pretend.model = async (s) => { await s.calls("schedule", { action: "list" }); await s.calls("run_context", {}); await s.calls("run_decide", { end: "merge", report: "x" }); await s.calls("run_context", {}); await s.calls("run_decide", { end: "nothing", done: true }); };
   await p.set({ every: "10m" });
   await p.set({ every: "10m", where: "fresh" });
   await p.time.on(10 * M);
   await until(works(2));
   const [branch, fresh] = Pretend.all as [Pretend, Pretend], names = [...p.tools.values()].map((t) => t.name);
   expect(branch.o.sessionManager.entries.slice(0, 3).map((e: Json) => e.id ?? e.customType)).toEqual(["m1", "m2", "m3"]);
-  expect(branch.o.sessionManager.entries.find((e: Json) => e.customType === "hic-branch").content).toBe(tell.BRANCH);
+  expect(branch.o.sessionManager.entries.find((e: Json) => e.customType === "hic-branch").content).toBe(tell.asideBranch("job"));
   expect(branch.o.customTools.map((t: Json) => [t.name, t.description])).toEqual(names.map((n) => [n, p.tools.get(n)!.description]));
   expect(texts(branch)[0]).toBe(tell.NOT_IN_RUN);
   expect(fresh.o.sessionManager.entries[0].message.role).toBe("user");
-  expect(fresh.o.customTools.map((t: Json) => t.name)).toEqual(["bash", "job_context", "job_decide"]);
+  expect(fresh.o.customTools.map((t: Json) => t.name)).toEqual(["bash", "run_context", "run_decide"]);
   expect(texts(fresh).slice(1, 3)).toEqual([expect.stringContaining("You are a new agent, so merge isn't possible"), tell.NO_MERGE("fresh")]);
   // `done`: both are over.
   await until(() => p.jobs().every((j) => j.state === "over"));
   expect(p.jobs().map((j) => j.next)).toEqual([undefined, undefined]);
 });
 
-test("job_decide needs a job_context right before it, by itself", async () => {
+test("run_decide needs a run_context right before it, by itself", async () => {
   const p = make(), errors: string[] = [], decide = { end: "nothing" };
   Pretend.model = async (s) => {
-    const no = async () => { errors.push((await s.calls("job_decide", decide)).content[0].text); };
+    const no = async () => { errors.push((await s.calls("run_decide", decide)).content[0].text); };
     await no();
-    await s.calls("job_context", {});
+    await s.calls("run_context", {});
     await s.calls("bash", { command: "ls" });
     await no();
     await no();
     // Both at once: it can't have read the first.
-    const m = { role: "assistant", content: ["job_context", "job_decide"].map((name, i) => ({ type: "toolCall", id: `both${i}`, name, arguments: decide })), usage: usage(600), stopReason: "toolUse", timestamp: Date.now() };
+    const m = { role: "assistant", content: ["run_context", "run_decide"].map((name, i) => ({ type: "toolCall", id: `both${i}`, name, arguments: decide })), usage: usage(600), stopReason: "toolUse", timestamp: Date.now() };
     s.o.sessionManager.add(m);
-    await s.o.customTools.find((t: Json) => t.name === "job_context").execute("both0", {});
-    errors.push(await s.o.customTools.find((t: Json) => t.name === "job_decide").execute("both1", decide).then((r: Json) => r.content[0].text, (e: Error) => e.message));
-    await s.calls("job_context", {});
-    const r = await s.calls("job_decide", { end: "report" });
+    await s.o.customTools.find((t: Json) => t.name === "run_context").execute("both0", {});
+    errors.push(await s.o.customTools.find((t: Json) => t.name === "run_decide").execute("both1", decide).then((r: Json) => r.content[0].text, (e: Error) => e.message));
+    await s.calls("run_context", {});
+    const r = await s.calls("run_decide", { end: "report" });
     errors.push(r.content[0].text);
-    await s.calls("job_context", {});
-    errors.push((await s.calls("job_decide", decide)).content[0].text);
+    await s.calls("run_context", {});
+    errors.push((await s.calls("run_decide", decide)).content[0].text);
   };
   await p.set({ every: "10m" });
   await p.time.on(10 * M);

@@ -2,6 +2,7 @@
 
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
+import { Monitors, type Monitor } from "../hic-background/src/monitor.ts";
 import { Programs, sleep, type Program } from "../hic-background/src/programs.ts";
 import type { Said } from "../hic/src/protocol.ts";
 import { Hider } from "../hic/src/secrets.ts";
@@ -93,6 +94,25 @@ test("the list: how each is or went, and not who has no page open", async () => 
   expect([long.why, (t.said.findLast((m) => m.t === "programs")!.list as { state: string }[])[2]!.state]).toEqual(["stopped", "stopped"]);
   expect(t.said.some((m) => m.t === "programs" && (m.list as { state: string }[])[2]?.state === "stopping")).toBe(true);
   expect(closed.said).toEqual([]);
+});
+
+test("a monitor on a command is in the list too: what one sees is how its looks went, without secrets; Stop ends it, and the command goes on", async () => {
+  const programs = new Programs(), said: Said[] = [], monitors = new Monitors({ line: () => {}, slow: () => {}, expired: () => {} });
+  all.push(programs);
+  const watch = new Watch({ programs, say: (m) => said.push(m), open: () => true, secrets: () => ["the-very-secret-key"], stop: (p) => programs.stop(p, "stopped"), monitors: () => monitors.list(), stopMonitor: async (m) => { monitors.drop(m); return true; } });
+  const p = programs.start({ command: "sleep 30", run: "sleep 30", cwd: tmpdir(), env: process.env, shell: { shell: "/bin/bash", args: ["-c"] } });
+  programs.background(p, "asked");
+  const m: Monitor = monitors.add({ id: "bg-2", p, own: false, pattern: "error", minutes: 30, look: { where: "branch", prompt: "Not the-very-secret-key" } });
+  watch.tell();
+  expect(said.at(-1)!.list).toEqual([expect.objectContaining({ id: "bg-1", watched: true }), { id: "bg-2", command: 'monitor "error": sleep 30', state: "running", ms: expect.any(Number) }]);
+  watch.look("a", "bg-2");
+  expect(said.at(-1)).toEqual({ t: "out", to: "a", fresh: true, text: "Watches bg-1: sleep 30\nFor: error\n\nA branch of the conversation looks at new lines first\n\nWhat counts: Not [hidden]" });
+  Object.assign(m, { looks: 1, looked: { at: Date.now(), end: "nothing", line: "nothing new" }, note: "redis is known" });
+  watch.changed();
+  expect(String(said.at(-1)!.text)).toMatch(/1 look so far\n[^]*Last look \d\d:\d\d: nothing new\n\nNote for the next look: redis is known$/);
+  expect(await watch.end("bg-2")).toBeUndefined();
+  watch.changed();
+  expect([said.at(-1), monitors.list(), p.ended, await watch.end("bg-2")]).toEqual([{ t: "out", to: "a", gone: true }, [], undefined, "unknown"]);
 });
 
 test("a terminal's own signs are taken out, wherever a piece ends, and a line that is written over is sent once", () => {

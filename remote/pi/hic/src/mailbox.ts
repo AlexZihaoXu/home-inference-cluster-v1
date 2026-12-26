@@ -15,6 +15,8 @@ export interface Post {
   id: string; said: string | string[]; text: string;
   /** Of a scheduled job: nothing that pi waits for, so it never comes in the middle of its work. `merged`: the steps too, if they still fit then. */
   job?: true; merged?: Merged;
+  /** Of a look at what a monitor found: that may come between two steps of its work, but never the steps of the look. */
+  monitor?: true;
 }
 
 /** News that come together are one message. */
@@ -82,12 +84,12 @@ export class Mailbox {
   private get any(): boolean { return this.posts.length > 0 || this.commands.any(); }
   private send(wake = true, between = false): void {
     if (!this.any || !this.live) return;
-    const commands = this.commands.take(), now = this.posts.filter((p) => !between || !p.job), all = [...commands, ...now.filter((p) => !p.merged)];
-    this.posts = this.posts.filter((p) => between && p.job);
-    const out: { said: Said; content: string }[] = all.length > 0 ? [{ said: { said: all.flatMap((p) => p.said), ids: all.map((p) => p.id) }, content: allNews(all.map((p) => p.text), commands.length > 0, now.some((p) => !p.merged && !p.job), now.some((p) => !p.merged && p.job)) }] : [];
+    const commands = this.commands.take(), now = this.posts.filter((p) => !between || !(p.job || p.merged)), all = [...commands, ...now.filter((p) => !p.merged)];
+    this.posts = this.posts.filter((p) => between && (p.job || p.merged));
+    const out: { said: Said; content: string }[] = all.length > 0 ? [{ said: { said: all.flatMap((p) => p.said), ids: all.map((p) => p.id) }, content: allNews(all.map((p) => p.text), commands.length > 0, now.some((p) => !p.merged && !p.job && !p.monitor), now.some((p) => !p.merged && p.job), now.some((p) => !p.merged && p.monitor)) }] : [];
     // One message for each branch: it stands where its steps are. pi doesn't count those before it yet.
     let room = this.ctx && now.some((p) => p.merged) ? roomIn(this.ctx) : 0;
-    for (const p of now) if (p.merged) { const fit = fits(p.merged.size, room); if (fit) room -= p.merged.size; out.push({ said: { said: [p.said].flat(), ids: [p.id], ...(fit ? { merged: p.merged } : {}) }, content: allNews([fit ? p.text : `${p.text}\n\n${NO_ROOM}`], false, false, true) }); }
+    for (const p of now) if (p.merged) { const fit = fits(p.merged.size, room); if (fit) room -= p.merged.size; out.push({ said: { said: [p.said].flat(), ids: [p.id], ...(fit ? { merged: p.merged } : {}) }, content: allNews([fit ? p.text : `${p.text}\n\n${NO_ROOM}`], false, false, !p.monitor, p.monitor) }); }
     out.forEach((m, i) => this.pi.sendMessage({ customType: NEWS, display: true, details: m.said, content: m.content }, wake && i === out.length - 1 && mayWake(this.ctx) ? { triggerTurn: true, deliverAs: "steer" } : { triggerTurn: false }));
   }
 }

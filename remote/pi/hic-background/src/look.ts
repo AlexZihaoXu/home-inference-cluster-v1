@@ -1,9 +1,10 @@
 // What people see in the terminal of commands in the background. The words that all parts share: hic/src/look.ts.
 
+import type { Ran } from "../../hic/src/hub.ts";
 import { dim, muted, notNow, part, type Block, type Part } from "../../hic/src/look.ts";
 import type { Monitor, Told } from "./monitor.ts";
 import type { Program } from "./programs.ts";
-import { short, span, type MonitorNews, type News } from "./tell.ts";
+import { clock, lookedAt, short, span, type MonitorNews, type News } from "./tell.ts";
 
 export * from "../../hic/src/look.ts";
 
@@ -21,10 +22,28 @@ export function stateOf(p: Program, now = Date.now()): string {
   }
 }
 /** Two rows of the list: the arrow in the first column, the mark in the third. */
-export const programRow = (p: Program, chosen: boolean, room: number): Part[][] => [
+export const programRow = (p: Program, chosen: boolean, room: number, more = ""): Part[][] => [
   [part("accent", chosen ? "→ " : "  "), markOf(p), part("muted", ` ${p.id.padEnd(5)} `), part(chosen ? "accent" : "text", short(p.command, room))],
-  [part("muted", `${" ".repeat(10)}${stateOf(p)}`)],
+  [part("muted", `${" ".repeat(10)}${more ? short(`${stateOf(p)}, ${more}`, Math.max(room, 40)) : stateOf(p)}`)],
 ];
+/** How its looks go: "looks at it now as a3", "last look 12:10: nothing new". */
+export const looksOf = (m: Monitor, helper: string | undefined): string => (helper ? `looks at it now as ${helper}` : m.looked ? `last look ${clock(m.looked.at)}: ${m.looked.line}` : "");
+export const lookEnd = (r: Ran): string => (r.end === "nothing" ? "nothing new" : short(r.end === "failed" ? `failed, ${r.report}` : r.report.replace(/\s+/g, " "), 200));
+/** A monitor on a command that has a row of its own. */
+export const monitorRow = (m: Monitor, helper: string | undefined, chosen: boolean, room: number, now = Date.now()): Part[][] => [
+  [part("accent", chosen ? "→ " : "  "), part("success", "●"), part("muted", ` ${m.id.padEnd(5)} `), part(chosen ? "accent" : "text", short(`monitor of ${m.p.id}: "${m.pattern}"`, room))],
+  [part("muted", `${" ".repeat(10)}${short([monitorNow(m, now), looksOf(m, helper)].filter(Boolean).join(", "), room)}`)],
+];
+const monitorNow = (m: Monitor, now: number) => `${m.total.toLocaleString("en-US")} ${m.total === 1 ? "line" : "lines"}, ${m.until ? `${span(m.until - now)} left` : "no end"}`;
+export const oneMonitor = (m: Monitor, helper: string | undefined): Block => [{ mark: part("success", "●"), parts: [part("muted", `${m.id}  `), part("text", short(lookedAt(m)), true)] }, muted([monitorNow(m, Date.now()), looksOf(m, helper)].filter(Boolean).join(", ")), dim(m.file)];
+export const monitorText = (m: Monitor): string => [
+  `Watches ${m.p.id}: ${m.p.command}`, `For: ${m.pattern}`, "", m.where === "branch" ? "A branch of the conversation looks at new lines first" : m.where === "fresh" ? "A new agent looks at new lines first" : "pi gets each new line",
+  ...(m.looks ? [`${m.looks} ${m.looks === 1 ? "look" : "looks"} so far`] : []), ...(m.prompt ? ["", `What counts: ${m.prompt}`] : []), ...(m.looked ? ["", `Last look ${clock(m.looked.at)}: ${m.looked.line}`] : []), ...(m.note ? ["", `Note for the next look: ${m.note}`] : []),
+].join("\n");
+/** Renewed by each look that found nothing: the only thing that is seen of it. */
+export const quiet = (m: Monitor, at: number): Part[] => [part("dim", `${m.id}: nothing new at ${clock(at)}`)];
+export const lookSaid = (m: Monitor, end: "report" | "merge", report: string): string => `✓ ${m.id}, monitor${m.own ? "" : ` of ${m.p.id}`}: ${end === "merge" ? "its steps were added, " : ""}${short(report.replace(/\s+/g, " "))}`;
+export const monitorStopped = (m: Monitor): string => `○ ${m.id}, monitor of ${m.p.id}: stopped`;
 export const oneProgram = (p: Program, up: number, room = 60): Block => [{ mark: markOf(p), parts: [part("muted", `${p.id}  `), part("text", short(p.command, Math.max(8, room - 8)), true)] }, muted(up > 0 ? `${up} lines before the end` : stateOf(p)), dim(p.log)];
 /** In the result of bash, while it's folded: what the model reads there is long. */
 export function movedLine(p: Program): string {

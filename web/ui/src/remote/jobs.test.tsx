@@ -55,9 +55,12 @@ test("the steps of its tools say what they do", () => {
   const said = (...a: Parameters<typeof line>) => text(line(...a));
   expect([said("schedule", "create Watch the build", "running"), said("schedule", "create Watch the build"), said("schedule", "create Watch the build", "error"), said("schedule", "create")]).toEqual(["Scheduling: Watch the build", "Scheduled: Watch the build", "Couldn't schedule: Watch the build", "Scheduled a job"]);
   expect([said("schedule", "change j2"), said("schedule", "remove Old reports"), said("schedule", "list"), said("schedule", "action: list")]).toEqual(["Changed a scheduled job", "Removed: Old reports", "Looked at the scheduled jobs", "Used the schedule"]);
-  expect([said("job_context", ""), said("job_context", undefined, "running")]).toEqual(["Checked how much room there is", "Checking how much room there is"]);
-  expect(["nothing", "report", "merge", ""].map((w) => said("job_decide", w))).toEqual(["Decided: nothing new", "Decided: report it", "Decided: add its steps to the conversation", "Decided"]);
-  expect(said("job_decide", "merge", "error")).toBe("Couldn't decide: add its steps to the conversation");
-  expect([line("schedule", "list", "running").includes("data-ticks"), line("schedule", "list").includes("data-ticks"), line("schedule", "list").includes("clock-hand"), line("job_context", "").includes("gauge"), line("job_decide", "merge").includes("lucide-merge")]).toEqual([true, false, true, true, true]);
+  // (Their names until 1.23.1 are still in old sessions.)
+  for (const by of ["run", "job"]) {
+    expect([said(`${by}_context`, ""), said(`${by}_context`, undefined, "running")]).toEqual(["Checked how much room there is", "Checking how much room there is"]);
+    expect(["nothing", "report", "merge", ""].map((w) => said(`${by}_decide`, w))).toEqual(["Decided: nothing new", "Decided: report it", "Decided: add its steps to the conversation", "Decided"]);
+    expect(said(`${by}_decide`, "merge", "error")).toBe("Couldn't decide: add its steps to the conversation");
+    expect([line("schedule", "list", "running").includes("data-ticks"), line("schedule", "list").includes("data-ticks"), line("schedule", "list").includes("clock-hand"), line(`${by}_context`, "").includes("gauge"), line(`${by}_decide`, "merge").includes("lucide-merge")]).toEqual([true, false, true, true, true]);
+  }
   expect([jobStep({ tool: "run", name: "schedule" }), jobStep({ tool: "other", name: "other" })]).toEqual([null, null]);
 });

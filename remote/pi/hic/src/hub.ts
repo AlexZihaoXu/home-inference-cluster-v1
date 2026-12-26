@@ -71,15 +71,27 @@ export interface Agents extends Runner {
   readonly knows: boolean;
   /** More may work at once than before. */
   more(): void;
-  /** A helper for another part. It waits for its turn among all others, and nobody is told when it's over. */
-  work(w: Work, c: ExtensionContext): Promise<Working>;
-  wait(h: Working): Promise<void>;
+  beside: Beside;
   page: HelpersPage;
 }
-/** `label`: what the user reads instead of the task. `branch`: it goes on from the conversation as it is, and is told this first; without it, it begins fresh. `own`: tools that work differently in it, or that only it
- * has. `more`: each time it has said all that it wanted to, what it's told then. `given`: what counts as its answer instead of its last words. */
-export interface Work { prompt: string; label: string; branch?: string | undefined; own: readonly object[]; more: () => string | undefined; given: () => string | undefined; signal: AbortSignal }
-export interface Working { readonly id: string; readonly state: string; readonly answer?: string; readonly error?: string; readonly memory?: { getEntries(): unknown[] }; /** So many entries of its memory are the conversation, with what it was told first. */ readonly shared?: number }
+/** Runs beside the conversation, for scheduled jobs and monitors. Each is a helper that decides itself, at its end, what of it goes back. Only one works at a
+ * time, whoever it's for: a branch needs a place on the server as large as the conversation, and there are few. */
+export interface Beside {
+  /** For whoever has runs, before its own tool: the two tools that a run ends with are there from now on. */
+  offer(): void;
+  /** Never rejects. */
+  run(o: Aside): Promise<Ran>;
+  /** As one of pi's tools calls another: whoever judges calls in the main session judges this one too. */
+  call(name: string, args: object, signal: AbortSignal): Promise<{ isError: boolean; result: { content?: unknown } }>;
+}
+/** `label`: what the user reads instead of the task. `prompt`: asked when its turn has come; undefined if there is nothing to do any more. `branch`: it goes on from the conversation as it is, or else it begins
+ * fresh. `own`: tools that work differently in it. `begun`: its helper is there. */
+export interface Aside { kind: "job" | "monitor"; label: string; prompt: () => string | undefined; branch: boolean; own?: readonly object[]; signal: AbortSignal; begun?: (id: string) => void; clock?: Clock }
+/** How one ended. `report`: also why it failed. `merged`: its steps, for a merge. "lost": it was called off, or pi loads its packages again. */
+export interface Ran { end: "nothing" | "report" | "merge" | "failed" | "lost"; report: string; note?: string; done?: true; byUser?: true; merged?: { steps: Record<string, any>[]; size: number } }
+/** The time, which a test moves itself. */
+export interface Clock { now(): number; set(f: () => void, ms: number): unknown; clear(t: unknown): void }
+export const CLOCK: Clock = { now: () => Date.now(), set: (f, ms) => { const t = setTimeout(f, ms); t.unref?.(); return t; }, clear: (t) => clearTimeout(t as never) };
 /** Scheduled jobs. A run is one of the helpers, and counts there. */
 export interface Cron extends Runner {
   readonly on: boolean;

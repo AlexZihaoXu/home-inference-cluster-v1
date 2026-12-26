@@ -23,7 +23,7 @@ import { blockView, drawnBefore, type Theme } from "../../hic/src/view.ts";
 
 const NAME = "agent";
 /** What a helper doesn't get: ours for the main session, those that begin other agents or run other tools, and those that ask the user. */
-const NOT = new Set([NAME, "workflow", "task_stop", "monitor", "artifact", "notify", "notification_settings", "todo_write", "schedule", "job_context", "job_decide", "codemode", "tool_search", "task", "contact_supervisor"]), NEITHER = /subagent|^ask(?:_|$)|question/i;
+const NOT = new Set([NAME, "workflow", "task_stop", "monitor", "artifact", "notify", "notification_settings", "todo_write", "schedule", "run_context", "run_decide", "codemode", "tool_search", "task", "contact_supervisor"]), NEITHER = /subagent|^ask(?:_|$)|question/i;
 /** It makes room in its context before that: more would take one of the engine's few large places. */
 const CONTEXT = 190_000;
 /** Seconds: nobody sees a command hang in a helper. */
@@ -53,7 +53,7 @@ interface Prompt { customPrompt?: string; appendSystemPrompt?: string; toolSnipp
 const record = (v: unknown): Json => (v !== null && typeof v === "object" ? (v as Json) : {});
 
 /** One that our own code asks for, such as a workflow. `label`: what the user reads instead of the task. `extra`: tools that only this one has; they run as they are, not through the main session. `more`, `given`: helpers.ts. */
-export interface Wanted extends Pick<Order, "prompt" | "call" | "label" | "workflow" | "more" | "given" | "among"> { agent?: string | undefined; model?: string | undefined; signal?: AbortSignal | undefined; extra?: readonly Json[];
+export interface Wanted extends Pick<Order, "prompt" | "call" | "label" | "workflow" | "more" | "given" | "among" | "aside"> { agent?: string | undefined; model?: string | undefined; signal?: AbortSignal | undefined; extra?: readonly Json[];
   /** Who it is, in place of pi's own prompt. Or the conversation that it goes on from (`since`). */
   system?: string | undefined; fork?: readonly Json[] | undefined; /** What such a branch is told before its task, if it isn't one of the main agent's. */ branch?: string | undefined }
 
@@ -246,7 +246,7 @@ export class AgentTool {
     if (!this.on) throw new Error("Helpers are off.");
     const make = await this.recipe({ prompt: w.prompt, ...(w.agent ? { agent: w.agent } : {}), ...(w.model ? { model: w.model } : {}), ...(w.system ? { system: w.system } : {}) }, undefined, c, w.extra, w.fork, w.branch);
     if (w.signal?.aborted || !this.on) throw new Error("Aborted");
-    const h = this.helpers.start({ prompt: w.prompt, label: w.label, workflow: w.workflow, call: w.call, name: make.kind?.name, mind: make.mind, among: w.among, make: make.session, more: w.more, given: w.given }), stop = () => { void this.helpers.stop(h, "user"); };
+    const h = this.helpers.start({ prompt: w.prompt, label: w.label, workflow: w.workflow, call: w.call, name: make.kind?.name, mind: make.mind, among: w.among, aside: w.aside, make: make.session, more: w.more, given: w.given }), stop = () => { void this.helpers.stop(h, "user"); };
     w.signal?.addEventListener("abort", stop, { once: true });
     void this.helpers.wait(h).then(() => w.signal?.removeEventListener("abort", stop));
     return h;

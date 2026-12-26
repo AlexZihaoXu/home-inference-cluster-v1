@@ -1,6 +1,10 @@
 // When a job runs: read from what the model wrote, the next time, and both in words. In the computer's own time zone, by its calendar: 09:00 is 09:00 also after the clocks change.
 
-const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const, MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+import { stamp } from "../../hic/src/tell.ts";
+
+export { clock, stamp } from "../../hic/src/tell.ts";
+
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 type Day = (typeof DAYS)[number];
 /** `at`: "08:30", in order. `every`: ms. */
 export type When = { at: string[]; days?: Day[] } | { every: number };
@@ -47,9 +51,6 @@ export function words(w: When): string {
   const [ms, unit] = Object.values(UNITS).findLast(([ms]) => w.every % ms === 0) ?? [1000, "second"], n = w.every / ms;
   return n === 1 ? `every ${unit}` : `every ${Number(n.toFixed(1))} ${unit}s`;
 }
-/** "14:05", and "Fri 26 Dec 14:05"; with seconds if they matter. */
-export const clock = (ms: number, seconds = false): string => { const d = new Date(ms); return `${two(d.getHours())}:${two(d.getMinutes())}${seconds ? `:${two(d.getSeconds())}` : ""}`; };
-export const stamp = (ms: number, seconds = false): string => { const d = new Date(ms); return `${cap(DAYS[d.getDay()]!)} ${d.getDate()} ${MONTHS[d.getMonth()]} ${clock(ms, seconds)}`; };
 /** The next few from `from` on, on one line. */
 export function nextRuns(w: When, from: number, n = 3): string {
   const all = [from], seconds = "every" in w && w.every % 60_000 !== 0;

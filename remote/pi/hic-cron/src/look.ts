@@ -1,6 +1,6 @@
 // What people see in the terminal of scheduled jobs. The words that all parts share: hic/src/look.ts.
 
-import { dim, many, muted, part, row, text, type Block, type Part } from "../../hic/src/look.ts";
+import { many, muted, part, type Block, type Part } from "../../hic/src/look.ts";
 import { oneLine } from "../../hic/src/protocol.ts";
 import { short, span } from "../../hic/src/tell.ts";
 import type { End, Job } from "./jobs.ts";
@@ -27,11 +27,3 @@ export const jobText = (j: Job): string => [
   ...(j.last ? [`Last run ${clock(j.last.at)}: ${j.last.line}`, ""] : []), `Prompt: ${j.prompt}`, "", `Runs ${j.where === "branch" ? "in a branch of the conversation" : "with a new agent"}`,
   ...(j.script ? ["", `Script first: ${j.script}`] : []), ...(j.note ? ["", `Note for the next run: ${j.note}`] : []),
 ].join("\n");
-
-// ---- the steps of the three tools ----
-
-export function call(name: string, a: Record<string, unknown>): Block {
-  const said = name === "schedule" ? `${oneLine(a.action, 20)} ${oneLine(a.name, 60) || oneLine(a.id, 20)}`.trim() : name === "job_decide" ? oneLine(a.end, 20) : "";
-  return [row(part("text", name, true), ...(said ? [part("text", ` ${said}`)] : []))];
-}
-export const result = (said: string, open: boolean): Block => { const all = said.split("\n"); return (open ? all : all.slice(0, 2)).map((l) => (open ? (l ? text(l) : null) : dim(oneLine(l, 200)))); };

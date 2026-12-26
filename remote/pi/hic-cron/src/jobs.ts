@@ -1,6 +1,9 @@
 // The jobs of a session: which there are, when each is due, one run at a time, and what is kept of them. What a run does is cron.ts' business.
 
+import type { Clock } from "../../hic/src/hub.ts";
 import { after, type When } from "./times.ts";
+
+export { CLOCK, type Clock } from "../../hic/src/hub.ts";
 
 export type End = "nothing" | "report" | "merge" | "failed";
 export interface Job {
@@ -14,9 +17,6 @@ export interface Job {
 }
 /** How a run went. `lost`: it doesn't count, as pi loaded its packages again. */
 export interface Outcome { end: End; line: string; note?: string; done?: true; lost?: true; byUser?: true; /** Tells the main agent. */ post?: () => void }
-/** The time, which a test moves itself. */
-export interface Clock { now(): number; set(f: () => void, ms: number): unknown; clear(t: unknown): void }
-export const CLOCK: Clock = { now: () => Date.now(), set: (f, ms) => { const t = setTimeout(f, ms); t.unref?.(); return t; }, clear: (t) => clearTimeout(t as never) };
 
 /** What a session has of its jobs: each whole when it's new or changed, and after a run what is different. */
 export const KEPT = "hic-jobs";

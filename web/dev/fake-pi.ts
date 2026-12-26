@@ -872,7 +872,7 @@ async function schedules(p: FakePi) {
     const [end, line] = ends[n % 3]!, at = Date.now(), bad = n % 3 === 2;
     const h = p.helper({ task: "Look at the newest build of the shop and say whether it passed", state: "waiting" });
     p.job(build, { state: "running", helper: h.id, at: undefined });
-    await p.works(h, [["run", "gh run list --limit 1", 3500, { out: bad ? "failed  Build 413  main" : "running  Build 412  main" }], ["thinking", "I compare it with the note of the last run.", 2500], ["other", "", 900, { name: "job_context", out: "Your own steps: 1,900 tokens. A merge fits." }], ["other", end, 700, { name: "job_decide", out: "It's over." }]], () => false);
+    await p.works(h, [["run", "gh run list --limit 1", 3500, { out: bad ? "failed  Build 413  main" : "running  Build 412  main" }], ["thinking", "I compare it with the note of the last run.", 2500], ["other", "", 900, { name: "run_context", out: "Your own steps: 1,900 tokens. A merge fits." }], ["other", end, 700, { name: "run_decide", out: "It's over." }]], () => false);
     p.job(build, { state: "waiting", helper: undefined, at: at + 45_000, runs: build.runs + 1, last: { at: Date.now(), end: h.state === "stopped" ? "failed" : end, line: h.state === "stopped" ? "It was stopped" : line } });
     if (h.state !== "stopped" && end !== "nothing") p.item({ kind: "note", sort: "other", text: `Scheduled job "${build.name}": ${line}` });
   }
@@ -1013,6 +1013,7 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
     const dev = p.program({ command: "npm run dev", state: "running", started: ago(1470), watched: true, out: "> shop@2.1.0 dev\n> vite\n\n  VITE v7.3.1  ready in 412 ms\n\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host to expose\n" });
     p.program({ command: "psql -f migrate.sql", state: "running", started: ago(200), left: true, stays: true, out: "Password for user shop: " });
     const noisy = p.program({ command: "tail -f logs/access.log | grep -v health", state: "running", started: ago(65), out: "", cut: true });
+    p.program({ command: 'monitor "error|failed": npm run dev', state: "running", started: ago(60), out: "Watches bg-3: npm run dev\nFor: error|failed\n\nA branch of the conversation looks at new lines first\n2 looks so far\n\nLast look 14:05: nothing new\n\nNote for the next look: ECONNREFUSED 6379 is known, redis isn't running here" });
     p.item({ kind: "tool", tool: "other", name: "monitor", what: "error|failed (bg-3)", state: "ok", ms: 3, out: "" });
     p.item({ kind: "text", text: "The server runs at `localhost:5173`. While the log is watched, I look at the slow page.\n", open: false });
     p.is("idle", "done");
@@ -1123,8 +1124,8 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
     did("remove Old reports");
     did("create Watch the log", "schedule", { state: "error", out: "The shortest time between two runs is 45 seconds." });
     p.item({ kind: "text", text: "I look at the build every 45 seconds, at most 40 times, and at the reports every day at 08:30. You can remove both in the panel, or tell me to.\n", open: false });
-    for (const end of ["nothing", "report", "merge"]) { did("", "job_context"); did(end, "job_decide"); }
-    did("merge", "job_decide", { state: "error", out: "Call job_context first: it says how much a merge would add and whether it fits. Then call job_decide again." });
+    for (const end of ["nothing", "report", "merge"]) { did("", "run_context"); did(end, "run_decide"); }
+    did("merge", "run_decide", { state: "error", out: "Call run_context first: it says how much a merge would add and whether it fits. Then call run_decide again." });
     p.item({ kind: "text", text: "Those were the steps of a check.\n", open: false });
     p.program({ command: "npm run dev", state: "running", started: Date.now() - 1_470_000, out: "  VITE v7.3.1  ready in 412 ms\n" });
     p.is("idle", "done");
