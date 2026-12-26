@@ -407,13 +407,17 @@
   .slide-width, .slide-buttons { transition: none; }
 }
 
-/* The drawer on a phone, while a finger has it and after (hooks/use-drawer-swipe.ts). Then the sheet's own animations rest, or it would slide in a second time. */
+/* The drawer on a phone moves as those of iOS do: off at once, and softly to its place. (The sheet's own way takes half a second and begins slowly.) */
+:root { --drawer-ms: 280ms; --drawer-curve: cubic-bezier(0.32, 0.72, 0, 1); }
+[data-slot="sheet-content"][data-side="left"][data-state],
+[data-slot="sheet-overlay"][data-state] { animation-duration: var(--drawer-ms); animation-timing-function: var(--drawer-curve); }
+/* While a finger has it and after (hooks/use-drawer-swipe.ts). Then the sheet's own animations rest, or it would slide in a second time. */
 [data-drawer] [data-slot="sheet-content"][data-side="left"],
 [data-drawer] [data-slot="sheet-overlay"] { animation: none; transition: none; }
 [data-drawer] [data-slot="sheet-content"][data-side="left"] { transform: translateX(calc((var(--drawer, 0) - 1) * 100%)); }
 [data-drawer] [data-slot="sheet-overlay"] { opacity: var(--drawer, 0); }
-[data-drawer="settles"] [data-slot="sheet-content"][data-side="left"] { transition: transform 220ms cubic-bezier(0.33, 1, 0.68, 1); }
-[data-drawer="settles"] [data-slot="sheet-overlay"] { transition: opacity 220ms ease-out; }
+[data-drawer="settles"] [data-slot="sheet-content"][data-side="left"] { transition: transform var(--drawer-ms) var(--drawer-curve); }
+[data-drawer="settles"] [data-slot="sheet-overlay"] { transition: opacity var(--drawer-ms) var(--drawer-curve); }
 /* Closed with a tap after that, it slides out as always. */
 [data-drawer="still"] [data-slot^="sheet-"][data-state="closed"] { animation: revert-layer; transform: none; opacity: 1; }
 @media (prefers-reduced-motion: reduce) {

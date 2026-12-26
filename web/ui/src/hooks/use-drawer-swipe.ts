@@ -9,7 +9,8 @@ const EDGE = 28;
 const SURE = 6;
 /** px a ms: a flick decides, wherever the drawer is. */
 const FLICK = 0.3;
-const SETTLE_MS = 220;
+/** As --drawer-ms in index.css. */
+const SETTLE_MS = 280;
 
 /** How far in it is, 0 to 1, with the finger `dx` px from where it began. */
 export const pulled = (from: 0 | 1, dx: number, width: number): number => Math.min(1, Math.max(0, from + dx / width));
