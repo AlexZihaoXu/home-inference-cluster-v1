@@ -436,7 +436,7 @@ find_earlier() {
     name=${EXTRAS[i]} at=$PI_DIR/${EXTRAS[i]} IS[i]=none IN[i]=0
     if [ -e "$at" ] || [ -L "$at" ]; then
       if [ "$(facts "$at/package.json" | fact name -)" != "$name" ]; then IS[i]=other; continue; fi
-      if [ -L "$at" ]; then IS[i]=link; else IS[i]=ours; fi
+      if [ -L "$at" ]; then IS[i]='link'; else IS[i]='ours'; fi
     fi
     OURS="$OURS $name"
     ! has_entry "$name" || IN[i]=1
@@ -1068,7 +1068,10 @@ plan() {
       case $? in 0) dropped=1 from=$TMP/dropped$i ;; 4) dropped=hand ;; esac
     fi
     merge "$from" "$add" "$TMP/new$i"
-    case $?$renamed$dropped in
+    n=$?
+    # Something to take out by hand, and nothing to add.
+    [ "$n$renamed$dropped" != 3hand ] || [ -n "$renamed" ] || echo '{}' >"$add"
+    case $n$renamed$dropped in
       0 | 01 | 011) state=change ;;
       3) state=same ;;
       31 | 311) cp "$from" "$TMP/new$i" && state=change ;;
@@ -1159,7 +1162,7 @@ prepare_packages() {
     case ${IS[i]} in other | link) continue ;; esac
     if [ "${EXTRA[i]}" = 1 ]; then
       if [ -n "$HIC_WHOLE" ]; then text='hic is in parts now, each in a folder of its own'
-      elif [ "${IN[i]}" = 0 ]; then text="added: ${EXTRA_NAMES[i]}"
+      elif [ "${IN[i]}" = 0 ]; then text="extra added: ${EXTRA_NAMES[i]}"
       elif [ -z "$(differs "$name")" ]; then continue
       elif [ "$HIC" = "$now" ]; then text="$name $now as it should be"; fi
       PUT+=("$name")
@@ -1204,7 +1207,7 @@ prepare() {
     # Now that pi doesn't look for them any more.
     for name in "${GO[@]}"; do
       about="not followed from $PRODUCT any more"
-      for i in "${!EXTRAS[@]}"; do [ "${EXTRAS[i]}" != "$name" ] || about="removed: ${EXTRA_NAMES[i]}"; done
+      for i in "${!EXTRAS[@]}"; do [ "${EXTRAS[i]}" != "$name" ] || about="extra removed: ${EXTRA_NAMES[i]}"; done
       also "$PI_DIR/$name" drop removed 0 "$about"
     done
   fi
@@ -1228,17 +1231,18 @@ put_file() {
   return 1
 }
 # The folders in PUT, all of them or none: each whole beside its place, then one after the other into it. What else is in a folder
-# stays in it, such as state.json, which pi keeps there. The old ones stay beside until all is written.
+# stays in it, such as state.json, which pi keeps there. The old ones stay beside until all is written. STUCK: the one that couldn't be.
 put_packages() {
   local name at
   for name in "${PUT[@]}"; do
-    at=$PI_DIR/$name.new-$$
+    at=$PI_DIR/$name.new-$$ STUCK=$PI_DIR/$name
     { [ ! -d "$PI_DIR/$name" ] || cp -Rp "$PI_DIR/$name" "$at"; } && mkdir -p "$at" && take_ours "$at" && cp -R "$TMP/files/$name/." "$at" || { undo_packages; return 1; }
   done
   for name in "${PUT[@]}"; do
-    at=$PI_DIR/$name MOVED+=("$name")
+    at=$PI_DIR/$name STUCK=$PI_DIR/$name MOVED+=("$name")
     { [ ! -d "$at" ] || mv "$at" "$at.old-$$"; } && mv "$at.new-$$" "$at" || { undo_packages; return 1; }
   done
+  STUCK=''
 }
 # All of them as they were.
 undo_packages() {
@@ -1277,7 +1281,7 @@ drop_package() {
 
 write_files() {
   local i real backup
-  STAMP=$(date +%Y%m%d-%H%M%S) KEPT='' MOVED=()
+  STAMP=$(date +%Y%m%d-%H%M%S) KEPT='' MOVED=() STUCK=''
   trap '' INT TERM HUP # from here it's a moment, and all or nothing is better
   : >"$TMP/did"
   for ((i = 0; i < ${#FILES[@]}; i++)); do
@@ -1315,7 +1319,7 @@ write_failed() {
     *) forget_old_packages ;;
   esac
   show_written
-  give_up "Couldn't write $(short "${FILES[$1]}"). Is the disk full?$([ "${#WRITTEN[@]}" = 0 ] || printf ' What is listed above was written.')"
+  give_up "Couldn't write $(short "${STUCK:-${FILES[$1]}}"). Is the disk full?$([ "${#WRITTEN[@]}" = 0 ] || printf ' What is listed above was written.')"
 }
 show_written() {
   local i

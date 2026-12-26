@@ -475,7 +475,7 @@ describe("the scripts", () => {
     // With Change it isn't picked, and what is left of it goes; picked, it comes back.
     expect(await c.run("change")).toContain("picked at first: 0 1 0 0 0");
     expect([c.packages(), c.folders()]).toEqual([["hic", "hic-agents"], ["hic", "hic-agents"]]);
-    expect(await c.run("change", { pick: "1 1 0 0 0" })).toContain("added: Background commands");
+    expect(await c.run("change", { pick: "1 1 0 0 0" })).toContain("extra added: Background commands");
     expect(c.packages()).toEqual(["hic", "hic-agents", "hic-background"]);
     // Only its entry is there: an update puts the folder back.
     rmSync(join(c.pi, "hic-agents"), { recursive: true });
@@ -488,8 +488,8 @@ describe("the scripts", () => {
     await c.run("set up", { pick: "1 1 0 0 0" });
     c.put("hic-agents/mine.txt", "mine");
     const out = await c.run("change", { pick: "1 0 1 0 0" });
-    expect(out).toContain("added: To-do list");
-    expect(out).toContain("removed: Helpers");
+    expect(out).toContain("extra added: To-do list");
+    expect(out).toContain("extra removed: Helpers");
     expect([c.packages(), c.files("hic-agents")]).toEqual([["hic", "hic-background", "hic-todos"], ["mine.txt"]]);
     // What is left isn't ours, so it's in the way.
     expect(await c.run("change")).toContain("Helpers can't be added. There is another folder ~/.pi/agent/hic-agents");
@@ -566,7 +566,9 @@ describe("the scripts", () => {
     expect([c.folders(), c.get("settings.json")]).toEqual([sorted, '{\n  // mine\n  "packages": ["hic"]\n}\n']);
     c.put("settings.json", `{\n  // mine\n  "packages": ${JSON.stringify(ALL)}\n}\n`);
     expect(await c.run("update")).toContain("Nothing was written");
-    expect(await c.run("change", { pick: "1 0 1 1 0" })).toContain("Take out of packages there: hic-agents hic-notify");
+    const less = await c.run("change", { pick: "1 0 1 1 0" });
+    expect(less).toContain("Take out of packages there: hic-agents hic-notify");
+    expect(less).not.toContain("Add this");
     expect(c.folders()).toEqual(["hic", "hic-artifacts", "hic-background", "hic-todos"]);
   });
 });

@@ -57,7 +57,7 @@
   $Modern = $env:WT_SESSION -or $env:TERM_PROGRAM -or $IsWindows -eq $false
   $Check = [string][char]$(if ($Modern) { 0x2713 } else { 0x221A })
   $Cross = [string][char]$(if ($Modern) { 0x2717 } else { 0x00D7 })
-  $Pointer = [string][char]0x203A; $Dot = [string][char]0x2022; $Picked = [string][char]0x25CF; $NotPicked = [string][char]0x25CB
+  $Pointer = [string][char]0x203A; $Dot = [string][char]0x2022; $IsPicked = [string][char]0x25CF; $NotPicked = [string][char]0x25CB
   $Arrow = [string][char]0x2192; $Dots = [string][char]0x2026; $UpDown = [string][char]0x2191 + [char]0x2193
 
   function Say([string]$text) { Write-Host $text }
@@ -194,7 +194,7 @@
       $lines = @($top)
       for ($i = 0; $i -lt $n; $i++) {
         $row = if ($i -eq $at) { "  $Accent$Pointer " } else { '    ' }
-        if ($many) { $row += if ($on[$i]) { "$Picked " } else { "$NotPicked " } }
+        if ($many) { $row += if ($on[$i]) { "$IsPicked " } else { "$NotPicked " } }
         if (-not $below) { $lines += "$row$($labels[$i].PadRight($wide))$Off   $Dim$($notes[$i])$Off"; continue }
         $lines += "$row$(Fit $labels[$i] ($Cols - 7))$Off"
         if ($notes[$i]) { $lines += "      $Dim$(Fit $notes[$i] ($Cols - 7))$Off" }
@@ -641,7 +641,8 @@
             if ("$_" -ne $NotJson) { throw }
             $from = $old
             try { [void](Rename $old $agent $true) } catch { try { [void](ReadObject $old $true); $byHand = $true; $renamed = $Now.Renamed } catch { } ; throw $NotJson }
-            if ($go) { throw }
+            # Something to take out by hand, and maybe nothing to add.
+            if ($go) { try { [void](Merge $old $add $true); $add = '{}' } catch { } ; throw $NotJson }
             $new = Merge $old $add $true
           }
         }
@@ -695,12 +696,13 @@
   # The files of a package of ours that aren't in its folder as they should be.
   function Different($files, [string]$name) { $files.Keys | Where-Object { $_.StartsWith("$name/", 'Ordinal') } | Where-Object { $file = Join-Path $PiFolder $_; -not (Test-Path -LiteralPath $file) -or [IO.File]::ReadAllText($file) -cne $files[$_] } }
   # The folders of these, all of them or none: each whole beside its place, then one after the other into it. What else is in a
-  # folder stays in it, such as state.json, which pi keeps there. The old ones stay beside until all is written.
+  # folder stays in it, such as state.json, which pi keeps there. The old ones stay beside until all is written. $Now.Stuck: the one
+  # that couldn't be.
   function PutPackages($files, [string[]]$names) {
     $Now.Put = $names
     try {
       foreach ($name in $names) {
-        $at = Join-Path $PiFolder $name; $beside = "$at.new-$PID"
+        $Now.Stuck = $at = Join-Path $PiFolder $name; $beside = "$at.new-$PID"
         if (Test-Path -LiteralPath $at) { Copy-Item -LiteralPath $at -Destination $beside -Recurse -Force }
         [void][IO.Directory]::CreateDirectory($beside)
         TakeOurs $beside
@@ -712,10 +714,11 @@
         }
       }
       foreach ($name in $names) {
-        $at = Join-Path $PiFolder $name; $Now.Moved += $name
+        $Now.Stuck = $at = Join-Path $PiFolder $name; $Now.Moved += $name
         if (Test-Path -LiteralPath $at) { [IO.Directory]::Move($at, "$at.old-$PID") }
         [IO.Directory]::Move("$at.new-$PID", $at)
       }
+      $Now.Stuck = ''
     } catch { UndoPackages; throw }
   }
   # All of them as they were.
@@ -1016,7 +1019,7 @@
           if ($e.On) {
             $text = ''
             if ($Hic.Whole) { $text = 'hic is in parts now, each in a folder of its own' }
-            elseif (-not $e.In) { $text = "added: $($e.Title)" }
+            elseif (-not $e.In) { $text = "extra added: $($e.Title)" }
             elseif (-not @(Different $package $e.Name).Count) { continue }
             elseif ($Hic.Version -eq $HicVersion) { $text = "$($e.Name) $HicVersion as it should be" }
             $put += $e.Name
@@ -1029,13 +1032,13 @@
       $parts = @(); $about = @()
       if ($choice.Who -contains 0) { $about += 'first model'; $parts += ((Settings "/v1/setup/pi/default?provider=host$asked").Trim().Trim('{}'.ToCharArray()).Trim("`n".ToCharArray())) }
       $ours = @(if ($follow) { 'hic'; foreach ($e in $Extras) { if ($e.On -and $e.Is -ne 'link') { $e.Name } } })
-      if ($ours.Count) { $parts += "  ""packages"": [`n$(@($ours | ForEach-Object { "    ""$_""" }) -join ",`n")`n  ]" }
+      if ($ours.Count) { $list = @($ours | ForEach-Object { '    "' + $_ + '"' }) -join ",`n"; $parts += "  ""packages"": [`n$list`n  ]" }
       if ($go.Count -or $ours.Count -gt 1) { $about += 'the packages' } elseif ($ours.Count) { $about += 'the package hic' }
       $file = Join-Path $PiFolder 'settings.json'
       if ($parts.Count) { $plans += Plan $file "{`n$($parts -join ",`n")`n}`n" ($about -join ', ') 0 $true $go }
       elseif (Test-Path -LiteralPath $file) { $p = Plan $file '{}' ($about -join ', ') 0 $true $go; if ($p.State -ne 'same' -and ($go -or $p.Rename -or $p.Did.Count)) { $plans += $p } }
       # Now that pi doesn't look for them any more.
-      foreach ($name in $go) { $plans += Also (Join-Path $PiFolder $name) 'drop' 'removed' 0 $(if ($name -eq 'hic') { "not followed from $Product any more" } else { "removed: $(($Extras | Where-Object { $_.Name -eq $name }).Title)" }) }
+      foreach ($name in $go) { $plans += Also (Join-Path $PiFolder $name) 'drop' 'removed' 0 $(if ($name -eq 'hic') { "not followed from $Product any more" } else { "extra removed: $(($Extras | Where-Object { $_.Name -eq $name }).Title)" }) }
     }
     if ($picked -contains 1) {
       $default = $choice.Who -contains 1
@@ -1078,7 +1081,7 @@
           if ($p.Agent -eq 0 -and $p.State -match '^(new|change)$') { UndoPackages; $written = @($written | Where-Object { $_.State -ne 'package' }) }
           RemoveBeside $Now.Moved 'old'
           . $showWritten
-          GiveUp "Couldn't write $(Short $p.File). Is the disk full, or a program using it?$(if ($written.Count) { ' What is listed above was written.' })"
+          GiveUp "Couldn't write $(Short $(if ($Now.Stuck) { $Now.Stuck } else { $p.File })). Is the disk full, or a program using it?$(if ($written.Count) { ' What is listed above was written.' })"
         }
         $written += $p
       }
@@ -1223,7 +1226,7 @@
   $Cols = $Host.UI.RawUI.WindowSize.Width; if ($Cols -lt 1) { $Cols = 80 }
   $Wide = [Math]::Min($Cols - 1, 76) # how far text goes
   $Values = if ($Cols -lt 48) { 4 } else { 17 } # where long answers stand: behind their names, or below them where that's too narrow
-  $Now = @{ ApiKey = ''; Answer = $null; Writing = $false; Gap = $false; Block = @(); Wrong = @(); Renamed = @(); Put = @(); Moved = @() }
+  $Now = @{ ApiKey = ''; Answer = $null; Writing = $false; Gap = $false; Block = @(); Wrong = @(); Renamed = @(); Put = @(); Moved = @(); Stuck = '' }
   $WholeKey = '^sk-inf-[A-Za-z0-9]+$'
   $Had = $false, $false; $Keys = '', ''; $Defaults = '', ''; $Move = $false, $false; $Stays = $false, $false; $Before = '', ''
   $Hic = @{ Version = ''; Asked = $false; WebIs = ''; WebAsked = ''; OtherNpm = $false; Other = ''; Whole = $false; Ours = @('hic') + @($Extras | ForEach-Object { $_.Name }) }
