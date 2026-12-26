@@ -1642,13 +1642,17 @@ describe("how the node is doing", () => {
     expect([of("ada").watts, of("ada").temp]).toEqual([310, 78]);
     [watts, temp] = [319, 80];
     expect(round()("ada")).toMatchObject({ watts: 320, temp: 80 });
-    // A new load shows at once for the most part; what jumps up and down in between hardly does.
-    [watts, temp] = [420, 80];
-    expect(round(100)("ada").watts).toBe(360);
-    expect(round(300)("ada").watts).toBe(410);
-    round()("ada");
-    const seen = Array.from({ length: 20 }, (_, i) => ((watts = 420 + (i % 2 ? 60 : -60)), round(100)("ada").watts!));
-    expect([Math.min(...seen) >= 380, Math.max(...seen) <= 440]).toEqual([true, true]);
+    // A new load shows within 2 s, on a straight way; what jumps up and down in between hardly does.
+    [watts, temp] = [520, 80];
+    const way = Array.from({ length: 25 }, () => round(100)("ada").watts!);
+    expect(way[0]).toBe(320);
+    expect([Math.abs(way[10]! - 420) <= 20, way[24]]).toEqual([true, 520]);
+    expect(way.every((w, i) => i === 0 || (w >= way[i - 1]! && w - way[i - 1]! <= 20))).toBe(true);
+    const seen = Array.from({ length: 40 }, (_, i) => ((watts = 520 + (i % 2 ? 60 : -60)), round(100)("ada").watts!));
+    expect([Math.min(...seen) >= 510, Math.max(...seen) <= 530]).toEqual([true, true]);
+    // Nobody asked for a while: what was before doesn't count.
+    watts = 60;
+    expect(round()("ada").watts).toBe(60);
     temp = null;
     expect(round()("ada").temp).toBe(null);
     expect([steady(44, null, 10, 8), steady(52, 40, 10, 8), steady(47, 40, 10, 8)]).toEqual([40, 50, 40]);

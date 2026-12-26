@@ -33,17 +33,41 @@ export const steady = (n: number, before: number | null | undefined, step: numbe
 /** ms the shown figures look back. While a prompt is read, a card's power jumps by 60 W and more ten times a second, up and down: nobody
  * could read that. So short a time still shows a new load at once. */
 const MEAN_MS = 200;
+/** The shown power is the average of so many ms on top: even while a reply is written it goes up and down by about a twentieth. */
+const WINDOW_MS = 2000;
+
+/** The average of the last WINDOW_MS. Each value stands for the time since the one before, the first one for all of it: so after a while in
+ * which nobody asked, only the new one counts. */
+export class Window {
+  private all: { at: number; v: number }[] = [];
+  add(at: number, v: number | null): number | null {
+    if (v === null) {
+      this.all = [];
+      return null;
+    }
+    const from = at - WINDOW_MS;
+    this.all = this.all.filter((x) => x.at > from && x.at < at);
+    this.all.push({ at, v });
+    let sum = 0, since = from;
+    for (const x of this.all) {
+      sum += x.v * (x.at - since);
+      since = x.at;
+    }
+    return sum / WINDOW_MS;
+  }
+}
 
 /** What Loads asks: each round, every node is looked at once. */
 export function loads(pool: Pick<NodePool, "nodeOf" | "trouble">, meter: Pick<Meter, "wattsOf" | "tempOf">, clock: () => number = () => performance.now()): () => (user: string) => Load {
-  const before = new Map<string, { at: number; w: number | null; t: number | null; watts: number | null; temp: number | null }>();
+  const before = new Map<string, { at: number; w: number | null; t: number | null; power: Window; watts: number | null; temp: number | null }>();
   const look = (n: ComputeNode): Load => {
     const { running, waiting } = n.busy;
     const [at, was] = [clock(), before.get(n.id)];
     const mean = (v: number | null, b: number | null | undefined) => (v === null || typeof b !== "number" ? v : v + (b - v) * Math.exp((was!.at - at) / MEAN_MS));
     const [w, t] = [mean(meter.wattsOf(n.id), was?.w), mean(meter.tempOf(n.id), was?.t)];
-    const now = { watts: w === null ? null : steady(w, was?.watts, 10, 8), temp: t === null ? null : steady(t, was?.temp, 1, 1.5) };
-    before.set(n.id, { at, w, t, ...now });
+    const power = was?.power ?? new Window(), shown = power.add(at, w);
+    const now = { watts: shown === null ? null : steady(shown, was?.watts, 10, 8), temp: t === null ? null : steady(t, was?.temp, 1, 1.5) };
+    before.set(n.id, { at, w, t, power, ...now });
     const requests = running + waiting;
     return { state: "ready", slots: n.slots, requests, waiting: Math.min(requests, n.queue.turns.slicing), ...now };
   };
