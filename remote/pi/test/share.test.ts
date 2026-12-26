@@ -417,7 +417,7 @@ test("how the server is doing: only what makes sense, and not for longer than it
   expect(await say({ slots: 4, requests: 6, waiting: 2, speed: 62, watts: 310, temp: 78, name: "x" })).toEqual({ slots: 4, requests: 6, waiting: 2, speed: 62, watts: 310, temp: 78 });
   expect(await say({ slots: 0, requests: 1, watts: 50 })).toEqual({ watts: 50 });
   expect([await say({ state: "offline", slots: null, requests: null, watts: null }), await say({ state: "starting", watts: 50 }), await say({ state: "ready", slots: 4, requests: 0 }), await say({ state: "\u001b[31m", slots: 4, requests: 0 })]).toEqual([{ state: "offline" }, { state: "starting" }, { slots: 4, requests: 0 }, { slots: 4, requests: 0 }]);
-  for (const bad of [{ slots: 4, requests: "\u001b[31m", watts: -1 }, { slots: 1e9, requests: 2, speed: 0, watts: 1.5, temp: 500 }, { slots: null, requests: null, watts: null }, {}]) expect(await say(bad)).toBeUndefined();
+  for (const bad of [{ slots: 4, requests: "\u001b[31m", watts: -1 }, { slots: 1e9, requests: 2, speed: -1, watts: 1.5, temp: 500 }, { slots: null, requests: null, watts: null }, {}]) expect(await say(bad)).toBeUndefined();
   await say({ slots: 4, requests: 0 });
   await sleep(80);
   expect(s.load).toBeUndefined();
