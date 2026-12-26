@@ -8,7 +8,7 @@
 #                                       (docs/python.md) and the voice that reads aloud (docs/read-aloud.md)
 #   scripts/web.sh stop dev|prod
 #   scripts/web.sh status | logs dev|prod | test | mock-key
-#   scripts/web.sh test-python          tries to get out of the container that runs Python (docs/python.md; seven minutes)
+#   scripts/web.sh test-python          tries to get out of the container that runs Python (docs/python.md; ten minutes)
 #   scripts/web.sh test-voice           tries the container that reads aloud, and to get out of it (docs/read-aloud.md; 90 seconds)
 #   scripts/web.sh reset-password dev|prod [email]   new password for someone who lost it (no email: the only admin)
 #   scripts/web.sh allow-people dev|prod < file      with Google sign-in: puts people on the list, one "email | note" on each

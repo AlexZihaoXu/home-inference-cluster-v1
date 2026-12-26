@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests the runner: starts it closed as in the compose files, on a network of its own, and tries it from a second container.
-# Takes about seven minutes. Needs Docker; `scripts/web.sh test-python` calls it.
+# Takes about ten minutes. Needs Docker; `scripts/web.sh test-python` calls it.
 #
 #   test/test.sh [--filter "part of a test's name"]
 set -euo pipefail

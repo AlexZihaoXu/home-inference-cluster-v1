@@ -1,9 +1,12 @@
 // Runs Python for the chat (docs/python.md). The web server sends one job per request, POST /run: a line of JSON
-// ({ code, files: [{ name, size }] }), then the files' bytes. The answer is lines of JSON, as things happen:
+// ({ code, files: [{ name, size, as }] }; `as`: box.py), then the files' bytes. The answer is lines of JSON, as things happen:
 //   { k: "stage", s: "starting" | "running" }       from here, not from the code
 //   { k: "out" | "err" | "value" | "error", s }     text
 //   { k: "picture", s }                             a PNG, base64
 //   { k: "left", n }                                pictures too many or too large
+//   { k: "file", s, n }                             a file that the code saved in out/: its path in there, and its size
+//   { k: "part", s }                                the next piece of that file, base64
+//   { k: "over", n }                                files too many or too large
 //   { k: "end", why, ms, chars, lines }             done, error, time, memory, output or broken; always the last
 // Every job gets a process of its own (box.ts, started through box.sh), which is killed afterwards. One is kept ready,
 // so that a job doesn't wait for Python to load. Whatever a process says is only passed on when it looks like the above.
@@ -12,9 +15,11 @@ const PORT = 8493;
 const AT_ONCE = 2;
 const LIMIT_MS = 15_000;
 const START_MS = 60_000;
-const MAX_JOB = 21 * 1024 * 1024;
+const MAX_JOB = 33 * 1024 * 1024;
 const MAX_LINE = 6 * 1024 * 1024;
-const MAX_SAID = 32 * 1024 * 1024;
+/** 30 MiB of files and four pictures of 4 MiB, as base64, and the text. */
+const MAX_SAID = 64 * 1024 * 1024;
+const MAX_NAME = 1000;
 const MEMORY_PAGES = 512 * 16; // of 64 KiB
 
 const DENO = [
@@ -23,7 +28,7 @@ const DENO = [
 ];
 
 type Frame = Record<string, string | number>;
-const TEXT = new Set(["out", "err", "value", "error", "picture"]);
+const TEXT = new Set(["out", "err", "value", "error", "picture", "part"]);
 const WHY = new Set(["done", "error", "memory", "output"]);
 /** How a process ends without memory: the kernel kills it, or JavaScript gives up. */
 const NO_MEMORY = new Set(["SIGKILL", "SIGTRAP", "SIGABRT", "SIGILL"]);
@@ -41,7 +46,8 @@ function frame(line: string): Frame | null {
   const k = v.k;
   if (typeof k !== "string") return null;
   if (TEXT.has(k)) return typeof v.s === "string" ? { k, s: v.s } : null;
-  if (k === "left") return { k, n: count(v.n) };
+  if (k === "left" || k === "over") return { k, n: count(v.n) };
+  if (k === "file") return typeof v.s === "string" && v.s.length <= MAX_NAME ? { k, s: v.s, n: count(v.n) } : null;
   if (k === "end") return typeof v.why === "string" && WHY.has(v.why) ? { k, why: v.why, chars: count(v.chars), lines: count(v.lines) } : null;
   return k === "ready" ? { k } : null;
 }

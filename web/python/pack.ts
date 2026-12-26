@@ -9,9 +9,16 @@ import { loadPyodide } from "/build/pyodide/pyodide.mjs";
 const lock = JSON.parse(Deno.readTextFileSync("/build/pyodide/pyodide-lock.json"));
 const python = await loadPyodide({ indexURL: "/build/pyodide/", env: { HOME: "/home/pyodide", MPLBACKEND: "agg" } });
 await python.loadPackage(Object.keys(lock.packages), { checkIntegrity: true });
+python.FS.mkdir("/pypi");
+for (const f of Deno.readDirSync("/build/pyodide/pypi")) python.FS.writeFile(`/pypi/${f.name}`, Deno.readFileSync(`/build/pyodide/pypi/${f.name}`));
 python.runPython(`
-import compileall, importlib, os, sys
+import compileall, importlib, os, sys, zipfile
 site = next(p for p in sys.path if p.endswith("site-packages"))
+# What came from PyPI: plain Python, so unpacking is all that installing does. (".data" holds programs for a command line.)
+for name in sorted(os.listdir("/pypi")):
+    with zipfile.ZipFile("/pypi/" + name) as z:
+        z.extractall(site, [n for n in z.namelist() if ".data/" not in n])
+importlib.invalidate_caches()
 import io, matplotlib.pyplot as plt
 plt.figure().savefig(io.BytesIO(), format="png")  # makes the list of fonts
 assert compileall.compile_dir(site, quiet=1, legacy=True)
@@ -24,7 +31,6 @@ for top in (site, "/home/pyodide/.cache"):
 assert any("fontlist" in p for p in paths)
 open("/list", "w").write("\\n".join(paths))
 
-import zipfile
 from importlib._bootstrap_external import _code_to_timestamp_pyc
 std = next(p for p in sys.path if p.endswith(".zip"))
 with zipfile.ZipFile(std) as old, zipfile.ZipFile("/stdlib.zip", "w") as new:

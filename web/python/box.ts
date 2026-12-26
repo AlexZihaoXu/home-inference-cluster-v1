@@ -49,7 +49,7 @@ send({ k: "ready" });
 // The job: a line of JSON, then the files' bytes one after the other.
 const job = readAll();
 const nl = job.indexOf(10);
-const { code, files } = JSON.parse(new TextDecoder().decode(job.subarray(0, nl))) as { code: string; files: Array<{ name: string; size: number }> };
+const { code, files } = JSON.parse(new TextDecoder().decode(job.subarray(0, nl))) as { code: string; files: Array<{ name: string; size: number; as?: string }> };
 let at = nl + 1;
 FS.writeFile("/box/job.json", JSON.stringify({ code, files }));
 FS.writeFile("/box/files", job.subarray(at));
@@ -59,13 +59,16 @@ def _start():
     import json, os, sys
     box = sys.modules.pop("box")
     with open("/box/job.json") as f: job = json.load(f)
-    files = {}
+    files, real = {}, {}
     with open("/box/files", "rb") as f:
-        for x in job["files"]: files[x["name"]] = f.read(x["size"])
+        for x in job["files"]:
+            b = f.read(x["size"])
+            if x.get("as") != "file": files[x["name"]] = b
+            if x.get("as") != "text": real[x["name"]] = b
     for name in os.listdir("/box"): os.remove("/box/" + name)
     os.rmdir("/box")
     globals().pop("_start")
-    box.run(job["code"], files)
+    box.run(job["code"], files, real)
 _start()`);
 } catch (err) {
   // Python itself broke down: out of memory, or too deep in calls.

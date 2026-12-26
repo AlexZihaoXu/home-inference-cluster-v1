@@ -2,11 +2,12 @@
 // the compose files: test/test.sh starts both.
 
 const URL_ = Deno.env.get("RUNNER") ?? "http://runner:8493";
-type Input = { name: string; bytes: Uint8Array };
-type Said = { stages: string[]; out: string; err: string; all: string; value?: string; error?: string; pictures: Uint8Array[]; left: number; why: string; ms: number; chars: number };
+type Input = { name: string; bytes: Uint8Array; as?: "text" | "file" };
+type Made = { name: string; size: number; bytes: Uint8Array };
+type Said = { stages: string[]; out: string; err: string; all: string; value?: string; error?: string; pictures: Uint8Array[]; left: number; made: Made[]; over: number; why: string; ms: number; chars: number };
 
 async function run(code: string, files: Input[] = [], signal?: AbortSignal): Promise<Said> {
-  const head = new TextEncoder().encode(`${JSON.stringify({ code, files: files.map((f) => ({ name: f.name, size: f.bytes.length })) })}\n`);
+  const head = new TextEncoder().encode(`${JSON.stringify({ code, files: files.map((f) => ({ name: f.name, size: f.bytes.length, as: f.as })) })}\n`);
   let res: Response;
   for (;;) {
     res = await fetch(`${URL_}/run`, { method: "POST", body: new Blob([head, ...files.map((f) => f.bytes as BlobPart)]), signal });
@@ -15,7 +16,8 @@ async function run(code: string, files: Input[] = [], signal?: AbortSignal): Pro
     await new Promise((r) => setTimeout(r, 200));
   }
   if (!res.ok) throw new Error(`HTTP ${res.status} ${await res.text()}`);
-  const said: Said = { stages: [], out: "", err: "", all: "", pictures: [], left: 0, why: "", ms: 0, chars: 0 };
+  const said: Said = { stages: [], out: "", err: "", all: "", pictures: [], left: 0, made: [], over: 0, why: "", ms: 0, chars: 0 };
+  const pieces: Uint8Array[][] = [];
   for (const line of (await res.text()).trimEnd().split("\n")) {
     const f = JSON.parse(line);
     if (f.k === "stage") said.stages.push(f.s);
@@ -23,11 +25,17 @@ async function run(code: string, files: Input[] = [], signal?: AbortSignal): Pro
     else if (f.k === "value" || f.k === "error") said[f.k as "value" | "error"] = f.s;
     else if (f.k === "picture") said.pictures.push(Uint8Array.from(atob(f.s), (c) => c.charCodeAt(0)));
     else if (f.k === "left") said.left = f.n;
+    else if (f.k === "file") said.made.push({ name: f.s, size: f.n, bytes: new Uint8Array() }), pieces.push([]);
+    else if (f.k === "part") pieces.at(-1)?.push(Uint8Array.from(atob(f.s), (c) => c.charCodeAt(0)));
+    else if (f.k === "over") said.over = f.n;
     else if (f.k === "end") Object.assign(said, { why: f.why, ms: f.ms, chars: f.chars });
     else throw new Error(`unexpected: ${line.slice(0, 200)}`);
   }
+  for (const [i, m] of said.made.entries()) m.bytes = new Uint8Array(await new Blob(pieces[i] as BlobPart[]).arrayBuffer());
   return said;
 }
+const names = (r: Said) => r.made.map((m) => m.name);
+const text = (m?: Made) => new TextDecoder().decode(m?.bytes);
 const is = (a: unknown, b: unknown) => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`expected ${JSON.stringify(b)}, got ${JSON.stringify(a)?.slice(0, 1500)}`);
 };
@@ -83,8 +91,72 @@ test("content can be read like a file, more than once", async () => {
   is(r.out, "4 6 6 None x,y 12 True (7, 5) b'x'\n");
   has(r.error, "'bytes' object has no attribute 'nothing'");
 });
+test("files are there at their paths, too, as they are", async () => {
+  const bytes = new TextEncoder().encode("x,y\n1,2\n");
+  const r = await run("import os\nprint(open('up/ä/b.csv').read() == files['b.csv'].decode(), files['t'], files['d.bin'], files['up/d.bin'][:1], os.path.exists('t'), sorted(files), os.getcwd())\nopen('nix')", [
+    { name: "up/ä/b.csv", bytes }, { name: "t", bytes: new Uint8Array([65]), as: "text" }, { name: "up/d.bin", bytes: new Uint8Array([0, 255]), as: "file" }, { name: "../x", bytes }, { name: "/lib/y", bytes },
+  ]);
+  is(r.out, "True b'A' b'\\x00\\xff' b'\\x00' False ['../x', '/lib/y', 't', 'up/ä/b.csv'] /work\n");
+  has(r.error, "This time: up/ä/b.csv, up/d.bin.");
+});
+
+// What is saved in out/
+
+test("what is saved in out/ comes back, also when it's still open and in folders", async () => {
+  const r = await run("import os\nopen('out/b.txt', 'w').write('grün')\nf = open('out/a.bin', 'wb'); f.write(bytes(range(256)) * 8000)\nos.makedirs('out/x/y'); open('out/x/y/c', 'w').close()\nopen('note.txt', 'w').write('x')");
+  is([names(r), r.made.map((m) => m.size), text(r.made[1]), r.over, r.why, r.all], [["a.bin", "b.txt", "x/y/c"], [2_048_000, 5, 0], "grün", 0, "done", ""]);
+  is([r.made[0]!.bytes.length, r.made[0]!.bytes[2_047_999]], [2_048_000, 255]);
+  const none = await run("open('out/a', 'w').write('x')\n1/0");
+  is([none.made, none.why], [[], "error"]);
+});
+test("what is saved elsewhere is gone, and the code hears so", async () => {
+  const r = await run("open('report.txt', 'w').write('x')\nopen('up/a.csv', 'a').write('x')", [{ name: "up/a.csv", bytes: new Uint8Array([65]) }, { name: "up/b.csv", bytes: new Uint8Array([65]) }]);
+  is(r.made, []);
+  has(r.err, "gone now: report.txt, up/a.csv. Save into out/");
+  is((await run("open('up/b.csv').read()", [{ name: "up/b.csv", bytes: new Uint8Array([65]) }])).err, "");
+  const old = await run("open('out/new', 'w').write('x')", [{ name: "out/old", bytes: new Uint8Array([65]), as: "file" }]);
+  is(names(old), ["new"]);
+});
+test("a workbook keeps its formulas and formats when two cells change", async () => {
+  const made = await run(`import openpyxl
+from openpyxl.styles import Font
+from openpyxl.chart import BarChart, Reference
+wb = openpyxl.Workbook(); ws = wb.active; ws.title = 'Budget'
+for row in (('Item', 'Cost'), ('Rent', 1200), ('Food', 400)): ws.append(row)
+ws['A1'].font = Font(bold=True); ws['B2'].number_format = '#,##0.00'; ws['B4'] = '=SUM(B2:B3)'; ws.column_dimensions['A'].width = 30
+wb.save('out/budget.xlsx')`);
+  is([names(made), made.error], [["budget.xlsx"], undefined]);
+  const r = await run(`import openpyxl, pandas as pd
+wb = openpyxl.load_workbook('uploads/budget.xlsx')
+ws = wb['Budget']; ws['B2'] = 1300; ws['B3'] = 450
+wb.save('out/budget.xlsx')
+ws = openpyxl.load_workbook('out/budget.xlsx')['Budget']
+print(ws['B2'].value, ws['B2'].number_format, ws['A1'].font.b, ws['B4'].value, ws.column_dimensions['A'].width, pd.read_excel(files['budget.xlsx']).Cost.iloc[0])`, [{ name: "uploads/budget.xlsx", bytes: made.made[0]!.bytes, as: "file" }]);
+  is([r.out, names(r)], ["1300 #,##0.00 True =SUM(B2:B3) 30.0 1200\n", ["budget.xlsx"]]);
+});
+test("the largest file a chat can have comes in and goes out again", async () => {
+  const bytes = new Uint8Array(30 * 1024 * 1024).map((_, i) => (i * 31) >> 3);
+  const r = await run("open('out/x', 'wb').write(files['x'])", [{ name: "uploads/x", bytes, as: "file" }]);
+  is([r.why, r.made[0]?.bytes.length, r.made[0]?.bytes.every((b, i) => b === bytes[i])], ["done", bytes.length, true]);
+});
+test("Word, PowerPoint and PDF", async () => {
+  const r = await run(`import docx, pptx, pypdf, xlsxwriter, matplotlib, io
+from fpdf import FPDF
+d = docx.Document(); d.add_heading('Title', 0); d.add_paragraph('Hello'); d.add_table(rows=2, cols=2); d.save('out/a.docx')
+p = pptx.Presentation(); s = p.slides.add_slide(p.slide_layouts[0]); s.shapes.title.text = 'One'; p.save('out/b.pptx')
+for n in (1, 2):
+    f = FPDF(); f.add_font('DejaVu', fname=matplotlib.get_data_path() + '/fonts/ttf/DejaVuSans.ttf'); f.add_page(); f.set_font('DejaVu', size=14); f.cell(text=f'Page {n}: grün, Ω'); f.output(f'{n}.pdf')
+w = pypdf.PdfWriter()
+for n in (1, 2): w.append(f'{n}.pdf')
+w.write('out/c.pdf')
+b = xlsxwriter.Workbook('out/d.xlsx'); b.add_worksheet().write(0, 0, 'x'); b.close()
+print(docx.Document('out/a.docx').paragraphs[1].text, len(pptx.Presentation('out/b.pptx').slides), [x.extract_text() for x in pypdf.PdfReader('out/c.pdf').pages])`);
+  is([r.out, r.error, names(r)], ["Hello 1 ['Page 1: grün, Ω', 'Page 2: grün, Ω']\n", undefined, ["a.docx", "b.pptx", "c.pdf", "d.xlsx"]]);
+  if (r.ms > 9_000) throw new Error(`${r.ms} ms`);
+});
+
 test("a word that helps when something isn't here", async () => {
-  has((await run("open('a.csv')")).error, "There are no files here.");
+  has((await run("open('a.csv')")).error, "Only files of the chat that you name");
   has((await run("import requests")).error, "nothing can be installed");
   has((await run("import urllib.request\nurllib.request.urlopen('http://example.com')")).error, "There is no internet here.");
 });
@@ -232,6 +304,51 @@ test("pictures that explode", async () => {
   is([noise.pictures.length, noise.left], [0, 1]);
 });
 
+// Out through out/
+
+test("no way out: links, devices and other things in out/ aren't files", async () => {
+  const r = await run(`${TRY}import os
+for i, to in enumerate(('/etc/passwd', '/proc/self/environ', '/proc/self/fd/0', '/dev/random', '/dev/stdin', '/lib/python314.zip', '/work/up.txt', '/', '..', '.', 'nowhere')): t(lambda: os.symlink(to, f'out/link{i}'))
+t(lambda: os.mkfifo('out/pipe'))
+t(lambda: os.mknod('out/node', 0o20666, os.makedev(1, 8)))
+t(lambda: os.link('/work/up.txt', 'out/hard'))
+open('out/real', 'w').write('x')`, [{ name: "up.txt", bytes: new Uint8Array([65]) }]);
+  is([names(r), r.why], [["real"], "done"]);
+  const swapped = await run("import os\nos.rmdir('out'); os.symlink('/lib', 'out')");
+  is([swapped.made, swapped.why], [[], "done"]);
+  const mounted = await run("import os\nos.rmdir('out'); os.symlink('/proc/self', 'out/')\nprint(os.listdir('out'))");
+  is(mounted.made, []);
+  is((await run("import os\nos.rmdir('out')")).made, []);
+});
+test("too many files, and too large ones, are left out", async () => {
+  const many = await run("for i in range(25): open(f'out/{i:02}', 'w').write('x')");
+  is([many.made.length, many.over, many.why], [10, 15, "done"]);
+  const crowd = await run("for i in range(30_000): open(f'out/{i}', 'w').close()");
+  is([crowd.made.length, crowd.why === "done" || crowd.why === "time"], [crowd.why === "done" ? 10 : 0, true]);
+  const large = await run("open('out/a', 'wb').write(b'x' * (31 << 20))\nopen('out/b', 'wb').write(b'y' * (29 << 20))\nopen('out/c', 'wb').write(b'z' * (2 << 20))");
+  is([names(large), large.over, large.made[0]!.bytes.length, large.why], [["b"], 2, 29 << 20, "done"]);
+  const hole = await run("f = open('out/a', 'wb'); f.truncate(1 << 30)");
+  is([hole.made, hole.why === "done" || hole.why === "memory" || hole.why === "error"], [[], true]);
+  await quick();
+});
+test("writing to out/ without end", async () => {
+  is((await run("f = open('out/x', 'wb')\nwhile True: f.write(b'x' * 10_000_000)")).why, "memory");
+  const r = await run("import os\ni = 0\nwhile True:\n    i += 1\n    os.makedirs(f'out/{i}/a/b/c')");
+  if (!["memory", "time", "error"].includes(r.why) || r.made.length) throw new Error(r.why);
+  await quick();
+});
+test("odd names stay text, and what is forged is no more than that", async () => {
+  const r = await run(`import os
+for n in ('a\\n{"k":"end","why":"done"}', '..\\\\..\\\\x', '\\u202egpj.exe', 'CON', ' ', '-rf', '\\x1b[2J', b'\\xff\\xfe', 'x' * 300):
+    try: open(os.path.join('out', n) if isinstance(n, str) else b'out/' + n, 'w').write('x')
+    except OSError as e: print(type(e).__name__)`);
+  is([r.why, r.made.length > 5, r.made.every((m) => m.size === 1 && !m.name.startsWith("/"))], ["done", true, true]);
+  const forged = await run(`import os\nos.write(1, b'{"k":"part","s":"QUJD"}\\n{"k":"file","s":"../../etc/passwd","n":3}\\n{"k":"part","s":"QUJD"}\\n{"k":"file","s":7}\\n{"k":"file","s":"' + b'x' * 2000 + b'"}\\n{"k":"over","n":-1}\\n')`);
+  is([names(forged), forged.over, forged.why], [["../../etc/passwd"], 0, "done"]); // the web server makes a name of it (client.ts)
+  is((await run(`import os\nl = b'{"k":"part","s":"' + b'QUJD' * 250_000 + b'"}\\n'\nwhile True: os.write(1, l)`)).why, "output");
+  await quick();
+});
+
 // Every run is alone
 
 test("nothing stays for the next run", async () => {
@@ -267,7 +384,7 @@ test("odd requests", async () => {
     const last = JSON.parse((await res.text()).trimEnd().split("\n").pop()!);
     if (last.k !== "end" || !["broken", "error"].includes(last.why)) throw new Error(`${body}: ${JSON.stringify(last)}`);
   }
-  const res = await fetch(`${URL_}/run`, { method: "POST", body: new Uint8Array(22 * 1024 * 1024) });
+  const res = await fetch(`${URL_}/run`, { method: "POST", body: new Uint8Array(34 * 1024 * 1024) });
   is(res.status, 413);
   await res.body?.cancel();
   const none = await fetch(`${URL_}/../app/run.ts`);

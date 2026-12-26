@@ -15,9 +15,9 @@ ADD --checksum=sha256:9a52704e0ae5b07aaacb8e4fed9f1658e8024694a078695ea45ac79dee
 COPY packages.ts pack.ts filter.ts imports.json nothing.ts ./
 RUN mkdir pyodide \
  && tar -xzf pyodide.tgz --no-same-owner --strip-components=1 -C pyodide package/pyodide.mjs package/pyodide.asm.mjs package/pyodide.asm.wasm package/python_stdlib.zip package/pyodide-lock.json \
- && deno run --no-config --allow-read=pyodide --allow-write=pyodide --allow-net=cdn.jsdelivr.net packages.ts pyodide "$PYODIDE" \
+ && deno run --no-config --allow-read=pyodide --allow-write=pyodide --allow-net=cdn.jsdelivr.net,files.pythonhosted.org packages.ts pyodide "$PYODIDE" \
  && deno run --no-config --import-map=imports.json --no-remote --no-npm --allow-read=/build --allow-write=/build --allow-env pack.ts \
- && rm pyodide/*.whl \
+ && rm -r pyodide/*.whl pyodide/pypi \
  && deno run --no-config --allow-write=. filter.ts filter.bpf \
  && chmod -R a+rX .
 

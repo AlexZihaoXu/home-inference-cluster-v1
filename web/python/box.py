@@ -2,12 +2,16 @@
 # file descriptor 1, which is the only way out of here. The code shares this interpreter, so nothing below keeps it from
 # anything: these are conveniences, and tidying up. What holds is in box.ts, box.sh and the container.
 
-import ast, base64, builtins, errno, io, json, linecache, os, sys, traceback, warnings
+import ast, base64, builtins, errno, gc, io, json, linecache, os, stat, sys, traceback, warnings
 
 NAME = "<code>"
 MOST_CHARS, MOST_LINES = 64 * 1024, 2_500  # a little more than the web server shows (client.ts), which cuts it exactly
 TOO_MUCH = 20_000_000  # printed characters that end the run
 PICTURES, SIDE, PICTURE_BYTES = 4, 1600, 4 * 1024 * 1024
+# The folder of a run, in its own memory as every file here: what was handed in is there at its path, and what the code saves
+# in out/ goes to the chat.
+WORK, OUT = "/work", "/work/out"
+FILES, FILES_BYTES, PIECE = 10, 30 * 1024 * 1024, 768 * 1024
 
 
 def send(kind, **more):
@@ -179,8 +183,8 @@ def short(text, most):
 
 
 HINTS = (
-    (ModuleNotFoundError, "Only Python's own library, numpy, pandas, sympy, matplotlib and Pillow are here, and nothing can be installed."),
-    (FileNotFoundError, "There are no files here. Name those of the chat that you need in the call's `files`; their bytes are in files[name]."),
+    (ModuleNotFoundError, "Only Python's own library, numpy, pandas, sympy, matplotlib, Pillow, openpyxl, xlsxwriter, docx, pptx, pypdf, fpdf and lxml are here, and nothing can be installed."),
+    (FileNotFoundError, "Only files of the chat that you name in the call's `files` are here, at their paths."),
 )
 
 
@@ -204,6 +208,8 @@ def explain(err):
         todo += [t.__cause__, t.__context__]
     text = short("".join(said.format()).rstrip(), 8_000)
     hint = next((h for kind, h in HINTS if isinstance(err, kind)), None)
+    if isinstance(err, FileNotFoundError) and real:
+        hint += f" This time: {short(', '.join(real), 500)}."
     if hint is None and isinstance(err, OSError) and err.errno in (errno.EHOSTUNREACH, errno.ECONNREFUSED, errno.ENETUNREACH) or type(err).__name__ in ("URLError", "HTTPError"):
         hint = "There is no internet here."
     return f"{text}\n({hint})" if hint else text
@@ -235,13 +241,19 @@ class Content(bytes):
         return getattr(f, name)
 
 
+real = []  # the files that are there at their paths
+
+
 class Files(dict):
-    """What was handed in, by name; the last part of a path is enough when it's clear."""
+    """What was handed in, by name; the last part of a path is enough when it's clear. A text for what has one, else the bytes."""
 
     def __getitem__(self, name):
         if name not in self:
-            same = [n for n in self if n.rsplit("/", 1)[-1] == str(name).rsplit("/", 1)[-1]]
+            same = [n for n in dict.fromkeys([*self, *real]) if n == name] or [n for n in dict.fromkeys([*self, *real]) if n.rsplit("/", 1)[-1] == str(name).rsplit("/", 1)[-1]]
             name = same[0] if len(same) == 1 else self._missing(name)
+            if name not in self:
+                with open(os.path.join(WORK, name), "rb") as f:
+                    return Content(f.read())
         content = super().__getitem__(name)
         getattr(content, "__dict__", {}).pop("_open", None)  # each time from its beginning
         return content
@@ -253,11 +265,73 @@ class Files(dict):
             return default
 
     def _missing(self, name):
-        raise KeyError(f"{name} wasn't handed in; there is {', '.join(self) or 'nothing'}")
+        raise KeyError(f"{name} wasn't handed in; there is {', '.join(dict.fromkeys([*self, *real])) or 'nothing'}")
 
 
-def run(code, files):
+def place(files):
+    """Puts what was handed in where the code finds it, and makes out/."""
+    os.makedirs(OUT)
+    os.chdir(WORK)
+    for name, content in files.items():
+        path = os.path.normpath(os.path.join(WORK, name))
+        if not path.startswith(WORK + "/") or path == OUT:
+            continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(content)
+        real.append(name)
+
+
+def saved(top):
+    """The files below a folder, as (path in it, size), and how many things there aren't files. No link is followed."""
+    found, odd, todo = [], 0, [top]
+    while todo and len(found) + odd < 1000:
+        folder = todo.pop()
+        for name in sorted(os.listdir(folder)):
+            path = os.path.join(folder, name)
+            try:
+                s = os.lstat(path)
+            except OSError:  # a name that is too long is made here, but can't be found again
+                odd += 1
+                continue
+            if stat.S_ISDIR(s.st_mode):
+                todo.append(path)
+            elif stat.S_ISREG(s.st_mode):
+                found.append((os.path.relpath(path, top), s.st_size, s.st_mtime_ns))
+            else:
+                odd += 1
+    return found, odd
+
+
+def give(before):
+    """What the code saved in out/, piece by piece. What it saved elsewhere is lost, and it should know."""
+    found, over = saved(OUT) if stat.S_ISDIR(os.lstat(OUT).st_mode) else ([], 0)
+    count = total = 0
+    # (The chat can have a folder of that name too: what came from there and is as it was, isn't new.)
+    found = [f for f in found if before.get(f"out/{f[0]}") != [*f[1:]]]
+    for name, size, _ in sorted(found):
+        if count == FILES or total + size > FILES_BYTES:
+            over += 1
+            continue
+        count, total = count + 1, total + size
+        send("file", s=name.encode("utf-8", "replace").decode(), n=size)
+        with open(os.path.join(OUT, name), "rb") as f:
+            for _ in range(0, size, PIECE):
+                send("part", s=base64.b64encode(f.read(PIECE)).decode())
+    if over:
+        send("over", n=over)
+    if not found and not over:
+        # (Pictures that are saved are shown.)
+        lost = [n for n, *is_now in saved(WORK)[0] if before.get(n) != is_now and not n.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp"))]
+        if lost:
+            send("err", s=f"(Only in this run's memory, and gone now: {short(', '.join(lost), 500)}. Save into out/ what should become a file of the chat.)\n".encode("utf-8", "replace").decode())
+
+
+def run(code, files, at_paths):
     import matplotlib.pyplot as plt
+    place(at_paths)
+    at_paths.clear()
+    before = {n: is_now for n, *is_now in saved(WORK)[0]}
     sys.stdout, sys.stderr, sys.stdin = Printed("out"), Printed("err"), io.StringIO()
     sys.argv = [NAME]
     linecache.cache[NAME] = (len(code), None, code.splitlines(True), NAME)
@@ -295,5 +369,14 @@ def run(code, files):
     except BaseException as err:
         send("error", s=f"A picture could not be made: {type(err).__name__}: {short(str(err), 500)}".encode("utf-8", "replace").decode())
         if why == "done":
+            why = "memory" if isinstance(err, MemoryError) else "error"
+    if why == "done":  # of a run that failed they'd be half written
+        try:
+            v = last = None
+            space.clear()  # closes what is still open
+            gc.collect()
+            give(before)
+        except BaseException as err:
+            send("error", s=f"The files in out/ could not be read: {type(err).__name__}: {short(str(err), 500)}".encode("utf-8", "replace").decode())
             why = "memory" if isinstance(err, MemoryError) else "error"
     end(why)
