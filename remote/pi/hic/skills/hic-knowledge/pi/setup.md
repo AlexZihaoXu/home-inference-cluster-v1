@@ -13,7 +13,7 @@ This is for a computer with pi or opencode. How to install the HIC server itself
    - macOS, Linux: `curl -fsSL https://YOUR-SERVER/connect.sh | bash`
    - Windows (PowerShell): `irm https://YOUR-SERVER/connect.ps1 | iex`
 4. Answer its questions: the key, which agents, which model to begin with. The user has to do this in a terminal, pi can't. For pi also:
-   - **Follow pi from HIC?** adds the package `hic`: the Code page and `/hic`. Then it asks for the extras, all chosen at first: background commands, helpers (with workflows), to-do list, artifacts, notifications.
+   - **Follow pi from HIC?** adds the package `hic`: the Code page and `/hic`. Then it asks for the extras, all chosen at first: background commands, helpers (with workflows), scheduled jobs (they need helpers), to-do list, artifacts, notifications.
    - **Let pi search the web?** adds `pi-web-access`. It isn't made by HIC and searches with Exa. It is only offered if pi is installed already.
 5. Start `pi` or `opencode`. If it begins with another model, choose one of HIC's: `/model` in pi, `/models` in opencode.
 
@@ -27,7 +27,7 @@ Do this when the Code page says that the package is too old, when a new model is
 
 ## Add or remove an extra
 
-Run the setup command again and choose **Change**: it shows the list, where Space switches one on or off. Then `/reload`. `pi remove` with the folder of one takes it out too, such as `pi remove ~/.pi/agent/hic-todos`.
+Run the setup command again and choose **Change**: it shows the list, where Space switches one on or off. An update alone never adds a new extra, it only says that there is one. Then `/reload`. `pi remove` with the folder of one takes it out too, such as `pi remove ~/.pi/agent/hic-todos`.
 
 ## Change the API key
 
@@ -54,7 +54,7 @@ Afterwards delete the key in HIC: Settings, API keys. Until then it still works.
 | HIC's models in pi | `~/.pi/agent/models.json` |
 | Default model, packages | `~/.pi/agent/settings.json` |
 | The package `hic` | `~/.pi/agent/hic/` |
-| Its extras | `~/.pi/agent/hic-background/`, `hic-agents/`, `hic-todos/`, `hic-artifacts/`, `hic-notify/` |
+| Its extras | `~/.pi/agent/hic-background/`, `hic-agents/`, `hic-cron/`, `hic-todos/`, `hic-artifacts/`, `hic-notify/` |
 | Switches for all of them | `~/.pi/agent/hic/state.json` |
 | Settings of pi-web-access | `~/.pi/agent/web-search.json` |
 | opencode's settings | `~/.config/opencode/opencode.json` or `.jsonc` |

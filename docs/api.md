@@ -214,6 +214,7 @@ which model to begin with. For pi it asks two things more:
   |---|---|---|
   | Background commands | `hic-background` | [long commands go on](background-commands.md) while pi does something else, and monitors |
   | Helpers | `hic-agents` | [agents that pi gives work to](subagents.md), also in [workflows](workflows.md) |
+  | Scheduled jobs | `hic-cron` | pi [checks something](scheduled-jobs.md) at set times or every few minutes. Needs Helpers |
   | To-do list | `hic-todos` | pi keeps [one](remote-sessions.md#to-do-list) for longer work, and you see it |
   | Artifacts | `hic-artifacts` | pi publishes files to your [artifacts](artifacts.md) when you ask |
   | Notifications | `hic-notify` | pi can [notify](notifications.md) your phone and computers |

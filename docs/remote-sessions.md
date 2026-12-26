@@ -304,8 +304,8 @@ A row that is offline is gray, can't be opened, and can be removed.
 
 ## The package
 
-In `<agent folder>/hic/` (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`), entered in pi's `settings.json` as a local package. Since 1.22.0 it's only the base: background commands, helpers, the to-do list, artifacts
-and notifications are packages beside it (`hic-background`, `hic-agents`, `hic-todos`, `hic-artifacts`, `hic-notify`), each with an entry of its own, which a person [chooses](api.md#9-coding-agents-pi-and-opencode).
+In `<agent folder>/hic/` (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`), entered in pi's `settings.json` as a local package. Since 1.22.0 it's only the base: background commands, helpers, scheduled jobs, the to-do list, artifacts
+and notifications are packages beside it (`hic-background`, `hic-agents`, `hic-cron`, `hic-todos`, `hic-artifacts`, `hic-notify`), each with an entry of its own, which a person [chooses](api.md#9-coding-agents-pi-and-opencode).
 All have the same version. The base works without them; they do nothing without it. The setup script puts
 `hic.json` beside its files: `{"provider": "HOST", "address": "https://HOST"}`. The key stays in pi's `auth.json`; it's only used if the
 provider's address in `models.json` is that of `hic.json`. The script gets the files from `/connect-pi.txt`: all of them in one text,

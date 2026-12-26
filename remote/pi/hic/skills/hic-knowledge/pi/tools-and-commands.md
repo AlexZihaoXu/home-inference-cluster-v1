@@ -1,7 +1,7 @@
 # pi: HIC's tools and slash commands
 HIC's tools in pi: background commands, watching logs, notify, artifacts; missing tools, / commands, limits.
 
-They come with extras of the package `hic`, which the user chose at the setup: `hic-background` (`bash` in the background, `monitor`), `hic-agents` (`agent`, `workflow`), `hic-todos`, `hic-artifacts`, `hic-notify`. The web chat has others: `chat/files-and-tools.md`.
+They come with extras of the package `hic`, which the user chose at the setup: `hic-background` (`bash` in the background, `monitor`), `hic-agents` (`agent`, `workflow`), `hic-cron` (`schedule`), `hic-todos`, `hic-artifacts`, `hic-notify`. The web chat has others: `chat/files-and-tools.md`.
 
 ## Which tool for what
 
@@ -12,13 +12,14 @@ They come with extras of the package `hic`, which the user chose at the setup: `
 | Hear each time something happens, such as each error in a log | `monitor` |
 | End something that runs in the background | `task_stop` with its id |
 | Search widely, get fresh eyes, or do one separate part | `agent` |
+| Look at something at set times or every few minutes | `schedule` (`pi/scheduled-jobs.md`) |
 | Use helpers in steps, the same steps for many things, or combine answers | `workflow` |
 | Keep track of work with 3 or more steps | `todo_write` |
 | Publish a text file in HIC's artifacts, list or get artifacts | `artifact` |
 | Reach the user on their phone or other devices | `notify` |
 | See which notifications are on, and on how many devices | `notification_settings` |
 
-How to use them well: skills `background-commands`, `helpers`, `artifacts`. Sharing and removing: skill `hic`. More on helpers: `pi/helpers-and-workflows.md`.
+How to use them well: skills `background-commands`, `helpers`, `scheduled-jobs`, `artifacts`. Sharing and removing: skill `hic`. More on helpers: `pi/helpers-and-workflows.md`.
 
 ## Good to know about each
 
