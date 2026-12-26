@@ -192,7 +192,8 @@ test("memory: Python says so and nothing else breaks", async () => {
   await quick();
 });
 test("memory: many small things", async () => {
-  is((await run("a = []\nwhile True: a.append([len(a)])")).why, "memory");
+  // (By the hundred thousand: one by one, a busy machine gets to the time limit first.)
+  is((await run("a = []\nwhile True: a.append(list(map(list, [()] * 100_000)))")).why, "memory");
   await quick();
 });
 test("memory: outside of Python's, in JavaScript's files", async () => {
