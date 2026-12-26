@@ -83,14 +83,14 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
 
   const { items } = live;
   // The buttons for the panel are in the top bar (SessionHead).
-  const { programs, helpers } = live;
+  const { programs, helpers, jobs } = live;
   /** What is at work beside the conversation. The lists show the last one first, so the helpers are above the commands. */
   const beside = useMemo<readonly Entry[] | null>(() => (programs || helpers ? [...(programs ?? []), ...topLevel(helpers ?? [])] : null), [programs, helpers]);
   const { open: panel, one, helper, direct, ...some } = usePanel(id);
   /** What it shows, also while it slides closed. */
   const view = useRef<View>("files");
   if (panel) view.current = panel;
-  useEffect(() => (offline ? void endPanel(id) : tellPanel(id, beside)), [id, offline, beside]);
+  useEffect(() => (offline ? void endPanel(id) : tellPanel(id, beside, jobs)), [id, offline, beside, jobs]);
   useEffect(() => () => void endPanel(id), [id]);
   const { sent: mine, send, drop } = useSent(id, items);
   const sent = useMemo(() => withWaits(mine, live.waits), [mine, live.waits]);
@@ -209,10 +209,10 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
           )}
         </div>
         {known.current && <StopSharing row={known.current} open={asksOff} onOpenChange={setAsksOff} />}
-        <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : panelTitle(some.helpers, some.commands)} onClose={closePanel}>
+        <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : panelTitle(some)} onClose={closePanel}>
           {(compact) => view.current === "files"
             ? <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
-            : <ProgramsPanel id={id} list={beside ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={open && live.steer} off={broken || offline} compact={compact} onClose={closePanel} />}
+            : <ProgramsPanel id={id} list={beside ?? []} jobs={jobs ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={open && live.steer} off={broken || offline} compact={compact} onClose={closePanel} />}
         </PanelHost>
       </div>
     </SkillsContext.Provider>

@@ -45,7 +45,7 @@
 .remote-out-cut { padding-bottom: 6px; font-family: var(--font-sans); color: var(--muted-foreground); }
 
 /* pi doesn't work, or can't be seen: what looks as if it were going on stands still. A helper in the background can still be at it. */
-[data-still] :is(.animate-spin, .searching, .shimmer-text, [data-writes] *, [data-scans] *, [data-helps] *, [data-rings] *, [data-flows] *, .hourglass, [data-thinks], [data-thinks] *):not([data-lives] *) { animation: none; }
+[data-still] :is(.animate-spin, .searching, .shimmer-text, [data-writes] *, [data-scans] *, [data-helps] *, [data-rings] *, [data-ticks] *, [data-flows] *, .hourglass, [data-thinks], [data-thinks] *):not([data-lives] *) { animation: none; }
 [data-still] .shimmer-text:not([data-lives] *) { color: inherit; background: none; }
 
 /* ---- a question ---- */

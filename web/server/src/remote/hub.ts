@@ -342,7 +342,7 @@ export class Hub {
   }
 
   /** What can be sent to it. */
-  private replies = (room: Room) => ({ allowed: room.allowed, files: room.can.includes("files"), browse: room.can.includes("browse"), interrupt: room.can.includes("interrupt"), agents: room.can.includes("agents") || undefined, steer: room.can.includes("steer") || undefined });
+  private replies = (room: Room) => ({ allowed: room.allowed, files: room.can.includes("files"), browse: room.can.includes("browse"), interrupt: room.can.includes("interrupt"), agents: room.can.includes("agents") || undefined, steer: room.can.includes("steer") || undefined, jobs: room.can.includes("jobs") || undefined });
 
   // ---- what pi says ----
 
@@ -373,6 +373,8 @@ export class Hub {
         return this.toViewers(room, "programs", { list: check.programs(m.list) });
       case "agents": // (from a package that said it has them: a page takes the rest for older)
         return room.can.includes("agents") ? this.toViewers(room, "agents", { list: check.agents(m.list) }) : undefined;
+      case "jobs":
+        return room.can.includes("jobs") ? this.toViewers(room, "jobs", { list: check.jobs(m.list) }) : undefined;
       case "waits":
         return this.toViewers(room, "waits", { list: check.waits(m.list) });
       case "todos":
@@ -678,7 +680,7 @@ export class Hub {
   onlyThere = (row: RemoteRow, item: string) => this.rooms.get(row.id)?.there.has(item) === true;
   allows = (row: RemoteRow) => this.rooms.get(row.id)?.allowed === true;
 
-  can = (row: RemoteRow, what: "name" | "programs" | "files" | "browse" | "tree" | "interrupt" | "agents" | "steer") => this.rooms.get(row.id)?.can.includes(what) === true;
+  can = (row: RemoteRow, what: "name" | "programs" | "files" | "browse" | "tree" | "interrupt" | "agents" | "steer" | "jobs") => this.rooms.get(row.id)?.can.includes(what) === true;
 
   /** Removes rows of one person, live or not. */
   remove(user: string, rows: readonly RemoteRow[]) {

@@ -55,6 +55,8 @@ only a few: several branches of a long conversation mostly take turns, which mak
 
 A branch has the same tools as the main session, in name: those that a helper may not use refuse. Its context may grow by 100,000 tokens (190,000 in all, if that is more) before it's summarized.
 
+Each run of a [scheduled job](scheduled-jobs.md) is a helper too.
+
 ## What a helper can do
 
 A helper has the tools that the main session has at that moment, those of your other packages too, and calls each of them through the main session.

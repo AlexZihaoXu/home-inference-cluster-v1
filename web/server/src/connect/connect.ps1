@@ -31,10 +31,13 @@
   $Extras = @(
     @{ Name = 'hic-background'; Title = 'Background commands'; Note = 'long ones go on while pi does something else' }
     @{ Name = 'hic-agents'; Title = 'Helpers'; Note = 'agents that pi gives work to, also in workflows' }
+    @{ Name = 'hic-cron'; Title = 'Scheduled jobs'; Note = 'pi checks things at set times or every few minutes' }
     @{ Name = 'hic-todos'; Title = 'To-do list'; Note = 'pi keeps one for longer work, and you see it' }
     @{ Name = 'hic-artifacts'; Title = 'Artifacts'; Note = 'pi publishes files to your artifacts when you ask' }
     @{ Name = 'hic-notify'; Title = 'Notifications'; Note = 'pi can notify your phone and computers' }
   )
+  # Scheduled jobs are looked after by helpers: one needs the other.
+  $Needy = 'hic-cron'; $Needed = 'hic-agents'
   # What is in their folders, now or in a version before, and the folders in there from the inside out. Only these are ever taken out.
   $HicFiles = '@@FILES@@'.Split(' ')
   $HicFolders = '@@FOLDERS@@'.Split(' ')
@@ -187,7 +190,7 @@
     if (-not $Fancy -or $top.Count + $n * $(if ($below) { 2 } else { 1 }) + 2 -gt $Rows) { return MenuPlain $many $labels $notes $on $at $none }
     ForgetKeys
     Put "$Esc[?25l"
-    $drawn = $false; $warn = ''
+    $drawn = $false; $warn = ''; $Now.Said = ''
     while ($true) {
       if ($drawn) { Put "$Esc[$($Now.Block.Count)A`r" }
       $drawn = $true
@@ -199,19 +202,29 @@
         $lines += "$row$(Fit $labels[$i] ($Cols - 7))$Off"
         if ($notes[$i]) { $lines += "      $Dim$(Fit $notes[$i] ($Cols - 7))$Off" }
       }
-      $lines += if ($warn) { "  $Red$Cross$Off $warn" } elseif ($many) { "  $Dim$UpDown move, Space picks, Enter goes on$Off" } else { "  $Dim$UpDown choose, Enter goes on$Off" }
-      $warn = ''
+      $lines += if ($warn) { "  $Red$Cross$Off $warn" } elseif ($Now.Said) { "  $(Fit $Now.Said ($Cols - 3))" } elseif ($many) { "  $Dim$UpDown move, Space picks, Enter goes on$Off" } else { "  $Dim$UpDown choose, Enter goes on$Off" }
+      $warn = ''; $Now.Said = ''
       $Now.Block = $lines
       DrawBlock
       $k = ReadKey
       if ($k.Key -eq 'UpArrow' -or $k.KeyChar -ceq 'k') { $at = ($at + $n - 1) % $n }
       elseif ($k.Key -eq 'DownArrow' -or $k.KeyChar -ceq 'j') { $at = ($at + 1) % $n }
-      elseif ($many -and $k.Key -eq 'Spacebar') { $on[$at] = -not $on[$at] }
+      elseif ($many -and $k.Key -eq 'Spacebar') { $on[$at] = -not $on[$at]; if ($none) { InPairs $on $labels $at } }
       elseif ($k.Key -eq 'Enter') { if (-not $many -or $none -or $on -contains $true) { break } else { $warn = 'Pick at least one with Space' } }
     }
     EraseBlock
     Put "$Esc[?25h"
     if ($many) { for ($i = 0; $i -lt $n; $i++) { if ($on[$i]) { $i } } } else { $at }
+  }
+
+  # Of the rows in $Now.Pair the first needs the second, so it's never picked alone. $at: the row that was just changed; the other
+  # one follows it, and $Now.Said says so.
+  function InPairs([bool[]]$on, [string[]]$labels, [int]$at) {
+    if (-not $Now.Pair) { return }
+    $needy, $needed = $Now.Pair
+    if (-not $on[$needy] -or $on[$needed]) { return }
+    if ($at -eq $needed) { $on[$needy] = $false; $Now.Said = "$($labels[$needy]) need $($labels[$needed]): both out" }
+    else { $on[$needed] = $true; $Now.Said = "$($labels[$needy]) need $($labels[$needed]): both in" }
   }
 
   # The same for a console that can't move the cursor, by number.
@@ -968,19 +981,32 @@
     if ($follow) {
       $all = $Hic.Whole -or (-not $Hic.Version -and -not @($Extras | Where-Object { $_.In }).Count)
       $texts = @(); $offered = @()
+      $helpers = $Extras | Where-Object { $_.Name -eq $Needed }
       foreach ($e in $Extras) {
         $e.On = $e.In
         if ($e.Is -eq 'other') { $texts += "$($e.Title) can't be added. There is another folder $(Short (Join-Path $PiFolder $e.Name))"; continue }
         if ($e.Is -eq 'link') { continue }
+        if ($e.Name -eq $Needy) {
+          if ($helpers.Is -eq 'other') { $texts += "$($e.Title) can't be added without $($helpers.Title)"; continue }
+          if ($helpers.Is -ne 'link') { $Now.Pair = $offered.Count, ($offered.Count - 1) }
+        }
         if ($all) { $e.On = $true }
         $offered += $e
       }
-      if (-not $asks) { if ($Hic.Whole) { foreach ($text in $texts) { NotNow $text } } }
+      if (-not $asks) {
+        if ($Hic.Whole) { foreach ($text in $texts) { NotNow $text } }
+        # Told once: by the update from the version before it.
+        foreach ($e in $Extras) { if ($e.Name -eq 'hic-cron' -and $e.Is -eq 'none' -and -not $e.In -and $Hic.Version -like '1.22.*') { NotNow "There is a new extra, $($e.Title). Change adds it" } }
+      }
       elseif ($offered.Count) {
         Block 'Which extras for pi?' '' (@($texts | ForEach-Object { "! $_" }) + 'Each is a small package beside hic. You can add or remove them later, with Change.')
-        $on = @(Menu $true @($offered | ForEach-Object { $_.Title }) @($offered | ForEach-Object { $_.Note }) @($offered | ForEach-Object { $_.On }) 0 $true)
-        for ($i = 0; $i -lt $offered.Count; $i++) { $offered[$i].On = $on -contains $i }
+        $titles = @($offered | ForEach-Object { $_.Title })
+        $chosen = @(Menu $true $titles @($offered | ForEach-Object { $_.Note }) @($offered | ForEach-Object { $_.On }) 0 $true)
+        $picks = [bool[]]@(for ($i = 0; $i -lt $offered.Count; $i++) { $chosen -contains $i })
+        InPairs $picks $titles -1
+        $on = @(for ($i = 0; $i -lt $offered.Count; $i++) { $offered[$i].On = $picks[$i]; if ($picks[$i]) { $i } })
         Answered 'Extras' $(if ($on.Count -eq $Extras.Count) { 'all' } elseif ($on.Count) { @($on | ForEach-Object { $offered[$_].Title }) -join ', ' } else { 'none' })
+        if ($Now.Said) { NotNow $Now.Said }
       }
     }
     # Whether to install pi-web-access, which isn't ours. Only with npm behind pi: with another, its dependencies can't be held at
@@ -1226,7 +1252,7 @@
   $Cols = $Host.UI.RawUI.WindowSize.Width; if ($Cols -lt 1) { $Cols = 80 }
   $Wide = [Math]::Min($Cols - 1, 76) # how far text goes
   $Values = if ($Cols -lt 48) { 4 } else { 17 } # where long answers stand: behind their names, or below them where that's too narrow
-  $Now = @{ ApiKey = ''; Answer = $null; Writing = $false; Gap = $false; Block = @(); Wrong = @(); Renamed = @(); Put = @(); Moved = @(); Stuck = '' }
+  $Now = @{ ApiKey = ''; Answer = $null; Writing = $false; Gap = $false; Block = @(); Wrong = @(); Renamed = @(); Put = @(); Moved = @(); Stuck = ''; Pair = $null; Said = '' }
   $WholeKey = '^sk-inf-[A-Za-z0-9]+$'
   $Had = $false, $false; $Keys = '', ''; $Defaults = '', ''; $Move = $false, $false; $Stays = $false, $false; $Before = '', ''
   $Hic = @{ Version = ''; Asked = $false; WebIs = ''; WebAsked = ''; OtherNpm = $false; Other = ''; Whole = $false; Ours = @('hic') + @($Extras | ForEach-Object { $_.Name }) }

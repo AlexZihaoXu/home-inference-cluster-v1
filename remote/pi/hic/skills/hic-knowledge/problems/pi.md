@@ -29,7 +29,7 @@ The setup command is in HIC under Settings, API keys, "Set up a coding agent". T
 
 `agent`, `workflow`, `monitor`, `artifact` or `notify` isn't there:
 
-1. That extra isn't installed. Each has a folder in `~/.pi/agent/`: `hic-agents` (`agent`, `workflow`), `hic-background` (`monitor`), `hic-artifacts`, `hic-notify`, `hic-todos`. If the user wants it: run the setup command again, choose "Change", switch it on, then `/reload`.
+1. That extra isn't installed. Each has a folder in `~/.pi/agent/`: `hic-agents` (`agent`, `workflow`), `hic-background` (`monitor`), `hic-cron` (`schedule`), `hic-artifacts`, `hic-notify`, `hic-todos`. If the user wants it: run the setup command again, choose "Change", switch it on, then `/reload`.
 2. The HIC package is missing or old: run "Update", choose Yes if it asks "Follow pi from HIC?", then `/reload`.
 3. It was turned off in `~/.pi/agent/hic/state.json`: `"helpers": false`, `"workflows": false` or `"background": false`. Workflows need helpers. Take it out, then `/reload`.
 4. "Helpers of HIC are off", "Workflows of HIC are off", "Commands in the background are off": another package has a tool of the same name. To use HIC's, remove that package.

@@ -25,7 +25,7 @@ HIC (Home Inference Cluster) is a small **self-hosted platform for language mode
 |---|---|
 | 💬&nbsp;**Chat** | Answers with charts, calculators and checklists you can use right in the text, web search with sources, [documents](docs/web-documents.md) (PDF, Word, Excel and more), [Python in a closed box](docs/python.md), and answers [read aloud](docs/read-aloud.md) on your own server. |
 | 🖥️&nbsp;**Code&nbsp;page** | Follow and steer your [pi](https://pi.dev) coding sessions from any device, [live](docs/remote-sessions.md): each step, the project's files and what pi changed, and [commands in the background](docs/background-commands.md). |
-| 🌳&nbsp;**Agents** | pi hands work to [helpers](docs/subagents.md), or runs a whole [workflow](docs/workflows.md) of them. You see the tree and what each one is doing, in the terminal and in the browser. |
+| 🌳&nbsp;**Agents** | pi hands work to [helpers](docs/subagents.md), or runs a whole [workflow](docs/workflows.md) of them. You see the tree and what each one is doing, in the terminal and in the browser. [Scheduled jobs](docs/scheduled-jobs.md) check things at set times without filling the conversation. |
 | 📚&nbsp;**Artifacts** | Texts worth keeping, from any chat or pi session, with [versions and where each came from](docs/artifacts.md). |
 | 🔌&nbsp;**API** | [OpenAI-compatible](docs/api.md), with personal keys. One command sets up pi or opencode. |
 | 📊&nbsp;**Usage** | Tokens, speed, cache and cost by day, chat and key, for yourself and, as an admin, for everyone. |
@@ -72,7 +72,7 @@ flowchart TB
 |---|---|---|
 | [`node/`](node) | Runs one engine on a machine with a graphics card: chat API, machine figures, settings with rollback, logs, watchdog | Go, standard library only |
 | [`web/`](web) | The web app and the API for other programs | Bun, TypeScript, React, SQLite |
-| [`remote/pi/`](remote/pi) | The package `hic` for pi (remote control) and its extras: background commands, helpers and workflows, to-do list, artifacts, notifications | TypeScript |
+| [`remote/pi/`](remote/pi) | The package `hic` for pi (remote control) and its extras: background commands, helpers and workflows, scheduled jobs, to-do list, artifacts, notifications | TypeScript |
 | [`docs/`](docs), [`spec/`](spec) | How it all works, and the node's API as OpenAPI 3.1 | |
 | [`deploy/`](deploy) | systemd units for the node and the daily backup | |
 
@@ -143,7 +143,7 @@ It listens on `127.0.0.1:8480` only, for a tunnel or a reverse proxy with HTTPS 
 | Topic | Document |
 |---|---|
 | Chat | [Documents](docs/web-documents.md), [Python](docs/python.md), [Reading aloud](docs/read-aloud.md), [Searching other chats](docs/chat-search.md), [Artifacts](docs/artifacts.md) |
-| Coding with pi | [Remote sessions](docs/remote-sessions.md), [Background commands](docs/background-commands.md), [Helpers](docs/subagents.md), [Workflows](docs/workflows.md) |
+| Coding with pi | [Remote sessions](docs/remote-sessions.md), [Background commands](docs/background-commands.md), [Helpers](docs/subagents.md), [Workflows](docs/workflows.md), [Scheduled jobs](docs/scheduled-jobs.md) |
 | For programs | [The API](docs/api.md) |
 | Running it | [The node](docs/running-the-node.md), [Nodes in the web app](docs/web-nodes.md), [Signing in](docs/web-sign-in.md), [Backups](docs/web-backups.md) |
 | Building on it | [The node's API](docs/node-api.md), [the same as OpenAPI](spec/node.openapi.yaml) |

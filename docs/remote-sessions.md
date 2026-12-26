@@ -41,7 +41,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [helpers](#helpers), `steer` when those at work can be [written to](#tell), `server` since 1.19.0 where there is a line to show [how the server is doing](#server).
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [helpers](#helpers), `steer` when those at work can be [written to](#tell), `server` since 1.19.0 where there is a line to show [how the server is doing](#server), `jobs` since 1.23.0 with the extra for [scheduled jobs](scheduled-jobs.md).
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -56,6 +56,7 @@ pi says:
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
 | `programs` | `list [{id, command, state, ms, code, left, watched}]` | the commands in the background, all of them: when a page opens, and when one begins, ends or is over |
 | `agents` | `list [{id, name, task, state, ms, steps, tokens, model, level, speed, now {tool, what}, background, call, workflow, flow}]` | pi's [helpers](#helpers) and [workflows](#workflows), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
+| `jobs` | `list [{id, name, when, where, state, next, runs, most, helper, last {ago, end, line}}]` | pi's [scheduled jobs](scheduled-jobs.md), at most 50: when a page opens, and when one of them changes. Its run is a helper, `helper` is its id. The server keeps none of it. Only if `can` has `jobs` |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
 | `waits` | `list [{text, cut, files}]` | the messages from HIC that pi hasn't begun with, the last 20, `files` as names, since 1.14.0: when a page opens, and when one is added or read. So a page that is loaded anew still shows them |
 | `todos` | `list [{text, now, state}]`, `state: "open" \| "now" \| "done"` | the [to-do list](#to-do-list) that the model keeps, all of it, since 1.20.0: when a page opens (also an empty one), and on each change. `now`: the item in other words, for while it's at it |
@@ -86,7 +87,7 @@ The server says:
 | `tree` | `id`, `open [path]` | these folders are open in a page's tree now, besides the session's own; again with the same `id` when others are. `unlook` ends it. Only if `can` has `tree`, as `find` |
 | `find` | `id`, `words` | files by a part of their name; `unlook` calls it off, and then there is no `ack` |
 | `give` | `id`, `to`, and `path` or `item` and `n` | bring a picture of the folder, or the nth of an item, to `POST /v1/remote/files/TO` |
-| `end` | `id`, `program` | stop that command, helper, or workflow with all its helpers. The `ack` comes when it has ended |
+| `end` | `id`, `program` | stop that command, helper, or workflow with all its helpers; or remove that scheduled job (`j1`), with the run that is at work. The `ack` comes when it has ended |
 | `tell` | `id`, `program`, `text` | a [message for a helper](#tell) at work, also one of a workflow, by its id. The `ack` comes at once. Only if `can` has `steer` |
 | `off` | `id` | end the sharing. |
 | `server` | `state: "ready" \| "starting" \| "offline"`, `slots`, `requests`, `waiting`, `watts`, `temp` | [how the server is doing](#server); `null` for what isn't known. Only if `can` has `server` |
@@ -267,7 +268,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 ## The page and the server
 
 `GET /api/remote` (rows and which are live), `GET /api/remote/stream` (SSE: rows as they change), `GET /api/remote/:id/stream` (SSE:
-`snap`, `item`, `add`, `state`, `programs`, `agents`, `commands`, `facts`, `server`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `GET /api/remote/:id/agent?agent=ID` (SSE: `agent`, `gone`), `GET /api/remote/:id/file?path=PATH` (SSE: `file`, `gone`), `GET /api/remote/:id/tree` (SSE: `tree`, `folders`, `gone`), `GET /api/remote/:id/picture?path=PATH` or `?item=ITEM&n=N`, `POST /api/remote/:id/{send,answer,stop,interrupt,end,tell,name,off,tree,find}`, `DELETE /api/remote/:id`
+`snap`, `item`, `add`, `state`, `programs`, `agents`, `jobs`, `commands`, `facts`, `server`, `replies`, `gone`), `GET /api/remote/:id/output?program=ID` (SSE: `out`, `gone`), `GET /api/remote/:id/agent?agent=ID` (SSE: `agent`, `gone`), `GET /api/remote/:id/file?path=PATH` (SSE: `file`, `gone`), `GET /api/remote/:id/tree` (SSE: `tree`, `folders`, `gone`), `GET /api/remote/:id/picture?path=PATH` or `?item=ITEM&n=N`, `POST /api/remote/:id/{send,answer,stop,interrupt,end,tell,name,off,tree,find}`, `DELETE /api/remote/:id`
 (an offline row), `DELETE /api/remote/devices/:id` (its offline rows). `DELETE /v1/remote/device?id=ID` with the key and the id pi gave in
 `hello`: when HIC is removed from a computer. Its sessions end, its rows go.
 
@@ -304,8 +305,8 @@ A row that is offline is gray, can't be opened, and can be removed.
 
 ## The package
 
-In `<agent folder>/hic/` (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`), entered in pi's `settings.json` as a local package. Since 1.22.0 it's only the base: background commands, helpers, the to-do list, artifacts
-and notifications are packages beside it (`hic-background`, `hic-agents`, `hic-todos`, `hic-artifacts`, `hic-notify`), each with an entry of its own, which a person [chooses](api.md#9-coding-agents-pi-and-opencode).
+In `<agent folder>/hic/` (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`), entered in pi's `settings.json` as a local package. Since 1.22.0 it's only the base: background commands, helpers, scheduled jobs, the to-do list, artifacts
+and notifications are packages beside it (`hic-background`, `hic-agents`, `hic-cron`, `hic-todos`, `hic-artifacts`, `hic-notify`), each with an entry of its own, which a person [chooses](api.md#9-coding-agents-pi-and-opencode).
 All have the same version. The base works without them; they do nothing without it. The setup script puts
 `hic.json` beside its files: `{"provider": "HOST", "address": "https://HOST"}`. The key stays in pi's `auth.json`; it's only used if the
 provider's address in `models.json` is that of `hic.json`. The script gets the files from `/connect-pi.txt`: all of them in one text,

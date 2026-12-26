@@ -49,6 +49,7 @@ const WHY: Record<string, string> = {
   many: "This helper hasn't read your last messages yet. Try again in a moment.",
 };
 const NO_HELPER = "This helper isn't there any more.";
+const NO_JOB = "This job isn't there any more.";
 const BROKE_OFF = "The connection to the computer broke off. This may not have arrived.";
 
 export interface RemoteDeps {
@@ -148,8 +149,8 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
     }
     return json({ ok: true, ran: o.ran || undefined });
   }
-  function answerOfHelper(o: Outcome): Response {
-    if (typeof o === "object" && !o.ok && o.why === "unknown") throw new HttpError(409, NO_HELPER);
+  function answerOfHelper(o: Outcome, gone = NO_HELPER): Response {
+    if (typeof o === "object" && !o.ok && o.why === "unknown") throw new HttpError(409, gone);
     return answer(o);
   }
 
@@ -291,6 +292,11 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
     }),
     post("end", async (c, me) => {
       const { row, body } = await sent(c, me);
+      if (body.job !== undefined) {
+        const job = program(body.job, "job");
+        if (!hub.can(row, "jobs")) throw new HttpError(409, NO_JOB);
+        return answerOfHelper(await hub.command(row, { t: "end", program: job }), NO_JOB);
+      }
       const helper = body.agent !== undefined;
       const name = helper ? program(body.agent, "helper") : program(body.program);
       if (!hub.can(row, helper ? "agents" : "programs")) throw new HttpError(409, helper ? NO_HELPER : WHY.unknown!);

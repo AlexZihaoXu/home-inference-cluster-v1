@@ -59,7 +59,9 @@ test("words for what one was asked and does", () => {
   const now = (tool: NonNullable<Helper["now"]>["tool"]) => nowWords({ state: "running", now: { tool, what: "x" } }).verb;
   expect((["run", "read", "edit", "write", "list", "find", "search", "page", "other"] as const).map(now)).toEqual(["Running", "Reading", "Editing", "Writing", "Listing files", "Looking for", "Searching", "Reading", "Using"]);
   expect([nowWords({ state: "running" }).verb, nowWords({ state: "waiting", now: { tool: "run", what: "x" } })]).toEqual(["Thinking", { verb: "Waiting for its turn", what: "" }]);
-  expect([panelTitle(true, true), panelTitle(true, false), panelTitle(false, true), panelTitle(false, false)]).toEqual(["Helpers and commands", "Helpers", "Background commands", "Background commands"]);
+  const title = (helpers: boolean, commands: boolean, jobs = false) => panelTitle({ helpers, commands, jobs });
+  expect([title(true, true), title(true, false), title(false, true), title(false, false)]).toEqual(["Helpers and commands", "Helpers", "Background commands", "Background commands"]);
+  expect([title(true, true, true), title(true, false, true), title(false, true, true), title(false, false, true)]).toEqual(["Helpers, commands and jobs", "Helpers and jobs", "Commands and jobs", "Scheduled jobs"]);
 });
 
 test("several, with commands: how many work, wait, and how they went", () => {

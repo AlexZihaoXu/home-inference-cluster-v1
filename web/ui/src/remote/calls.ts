@@ -19,6 +19,7 @@ export const remote = {
   interrupt: (id: string) => call<{ ok: true }>("POST", `${at(id)}/interrupt`, {}),
   end: (id: string, program: string) => call<{ ok: true }>("POST", `${at(id)}/end`, { program }),
   endHelper: (id: string, agent: string) => call<{ ok: true }>("POST", `${at(id)}/end`, { agent }),
+  removeJob: (id: string, job: string) => call<{ ok: true }>("POST", `${at(id)}/end`, { job }),
   /** For a helper at work, which reads it after its step. */
   tell: (id: string, agent: string, text: string) => call<{ ok: true }>("POST", `${at(id)}/tell`, { agent, text }),
   rename: (id: string, name: string) => call<{ ok: true }>("POST", `${at(id)}/name`, { name }),
