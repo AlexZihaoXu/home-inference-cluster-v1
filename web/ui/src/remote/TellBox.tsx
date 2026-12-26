@@ -47,7 +47,7 @@ export function TellBox({ id, h, tells, off }: { id: string; h: PlacedHelper; te
     const what = text.trim();
     write("");
     setSending(true);
-    area.current?.focus();
+    area.current?.focus({ preventScroll: true });
     tell(id, h.id, what).catch((err: Error) => {
       notify(err.message);
       // Before what was written since.
@@ -58,7 +58,7 @@ export function TellBox({ id, h, tells, off }: { id: string; h: PlacedHelper; te
   return (
     <div className="remote-fold shrink-0" data-folds={!shown || undefined} inert={!shown}>
       <div>
-        <div className="px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="px-3 pt-1 pb-[max(0.75rem,var(--home))]">
           {left && <p role="status" className="remote-in px-2 pb-2 text-[13px] leading-5 text-muted-foreground">{h.state === "stopping" ? "This subagent is being stopped" : "This subagent has ended"}, so this can't be sent any more.</p>}
           <div className="flex items-end gap-1 rounded-[25px] border bg-card p-1.5">
             <textarea

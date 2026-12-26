@@ -759,6 +759,15 @@
 .code-tk { color: var(--c); }
 .dark .code-tk { color: var(--shiki-dark, var(--c)); }
 
+/* The page beside a phone's keyboard (lib/keyboard.ts): as high as what is left above it, so its header stays. --home is the room for the line at the bottom of an iPhone,
+   which the keyboard covers. */
+:root { --home: env(safe-area-inset-bottom, 0px); }
+[data-keyboard] { --home: 0px; }
+[data-keyboard] [data-app] { position: relative; top: var(--above); height: calc(100dvh - var(--above) - var(--below)); }
+[data-keyboard] [data-app] [role="log"] > * { overscroll-behavior-y: contain; }
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 767px) and (prefers-reduced-motion: no-preference) { [data-app] { transition: transform var(--drawer-ms) var(--drawer-curve), border-radius var(--drawer-ms) var(--drawer-curve), box-shadow var(--drawer-ms) var(--drawer-curve), height 250ms var(--drawer-curve); } }
+}
 /* Windows beside a phone's keyboard (lib/keyboard.ts): in the middle of what can be seen, and no larger. */
 [data-keyboard] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
   top: calc((100% + var(--above) - var(--below)) / 2);

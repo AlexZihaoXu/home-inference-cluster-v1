@@ -356,7 +356,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
-      <div className="mx-auto w-full max-w-[810px] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
+      <div className="mx-auto w-full max-w-[810px] px-3 pb-[max(0.75rem,var(--home))] md:px-6">
         <p className="px-2 pb-2 text-center text-[12px] text-muted-foreground">AI can make mistakes. Check important info.</p>
         <Composer onSend={onSend} onStop={onStop} running={busy} autoFocus />
       </div>
@@ -469,7 +469,7 @@ const UserMessage = memo(function UserMessage({
 
   useEffect(() => {
     if (editing && ref.current) {
-      ref.current.focus();
+      ref.current.focus({ preventScroll: true });
       ref.current.style.height = "auto";
       ref.current.style.height = `${Math.min(ref.current.scrollHeight, 400)}px`;
     }

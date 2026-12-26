@@ -98,7 +98,7 @@ export function Question({ item }: { item: QuestionItem }) {
                   disabled={off}
                   onClick={() => {
                     setWriting(true);
-                    requestAnimationFrame(() => field.current?.focus());
+                    requestAnimationFrame(() => field.current?.focus({ preventScroll: true }));
                   }}
                   className={cn("rounded-full bg-card px-4 text-muted-foreground", stacked && "justify-start")}
                 >

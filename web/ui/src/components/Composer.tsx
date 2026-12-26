@@ -71,7 +71,7 @@ export const Composer = memo(function Composer({
   }, [text, expanded, multiline]);
 
   useEffect(() => {
-    if (autoFocus && !touch) area.current?.focus();
+    if (autoFocus && !touch) area.current?.focus({ preventScroll: true });
   }, [autoFocus, touch]);
 
   // Typing anywhere starts a message, also after a click elsewhere on the page.
@@ -82,7 +82,7 @@ export const Composer = memo(function Composer({
     const on = (e: Event) => {
       const draft = String((e as CustomEvent<unknown>).detail ?? "");
       setText((old) => (old.trim() ? old : draft));
-      area.current?.focus();
+      area.current?.focus({ preventScroll: true });
     };
     window.addEventListener("composer-draft", on);
     return () => window.removeEventListener("composer-draft", on);
@@ -189,7 +189,7 @@ export const Composer = memo(function Composer({
       setText("");
       setImages([]);
       setExpanded(false);
-      if (!touch) area.current?.focus();
+      if (!touch) area.current?.focus({ preventScroll: true });
     }
   };
 

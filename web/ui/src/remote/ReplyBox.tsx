@@ -103,7 +103,7 @@ export function ReplyBox({ id, where, working, off, commands, files: takes, onSe
     if (files.length && refusesFiles(what, commands)) return notify("Files can't go along with this command. Send them with a message.");
     setText("");
     changeFiles(id, () => []);
-    area.current?.focus();
+    area.current?.focus({ preventScroll: true });
     onSend(what, files).catch(() => {
       setText((now) => now || what);
       changeFiles(id, (now) => (now.length ? now : files));
@@ -129,7 +129,7 @@ export function ReplyBox({ id, where, working, off, commands, files: takes, onSe
   const pick = (c: Choice) => {
     if (c.whole) return give(c.text);
     setText(c.text);
-    area.current?.focus();
+    area.current?.focus({ preventScroll: true });
   };
   /** Whether the menu took the key. */
   const inMenu = (key: string): boolean => {

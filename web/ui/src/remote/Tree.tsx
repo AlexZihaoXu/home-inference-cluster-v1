@@ -95,7 +95,7 @@ export function Side(p: SideProps) {
     const all = [...area.current!.querySelectorAll<HTMLElement>("[data-row]")].filter((el) => el.offsetParent);
     const to = from ? all.indexOf(from as HTMLElement) + (e.key === "ArrowDown" ? 1 : -1) : e.key === "ArrowDown" ? 0 : -2;
     e.preventDefault();
-    if (to === -1) field.current?.focus();
+    if (to === -1) field.current?.focus({ preventScroll: true });
     else all[to]?.focus();
   };
 
@@ -118,7 +118,7 @@ export function Side(p: SideProps) {
               } else step(e, null);
             }}
           />
-          {query && <button type="button" aria-label="Clear" onClick={() => { p.onQuery(""); field.current?.focus(); }}><XIcon aria-hidden /></button>}
+          {query && <button type="button" aria-label="Clear" onClick={() => { p.onQuery(""); field.current?.focus({ preventScroll: true }); }}><XIcon aria-hidden /></button>}
         </div>
         {!compact && onClose && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
       </header>

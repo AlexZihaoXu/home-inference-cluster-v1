@@ -181,7 +181,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
             <ConversationScrollButton />
           </Conversation>
         )}
-        <div className="mx-auto w-full max-w-[810px] px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
+        <div className="mx-auto w-full max-w-[810px] px-3 pt-1 pb-[max(0.75rem,var(--home))] md:px-6">
           {offline && renews ? (
             <p role="status" className="remote-in flex h-14 items-center gap-3 px-2 text-[15px] text-muted-foreground">
               <span className="pending-dot shrink-0" aria-hidden />
