@@ -147,12 +147,12 @@ const some = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** It stands for one helper, also if that was left out. */
 const single = (t: Twig) => isHelper(t) || (t.n.kind === "item" && !t.kids.length && t.count.total <= 1);
 const byParts = (t: Twig) => (t.n.kind === "parallel" || t.n.kind === "pipeline") && !t.kids.every(single);
-/** How far a branch is: "2 of 6 helpers", and once it's over "6 helpers". Of a group its parts are counted. */
+/** How far a branch is: "2 of 6 subagents", and once it's over "6 subagents". Of a group its parts are counted. */
 export function branchWords(t: Twig): string {
   if (single(t)) return "";
   const parts = byParts(t);
   const all = Math.max(t.n.n ?? 0, t.kids.length);
-  const [total, over, word] = parts ? [all, all - t.kids.filter((k) => runs(k.n)).length, "part"] : [t.count.total, t.count.total - t.count.running - t.count.waiting, "helper"];
+  const [total, over, word] = parts ? [all, all - t.kids.filter((k) => runs(k.n)).length, "part"] : [t.count.total, t.count.total - t.count.running - t.count.waiting, "subagent"];
   if (!total) return "";
   return runs(t.n) ? `${over} of ${some(total, word)}` : some(total, word);
 }
@@ -168,9 +168,9 @@ export function flowWords(f: PlacedFlow, now: number, size?: (tokens: number) =>
   const bad = failed ? `, ${failed} failed` : "";
   switch (f.state) {
     case "stopping": return "Stopping…";
-    case "done": return `Finished after ${lasting(f.ms)}, ${some(total, "helper")}${bad}${tokens}`;
-    case "failed": return `Failed after ${lasting(f.ms)}, ${some(total, "helper")}${tokens}`;
-    case "stopped": return `Stopped after ${lasting(f.ms)}, ${done} of ${some(total, "helper")} done${tokens}`;
+    case "done": return `Finished after ${lasting(f.ms)}, ${some(total, "subagent")}${bad}${tokens}`;
+    case "failed": return `Failed after ${lasting(f.ms)}, ${some(total, "subagent")}${tokens}`;
+    case "stopped": return `Stopped after ${lasting(f.ms)}, ${done} of ${some(total, "subagent")} done${tokens}`;
     default: return `${[countWords(f.flow), failed && `${failed} failed`].filter(Boolean).join(", ") || "Beginning"}, ${lasting(now - f.began)}${tokens}`;
   }
 }

@@ -12,7 +12,7 @@ const asks = (id: string, more: Partial<ToolItem> = {}): ToolItem => ({ kind: "t
 const read: ToolItem = { kind: "tool", id: "r", at: 1, tool: "read", name: "read", what: "a.ts", state: "ok" };
 const thinks: Item = { kind: "thinking", id: "t", at: 1, text: "x" };
 
-test("which steps ask a helper, and those side by side are one part", () => {
+test("which steps ask a subagent, and those side by side are one part", () => {
   expect([asks("1"), read, { ...asks("2"), name: "Agent" }, { ...asks("3"), tool: "run" } as ToolItem, thinks].map(isAsking)).toEqual([true, false, false, false, false]);
   const keys = (helpers: boolean) => partsOf([asks("1"), asks("2"), read, asks("3"), thinks, asks("4")] as Item[], helpers).map((p) => ("asked" in p ? p.asked.map((i) => i.id).join("+") : `-${p.key}`));
   expect(keys(true)).toEqual(["1+2", "-r", "3", "-t", "4"]);
@@ -53,9 +53,9 @@ test("words for how one is", () => {
 });
 
 test("words for what one was asked and does", () => {
-  expect((["waiting", "running", "stopping", "done", "failed", "stopped"] as const).map((s) => askedWords(s))).toEqual(["Asking a helper", "Asking a helper", "Asking a helper", "Asked a helper", "A helper failed", "Stopped a helper"]);
+  expect((["waiting", "running", "stopping", "done", "failed", "stopped"] as const).map((s) => askedWords(s))).toEqual(["Asking a subagent", "Asking a subagent", "Asking a subagent", "Asked a subagent", "A subagent failed", "Stopped a subagent"]);
   expect([askedWords("done", "reviewer"), askedWords("failed", "reviewer")]).toEqual(["Asked reviewer", "reviewer failed"]);
-  expect([groupWords(["done", "waiting"]), groupWords(["done", "failed", "stopped"])]).toEqual(["Asking 2 helpers", "Asked 3 helpers"]);
+  expect([groupWords(["done", "waiting"]), groupWords(["done", "failed", "stopped"])]).toEqual(["Asking 2 subagents", "Asked 3 subagents"]);
   const now = (tool: NonNullable<Helper["now"]>["tool"]) => nowWords({ state: "running", now: { tool, what: "x" } }).verb;
   expect((["run", "read", "edit", "write", "list", "find", "search", "page", "other"] as const).map(now)).toEqual(["Running", "Reading", "Editing", "Writing", "Listing files", "Looking for", "Searching", "Reading", "Using"]);
   expect([nowWords({ state: "running" }).verb, nowWords({ state: "waiting", now: { tool: "run", what: "x" } })]).toEqual(["Thinking", { verb: "Waiting for its turn", what: "" }]);
@@ -105,20 +105,20 @@ const html = (items: ToolItem[], helpers: PlacedHelper[] | null, open = true) =>
 );
 test("in the conversation: what it was asked, what it does now, and nothing of what pi sent as HTML", () => {
   const one = html([asks("1")], [h("a", "running", { call: "1", task: "Look <b>there</b>", steps: 4, now: { tool: "read", what: "src/auth.ts" }, began: Date.now() })]);
-  expect(one).toContain("Asking a helper:");
+  expect(one).toContain("Asking a subagent:");
   expect(one).toContain("Look &lt;b&gt;there&lt;/b&gt;");
   expect(one).toMatch(/Reading:.*src.*\/auth\.ts.*4 steps, 1 s/);
-  expect(html([asks("1", { state: "ok" })], [h("a", "done", { call: "1", ms: 84_000, steps: 6 })])).toMatch(/Asked a helper:.*Task of a.*6 steps, <\/span>1 min 24 s/);
+  expect(html([asks("1", { state: "ok" })], [h("a", "done", { call: "1", ms: 84_000, steps: 6 })])).toMatch(/Asked a subagent:.*Task of a.*6 steps, <\/span>1 min 24 s/);
   expect(html([asks("1")], [h("a", "waiting", { call: "1" })])).toContain("Waiting for its turn");
   expect(html([asks("1")], [h("a", "waiting", { call: "1" })], false)).toContain("disabled");
   // The list doesn't know it: a plain step, without the tool's name.
   const plain = html([asks("1", { state: "ok", out: "It's done." })], []);
-  expect([plain.includes("Asked a helper:"), plain.includes("Task 1"), plain.includes("agent")]).toEqual([true, true, false]);
+  expect([plain.includes("Asked a subagent:"), plain.includes("Task 1"), /\bagent\b/.test(plain)]).toEqual([true, true, false]);
 });
 test("several are one list, open while one of them works", () => {
   const list = [h("a", "running", { call: "1" }), h("b", "waiting", { call: "2" }), h("c", "failed", { call: "3" })];
   const live = html([asks("1"), asks("2"), asks("3", { state: "error" })], list);
-  expect([live.includes("Asking 3 helpers"), live.includes("1 failed"), live.match(/<li>/g)?.length]).toEqual([true, true, 3]);
+  expect([live.includes("Asking 3 subagents"), live.includes("1 failed"), live.match(/<li>/g)?.length]).toEqual([true, true, 3]);
   const over = html([asks("1", { state: "ok" }), asks("2", { state: "ok" })], []);
-  expect([over.includes("Asked 2 helpers"), over.includes("finished"), over.includes("<li>")]).toEqual([true, false, false]);
+  expect([over.includes("Asked 2 subagents"), over.includes("finished"), over.includes("<li>")]).toEqual([true, false, false]);
 });
