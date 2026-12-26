@@ -32,17 +32,9 @@ Without the files nothing changes: the model isn't told about maps, and one in a
    | `detail.pmtiles` | the chosen area from zoom 10 to 14: every street with its name, houses | a city some 10 MB, a very large country 8 GB |
 
    One zoom more makes a file about twice as large (`--world-zoom`, `--detail-zoom`). Below 14 most small streets are missing. Either file can be left out.
-2. **Give the web app the folder**, only to read. In `web/deploy/prod/compose.yml`, at the service `web`:
-
-   ```yaml
-       environment:
-         MAPS_DIR: /maps
-       volumes:
-         - ${WEB_MAPS:-../../../../inference-v1-maps}:/maps:ro
-   ```
-
-   The folder must be there first, or Docker makes an empty one that belongs to root.
-3. **Start it again.** The log says `maps: up to zoom 14`, or `maps: no files there`.
+2. **Where the web app looks for them:** in prod it's the folder `inference-v1-maps` beside the repo's folder (`WEB_MAPS` for another one), which it can only read
+   (`web/deploy/prod/compose.yml`). `web.sh` makes it, so it may stay empty.
+3. **The first time, start the web app again.** The log says `maps: up to zoom 14`, or `maps: no files there`.
 
 **To renew them** run the same command again, once or twice a year. Each file takes the place of the old one when it's whole, and the app
 notices within half a minute. Meanwhile there must be room for both. Which area it is stands only in the command and in the file, never in the repo.

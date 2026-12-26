@@ -23,6 +23,7 @@ web="$(cd "$(dirname "$0")/.." && pwd)"
 export WEB_UID="$(id -u)" WEB_GID="$(id -g)"
 # Next to the repo's folder, not in it: sync-to-central.sh removes files there.
 export WEB_BACKUPS="${WEB_BACKUPS:-$(dirname "$(dirname "$web")")/inference-v1-backups}"
+export WEB_MAPS="${WEB_MAPS:-$(dirname "$(dirname "$web")")/inference-v1-maps}"
 
 project() { echo "inference-v1-web-$1"; }
 compose() { local env="$1"; shift; docker compose -p "$(project "$env")" -f "$web/deploy/$env/compose.yml" "$@"; }
@@ -64,7 +65,7 @@ make_folders() {
     [ -d "$dir/$d" ] || (umask 077; mkdir -p "$dir/$d")
   done
   # The app writes into these two.
-  if [ "$1" = prod ]; then (umask 077; mkdir -p "$dir/server-key" "$WEB_BACKUPS"); fi
+  if [ "$1" = prod ]; then (umask 077; mkdir -p "$dir/server-key" "$WEB_BACKUPS" "$WEB_MAPS"); fi
 }
 
 start() {

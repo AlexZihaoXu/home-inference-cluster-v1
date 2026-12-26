@@ -25,6 +25,7 @@ services:
       PYTHON_URL: http://python:8493
       VOICE_URL: http://voice:8494
       BACKUPS_DIR: /backups
+      MAPS_DIR: /maps
     networks: [default, documents, python, voice]
     read_only: true
     tmpfs: [/tmp]
@@ -40,6 +41,8 @@ services:
       - ../../secrets/prod/server-key:/keys
       # Where `web.sh backup prod` puts its copies (docs/web-backups.md): outside the repo's folder, which a sync cleans up.
       - ${WEB_BACKUPS:-../../../../inference-v1-backups}:/backups
+      # The map files for answers, if there are any (docs/maps.md): outside the repo's folder too.
+      - ${WEB_MAPS:-../../../../inference-v1-maps}:/maps:ro
       - ./config.json:/config/config.json:ro
       - ../../secrets/prod/node.key:/run/secrets/node_key:ro
       # Optional Exa API key for web search: put it in secrets/prod/exa/exa.key (the folder must exist).
