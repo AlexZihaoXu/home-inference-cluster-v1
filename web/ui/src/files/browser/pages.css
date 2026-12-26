@@ -1,0 +1,26 @@
+/* Pages over one another in what covers a phone's screen (Pages.tsx). --off: how far one is from the front, from 1, off to the right, to -1, below the one in front. */
+@property --off { syntax: "<number>"; inherits: false; initial-value: 0; }
+.pages { position: relative; isolation: isolate; height: 100%; overflow: clip; }
+.page { position: absolute; inset: 0; background: var(--card); outline: none; transform: translateX(calc(max(0, var(--off)) * 100% + min(0, var(--off)) * 28%)); }
+/* At rest there is only the one in front. */
+.pages:not([data-moves]) > .page:not([data-front]), .page[data-skipped] { visibility: hidden; }
+/* The edge that moves has the shadow of the app's own page (index.css). */
+.pages[data-moves] > .page { box-shadow: 0 0 0 1px var(--border), 0 0 28px rgb(0 0 0 / 0.12); }
+.page-shade { position: absolute; inset: 0; z-index: 10; background: #000; opacity: calc(min(0, var(--off)) * -0.12); pointer-events: none; }
+.dark .page-shade { opacity: calc(min(0, var(--off)) * -0.4); }
+.pages[data-moves="goes"] > .page { transition: transform var(--drawer-ms) var(--drawer-curve); }
+.pages[data-moves="goes"] > .page > .page-shade { transition: opacity var(--drawer-ms) var(--drawer-curve); }
+
+/* The app's own page as the lowest one: it's seen through what covers it. */
+.file-cover[data-over] { z-index: 33; background: none; }
+.file-cover[data-over][data-state] { animation: drawer-stays var(--drawer-ms); }
+.file-cover[data-over][data-state="closed"] { pointer-events: none !important; }
+.pages[data-over] > .page[data-at="0"] { visibility: visible; background: none; box-shadow: none; }
+[data-app][data-pushed] { translate: calc(var(--off) * 28%) 0; }
+[data-app][data-pushed="goes"] { transition: translate var(--drawer-ms) var(--drawer-curve); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pages > .page, .pages > .page > .page-shade, [data-app][data-pushed] { transition: none !important; }
+}
+/* What comes in with its page doesn't fade in as well. */
+.page .file-view > .remote-in { animation: none; }

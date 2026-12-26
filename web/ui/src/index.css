@@ -64,7 +64,7 @@
     --fs-11: 12px; --fs-12: 13px; --fs-13: 15px; --fs-14: 16px; --fs-15: 17px; --fs-16: 17px; --fs-17: 18px; --fs-18: 20px; --fs-20: 22px;
     --lh-14: 16px; --lh-18: 20px; --lh-19: 21px; --lh-20: 22px; --lh-21: 23px; --lh-22: 25px; --lh-24: 27px; --lh-26: 29px; --lh-28: 31px;
   }
-  body { font-size: 17px; }
+  body { font-size: var(--fs-17); }
 }
 
 @theme inline {

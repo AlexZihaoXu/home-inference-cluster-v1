@@ -14,7 +14,7 @@ import { saveFile } from "@/files/text";
 import { sharpen } from "@/lib/tiny";
 import { useStable } from "@/lib/use-stable";
 import { cn } from "@/lib/utils";
-import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon, PanelLeftIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon, FolderIcon, PanelLeftIcon, XIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isPicture, parentOf, type Shown, type Why } from "./browse";
 import { above, beside, type Changed, closeTab, deletedOf, fitting, left, onlyFolder, openFile, type Place, START, tabNames, toggleFolder, unfold } from "./finder";
@@ -63,7 +63,9 @@ function savePicture(src: string, name: string) {
 const CHANGED_IN = 20;
 /** The list of a folder is up to a second behind a file that pi has just made. */
 const SURE_MS = 1500;
-function useDeleted(changed: readonly Changed[], folders: Folders): ReadonlySet<string> {
+/** What is followed on the disk: the folders one sees, and those of the changed files. */
+export const wantedOf = (open: readonly string[], changed: readonly Changed[]): ReadonlySet<string> => new Set([...open, ...[...new Set(changed.map((c) => parentOf(c.path)))].slice(0, CHANGED_IN)]);
+export function useDeleted(changed: readonly Changed[], folders: Folders): ReadonlySet<string> {
   const now = useMemo(() => [...deletedOf(changed, folders)].join("\n"), [changed, folders]);
   const [sure, setSure] = useState("");
   useEffect(() => {
@@ -87,7 +89,7 @@ export function FilesPanel({ id, folder, changed, off, compact, onClose }: Panel
   const searches = query.trim() !== "";
   const found = useFind(id, query, !off);
   // Of the open ones only those one can see.
-  const wanted = new Set([...[...open].filter((p) => above(p).every((x) => open.has(x))), ...[...new Set(changed.map((c) => parentOf(c.path)))].slice(0, CHANGED_IN)]);
+  const wanted = wantedOf([...open].filter((p) => above(p).every((x) => open.has(x))), changed);
   const { folders, trouble } = useTree(id, wanted, !off);
   const deleted = useDeleted(changed, folders);
   const there = useMemo(() => (deleted.size ? changed.filter((c) => !deleted.has(c.path)) : changed), [changed, deleted]);
@@ -216,8 +218,9 @@ interface FileProps {
   id: string; folder: string; path: string | null; tabs: readonly string[]; used: readonly string[]; changed: readonly Changed[]; off: boolean; compact: boolean;
   both: boolean; hidden: boolean; /** The tree is. */ inSight: boolean;
   onOpen: (path: string) => void; onShut: (path: string) => void; onReveal: (path: string) => void; onHide: () => void; onBack: () => void; onClose: () => void;
+  /** On a phone, where nothing else says where it is. */ canReveal?: boolean;
 }
-function File({ id, folder, path: at, tabs, used, changed, off, compact, both, hidden, inSight, onOpen, onShut, onReveal, onHide, onBack, onClose }: FileProps) {
+export function File({ id, folder, path: at, tabs, used, changed, off, compact, both, hidden, inSight, onOpen, onShut, onReveal, onHide, onBack, onClose, canReveal }: FileProps) {
   const path = at ?? "";
   /** Those of which one wants to see the text and not the preview. */
   const [texts, setTexts] = useState<ReadonlySet<string>>(new Set());
@@ -270,7 +273,7 @@ function File({ id, folder, path: at, tabs, used, changed, off, compact, both, h
           {compact ? (
             <>
               {viewSwitch}
-              <More text={text} name={name} path={path} reload={null} save={save ?? undefined} />
+              <More text={text} name={name} path={path} reload={null} save={save ?? undefined} items={canReveal ? [{ label: "Show in folder", Icon: FolderIcon, onSelect: () => onReveal(path) }] : undefined} />
             </>
           ) : <>{tools}{close}</>}
         </header>

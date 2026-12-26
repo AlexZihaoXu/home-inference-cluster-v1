@@ -45,3 +45,27 @@ export function addCover(close: () => void): () => void {
     if (!covers.length) delete document.documentElement.dataset.cover;
   };
 }
+
+/** Pages that lie over one another in what covers the screen (browser/Pages.tsx), numbered from 0, the lowest. A finger can take the upper one away, and bring back one that
+ * is still on its way out. */
+export interface Stack {
+  el: HTMLElement;
+  /** The lowest one is the app's own page. */
+  over: boolean;
+  /** The one that is in front, or is about to be; and where they are now: 1.4 while page 2 comes or goes. */
+  front: () => number;
+  at: () => number;
+  /** The last one that's there, also on its way out. */
+  last: () => number;
+  /** Goes with the finger. */
+  drag: (at: number) => void;
+  /** The finger let go, and this one will be in front. */
+  go: (to: number) => void;
+}
+const stacks: Stack[] = [];
+export function addStack(s: Stack): () => void {
+  stacks.push(s);
+  return () => void stacks.splice(stacks.indexOf(s), 1);
+}
+/** The one in what is open now, not in what is closing. */
+export const openStack = (): Stack | null => [...stacks].reverse().find((s) => s.el.closest<HTMLElement>(".file-cover")?.dataset.state === "open") ?? null;

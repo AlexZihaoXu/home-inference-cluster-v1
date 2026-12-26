@@ -141,7 +141,7 @@ export function Side(p: SideProps) {
 }
 
 /** The menu of a row: nothing can be changed from here, but its path is good to have. */
-function PathMenu({ path, onClosed, children }: { path: string | null; onClosed: () => void; children: ReactNode }) {
+export function PathMenu({ path, onOpened, onClosed, children }: { path: string | null; onOpened?: () => void; onClosed: () => void; children: ReactNode }) {
   const [state, copy] = useCopy();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -150,7 +150,7 @@ function PathMenu({ path, onClosed, children }: { path: string | null; onClosed:
     return () => clearTimeout(t);
   }, [state, open]);
   return (
-    <ContextMenu onOpenChange={(o) => { setOpen(o); if (!o) onClosed(); }}>
+    <ContextMenu onOpenChange={(o) => { setOpen(o); if (o) onOpened?.(); else onClosed(); }}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem className={MENU_ITEM} onSelect={(e) => { e.preventDefault(); if (path !== null) copy(path); }}>
@@ -164,7 +164,7 @@ function PathMenu({ path, onClosed, children }: { path: string | null; onClosed:
 // ---- what a search finds ----
 
 /** pi tells no more than these (remote/pi/hic-core/src/find.ts). */
-const SHOWN = 100;
+export const SHOWN = 100;
 
 function Results({ found: { hits, words, more, trouble }, off, file, onOpen }: SideProps) {
   const none = trouble ?? (off ? "pi can be searched once it's connected again." : hits && !hits.length ? "No file has this in its name. What git ignores isn't searched." : null);

@@ -12,6 +12,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { remote } from "./calls";
 import { commandOf, OFF, withOff } from "./commands";
 import { FilesPanel } from "./Files";
+import { PhoneFiles } from "./PhoneFiles";
 import { type Changed, changedBy, sameChanged } from "./finder";
 import { topLevel } from "./flow";
 import { ACTIVITIES, byCall } from "./helpers";
@@ -210,10 +211,11 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
           )}
         </div>
         {known.current && <RemoteOff row={known.current} open={asksOff} onOpenChange={setAsksOff} />}
-        <PanelHost open={panel !== null} deep={view.current === "commands" && one !== null} label={view.current === "files" ? "Files" : ACTIVITIES} onClose={closePanel}>
-          {(compact) => view.current === "files"
-            ? <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
-            : <ProgramsPanel id={id} list={beside ?? []} jobs={jobs ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={tells} off={broken || offline} compact={compact} onClose={closePanel} />}
+        <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : ACTIVITIES} onClose={closePanel}>
+          {(compact, phone) => view.current === "files"
+            ? phone ? <PhoneFiles id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} onClose={closePanel} />
+              : <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
+            : <ProgramsPanel id={id} list={beside ?? []} jobs={jobs ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={tells} off={broken || offline} compact={compact} phone={phone} onClose={closePanel} />}
         </PanelHost>
       </div>
     </SkillsContext.Provider>

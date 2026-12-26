@@ -33,7 +33,7 @@ export function FileActions({ chatId, incognito, api, folders, busy, children }:
   const close = () => setDoing(null);
   /** Its row in the panel fades out while the server is told, and is back if that refuses. */
   const remove = async (row: Thing) => {
-    const el = [...document.querySelectorAll<HTMLElement>(".tree-row")].find((e) => e.dataset.path === row.path);
+    const el = [...document.querySelectorAll<HTMLElement>(".tree-row, .item")].find((e) => e.dataset.path === row.path);
     const gone = el?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: still() ? 0 : 160, fill: "forwards", easing: "ease-out" });
     if (!(await api.remove(row.path))) gone?.cancel();
   };

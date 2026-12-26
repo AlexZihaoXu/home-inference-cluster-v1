@@ -4,6 +4,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { FOLD, RowChevron } from "@/components/WebSteps";
 import { Tool } from "@/files/FileView";
+import { type Page, Pages } from "@/files/browser/Pages";
 import { useBackCloses, useBeforeEscape } from "@/files/panel-host";
 import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, CircleStopIcon, ClockAlertIcon, EyeIcon, TriangleAlertIcon, XIcon } from "lucide-react";
@@ -65,8 +66,8 @@ export const whole = (p: Entry) => (isHelper(p) ? p.task : typed(p));
 
 /** So long before a job's next run the seconds are counted. */
 const SOON_MS = 80_000;
-interface PanelProps { id: string; list: readonly Entry[]; jobs: readonly PlacedJob[]; /** All of them, also those of workflows. */ helpers: readonly PlacedHelper[] | null; /** The helper of the open workflow whose steps are open. */ inside: string | null; /** The one that is open. */ shown: string | null; /** It was opened from the conversation: there is no list to go back to on a phone. */ direct: boolean; tells: Tells; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
-export function ProgramsPanel({ id, list, jobs, helpers, shown, inside, direct, tells, off, compact, onClose }: PanelProps) {
+interface PanelProps { id: string; list: readonly Entry[]; jobs: readonly PlacedJob[]; /** All of them, also those of workflows. */ helpers: readonly PlacedHelper[] | null; /** The helper of the open workflow whose steps are open. */ inside: string | null; /** The one that is open. */ shown: string | null; /** It was opened from the conversation: there is no list to go back to on a phone. */ direct: boolean; tells: Tells; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; phone: boolean; onClose: () => void }
+export function ProgramsPanel({ id, list, jobs, helpers, shown, inside, direct, tells, off, compact, phone, onClose }: PanelProps) {
   /** Whether those that have ended are unfolded; null: nobody chose yet. Kept here, for the way back from one of them. */
   const [over, setOver] = useState<boolean | null>(null);
   const now = useNow(list.some(runs) || jobs.some((j) => j.nextAt !== undefined && j.nextAt - Date.now() < SOON_MS) ? 1000 : 20_000);
@@ -80,24 +81,35 @@ export function ProgramsPanel({ id, list, jobs, helpers, shown, inside, direct, 
     const n = grown.tree && findIn(grown.tree, inside)?.twig.n;
     return n ? helperOf(n) : (helpers?.find((h) => h.id === inside) ?? null);
   }, [flow, inside, grown.tree, helpers]);
-  const title = within ?? one;
   const back = compact || one;
   const toList = !!one && !(compact && direct);
-  useBackCloses(compact && toList, () => showOne(null), 1);
-  useBackCloses(compact && !!within, () => showHelper(null), 2);
-  useBeforeEscape(compact, () => (within ? (showHelper(null), true) : toList && (showOne(null), true)));
-  return (
+  useBackCloses(compact && !phone && toList, () => showOne(null), 1);
+  useBackCloses(compact && !phone && !!within, () => showHelper(null), 2);
+  useBeforeEscape(compact && !phone, () => (within ? (showHelper(null), true) : toList && (showOne(null), true)));
+  /** With its bar on top. */
+  const sheet = (title: Entry | null, onBack: () => void, children: ReactNode) => (
     <div className="file-view" data-compact={compact || undefined}>
       <header className="file-head">
-        {back && <Tool label="Back" big={compact} onClick={within ? () => showHelper(null) : toList ? () => showOne(null) : onClose}><ArrowLeftIcon className={compact ? "size-5" : "size-[18px]"} /></Tool>}
-        <div className={cn("file-name", title && "remote-in")} key={title?.id ?? ""}>
-          <h2 className={cn("file-name-title", title && !isHelper(title) && "font-mono !text-13 !font-normal")} title={title && whole(title)}>{title ? firstLine(title) : ACTIVITIES}</h2>
+        {back && <Tool label="Back" big={compact} onClick={onBack}><ArrowLeftIcon className={compact ? "size-5" : "size-[18px]"} /></Tool>}
+        <div className={cn("file-name", title && !phone && "remote-in")} key={title?.id ?? ""}>
+          <h2 className={cn("file-name-title", title && !isHelper(title) && "font-mono !text-13 !font-normal")} title={title ? whole(title) : undefined}>{title ? firstLine(title) : ACTIVITIES}</h2>
         </div>
         {!compact && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
       </header>
-      {flow ? <FlowOne key={flow.id} id={id} f={flow} grown={grown} within={within} now={now} tells={tells} off={off} compact={compact} /> : one ? <One key={one.id} id={id} p={one} now={now} tells={tells} off={off} /> : <List id={id} all={list} jobs={jobs} now={now} off={off} unfolded={over} onUnfold={setOver} onOpen={showOne} />}
+      {children}
     </div>
   );
+  const all = <List id={id} all={list} jobs={jobs} now={now} off={off} unfolded={over} onUnfold={setOver} onOpen={showOne} />;
+  const other = one && !flow && <One key={one.id} id={id} p={one} now={now} tells={tells} off={off} />;
+  // On a phone each is a page over the one it was opened from.
+  if (phone) {
+    const pages: Page[] = [];
+    if (!one || toList) pages.push({ key: "all", label: ACTIVITIES, show: () => showOne(null), node: sheet(null, onClose, all) });
+    if (one) pages.push({ key: one.id, label: firstLine(one), full: true, show: () => (one.id === shown ? showHelper(null) : showOne(one.id)), node: sheet(one, toList ? () => showOne(null) : onClose, flow ? <FlowSteps id={id} f={flow} grown={grown} now={now} off={off} compact inside={within?.id ?? null} /> : other) });
+    if (one && within) pages.push({ key: within.id, label: firstLine(within), full: true, show: () => showHelper(within.id), node: sheet(within, () => showHelper(null), <FlowHelper id={id} h={within} now={now} tells={tells} off={off} />) });
+    return <Pages pages={pages} />;
+  }
+  return sheet(within ?? one ?? null, within ? () => showHelper(null) : toList ? () => showOne(null) : onClose, flow ? <FlowOne key={flow.id} id={id} f={flow} grown={grown} within={within} now={now} tells={tells} off={off} compact={compact} /> : (other || all));
 }
 
 // ---- the list ----
@@ -201,26 +213,31 @@ function FlowOne({ id, f, grown, within, now, tells, off, compact }: { id: strin
     return () => clearTimeout(t);
   }, [there]);
   const h = within ?? kept;
-  // One from before there were trees: its steps are all there is.
-  const plain = grown.came && !grown.nodes && !grown.trouble;
   return (
     <div className="flow-panes remote-in" data-front={there || undefined} data-compact={compact || undefined}>
-      <div className="flow-pane" inert={there}>
-        <Bar id={id} p={f} now={now} off={off} short={compact} />
-        <div className="min-h-0 flex-1">{plain ? <HelperView id={id} h={f} tells={null} off={off} /> : <FlowTree f={f} grown={grown} off={off} compact={compact} inside={within?.id ?? null} onOpen={showHelper} />}</div>
-      </div>
-      <div className="flow-pane flow-front" inert={!there}>
-        {h && (
-          <>
-            <Bar key={h.id} id={id} p={h} now={now} off={off} />
-            <div className="min-h-0 flex-1"><HelperView key={h.id} id={id} h={h} tells={tells} off={off} /></div>
-            {tells && <TellBox key={`tell ${h.id}`} id={id} h={h} tells={tells} off={off} />}
-          </>
-        )}
-      </div>
+      <div className="flow-pane" inert={there}><FlowSteps id={id} f={f} grown={grown} now={now} off={off} compact={compact} inside={within?.id ?? null} /></div>
+      <div className="flow-pane flow-front" inert={!there}>{h && <FlowHelper id={id} h={h} now={now} tells={tells} off={off} />}</div>
     </div>
   );
 }
+/** `inside`: the helper that is open. */
+function FlowSteps({ id, f, grown, now, off, compact, inside }: { id: string; f: PlacedFlow; grown: ReturnType<typeof useFlow>; now: number; off: boolean; compact: boolean; inside: string | null }) {
+  // One from before there were trees: its steps are all there is.
+  const plain = grown.came && !grown.nodes && !grown.trouble;
+  return (
+    <>
+      <Bar id={id} p={f} now={now} off={off} short={compact} />
+      <div className="min-h-0 flex-1">{plain ? <HelperView id={id} h={f} tells={null} off={off} /> : <FlowTree f={f} grown={grown} off={off} compact={compact} inside={inside} onOpen={showHelper} />}</div>
+    </>
+  );
+}
+const FlowHelper = ({ id, h, now, tells, off }: { id: string; h: PlacedHelper; now: number; tells: Tells; off: boolean }) => (
+  <>
+    <Bar key={h.id} id={id} p={h} now={now} off={off} />
+    <div className="min-h-0 flex-1"><HelperView key={h.id} id={id} h={h} tells={tells} off={off} /></div>
+    {tells && <TellBox key={`tell ${h.id}`} id={id} h={h} tells={tells} off={off} />}
+  </>
+);
 
 function One({ id, p, now, tells, off }: { id: string; p: Entry; now: number; tells: Tells; off: boolean }) {
   return (

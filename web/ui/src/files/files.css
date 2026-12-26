@@ -60,20 +60,21 @@
 .file-cover[data-under][data-state] { animation: drawer-stays var(--drawer-ms); }
 .cover-in { --rest: var(--home); --tabs-up: max(12px, var(--home) - 10px); --under-tabs: calc(var(--tabs-up) + 66px); position: relative; height: 100%; }
 /* What scrolls ends above them; what is opened from it covers all, and they are away. */
-.cover-in[data-tabs]:not([data-deep]) > :first-child { --home: var(--under-tabs); }
-.cover-in .finder-file { --home: var(--rest); }
-/* They float where a thumb is. */
-.cover-tabs { position: absolute; bottom: var(--tabs-up); left: 50%; z-index: 5; display: flex; max-width: calc(100% - 24px); padding: 4px; border: 1px solid var(--border); border-radius: 999px;
+.cover-in:is([data-tabs], :has(.cover-find > *)) > :first-child { --home: var(--under-tabs); }
+.cover-in .page[data-full] { --home: var(--rest); }
+/* They float where a thumb is, and at their right is the search. */
+.cover-foot { position: absolute; inset: auto 12px var(--tabs-up); z-index: 5; display: flex; align-items: center; justify-content: center; gap: 8px; pointer-events: none; transition: transform var(--drawer-ms) var(--drawer-curve), opacity 200ms ease-out, visibility 0s; }
+.cover-in:has(.page[data-full]:not([data-leaves])) > .cover-foot { visibility: hidden; opacity: 0; transform: translateY(calc(100% + 24px)); transition: transform var(--drawer-ms) var(--drawer-curve), opacity 200ms ease-out, visibility 0s var(--drawer-ms); }
+.cover-tabs { position: relative; display: flex; min-width: 0; margin-inline: auto; padding: 4px; pointer-events: auto; border: 1px solid var(--border); border-radius: 999px;
   background: color-mix(in srgb, var(--popover) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); box-shadow: 0 6px 24px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06);
-  transform: translateX(-50%); transition: transform var(--drawer-ms) var(--drawer-curve), opacity 200ms ease-out, visibility 0s; }
-.cover-in[data-deep] > .cover-tabs, .cover-in:has(.finder[data-front]) > .cover-tabs { visibility: hidden; opacity: 0; transform: translate(-50%, calc(100% + 24px)); transition: transform var(--drawer-ms) var(--drawer-curve), opacity 200ms ease-out, visibility 0s var(--drawer-ms); }
+  transition: opacity 200ms ease-out, visibility 0s; }
 .cover-tabs > button { position: relative; display: flex; width: 96px; min-width: 0; flex: 0 1 auto; height: 50px; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 999px; font-size: var(--fs-11); line-height: var(--lh-14); color: var(--muted-foreground); outline: none; transition: color 150ms, scale 150ms ease-out; }
 .cover-tabs > button:active { scale: 0.96; }
 .cover-tabs > button[aria-current] { color: var(--foreground); font-weight: 500; }
 .cover-tabs > button:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
 /* The raised part glides to the one that is open. */
 .cover-tabs > i { position: absolute; inset-block: 4px; left: 4px; width: calc((100% - 8px) / var(--of)); border-radius: 999px; background: var(--accent); transform: translateX(calc(var(--at) * 100%)); transition: transform 240ms var(--drawer-curve); }
-@media (prefers-reduced-motion: reduce) { .cover-tabs, .cover-tabs > i, .cover-tabs > button { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .cover-foot, .cover-tabs, .cover-tabs > i, .cover-tabs > button { transition: none !important; } }
 [data-keyboard] .cover-tabs { display: none; }
 @keyframes file-cover-in { from { transform: translateX(100%); } }
 @keyframes file-cover-out { to { transform: translateX(100%); } }

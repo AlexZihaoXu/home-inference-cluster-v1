@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import "./artifacts.css";
 import { ARTIFACT_MENU, useActs } from "./acts";
 import { ArtifactView } from "./ArtifactView";
+import { PhoneArtifacts } from "./PhoneArtifacts";
 import { artifacts } from "./calls";
 import { changed, closeArtifacts, type Doing, gone, openArtifact, openList, startDoing, useArtifacts, useArtifactTrouble, useDoing, usePanel } from "./live";
 import { found, sourceAfter } from "./model";
@@ -62,12 +63,13 @@ export function ArtifactsPanel() {
   };
   const shown = panel.shown;
   const artifact = shown ? (list?.find((a) => a.id === shown.id) ?? null) : null;
+  const view = (compact: boolean) => shown && <ArtifactView key={shown.id} id={shown.id} n={shown.n} artifact={artifact} known={list !== null} compact={compact} start={startDoing} onGo={(to) => go(to, compact)} onList={onPage ? undefined : openList} onClose={compact && panel.listed ? toList : closeArtifacts} />;
   return (
     <>
-      <PanelHost open={panel.open} deep={!!shown} label={artifact?.title ?? "Artifacts"} onClose={closeArtifacts}>
-        {(compact) => shown
-          ? <ArtifactView key={shown.id} id={shown.id} n={shown.n} artifact={artifact} known={list !== null} compact={compact} start={startDoing} onGo={(to) => go(to, compact)} onList={onPage ? undefined : openList} onClose={compact && panel.listed ? toList : closeArtifacts} />
-          : <List list={list} compact={compact} />}
+      <PanelHost open={panel.open} over={onPage} label={artifact?.title ?? "Artifacts"} onClose={closeArtifacts}>
+        {(compact, phone) => phone
+          ? <PhoneArtifacts list={list} listed={panel.listed || !shown} onPage={onPage} open={panel.open} one={shown && { label: artifact?.title ?? "Artifact", node: view(true), show: () => openArtifact(shown, panel.listed) }} />
+          : view(compact) ?? <List list={list} compact={compact} />}
       </PanelHost>
       <Windows doing={doing} list={list} onDeleted={toList} onClose={() => startDoing(null)} />
     </>

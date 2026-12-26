@@ -12,6 +12,9 @@ const byLabel = (u: UploadView) =>
   u.way === "picture" || /picture|icon/i.test(u.label) ? ImageIcon : /archive|gzip|xz|bzip|zstandard/i.test(u.label) ? FileArchiveIcon : /workbook|spreadsheet|table/i.test(u.label) ? TableIcon
     : /pdf|document|slides|book/i.test(u.label) ? FileTextIcon : /program|app|package/i.test(u.label) ? BoxesIcon : BinaryIcon;
 
+/** The icon of a file that isn't a folder. */
+export const iconOf = (path: string, upload?: UploadView) => (upload && upload.way !== "text" ? byLabel(upload) : ICONS[kindOf(path)]);
+
 /** A file's icon alone, for rows with little room. */
 export function FileGlyph({ path, folder, open, picture, className }: { path: string; folder?: boolean; open?: boolean; picture?: boolean; className?: string }) {
   const Icon = folder ? (open ? FolderOpenIcon : FolderIcon) : picture ? ImageIcon : ICONS[kindOf(path)];
@@ -20,7 +23,7 @@ export function FileGlyph({ path, folder, open, picture, className }: { path: st
 
 /** A file's icon on its tile. `busy`: it's being written; then a pen writes in its place. */
 export function FileTile({ path, upload, folder, busy, trash, small }: { path: string; upload?: UploadView; folder?: boolean; busy?: boolean; trash?: boolean; small?: boolean }) {
-  const Icon = trash ? Trash2Icon : folder ? FolderIcon : upload && upload.way !== "text" ? byLabel(upload) : ICONS[kindOf(path)];
+  const Icon = trash ? Trash2Icon : folder ? FolderIcon : iconOf(path, upload);
   const wrote = useRef(false); // the pen stays to fade out
   if (busy) wrote.current = true;
   const size = small ? "size-4" : "size-[18px]";

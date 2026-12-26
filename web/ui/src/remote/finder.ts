@@ -2,7 +2,7 @@
 
 import { nameOf } from "@/files/model";
 import { inside, parentOf, type Why } from "./browse";
-import type { Folders } from "./tree";
+import type { Folder, Folders } from "./tree";
 import type { Item } from "./types";
 
 // ---- the tree ----
@@ -17,12 +17,16 @@ const NOTHING: Record<Why, string> = {
   missing: "Not there any more", outside: "Leads out of this folder", secret: "Not shown here", denied: "pi may not read this", large: "Too large", other: "Not a folder any more", failed: "Couldn't be read",
 };
 
+/** What there is to say of a folder besides what is in it. */
+export const noteOf = ({ list, more, why }: Folder): string | null => (!list.length ? (why ? (NOTHING[why] ?? NOTHING.failed) : "Empty") : more ? `Only the first ${list.length.toLocaleString("en-US")} are shown` : null);
+
 /** What is in the open folders, from top to bottom. */
 export function rowsOf(folders: Folders, open: ReadonlySet<string>): Row[] {
   const out: Row[] = [];
   const into = (folder: string, depth: number) => {
     const { list, more, why } = folders.get(folder)!;
-    if (!list.length) out.push({ kind: "note", path: folder, depth, text: why ? (NOTHING[why] ?? NOTHING.failed) : "Empty" });
+    const note = noteOf({ list, more, why });
+    if (note && !list.length) out.push({ kind: "note", path: folder, depth, text: note });
     list.forEach((f, i) => {
       const path = inside(folder, f.name);
       const row = { path, name: f.name, depth, at: i + 1, of: list.length };
@@ -32,7 +36,7 @@ export function rowsOf(folders: Folders, open: ReadonlySet<string>): Row[] {
       out.push({ ...row, kind: "folder", open: isOpen, waits: isOpen && !there });
       if (isOpen && there) into(path, depth + 1);
     });
-    if (more) out.push({ kind: "note", path: folder, depth, text: `Only the first ${list.length.toLocaleString("en-US")} are shown` });
+    if (note && list.length) out.push({ kind: "note", path: folder, depth, text: note });
   };
   if (folders.has("")) into("", 0);
   return out;

@@ -8,6 +8,7 @@ import { Dialog } from "radix-ui";
 import { type CSSProperties, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { addCover, useAsides } from "./asides";
+import { still } from "./use-glide";
 
 const WIDTH_KEY = "panel-width";
 const MIN = 360;
@@ -105,7 +106,9 @@ function useOnlyOne(open: boolean, close: () => void) {
   }, [open]);
 }
 
-export function PanelHost({ open, label, deep = false, onClose, children }: { open: boolean; label: string; /** Something of its list is open in front of it. */ deep?: boolean; onClose: () => void; children: (compact: boolean) => ReactNode }) {
+/** `over`: on a phone it isn't below the page, which slides off it, but comes in over it: the page is the list that it was opened from (browser/Pages.tsx).
+ * `children`: with little room, and on a phone. */
+export function PanelHost({ open, label, over = false, onClose, children }: { open: boolean; label: string; over?: boolean; onClose: () => void; children: (compact: boolean, phone: boolean) => ReactNode }) {
   const place = useContext(Place);
   const mobile = useIsMobile();
   const [room, setRoom] = useState(0);
@@ -124,7 +127,7 @@ export function PanelHost({ open, label, deep = false, onClose, children }: { op
   // On a phone the page slides off it (index.css, data-cover).
   const closes = useRef(onClose);
   closes.current = onClose;
-  useLayoutEffect(() => (mobile && open ? addCover(() => closes.current()) : undefined), [mobile, open]);
+  useLayoutEffect(() => (mobile && open && !over ? addCover(() => closes.current()) : undefined), [mobile, open, over]);
   if (!place) return null;
   if (compact) {
     return (
@@ -133,7 +136,8 @@ export function PanelHost({ open, label, deep = false, onClose, children }: { op
           <Dialog.Content
             aria-describedby={undefined}
             className="file-cover"
-            data-under={mobile || undefined}
+            data-under={(mobile && !over) || undefined}
+            data-over={(mobile && over) || undefined}
             onEscapeKeyDown={(e) => before.at(-1)?.() && e.preventDefault()}
             onOpenAutoFocus={(e) => {
               // The panel itself, not its first button, whose tooltip would pop up.
@@ -142,20 +146,24 @@ export function PanelHost({ open, label, deep = false, onClose, children }: { op
             }}
           >
             <Dialog.Title className="sr-only">{label}</Dialog.Title>
-            {mobile ? <Tabbed deep={deep}>{children(true)}</Tabbed> : children(true)}
+            {mobile ? <Tabbed>{children(true, true)}</Tabbed> : children(true, false)}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
     );
   }
-  return createPortal(<Side open={open} label={label} room={room}>{children(false)}</Side>, place);
+  return createPortal(<Side open={open} label={label} room={room}>{children(false, false)}</Side>, place);
 }
 
 /** The tab that was open last: a cover that takes the place of another begins there, and its raised part glides from it. */
 let lastTab = 0;
 
-/** With tabs that float at the bottom, for what else is at the right end of the top bar. `deep`: something of it is open in front of its list. */
-function Tabbed({ deep, children }: { deep: boolean; children: ReactNode }) {
+/** Beside the tabs, for the search in what is open (browser/Find.tsx). */
+const Foot = createContext<HTMLElement | null>(null);
+export const useFoot = () => useContext(Foot);
+
+/** With tabs that float at the bottom, for what else is at the right end of the top bar. */
+function Tabbed({ children }: { children: ReactNode }) {
   const tabs = useAsides();
   const open = tabs.findIndex((t) => t.open);
   const some = tabs.length > 1 && open >= 0;
@@ -165,23 +173,35 @@ function Tabbed({ deep, children }: { deep: boolean; children: ReactNode }) {
     const t = requestAnimationFrame(() => setAt((lastTab = open)));
     return () => cancelAnimationFrame(t);
   }, [open]);
+  const [foot, setFoot] = useState<HTMLElement | null>(null);
+  // Beside a search they stand a bit further to the left: they glide there from where they were in the cover before.
+  const nav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const before = [...document.querySelectorAll(".cover-tabs")].find((e) => e !== nav.current);
+    if (!nav.current || !foot || !before || still()) return;
+    const by = before.getBoundingClientRect().left - nav.current.getBoundingClientRect().left;
+    if (by) nav.current.animate([{ transform: `translateX(${by}px)` }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+  }, [foot]);
   return (
-    <div className="cover-in" data-tabs={some || undefined} data-deep={deep || undefined}>
-      <div className="h-full">{children}</div>
-      {some && (
-        <nav aria-label="Panels" className="cover-tabs" style={{ "--of": tabs.length, "--at": Math.min(at < 0 ? open : at, tabs.length - 1) } as CSSProperties}>
-          <i aria-hidden />
-          {tabs.map((t) => (
-            <button key={t.label} type="button" aria-current={t.open ? "page" : undefined} onClick={() => !t.open && t.toggle()}>
-              <span className="flex h-5 items-center gap-1.5 [&_svg]:size-5" aria-hidden>
-                {t.icon}
-                {t.mark > 0 && <span className="text-13 tabular-nums">{t.mark}</span>}
-              </span>
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </nav>
-      )}
+    <div className="cover-in" data-tabs={some || undefined}>
+      <div className="h-full"><Foot.Provider value={foot}>{children}</Foot.Provider></div>
+      <div className="cover-foot">
+        {some && (
+          <nav ref={nav} aria-label="Panels" className="cover-tabs" style={{ "--of": tabs.length, "--at": Math.min(at < 0 ? open : at, tabs.length - 1) } as CSSProperties}>
+            <i aria-hidden />
+            {tabs.map((t) => (
+              <button key={t.label} type="button" aria-current={t.open ? "page" : undefined} onClick={() => !t.open && t.toggle()}>
+                <span className="flex h-5 items-center gap-1.5 [&_svg]:size-5" aria-hidden>
+                  {t.icon}
+                  {t.mark > 0 && <span className="text-13 tabular-nums">{t.mark}</span>}
+                </span>
+                <span>{t.label}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+        <div ref={setFoot} className="cover-find" />
+      </div>
     </div>
   );
 }

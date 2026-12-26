@@ -45,6 +45,7 @@ import { FileActions } from "@/files/FileActions";
 import { FileChip } from "@/files/FileChip";
 import { FileMenu } from "@/files/FileMenu";
 import type { About } from "@/files/menu";
+import { ChatFiles } from "@/files/browser/ChatFiles";
 import { FilesPanel } from "@/files/FilesPanel";
 import { UploadPanel } from "@/files/UploadPanel";
 import { FileView, type FileViewProps } from "@/files/FileView";
@@ -298,10 +299,40 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
   const some = !!view && hasFiles(there, folders);
   const panelOpen = !!shown || (fileList && some);
   // While the panel closes it goes on showing what it showed.
-  const listed = useRef(false);
-  if (panelOpen) listed.current = !shown;
+  const listed = useRef(false), below = useRef(false);
+  if (panelOpen) {
+    listed.current = !shown;
+    below.current = fileList;
+  }
   const inPanel = useRef<Pick<FileViewProps, "target" | "file" | "draft"> | null>(null);
   if (shown) inPanel.current = { target: shown, file, draft };
+
+  const fileOf = (it: Pick<FileViewProps, "target" | "file" | "draft">, compact: boolean) => {
+    const onList = () => {
+      setTarget(null);
+      setFileList(true);
+    };
+    // On a phone, a file opened from the list goes back to it.
+    const onClose = compact && fileList ? () => setTarget(null) : closePanel;
+    const file = it.file && atVersion(it.file, it.target.id);
+    return file?.upload && !it.draft ? (
+      <UploadPanel key={`${chatId}/${file.upload.id}`} file={file} target={it.target} compact={compact} busy={busy} onTarget={setTarget} onRestore={filesApi.restore} onClose={onClose} onList={onList} />
+    ) : (
+      <FileView
+        key={`${chatId}/${it.target.path}`}
+        chatId={chatId}
+        incognito={view?.chat.incognito ?? false}
+        {...it}
+        file={file}
+        compact={compact}
+        busy={busy}
+        onTarget={setTarget}
+        onRestore={filesApi.restore}
+        onClose={onClose}
+        onList={onList}
+      />
+    );
+  };
 
   if (missing) {
     return (
@@ -369,34 +400,12 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
           onList={() => setFileList(true)}
         />
       </InTopBar>
-      <PanelHost open={panelOpen} deep={!listed.current} label={shown ? nameOf(shown.path) : "Files"} onClose={closePanel}>
-        {(compact) => {
-          const it = inPanel.current;
-          if (listed.current || !it) return <FilesPanel chatId={chatId} api={filesApi} folders={folders} compact={compact} busy={busy} onClose={closePanel} />;
-          const onList = () => {
-            setTarget(null);
-            setFileList(true);
-          };
-          // On a phone, a file opened from the list goes back to it.
-          const onClose = compact && fileList ? () => setTarget(null) : closePanel;
-          const file = it.file && atVersion(it.file, it.target.id);
-          return file?.upload && !it.draft ? (
-            <UploadPanel key={`${chatId}/${file.upload.id}`} file={file} target={it.target} compact={compact} busy={busy} onTarget={setTarget} onRestore={filesApi.restore} onClose={onClose} onList={onList} />
-          ) : (
-            <FileView
-              key={`${chatId}/${it.target.path}`}
-              chatId={chatId}
-              incognito={view?.chat.incognito ?? false}
-              {...it}
-              file={file}
-              compact={compact}
-              busy={busy}
-              onTarget={setTarget}
-              onRestore={filesApi.restore}
-              onClose={onClose}
-              onList={onList}
-            />
-          );
+      <PanelHost open={panelOpen} label={shown ? nameOf(shown.path) : "Files"} onClose={closePanel}>
+        {(compact, phone) => {
+          const it = listed.current ? null : inPanel.current;
+          const open = it && fileOf(it, compact);
+          if (phone) return <ChatFiles chatId={chatId} api={filesApi} folders={folders} busy={busy} listed={below.current} file={open && { label: nameOf(it.target.path), node: open, show: () => setTarget(it.target) }} onList={() => setTarget(null)} onClose={closePanel} />;
+          return open ?? <FilesPanel chatId={chatId} api={filesApi} folders={folders} compact={compact} busy={busy} onClose={closePanel} />;
         }}
       </PanelHost>
     </div>

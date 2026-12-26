@@ -1,0 +1,128 @@
+/* A folder on a phone (Folder.tsx, Items.tsx, Find.tsx). It's only seen there, so its text has the sizes of phones: 17 px for names, 15 and 13 px for what is said beside them. */
+
+.folder { --bar: calc(60px + env(safe-area-inset-top, 0px)); position: relative; height: 100%; }
+.folder-scroll { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; padding: calc(var(--bar) + 2px) 16px calc(20px + var(--home)); scrollbar-width: none; }
+.folder-scroll::-webkit-scrollbar { display: none; }
+.folder[data-found] > .folder-scroll:not(.folder-found) { visibility: hidden; }
+
+/* ---- the bar: what is scrolled goes under it, and fades there ---- */
+.folder-bar { position: absolute; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--bar); padding: env(safe-area-inset-top, 0px) 12px 0; pointer-events: none; }
+.folder-bar::before { content: ""; position: absolute; inset: 0 0 -14px; z-index: -1; background: linear-gradient(var(--card) 62%, transparent); opacity: 0; transition: opacity 160ms ease-out; }
+.folder:is([data-moved], [data-found]) .folder-bar::before { opacity: 1; }
+.folder-bar > * { pointer-events: auto; }
+.round { position: relative; display: grid; flex-shrink: 0; place-items: center; width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 999px; color: var(--foreground); outline: none;
+  background: color-mix(in srgb, var(--popover) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); box-shadow: 0 4px 16px rgb(0 0 0 / 0.07), 0 1px 2px rgb(0 0 0 / 0.04); transition: scale 150ms ease-out; }
+.round:active { scale: 0.94; }
+.round:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.round > svg { width: 22px; height: 22px; }
+/* (The chevron's point is what one sees as its middle.) */
+.round[aria-label="Back"] > svg { width: 25px; height: 25px; margin-left: -2px; }
+.round-none { width: 44px; }
+.folder-middle { display: flex; flex: 1 1 0; justify-content: center; min-width: 0; opacity: 0; visibility: hidden; transform: translateY(6px); transition: opacity 160ms ease-out, transform 160ms ease-out, visibility 0s 160ms; }
+.folder:is([data-scrolled], [data-found]) .folder-middle { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
+.folder-small { display: flex; align-items: center; gap: 4px; min-width: 0; height: 44px; padding-inline: 8px; border-radius: 12px; font-size: var(--fs-15); line-height: var(--lh-20); font-weight: 600; outline: none; }
+.folder-small > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-small > svg { flex-shrink: 0; width: 16px; height: 16px; color: var(--muted-foreground); }
+
+/* ---- the large title ---- */
+.folder-title { padding: 2px 2px 10px; }
+.folder-large { max-width: 100%; font-family: var(--font-serif); font-size: calc(var(--fs-20) + 8px); line-height: calc(var(--lh-28) + 5px); font-weight: 500; letter-spacing: -0.015em; text-align: left; overflow-wrap: anywhere; border-radius: 10px; outline: none; }
+.folder-large > span { margin-right: 6px; }
+.folder-large > svg { display: inline; width: 20px; height: 20px; vertical-align: 0; color: var(--muted-foreground); }
+:is(.folder-small, .folder-large):focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+
+/* ---- the parts of a page ---- */
+.folder-part + .folder-part { margin-top: 22px; }
+.folder-part > h3 { display: flex; align-items: baseline; gap: 8px; padding: 6px 2px 8px; font-size: var(--fs-18); line-height: var(--lh-22); font-weight: 600; }
+.folder-part > h3 > span { font-size: var(--fs-15); font-weight: 400; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.folder-said { padding: 22px 8px 4px; font-size: var(--fs-13); line-height: var(--lh-18); text-align: center; text-wrap: balance; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.folder-nothing { display: flex; justify-content: center; padding: 22vh 24px 0; font-size: var(--fs-15); line-height: var(--lh-22); text-align: center; text-wrap: balance; color: var(--muted-foreground); }
+.folder-part .folder-nothing { padding-block: 40px; }
+.folder-more { display: block; min-height: 44px; margin: 4px auto 0; padding-inline: 16px; border-radius: 999px; font-size: var(--fs-15); line-height: var(--lh-20); color: var(--link); outline: none; }
+.folder-more:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.folder-more:active { opacity: 0.6; }
+
+/* ---- what is in it ---- */
+.item { position: relative; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.item img { pointer-events: none; }
+.item-button { outline: none; transition: opacity 120ms ease-out; }
+.item-button:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+.item-button:active { opacity: 0.55; }
+.item[data-gone] .item-button { opacity: 0.5; cursor: default; }
+.items[data-many] > .item { content-visibility: auto; }
+.item-line { overflow: hidden; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.item .changes { flex-shrink: 0; gap: 5px; font-weight: 400; }
+.item-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 999px; background: var(--wg-good-fill); }
+/* Its menu is open, or it was asked for. */
+.item[data-state="open"], .item[data-menu] { background: var(--accent); }
+.item[data-meant] { animation: item-meant 1600ms ease-out; }
+@keyframes item-meant { 0%, 35% { background: color-mix(in srgb, var(--ring) 24%, transparent); } }
+
+.item-place { display: grid; flex-shrink: 0; place-items: center; }
+.item-folder { color: var(--link); fill: color-mix(in srgb, currentColor 17%, transparent); }
+.item-paper { --paper: var(--popover); display: grid; place-items: center; width: 54px; height: 66px; border: 1px solid color-mix(in srgb, var(--foreground) 15%, transparent); border-radius: 9px; background: var(--paper); box-shadow: 0 1px 3px rgb(0 0 0 / 0.07); color: var(--link); }
+.dark .item-paper { --paper: color-mix(in srgb, var(--foreground) 7%, var(--card)); }
+.item-sign { width: 24px; height: 24px; }
+.item-picture { max-width: 84px; max-height: 68px; border-radius: 6px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 12%, transparent), 0 1px 3px rgb(0 0 0 / 0.08); object-fit: contain; }
+
+.items-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px 8px; margin-inline: -4px; }
+.items-icons > .item { min-width: 0; border-radius: 16px; contain-intrinsic-size: auto 142px; }
+.items-icons .item-button { display: flex; flex-direction: column; align-items: center; width: 100%; height: 100%; padding: 6px 4px 8px; border-radius: inherit; }
+.items-icons .item-place { width: 88px; height: 76px; margin-bottom: 6px; }
+.item-name { display: block; align-self: stretch; font-size: var(--fs-13); line-height: var(--lh-18); text-align: center; }
+.item-name > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.items-icons .item-line { display: flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; margin-top: 1px; font-size: var(--fs-12); line-height: var(--lh-14); white-space: nowrap; }
+
+.items-list { margin-inline: -16px; }
+.items-list > .item { display: flex; align-items: center; padding-right: 16px; contain-intrinsic-size: auto 62px; }
+/* A line between two, as long as their words. */
+.items-list > .item::after { content: ""; position: absolute; inset: auto 0 0 70px; height: 1px; background: var(--border); }
+.items-list > .item:last-child::after { display: none; }
+.items-list .item-button { display: flex; flex: 1 1 0; align-items: center; gap: 14px; min-width: 0; min-height: 62px; padding: 8px 0 8px 16px; }
+.items-list .item-place { width: 40px; height: 44px; }
+.items-list .item-paper { width: 32px; height: 40px; border-radius: 6px; }
+.items-list .item-sign { width: 17px; height: 17px; }
+.items-list .item-picture { max-width: 40px; max-height: 42px; border-radius: 5px; }
+.item-words { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; font-size: var(--fs-15); line-height: var(--lh-20); text-align: left; }
+.item-words > .item-line { font-size: var(--fs-13); line-height: var(--lh-18); text-overflow: ellipsis; white-space: nowrap; }
+.items-list .changes, .item-said { padding-left: 10px; font-size: var(--fs-13); color: var(--muted-foreground); }
+.items-list .item-dot { margin-left: 10px; }
+.item-chevron { flex-shrink: 0; width: 18px; height: 18px; margin-left: 8px; color: color-mix(in srgb, var(--muted-foreground) 70%, transparent); }
+.items-list .tree-more { margin: 0 -8px 0 0; opacity: 1; }
+.items-list .tree-more ~ .item-chevron { margin-left: 4px; }
+
+/* An open file of a session has a page to itself (remote/Files.tsx, finder.css). */
+.page > .finder[data-compact] > .finder-file { visibility: visible; opacity: 1; transform: none; transition: none; }
+
+/* ---- the search, at the right of the tabs ---- */
+.cover-find { position: relative; flex: none; width: 60px; height: 60px; }
+.cover-find:empty { display: none; }
+.cover-foot { min-height: 60px; }
+.cover-foot > .cover-find:only-child { margin-left: auto; }
+.find-field { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; width: 60px; height: 60px; border: 1px solid var(--border); border-radius: 999px; pointer-events: auto; overflow: hidden;
+  background: color-mix(in srgb, var(--popover) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); box-shadow: 0 6px 24px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06);
+  transition: width var(--drawer-ms) var(--drawer-curve), height var(--drawer-ms) var(--drawer-curve), right var(--drawer-ms) var(--drawer-curve), scale 150ms ease-out; }
+.find:not([data-open]) > .find-field:active { scale: 0.95; }
+.find-field > svg { flex-shrink: 0; width: 22px; height: 22px; margin-left: 18px; transition: margin var(--drawer-ms) var(--drawer-curve), color 200ms; }
+.find-field > input { flex: 1 1 0; min-width: 0; height: 100%; padding: 0 4px 0 10px; background: none; font-size: var(--fs-15); line-height: var(--lh-20); outline: none; opacity: 0; transition: opacity 160ms ease-out; }
+.find-field > input::placeholder { color: var(--muted-foreground); opacity: 1; }
+.find-open { position: absolute; inset: 0; border-radius: inherit; outline: none; }
+.find-open:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+.find-clear { display: grid; flex-shrink: 0; place-items: center; width: 44px; height: 44px; margin-right: 2px; outline: none; }
+.find-clear > svg { width: 20px; height: 20px; padding: 3.5px; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 45%, transparent); color: var(--popover); stroke-width: 3; }
+.find-clear:focus-visible > svg { box-shadow: 0 0 0 2px var(--ring); }
+.find-close { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 50px; height: 50px; border: 1px solid var(--border); border-radius: 999px; outline: none; opacity: 0; scale: 0.6; pointer-events: none;
+  background: color-mix(in srgb, var(--popover) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); box-shadow: 0 6px 24px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06); transition: opacity 160ms ease-out, scale var(--drawer-ms) var(--drawer-curve); }
+.find-close > svg { width: 22px; height: 22px; }
+.find-close:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.find[data-open] > .find-field { right: 58px; width: calc(100vw - 24px - 58px); height: 50px; }
+.find[data-open] > .find-field > svg { margin-left: 16px; color: var(--muted-foreground); }
+.find[data-open] > .find-field > input { opacity: 1; }
+.find[data-open] > .find-close { opacity: 1; scale: 1; pointer-events: auto; }
+/* It has the place of the tabs then. */
+.cover-foot:has(.find[data-open]) > .cover-tabs { visibility: hidden; opacity: 0; transition: opacity 120ms ease-out, visibility 0s 120ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .folder-bar::before, .folder-middle, .item-button, .round, .find-field, .find-field > *, .find-close { transition: none; }
+  .item[data-meant] { animation-duration: 1ms; }
+}
