@@ -157,7 +157,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
           <Waiting where={where} trouble={trouble} />
         ) : (
           <Conversation resize={landed ? "smooth" : "instant"} className="remote-in" data-still={offline || broken || live.state === "idle" || undefined}>
-            <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-6 pb-10 md:px-6">
+            <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-[calc(var(--head)+1.25rem)] pb-10 md:px-6 md:pt-6">
               {live.more && <p className="pb-4 text-center text-13 text-muted-foreground">The beginning is only in pi: this session is too long to show all of it.</p>}
               {items.length === 0 && !sent.length && <p className="pt-[18vh] text-center text-15 text-muted-foreground">Nothing was said in this session yet.</p>}
               <SourcesContext.Provider value={sources}>
@@ -182,7 +182,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
             <ConversationScrollButton />
           </Conversation>
         )}
-        <div className="mx-auto w-full max-w-[810px] px-3 pt-1 pb-[max(0.75rem,var(--home))] md:px-6">
+        <div className="mx-auto w-full max-w-[810px] px-2 pt-1 pb-[max(0.5rem,var(--home))] md:pb-3 md:px-6">
           {offline && renews ? (
             <p role="status" className="remote-in flex h-14 items-center gap-3 px-2 text-15 text-muted-foreground">
               <span className="pending-dot shrink-0" aria-hidden />

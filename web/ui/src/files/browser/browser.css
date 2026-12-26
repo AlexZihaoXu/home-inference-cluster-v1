@@ -1,20 +1,15 @@
 /* A folder on a phone (Folder.tsx, Items.tsx, Find.tsx). It's only seen there, so its text has the sizes of phones: 17 px for names, 15 and 13 px for what is said beside them. */
 
-.folder { --bar: calc(60px + env(safe-area-inset-top, 0px)); position: relative; height: 100%; }
+.folder { --bar: calc(var(--bar-phone) + env(safe-area-inset-top, 0px)); position: relative; height: 100%; }
 .folder-scroll { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; padding: calc(var(--bar) + 2px) 16px calc(20px + var(--home)); scrollbar-width: none; }
 .folder-scroll::-webkit-scrollbar { display: none; }
 .folder[data-found] > .folder-scroll:not(.folder-found) { visibility: hidden; }
 
 /* ---- the bar: what is scrolled goes under it, and fades there ---- */
-.folder-bar { position: absolute; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--bar); padding: env(safe-area-inset-top, 0px) 12px 0; pointer-events: none; }
+.folder-bar { position: absolute; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--bar); padding: env(safe-area-inset-top, 0px) 16px 0; pointer-events: none; }
 .folder-bar::before { content: ""; position: absolute; inset: 0 0 -14px; z-index: -1; background: linear-gradient(var(--card) 62%, transparent); opacity: 0; transition: opacity 160ms ease-out; }
 .folder:is([data-moved], [data-found]) .folder-bar::before { opacity: 1; }
 .folder-bar > * { pointer-events: auto; }
-.round { position: relative; display: grid; flex-shrink: 0; place-items: center; width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 999px; color: var(--foreground); outline: none;
-  background: color-mix(in srgb, var(--popover) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); box-shadow: 0 4px 16px rgb(0 0 0 / 0.07), 0 1px 2px rgb(0 0 0 / 0.04); transition: scale 150ms ease-out; }
-.round:active { scale: 0.94; }
-.round:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
-.round > svg { width: 22px; height: 22px; }
 /* (The chevron's point is what one sees as its middle.) */
 .round[aria-label="Back"] > svg { width: 25px; height: 25px; margin-left: -2px; }
 .round-none { width: 44px; }

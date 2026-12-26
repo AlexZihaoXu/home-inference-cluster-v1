@@ -14,7 +14,7 @@
 
 /* The page of all of them. Its rows are as wide as the page has room, which is less with one open beside it. */
 .artifact-page { flex: 1; min-height: 0; overflow-y: auto; container-type: inline-size; }
-.artifact-page-in { width: 100%; max-width: 810px; margin-inline: auto; padding: 20px 16px calc(40px + env(safe-area-inset-bottom)); }
+.artifact-page-in { width: 100%; max-width: 810px; margin-inline: auto; padding: calc(var(--head) + 20px) 16px calc(40px + env(safe-area-inset-bottom)); }
 .artifact-page h1 { padding: 0 8px 18px; font-size: 1.75rem; line-height: 1.25; letter-spacing: -0.02em; }
 .artifact-page .artifact-search { margin: 0 8px 14px; }
 .artifact-page .tree-button { min-height: 60px; padding: 8px; }

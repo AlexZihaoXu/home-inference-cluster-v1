@@ -92,7 +92,7 @@ interface Drag {
   side: -1 | 1; part: number; last: { x: number; at: number }; speed: number;
 }
 
-/** What is over the page, on its way out or not. While one is there the browser gives a touch on the page to the page's root. */
+/** What is over the page, on its way out or not. While one is there the browser gives a touch on the page to the page's root, and one where the page isn't yet, on its way back, to what the page is in. */
 const OVER = '[data-slot="sheet-content"], [data-slot="sheet-overlay"], .file-cover';
 
 export function useDrawerSwipe(on: boolean, open: boolean, setOpen: (open: boolean) => void): void {
@@ -134,7 +134,7 @@ export function useDrawerSwipe(on: boolean, open: boolean, setOpen: (open: boole
       }
       if (e.touches.length !== 1) return;
       const t = e.touches[0]!, el = e.target instanceof Element ? e.target : null, from = place();
-      if (!el || !(el === root || el === document.body || el.closest(OVER) || (from === 0 && el.closest("[data-app]:not([inert])")))) return;
+      if (!el || !(el.contains(document.querySelector("[data-app]")) || el.closest(OVER) || (from === 0 && el.closest("[data-app]:not([inert])")))) return;
       const inner = from < 0 || openStack()?.over || (from === 0 && t.clientX > EDGE);
       if (inner && (dragged(el) || selects())) return;
       drag = { id: t.identifier, el, x: t.clientX, y: t.clientY, at: inner ? e.timeStamp : 0, base: from, from, side: from || 1, part: from, last: { x: t.clientX, at: e.timeStamp }, speed: 0 };

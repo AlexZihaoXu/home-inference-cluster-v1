@@ -28,7 +28,7 @@ import { ArtifactsButton, ArtifactsPanel } from "./artifacts/ArtifactsPanel";
 import { CODE_PATH, inArtifacts, type Mode, modeOf } from "./components/ModeSwitch";
 import { setTabTitle } from "./lib/tab-title";
 import { PanelPlace, TopPlace } from "./files/panel-host";
-import { CodePage, SessionHead, sessionOf } from "./remote/CodePage";
+import { CodePage, SessionButtons, SessionHead, sessionOf } from "./remote/CodePage";
 import { useRows } from "./remote/rows";
 import { useOpened, useSeen } from "./notifications/page";
 import type { Row } from "./remote/types";
@@ -176,7 +176,7 @@ function Shell() {
           onEnd={setTop}
         />
         {bootError && (
-          <div className="mx-auto mt-2 rounded-lg bg-destructive/8 px-3 py-2 text-destructive">Can't reach the server: {bootError}</div>
+          <div className="mx-auto mt-[calc(var(--head)+0.5rem)] rounded-lg bg-destructive/8 px-3 py-2 text-destructive">Can't reach the server: {bootError}</div>
         )}
         {kept ? <ArtifactsPage /> : mode === "code" ? <CodePage path={path} /> : chatId ? <TopPlace value={top}><ChatPage chatId={chatId} onChat={onChat} /></TopPlace> : <HomePage />}
       </main>
@@ -184,6 +184,7 @@ function Shell() {
       </PanelPlace>
       <InlineCodeCopy />
     </div>
+    {mobile && drawer && <div className="clock-colour" aria-hidden />}
     <SettingsLayer />
     <AppDialogs />
     <LinkDialogHost />
@@ -215,77 +216,83 @@ function TopBar({
   const { navigate, incognito, setIncognito, boot } = useApp();
   const minutes = Math.round((boot?.incognitoTtlS ?? 600) / 60);
   const code = mode === "code";
+  const sidebar = <PanelLeftIcon />;
+  const newChat = !code && (inChat || !mobile) && (
+    <IconButton label="New chat" onClick={() => navigate("/")}>
+      <SquarePenIcon />
+    </IconButton>
+  );
   return (
-    // Sticky and with a colour, though nothing scrolls under it: without such a bar at the top iOS 26 blurs an installed app's upper edge, with its buttons.
-    <header className="sticky top-0 flex h-14 shrink-0 items-center gap-1 bg-background px-2 md:pr-3">
-      {/* On a desktop these two slide in as the sidebar slides out; hidden, they take no room (nor the row's gap). */}
-      <div
-        inert={!showSidebarButton}
-        className={cn(
-          "flex shrink-0 gap-1 [overflow-clip-margin:4px] overflow-clip", // the margin keeps focus rings whole
-          !mobile && "slide-buttons",
-          !mobile && (showSidebarButton ? (code ? "w-9 opacity-100" : "w-19 opacity-100") : "-mr-1 w-0 opacity-0"),
+    // On a phone its buttons float, and what is scrolled goes under them (index.css, .top-bar).
+    <header className="top-bar">
+      <div className="top-bar-in">
+        {/* On a desktop these two slide in as the sidebar slides out; hidden, they take no room (nor the row's gap). */}
+        <div
+          inert={!showSidebarButton}
+          className={cn(
+            "flex shrink-0 gap-1",
+            !mobile && "slide-buttons [overflow-clip-margin:4px] overflow-clip", // the margin keeps focus rings whole
+            !mobile && (showSidebarButton ? (code ? "w-9 opacity-100" : "w-19 opacity-100") : "-mr-1 w-0 opacity-0"),
+          )}
+        >
+          {mobile ? <button type="button" className="round" aria-label="Open sidebar" onClick={onSidebar}>{sidebar}</button> : <IconButton label="Open sidebar" onClick={onSidebar}>{sidebar}</IconButton>}
+          {!mobile && newChat}
+        </div>
+        {chat && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="flex min-w-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-15 font-medium hover:bg-muted data-[state=open]:bg-muted max-md:font-semibold"
+              >
+                <span className="truncate">{chat.title ?? "New chat"}</span>
+                <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-44 rounded-2xl p-1.5">
+              <ChatMenuItems chat={chat} />
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
-      >
-        <IconButton label="Open sidebar" onClick={onSidebar}>
-          <PanelLeftIcon />
-        </IconButton>
-        {!code && (inChat || !mobile) && (
-          <IconButton label="New chat" onClick={() => navigate("/")}>
-            <SquarePenIcon />
-          </IconButton>
-        )}
+        {code && session ? <SessionHead key={session.id} row={session} /> : <div className="flex-1" />}
+        <div className="top-bar-end">
+          {mobile && newChat}
+          {code && session && <SessionButtons key={session.id} row={session} />}
+          {code || kept ? null : inChat ? (
+            chat?.incognito && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="flex h-9 items-center gap-1.5 rounded-full px-3 text-muted-foreground" tabIndex={0}>
+                    <IncognitoIcon className="size-[18px]" />
+                    {!mobile && "Incognito"}
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Removed after {minutes} minutes without activity</TooltipContent>
+              </Tooltip>
+            )
+          ) : (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-pressed={incognito}
+                  aria-label={incognito ? "Turn off incognito" : "Turn on incognito"}
+                  onClick={() => setIncognito(!incognito)}
+                  className={cn(
+                    "flex size-9 items-center justify-center rounded-full text-foreground/80 hover:bg-muted",
+                    incognito && "bg-foreground text-background hover:bg-foreground/90",
+                  )}
+                >
+                  <IncognitoIcon className="size-[18px]" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{incognito ? "Incognito is on" : "Incognito chat"}</TooltipContent>
+            </Tooltip>
+          )}
+          <div ref={onEnd} className="contents" />
+          <ArtifactsButton />
+        </div>
       </div>
-      {chat && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className="flex min-w-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-15 font-medium hover:bg-muted data-[state=open]:bg-muted"
-            >
-              <span className="truncate">{chat.title ?? "New chat"}</span>
-              <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="min-w-44 rounded-2xl p-1.5">
-            <ChatMenuItems chat={chat} />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-      {code && session ? <SessionHead key={session.id} row={session} /> : <div className="flex-1" />}
-      {code || kept ? null : inChat ? (
-        chat?.incognito && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="flex h-9 items-center gap-1.5 rounded-full px-3 text-muted-foreground" tabIndex={0}>
-                <IncognitoIcon className="size-[18px]" />
-                {!mobile && "Incognito"}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Removed after {minutes} minutes without activity</TooltipContent>
-          </Tooltip>
-        )
-      ) : (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              aria-pressed={incognito}
-              aria-label={incognito ? "Turn off incognito" : "Turn on incognito"}
-              onClick={() => setIncognito(!incognito)}
-              className={cn(
-                "flex size-9 items-center justify-center rounded-full text-foreground/80 hover:bg-muted",
-                incognito && "bg-foreground text-background hover:bg-foreground/90",
-              )}
-            >
-              <IncognitoIcon className="size-[18px]" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{incognito ? "Incognito is on" : "Incognito chat"}</TooltipContent>
-        </Tooltip>
-      )}
-      <div ref={onEnd} className="contents" />
-      <ArtifactsButton />
     </header>
   );
 }
@@ -318,6 +325,7 @@ function NoNode() {
 }
 
 function HomePage() {
+  const mobile = useIsMobile();
   const { incognito, effort, setEffort, navigate, refreshChats, notify, boot } = useApp();
   const minutes = Math.round((boot?.incognitoTtlS ?? 600) / 60);
   const onSend = async (text: string, attachments: string[]) => {
@@ -334,18 +342,22 @@ function HomePage() {
     }
   };
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-3 pb-[12vh] md:px-6">
-      <div className="w-full max-w-[768px]">
-        <h1 className="mb-7 text-center text-[1.75rem] leading-tight tracking-tight">
-          {incognito ? "Incognito chat" : "What can I help with?"}
-        </h1>
-        {incognito && (
-          <p className="-mt-4 mb-6 text-center text-muted-foreground">
-            Not shown in your chats. Removed after {minutes} minutes without activity.
-          </p>
-        )}
+    // On a phone the box to write in is at the bottom, where it is in a chat, and the greeting in the middle of what is left.
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-2 pt-(--head) pb-[max(0.5rem,var(--home))] md:px-6 md:pb-[12vh]">
+      <div className="flex min-h-0 w-full max-w-[768px] flex-col max-md:flex-1">
+        <div className="max-md:m-auto max-md:px-4">
+          <h1 className="text-center text-[1.75rem] leading-tight tracking-tight md:mb-7">
+            {incognito ? "Incognito chat" : "What can I help with?"}
+          </h1>
+          {incognito && (
+            <p className="text-center text-muted-foreground max-md:mt-3 md:-mt-4 md:mb-6">
+              Not shown in your chats. Removed after {minutes} minutes without activity.
+            </p>
+          )}
+          {mobile && boot?.node.none && <NoNode />}
+        </div>
         <Composer onSend={onSend} autoFocus />
-        {boot?.node.none && <NoNode />}
+        {!mobile && boot?.node.none && <NoNode />}
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 // The box for a message to pi, in the look of the chat's (Composer.tsx). It sends while pi works, too.
 
 import { DropHint, ImageTile } from "@/components/Attached";
+import { writes } from "@/components/Composer";
 import { ImagePreview } from "@/components/ImagePreview";
 import { FileChip } from "@/files/FileChip";
 import { FileMenu } from "@/files/FileMenu";
@@ -147,8 +148,9 @@ export function ReplyBox({ id, where, working, off, commands, files: takes, onSe
     onStop().catch(() => setStopping(false));
   };
   const box = (
-    <div className="flex items-end gap-1.5 p-2">
-      <button type="button" onClick={() => (takes ? picker.current?.click() : setAsked(true))} aria-label="Add files" className="flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/80 hover:bg-muted">
+    // On a phone the text has the first line for itself, and the buttons are below it, as in the chat.
+    <div className="flex items-end gap-1.5 p-2 max-md:flex-wrap max-md:gap-2 max-md:p-2.5" onClick={(e) => touch && writes(e, area.current)}>
+      <button type="button" onClick={() => (takes ? picker.current?.click() : setAsked(true))} aria-label="Add files" className="flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/80 hover:bg-muted max-md:mr-auto max-md:bg-muted max-md:text-foreground">
         <PlusIcon className="size-5" strokeWidth={1.75} />
       </button>
       <textarea
@@ -183,7 +185,7 @@ export function ReplyBox({ id, where, working, off, commands, files: takes, onSe
             send();
           }
         }}
-        className="thin-scroll block min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-1.5 text-16 leading-6 outline-none placeholder:text-muted-foreground md:text-15"
+        className="thin-scroll block min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-1.5 text-16 leading-6 outline-none placeholder:text-muted-foreground max-md:order-first max-md:basis-full max-md:pt-1 max-md:pr-1.5 md:text-15"
       />
       {working && (
         <button
@@ -192,7 +194,7 @@ export function ReplyBox({ id, where, working, off, commands, files: takes, onSe
           disabled={stopping || off}
           aria-label="Stop"
           title="Stop what pi is doing"
-          className="remote-in flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85 disabled:opacity-40"
+          className="remote-in flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-85 disabled:opacity-40 max-md:bg-muted max-md:text-foreground"
         >
           <SquareIcon className="size-3.5 fill-current" />
         </button>
@@ -221,7 +223,7 @@ export function ReplyBox({ id, where, working, off, commands, files: takes, onSe
           }}
         />
         {files.length > 0 && (
-          <div className="flex flex-wrap gap-2 px-3 pt-3">
+          <div className="flex flex-wrap gap-2 px-3 pt-3 max-md:px-2.5 max-md:pt-2.5">
             <ImagePreview images={pictures.map((f) => ({ src: f.picture!, alt: "Image to send" }))} at={preview} onAt={setPreview} />
             {files.map((f) => (
               <FileMenu key={f.key} about={{ kind: "waiting", failed: false }} onRemove={() => remove(f)}>

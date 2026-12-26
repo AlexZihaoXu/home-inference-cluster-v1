@@ -351,7 +351,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     <FileActions chatId={chatId} incognito={view?.chat.incognito ?? false} api={filesApi} folders={folders} busy={busy}>
     <div className="flex min-h-0 flex-1 flex-col">
       <Conversation resize={landed === chatId ? "smooth" : "instant"}>
-        <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-6 pb-10 md:px-6">
+        <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-[calc(var(--head)+1.25rem)] pb-10 md:px-6 md:pt-6">
           {view?.messages.map((m, i) => {
             const prev = i > 0 ? view.messages[i - 1]! : null;
             const sep = m.role === "user" && needsSeparator(prev?.createdAt ?? null, m.createdAt);
@@ -387,8 +387,8 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
-      <div className="mx-auto w-full max-w-[810px] px-3 pb-[max(0.75rem,var(--home))] md:px-6">
-        <p className="px-2 pb-2 text-center text-12 text-muted-foreground">AI can make mistakes. Check important info.</p>
+      <div className="mx-auto w-full max-w-[810px] px-2 pb-[max(0.5rem,var(--home))] md:pb-3 md:px-6">
+        <p className="beside-writing px-2 pb-2 text-center text-12 text-muted-foreground">AI can make mistakes. Check important info.</p>
         <Composer onSend={onSend} onStop={onStop} running={busy} autoFocus />
       </div>
       <InTopBar>

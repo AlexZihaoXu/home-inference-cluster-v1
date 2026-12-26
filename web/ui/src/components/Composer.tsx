@@ -8,12 +8,13 @@ import { api, type UploadView } from "@/lib/api";
 import { pastedFiles, useFileDrop } from "@/lib/file-drop";
 import { dropDraft, keepDraft, keptDraft } from "@/lib/draft";
 import { ImageError, maybeImage, prepareImage } from "@/lib/images";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { sessionEnded } from "@/lib/session";
 import { typeToFocus } from "@/lib/type-to-focus";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state";
 import { ArrowUpIcon, LoaderIcon, Maximize2Icon, Minimize2Icon, PlusIcon, SquareIcon } from "lucide-react";
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { DropHint, ImageTile } from "./Attached";
 import { EffortPicker } from "./EffortPicker";
 import { ImagePreview } from "./ImagePreview";
@@ -31,6 +32,11 @@ export interface PendingFile {
 const MAX_FILES = 20;
 const MAX_BYTES = 30 * 1024 * 1024;
 
+/** A tap beside the text and the buttons is meant for the text. */
+export function writes(e: MouseEvent, area: HTMLTextAreaElement | null) {
+  if (e.target instanceof Element && e.currentTarget.contains(e.target) && !e.target.closest("button, a, textarea, input, [role]")) area?.focus({ preventScroll: true });
+}
+
 export const Composer = memo(function Composer({
   onSend, onStop, running, autoFocus, className, placeholder = "Ask anything",
 }: {
@@ -46,6 +52,9 @@ export const Composer = memo(function Composer({
   const [images, setImages] = useState<PendingFile[]>(() => keptDraft()?.images ?? []);
   const [expanded, setExpanded] = useState(false);
   const [multiline, setMultiline] = useState(false);
+  /** On a phone the buttons are always below the text, as in the apps of phones. */
+  const mobile = useIsMobile();
+  const below = mobile || multiline;
   const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const [preview, setPreview] = useState<number | null>(null);
@@ -68,7 +77,7 @@ export const Composer = memo(function Composer({
     if (wraps && wrapAt.current === null) wrapAt.current = text.length;
     if (!wraps && wrapAt.current !== null && text.length < wrapAt.current * 0.9) wrapAt.current = null;
     setMultiline(expanded || text.includes("\n") || wrapAt.current !== null);
-  }, [text, expanded, multiline]);
+  }, [text, expanded, multiline, mobile]);
 
   useEffect(() => {
     if (autoFocus && !touch) area.current?.focus({ preventScroll: true });
@@ -222,7 +231,7 @@ export const Composer = memo(function Composer({
       type="button"
       onClick={() => fileInput.current?.click()}
       aria-label="Add files"
-      className="flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/80 hover:bg-muted"
+      className="flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/80 hover:bg-muted max-md:bg-muted max-md:text-foreground"
     >
       <PlusIcon className="size-5" strokeWidth={1.75} />
     </button>
@@ -235,6 +244,7 @@ export const Composer = memo(function Composer({
         dragged && "border-primary",
         className,
       )}
+      onClick={(e) => mobile && writes(e, area.current)}
     >
       <input
         ref={fileInput}
@@ -248,7 +258,7 @@ export const Composer = memo(function Composer({
       />
       {dragged && <DropHint main={area.current?.closest("main") ?? null} />}
       {images.length > 0 && (
-        <div className="flex flex-wrap gap-2 px-3 pt-3">
+        <div className="flex flex-wrap gap-2 px-3 pt-3 max-md:px-2.5 max-md:pt-2.5">
           <ImagePreview images={pictures.map((i) => ({ src: i.preview, alt: "Image to send" }))} at={preview} onAt={setPreview} />
           {images.map((img) => img.file ? (
             <FileMenu key={img.key} about={{ kind: "waiting", failed: canRetry(img) }} onRetry={() => again(img)} onRemove={() => remove(img)}><FileChip
@@ -268,9 +278,9 @@ export const Composer = memo(function Composer({
           {secret.length === 1 ? `${secret[0]} looks` : `${secret.join(" and ")} look`} as if there are passwords or keys inside. The model will read them.
         </p>
       )}
-      <div className={cn("flex items-center gap-1 p-2", multiline && "flex-col items-stretch gap-0")}>
-        {!multiline && plusButton}
-        <div className={cn("relative flex min-w-0 flex-1", multiline && "px-2 pt-1")}>
+      <div className={cn("flex items-center gap-1 p-2", below && "flex-col items-stretch gap-0", "max-md:p-2.5")}>
+        {!below && plusButton}
+        <div className={cn("relative flex min-w-0 flex-1", multiline && "md:px-2 md:pt-1")}>
           {/* One line is as tall as the buttons (py-1.5 + leading-6 = h-9 in rem), so the row stays centred. */}
           <textarea
             ref={area}
@@ -294,6 +304,7 @@ export const Composer = memo(function Composer({
             className={cn(
               "thin-scroll block max-h-[60vh] min-h-9 w-full resize-none bg-transparent px-1.5 py-1.5 text-15 leading-6 outline-none placeholder:text-muted-foreground",
               multiline && "pr-9",
+              "max-md:pt-1 max-md:pl-1 max-md:text-16",
               expanded && "min-h-[40vh]",
             )}
           />
@@ -308,11 +319,12 @@ export const Composer = memo(function Composer({
             </button>
           )}
         </div>
-        {multiline ? (
-          <div className="flex items-center gap-1 pt-1">
+        {below ? (
+          <div className="flex items-center gap-1 pt-1 max-md:gap-2 max-md:pt-2">
             {plusButton}
+            {mobile && <EffortPicker below />}
             <div className="flex-1" />
-            <EffortPicker />
+            {!mobile && <EffortPicker />}
             {sendButton}
           </div>
         ) : (

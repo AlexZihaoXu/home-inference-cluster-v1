@@ -424,6 +424,37 @@
   .slide-width, .slide-buttons { transition: none; }
 }
 
+/* The bar at the top. On a phone its buttons float on what is scrolled, which fades there (files/browser/Folder.tsx has the same), and --head is the room that a page leaves for it. */
+:root { --head: 0px; --bar-phone: 52px; }
+.top-bar { flex-shrink: 0; }
+.top-bar-in { display: flex; align-items: center; gap: 4px; height: 56px; padding-inline: 8px 12px; }
+.top-bar-end { display: flex; flex-shrink: 0; align-items: center; gap: 4px; }
+/* A round button that floats, and several in one. */
+.round { position: relative; display: grid; flex-shrink: 0; place-items: center; width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 999px; color: var(--foreground); outline: none;
+  background: color-mix(in srgb, var(--popover) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); box-shadow: 0 4px 16px rgb(0 0 0 / 0.07), 0 1px 2px rgb(0 0 0 / 0.04); transition: scale 150ms ease-out; }
+.round:active { scale: 0.94; }
+.round:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.round > svg { width: 22px; height: 22px; }
+@media (max-width: 767px) {
+  [data-app] main { --head: var(--bar-phone); }
+  /* Sticky, wide, more than 10 px high and with a colour: such a bar tells iOS 26 which colour goes behind the clock. Without one it blurs an installed app's upper edge. */
+  .top-bar { position: sticky; top: 0; z-index: 10; height: 12px; margin-bottom: -12px; background: var(--background); }
+  .top-bar-in { position: absolute; inset: 0 0 auto; gap: 2px; height: var(--bar-phone); padding-inline: 16px; pointer-events: none; }
+  .top-bar-in::before { content: ""; position: absolute; inset: 0 0 -20px; z-index: -1; background: linear-gradient(var(--background) 45%, transparent); }
+  .top-bar-in > * { pointer-events: auto; }
+  .top-bar .round > svg { width: 20px; height: 20px; }
+  .top-bar-end { gap: 0; height: 44px; padding-inline: 3px; border: 1px solid var(--border); border-radius: 999px;
+    background: color-mix(in srgb, var(--popover) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); box-shadow: 0 4px 16px rgb(0 0 0 / 0.07), 0 1px 2px rgb(0 0 0 / 0.04); }
+  .top-bar-end:not(:has(button, [tabindex])) { display: none; }
+  .top-bar-end button { min-width: 42px; height: 36px; border-radius: 999px; }
+  .top-bar-end svg:not([class*="size-3"]) { width: 20px; height: 20px; }
+  /* While one writes, there is only the box to write in. */
+  [data-keyboard] .beside-writing { display: none; }
+  /* With the drawer open the page's bar is out of the way, and iOS would keep its colour behind the clock: of what is as narrow as the drawer it takes none. This has the drawer's
+     colour for it to find, and nobody sees it. (From an opacity of 0.1 on it counts.) */
+  .clock-colour { position: fixed; inset: 0 0 auto; z-index: 33; height: 12px; background: var(--sidebar); opacity: 0.12; pointer-events: none; }
+}
+
 /* The drawer on a phone lies still under the page, and the page moves off it, with all that is on it: as in apps for iOS, off at once and softly to its place.
    Three things take part: the page ([data-app]), the sheet with the chats, and its overlay, which lies on the page, goes with it, and closes the drawer when tapped.
    What the buttons at the right open (files/panel-host.tsx) lies under it in the same way, over the whole screen, and the page goes off to the left (data-cover).

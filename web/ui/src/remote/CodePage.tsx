@@ -27,7 +27,7 @@ export function CodePage({ path }: { path: string }) {
   if (!rows) return null;
   if (id && opened.current === id) return <SessionPage key={id} id={id} row={row} next={rows.find((r) => r.live && r.after === id)?.id ?? null} />;
   if (id) return <NotHere row={row} />;
-  if (!rows.length) return <div className="min-h-0 flex-1 overflow-y-auto"><div className="flex min-h-full items-center justify-center px-6 pt-4 pb-[12vh]"><HowToBegin /></div></div>;
+  if (!rows.length) return <div className="min-h-0 flex-1 overflow-y-auto"><div className="flex min-h-full items-center justify-center px-6 pt-[calc(var(--head)+1rem)] pb-[12vh]"><HowToBegin /></div></div>;
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[12vh] text-center">
       <Face mood={rows.some((r) => r.live) ? "awake" : "asleep"} className="mb-5 size-[72px]" />
@@ -57,21 +57,24 @@ function NotHere({ row }: { row: Row | null }) {
 
 /** The session's name and where it runs, for the top bar, and what else can be opened. */
 export function SessionHead({ row }: { row: Row }) {
+  return (
+    <div className="min-w-0 flex-1 px-2.5 max-md:pr-3 md:px-2">
+      <h1 className="truncate text-15 leading-5 font-medium max-md:font-semibold" title={row.name}>{row.name}</h1>
+      <p className="flex min-w-0 text-13 leading-l18 text-muted-foreground" title={`${row.folder} on ${row.device.name}`}>
+        <span className="min-w-0 truncate">{row.folder}</span>
+        <span className="max-w-[60%] shrink-0 truncate whitespace-pre">{row.folder ? " on " : ""}{row.device.name}</span>
+      </p>
+    </div>
+  );
+}
+
+export function SessionButtons({ row }: { row: Row }) {
   const panel = usePanel(row.id);
   const running = panel.running ?? row.running ?? 0;
   return (
     <>
-      <div className="min-w-0 flex-1 px-2.5 md:px-2">
-        <h1 className="truncate text-15 leading-5 font-medium" title={row.name}>{row.name}</h1>
-        <p className="flex min-w-0 text-13 leading-l18 text-muted-foreground" title={`${row.folder} on ${row.device.name}`}>
-          <span className="min-w-0 truncate">{row.folder}</span>
-          <span className="max-w-[60%] shrink-0 truncate whitespace-pre">{row.folder ? " on " : ""}{row.device.name}</span>
-        </p>
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
         <PanelButton label={ACTIVITIES} there={row.live && (panel.commands || panel.helpers || panel.jobs || running > 0)} open={panel.open === "commands"} mark={running} icon={<StackIcon className="size-[18px] shrink-0" />} onClick={() => togglePanel(row.id, "commands")} />
         <PanelButton label="Files" there={row.live} open={panel.open === "files"} icon={<FolderIcon className="size-[18px] shrink-0" aria-hidden />} onClick={() => togglePanel(row.id, "files")} />
-      </div>
     </>
   );
 }

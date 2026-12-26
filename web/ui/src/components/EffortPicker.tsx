@@ -17,7 +17,8 @@ const stopAt = (i: number, n: number) => (n > 1 ? `calc(0.875rem + (100% - 1.75r
  * the last stop and shows as a sliver beside the knob. The bar is 2px shorter than the slider on each side. */
 const fillRight = (i: number, n: number) => (n > 1 ? `calc(0.875rem - 2px + (100% + 4px - 1.75rem) * ${1 - i / (n - 1)})` : "50%");
 
-export function EffortPicker({ className }: { className?: string }) {
+/** `below`: on a phone, beside the plus and with a ground like it. */
+export function EffortPicker({ below = false }: { below?: boolean }) {
   const { boot, effort, setEffort } = useApp();
   // The knob glides only when the reader moves it: on opening, Radix places it in two steps, which would
   // show as a slide from the left.
@@ -38,16 +39,16 @@ export function EffortPicker({ className }: { className?: string }) {
           type="button"
           className={cn(
             "group/effort flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground",
-            className,
+            below && "bg-muted text-foreground",
           )}
           aria-label={`Effort: ${current.label}`}
         >
           <BrainIcon className="size-4" strokeWidth={1.75} aria-hidden />
           {current.label}
-          <ChevronDownIcon className="size-3.5 transition-transform duration-200 group-data-[state=open]/effort:rotate-180" aria-hidden />
+          {!below && <ChevronDownIcon className="size-3.5 transition-transform duration-200 group-data-[state=open]/effort:rotate-180" aria-hidden />}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={10} className="w-[272px] rounded-3xl px-5 pt-4 pb-3.5">
+      <PopoverContent align={below ? "start" : "end"} sideOffset={10} className="w-[272px] rounded-3xl px-5 pt-4 pb-3.5">
         <div className="mb-3 text-center" aria-live="polite">
           <div className="text-15 leading-5 font-semibold">{current.label}</div>
           <div className="text-13 leading-5 text-muted-foreground">{describeEffort(current.id, current.id === boot?.node.effort.default)}</div>
