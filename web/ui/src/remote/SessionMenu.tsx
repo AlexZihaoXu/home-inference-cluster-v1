@@ -92,7 +92,7 @@ function RenameSession({ row, onOpenChange }: { row: Row; onOpenChange: (open: b
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing) save();
           }}
-          className="h-10 text-[15px] md:text-[15px]"
+          className="h-10 text-15 md:text-15"
         />
         <DialogFooter>
           <Button variant="outline" className="rounded-full" onClick={() => onOpenChange(false)}>

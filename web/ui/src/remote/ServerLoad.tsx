@@ -51,19 +51,15 @@ export function ServerLoad({ server }: { server: Load }) {
   if (state === "starting") return <span className="remote-server text-(--wg-warn)">Model starting</span>;
   if (state !== "ready") return null;
   const waiting = server.waiting ?? 0;
+  const bars = slots !== null && requests !== null ? slotBars(slots, requests, waiting) : []; // Too many slots for bars: their number
   return (
     <span className="remote-server">
-      {speed !== null && <span data-part="speed" title="How fast one reply is written at the moment"><Gliding n={speed} unit=" tok/s" /></span>}
-      {watts !== null && <span data-part="watts" title="What the server draws from the wall"><Gliding n={watts} unit=" W" /></span>}
-      {temp !== null && <span data-part="temp" data-heat={heatOf(temp)} title="Hottest part of the graphics card"><Gliding n={temp} unit="°C" /></span>}
+      {speed !== null && <span data-part="speed"><Gliding n={speed} unit=" tok/s" /></span>}
+      {watts !== null && <span data-part="watts"><Gliding n={watts} unit=" W" /></span>}
+      {temp !== null && <span data-part="temp" data-heat={heatOf(temp)}><Gliding n={temp} unit="°C" /></span>}
       {slots !== null && requests !== null && (
-        <span className="flex items-center gap-1.5" role="img" aria-label={slotWords(slots, requests, waiting)} title={slotWords(slots, requests, waiting)}>
-          <span className="remote-slots">{slotBars(slots, requests, waiting).map((tone, i) => <i key={i} data-tone={tone} />)}</span>
-          <span>
-            {requests}/{slots}
-            <span data-part="slots"> slots</span>
-            {waiting > 0 && <span data-part="slicing"> (time slicing)</span>}
-          </span>
+        <span className="remote-slots" role="img" aria-label={slotWords(slots, requests, waiting)}>
+          {bars.length ? bars.map((tone, i) => <i key={i} data-tone={tone} />) : `${requests}/${slots}`}
         </span>
       )}
     </span>

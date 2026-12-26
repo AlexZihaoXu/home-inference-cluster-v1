@@ -65,7 +65,7 @@ export function LiveStats({ run, waits }: { run: LiveRun | null; waits: boolean 
   }, []);
   // The parts in the order of PARTS.
   return (
-    <div className="live-stats flex min-h-7 min-w-0 items-center text-[12px] text-muted-foreground" aria-hidden>
+    <div className="live-stats flex min-h-7 min-w-0 items-center text-12 text-muted-foreground" aria-hidden>
       <div ref={line} className="reply-stats">
         <span hidden className="inline-flex items-center gap-1.5">
           <HourglassIcon className="size-3.5 shrink-0" />

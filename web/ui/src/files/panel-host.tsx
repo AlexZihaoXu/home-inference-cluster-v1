@@ -175,7 +175,7 @@ function Tabbed({ deep, children }: { deep: boolean; children: ReactNode }) {
             <button key={t.label} type="button" aria-current={t.open ? "page" : undefined} onClick={() => !t.open && t.toggle()}>
               <span className="flex h-5 items-center gap-1.5 [&_svg]:size-5" aria-hidden>
                 {t.icon}
-                {t.mark > 0 && <span className="text-[13px] tabular-nums">{t.mark}</span>}
+                {t.mark > 0 && <span className="text-13 tabular-nums">{t.mark}</span>}
               </span>
               <span>{t.label}</span>
             </button>

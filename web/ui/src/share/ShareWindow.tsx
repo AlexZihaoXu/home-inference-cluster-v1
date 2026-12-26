@@ -121,7 +121,7 @@ function Choices({ of, share, publicLinks, onShare, onStale }: ShareWindowProps)
       </Fold>
       <Fold open={!!share}>{it && <Turn title="Turn off after 24 hours" text={it.until === null ? "It stays until you turn it off" : `The link works until ${untilLabel(it.until)}`} on={it.until !== null} onChange={(to) => act(async () => (await shares.change(it.id, { hours: to ? 24 : null })).share)} />}</Fold>
       <Fold open={!!share}>{it && <LinkBox url={linkOf(it)} />}</Fold>
-      {error && <p role="alert" className="pt-3 text-[13px] leading-[18px] text-destructive">{error}</p>}
+      {error && <p role="alert" className="pt-3 text-13 leading-l18 text-destructive">{error}</p>}
     </div>
   );
 }
@@ -135,8 +135,8 @@ function Turn({ title, text, on: is, onChange }: { title: string; text: string; 
   return (
     <div className="share-stay">
       <div className="min-w-0">
-        <div id={id} className="text-[14px] leading-5 font-medium">{title}</div>
-        <div className="text-[13px] leading-[18px] text-muted-foreground">{text}</div>
+        <div id={id} className="text-14 leading-5 font-medium">{title}</div>
+        <div className="text-13 leading-l18 text-muted-foreground">{text}</div>
       </div>
       <Switch.Root
         className="wg-switch" checked={on} aria-labelledby={id}
@@ -165,8 +165,8 @@ function Choice({ on, Icon, title, text, disabled, onClick }: { on: boolean; Ico
     <button type="button" className="share-choice" aria-pressed={on} disabled={disabled} onClick={onClick}>
       <span className="share-choice-icon"><Icon className="size-[18px]" strokeWidth={1.75} aria-hidden /></span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[14px] leading-5 font-medium">{title}</span>
-        <span className="block text-[13px] leading-[18px] text-muted-foreground">{text}</span>
+        <span className="block text-14 leading-5 font-medium">{title}</span>
+        <span className="block text-13 leading-l18 text-muted-foreground">{text}</span>
       </span>
       <CheckIcon className={cn("size-[18px] shrink-0 transition-opacity duration-150", !on && "opacity-0")} aria-hidden />
     </button>
@@ -287,15 +287,15 @@ function People({ share, onShare, onStale }: { share: Share; onShare: (s: Share)
             {found.map((p, i) => (
               // On the press: a click would come after the field has lost the focus, and the list with it.
               <button key={p.id} type="button" tabIndex={-1} className={cn("block w-full rounded-[10px] px-2.5 py-1.5 text-left", i === pick && "bg-accent")} onPointerMove={() => setActive(i)} onPointerDown={(e) => { e.preventDefault(); void add(p.email); }}>
-                <span className="block truncate text-[14px] leading-5">{p.name}</span>
-                <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">{p.email}</span>
+                <span className="block truncate text-14 leading-5">{p.name}</span>
+                <span className="block truncate text-13 leading-l18 text-muted-foreground">{p.email}</span>
               </button>
             ))}
           </PopoverContent>
         </Popover>
         <Button type="submit" variant="outline" className="h-10 rounded-full px-4" disabled={busy || !text.trim()}>Add</Button>
       </form>
-      <p id="share-people-note" role={error ? "alert" : undefined} className={cn("mt-1.5 text-[13px] leading-[18px]", error ? "text-destructive" : "text-muted-foreground", listed && "invisible")}>
+      <p id="share-people-note" role={error ? "alert" : undefined} className={cn("mt-1.5 text-13 leading-l18", error ? "text-destructive" : "text-muted-foreground", listed && "invisible")}>
         {error ?? (admin ? "People with an account here." : "The address they sign in with here.")}
       </p>
       {share.people.length > 0 && (
@@ -306,8 +306,8 @@ function People({ share, onShare, onStale }: { share: Share; onShare: (s: Share)
               return (
                 <li key={p.id} className="share-person">
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] leading-5" title={p.email}>{who?.name ?? p.email}</span>
-                    {(who || known) && <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">{who ? (who.disabled ? `${p.email}, disabled` : p.email) : "No account with this address yet"}</span>}
+                    <span className="block truncate text-14 leading-5" title={p.email}>{who?.name ?? p.email}</span>
+                    {(who || known) && <span className="block truncate text-13 leading-l18 text-muted-foreground">{who ? (who.disabled ? `${p.email}, disabled` : p.email) : "No account with this address yet"}</span>}
                   </span>
                   <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={`Remove ${who?.name ?? p.email}`} onClick={() => void remove(p.id)}>
                     <XIcon />

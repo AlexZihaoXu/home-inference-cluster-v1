@@ -48,9 +48,9 @@ export function useForm(send: (values: Record<string, string>) => Promise<unknow
 }
 
 /** 16 px on a phone: iOS zooms into smaller fields. */
-export const FIELD = "h-11 rounded-xl bg-card px-3.5 text-[16px] shadow-none md:text-[15px]";
+export const FIELD = "h-11 rounded-xl bg-card px-3.5 text-16 shadow-none md:text-15";
 
-const AREA = "block w-full resize-none rounded-xl border border-input bg-card px-3.5 py-2.5 text-[16px] leading-6 transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 md:text-[15px]";
+const AREA = "block w-full resize-none rounded-xl border border-input bg-card px-3.5 py-2.5 text-16 leading-6 transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 md:text-15";
 
 interface FieldProps extends ComponentProps<"input"> {
   label: string;
@@ -67,7 +67,7 @@ function Labelled({ id, label, error, hint, children }: { id: string; label: str
       </label>
       {children}
       {(error || hint) && (
-        <p id={`${id}-note`} role={error ? "alert" : undefined} className={cn("mt-1.5 text-[13px] leading-[18px]", error ? "text-destructive" : "text-muted-foreground")}>
+        <p id={`${id}-note`} role={error ? "alert" : undefined} className={cn("mt-1.5 text-13 leading-l18", error ? "text-destructive" : "text-muted-foreground")}>
           {error || hint}
         </p>
       )}
@@ -128,7 +128,7 @@ export function PasswordField({ label, error, hint, className, ...props }: Field
 export function FormError({ children }: { children?: string }) {
   if (!children) return null;
   return (
-    <p role="alert" className="text-[13px] leading-[18px] text-destructive">
+    <p role="alert" className="text-13 leading-l18 text-destructive">
       {children}
     </p>
   );

@@ -28,7 +28,7 @@ export function Head({ title, children, action }: { title: string; children?: Re
 
 /** A quiet word beside a name. */
 export const Tag = ({ children }: { children: ReactNode }) => (
-  <span className="shrink-0 rounded-full bg-muted px-2 text-[12px] leading-5 font-medium text-muted-foreground">{children}</span>
+  <span className="shrink-0 rounded-full bg-muted px-2 text-12 leading-5 font-medium text-muted-foreground">{children}</span>
 );
 
 /** A link of the app: it can be opened in a new tab, and a normal click stays on the page. */

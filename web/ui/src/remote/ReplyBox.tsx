@@ -183,7 +183,7 @@ export function ReplyBox({ id, where, working, off, commands, files: takes, onSe
             send();
           }
         }}
-        className="thin-scroll block min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-1.5 text-[16px] leading-6 outline-none placeholder:text-muted-foreground md:text-[15px]"
+        className="thin-scroll block min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-1.5 text-16 leading-6 outline-none placeholder:text-muted-foreground md:text-15"
       />
       {working && (
         <button
@@ -234,11 +234,11 @@ export function ReplyBox({ id, where, working, off, commands, files: takes, onSe
         )}
         {box}
       </div>
-      {asked && !takes && <p role="status" className="remote-in px-2 pt-2 text-[13px] leading-5 text-pretty text-muted-foreground">To send images and other files from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /reload in pi.</p>}
-      {commands === null && text.startsWith("/") && <p className="remote-late px-2 pt-2 text-[13px] leading-5 text-pretty text-muted-foreground">To use pi's commands from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /reload in pi.</p>}
+      {asked && !takes && <p role="status" className="remote-in px-2 pt-2 text-13 leading-5 text-pretty text-muted-foreground">To send images and other files from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /reload in pi.</p>}
+      {commands === null && text.startsWith("/") && <p className="remote-late px-2 pt-2 text-13 leading-5 text-pretty text-muted-foreground">To use pi's commands from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /reload in pi.</p>}
       <TooLong by={over} />
     </div>
   );
 }
 
-export const TooLong = ({ by }: { by: number }) => by > 0 && <p role="alert" className="px-2 pt-2 text-[13px] leading-5 text-destructive">Too long by {by.toLocaleString("en-US")} {by === 1 ? "character" : "characters"}. A message can have {MOST.toLocaleString("en-US")}.</p>;
+export const TooLong = ({ by }: { by: number }) => by > 0 && <p role="alert" className="px-2 pt-2 text-13 leading-5 text-destructive">Too long by {by.toLocaleString("en-US")} {by === 1 ? "character" : "characters"}. A message can have {MOST.toLocaleString("en-US")}.</p>;

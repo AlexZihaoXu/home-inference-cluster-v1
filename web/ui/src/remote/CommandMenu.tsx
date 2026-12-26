@@ -26,13 +26,13 @@ export function CommandMenu({ id, choices, active, onActive, onPick }: { id: str
             aria-selected={i === active}
             onPointerMove={() => i !== active && onActive(i)}
             onClick={() => onPick(c)}
-            className={cn("flex cursor-pointer items-baseline gap-3 rounded-lg px-2.5 py-2 text-[14px] leading-5", i === active && "bg-accent text-accent-foreground")}
+            className={cn("flex cursor-pointer items-baseline gap-3 rounded-lg px-2.5 py-2 text-14 leading-5", i === active && "bg-accent text-accent-foreground")}
           >
             <span className="max-w-[60%] shrink-0 truncate">
               {c.title}
               {c.takes && <span className="text-muted-foreground max-sm:hidden"> &lt;{c.takes}&gt;</span>}
             </span>
-            <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground" title={c.about || undefined}>{c.about}</span>
+            <span className="min-w-0 flex-1 truncate text-13 text-muted-foreground" title={c.about || undefined}>{c.about}</span>
             {c.now && <CheckIcon className="size-4 shrink-0 self-center" aria-label="In use" />}
           </div>
         ))}

@@ -145,7 +145,7 @@ export function EngineOptions({ settings: s, machine, onSave, onRestart }: {
       ))}
       {groups.filter((g) => g.id === "advanced").map((g) => (
         <Collapsible key={g.id} open={more} onOpenChange={setMore} className="border-t">
-          <CollapsibleTrigger className="group/more flex h-12 w-full items-center gap-1.5 rounded-lg text-left text-[13px] font-semibold text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <CollapsibleTrigger className="group/more flex h-12 w-full items-center gap-1.5 rounded-lg text-left text-13 font-semibold text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
             {g.title}
             <ChevronDownIcon className="fold-chevron size-4 group-data-[state=open]/more:rotate-180" aria-hidden />
           </CollapsibleTrigger>
@@ -188,7 +188,7 @@ function Option({ name, option: o, value, active, saved, changed, error, onChang
           <span id={`${id}-title`}>{words.title}</span>
           {words.title !== name && <code>{name}</code>}
         </h4>
-        <p id={`${id}-text`} className="mt-0.5 text-[13px] leading-[18px] text-pretty text-muted-foreground">{words.text}</p>
+        <p id={`${id}-text`} className="mt-0.5 text-13 leading-l18 text-pretty text-muted-foreground">{words.text}</p>
       </div>
       <div className="node-control">
         {isSwitch ? (
@@ -210,7 +210,7 @@ function Option({ name, option: o, value, active, saved, changed, error, onChang
               onChange={(e) => onChange(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && changed && onChange(textOf(saved, o))}
             />
-            {words.unit && <span className="text-[14px]">{words.unit}</span>}
+            {words.unit && <span className="text-14">{words.unit}</span>}
           </label>
         )}
         {/* All but switches always have this line, so that nothing moves when it says something else. */}
@@ -259,7 +259,7 @@ function Sizes({ settings: s, saved, typed, changed, memory, errors, onChange }:
                   onChange={(e) => onChange(typed.with(i, e.target.value))}
                   onBlur={() => numbers[i] !== null && count(numbers[i]!) !== v && onChange(typed.with(i, count(numbers[i]!)))}
                 />
-                <span className="text-[14px]">tokens</span>
+                <span className="text-14">tokens</span>
               </span>
               <Button type="button" variant="ghost" size="icon" className="size-9 rounded-full text-muted-foreground" aria-label={`Remove slot ${i + 1}`} title="Remove" disabled={typed.length === 1} onClick={() => {
                 onChange(typed.toSpliced(i, 1));
@@ -312,7 +312,7 @@ export function Choice<T extends string | number>({ value, values, label, onChan
       <DropdownMenuContent align="end" className="min-w-(--radix-dropdown-menu-trigger-width) rounded-2xl p-1.5">
         <Menu.RadioGroup value={String(value)} onValueChange={(v) => onChange(values.find((x) => String(x) === v)!)}>
           {values.map((v) => (
-            <Menu.RadioItem key={v} value={String(v)} className="flex h-9 cursor-pointer items-center gap-4 rounded-lg px-2.5 text-[14px] outline-none select-none focus:bg-accent">
+            <Menu.RadioItem key={v} value={String(v)} className="flex h-9 cursor-pointer items-center gap-4 rounded-lg px-2.5 text-14 outline-none select-none focus:bg-accent">
               <span className="flex-1 truncate">{label(v)}</span>
               <Menu.ItemIndicator><CheckIcon className="size-4" /></Menu.ItemIndicator>
             </Menu.RadioItem>

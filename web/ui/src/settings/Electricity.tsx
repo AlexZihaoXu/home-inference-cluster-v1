@@ -202,7 +202,7 @@ const Value = ({ children }: { children: ReactNode }) => <span className="shrink
 /** The error of a field, if it has one, on a line of its own. */
 function At({ field }: { field: string }) {
   const { wrong, id } = useContext(WrongContext);
-  return wrong?.field === field ? <span id={id} role="alert" className="block text-[13px] leading-[18px] text-destructive">{wrong.text}</span> : null;
+  return wrong?.field === field ? <span id={id} role="alert" className="block text-13 leading-l18 text-destructive">{wrong.text}</span> : null;
 }
 
 function Field({ field, value, onChange, unit, type, label, labelledBy, className, disabled }: {
@@ -269,7 +269,7 @@ function Sheet({ sheet: s, path, weekend, onWeekend, onChange, onRemove }: { she
         ) : (
           <span className="text-sm leading-8 font-medium">Every day</span>
         )}
-        <label className="flex min-h-8 items-center justify-between gap-2.5 text-[13px] text-muted-foreground">
+        <label className="flex min-h-8 items-center justify-between gap-2.5 text-13 text-muted-foreground">
           <span id={`${id}-apart`}>Other prices on weekends</span>
           <Switch.Root checked={s.apart} onCheckedChange={(on) => (onChange(setApart(s, on)), onWeekend(on))} aria-labelledby={`${id}-apart`} className="wg-switch">
             <Switch.Thumb className="wg-switch-thumb" />
@@ -280,13 +280,13 @@ function Sheet({ sheet: s, path, weekend, onWeekend, onChange, onRemove }: { she
         <Pieces list={s[which]} path={`${path}.${which}`} onChange={(l) => onChange({ ...s, [which]: l })} />
         <figure className="min-w-0">
           {last.current && <DayPrice steps={last.current} />}
-          <figcaption className="mt-1 text-center text-[13px] leading-[18px] text-muted-foreground">{last.current ? "A kWh with everything in it" : ""}</figcaption>
+          <figcaption className="mt-1 text-center text-13 leading-l18 text-muted-foreground">{last.current ? "A kWh with everything in it" : ""}</figcaption>
         </figure>
       </div>
       <div className="set-sheet-extras">
         {EXTRA_FIELDS.map((x) => (
           <div key={x.id} className="min-w-0">
-            <span id={`${id}-${x.id}`} className="mb-1 block truncate text-[13px] leading-[18px] text-muted-foreground">{x.name}</span>
+            <span id={`${id}-${x.id}`} className="mb-1 block truncate text-13 leading-l18 text-muted-foreground">{x.name}</span>
             <Field field={`${path}.${x.id}`} value={s[x.id]} onChange={(v) => onChange({ ...s, [x.id]: v })} unit={x.unit} labelledBy={`${id}-${x.id}`} />
           </div>
         ))}
@@ -368,7 +368,7 @@ function Machine({ values, open, onOpen, onChange }: { values: PlanDraft["machin
       <CollapsibleTrigger className="group/machine flex w-full items-center justify-between gap-4 rounded-lg py-[14px] text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
         <span className="min-w-0">
           <span className="block text-sm leading-5 font-medium">The machine</span>
-          <span className="mt-0.5 block text-[13px] leading-[18px] text-muted-foreground">What no node measures, as an estimate. Changes count from now on, not for the past.</span>
+          <span className="mt-0.5 block text-13 leading-l18 text-muted-foreground">What no node measures, as an estimate. Changes count from now on, not for the past.</span>
         </span>
         <ChevronDownIcon className="fold-chevron size-4 shrink-0 text-muted-foreground group-data-[state=open]/machine:rotate-180" aria-hidden />
       </CollapsibleTrigger>

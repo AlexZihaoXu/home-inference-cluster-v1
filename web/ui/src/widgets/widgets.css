@@ -27,13 +27,13 @@
 .wg-card { border: 1px solid var(--border); border-radius: 16px; background: var(--card); padding: 16px; }
 .wg-card, .wg-plain, .wg-tab, .wg-section, .wg-cell { display: flex; flex-direction: column; gap: 14px; }
 .wg-card > *, .wg-plain > *, .wg-tab > *, .wg-section > *, .wg-cell > * { min-width: 0; margin: 0; }
-.wg-title { font-size: 15px; line-height: 1.4; font-weight: 600; margin: 0; }
+.wg-title { font-size: var(--fs-15); line-height: 1.4; font-weight: 600; margin: 0; }
 .wg-group { margin-bottom: 10px; }
-.wg-caps { font-size: 13px; line-height: 1.4; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted-foreground); margin: 0; }
-.wg-label { font-size: 14px; line-height: 1.45; color: var(--muted-foreground); }
-.wg-sub { font-size: 13px; line-height: 1.45; color: var(--muted-foreground); font-weight: 400; }
-.wg-name { font-size: 15px; line-height: 1.45; font-weight: 500; overflow-wrap: anywhere; }
-.wg-value { font-size: 15px; line-height: 1.45; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.wg-caps { font-size: var(--fs-13); line-height: 1.4; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted-foreground); margin: 0; }
+.wg-label { font-size: var(--fs-14); line-height: 1.45; color: var(--muted-foreground); }
+.wg-sub { font-size: var(--fs-13); line-height: 1.45; color: var(--muted-foreground); font-weight: 400; }
+.wg-name { font-size: var(--fs-15); line-height: 1.45; font-weight: 500; overflow-wrap: anywhere; }
+.wg-value { font-size: var(--fs-15); line-height: 1.45; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .wg-rule { border: 0; border-top: 1px solid var(--border); }
 .wg-text .markdown { font-size: inherit; line-height: 1.55; }
 /* Text in a widget sits flush: the first and last paragraph's margins are taken back. */
@@ -54,8 +54,8 @@
 :is(.wg-stats, .wg-progress, .wg-bars, .wg-split, .wg-chart, .wg-row, .wg-plot, .wg-formula) + :is(.wg-slider, .wg-field, .wg-choice, .wg-stepper-large),
 :is(.wg-slider, .wg-field, .wg-choice, .wg-stepper-large) + :is(.wg-stats, .wg-progress, .wg-bars, .wg-split, .wg-chart, .wg-row, .wg-list, .wg-plot, .wg-formula) { margin-top: 10px !important; }
 .wg-slider + .wg-slider { margin-top: 4px !important; }
-.wg-note { font-size: 14px; line-height: 1.5; color: var(--muted-foreground); }
-.wg-callout { border-radius: 12px; padding: 10px 13px; font-size: 14px; line-height: 1.5; background: color-mix(in srgb, var(--wg-tone) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wg-tone) 28%, transparent); }
+.wg-note { font-size: var(--fs-14); line-height: 1.5; color: var(--muted-foreground); }
+.wg-callout { border-radius: 12px; padding: 10px 13px; font-size: var(--fs-14); line-height: 1.5; background: color-mix(in srgb, var(--wg-tone) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wg-tone) 28%, transparent); }
 .wg-callout-info { --wg-tone: var(--wg-s1); }
 .wg-callout-warn { --wg-tone: var(--wg-warn-fill); }
 .wg-callout-good { --wg-tone: var(--wg-good-fill); }
@@ -70,7 +70,7 @@
 .wg-stepper-large { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .wg-stepper-large .wg-round { width: 38px; height: 38px; }
 .wg-count { display: block; font-size: 24px; line-height: 1.25; font-weight: 600; font-variant-numeric: tabular-nums; }
-.wg-input { display: flex; align-items: center; gap: 4px; height: 38px; border: 1px solid var(--input); border-radius: 12px; padding-inline: 12px; background: transparent; font-size: 15px; outline: none; }
+.wg-input { display: flex; align-items: center; gap: 4px; height: 38px; border: 1px solid var(--input); border-radius: 12px; padding-inline: 12px; background: transparent; font-size: var(--fs-15); outline: none; }
 .wg-input input { min-width: 0; width: 100%; background: transparent; outline: none; font-variant-numeric: tabular-nums; }
 .wg-input > span[aria-hidden] { color: var(--muted-foreground); white-space: nowrap; }
 .wg-input-number { width: 148px; flex-shrink: 0; }
@@ -92,17 +92,17 @@
 .wg-range { position: absolute; height: 100%; background: var(--primary); box-shadow: inset 0 0 0 1px var(--primary-edge); border-radius: 999px 0 0 999px; }
 .wg-thumb { display: block; width: 26px; height: 26px; border-radius: 999px; background: #fff; border: 1px solid rgb(0 0 0 / 0.06); box-shadow: 0 1px 4px rgb(0 0 0 / 0.28); outline: none; }
 .wg-thumb:focus-visible { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ring) 45%, transparent), 0 1px 4px rgb(0 0 0 / 0.28); }
-.wg-ends { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; line-height: 1.4; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.wg-ends { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-13); line-height: 1.4; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 
 .wg-choice { display: flex; flex-direction: column; gap: 8px; }
 .wg-segments { display: flex; width: fit-content; max-width: 100%; gap: 2px; border-radius: 12px; background: var(--wg-track); padding: 3px; overflow-x: auto; }
-.wg-segment { min-height: 32px; border-radius: 9px; padding: 4px 14px; font-size: 14px; line-height: 1.4; color: var(--muted-foreground); white-space: nowrap; border: 1px solid transparent; outline: none; transition: color 150ms; }
+.wg-segment { min-height: 32px; border-radius: 9px; padding: 4px 14px; font-size: var(--fs-14); line-height: 1.4; color: var(--muted-foreground); white-space: nowrap; border: 1px solid transparent; outline: none; transition: color 150ms; }
 .wg-segment:hover { color: var(--foreground); }
 .wg-segment[data-state="active"], .wg-segment[data-state="checked"] { background: var(--card); color: var(--foreground); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
 .dark :is(.wg-segment[data-state="active"], .wg-segment[data-state="checked"]) { background: color-mix(in srgb, var(--foreground) 14%, var(--card)); }
 .wg-segment:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; box-shadow: none; }
 .wg-options { display: flex; flex-direction: column; gap: 8px; }
-.wg-option { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 42px; border: 1px solid var(--border); border-radius: 12px; padding: 8px 13px; text-align: left; font-size: 15px; line-height: 1.45; outline: none; transition: background-color 150ms, border-color 150ms; }
+.wg-option { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 42px; border: 1px solid var(--border); border-radius: 12px; padding: 8px 13px; text-align: left; font-size: var(--fs-15); line-height: 1.45; outline: none; transition: background-color 150ms, border-color 150ms; }
 .wg-option:hover { background: var(--accent); }
 .wg-option[data-state="checked"] { border-color: var(--ring); background: color-mix(in srgb, var(--ring) 9%, transparent); }
 .wg-radio { width: 18px; height: 18px; flex-shrink: 0; border-radius: 999px; border: 1.5px solid var(--wg-quiet); transition: border-width 120ms; }
@@ -110,7 +110,7 @@
 .wg-tabs { display: flex; flex-direction: column; gap: 14px; }
 .wg-tab { outline: none; }
 
-.wg-ask { display: flex; width: 100%; align-items: center; justify-content: center; gap: 8px; min-height: 42px; border: 1px solid var(--input); border-radius: 999px; padding: 8px 18px; font-size: 14px; font-weight: 500; outline: none; transition: background-color 150ms; }
+.wg-ask { display: flex; width: 100%; align-items: center; justify-content: center; gap: 8px; min-height: 42px; border: 1px solid var(--input); border-radius: 999px; padding: 8px 18px; font-size: var(--fs-14); font-weight: 500; outline: none; transition: background-color 150ms; }
 .wg-value.text-center { text-align: center; }
 .wg-ask .wg-text .markdown { line-height: 1.4; }
 .wg-ask:hover:not(:disabled) { background: var(--accent); }
@@ -128,9 +128,9 @@
 .wg-check:has(input:focus-visible) .wg-tick { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 45%, transparent); }
 .wg-entry { display: block; min-width: 0; flex: 1; }
 .wg-entry > span { display: block; transition: color 150ms; }
-.wg-when { font-size: 13px; line-height: 1.5; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.wg-when { font-size: var(--fs-13); line-height: 1.5; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .wg-what { font-weight: 600; line-height: 1.5; }
-.wg-more { font-size: 14px; line-height: 1.5; color: var(--muted-foreground); }
+.wg-more { font-size: var(--fs-14); line-height: 1.5; color: var(--muted-foreground); }
 .wg-check[data-on="true"] .wg-entry > span { color: var(--muted-foreground); text-decoration: line-through; text-decoration-thickness: 1px; }
 .wg-timeline li { position: relative; border: 0; padding: 0 0 16px 24px; }
 .wg-timeline li::before { content: ""; position: absolute; left: 3px; top: 7px; width: 9px; height: 9px; border-radius: 999px; background: var(--ring); }
@@ -146,7 +146,7 @@
 }
 .wg-scroll:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
 .wg-table .wg-caps { margin-bottom: 6px; }
-.wg-table table { width: 100%; border-collapse: collapse; font-size: var(--answer-table-text); line-height: 20px; }
+.wg-table table { width: 100%; border-collapse: collapse; font-size: var(--answer-table-text); line-height: var(--lh-20); }
 .wg-table :is(th, td) { padding: 8px 14px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 .wg-table :is(th, td):last-child { padding-right: 0; }
 .wg-table th { font-weight: 600; white-space: nowrap; border-bottom-color: var(--table-rule); }
@@ -182,9 +182,9 @@
 .wg-axis { stroke: var(--table-rule); }
 .wg-hover { fill: color-mix(in srgb, var(--foreground) 6%, transparent); }
 .wg-dot { stroke: var(--card); stroke-width: 2; }
-.wg-keys { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 8px; font-size: 13px; color: var(--muted-foreground); }
-.wg-tip { position: absolute; top: 6px; z-index: 1; min-width: 96px; border: 1px solid var(--border); border-radius: 10px; background: var(--popover); padding: 7px 11px; font-size: 13px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.12); pointer-events: none; white-space: nowrap; }
-.wg-tip .wg-value { font-size: 13px; }
+.wg-keys { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 8px; font-size: var(--fs-13); color: var(--muted-foreground); }
+.wg-tip { position: absolute; top: 6px; z-index: 1; min-width: 96px; border: 1px solid var(--border); border-radius: 10px; background: var(--popover); padding: 7px 11px; font-size: var(--fs-13); box-shadow: 0 4px 14px rgb(0 0 0 / 0.12); pointer-events: none; white-space: nowrap; }
+.wg-tip .wg-value { font-size: var(--fs-13); }
 .wg-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
 .wg-pie .wg-legend { flex-direction: column; gap: 6px; }
 .wg-pie .wg-legend li { flex-direction: row; justify-content: space-between; gap: 18px; }
@@ -197,7 +197,7 @@
 .wg-edge .wg-head { fill: var(--foreground); stroke: none; }
 .wg-node rect, .wg-node path { fill: transparent; stroke: var(--foreground); stroke-width: 1.6; transition: fill 150ms, stroke 150ms; }
 .wg-node text { font-size: 14px; fill: var(--foreground); }
-.wg-node .wg-mono { font-family: var(--font-mono); font-size: 13px; white-space: pre; }
+.wg-node .wg-mono { font-family: var(--font-mono); font-size: var(--fs-13); white-space: pre; }
 .wg-edge-label { font-size: 13px; fill: var(--foreground); }
 [data-kind="tree"] .wg-edge path { stroke: var(--muted-foreground); }
 [data-kind="tree"] .wg-node text { font-weight: 500; }
@@ -218,16 +218,16 @@
 /* While a string runs, what isn't active steps back, so the active part stands out in any accent. */
 [data-run="true"] :is(.wg-node, .wg-edge, .wg-edge-label):not([data-on="true"]) { opacity: 0.5; }
 .wg-node, .wg-edge, .wg-edge-label { transition: opacity 150ms; }
-.wg-wait { display: flex; min-height: 120px; align-items: center; justify-content: center; font-size: 14px; }
+.wg-wait { display: flex; min-height: 120px; align-items: center; justify-content: center; font-size: var(--fs-14); }
 .wg-run { border-top: 1px solid var(--border); padding-top: 14px; }
 .wg-run-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .wg-tape { flex: 1 1 120px; height: 36px; }
-.wg-tape input { font-family: var(--font-mono); font-size: 14px; letter-spacing: 0.08em; }
-.wg-tool { display: inline-flex; align-items: center; gap: 6px; height: 36px; border: 1px solid var(--input); border-radius: 999px; padding-inline: 13px; font-size: 14px; outline: none; transition: background-color 150ms; }
+.wg-tape input { font-family: var(--font-mono); font-size: var(--fs-14); letter-spacing: 0.08em; }
+.wg-tool { display: inline-flex; align-items: center; gap: 6px; height: 36px; border: 1px solid var(--input); border-radius: 999px; padding-inline: 13px; font-size: var(--fs-14); outline: none; transition: background-color 150ms; }
 .wg-tool:hover:not(:disabled) { background: var(--accent); }
 .wg-tool:disabled { opacity: 0.45; cursor: default; }
-.wg-run-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 26px; margin: 10px 0 0; font-size: 14px; }
-.wg-symbols { display: inline-flex; flex-wrap: wrap; font-family: var(--font-mono); font-size: 14px; }
+.wg-run-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 26px; margin: 10px 0 0; font-size: var(--fs-14); }
+.wg-symbols { display: inline-flex; flex-wrap: wrap; font-family: var(--font-mono); font-size: var(--fs-14); }
 .wg-symbols span { border-radius: 5px; padding: 1px 5px; color: var(--foreground); }
 .wg-symbols [data-read="true"] { color: var(--muted-foreground); }
 .wg-symbols [data-now="true"] { background: color-mix(in srgb, var(--ring) 22%, transparent); color: var(--foreground); }
@@ -261,7 +261,7 @@
 .wg-note-text.wg-strong { font-weight: 600; }
 .wg-numbers .wg-axisline { stroke-width: 1.25; }
 .wg-drop { stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.6; fill: none; }
-.wg-plot-keys { margin-bottom: 0; color: var(--foreground); gap: 4px 20px; font-size: 14px; }
+.wg-plot-keys { margin-bottom: 0; color: var(--foreground); gap: 4px 20px; font-size: var(--fs-14); }
 .wg-plot-keys li { display: flex; align-items: center; gap: 7px; min-width: 0; line-height: 1.5; }
 .wg-plot-keys li > span { min-width: 0; overflow-wrap: anywhere; }
 .wg-plot-keys sup, .wg-tip sup { font-size: 0.75em; line-height: 0; position: relative; top: -0.5em; vertical-align: baseline; }
@@ -281,7 +281,7 @@
 .wg-drag-dot { width: 14px; height: 14px; border-radius: 999px; background: currentColor; border: 2px solid var(--wg-surface); box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 25%, transparent), 0 1px 3px rgb(0 0 0 / 0.3); transition: box-shadow 150ms; }
 .wg-drag:hover .wg-drag-dot { box-shadow: 0 0 0 6px color-mix(in srgb, currentColor 22%, transparent), 0 1px 3px rgb(0 0 0 / 0.3); }
 .wg-drag:is([data-on="true"], :focus-visible) .wg-drag-dot { box-shadow: 0 0 0 8px color-mix(in srgb, currentColor 28%, transparent), 0 1px 3px rgb(0 0 0 / 0.3); }
-.wg-drag-place { position: absolute; left: 50%; bottom: calc(100% - 4px); translate: -50% 0; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); color: var(--foreground); padding: 2px 8px; font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); opacity: 0; transition: opacity 120ms; pointer-events: none; }
+.wg-drag-place { position: absolute; left: 50%; bottom: calc(100% - 4px); translate: -50% 0; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); color: var(--foreground); padding: 2px 8px; font-size: var(--fs-13); line-height: 1.4; font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); opacity: 0; transition: opacity 120ms; pointer-events: none; }
 .wg-drag-place[data-side="below"] { bottom: auto; top: calc(100% - 4px); }
 .wg-drag:is(:hover, [data-on="true"], :focus-visible) .wg-drag-place { opacity: 1; }
 .wg-formula { display: flex; flex-direction: column; gap: 4px; }
@@ -299,10 +299,10 @@
 .wg-quiz-dots [data-state="good"] { background: var(--wg-good-fill); }
 .wg-quiz-dots [data-state="bad"] { background: var(--wg-bad-fill); }
 .wg-quiz-one { display: flex; flex-direction: column; gap: 14px; animation: wg-in 260ms cubic-bezier(0.33, 1, 0.68, 1) backwards; }
-.wg-quiz-ask { font-weight: 600; font-size: 16px; line-height: 1.5; }
+.wg-quiz-ask { font-weight: 600; font-size: var(--fs-16); line-height: 1.5; }
 .wg-answer { transition: background-color 150ms, border-color 150ms, opacity 200ms; }
 .wg-answer:disabled { cursor: default; background: transparent; }
-.wg-letter { display: inline-flex; width: 24px; height: 24px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 7px; border: 1px solid var(--border); font-size: 13px; color: var(--muted-foreground); transition: background-color 150ms; }
+.wg-letter { display: inline-flex; width: 24px; height: 24px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 7px; border: 1px solid var(--border); font-size: var(--fs-13); color: var(--muted-foreground); transition: background-color 150ms; }
 .wg-answer[data-mark="other"] { opacity: 0.65; }
 .wg-answer[data-mark="good"] { border-color: var(--wg-good-fill); background: color-mix(in srgb, var(--wg-good-fill) 10%, transparent); }
 .wg-answer[data-mark="bad"] { border-color: var(--wg-bad-fill); background: color-mix(in srgb, var(--wg-bad-fill) 9%, transparent); }
@@ -324,14 +324,14 @@
 .wg-flip { display: block; width: 100%; perspective: 1200px; outline: none; text-align: center; animation: wg-in 260ms cubic-bezier(0.33, 1, 0.68, 1) backwards; }
 .wg-flip-in { display: grid; min-height: 168px; transform-style: preserve-3d; transition: transform 380ms cubic-bezier(0.4, 0, 0.2, 1); }
 .wg-flip[data-flipped="true"] .wg-flip-in { transform: rotateX(180deg); }
-.wg-side { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border: 1px solid var(--border); border-radius: 14px; padding: 22px 20px; font-size: 17px; line-height: 1.5; font-weight: 500; background: color-mix(in srgb, var(--foreground) 3%, var(--wg-surface)); backface-visibility: hidden; transition: border-color 150ms; }
+.wg-side { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border: 1px solid var(--border); border-radius: 14px; padding: 22px 20px; font-size: var(--fs-17); line-height: 1.5; font-weight: 500; background: color-mix(in srgb, var(--foreground) 3%, var(--wg-surface)); backface-visibility: hidden; transition: border-color 150ms; }
 .wg-flip:hover .wg-side { border-color: var(--wg-quiet); }
-.wg-side-back { transform: rotateX(180deg); font-weight: 400; font-size: 16px; }
+.wg-side-back { transform: rotateX(180deg); font-weight: 400; font-size: var(--fs-16); }
 
 /* Boxes in boxes */
 .wg-diagram { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0; }
 .wg-diagram > .wg-box { width: min(100%, 560px); }
-.wg-caption { font-size: 13px; line-height: 1.45; color: var(--muted-foreground); align-self: flex-start; margin-top: 6px; }
+.wg-caption { font-size: var(--fs-13); line-height: 1.45; color: var(--muted-foreground); align-self: flex-start; margin-top: 6px; }
 .wg-box { --wg-edge: var(--wg-quiet); display: flex; flex-direction: column; gap: 10px; border: 1.5px solid var(--wg-edge); border-radius: 13px; padding: 12px 14px 14px; background: color-mix(in srgb, var(--wg-edge) 6%, transparent); text-align: center; min-width: 0; }
 .wg-box-good { --wg-edge: var(--wg-good-fill); }
 .wg-box-bad { --wg-edge: var(--wg-bad-fill); }
@@ -339,12 +339,12 @@
 .wg-box-info { --wg-edge: var(--wg-s1); }
 .wg-box-title { font-weight: 600; line-height: 1.4; }
 .wg-cells { display: grid; gap: 8px; justify-content: center; }
-.wg-cells > span { display: flex; align-items: center; justify-content: center; min-height: 38px; border: 1.5px solid var(--wg-edge); border-radius: 9px; padding: 5px 8px; font-size: 14px; line-height: 1.35; background: color-mix(in srgb, var(--wg-edge) 13%, transparent); overflow-wrap: anywhere; }
+.wg-cells > span { display: flex; align-items: center; justify-content: center; min-height: 38px; border: 1.5px solid var(--wg-edge); border-radius: 9px; padding: 5px 8px; font-size: var(--fs-14); line-height: 1.35; background: color-mix(in srgb, var(--wg-edge) 13%, transparent); overflow-wrap: anywhere; }
 .wg-blank > span { min-height: 0; aspect-ratio: 1; padding: 0; border-radius: 7px; }
 .wg-box-text { font-size: 14px; line-height: 1.5; }
 .wg-nested { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); }
 .wg-nested > .wg-arrow { grid-column: 1 / -1; }
-.wg-arrow { display: grid; grid-template-columns: 1fr 16px 1fr; align-items: center; column-gap: 12px; width: 100%; font-size: 14px; line-height: 1.4; }
+.wg-arrow { display: grid; grid-template-columns: 1fr 16px 1fr; align-items: center; column-gap: 12px; width: 100%; font-size: var(--fs-14); line-height: 1.4; }
 .wg-arrow > svg { grid-column: 2; }
 .wg-arrow > span { grid-column: 3; text-align: left; color: var(--foreground); }
 

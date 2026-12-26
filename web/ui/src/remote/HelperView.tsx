@@ -47,14 +47,16 @@ export function HelperView({ id, h, tells, off, small }: { id: string; h: Placed
   const waits: Sent[] = [...unread.map((m): Sent => ({ key: keyOf(m.id), text: m.text, cut: m.cut, state: "there", after: null, ...(m.by ? { by: m.by } : {}) })), ...told];
   if (!items?.length && !told.length) {
     const words = trouble ?? (h.state === "waiting" ? "It begins once another subagent is done. How many work at once can be changed in pi: /hic subagents" : items && !runs(h) ? "It has done nothing." : null);
-    if (words) return <p role="status" className={cn("remote-in py-3 text-[13px] leading-5 text-muted-foreground", small ? "px-3.5" : "px-[18px]")}>{words}</p>;
+    if (words) return <p role="status" className={cn("remote-in py-3 text-13 leading-5 text-muted-foreground", small ? "px-3.5" : "px-[18px]")}>{words}</p>;
     return <p className={cn("remote-late flex py-4", small ? "px-3.5" : "px-[18px]")} role="status" aria-label="Loading"><span className="pending-dot" aria-hidden /></p>;
   }
   return (
     <Conversation resize={landed ? "smooth" : "instant"} className="helper-view remote-in h-full" data-still={off || !works || undefined} aria-label="What the subagent does">
       {/* (Its scroll area keeps 10 px at both sides for the bar.) */}
       <ConversationContent scrollClassName="thin-scroll" className={cn("w-full gap-0", small ? "px-1 pt-1.5 pb-1.5" : "px-3.5 pt-3 pb-6 sm:px-2")}>
-        {steps?.cut && <p className="pb-3 text-center text-[13px] text-muted-foreground">Only the newest steps are shown.</p>}
+        {/* On a phone the lists leave it out. */}
+        {!small && h.model && <p className="pb-3 text-center text-13 text-muted-foreground sm:hidden">{h.model}{h.level && ` (${h.level})`}</p>}
+        {steps?.cut && <p className="pb-3 text-center text-13 text-muted-foreground">Only the newest steps are shown.</p>}
         <HasHelpersContext.Provider value={false}>
           <PicturesContext.Provider value={null}>
             <AnsweringContext.Provider value={READ_ONLY}>

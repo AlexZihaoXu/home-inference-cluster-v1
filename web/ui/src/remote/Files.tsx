@@ -421,7 +421,7 @@ function Content({ path, shown, picture, code }: { path: string; shown: Shown; p
       if (!code && kindOf(path) === "drawing" && shown.whole && !shown.cut) return <Drawing text={shown.text} name={nameOf(path)} />;
       return (
         <div className="absolute inset-0 flex flex-col">
-          {shown.cut && shown.whole && <p className="shrink-0 border-b px-[18px] py-2 text-[13px] leading-5 text-muted-foreground">Only the first 1 MB of {fileSize(shown.size)} is shown.</p>}
+          {shown.cut && shown.whole && <p className="shrink-0 border-b px-[18px] py-2 text-13 leading-5 text-muted-foreground">Only the first 1 MB of {fileSize(shown.size)} is shown.</p>}
           <div className="relative min-h-0 flex-1">
             {!code && kindOf(path) === "document" ? <div className="thin-scroll file-scroll"><div className="file-doc text-content"><MessageResponse>{shown.text}</MessageResponse></div></div> : <CodeText path={path} text={shown.text} />}
           </div>

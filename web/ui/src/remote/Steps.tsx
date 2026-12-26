@@ -115,7 +115,7 @@ export function What({ item, asks }: { item: ToolItem; asks?: Asks }): ReactNode
   const artifact = isArtifact(item) ? artifactWords(item.what ?? "") : null;
   const job = jobStep(item);
   const what = artifact?.about ?? job?.about ?? item.what ?? "";
-  if (item.tool === "run" || isMonitor(item)) return <span className="min-w-0 truncate font-mono text-[13px]">{what.trimStart().split("\n")[0]}</span>;
+  if (item.tool === "run" || isMonitor(item)) return <span className="min-w-0 truncate font-mono text-13">{what.trimStart().split("\n")[0]}</span>;
   const skill = skillIn(item);
   if (skill) return <span className="min-w-0 truncate" title={what}>{skillWords(skill)}</span>;
   if (artifact ? artifact.path : PATHS.has(item.tool)) {
@@ -183,7 +183,7 @@ function Line({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
         <span className={cn("shrink-0", running && "shimmer-text")}>{what ? `${verb}:` : verb}</span>
         {what && <What item={item} asks={asks} />}
         <Changes added={item.add} removed={item.del} className="shrink-0" />
-        {took && <span className="shrink-0 pl-1 text-[13px] tabular-nums">{took}</span>}
+        {took && <span className="shrink-0 pl-1 text-13 tabular-nums">{took}</span>}
       </span>
     </>
   );
@@ -209,7 +209,7 @@ function Line({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
           </div>
         ) : (
           <div className={cn("pt-1 pb-1", CAP)}>
-            <div className="ml-[7px] border-l-2 border-border pl-4 text-[13px] text-muted-foreground">
+            <div className="ml-[7px] border-l-2 border-border pl-4 text-13 text-muted-foreground">
               {long && <p className={cn("break-words whitespace-pre-wrap", path && "sm:hidden")}>{item.what}</p>}
               {about && <p className="pb-1 break-words">{about}</p>}
               {item.lines !== undefined && <p>{item.lines === 1 ? "1 line" : `${int(item.lines)} lines`}</p>}

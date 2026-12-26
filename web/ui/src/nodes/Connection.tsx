@@ -31,7 +31,7 @@ export function Connection({ node: n, onChange, open, setOpen }: { node: Compute
       <Folding
         id={`${id}-address`}
         title="Address"
-        description={<span className="font-mono text-[12px] break-all">{n.address}</span>}
+        description={<span className="font-mono text-12 break-all">{n.address}</span>}
         open={open === "address"}
         onToggle={() => toggle("address")}
         button="Change"
@@ -113,7 +113,7 @@ function NameRow({ node: n, onChange }: { node: ComputeNode; onChange: (c: Chang
           if (e.key === "Enter") e.currentTarget.blur();
           if (e.key === "Escape") setValue(n.name);
         }}
-        className="h-9 w-[220px] shrink-0 rounded-xl px-3 text-[16px] shadow-none max-sm:w-[150px] md:text-sm"
+        className="h-9 w-[220px] shrink-0 rounded-xl px-3 text-16 shadow-none max-sm:w-[150px] md:text-sm"
       />
     </Row>
   );

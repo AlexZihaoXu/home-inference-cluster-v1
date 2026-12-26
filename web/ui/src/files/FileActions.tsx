@@ -93,7 +93,7 @@ export function NameDialog({ title, about = "Its name among the files of this ch
           <DialogDescription className="sr-only">{about}</DialogDescription>
         </DialogHeader>
         <Input
-          ref={field} value={value} maxLength={100} aria-label="Name" className="h-10 text-[15px] md:text-[15px]"
+          ref={field} value={value} maxLength={100} aria-label="Name" className="h-10 text-15 md:text-15"
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && void save()}
         />
@@ -118,7 +118,7 @@ function MoveDialog({ row, folders, onClose, onMove }: { row: Thing; folders: st
         <div className="thin-scroll -mx-2 max-h-[50dvh] overflow-y-auto">
           {places.map((f) => (
             <button
-              key={f} type="button" className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2 text-left text-[15px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              key={f} type="button" className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2 text-left text-15 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               style={{ paddingLeft: f ? 8 + (f.split("/").length - 1) * 20 : 8 }}
               onClick={() => {
                 onMove(f);

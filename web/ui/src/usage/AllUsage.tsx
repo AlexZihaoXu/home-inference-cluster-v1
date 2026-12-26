@@ -179,7 +179,7 @@ function People({ report, order, search, change, onOpen }: { report: AllUsageRep
 function Unused({ n, children }: { n: number; children: ReactNode }) {
   return (
     <Collapsible className="border-t">
-      <CollapsibleTrigger className="group/unused flex h-11 w-full items-center gap-1.5 rounded-lg text-left text-[13px] text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+      <CollapsibleTrigger className="group/unused flex h-11 w-full items-center gap-1.5 rounded-lg text-left text-13 text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
         {n === 1 ? "1 person" : `${n} people`} without use in this period
         <ChevronDownIcon className="fold-chevron size-4 group-data-[state=open]/unused:rotate-180" aria-hidden />
       </CollapsibleTrigger>
@@ -208,13 +208,13 @@ function Line({ to, onOpen, avatar, name, tag, under, u, all, prices }: {
             <a {...link} className="truncate">{name}</a>
             {tag && <Tag>{tag}</Tag>}
           </div>
-          <div className="use-under truncate text-[13px] leading-[18px] text-muted-foreground max-md:hidden">{under}</div>
-          <div className="use-small use-facts text-[13px] leading-[18px] text-muted-foreground tabular-nums">
+          <div className="use-under truncate text-13 leading-l18 text-muted-foreground max-md:hidden">{under}</div>
+          <div className="use-small use-facts text-13 leading-l18 text-muted-foreground tabular-nums">
             {u.tokens > 0 && <span>{percent(u.tokens / all)}</span>}
             {prices && u.value.usd !== null && <span>{value}</span>}
             <span>{last}</span>
           </div>
-          {u.first && <div className="use-first-line text-[13px] leading-[18px] text-muted-foreground tabular-nums">First token {duration(u.first.ms)}</div>}
+          {u.first && <div className="use-first-line text-13 leading-l18 text-muted-foreground tabular-nums">First token {duration(u.first.ms)}</div>}
         </div>
       </div>
       <div role="cell" className="use-num text-sm font-medium" title={`${exact(u.tokens)} tokens`}>
@@ -223,7 +223,7 @@ function Line({ to, onOpen, avatar, name, tag, under, u, all, prices }: {
           <Flow way="out">{short(u.output)}</Flow>
         </span>
         <span className="use-small"><Amount n={u.tokens} inLink /></span>
-        {u.input > 0 && <span className="use-small text-[13px] leading-[18px] font-normal text-muted-foreground">{percent(u.cached / u.input)} cached</span>}
+        {u.input > 0 && <span className="use-small text-13 leading-l18 font-normal text-muted-foreground">{percent(u.cached / u.input)} cached</span>}
         {u.tokens > 0 && <Share part={u.tokens / all} className="use-wide" />}
       </div>
       <div role="cell" className="use-num use-wide use-cached text-sm" title={u.input > 0 ? `${exact(u.cached)} of ${exact(u.input)} input tokens were cached: ${exact(u.cached - u.disk)} in memory, ${exact(u.disk)} on disk` : undefined}>
@@ -239,7 +239,7 @@ function Line({ to, onOpen, avatar, name, tag, under, u, all, prices }: {
       </div>
       <div role="cell" className="use-num use-wide use-first text-sm" title={u.first ? `Average over ${exact(u.first.n)} ${u.first.n === 1 ? "request" : "requests"} from chats and API keys` : undefined}>{u.first ? duration(u.first.ms) : "–"}</div>
       {prices && <div role="cell" className="use-num use-wide text-sm">{value}</div>}
-      <div role="cell" className="use-num use-wide text-[13px] text-muted-foreground" title={u.lastUse === null ? undefined : separatorLabel(u.lastUse)}>{last}</div>
+      <div role="cell" className="use-num use-wide text-13 text-muted-foreground" title={u.lastUse === null ? undefined : separatorLabel(u.lastUse)}>{last}</div>
       {u.tokens > 0 && <Share part={u.tokens / all} className="use-small" role="cell" />}
     </div>
   );
@@ -251,7 +251,7 @@ const Share = ({ part, className, role }: { part: number; className: string; rol
     <div className="use-bar" aria-hidden>
       <span style={{ width: `${part * 100}%`, background: "var(--wg-fill)" }} />
     </div>
-    <span className="use-num text-[13px] leading-[18px] font-normal text-muted-foreground">{percent(part)}</span>
+    <span className="use-num text-13 leading-l18 font-normal text-muted-foreground">{percent(part)}</span>
   </div>
 );
 
@@ -273,7 +273,7 @@ function OnePerson({ id }: { id: string }) {
           e.preventDefault();
           goUp(back);
         }}
-        className="-ml-1.5 inline-flex h-8 items-center gap-1.5 rounded-lg pr-2.5 pl-1.5 text-[13px] text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 md:-mt-1 max-md:hidden"
+        className="-ml-1.5 inline-flex h-8 items-center gap-1.5 rounded-lg pr-2.5 pl-1.5 text-13 text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 md:-mt-1 max-md:hidden"
       >
         <ArrowLeftIcon className="size-4" aria-hidden />
         Everyone
@@ -284,11 +284,11 @@ function OnePerson({ id }: { id: string }) {
             <>
               <span className="use-avatar use-avatar-large" aria-hidden>{p ? initialsOf(p.name) : <UserRoundXIcon className="size-[18px]" />}</span>
               <div className="min-w-0">
-                <h1 className="flex min-w-0 items-center gap-2 text-[17px] leading-[22px] font-semibold">
+                <h1 className="flex min-w-0 items-center gap-2 text-17 leading-l22 font-semibold">
                   <span className="truncate">{p ? p.name : "Removed accounts"}</span>
                   {p && (p.disabled || p.role === "admin") && <Tag>{p.disabled ? "Disabled" : "Admin"}</Tag>}
                 </h1>
-                <p className="truncate text-[13px] leading-[18px] text-muted-foreground" title={about ?? undefined}>
+                <p className="truncate text-13 leading-l18 text-muted-foreground" title={about ?? undefined}>
                   {p ? <>{p.email}<span className="max-md:hidden">, {about}</span></> : "Their tokens stay in the totals, no longer tied to a person"}
                 </p>
               </div>
@@ -296,7 +296,7 @@ function OnePerson({ id }: { id: string }) {
           )}
         </div>
         <div className="flex shrink-0 items-center gap-3 max-md:w-full max-md:justify-between md:mt-1">
-          <span className="text-[13px] text-muted-foreground tabular-nums md:order-none">{daysLabel(period, data)}</span>
+          <span className="text-13 text-muted-foreground tabular-nums md:order-none">{daysLabel(period, data)}</span>
           <PeriodPicker value={period} onChange={setPeriod} />
         </div>
       </header>

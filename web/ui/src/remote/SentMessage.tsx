@@ -23,7 +23,7 @@ function Waits({ on, onInterrupt }: { on: Until; onInterrupt: (() => Promise<voi
       {on === "step" && onInterrupt && (
         <Button
           variant="ghost" size="sm" title="Stop this step, so that it's read now"
-          className="h-7 rounded-full px-2.5 text-[13px] text-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+          className="h-7 rounded-full px-2.5 text-13 text-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
           onClick={() => (setAsked(true), void onInterrupt().then(() => setTimeout(() => setAsked(false), 3000), () => setAsked(false)))}
         >
           <SkipForwardIcon className="!size-3.5" aria-hidden />
@@ -45,12 +45,12 @@ export function SentMessage({ m, waits, onInterrupt = null, again = null, onDrop
         className={cn("transition-opacity duration-300", (m.state === "sending" || m.state === "failed") && "opacity-60")}
       />
       {/* As high as the row under a message that arrived. */}
-      <MessageActions className="min-h-7 max-w-full justify-end px-1 text-[13px] leading-5 text-muted-foreground">
+      <MessageActions className="min-h-7 max-w-full justify-end px-1 text-13 leading-5 text-muted-foreground">
         {m.state === "failed" ? (
           <>
             <span className="min-w-0 text-destructive" role="alert">{m.why}</span>
             {again && (
-              <Button variant="ghost" size="sm" className="h-7 rounded-full px-2.5 text-[13px] text-foreground" onClick={again}>
+              <Button variant="ghost" size="sm" className="h-7 rounded-full px-2.5 text-13 text-foreground" onClick={again}>
                 <RotateCwIcon className="!size-3.5" aria-hidden />
                 Send again
               </Button>

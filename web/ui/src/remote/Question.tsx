@@ -56,18 +56,18 @@ export function Question({ item }: { item: QuestionItem }) {
     <div className={cn("rounded-2xl border bg-card p-4 transition-colors", !over && "border-ring")} role="group" aria-label="Question">
       {(item.title || item.text) && (
         <div ref={lines} className="remote-asked thin-scroll">
-          {item.title && <p className={cn("text-[15px] leading-6 font-semibold", ASIS)}>{item.title}</p>}
-          {item.text && <p className={cn("text-[15px] leading-6", ASIS, item.title && "mt-1 text-muted-foreground")}>{item.text}</p>}
+          {item.title && <p className={cn("text-15 leading-6 font-semibold", ASIS)}>{item.title}</p>}
+          {item.text && <p className={cn("text-15 leading-6", ASIS, item.title && "mt-1 text-muted-foreground")}>{item.text}</p>}
         </div>
       )}
       {over ? (
-        <p className="mt-2 flex items-start gap-2 text-[14px] leading-6 text-muted-foreground">
+        <p className="mt-2 flex items-start gap-2 text-14 leading-6 text-muted-foreground">
           {item.answer ? (
             <>
               <CheckIcon className="mt-1 size-4 shrink-0" aria-hidden />
               <span className="min-w-0 break-words">
                 <bdi className="whitespace-pre-wrap text-foreground">{item.answer}</bdi>
-                <span className="ml-2 text-[13px]">{item.by === "hic" ? "answered here" : `answered on ${where}`}</span>
+                <span className="ml-2 text-13">{item.by === "hic" ? "answered here" : `answered on ${where}`}</span>
               </span>
             </>
           ) : (
@@ -75,7 +75,7 @@ export function Question({ item }: { item: QuestionItem }) {
           )}
         </p>
       ) : item.there ? (
-        <p className="mt-3 text-[13px] leading-5 text-muted-foreground first:mt-0">Part of this is only shown on {where}. Answer it there.</p>
+        <p className="mt-3 text-13 leading-5 text-muted-foreground first:mt-0">Part of this is only shown on {where}. Answer it there.</p>
       ) : (
         <>
           {options.length > 0 && (
@@ -122,7 +122,7 @@ export function Question({ item }: { item: QuestionItem }) {
                 aria-label="Your answer"
                 placeholder="Your answer"
                 autoComplete="off"
-                className="h-9 min-w-0 flex-1 rounded-full border border-input bg-background px-4 text-[16px] transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 md:text-[15px]"
+                className="h-9 min-w-0 flex-1 rounded-full border border-input bg-background px-4 text-16 transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 md:text-15"
               />
               <Button type="submit" disabled={off} className="rounded-full px-4">
                 {busy === "text" && <LoaderCircleIcon className="animate-spin" aria-hidden />}
@@ -130,7 +130,7 @@ export function Question({ item }: { item: QuestionItem }) {
               </Button>
             </form>
           )}
-          {!answer && <p className="mt-3 text-[13px] leading-5 text-muted-foreground">Answer it on {where}.</p>}
+          {!answer && <p className="mt-3 text-13 leading-5 text-muted-foreground">Answer it on {where}.</p>}
         </>
       )}
     </div>

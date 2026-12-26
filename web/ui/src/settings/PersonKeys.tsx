@@ -47,7 +47,7 @@ export function PersonKeys({ of, onChange, onClose }: { of: KeysOf | null; onCha
                 <li key={k.id} className="key-row">
                   <div className="min-w-0">
                     <div id={`key-${k.id}`} className={cn("truncate text-sm leading-5 font-medium", k.off && "text-muted-foreground")} title={k.name}>{k.name}</div>
-                    <div className="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">{ending(k)}, {lastUsed(k)}</div>
+                    <div className="mt-0.5 text-13 leading-l18 text-muted-foreground">{ending(k)}, {lastUsed(k)}</div>
                   </div>
                   <Switch.Root checked={!k.off} onCheckedChange={(on) => void turn(k, on)} aria-labelledby={`key-${k.id}`} className="wg-switch mr-[3px]">
                     <Switch.Thumb className="wg-switch-thumb" />

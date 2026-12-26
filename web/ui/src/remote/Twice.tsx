@@ -21,7 +21,7 @@ export function Twice({ word, off, small, does }: { word: string; off: boolean; 
     setSure(!sure);
   };
   return (
-    <Button variant="ghost" size="sm" disabled={off} onClick={press} onBlur={() => setSure(false)} className={cn("shrink-0 rounded-full text-[13px]", small ? "h-7 px-2" : "h-8 px-3", sure ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-foreground")}>
+    <Button variant="ghost" size="sm" disabled={off} onClick={press} onBlur={() => setSure(false)} className={cn("shrink-0 rounded-full text-13", small ? "h-7 px-2" : "h-8 px-3", sure ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-foreground")}>
       {/* As wide as the longer word all the time. */}
       <span className="grid">
         <span className={cn("col-start-1 row-start-1", sure && "invisible")}>{word}</span>

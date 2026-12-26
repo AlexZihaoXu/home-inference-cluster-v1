@@ -31,7 +31,7 @@ export function CodePage({ path }: { path: string }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[12vh] text-center">
       <Face mood={rows.some((r) => r.live) ? "awake" : "asleep"} className="mb-5 size-[72px]" />
-      <p className="max-w-sm text-[15px] leading-6 text-pretty text-muted-foreground">
+      <p className="max-w-sm text-15 leading-6 text-pretty text-muted-foreground">
         {rows.some((r) => r.live) ? "Choose a session to follow it." : <>All your sessions are offline. Type <code className="remote-code text-foreground">/remote-control</code> in pi to see one here again.</>}
       </p>
     </div>
@@ -44,10 +44,10 @@ function NotHere({ row }: { row: Row | null }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 pb-[12vh] text-center">
       <Face mood={row ? "asleep" : "sad"} className="mb-2 size-[84px]" />
-      <p className="max-w-sm text-[15px] leading-6 text-pretty">
+      <p className="max-w-sm text-15 leading-6 text-pretty">
         {row ? <><span className="font-medium break-words">{row.name}</span> is offline.</> : "This session isn't on your list."}
       </p>
-      {row && <p className="-mt-1 max-w-sm text-[15px] leading-6 text-pretty text-muted-foreground">It opens again once remote control is on for it in pi on {row.device.name}.</p>}
+      {row && <p className="-mt-1 max-w-sm text-15 leading-6 text-pretty text-muted-foreground">It opens again once remote control is on for it in pi on {row.device.name}.</p>}
       <Button className="mt-1 rounded-full" onClick={() => navigate("/code", true)}>
         All sessions
       </Button>
@@ -62,8 +62,8 @@ export function SessionHead({ row }: { row: Row }) {
   return (
     <>
       <div className="min-w-0 flex-1 px-2.5 md:px-2">
-        <h1 className="truncate text-[15px] leading-5 font-medium" title={row.name}>{row.name}</h1>
-        <p className="flex min-w-0 text-[13px] leading-[18px] text-muted-foreground" title={`${row.folder} on ${row.device.name}`}>
+        <h1 className="truncate text-15 leading-5 font-medium" title={row.name}>{row.name}</h1>
+        <p className="flex min-w-0 text-13 leading-l18 text-muted-foreground" title={`${row.folder} on ${row.device.name}`}>
           <span className="min-w-0 truncate">{row.folder}</span>
           <span className="max-w-[60%] shrink-0 truncate whitespace-pre">{row.folder ? " on " : ""}{row.device.name}</span>
         </p>

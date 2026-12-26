@@ -209,7 +209,7 @@ function TemporaryPassword({ made, onClose }: { made: Made | null; onClose: () =
           </DialogDescription>
         </DialogHeader>
         <div className="flex h-12 items-center justify-between gap-3 rounded-xl border bg-card pr-2 pl-4">
-          <code className="min-w-0 truncate font-mono text-[15px] select-all max-sm:text-[14px]">{m?.password}</code>
+          <code className="min-w-0 truncate font-mono text-15 select-all max-sm:text-14">{m?.password}</code>
           <Button type="button" variant="ghost" className="h-8 shrink-0 rounded-full px-3" onClick={() => m && copy(m.password)}>
             <Icon aria-hidden />
             {copied === "ok" ? "Copied" : copied === "fail" ? "Couldn't copy" : "Copy"}

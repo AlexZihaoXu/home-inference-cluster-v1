@@ -35,7 +35,7 @@ export function PanelButton({ label, there = true, open, mark = 0, of = "running
             >
               {shown}
               <span className={cn(SLIDES, mark > 0 ? "grid-cols-[1fr] opacity-100" : "grid-cols-[0fr] opacity-0")} aria-hidden>
-                <span className="min-w-0 overflow-hidden text-[13px] leading-5 font-normal tabular-nums"><span className="pl-1.5">{Math.max(1, mark)}</span></span>
+                <span className="min-w-0 overflow-hidden text-13 leading-5 font-normal tabular-nums"><span className="pl-1.5">{Math.max(1, mark)}</span></span>
               </span>
             </Button>
           </TooltipTrigger>

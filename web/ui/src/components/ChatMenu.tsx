@@ -19,7 +19,7 @@ import { LinkIcon, MessageCircleQuestionMarkIcon, PencilIcon, PinIcon, PinOffIco
 import { useEffect, useRef, useState } from "react";
 
 /** How an entry of a menu looks. */
-export const MENU_ITEM = "cursor-pointer gap-3 rounded-lg px-2.5 py-2 text-[14px] [&_svg:not([class*='size-'])]:size-[17px]";
+export const MENU_ITEM = "cursor-pointer gap-3 rounded-lg px-2.5 py-2 text-14 [&_svg:not([class*='size-'])]:size-[17px]";
 
 export function ChatMenuItems({ chat }: { chat: ChatSummary }) {
   const { togglePin, askBeforeSearch, setDialog } = useApp();
@@ -98,7 +98,7 @@ function RenameDialog({ chat, onOpenChange }: { chat: ChatSummary | null; onOpen
           onKeyDown={(e) => {
             if (e.key === "Enter") save();
           }}
-          className="h-10 text-[15px] md:text-[15px]"
+          className="h-10 text-15 md:text-15"
         />
         <DialogFooter>
           <Button variant="outline" className="rounded-full" onClick={() => onOpenChange(false)}>
@@ -144,7 +144,7 @@ function DeleteDialog({ chat, onOpenChange }: { chat: ChatSummary | null; onOpen
             <input type="checkbox" checked={too} onChange={(e) => setToo(e.target.checked)} />
             <span>
               Also delete {begun === 1 ? "the artifact" : `the ${begun} artifacts`} that began in it
-              <span className="block text-[13px] leading-[18px] text-muted-foreground">Otherwise {begun === 1 ? "it stays" : "they stay"} in your artifacts.</span>
+              <span className="block text-13 leading-l18 text-muted-foreground">Otherwise {begun === 1 ? "it stays" : "they stay"} in your artifacts.</span>
             </span>
           </label>
         )}
@@ -179,7 +179,7 @@ function LinkDialog({ chat, onOpenChange }: { chat: ChatSummary | null; onOpenCh
           <DialogTitle>Link to this chat</DialogTitle>
           <DialogDescription>The link is selected; copy it with Ctrl+C (⌘C on a Mac).</DialogDescription>
         </DialogHeader>
-        <Input ref={ref} readOnly value={url} onFocus={(e) => e.currentTarget.select()} onClick={select} className="h-10 font-mono text-[13px] md:text-[13px]" />
+        <Input ref={ref} readOnly value={url} onFocus={(e) => e.currentTarget.select()} onClick={select} className="h-10 font-mono text-13 md:text-13" />
       </DialogContent>
     </Dialog>
   );
@@ -245,7 +245,7 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
               if (e.key === "Enter" && list[active]) pick(list[active]!.id);
             }}
             placeholder="Search chats…"
-            className="h-12 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
+            className="h-12 flex-1 bg-transparent text-15 outline-none placeholder:text-muted-foreground"
           />
         </div>
         <div className="thin-scroll max-h-[min(60vh,420px)] overflow-y-auto overscroll-contain p-2">
@@ -261,9 +261,9 @@ function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
             >
               <div className="flex items-baseline gap-4">
                 <span className="min-w-0 flex-1 truncate">{c.title ?? "New chat"}</span>
-                <time dateTime={new Date(c.updatedAt).toISOString()} title={separatorLabel(c.updatedAt)} className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{lastUsedLabel(c.updatedAt)}</time>
+                <time dateTime={new Date(c.updatedAt).toISOString()} title={separatorLabel(c.updatedAt)} className="shrink-0 text-13 text-muted-foreground tabular-nums">{lastUsedLabel(c.updatedAt)}</time>
               </div>
-              {"snippet" in c && c.snippet && <div className="truncate text-[13px] text-muted-foreground">{c.snippet}</div>}
+              {"snippet" in c && c.snippet && <div className="truncate text-13 text-muted-foreground">{c.snippet}</div>}
             </button>
           ))}
         </div>

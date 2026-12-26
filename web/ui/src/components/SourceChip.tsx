@@ -127,13 +127,13 @@ export function SourceChip({ sources, source, label }: { sources?: Source[]; sou
                 return (
                   <li key={s.url} className="py-3">
                     <a href={s.url} target="_blank" rel="noopener noreferrer" className="group/src block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-                      <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
+                      <span className="flex items-center gap-2 text-12 text-muted-foreground">
                         <SiteIcon url={s.url} name={n} />
                         <span className="truncate">{n}</span>
                       </span>
-                      <span className="mt-1.5 line-clamp-2 text-[13px] leading-snug font-semibold group-hover/src:underline">{s.title || hostOf(s.url)}</span>
+                      <span className="mt-1.5 line-clamp-2 text-13 leading-snug font-semibold group-hover/src:underline">{s.title || hostOf(s.url)}</span>
                       {(date || s.snippet) && (
-                        <span className="mt-1 line-clamp-3 text-[12px] leading-[18px] text-muted-foreground">
+                        <span className="mt-1 line-clamp-3 text-12 leading-l18 text-muted-foreground">
                           {[date, s.snippet && plainSnippet(s.snippet)].filter(Boolean).join(" — ")}
                         </span>
                       )}

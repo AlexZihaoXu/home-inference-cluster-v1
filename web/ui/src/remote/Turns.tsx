@@ -85,7 +85,7 @@ const TurnView = memo(function TurnView({ turn, sep, far, landed, done, rests }:
   const answer = done && until < 0 && last?.kind === "text" && !last.open && last.text.trim() ? last.text : null;
   return (
     <div className="remote-turn" data-rests={rests || undefined}>
-      {sep && <div className="py-3 text-center text-[13px] text-muted-foreground">{sep}</div>}
+      {sep && <div className="py-3 text-center text-13 text-muted-foreground">{sep}</div>}
       {user && <UserMessage item={user} />}
       {blocks.length > 0 && (
         <Message from="assistant" className="gap-0 pt-1 pb-3">
@@ -121,11 +121,11 @@ function Appears({ on, children }: { on: boolean; children: (fresh: boolean) => 
   return <div className={cn("min-w-0", fresh && "remote-in")}>{children(fresh)}</div>;
 }
 
-const Cut = ({ className }: { className?: string }) => <p className={cn("text-[13px] leading-5 text-muted-foreground", className)}>Too long to show all of it here. The rest is in pi.</p>;
+const Cut = ({ className }: { className?: string }) => <p className={cn("text-13 leading-5 text-muted-foreground", className)}>Too long to show all of it here. The rest is in pi.</p>;
 
 /** `images`: how many pi has. Those that were sent from here are shown as they are; others (`item`) are asked for. `files`: the names of others, with what stands below. */
 /** Above a message to a helper that the user didn't write. */
-export const ByAgent = () => <p className="px-1 text-right text-[13px] leading-5 text-muted-foreground">Main agent</p>;
+export const ByAgent = () => <p className="px-1 text-right text-13 leading-5 text-muted-foreground">Main agent</p>;
 
 export function Bubble({ item, text, images = 0, pictures = [], files = [], cut, className }: {
   item?: string;
@@ -152,7 +152,7 @@ export function Bubble({ item, text, images = 0, pictures = [], files = [], cut,
           <ImagePreview images={pictures.map((p) => ({ src: p.picture!, alt: p.name }))} at={at} onAt={setAt} />
         </div>
       ) : (
-        images > 0 && (asks ? <Pictures places={placesOf([{ id: item, images }])} className="remote-pictures-end" /> : <p className="px-1 text-[13px] text-muted-foreground">{images === 1 ? "1 image, only seen in pi" : `${images} images, only seen in pi`}</p>)
+        images > 0 && (asks ? <Pictures places={placesOf([{ id: item, images }])} className="remote-pictures-end" /> : <p className="px-1 text-13 text-muted-foreground">{images === 1 ? "1 image, only seen in pi" : `${images} images, only seen in pi`}</p>)
       )}
       {files.length > 0 && (
         <div className={cn("flex flex-wrap justify-end gap-2", className)}>
@@ -238,6 +238,6 @@ const Thinking = memo(function Thinking({ item, landed, flows }: { item: Thinkin
 });
 
 function Note({ item }: { item: NoteItem }) {
-  if (item.sort === "error") return <p className="text-[15px] leading-6 break-words whitespace-pre-wrap text-destructive">{item.text}</p>;
-  return <p className="py-1 text-center text-[13px] leading-5 text-pretty text-muted-foreground">{item.text}</p>;
+  if (item.sort === "error") return <p className="text-15 leading-6 break-words whitespace-pre-wrap text-destructive">{item.text}</p>;
+  return <p className="py-1 text-center text-13 leading-5 text-pretty text-muted-foreground">{item.text}</p>;
 }

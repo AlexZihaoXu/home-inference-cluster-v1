@@ -65,7 +65,7 @@ function FirstTokenAverage({ first }: { first: FirstToken }) {
       <TooltipTrigger asChild>
         <span className="use-exact" tabIndex={0}>{first ? duration(first.ms) : "–"}</span>
       </TooltipTrigger>
-      <TooltipContent side="bottom" className="max-w-64 text-[13px]">
+      <TooltipContent side="bottom" className="max-w-64 text-13">
         {first ? `Average time to the first token over ${exact(first.n)} ${first.n === 1 ? "request" : "requests"} from chats and API keys, the wait for a turn included.` : "No request in this period says when its first token came."} Chat titles aren&apos;t counted{first && ", nor are older requests without a time"}.
       </TooltipContent>
     </Tooltip>
@@ -141,7 +141,7 @@ export function Categories({ report }: { report: UsageReport }) {
               <span className="flex min-w-0 items-center gap-2.5">
                 <i className="use-mark" style={{ background: colourOf(c) }} aria-hidden />
                 <span className="truncate">{nameOf(c)}</span>
-                {c.kind === "key" && c.name && <span className="shrink-0 text-[13px] text-muted-foreground">{c.deleted ? "Deleted API key" : "API key"}</span>}
+                {c.kind === "key" && c.name && <span className="shrink-0 text-13 text-muted-foreground">{c.deleted ? "Deleted API key" : "API key"}</span>}
               </span>
               <span className="use-num font-medium"><Amount n={c.tokens} /></span>
               <span className="use-num text-muted-foreground">{percent(c.tokens / all)}</span>
@@ -174,7 +174,7 @@ export function UsageView({ report, period, stale, empty, children }: { report: 
 }
 
 export function Nothing({ children }: { children: ReactNode }) {
-  return <p className="set-note border-t pt-4 text-[14px]">{children}</p>;
+  return <p className="set-note border-t pt-4 text-14">{children}</p>;
 }
 
 export function Estimated({ n }: { n: number }) {

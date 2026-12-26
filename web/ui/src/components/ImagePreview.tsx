@@ -119,7 +119,7 @@ export function ImagePreview({ images, at, onAt }: { images: PreviewItem[]; at: 
               <button type="button" className={cn(ROUND, "absolute top-1/2 right-3 -translate-y-1/2")} aria-label="Next image" onClick={() => go(1)}>
                 <ChevronRightIcon className="size-5" />
               </button>
-              <p className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/50 px-3 py-1 text-[13px] text-white tabular-nums">
+              <p className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/50 px-3 py-1 text-13 text-white tabular-nums">
                 {shown + 1} / {images.length}
               </p>
             </>

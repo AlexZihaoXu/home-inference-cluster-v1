@@ -39,8 +39,8 @@ function List() {
         <div className="animate-in duration-150 fade-in-0 motion-reduce:animate-none">
           {data.length === 0 ? (
             <div className="set-card flex flex-col items-center px-6 py-10 text-center">
-              <h2 className="text-[15px] leading-[22px] font-semibold">No node yet</h2>
-              <p className="mt-1 max-w-[400px] text-[14px] leading-5 text-pretty text-muted-foreground">Without one nobody gets a reply. A node is a computer with a graphics card that runs the node program; all you need is its address and a key.</p>
+              <h2 className="text-15 leading-l22 font-semibold">No node yet</h2>
+              <p className="mt-1 max-w-[400px] text-14 leading-5 text-pretty text-muted-foreground">Without one nobody gets a reply. A node is a computer with a graphics card that runs the node program; all you need is its address and a key.</p>
               <Button className="mt-5 h-9 rounded-full px-4" onClick={() => setAdding(true)}>
                 Add node
               </Button>
@@ -75,11 +75,11 @@ function Card({ node: n, onOpen }: { node: ComputeNode; onOpen: () => void }) {
     <article className="set-card node-card" aria-label={nameOf(n)}>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <h2 className="flex min-w-0 items-center gap-2 text-[16px] leading-[22px] font-semibold">
+          <h2 className="flex min-w-0 items-center gap-2 text-16 leading-l22 font-semibold">
             <a {...link} className="truncate">{nameOf(n)}</a>
             {n.web.on && <Tag>Web access</Tag>}
           </h2>
-          <div className="mt-0.5 truncate font-mono text-[12px] leading-[18px] text-muted-foreground" title={n.address}>{n.address}</div>
+          <div className="mt-0.5 truncate font-mono text-12 leading-l18 text-muted-foreground" title={n.address}>{n.address}</div>
         </div>
         <State node={n} />
       </div>
@@ -90,7 +90,7 @@ function Card({ node: n, onOpen }: { node: ComputeNode; onOpen: () => void }) {
         <Fact name="Memory">{usedOf(n.machine?.memory)}</Fact>
         <Fact name="Hottest" title={hottest?.part}>{hottest ? `${Math.round(hottest.c)} °C` : NONE}</Fact>
       </dl>
-      {(n.why ?? n.trouble) && <p className="mt-3.5 text-[13px] leading-[18px] text-pretty text-destructive">{n.why ?? n.trouble}</p>}
+      {(n.why ?? n.trouble) && <p className="mt-3.5 text-13 leading-l18 text-pretty text-destructive">{n.why ?? n.trouble}</p>}
     </article>
   );
 }

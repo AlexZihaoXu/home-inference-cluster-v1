@@ -157,8 +157,8 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
         ) : (
           <Conversation resize={landed ? "smooth" : "instant"} className="remote-in" data-still={offline || broken || live.state === "idle" || undefined}>
             <ConversationContent scrollClassName="thin-scroll" className="mx-auto w-full max-w-[810px] gap-0 px-4 pt-6 pb-10 md:px-6">
-              {live.more && <p className="pb-4 text-center text-[13px] text-muted-foreground">The beginning is only in pi: this session is too long to show all of it.</p>}
-              {items.length === 0 && !sent.length && <p className="pt-[18vh] text-center text-[15px] text-muted-foreground">Nothing was said in this session yet.</p>}
+              {live.more && <p className="pb-4 text-center text-13 text-muted-foreground">The beginning is only in pi: this session is too long to show all of it.</p>}
+              {items.length === 0 && !sent.length && <p className="pt-[18vh] text-center text-15 text-muted-foreground">Nothing was said in this session yet.</p>}
               <SourcesContext.Provider value={sources}>
                 <AnsweringContext.Provider value={answering}>
                   <PicturesContext.Provider value={live.browse ? id : null}>
@@ -183,7 +183,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
         )}
         <div className="mx-auto w-full max-w-[810px] px-3 pt-1 pb-[max(0.75rem,var(--home))] md:px-6">
           {offline && renews ? (
-            <p role="status" className="remote-in flex h-14 items-center gap-3 px-2 text-[15px] text-muted-foreground">
+            <p role="status" className="remote-in flex h-14 items-center gap-3 px-2 text-15 text-muted-foreground">
               <span className="pending-dot shrink-0" aria-hidden />
               Starting a new session…
             </p>
@@ -195,7 +195,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                 <StateLine live={live} broken={broken} />
                 {/* false: the package from when replies needed a code. */}
                 {live.replies === false ? (
-                  <p className="px-2 pb-2 text-[14px] leading-5 text-pretty text-muted-foreground">
+                  <p className="px-2 pb-2 text-14 leading-5 text-pretty text-muted-foreground">
                     To reply from here, update HIC on {where}: run the command in Settings &gt; API keys there again, then type /remote-control in pi.
                   </p>
                 ) : live.replies ? (
@@ -254,7 +254,7 @@ function Works({ live }: { live: Live }) {
 function MakesRoom({ since }: { since: number | null }) {
   const now = useNow(1000);
   return (
-    <p className="remote-in flex min-w-0 items-center gap-1.5 py-1 text-[14px] leading-5 text-muted-foreground" role="status">
+    <p className="remote-in flex min-w-0 items-center gap-1.5 py-1 text-14 leading-5 text-muted-foreground" role="status">
       <HourglassIcon className="size-3.5 shrink-0" />
       <span className="shimmer-text min-w-0 truncate">Summarizing the conversation to make room</span>
       {since !== null && <span className="shrink-0 pl-1.5 tabular-nums" aria-hidden>{lastingExact(now - since)}</span>}
@@ -263,10 +263,10 @@ function MakesRoom({ since }: { since: number | null }) {
 }
 
 function Waiting({ where, trouble }: { where: string; trouble: string | null }) {
-  if (trouble) return <p role="alert" className="remote-in m-auto max-w-sm p-6 text-center text-[15px] leading-6 text-pretty text-muted-foreground">{trouble}</p>;
+  if (trouble) return <p role="alert" className="remote-in m-auto max-w-sm p-6 text-center text-15 leading-6 text-pretty text-muted-foreground">{trouble}</p>;
   return (
     <div className="flex flex-1 items-center justify-center p-6">
-      <p className="remote-late flex items-center gap-3 text-[15px] text-muted-foreground" role="status">
+      <p className="remote-late flex items-center gap-3 text-15 text-muted-foreground" role="status">
         <span className="pending-dot shrink-0" aria-hidden />
         Getting it from {where}…
       </p>
@@ -279,7 +279,7 @@ function Offline({ where, why, onLeave }: { where: string; why: Live["gone"]; on
   const text = why === "off" ? "Remote control was turned off for this session." : why === "closed" ? `pi was closed on ${where}.` : why === "new" ? `A new session was begun on ${where}.` : why === "removed" ? "This session was removed." : `The connection to ${where} is gone.`;
   return (
     <div role="status" className="remote-in flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[28px] border bg-card py-2 pr-2 pl-5">
-      <div className="min-w-0 flex-1 basis-56 py-1.5 text-[15px] leading-6">
+      <div className="min-w-0 flex-1 basis-56 py-1.5 text-15 leading-6">
         {text} {why === "lost" || !why ? <span className="text-muted-foreground">It goes on here once pi is back.</span> : null}
       </div>
       <Button variant="outline" className="rounded-full bg-card max-sm:mb-1 max-sm:-ml-2" onClick={onLeave}>

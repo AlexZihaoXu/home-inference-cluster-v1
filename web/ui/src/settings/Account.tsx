@@ -64,7 +64,7 @@ function NameRow() {
         }}
         onBlur={() => void save()}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        className="h-9 w-[220px] shrink-0 rounded-xl px-3 text-[16px] shadow-none max-sm:w-[180px] md:text-sm"
+        className="h-9 w-[220px] shrink-0 rounded-xl px-3 text-16 shadow-none max-sm:w-[180px] md:text-sm"
       />
     </Row>
   );

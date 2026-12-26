@@ -113,7 +113,7 @@ function List({ value, device, onChoose }: { value: string | null; device?: bool
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          className="min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-muted-foreground md:text-sm"
+          className="min-w-0 flex-1 bg-transparent text-16 outline-none placeholder:text-muted-foreground md:text-sm"
         />
       </label>
       <div ref={box} id={`${id}-list`} role="listbox" aria-label="Time zones" className="thin-scroll h-[min(288px,45dvh)] scroll-py-1.5 overflow-y-auto overscroll-contain p-1.5">
@@ -138,8 +138,8 @@ function Option({ id, z, device, chosen, active, onHover, onChoose }: { id: stri
       className={cn("flex h-9 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-sm select-none", active && "bg-accent")}
     >
       <span className="min-w-0 truncate">{device ? "Same as device" : z.city}</span>
-      <span className="min-w-0 shrink-[2] truncate text-[13px] text-muted-foreground">{device ? z.city : z.region}</span>
-      <span className="ml-auto shrink-0 text-[13px] text-muted-foreground tabular-nums">{z.time}</span>
+      <span className="min-w-0 shrink-[2] truncate text-13 text-muted-foreground">{device ? z.city : z.region}</span>
+      <span className="ml-auto shrink-0 text-13 text-muted-foreground tabular-nums">{z.time}</span>
       <CheckIcon className={cn("size-4 shrink-0", !chosen && "invisible")} aria-hidden />
     </div>
   );

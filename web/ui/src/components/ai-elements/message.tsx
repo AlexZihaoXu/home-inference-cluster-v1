@@ -51,7 +51,7 @@ export const MessageContent = ({ children, className, ...props }: MessageContent
   <div
     className={cn(
       "flex min-w-0 max-w-full flex-col gap-2 text-content",
-      "group-[.is-user]:w-fit group-[.is-user]:max-w-[min(70ch,85%)] group-[.is-user]:rounded-[23px] group-[.is-user]:bg-bubble group-[.is-user]:px-4 group-[.is-user]:py-[10px] group-[.is-user]:leading-[26px] group-[.is-user]:text-foreground",
+      "group-[.is-user]:w-fit group-[.is-user]:max-w-[min(70ch,85%)] group-[.is-user]:rounded-[23px] group-[.is-user]:bg-bubble group-[.is-user]:px-4 group-[.is-user]:py-[10px] group-[.is-user]:leading-(--answer-leading) group-[.is-user]:text-foreground",
       "group-[.is-assistant]:w-full group-[.is-assistant]:text-foreground",
       className,
     )}

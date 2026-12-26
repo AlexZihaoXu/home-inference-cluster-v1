@@ -143,7 +143,7 @@ function Line({ u, inside, ...say }: { u: User; /** Of the others: without a mar
       <i className="use-mark" style={{ background: inside ? undefined : u.colour }} aria-hidden />
       <span className="flex min-w-0 items-baseline gap-2.5">
         {label}
-        {u.about && <span className="min-w-0 truncate text-[13px] leading-[18px] text-muted-foreground max-md:hidden">{u.about}</span>}
+        {u.about && <span className="min-w-0 truncate text-13 leading-l18 text-muted-foreground max-md:hidden">{u.about}</span>}
       </span>
     </span>
   );

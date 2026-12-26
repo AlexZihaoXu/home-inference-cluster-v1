@@ -10,7 +10,7 @@ export function Row({ id, title, description, below, sub, children }: { id: stri
         <div id={id} className="text-sm leading-5 font-medium">
           {title}
         </div>
-        <div className="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">{description}</div>
+        <div className="mt-0.5 text-13 leading-l18 text-muted-foreground">{description}</div>
       </div>
       {children}
     </div>

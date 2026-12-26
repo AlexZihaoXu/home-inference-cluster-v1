@@ -49,8 +49,8 @@ export function EffortPicker({ className }: { className?: string }) {
       </PopoverTrigger>
       <PopoverContent align="end" sideOffset={10} className="w-[272px] rounded-3xl px-5 pt-4 pb-3.5">
         <div className="mb-3 text-center" aria-live="polite">
-          <div className="text-[15px] leading-5 font-semibold">{current.label}</div>
-          <div className="text-[13px] leading-5 text-muted-foreground">{describeEffort(current.id, current.id === boot?.node.effort.default)}</div>
+          <div className="text-15 leading-5 font-semibold">{current.label}</div>
+          <div className="text-13 leading-5 text-muted-foreground">{describeEffort(current.id, current.id === boot?.node.effort.default)}</div>
         </div>
         <div className="relative">
           <Slider
@@ -85,7 +85,7 @@ export function EffortPicker({ className }: { className?: string }) {
           </div>
         </div>
         {/* Each label is centred on its stop. */}
-        <div className="relative mt-1.5 h-5 text-[13px] leading-5 text-muted-foreground">
+        <div className="relative mt-1.5 h-5 text-13 leading-5 text-muted-foreground">
           {levels.map((l, i) => (
             <button
               key={l.id}

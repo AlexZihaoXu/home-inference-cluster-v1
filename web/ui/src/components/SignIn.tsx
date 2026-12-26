@@ -15,14 +15,14 @@ export function EntryPage({ title, text, face, children }: { title: string; text
     <main className="mx-auto w-full max-w-[380px] animate-in px-5 pt-[max(2.5rem,15dvh)] pb-10 duration-200 fade-in-0 motion-reduce:animate-none">
       {face && <Face mood={face} className="mx-auto mb-6 size-[84px]" />}
       <h1 className="text-center text-[1.75rem] leading-tight tracking-tight text-balance">{title}</h1>
-      {text && <p className="mt-3 text-center text-[15px] leading-[22px] text-pretty text-muted-foreground">{text}</p>}
+      {text && <p className="mt-3 text-center text-15 leading-l22 text-pretty text-muted-foreground">{text}</p>}
       {children && <div className="mt-8">{children}</div>}
     </main>
   );
 }
 
 const FORM = "flex flex-col gap-5";
-export const WIDE = "h-11 w-full rounded-full text-[15px]";
+export const WIDE = "h-11 w-full rounded-full text-15";
 
 function Submit({ busy, children }: { busy: boolean; children: string }) {
   return (
@@ -93,7 +93,7 @@ export function CreateAdmin({ until }: { until: number }) {
         <FormError>{errors[""]}</FormError>
         <Submit busy={busy}>Create account</Submit>
       </form>
-      <p className="mt-5 text-center text-[13px] leading-[18px] text-muted-foreground" role="timer" aria-live="off">
+      <p className="mt-5 text-center text-13 leading-l18 text-muted-foreground" role="timer" aria-live="off">
         This page closes in <span className="tabular-nums">{left}</span>
       </p>
     </EntryPage>

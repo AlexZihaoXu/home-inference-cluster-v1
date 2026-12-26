@@ -91,7 +91,7 @@ export function ProgramsPanel({ id, list, jobs, helpers, shown, inside, direct, 
       <header className="file-head">
         {back && <Tool label="Back" big={compact} onClick={within ? () => showHelper(null) : toList ? () => showOne(null) : onClose}><ArrowLeftIcon className={compact ? "size-5" : "size-[18px]"} /></Tool>}
         <div className={cn("file-name", title && "remote-in")} key={title?.id ?? ""}>
-          <h2 className={cn("file-name-title", title && !isHelper(title) && "font-mono !text-[13px] !font-normal")} title={title && whole(title)}>{title ? firstLine(title) : ACTIVITIES}</h2>
+          <h2 className={cn("file-name-title", title && !isHelper(title) && "font-mono !text-13 !font-normal")} title={title && whole(title)}>{title ? firstLine(title) : ACTIVITIES}</h2>
         </div>
         {!compact && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
       </header>
@@ -134,7 +134,7 @@ function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen }: { id: str
       )}
       {over.length > 0 && (
         <Collapsible open={unfolded ?? !(top.length || planned.length)} onOpenChange={onUnfold} className="remote-in">
-          <CollapsibleTrigger className="group/row flex h-9 w-full items-center gap-1.5 rounded-lg px-2.5 text-left text-[13px] text-muted-foreground tabular-nums transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset">
+          <CollapsibleTrigger className="group/row flex h-9 w-full items-center gap-1.5 rounded-lg px-2.5 text-left text-13 text-muted-foreground tabular-nums transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset">
             <span>
               {ended(over).map(({ words, bad }, i) => (
                 <span key={words}>{i > 0 && ", "}<span className={bad ? "text-destructive" : undefined}>{words}</span></span>
@@ -153,7 +153,7 @@ function List({ id, all, jobs, now, off, unfolded, onUnfold, onOpen }: { id: str
 
 const Group = ({ name, children }: { name: string; children: ReactNode }) => (
   <section aria-label={name}>
-    <h3 className="remote-in px-2.5 pt-2 pb-1.5 text-[13px] leading-[18px] text-muted-foreground">{name}</h3>
+    <h3 className="remote-in px-2.5 pt-2 pb-1.5 text-13 leading-l18 text-muted-foreground">{name}</h3>
     <ul>{children}</ul>
   </section>
 );
@@ -167,8 +167,8 @@ function Row({ id, p, now, off, onOpen }: { id: string; p: Entry; now: number; o
       <button type="button" onClick={onOpen} title={whole(p)} className="group/row flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 pl-2.5 text-left text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset">
         <StateIcon p={p} still={off} />
         <span className="min-w-0 flex-1">
-          <span className={cn("block truncate leading-5", isHelper(p) ? "text-[14px]" : "font-mono text-[13px]", here && "text-foreground")}>{firstLine(p)}</span>
-          <span className="block truncate text-[13px] leading-[18px] tabular-nums">{wordsOf(p, now)}</span>
+          <span className={cn("block truncate leading-5", isHelper(p) ? "text-14" : "font-mono text-13", here && "text-foreground")}>{firstLine(p)}</span>
+          <span className="block truncate text-13 leading-l18 tabular-nums">{wordsOf(p, now)}</span>
         </span>
         {!here && <ChevronRightIcon className="mr-2 size-3.5 shrink-0" aria-hidden />}
       </button>
@@ -181,7 +181,7 @@ function Row({ id, p, now, off, onOpen }: { id: string; p: Entry; now: number; o
 
 /** `short`: without what it read and wrote. */
 const Bar = ({ id, p, now, off, short }: { id: string; p: Entry; now: number; off: boolean; short?: boolean }) => (
-  <div className="flex h-11 shrink-0 items-center gap-2.5 border-b pr-2 pl-[18px] text-[13px] text-muted-foreground tabular-nums">
+  <div className="flex h-11 shrink-0 items-center gap-2.5 border-b pr-2 pl-[18px] text-13 text-muted-foreground tabular-nums">
     <StateIcon p={p} still={off} />
     <span role="status" className="min-w-0 flex-1 truncate">{wordsOf(p, now, short ? undefined : "all")}</span>
     {(runs(p) || isReady(p)) && <Stop id={id} p={p} off={off} />}
@@ -236,7 +236,7 @@ function Writes({ id, p, off }: { id: string; p: Placed; off: boolean }) {
   const { text, cut, trouble } = useOutput(id, p.id, !off);
   // What the title can't show is above the output. (That of a monitor on another command says it itself.)
   const long = typed(p) === p.command && (firstLine(p).length < p.command.trim().length || firstLine(p).length > 40);
-  if (trouble) return <p role="alert" className="px-[18px] py-3 text-[13px] leading-5 text-muted-foreground">{trouble}</p>;
+  if (trouble) return <p role="alert" className="px-[18px] py-3 text-13 leading-5 text-muted-foreground">{trouble}</p>;
   if (text === null) return <p className="remote-late flex px-[18px] py-4" role="status" aria-label="Loading"><span className="pending-dot" aria-hidden /></p>;
   return <Output text={text} cut={cut} live fill command={long ? p.command : undefined} empty={runs(p) ? "It has written nothing yet." : "Nothing was written."} />;
 }

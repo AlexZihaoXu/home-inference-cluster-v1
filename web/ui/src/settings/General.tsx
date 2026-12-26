@@ -105,7 +105,7 @@ function VoicePicker({ voices, labelledBy }: { voices: Voice[]; labelledBy: stri
             <RadioGroup.Item
               key={v.id}
               value={v.id}
-              className={cn("h-[30px] shrink-0 rounded-full border px-3 text-[13px] ring-ring/50 outline-none hover:bg-accent focus-visible:ring-[3px]", v === now && SELECTED)}
+              className={cn("h-[30px] shrink-0 rounded-full border px-3 text-13 ring-ring/50 outline-none hover:bg-accent focus-visible:ring-[3px]", v === now && SELECTED)}
             >
               {v.name}
             </RadioGroup.Item>
@@ -133,7 +133,7 @@ function ModePicker({ mode, preset, accent, labelledBy }: { mode: Mode; preset: 
       className="flex shrink-0 gap-3.5"
     >
       {MODES.map((m) => (
-        <RadioGroup.Item key={m.id} value={m.id} className="group/mode flex flex-col items-center gap-2 text-[13px] leading-4 text-muted-foreground outline-none data-[state=checked]:text-foreground max-sm:flex-1">
+        <RadioGroup.Item key={m.id} value={m.id} className="group/mode flex flex-col items-center gap-2 text-13 leading-4 text-muted-foreground outline-none data-[state=checked]:text-foreground max-sm:flex-1">
           <span className="relative block h-[60px] w-[88px] overflow-hidden rounded-[10px] ring-ring/50 group-focus-visible/mode:ring-[3px] max-sm:w-full">
             <Preview preset={preset} dark={m.id === "dark"} accent={accent} />
             {m.id === "system" && (
@@ -184,7 +184,7 @@ function Sample({ preset, dark }: { preset: Preset; dark: boolean }) {
   return (
     <span
       aria-hidden
-      className="flex size-[26px] shrink-0 items-center justify-center rounded-full border text-[12px] leading-none font-semibold"
+      className="flex size-[26px] shrink-0 items-center justify-center rounded-full border text-12 leading-none font-semibold"
       style={{ background: t.background, color: t.link, borderColor: t["table-rule"] }}
     >
       Aa
@@ -247,7 +247,7 @@ function AccentPicker({ accent, own, labelledBy }: { accent: string | null; own:
       >
         <RadioGroup.Item
           value={OWN}
-          className={cn("flex h-[30px] shrink-0 items-center gap-2 rounded-full border pr-3 pl-2 text-[13px] hover:bg-accent", focus, accent === null && SELECTED)}
+          className={cn("flex h-[30px] shrink-0 items-center gap-2 rounded-full border pr-3 pl-2 text-13 hover:bg-accent", focus, accent === null && SELECTED)}
         >
           <span className="size-[14px] rounded-full" style={{ background: own }} aria-hidden />
           Theme&apos;s own
@@ -292,7 +292,7 @@ function CustomAccent({ color, selected }: { color: string; selected: boolean })
   };
 
   return (
-    <div className="flex items-center gap-2.5 text-[13px]">
+    <div className="flex items-center gap-2.5 text-13">
       <label id={`${id}-label`} htmlFor={id} aria-live="polite" className={wrong ? "text-destructive" : "text-muted-foreground"}>
         {wrong ? "Use a color like #2B70E4" : "Custom"}
       </label>
@@ -335,7 +335,7 @@ function CustomAccent({ color, selected }: { color: string; selected: boolean })
           }}
           onBlur={finish}
           onKeyDown={(e) => e.key === "Enter" && finish()}
-          className="w-[72px] bg-transparent pl-2 font-mono text-[13px] outline-none max-sm:h-[30px]"
+          className="w-[72px] bg-transparent pl-2 font-mono text-13 outline-none max-sm:h-[30px]"
         />
       </div>
     </div>

@@ -41,18 +41,18 @@ export function FlowTree({ f, grown, off, compact, inside, onOpen }: TreeProps) 
   return (
     <div className="thin-scroll flow-scroll" data-compact={compact || undefined}>
       {tree?.length ? <Tree tree={tree} f={f} much={nodes!.length > MUCH} off={off} compact={compact} inside={inside} onOpen={onOpen} />
-        : <p role="status" className="px-2 py-3 text-[13px] leading-5 text-muted-foreground">{trouble ?? (came || off ? (over ? "No subagent was asked." : "No subagent was asked yet.") : <span className="remote-late flex py-1"><span className="pending-dot" aria-label="Loading" /></span>)}</p>}
-      {cut && <p className="px-2 pt-2 text-[13px] leading-[18px] text-pretty text-muted-foreground">This workflow is too large to show all of it here.</p>}
-      {over && said.error && f.state === "failed" && <p className="remote-in px-2 pt-4 text-[15px] leading-6 break-words whitespace-pre-wrap text-destructive">{said.error}</p>}
+        : <p role="status" className="px-2 py-3 text-13 leading-5 text-muted-foreground">{trouble ?? (came || off ? (over ? "No subagent was asked." : "No subagent was asked yet.") : <span className="remote-late flex py-1"><span className="pending-dot" aria-label="Loading" /></span>)}</p>}
+      {cut && <p className="px-2 pt-2 text-13 leading-l18 text-pretty text-muted-foreground">This workflow is too large to show all of it here.</p>}
+      {over && said.error && f.state === "failed" && <p className="remote-in px-2 pt-4 text-15 leading-6 break-words whitespace-pre-wrap text-destructive">{said.error}</p>}
       {said.log.length > 0 && (
-        <section aria-label="What the script said" className="px-2 pt-4 text-[13px] leading-5 text-muted-foreground">
+        <section aria-label="What the script said" className="px-2 pt-4 text-13 leading-5 text-muted-foreground">
           <h3 className="pb-0.5 text-foreground">Notes</h3>
           {said.log.map((l, i) => <p key={i} className="break-words">{l}</p>)}
         </section>
       )}
       {over && said.result && (
         <section aria-label="Result" className="remote-in remote-text px-2 pt-4">
-          <h3 className="pb-1.5 text-[13px] leading-5">Result</h3>
+          <h3 className="pb-1.5 text-13 leading-5">Result</h3>
           <MessageResponse from="end">{said.result}</MessageResponse>
         </section>
       )}
@@ -169,8 +169,8 @@ const Row = memo(function Row({ r, height, tab, still, now, onPress }: { r: Flow
           <StepNumber t={t} />
           <span className={cn("flow-name", works && "text-foreground")}>{r.name}</span>
           {helper && <Mind h={n} className="pl-1 text-inherit" />}
-          {!helper && <BranchCount t={t} className="ml-auto pl-2 text-[13px]" />}
-          {helper && n.state !== "waiting" && <span className="ml-auto shrink-0 pl-2 text-[13px] tabular-nums">{lastingExact(now ? now - n.began : n.ms)}</span>}
+          {!helper && <BranchCount t={t} className="ml-auto pl-2 text-13" />}
+          {helper && n.state !== "waiting" && <span className="ml-auto shrink-0 pl-2 text-13 tabular-nums">{lastingExact(now ? now - n.began : n.ms)}</span>}
         </span>
         {helper && <Does n={n} />}
       </span>
@@ -183,7 +183,7 @@ function Does({ n }: { n: Twig["n"] }) {
   const { verb, what } = nowWords(n);
   const words = n.state === "done" ? "Finished" : n.state === "stopped" ? "Stopped" : n.state === "failed" ? (n.error ?? "Failed") : null;
   return (
-    <span className="flex min-w-0 items-baseline gap-1.5 text-[13px] leading-[18px] tabular-nums">
+    <span className="flex min-w-0 items-baseline gap-1.5 text-13 leading-l18 tabular-nums">
       {words ? <span className="min-w-0 truncate">{words}</span> : (
         <>
           <span className="shrink-0">{what ? `${verb}:` : verb}</span>

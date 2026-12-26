@@ -64,7 +64,7 @@ export function Log({ node }: { node: string }) {
         <RadioGroup.Root value={source} onValueChange={(v) => (setLines(null), setSource(v as Source))} orientation="horizontal" aria-label="Whose log" className="node-tabs">
           {SOURCES.map(([id, label]) => <RadioGroup.Item key={id} value={id}>{label}</RadioGroup.Item>)}
         </RadioGroup.Root>
-        <span role="status" className="text-[13px] text-muted-foreground">{lost ? "Not connected, trying again" : ""}</span>
+        <span role="status" className="text-13 text-muted-foreground">{lost ? "Not connected, trying again" : ""}</span>
       </div>
       <div
         ref={box}

@@ -244,7 +244,7 @@ export function InlineCodeCopy() {
           style={{ left: pos.left, top: pos.top }}
           className={cn(
             "copy-floating fixed z-40 flex h-6 min-w-6 items-center justify-center gap-1 rounded-md border border-border bg-popover px-1 text-muted-foreground shadow-sm transition-colors hover:text-foreground",
-            state !== "idle" && "px-1.5 text-[12px] text-foreground",
+            state !== "idle" && "px-1.5 text-12 text-foreground",
           )}
           onPointerEnter={() => {
             overButton.current = true;

@@ -22,7 +22,7 @@ export function PythonDetails({ step }: { step: Step }) {
   const text = v ? [v.output?.replace(/\n+$/, ""), v.value, v.ended === "not run" ? undefined : v.error].filter(Boolean).join("\n") : "";
   const what = v?.ended === "not run" ? v.error : v && !text && !v.pictures?.length && !v.made?.length && v.ended === "done" ? "Nothing was printed." : null;
   return (
-    <div className="flex min-w-0 flex-col gap-2 pt-1.5 pb-2 text-[13px] text-muted-foreground">
+    <div className="flex min-w-0 flex-col gap-2 pt-1.5 pb-2 text-13 text-muted-foreground">
       <div className="remote-out">
         <div className="remote-out-scroll thin-scroll" tabIndex={0} role="group" aria-label="Code"><pre><ColoredCode text={code} language="python" /></pre></div>
         {text && <div className="remote-out-scroll python-out thin-scroll" tabIndex={0} role="group" aria-label="Output"><pre>{text}</pre></div>}

@@ -68,7 +68,7 @@ function Heading({ c, onRemove }: { c: Computer; onRemove: () => void }) {
       <Icon className="size-4 shrink-0" aria-hidden />
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
         <h2 className="min-w-0 flex-1 truncate" title={c.name}>{c.name}</h2>
-        {c.new && <span className={cn("shrink-0 text-[13px] text-link", !removable && "mr-[8.25px]")}>New computer</span>}
+        {c.new && <span className={cn("shrink-0 text-13 text-link", !removable && "mr-[8.25px]")}>New computer</span>}
       </div>
       {removable && (
         <IconButton label={`Remove all of ${c.name}`} size="sm" className="text-muted-foreground hover:text-foreground" onClick={() => fold(box.current?.closest("section"), onRemove)}>
@@ -96,7 +96,7 @@ function LiveRow({ row, now, active, onOpen }: { row: Row; now: number; active: 
       >
         <span className="min-w-0 flex-1">
           <span className="flex leading-5">{node}</span>
-          <span className={cn("block truncate text-[13px] leading-[18px]", active ? "text-foreground/75" : "text-muted-foreground")}>{runs ? `${row.running} running in the background` : words}</span>
+          <span className={cn("block truncate text-13 leading-l18", active ? "text-foreground/75" : "text-muted-foreground")}>{runs ? `${row.running} running in the background` : words}</span>
         </span>
         {!!row.running && (
           <span className="remote-in shrink-0 text-muted-foreground" title={`${row.running} running in the background`}>
@@ -118,7 +118,7 @@ function OfflineRow({ row, now, onRemove }: { row: Row; now: number; onRemove: (
       <div ref={box} className="flex items-center gap-2.5 rounded-lg py-2 pr-[7px] pl-2.5 transition-colors data-[state=open]:bg-sidebar-hover" title={`${row.name}\n${row.folder}`}>
         <span className="min-w-0 flex-1 cursor-default text-muted-foreground">
           <span className="block truncate leading-5 opacity-85">{row.name}</span>
-          <span className="block truncate text-[13px] leading-[18px] opacity-85">{stateOf(row, now).words}</span>
+          <span className="block truncate text-13 leading-l18 opacity-85">{stateOf(row, now).words}</span>
         </span>
         <IconButton label="Remove from the list" size="sm" className="text-muted-foreground hover:text-foreground" onClick={away}>
           <XIcon className="size-4" />

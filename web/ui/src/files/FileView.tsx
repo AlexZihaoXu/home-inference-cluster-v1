@@ -185,7 +185,7 @@ export function CopyTool({ text }: { text: string | null }) {
   );
 }
 
-const MORE_ITEM = "min-h-[44px] cursor-pointer gap-3 rounded-xl px-3 text-[15px]";
+const MORE_ITEM = "min-h-[44px] cursor-pointer gap-3 rounded-xl px-3 text-15";
 /** Says that it copied, and then the menu closes. */
 function CopyItem({ label, text, onDone }: { label: string; text: string | null; onDone: () => void }) {
   const [state, copy] = useCopy();
@@ -263,8 +263,8 @@ export function VersionMenu({ file, at, compact, onPick }: { file: FileInfo; at:
               return (
                 <DropdownMenuItem key={h.id} className={cn("cursor-pointer gap-2 rounded-[10px] px-2.5", compact ? "min-h-[48px]" : "py-1.5")} onSelect={() => onPick(h.id)}>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] leading-5">Version {n}{h.id === file.id && !file.deleted ? <span className="text-muted-foreground">, current</span> : null}</span>
-                    <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">{h.at ? separatorLabel(h.at) : "Just now"}{h.restored ? `, from version ${h.restored}` : ""}</span>
+                    <span className="block text-14 leading-5">Version {n}{h.id === file.id && !file.deleted ? <span className="text-muted-foreground">, current</span> : null}</span>
+                    <span className="block truncate text-13 leading-l18 text-muted-foreground">{h.at ? separatorLabel(h.at) : "Just now"}{h.restored ? `, from version ${h.restored}` : ""}</span>
                   </span>
                   <Changes bars added={h.added} removed={h.removed} />
                   {n === at && <CheckIcon className="size-4" />}

@@ -52,6 +52,19 @@
   --font-ui: 14px;
   --font-content: 15px;
   --font-code: 12px;
+  --line-content: 1.7;
+  /* Every size of text and of its lines, by what it is on a desktop (text-13, leading-l18, and --fs-13, --lh-18 in the style sheets). What is drawn into charts keeps its own. */
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-15: 15px; --fs-16: 16px; --fs-17: 17px; --fs-18: 18px; --fs-20: 20px;
+  --lh-14: 14px; --lh-18: 18px; --lh-19: 19px; --lh-20: 20px; --lh-21: 21px; --lh-22: 22px; --lh-24: 24px; --lh-26: 26px; --lh-28: 28px;
+}
+/* On a phone, as large as in the apps of phones: 17 px for what is read and for lists, 15 px for what is said beside it. The rem is larger too, and with it the room around. */
+@media (max-width: 767px) {
+  :root {
+    --font-ui: 16px; --font-content: 17px; --font-code: 14px; --line-content: 1.47;
+    --fs-11: 12px; --fs-12: 13px; --fs-13: 15px; --fs-14: 16px; --fs-15: 17px; --fs-16: 17px; --fs-17: 18px; --fs-18: 20px; --fs-20: 22px;
+    --lh-14: 16px; --lh-18: 20px; --lh-19: 21px; --lh-20: 22px; --lh-21: 23px; --lh-22: 25px; --lh-24: 27px; --lh-26: 29px; --lh-28: 31px;
+  }
+  body { font-size: 17px; }
 }
 
 @theme inline {
@@ -92,13 +105,15 @@
   --font-serif: ui-serif, "Source Serif 4", Georgia, Cambria, "Times New Roman", serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --text-content: var(--font-content);
-  --text-content--line-height: 1.7;
+  --text-content--line-height: var(--line-content);
   --text-code: var(--font-code);
   /* Tailwind's own sizes are rem, for a 16px root; ours is 14px, which made shadcn's text-sm 12px and text-xs 10.5px. */
-  --text-xs: 12px;
-  --text-sm: 14px;
-  --text-base: 15px;
-  --text-lg: 18px;
+  --text-xs: var(--fs-12);
+  --text-sm: var(--fs-14);
+  --text-base: var(--fs-15);
+  --text-lg: var(--fs-18);
+  --text-11: var(--fs-11); --text-12: var(--fs-12); --text-13: var(--fs-13); --text-14: var(--fs-14); --text-15: var(--fs-15); --text-16: var(--fs-16); --text-17: var(--fs-17); --text-18: var(--fs-18); --text-20: var(--fs-20);
+  --leading-l14: var(--lh-14); --leading-l18: var(--lh-18); --leading-l19: var(--lh-19); --leading-l20: var(--lh-20); --leading-l21: var(--lh-21); --leading-l22: var(--lh-22); --leading-l24: var(--lh-24); --leading-l26: var(--lh-26); --leading-l28: var(--lh-28);
 }
 
 @layer base {
@@ -147,9 +162,10 @@
   --answer-leading: 26px;
   --answer-gap: 16px;
   --answer-heading-gap: 28px 10px;
-  --answer-table-text: 14px;
+  --answer-table-text: var(--fs-14);
   --answer-table-row: 37px;
 }
+@media (max-width: 767px) { :root { --answer-leading: 25px; } }
 .markdown {
   /* Table lines: very faint and all the same, header included. Defined here so it follows the theme's --border. */
   --table-line: color-mix(in oklab, var(--border) 60%, transparent);
@@ -177,14 +193,15 @@
   line-height: 1.35;
   margin-block: var(--answer-heading-gap);
 }
-.markdown h1 { font-size: 22px; }
-.markdown h2 { font-size: 20px; }
-.markdown h3 { font-size: 18px; }
-.markdown h4 { font-size: 16px; }
+.markdown h1 { font-size: calc(var(--fs-20) + 2px); }
+.markdown h2 { font-size: var(--fs-20); }
+.markdown h3 { font-size: var(--fs-18); }
+.markdown h4 { font-size: var(--fs-16); }
 .markdown ul { list-style: disc; padding-left: 1.6em; }
 .markdown ol { list-style: decimal; padding-left: 1.6em; }
 /* Normal reading spacing; Streamdown adds py-1 per item and loose lists wrap items in <p>. */
-.markdown li { margin-block: 4px; padding-block: 0; }
+.markdown li { margin-block: 8px; padding-block: 0; }
+.markdown li > :is(ul, ol) { margin-block: 8px; } /* A list in a list: the same distance as between its items */
 .markdown li::marker { color: var(--muted-foreground); }
 .markdown li > p { margin-block: 0; }
 .markdown strong { font-weight: 600; }
@@ -224,7 +241,7 @@
 }
 .source-chip:hover, .source-chip:focus-visible, .source-chip[aria-expanded="true"] { background: var(--accent); color: var(--foreground); }
 /* Taller than the letters: what is cut off at the end is cut off below as well (the tail of a "g"). */
-.source-chip > .truncate { line-height: 18px; }
+.source-chip > .truncate { line-height: var(--lh-18); }
 .source-chip-more { font-weight: 400; }
 /* A site's round mark: a neutral grey letter, or its icon once it has loaded (SiteIcon). */
 .site-mark {
@@ -283,7 +300,7 @@
   overflow-y: visible;
   overflow-x: auto;
 }
-.markdown table { width: 100%; margin: 0; border-collapse: collapse; font-size: var(--answer-table-text); line-height: 20px; }
+.markdown table { width: 100%; margin: 0; border-collapse: collapse; font-size: var(--answer-table-text); line-height: var(--lh-20); }
 .markdown table :is(thead, tbody, tr) { border: 0; background: transparent; }
 /* 37 px rows: 20 px line + 2 × 8 px padding + the 1 px line. */
 .markdown th,
@@ -489,8 +506,8 @@
   top: 50%;
   left: 0;
   translate: 0 -50%;
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--fs-13);
+  line-height: var(--lh-20);
   white-space: nowrap;
   color: var(--muted-foreground);
   pointer-events: none;
@@ -673,7 +690,7 @@
 
 /* The line under a reply while it's written, and what takes its place when it's done. */
 .live-stats > div, .live-stats-done { animation: live-stats-in 300ms ease-out; }
-.reply-stats { display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 18px; }
+.reply-stats { display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; line-height: var(--lh-18); }
 .reply-stats > [hidden] { display: none; }
 /* Tokens in or out. While they flow, the arrow takes its colour and breathes. */
 .flow { --flow: var(--wg-s1); display: inline-flex; align-items: center; gap: 3px; }
@@ -793,6 +810,6 @@
   textarea,
   select,
   [contenteditable="true"] {
-    font-size: 16px !important;
+    font-size: var(--fs-16) !important;
   }
 }

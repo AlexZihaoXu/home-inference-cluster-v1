@@ -54,7 +54,7 @@ export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p:
               className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent"
             >
               {p.label}
-              <span className="ml-auto text-[13px] text-muted-foreground tabular-nums">{daysOf[p.kind]()}</span>
+              <span className="ml-auto text-13 text-muted-foreground tabular-nums">{daysOf[p.kind]()}</span>
               <CheckIcon className={cn("size-4 shrink-0", value.kind !== p.kind && "invisible")} strokeWidth={2.5} aria-hidden />
             </button>
           ))}
@@ -70,7 +70,7 @@ function OwnDays({ value, onPick }: { value: Period; onPick: (p: Period) => void
   const [from, setFrom] = useState(value.kind === "custom" ? value.from : daysAgo(13));
   const [to, setTo] = useState(value.kind === "custom" ? value.to : today());
   const wrong = !from || !to ? "Pick both days." : from > to ? "The first day is after the last one." : null;
-  const field = "h-9 w-full min-w-0 rounded-xl border border-input bg-transparent px-2.5 text-[13px] tabular-nums outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/50 max-md:text-[16px]";
+  const field = "h-9 w-full min-w-0 rounded-xl border border-input bg-transparent px-2.5 text-13 tabular-nums outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/50 max-md:text-16";
   return (
     <form
       className="border-t p-4 pt-3"
@@ -83,7 +83,7 @@ function OwnDays({ value, onPick }: { value: Period; onPick: (p: Period) => void
       <div className="flex flex-col gap-2">
         {([["From", from, setFrom], ["To", to, setTo]] as const).map(([label, day, set]) => (
           <div key={label} className="flex items-center gap-3">
-            <label htmlFor={`${id}-${label}`} className="w-9 shrink-0 text-[13px] text-muted-foreground">
+            <label htmlFor={`${id}-${label}`} className="w-9 shrink-0 text-13 text-muted-foreground">
               {label}
             </label>
             <input id={`${id}-${label}`} type="date" value={day} min="2020-01-01" max={today()} onChange={(e) => set(e.target.value)} className={field} aria-invalid={!!wrong} aria-describedby={`${id}-note`} />
@@ -91,7 +91,7 @@ function OwnDays({ value, onPick }: { value: Period; onPick: (p: Period) => void
         ))}
       </div>
       <div className="mt-3 flex min-h-8 items-center justify-between gap-3">
-        <span id={`${id}-note`} role="alert" className="text-[13px] leading-[18px] text-destructive">
+        <span id={`${id}-note`} role="alert" className="text-13 leading-l18 text-destructive">
           {wrong}
         </span>
         <Button type="submit" variant={value.kind === "custom" ? "default" : "outline"} className="h-8 shrink-0 rounded-full px-3.5" disabled={!!wrong}>

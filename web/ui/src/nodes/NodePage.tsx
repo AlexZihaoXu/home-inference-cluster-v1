@@ -70,19 +70,19 @@ export function NodePage({ id }: { id: string }) {
           e.preventDefault();
           goUp(LIST);
         }}
-        className="-ml-1.5 inline-flex h-8 items-center gap-1.5 rounded-lg pr-2.5 pl-1.5 text-[13px] text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 md:-mt-1 max-md:hidden"
+        className="-ml-1.5 inline-flex h-8 items-center gap-1.5 rounded-lg pr-2.5 pl-1.5 text-13 text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 md:-mt-1 max-md:hidden"
       >
         <ArrowLeftIcon className="size-4" aria-hidden />
         All nodes
       </a>
-      {gone && !leaving && <p className="set-note border-t pt-4 text-[14px] md:mt-3">This node isn&apos;t here any more.</p>}
+      {gone && !leaving && <p className="set-note border-t pt-4 text-14 md:mt-3">This node isn&apos;t here any more.</p>}
       {error && !gone && !n && <div className="md:mt-3"><Failed retry={() => void again()}>{error}</Failed></div>}
       {n && !gone && (
         <div className="animate-in duration-150 fade-in-0 motion-reduce:animate-none">
           <header className="mb-5 flex items-start justify-between gap-4 md:mt-3">
             <div className="min-w-0">
-              <h1 className="truncate text-[17px] leading-[22px] font-semibold">{nameOf(n)}</h1>
-              <p className="mt-0.5 truncate font-mono text-[12px] leading-[18px] text-muted-foreground" title={n.address}>{n.address}</p>
+              <h1 className="truncate text-17 leading-l22 font-semibold">{nameOf(n)}</h1>
+              <p className="mt-0.5 truncate font-mono text-12 leading-l18 text-muted-foreground" title={n.address}>{n.address}</p>
             </div>
             <State node={n} />
           </header>

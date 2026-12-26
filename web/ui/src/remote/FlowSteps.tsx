@@ -53,7 +53,7 @@ function Flow({ f, helping }: { f: PlacedFlow; helping: Helping }) {
             <span className={cn("shrink-0", f.state === "running" && "shimmer-text", f.state === "failed" && "text-destructive")}>{flowVerb(f.state)}:</span>
             <span className="min-w-0 truncate">{f.task}</span>
             {!live && (
-              <span className="remote-in shrink-0 pl-1 text-[13px] tabular-nums">
+              <span className="remote-in shrink-0 pl-1 text-13 tabular-nums">
                 <span className="max-sm:hidden">{total} {total === 1 ? "subagent" : "subagents"}, </span>{f.state === "done" && failed > 0 && <span className="text-destructive">{failed} failed, </span>}{seconds(f.ms)}
               </span>
             )}
@@ -68,7 +68,7 @@ function Flow({ f, helping }: { f: PlacedFlow; helping: Helping }) {
       </div>
       {was && (
         <div className="remote-fold" data-folds={!live || undefined} aria-hidden={!live || undefined}>
-          <p className="flex min-w-0 items-baseline gap-1.5 pl-5 text-[13px] leading-[22px] text-muted-foreground tabular-nums">
+          <p className="flex min-w-0 items-baseline gap-1.5 pl-5 text-13 leading-l22 text-muted-foreground tabular-nums">
             {f.flow.phase && <span className="min-w-0 truncate">{f.flow.phase}:</span>}
             <span className="shrink-0">{f.state === "stopping" ? "Stopping" : countWords(f.flow) || "Beginning"}{failed > 0 && <>, <span className="text-destructive">{failed} failed</span></>}</span>
             <span className="shrink-0 pl-1">{live && !still ? <Lasts f={f} /> : lastingExact(f.ms)}</span>
@@ -89,7 +89,7 @@ interface Of { f: PlacedFlow; still: boolean; onOpen: Opens }
 /** The tree in short: of many beside each other only those at work, and what is over folds to a line. */
 export function Sketch({ session, ...o }: Of & { session: string }) {
   const { tree, trouble, came } = useFlow(session, o.f.id, !o.still);
-  if (!tree?.length) return <p className="flow-sketch py-1 pl-3 text-[13px] leading-5 text-muted-foreground" role="status">{trouble ?? (came ? (runs(o.f) ? "No subagent was asked yet." : "No subagent was asked.") : <span className="remote-late flex h-5 items-center"><span className="pending-dot" aria-label="Loading" /></span>)}</p>;
+  if (!tree?.length) return <p className="flow-sketch py-1 pl-3 text-13 leading-5 text-muted-foreground" role="status">{trouble ?? (came ? (runs(o.f) ? "No subagent was asked yet." : "No subagent was asked.") : <span className="remote-late flex h-5 items-center"><span className="pending-dot" aria-label="Loading" /></span>)}</p>;
   return <div className="flow-sketch"><Twigs kids={tree} {...o} /></div>;
 }
 
@@ -132,7 +132,7 @@ function Branch({ t, at, ...o }: Of & { t: Twig; at: number }) {
       <BranchIcon t={t} still={o.still} className="size-3.5" />
       <StepNumber t={t} />
       <span className={cn("min-w-0 truncate", runs(t.n) && t.n.state !== "waiting" && "text-foreground")}>{nameOf(t, at)}</span>
-      <BranchCount t={t} className="pl-1 text-[13px]" />
+      <BranchCount t={t} className="pl-1 text-13" />
     </>
   );
   if (!t.kids.length) return <div className="flow-line">{line}</div>;

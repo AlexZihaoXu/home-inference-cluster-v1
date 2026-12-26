@@ -75,16 +75,16 @@ function Card({ model: m, shareDays, onChange }: { model: ModelCard; shareDays: 
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <NameField model={m} onChange={onChange} />
-          <div className="mt-0.5 truncate font-mono text-[12px] leading-[18px] text-muted-foreground" title={m.id}>
+          <div className="mt-0.5 truncate font-mono text-12 leading-l18 text-muted-foreground" title={m.id}>
             {m.id}
           </div>
           {m.name && (
-            <div className="truncate text-[13px] leading-[18px] text-muted-foreground" title={m.publicId}>
-              Programs use the id <span className="font-mono text-[12px]">{m.publicId}</span>
+            <div className="truncate text-13 leading-l18 text-muted-foreground" title={m.publicId}>
+              Programs use the id <span className="font-mono text-12">{m.publicId}</span>
             </div>
           )}
         </div>
-        <span className="flex h-7 shrink-0 items-center gap-2 text-[13px] text-muted-foreground">
+        <span className="flex h-7 shrink-0 items-center gap-2 text-13 text-muted-foreground">
           <i className="set-dot" data-state={m.state} aria-hidden />
           <span title={m.nodes.join(", ") || undefined}>{STATES[m.state]}{m.nodes.length > 1 && ` on ${m.nodes.length} nodes`}</span>
         </span>
@@ -142,7 +142,7 @@ function NameField({ model: m, onChange }: { model: ModelCard; onChange: Change 
           if (e.key === "Enter") e.currentTarget.blur();
           if (e.key === "Escape") setValue(m.name ?? "");
         }}
-        className="-mx-[9px] h-7 w-[calc(100%+18px)] truncate rounded-lg border border-transparent bg-transparent px-2 text-[16px] font-semibold transition-colors outline-none placeholder:text-foreground hover:border-input focus:border-ring focus:ring-[3px] focus:ring-ring/50 focus:placeholder:text-muted-foreground"
+        className="-mx-[9px] h-7 w-[calc(100%+18px)] truncate rounded-lg border border-transparent bg-transparent px-2 text-16 font-semibold transition-colors outline-none placeholder:text-foreground hover:border-input focus:border-ring focus:ring-[3px] focus:ring-ring/50 focus:placeholder:text-muted-foreground"
       />
       {error && <div id={id}><FormError>{error}</FormError></div>}
     </>
@@ -205,7 +205,7 @@ function PriceFields({ model: m, onChange }: { model: ModelCard; onChange: Chang
       <div className="flex h-8 items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="text-sm leading-5 font-medium">Prices</div>
-          <div className="truncate text-[13px] leading-[18px] text-muted-foreground">US dollars per million tokens</div>
+          <div className="truncate text-13 leading-l18 text-muted-foreground">US dollars per million tokens</div>
         </div>
         {changed ? (
           <div className="flex shrink-0 gap-2">
@@ -217,7 +217,7 @@ function PriceFields({ model: m, onChange }: { model: ModelCard; onChange: Chang
             </Button>
           </div>
         ) : (
-          <span role="status" className="shrink-0 text-[13px] text-muted-foreground">
+          <span role="status" className="shrink-0 text-13 text-muted-foreground">
             {state === "saved" ? "Saved" : m.prices ? "" : "No price set"}
           </span>
         )}
@@ -225,7 +225,7 @@ function PriceFields({ model: m, onChange }: { model: ModelCard; onChange: Chang
       <div className="set-price-fields">
         {FIELDS.map(([k, label]) => (
           <div key={k} className="min-w-0">
-            <label htmlFor={`${id}-${k}`} className="mb-1 block truncate text-[13px] leading-[18px] text-muted-foreground">
+            <label htmlFor={`${id}-${k}`} className="mb-1 block truncate text-13 leading-l18 text-muted-foreground">
               {label}
             </label>
             <label className={cn("set-field gap-1")} data-wrong={error?.field === k}>

@@ -1,7 +1,7 @@
 /* What a person's artifacts have besides the looks of a chat's files (files/files.css). */
 
 /* Where the version that is seen came from, under the bar. */
-.artifact-from { display: flex; flex-shrink: 0; flex-direction: column; padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
+.artifact-from { display: flex; flex-shrink: 0; flex-direction: column; padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: var(--fs-13); line-height: var(--lh-18); color: var(--muted-foreground); }
 .artifact-from > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-from a { color: var(--foreground); text-underline-offset: 3px; border-radius: 4px; outline: none; }
 .artifact-from a:hover { text-decoration: underline; }
@@ -19,10 +19,10 @@
 .artifact-page .artifact-search { margin: 0 8px 14px; }
 .artifact-page .tree-button { min-height: 60px; padding: 8px; }
 .artifact-page .tree-row[data-on] { background: var(--accent); }
-.artifact-when { display: flex; flex-shrink: 0; flex-direction: column; align-items: flex-end; padding-left: 12px; font-size: 13px; line-height: 19px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.artifact-when { display: flex; flex-shrink: 0; flex-direction: column; align-items: flex-end; padding-left: 12px; font-size: var(--fs-13); line-height: var(--lh-19); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 /* The same two lines as the title and the source. */
-.artifact-when > :first-child { line-height: 20px; }
-.artifact-when > :last-child { line-height: 18px; }
+.artifact-when > :first-child { line-height: var(--lh-20); }
+.artifact-when > :last-child { line-height: var(--lh-18); }
 @container (max-width: 520px) { .artifact-when > :last-child { display: none; } .artifact-when { align-self: flex-start; padding-top: 1px; } }
 /* With a mouse the menu's button takes the place of the time, so that the times end where the field does. */
 @media (hover: hover) {
@@ -33,5 +33,5 @@
 @media (prefers-reduced-motion: reduce) { .artifact-when { transition: none; } }
 
 /* In the window that deletes a chat. */
-.artifact-too { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 20px; cursor: pointer; }
+.artifact-too { display: flex; align-items: flex-start; gap: 10px; font-size: var(--fs-14); line-height: var(--lh-20); cursor: pointer; }
 .artifact-too > input { flex-shrink: 0; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--primary); cursor: pointer; }

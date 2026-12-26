@@ -113,7 +113,7 @@ function NumberRow({ id, title, unit, setting: s, about, onChange }: { id: strin
           />
           <span>{unit}</span>
         </label>
-        <div id={`${label}-note`} role="status" className="min-h-[18px] text-right text-[13px] leading-[18px] text-muted-foreground max-sm:text-left">
+        <div id={`${label}-note`} role="status" className="min-h-[18px] text-right text-13 leading-l18 text-muted-foreground max-sm:text-left">
           {error ? (
             <span className="text-destructive">{error}</span>
           ) : s.value !== s.first ? (

@@ -307,7 +307,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
         <Face mood="sad" className="mb-2 size-[84px]" />
-        <p className="text-[15px]">This chat doesn't exist, or it was an incognito chat that expired.</p>
+        <p className="text-15">This chat doesn't exist, or it was an incognito chat that expired.</p>
         <Button className="rounded-full" onClick={() => navigate("/", true)}>
           New chat
         </Button>
@@ -327,7 +327,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
             return (
               <Fragment key={m.id}>
                 {sep && (
-                  <div className="py-3 text-center text-[13px] text-muted-foreground">{separatorLabel(m.createdAt)}</div>
+                  <div className="py-3 text-center text-13 text-muted-foreground">{separatorLabel(m.createdAt)}</div>
                 )}
                 <Later far={i < view.messages.length - NEAR} text={m.content}>
                   {m.role === "user" ? (
@@ -357,7 +357,7 @@ export function ChatPage({ chatId, onChat }: { chatId: string; onChat: (c: ChatS
         <ConversationScrollButton />
       </Conversation>
       <div className="mx-auto w-full max-w-[810px] px-3 pb-[max(0.75rem,var(--home))] md:px-6">
-        <p className="px-2 pb-2 text-center text-[12px] text-muted-foreground">AI can make mistakes. Check important info.</p>
+        <p className="px-2 pb-2 text-center text-12 text-muted-foreground">AI can make mistakes. Check important info.</p>
         <Composer onSend={onSend} onStop={onStop} running={busy} autoFocus />
       </div>
       <InTopBar>
@@ -417,7 +417,7 @@ function Versions({ m, onSwitch, disabled }: { m: ChatMessage; onSwitch: (id: st
   const { index, ids } = m.versions;
   if (ids.length < 2) return null;
   return (
-    <div className="flex items-center text-[13px] text-muted-foreground">
+    <div className="flex items-center text-13 text-muted-foreground">
       <Button
         variant="ghost"
         size="icon-sm"
@@ -516,7 +516,7 @@ const UserMessage = memo(function UserMessage({
               if (e.key === "Escape") setEditing(false);
             }}
             aria-label="Edit message"
-            className="thin-scroll block w-full resize-none bg-transparent px-1 text-content leading-relaxed outline-none"
+            className="thin-scroll block w-full resize-none bg-transparent px-1 text-content leading-(--answer-leading) outline-none"
           />
           <div className="mt-2 flex justify-end gap-2">
             <Button variant="outline" className="h-8 rounded-full bg-card" onClick={() => setEditing(false)}>
@@ -838,25 +838,25 @@ function EndNotes({
 }) {
   return (
     <>
-      {status === "error" && error?.startsWith("Cut off:") && <p className="text-[13px] text-muted-foreground">{error} Use Retry below to write it again.</p>}
+      {status === "error" && error?.startsWith("Cut off:") && <p className="text-13 text-muted-foreground">{error} Use Retry below to write it again.</p>}
       {/* The server's own words for a node that can't be reached (llm.ts, NODE_OFFLINE). */}
-      {status === "error" && error?.startsWith(OFFLINE) && <p className="text-[13px] text-muted-foreground">{error}</p>}
+      {status === "error" && error?.startsWith(OFFLINE) && <p className="text-13 text-muted-foreground">{error}</p>}
       {status === "error" && !error?.startsWith("Cut off:") && !error?.startsWith(OFFLINE) && (
         <p className="text-destructive">The reply failed{error ? `: ${error.trim()}${/[.!?]$/.test(error.trim()) ? "" : "."}` : "."} Use Retry below to try again.</p>
       )}
       {status === "done" && !live && m.stopReason === "length" && (
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-13 text-muted-foreground">
           {text
             ? "Cut off: the reply reached the length limit."
             : "Cut off while thinking: the reply reached the length limit before it could answer. Try a lower effort, or Retry."}
         </p>
       )}
       {status === "done" && !live && !text && m.stopReason !== "length" && !m.files?.length && (
-        <p className="text-[13px] text-muted-foreground">The model finished without an answer.</p>
+        <p className="text-13 text-muted-foreground">The model finished without an answer.</p>
       )}
-      {status === "stopped" && <p className="text-[13px] text-muted-foreground">Stopped</p>}
+      {status === "stopped" && <p className="text-13 text-muted-foreground">Stopped</p>}
       {status === "interrupted" && (
-        <p className="text-[13px] text-muted-foreground">Interrupted: the server restarted while this reply was being written.</p>
+        <p className="text-13 text-muted-foreground">Interrupted: the server restarted while this reply was being written.</p>
       )}
     </>
   );

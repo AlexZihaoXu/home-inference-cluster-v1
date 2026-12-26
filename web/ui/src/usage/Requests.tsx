@@ -192,7 +192,7 @@ function Pick({ label, any, list, value, onPick }: { label: string; any: string;
   const item = (c: Choice, on: boolean, v: string | undefined) => (
     <DropdownMenuItem key={c.value} className={MENU_ITEM} onSelect={() => onPick(v)}>
       <span className="min-w-0 flex-1 truncate">{c.name}</span>
-      {c.about && <span className="max-w-32 truncate text-[13px] text-muted-foreground">{c.about}</span>}
+      {c.about && <span className="max-w-32 truncate text-13 text-muted-foreground">{c.about}</span>}
       <CheckIcon className={cn("size-4 !text-foreground", !on && "invisible")} strokeWidth={2.5} aria-hidden />
     </DropdownMenuItem>
   );

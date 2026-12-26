@@ -41,7 +41,7 @@ export function useMode(): [Mode, (m: Mode) => void] {
 
 export function ModeName({ mode }: { mode: Mode }) {
   return (
-    <span className="min-w-0 truncate font-serif text-[20px] leading-7 font-medium" aria-live="polite">
+    <span className="min-w-0 truncate font-serif text-20 leading-7 font-medium" aria-live="polite">
       {mode === "code" ? "Code" : "Chat"}
     </span>
   );

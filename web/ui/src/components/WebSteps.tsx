@@ -23,7 +23,7 @@ const int = (n: number) => Math.round(n).toLocaleString("en-US");
  * summary and "3 sources". Same size, height and left edge everywhere, so the rows line up.
  */
 export const ROW =
-  "group/row flex max-w-full min-w-0 items-center gap-1.5 py-0.5 text-left text-[14px] leading-5 text-muted-foreground transition-colors hover:text-foreground";
+  "group/row flex max-w-full min-w-0 items-center gap-1.5 py-0.5 text-left text-14 leading-5 text-muted-foreground transition-colors hover:text-foreground";
 /** The chevron at the end of a row; points down while open. */
 export function RowChevron({ open }: { open?: boolean }) {
   return (
@@ -100,7 +100,7 @@ function StepDetails({ step }: { step: Step }) {
     return (
       <div className="min-w-0 space-y-0.5">
         <p className="break-words">{pageProblem(v.error)}</p>
-        <span className="block truncate text-[12px]">{v.url}</span>
+        <span className="block truncate text-12">{v.url}</span>
       </div>
     );
   }
@@ -113,7 +113,7 @@ function StepDetails({ step }: { step: Step }) {
             <ExternalLink href={r.url} className="block truncate text-foreground underline-offset-2 hover:underline">
               {r.title}
             </ExternalLink>
-            <span className="block truncate text-[12px]">
+            <span className="block truncate text-12">
               {hostOf(r.url)}
               {r.published ? `, ${r.published}` : ""}
             </span>
@@ -128,9 +128,9 @@ function StepDetails({ step }: { step: Step }) {
       <ExternalLink href={url} className="block truncate text-foreground underline-offset-2 hover:underline">
         {v.title || url}
       </ExternalLink>
-      <span className="block truncate text-[12px]">{url}</span>
+      <span className="block truncate text-12">{url}</span>
       {v.chars !== undefined && (
-        <span className="block text-[12px]">
+        <span className="block text-12">
           {int(v.chars)} characters{v.cut ? `, cut to the first 20,000` : ""}
         </span>
       )}
@@ -157,7 +157,7 @@ export function StepLine({ step, live }: { step: Step; live?: boolean }) {
       <CollapsibleContent className={FOLD}>
         {python ? <PythonDetails step={step} /> : (
           <div className={cn("pt-1 pb-1", CAP)}>
-            <div className="ml-[7px] border-l-2 border-border pl-4 text-[13px] text-muted-foreground">
+            <div className="ml-[7px] border-l-2 border-border pl-4 text-13 text-muted-foreground">
               <StepDetails step={step} />
             </div>
           </div>
@@ -194,15 +194,15 @@ export function SourceList({ sources }: { sources: Source[] }) {
         <RowChevron />
       </CollapsibleTrigger>
       <CollapsibleContent className={FOLD}>
-        <ol className={cn("flex min-w-0 flex-col gap-1 pt-1 pb-0.5 text-[14px]", CAP)}>
+        <ol className={cn("flex min-w-0 flex-col gap-1 pt-1 pb-0.5 text-14", CAP)}>
           {sources.map((s, i) => (
             <li key={s.url} className="flex min-w-0 items-baseline gap-2">
-              <span className="w-4 shrink-0 text-right text-[12px] text-muted-foreground tabular-nums">{i + 1}.</span>
+              <span className="w-4 shrink-0 text-right text-12 text-muted-foreground tabular-nums">{i + 1}.</span>
               <SiteIcon url={s.url} className="self-center" />
               <ExternalLink href={s.url} className="min-w-0 truncate underline-offset-2 hover:underline">
                 {s.title || hostOf(s.url)}
               </ExternalLink>
-              <span className="hidden shrink-0 text-[12px] text-muted-foreground sm:inline">{hostOf(s.url)}</span>
+              <span className="hidden shrink-0 text-12 text-muted-foreground sm:inline">{hostOf(s.url)}</span>
             </li>
           ))}
         </ol>

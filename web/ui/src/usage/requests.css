@@ -9,7 +9,7 @@
 .req-filters .req-pick { height: 32px; max-width: 190px; justify-content: space-between; gap: 6px; border-radius: 999px; padding: 0 10px 0 14px; font-weight: 400; }
 .req-filters .req-pick[data-state="open"] { background: var(--accent); }
 .req-filters .req-pick[data-on] { border-color: color-mix(in srgb, var(--foreground) 45%, transparent); font-weight: 500; }
-.req-clear { display: inline-flex; align-items: center; gap: 5px; height: 32px; border-radius: 999px; padding: 0 12px 0 8px; font-size: 14px; color: var(--muted-foreground); outline: none; transition: color 120ms; }
+.req-clear { display: inline-flex; align-items: center; gap: 5px; height: 32px; border-radius: 999px; padding: 0 12px 0 8px; font-size: var(--fs-14); color: var(--muted-foreground); outline: none; transition: color 120ms; }
 .req-clear:hover { color: var(--foreground); }
 .req-clear:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
 .req-clear svg { width: 15px; height: 15px; }
@@ -19,10 +19,10 @@
 
 .req-page { --cols: 62px minmax(0, 1fr) 168px 74px 78px 76px; --gap: 18px; }
 .req-heads, .req-row { display: grid; grid-template-columns: var(--cols); column-gap: var(--gap); }
-.req-heads { position: relative; padding: 6px 0 7px; font-size: var(--set-text); line-height: 20px; color: var(--muted-foreground); }
+.req-heads { position: relative; padding: 6px 0 7px; font-size: var(--set-text); line-height: var(--lh-20); color: var(--muted-foreground); }
 .req-heads::after { content: ""; position: absolute; inset: auto 0 0; border-bottom: 1px solid var(--border); }
 .req-heads > :nth-child(n + 4) { text-align: right; }
-.req-day { padding: 16px 0 6px; font-size: var(--set-text); line-height: 20px; font-weight: 600; }
+.req-day { padding: 16px 0 6px; font-size: var(--set-text); line-height: var(--lh-20); font-weight: 600; }
 .req-day:first-child { padding-top: 12px; }
 .req { border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 .req-row {
@@ -34,15 +34,15 @@
   grid-template-rows: 20px 18px;
   padding-block: var(--req-pad);
   text-align: left;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--fs-14);
+  line-height: var(--lh-20);
   white-space: nowrap;
   outline: none;
 }
 .req-row::before { content: ""; position: absolute; z-index: -1; inset: 0 -12px; border-radius: 10px; transition: background-color 120ms; }
 .req-row:hover::before { background: color-mix(in srgb, var(--accent) 60%, transparent); }
 .req-row:focus-visible::before { box-shadow: inset 0 0 0 2px var(--ring); }
-.req-time { grid-area: time; font-size: 13px; color: var(--muted-foreground); }
+.req-time { grid-area: time; font-size: var(--fs-13); color: var(--muted-foreground); }
 .req-who { grid-area: who; overflow: hidden; font-weight: 500; text-overflow: ellipsis; }
 .req-via { grid-area: via; display: flex; align-items: center; gap: 5px; min-width: 0; }
 .req-via > svg { flex-shrink: 0; width: 13px; height: 13px; }
@@ -51,7 +51,7 @@
 .req-model { margin-left: 5px; }
 .req-in { grid-area: in; }
 .req-in, .req-out { display: flex; align-items: center; }
-.req-kind { grid-area: in; justify-self: end; display: flex; align-items: center; gap: 5px; font-size: 13px; }
+.req-kind { grid-area: in; justify-self: end; display: flex; align-items: center; gap: 5px; font-size: var(--fs-13); }
 .req-kind > svg { width: 14px; height: 14px; color: var(--muted-foreground); }
 .req-split { grid-area: split; }
 .req-bar { display: flex; gap: 2px; height: 5px; }
@@ -64,7 +64,7 @@
 .req-wait { grid-area: wait; text-align: right; }
 .req-total { grid-area: total; text-align: right; }
 .req-state { grid-area: state; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
-.req-via, .req-speed, .req-wait, .req-state { font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
+.req-via, .req-speed, .req-wait, .req-state { font-size: var(--fs-13); line-height: var(--lh-18); color: var(--muted-foreground); }
 .req-row .flow { gap: 2px; }
 .req-row .flow > svg { color: var(--muted-foreground); }
 .req-label { display: none; }
@@ -74,7 +74,7 @@
 @keyframes req-runs { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .req-state > i { animation: none; } }
 
-.req-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 36px; padding: 8px 0 20px 80px; font-size: 13px; line-height: 20px; }
+.req-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 36px; padding: 8px 0 20px 80px; font-size: var(--fs-13); line-height: var(--lh-20); }
 .req-details section + section { margin-top: 18px; }
 .req-details h3 { padding-bottom: 5px; font-weight: 600; }
 .req-details dl > div { display: flex; justify-content: space-between; gap: 12px; padding-block: 2px; }
@@ -82,19 +82,19 @@
 .req-details dd { min-width: 0; overflow-wrap: anywhere; text-align: right; }
 .req-details [data-strong] > dd { font-weight: 600; }
 .req-share { display: inline-block; width: 44px; font-weight: 400; color: var(--muted-foreground); }
-.req-note { grid-column: 1 / -1; line-height: 19px; color: var(--muted-foreground); text-wrap: pretty; }
-.req-older { display: flex; align-items: center; justify-content: center; height: 56px; font-size: 13px; color: var(--muted-foreground); }
+.req-note { grid-column: 1 / -1; line-height: var(--lh-19); color: var(--muted-foreground); text-wrap: pretty; }
+.req-older { display: flex; align-items: center; justify-content: center; height: 56px; font-size: var(--fs-13); color: var(--muted-foreground); }
 .use-page > .req-older { margin-top: 0; border-top: 1px solid var(--border); }
 
 /* A narrow window: the time stands with the way it came, tokens in and out together, the speed is in the details. */
 @media (min-width: 768px) and (max-width: 979px) {
   .req-page { --cols: minmax(0, 1fr) 62px 62px 74px 74px; --gap: 14px; }
   .req-row { grid-template-areas: "who in out first total" "via kind kind wait state" "via split split wait state"; grid-template-rows: 20px 18px 9px; padding-bottom: 9px; }
-  .req-row .req-time { grid-area: via; line-height: 18px; }
+  .req-row .req-time { grid-area: via; line-height: var(--lh-18); }
   .req-filters { gap: 6px; }
   .req-via { padding-left: 66px; }
   .req-via, .req-time, .req-wait, .req-state { align-self: start; }
-  .req-kind { grid-area: kind; justify-self: start; line-height: 18px; }
+  .req-kind { grid-area: kind; justify-self: start; line-height: var(--lh-18); }
   .req-split { align-self: end; }
   .req-model, .req-speed { display: none; }
   .req-heads > :first-child { display: none; }
@@ -118,9 +118,9 @@
   .req-kind { grid-area: kind; justify-self: start; }
   .req-split { grid-area: kind; padding-left: 104px; }
   .req-via > span:not(.req-model) { flex-shrink: 1; }
-  .req-time { font-size: 14px; }
-  .req-label { display: inline; margin-right: 6px; font-size: 13px; color: var(--muted-foreground); }
-  .req-details { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 6px 0 20px; font-size: 14px; }
+  .req-time { font-size: var(--fs-14); }
+  .req-label { display: inline; margin-right: 6px; font-size: var(--fs-13); color: var(--muted-foreground); }
+  .req-details { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 6px 0 20px; font-size: var(--fs-14); }
 }
 /* Everything above the rows stays; only they scroll, from edge to edge. On a phone that would leave them too little room. */
 @media (min-width: 768px) {

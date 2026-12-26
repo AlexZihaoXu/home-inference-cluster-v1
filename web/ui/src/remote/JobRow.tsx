@@ -19,9 +19,9 @@ export function JobRow({ id, j, h, now, off, onOpen }: { id: string; j: PlacedJo
     <>
       <span key={j.state} className="remote-turns shrink-0">{over ? <CheckIcon className="size-4" aria-hidden /> : <ClockIcon on={on && !off} className="size-4" />}</span>
       <span className="min-w-0 flex-1">
-        <span className={cn("block truncate text-[14px] leading-5", !over && "text-foreground")}>{j.name}</span>
-        <span className={cn("block text-[13px] leading-[18px] tabular-nums", h ? "truncate" : "break-words")}>{h ? helperWords(h, now) : held(jobWords(j, now))}</span>
-        <span className="line-clamp-2 text-[13px] leading-[18px] text-pretty break-words tabular-nums">
+        <span className={cn("block truncate text-14 leading-5", !over && "text-foreground")}>{j.name}</span>
+        <span className={cn("block text-13 leading-l18 tabular-nums", h ? "truncate" : "break-words")}>{h ? helperWords(h, now) : held(jobWords(j, now))}</span>
+        <span className="line-clamp-2 text-13 leading-l18 text-pretty break-words tabular-nums">
           {runsOf(j)}{last && <>, <span className={bad ? "text-destructive" : undefined}>{held(last)}</span></>}{last && j.last!.line && `: ${j.last!.line}`}
         </span>
       </span>

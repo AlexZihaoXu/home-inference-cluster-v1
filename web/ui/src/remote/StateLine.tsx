@@ -1,15 +1,17 @@
 // The line above the reply box: what pi is doing, with which model, how the server is doing that answers it, and how full its context is.
+// Signs more than words; a click or tap on it says all of it in words.
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Mark } from "./Mark";
 import { ServerLoad } from "./ServerLoad";
 import type { Live } from "./session";
 import { useNow } from "./use-now";
-import { size, stateOf } from "./words";
+import { size, slotWords, stateOf } from "./words";
 
 const int = (n: number) => n.toLocaleString("en-US");
 /** Steps in which what the server does gets shorter (remote.css); then the model's name does, as long as so much of it (px) can be read, then that's gone, and at last the server is. */
-const SHORT = 5, NO_NAME = 6, NO_SERVER = 7, NAME_LEAST = 28;
+const SHORT = 3, NO_NAME = 4, NO_SERVER = 5, NAME_LEAST = 48;
 /** From so much of the context on it's yellow, and red. */
 const MUCH = 0.75, NEARLY_ALL = 0.9;
 
@@ -43,24 +45,51 @@ export function StateLine({ live, broken }: { live: Live; broken: boolean }) {
     return () => seen.disconnect();
   }, [fit]);
 
+  const { slots = null, requests = null, watts = null, temp = null, speed = null } = server?.state === "ready" ? server : {};
+  const facts: [string, string][] = [];
+  const say = (name: string, what: string | null | false | undefined) => { if (what) facts.push([name, what]); };
+  say("Model", live.model);
+  say("Thinking", live.model && live.level);
+  say("Context", used !== null && (most ? `${int(used)} of ${int(most)} tokens` : `${int(used)} tokens`));
+  say("Server", server?.state === "offline" ? "offline" : server?.state === "starting" && "starting");
+  say("Slots", slots !== null && requests !== null && slotWords(slots, requests, server?.waiting ?? 0).replace("slots in use", "in use"));
+  say("Speed", speed !== null && `${Math.round(speed)} tok/s`);
+  say("Power", watts !== null && `${Math.round(watts)} W`);
+  say("Temperature", temp !== null && `${Math.round(temp)}°C`);
+
   return (
-    <div ref={line} className="flex h-5 min-w-0 items-center gap-4 px-2 text-[13px] text-muted-foreground max-sm:gap-3">
-      <span role="status" className="flex shrink-0 items-center gap-2">
-        <Mark tone={broken ? "off" : tone} />
-        <span className={!broken && tone === "turn" ? "text-foreground" : undefined}>{broken ? "Reconnecting…" : words}</span>
-      </span>
-      {model && <span data-model className="min-w-0 truncate" title={live.level ? `Thinking level: ${live.level}` : undefined}>{model}</span>}
-      {server && <ServerLoad server={server} />}
-      {used !== null && (
-        <span data-full={full === null || full < MUCH ? undefined : full < NEARLY_ALL ? "much" : "nearly"} className="remote-context ml-auto flex shrink-0 items-center gap-2 tabular-nums" title={most ? `${int(used)} of ${int(most)} tokens of context used` : `${int(used)} tokens of context used`}>
-          {full !== null && (
-            <span className="remote-meter max-sm:hidden" aria-hidden>
-              <i style={{ width: `${full * 100}%` }} />
+    <Popover>
+      <div ref={line} className="relative flex h-5 min-w-0 items-center gap-4 px-2 text-13 text-muted-foreground max-sm:gap-3">
+        <span role="status" className="flex shrink-0 items-center gap-2">
+          <Mark tone={broken ? "off" : tone} />
+          <span className={!broken && tone === "turn" ? "text-foreground" : undefined}>{broken ? "Reconnecting…" : words}</span>
+        </span>
+        {model && <span data-model className="min-w-0 truncate">{model}</span>}
+        <span className="ml-auto flex shrink-0 items-center gap-4 max-sm:gap-3">
+          {server && <ServerLoad server={server} />}
+          {used !== null && (
+            <span data-full={full === null || full < MUCH ? undefined : full < NEARLY_ALL ? "much" : "nearly"} className="remote-context">
+              {full !== null && <Ring part={full} />}
+              {full !== null ? `${Math.round(full * 100)}%` : size(used)}
             </span>
           )}
-          {most ? `${size(used)} of ${size(most)}` : size(used)}
         </span>
-      )}
-    </div>
+        {/* Over the whole line, and somewhat more, for a finger. */}
+        {facts.length > 0 && <PopoverTrigger aria-label="Details in words" className="remote-details" />}
+      </div>
+      <PopoverContent side="top" align="end" className="w-[min(20rem,calc(100vw-2rem))] p-3.5" aria-label="Details">
+        <dl className="remote-facts">
+          {facts.map(([name, what]) => <div key={name}><dt>{name}</dt><dd>{what}</dd></div>)}
+        </dl>
+      </PopoverContent>
+    </Popover>
   );
 }
+
+/** A ring that fills up. */
+const Ring = ({ part }: { part: number }) => (
+  <svg viewBox="0 0 16 16" className="remote-ring" aria-hidden>
+    <circle cx="8" cy="8" r="6" />
+    {part > 0 && <circle cx="8" cy="8" r="6" pathLength={100} strokeDasharray={`${part * 100} 100`} />}
+  </svg>
+);

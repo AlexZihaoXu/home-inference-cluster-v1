@@ -77,7 +77,7 @@ export function AnswerActions({
             <button
               type="button"
               aria-label="Answer details"
-              className="ml-0.5 flex h-7 min-w-0 items-center overflow-hidden rounded-md px-1.5 text-[12px] whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-accent data-[state=open]:text-foreground"
+              className="ml-0.5 flex h-7 min-w-0 items-center overflow-hidden rounded-md px-1.5 text-12 whitespace-nowrap text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-accent data-[state=open]:text-foreground"
             >
               <span className="reply-stats">
                 {input && <Flow way="in">{input}</Flow>}
@@ -95,14 +95,14 @@ export function AnswerActions({
           )}
         </PopoverTrigger>
         <PopoverContent align="start" className="w-[min(22rem,calc(100vw-2rem))] p-3.5" aria-label="Answer details">
-          <p className="mb-2 text-[13px] font-medium">{dateTimeLabel(m.createdAt)}</p>
+          <p className="mb-2 text-13 font-medium">{dateTimeLabel(m.createdAt)}</p>
           {rows.length > 0 && (
-            <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 border-t pt-2.5 text-[13px]">
+            <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 border-t pt-2.5 text-13">
               {rows.map((r) => (
                 <div key={r.label} className="contents">
                   <dt className="min-w-0">
                     <span className="block">{r.label}</span>
-                    {r.hint && <span className="block text-[12px] leading-tight text-muted-foreground">{r.hint}</span>}
+                    {r.hint && <span className="block text-12 leading-tight text-muted-foreground">{r.hint}</span>}
                   </dt>
                   <dd className="text-right tabular-nums">{r.value}</dd>
                 </div>

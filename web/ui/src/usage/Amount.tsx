@@ -19,7 +19,7 @@ export function Amount({ n, focusable = false, inLink = false }: { n: number; fo
           <span className="sr-only">{exact(n)}</span>
         </span>
       </TooltipTrigger>
-      <TooltipContent side="top" className="text-[13px] tabular-nums">
+      <TooltipContent side="top" className="text-13 tabular-nums">
         {exact(n)}
       </TooltipContent>
     </Tooltip>

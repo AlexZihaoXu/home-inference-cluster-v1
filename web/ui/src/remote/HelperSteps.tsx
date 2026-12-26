@@ -35,14 +35,14 @@ export function HelperSteps({ items, fresh }: { items: readonly ToolItem[]; fres
 
 /** How far it is. It counts on by itself between two messages. */
 function Count({ h, still, className }: { h: PlacedHelper; still: boolean; className?: string }) {
-  return <span className={cn("shrink-0 text-[13px] tabular-nums", className)}>{h.state === "running" && !still ? <Counts h={h} /> : h.state === "running" ? helperCount(h, h.ms) : <Over h={h} />}</span>;
+  return <span className={cn("shrink-0 text-13 tabular-nums", className)}>{h.state === "running" && !still ? <Counts h={h} /> : h.state === "running" ? helperCount(h, h.ms) : <Over h={h} />}</span>;
 }
 const Counts = ({ h }: { h: PlacedHelper }) => helperCount(h, useNow(1000) - h.began);
 /** Once it's over: like the time of a command. On a phone what it was asked needs the room more than its steps. */
 const Over = ({ h }: { h: PlacedHelper }) => (h.ms || h.steps ? <>{h.steps > 0 && <span className="max-sm:hidden">{h.steps === 1 ? "1 step" : `${h.steps} steps`}, </span>}{seconds(h.ms)}{h.speed && <span className="max-sm:hidden">, {h.speed} tok/s</span>}{isReady(h) && ", ready for messages"}</> : null);
 /** What thinks in it. Where there is little room, only the model's name gets shorter: how much it thinks can always be read. */
 export const Mind = ({ h, className }: { h: Pick<PlacedHelper, "model" | "level">; className?: string }) => (h.model ? (
-  <span className={cn("flex min-w-[7em] whitespace-pre text-[13px] text-muted-foreground", className)}><span className="truncate">{h.model}</span>{h.level && <span className="shrink-0"> ({h.level})</span>}</span>
+  <span className={cn("flex min-w-[7em] whitespace-pre max-sm:hidden text-13 text-muted-foreground", className)}><span className="truncate">{h.model}</span>{h.level && <span className="shrink-0"> ({h.level})</span>}</span>
 ) : null);
 
 /** "Reading: src/auth/login.ts" */
@@ -75,7 +75,7 @@ function Single({ h, helping: { still, open } }: { h: PlacedHelper; helping: Hel
       </span>
       {was && (
         <span className="remote-fold" data-fresh data-folds={!live || undefined} aria-hidden={!live || undefined}>
-          <span className="flex min-w-0 items-center gap-1.5 pl-5 text-[13px] leading-[22px]">
+          <span className="flex min-w-0 items-center gap-1.5 pl-5 text-13 leading-l22">
             <HelperStateIcon h={h} className="size-3.5" />
             <Now h={h} />
             {h.state === "running" && <Count h={h} still={still} className="pl-1" />}
@@ -127,7 +127,7 @@ function One({ item, h, helping }: Asked & { helping: Helping | null }) {
 export function HelperLine({ h, state = h?.state ?? "done", task, error, before, still, onOpen }: { h: PlacedHelper | undefined; state?: PlacedHelper["state"]; task?: string; error?: string; before?: React.ReactNode; still: boolean; onOpen: (() => void) | null }) {
   const live = runs({ state });
   return (
-    <button type="button" disabled={!onOpen} onClick={onOpen ?? undefined} title={h?.task ?? task} className="group/row flex w-full min-w-0 items-start gap-2 rounded-lg px-1.5 py-1 text-left text-[14px] leading-5 text-muted-foreground transition-colors outline-none enabled:hover:bg-muted/60 enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">
+    <button type="button" disabled={!onOpen} onClick={onOpen ?? undefined} title={h?.task ?? task} className="group/row flex w-full min-w-0 items-start gap-2 rounded-lg px-1.5 py-1 text-left text-14 leading-5 text-muted-foreground transition-colors outline-none enabled:hover:bg-muted/60 enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">
       <HelperStateIcon h={h ?? { state }} still={still} className="mt-[3px] size-3.5" />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-baseline gap-1.5">
@@ -137,12 +137,12 @@ export function HelperLine({ h, state = h?.state ?? "done", task, error, before,
           {h && !live && <Count h={h} still={still} className="remote-in pl-1" />}
         </span>
         {h && live && (
-          <span className="flex min-w-0 items-baseline gap-1.5 text-[13px] leading-[18px]">
+          <span className="flex min-w-0 items-baseline gap-1.5 text-13 leading-l18">
             <Now h={h} />
             {h.state === "running" && <Count h={h} still={still} className="pl-1" />}
           </span>
         )}
-        {state === "failed" && error && <span className="block truncate text-[13px] leading-[18px]">{error}</span>}
+        {state === "failed" && error && <span className="block truncate text-13 leading-l18">{error}</span>}
       </span>
     </button>
   );

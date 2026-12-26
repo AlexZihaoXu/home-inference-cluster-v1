@@ -103,7 +103,7 @@ export function LinkDialogHost() {
             This opens <span className="font-medium break-all text-foreground">{hostOf(url)}</span> in a new tab.
           </DialogDescription>
         </DialogHeader>
-        <p className="max-h-[6.5rem] overflow-y-auto rounded-lg bg-muted px-3 py-2 font-mono text-[13px] leading-5 break-all text-muted-foreground">
+        <p className="max-h-[6.5rem] overflow-y-auto rounded-lg bg-muted px-3 py-2 font-mono text-13 leading-5 break-all text-muted-foreground">
           {url}
         </p>
         <DialogFooter>

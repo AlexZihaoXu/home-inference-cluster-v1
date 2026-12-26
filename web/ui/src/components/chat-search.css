@@ -4,8 +4,8 @@
 .chat-ask[data-open="false"] { grid-template-rows: 0fr; margin: 0; opacity: 0; }
 .chat-ask-card { display: grid; grid-template-columns: 40px minmax(0, 1fr); border-color: var(--ring); container-type: inline-size; }
 .chat-ask-card > .file-tile { align-self: start; }
-.chat-ask-title { font-size: 15px; line-height: 21px; font-weight: 500; }
-.chat-ask-what { font-size: 13px; line-height: 19px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.chat-ask-title { font-size: var(--fs-15); line-height: var(--lh-21); font-weight: 500; }
+.chat-ask-what { font-size: var(--fs-13); line-height: var(--lh-19); color: var(--muted-foreground); overflow-wrap: anywhere; }
 .chat-ask-what bdi { color: var(--foreground); }
 .chat-ask-buttons { grid-column: 2; display: flex; flex-wrap: wrap; gap: 8px; }
 @container (max-width: 460px) {

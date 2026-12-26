@@ -78,7 +78,7 @@ const Entry = ({ icon, on, onClick, children }: { icon: React.ReactNode; on?: bo
     type="button"
     onClick={onClick}
     aria-current={on ? "page" : undefined}
-    className={cn("flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-sidebar-hover [&>svg]:size-4", on && "bg-sidebar-active hover:bg-sidebar-active")}
+    className={cn("flex h-9 max-md:h-12 w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-sidebar-hover [&>svg]:size-4", on && "bg-sidebar-active hover:bg-sidebar-active")}
   >
     {icon}
     {children}
@@ -105,7 +105,7 @@ function AccountRow({ onNavigate }: { onNavigate?: () => void }) {
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" className="max-w-[min(20rem,calc(100vw-1rem))] min-w-52 rounded-2xl p-1.5">
-            <div className="truncate px-2.5 pt-1.5 pb-2 text-[13px] text-muted-foreground">{user.email}</div>
+            <div className="truncate px-2.5 pt-1.5 pb-2 text-13 text-muted-foreground">{user.email}</div>
             <DropdownMenuItem className={MENU_ITEM} onSelect={settings}>
               <SettingsIcon />
               Settings
@@ -142,7 +142,7 @@ function Section({
 }) {
   return (
     <section className="mt-4 first:mt-2">
-      <h2 className="px-2.5 pb-1.5 text-muted-foreground">{title}</h2>
+      <h2 className="px-2.5 pb-1.5 max-md:text-13 max-md:font-medium text-muted-foreground">{title}</h2>
       {chats.length === 0 && empty && <p className="px-2.5 py-1 text-muted-foreground">{empty}</p>}
       <ul>
         {chats.map((c) => (
@@ -164,7 +164,7 @@ function ChatRow({ chat, active, go }: { chat: ChatSummary; active: boolean; go:
   return (
     <div
       className={cn(
-        "group/row relative flex h-9 items-center rounded-lg transition-colors hover:bg-sidebar-hover",
+        "group/row relative flex h-9 max-md:h-12 items-center rounded-lg transition-colors hover:bg-sidebar-hover",
         (active || menuOpen) && "bg-sidebar-active hover:bg-sidebar-active",
       )}
       onMouseEnter={measure}

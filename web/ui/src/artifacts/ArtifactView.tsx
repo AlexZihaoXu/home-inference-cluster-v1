@@ -188,9 +188,9 @@ function VersionMenu({ versions, at, current, compact, onPick }: { versions: rea
             {versions.map((v) => (
               <DropdownMenuItem key={v.n} className={cn("cursor-pointer gap-2 rounded-[10px] px-2.5", compact ? "min-h-[48px]" : "py-1.5")} onSelect={() => onPick(v.n)}>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[14px] leading-5">Version {v.n}{v.n === current && <span className="text-muted-foreground">, current</span>}</span>
-                  {v.note && <span className="block truncate text-[13px] leading-[18px]" title={v.note}>{v.note}</span>}
-                  <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">{separatorLabel(v.at)}, {sourceAfter(v.source)}</span>
+                  <span className="block text-14 leading-5">Version {v.n}{v.n === current && <span className="text-muted-foreground">, current</span>}</span>
+                  {v.note && <span className="block truncate text-13 leading-l18" title={v.note}>{v.note}</span>}
+                  <span className="block truncate text-13 leading-l18 text-muted-foreground">{separatorLabel(v.at)}, {sourceAfter(v.source)}</span>
                 </span>
                 <Changes bars added={v.added} removed={v.removed} />
                 {v.n === at && <CheckIcon className="size-4" />}

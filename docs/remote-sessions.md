@@ -265,6 +265,7 @@ page again, and the page replaces what it has: no gap, nothing twice. A command 
 - **Numbers glide** to their new value in about half a second (`remote/pi/hic-core/src/glide.ts`), drawn at most 30 times a second and only while one moves. So does the time that HIC takes to answer, and in `/ps` the tokens
   of subagents at work. The first value, and one after a break, is there at once. Slots and requests don't glide: there is no half request.
 - **Narrow:** first `(time slicing)` goes, then `slots`, the speed, the temperature, the power, how far HIC is, the end of the title, the beginning of the folder, and the marks. `RC ON` is always there.
+- **On the page** it's the line above the reply box (`web/ui/src/remote/StateLine.tsx`), with signs more than words: the slots are only their marks, the context is a ring with its percentage. A click or tap on the line says all of it in words.
 - **HIC's models have their names** in the second line instead of their ids, as in pi's own list.
 - pi has no way for a package to write there. So the package changes what pi's own footer draws, and takes that back when the session ends or the package is loaded again (`remote/pi/hic-core/src/footer.ts`). A line that
   isn't as expected stays as pi wrote it. If that is the first one, or another extension has its own footer there, all of it is a status after the others: `● RC ON: Fix the login (32ms)  450 W  78°C  ▌▌▌▌ 1/4 slots`.

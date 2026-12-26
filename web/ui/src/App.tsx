@@ -241,7 +241,7 @@ function TopBar({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex min-w-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[15px] font-medium hover:bg-muted data-[state=open]:bg-muted"
+              className="flex min-w-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-15 font-medium hover:bg-muted data-[state=open]:bg-muted"
             >
               <span className="truncate">{chat.title ?? "New chat"}</span>
               <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -294,7 +294,7 @@ function TopBar({
 function NoNode() {
   const { user, navigate } = useApp();
   return (
-    <p role="status" className="mt-5 text-center text-[14px] leading-5 text-pretty text-muted-foreground">
+    <p role="status" className="mt-5 text-center text-14 leading-5 text-pretty text-muted-foreground">
       {user.role === "admin" ? (
         <>
           No node has been added yet, so nobody gets a reply.{" "}

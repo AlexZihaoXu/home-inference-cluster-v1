@@ -27,8 +27,8 @@
 .file-tile-busy > svg { opacity: 0; }
 .file-tile-busy > .writing-icon { opacity: 1; }
 .file-card-text { flex: 1 1 0; min-width: 0; }
-.file-card-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 21px; font-weight: 500; }
-.file-card-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 19px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.file-card-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-15); line-height: var(--lh-21); font-weight: 500; }
+.file-card-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); line-height: var(--lh-19); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 /* On a phone the panel has it. */
 @media (hover: none) { .file-card-download { display: none; } }
 
@@ -36,7 +36,7 @@
 .file-ask { display: grid; grid-template-columns: 1fr; opacity: 1; transition: grid-template-columns 200ms cubic-bezier(0.33, 1, 0.68, 1), opacity 150ms, grid-template-rows 200ms cubic-bezier(0.33, 1, 0.68, 1), margin 200ms cubic-bezier(0.33, 1, 0.68, 1); }
 .file-ask > div { display: flex; gap: 8px; min-width: 0; min-height: 0; overflow: hidden; margin: -3px; padding: 3px; }
 .file-ask[data-open="false"] { grid-template-columns: 0fr; opacity: 0; margin-left: -12px; }
-.file-ask-button { height: 36px; border-radius: 999px; padding-inline: 16px; font-size: 14px; }
+.file-ask-button { height: 36px; border-radius: 999px; padding-inline: 16px; font-size: var(--fs-14); }
 .file-undo { animation: file-in 200ms ease-out backwards; }
 
 
@@ -67,7 +67,7 @@
   background: color-mix(in srgb, var(--popover) 82%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); box-shadow: 0 6px 24px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.06);
   transform: translateX(-50%); transition: transform var(--drawer-ms) var(--drawer-curve), opacity 200ms ease-out, visibility 0s; }
 .cover-in[data-deep] > .cover-tabs, .cover-in:has(.finder[data-front]) > .cover-tabs { visibility: hidden; opacity: 0; transform: translate(-50%, calc(100% + 24px)); transition: transform var(--drawer-ms) var(--drawer-curve), opacity 200ms ease-out, visibility 0s var(--drawer-ms); }
-.cover-tabs > button { position: relative; display: flex; width: 96px; min-width: 0; flex: 0 1 auto; height: 50px; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 999px; font-size: 11px; line-height: 14px; color: var(--muted-foreground); outline: none; transition: color 150ms, scale 150ms ease-out; }
+.cover-tabs > button { position: relative; display: flex; width: 96px; min-width: 0; flex: 0 1 auto; height: 50px; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 999px; font-size: var(--fs-11); line-height: var(--lh-14); color: var(--muted-foreground); outline: none; transition: color 150ms, scale 150ms ease-out; }
 .cover-tabs > button:active { scale: 0.96; }
 .cover-tabs > button[aria-current] { color: var(--foreground); font-weight: 500; }
 .cover-tabs > button:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
@@ -84,18 +84,18 @@
 .file-view[data-compact] .file-head { height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 6px 0; gap: 4px; }
 .file-name { display: flex; flex: 1 1 0; align-items: center; gap: 6px; min-width: 0; padding-inline: 10px 6px; }
 .file-name:first-child { padding-left: 6px; } /* over the text below it */
-.file-name-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 21px; font-weight: 500; }
-.file-name-path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
+.file-name-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-15); line-height: var(--lh-21); font-weight: 500; }
+.file-name-path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); line-height: var(--lh-20); color: var(--muted-foreground); }
 /* What is beside the name is there whole or not at all: where it doesn't fit, it wraps out of sight. The name is what gets shorter. */
 .file-name > .file-name-title:has(~ .file-name-fits) { flex: 1 1 140px; max-width: max-content; }
 .file-name-fits { display: flex; flex: 0 1000 auto; flex-wrap: wrap; min-width: 0; height: 20px; overflow: hidden; }
 .file-name-fits::before { content: ""; width: 0; height: 20px; }
 .file-name-fits > .file-name-path { flex-shrink: 0; max-width: none; }
-.file-name-line { flex-shrink: 0; font-size: 13px; line-height: 18px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.file-name-line { flex-shrink: 0; font-size: var(--fs-13); line-height: var(--lh-18); color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .file-name-line.shimmer-text { color: transparent; }
 .file-view[data-compact] .file-name { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding-inline: 4px; }
 .file-view[data-compact] .file-name > * { max-width: 100%; }
-.file-version { display: inline-flex; flex-shrink: 0; align-items: center; gap: 3px; height: 28px; margin-left: -2px; padding: 0 6px 0 8px; border-radius: 8px; color: var(--muted-foreground); font-size: 13px; font-variant-numeric: tabular-nums; outline: none; transition: background-color 150ms, color 150ms; }
+.file-version { display: inline-flex; flex-shrink: 0; align-items: center; gap: 3px; height: 28px; margin-left: -2px; padding: 0 6px 0 8px; border-radius: 8px; color: var(--muted-foreground); font-size: var(--fs-13); font-variant-numeric: tabular-nums; outline: none; transition: background-color 150ms, color 150ms; }
 .file-version:hover, .file-version[data-state="open"] { background: var(--accent); color: var(--foreground); }
 .file-version:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
 /* On a phone the name and the version are one target, 44 px high. */
@@ -120,9 +120,9 @@
 .file-bar { display: grid; grid-template-rows: 1fr; flex-shrink: 0; transition: grid-template-rows 200ms cubic-bezier(0.33, 1, 0.68, 1); }
 .file-bar[data-open="false"] { grid-template-rows: 0fr; }
 .file-bar > div { min-height: 0; overflow: hidden; }
-.file-bar-row { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--ring) 8%, transparent); font-size: 14px; }
+.file-bar-row { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--ring) 8%, transparent); font-size: var(--fs-14); }
 .file-bar-row > [data-variant="outline"] { border-color: color-mix(in srgb, var(--foreground) 22%, transparent); }
-.file-bar-button { height: 32px; border-radius: 999px; padding-inline: 14px; font-size: 14px; }
+.file-bar-button { height: 32px; border-radius: 999px; padding-inline: 14px; font-size: var(--fs-14); }
 .file-view[data-compact] .file-bar-row { height: 60px; }
 .file-view[data-compact] .file-bar-button { height: 44px; }
 
@@ -135,11 +135,11 @@
 .file-doc input[type="checkbox"] { width: 14px; height: 14px; margin: 0 6px 0 0; vertical-align: -2px; accent-color: var(--primary); }
 .wg-iframe.file-page { position: absolute; inset: 0; height: 100%; border-radius: 0; }
 /* Why a page doesn't work, over its lower edge. */
-.file-problem { position: absolute; inset: auto 12px max(12px, var(--home)); display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 560px; margin-inline: auto; padding: 6px 6px 6px 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--popover); color: var(--popover-foreground); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; box-shadow: 0 4px 16px rgb(0 0 0 / 0.12); }
+.file-problem { position: absolute; inset: auto 12px max(12px, var(--home)); display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 560px; margin-inline: auto; padding: 6px 6px 6px 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--popover); color: var(--popover-foreground); font-size: var(--fs-14); line-height: 1.45; overflow-wrap: anywhere; box-shadow: 0 4px 16px rgb(0 0 0 / 0.12); }
 .file-drawing { position: absolute; inset: 0; display: flex; padding: 24px; background: #fff; }
 .file-drawing img { width: 100%; height: 100%; object-fit: contain; }
 .file-wait { display: flex; justify-content: center; padding-top: 20vh; animation: file-in 200ms 300ms backwards; }
-.file-note { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18vh 24px 0; text-align: center; font-size: 15px; }
+.file-note { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18vh 24px 0; text-align: center; font-size: var(--fs-15); }
 
 /* Lines added and removed: as numbers, or as two small bars. */
 .changes { display: inline-flex; align-items: baseline; gap: 6px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -153,7 +153,7 @@
 
 /* Code fills the panel: one scroll area for both directions, no box, no header. Plain and coloured text sit alike. */
 .file-code { background: var(--code); }
-.file-plain, .file-code .markdown [data-streamdown="code-block-body"] { font-family: var(--font-mono); font-size: 13px; line-height: 1.6; }
+.file-plain, .file-code .markdown [data-streamdown="code-block-body"] { font-family: var(--font-mono); font-size: var(--fs-13); line-height: 1.6; }
 /* While it's written: a part of the lines, skipped while out of sight. */
 .live-part { content-visibility: auto; }
 .file-plain { width: max-content; min-width: 100%; margin: 0; padding: 14px 18px 32px; white-space: pre; tab-size: 2; }
@@ -190,8 +190,8 @@
 .file-chip > :is(.file-tile, .file-chip-text) { position: relative; pointer-events: none; }
 .file-chip-text { flex: 1 1 0; min-width: 0; }
 .file-chip-name, .file-chip-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-chip-name { font-size: 14px; line-height: 20px; }
-.file-chip-line { font-size: 13px; line-height: 18px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.file-chip-name { font-size: var(--fs-14); line-height: var(--lh-20); }
+.file-chip-line { font-size: var(--fs-13); line-height: var(--lh-18); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .file-chip-line.text-destructive { color: var(--destructive); }
 .file-chip-remove { position: absolute; top: 4px; right: 4px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 80%, transparent); color: var(--background); outline: none; }
 .file-chip-remove:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
@@ -199,7 +199,7 @@
 
 /* ---- an uploaded file in the panel ---- */
 .upload-view { display: flex; flex-direction: column; min-height: 100%; }
-.upload-more { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 32px calc(24px + var(--home)); font-size: 13px; line-height: 18px; color: var(--muted-foreground); text-align: center; }
+.upload-more { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 32px calc(24px + var(--home)); font-size: var(--fs-13); line-height: var(--lh-18); color: var(--muted-foreground); text-align: center; }
 .file-view[data-compact] .upload-more { padding-inline: 18px; }
 .upload-view > .file-doc { width: 100%; padding-bottom: 14px; }
 .upload-code .file-plain { padding-bottom: 14px; }
@@ -221,7 +221,7 @@
 .upload-empty { padding-top: 28px; }
 /* The sheets of a workbook, under the bar. */
 .upload-sheets { display: flex; flex-shrink: 0; gap: 4px; padding: 6px 12px; overflow-x: auto; border-bottom: 1px solid var(--border); }
-.upload-sheets button { flex-shrink: 0; height: 28px; padding: 0 10px; border-radius: 8px; color: var(--muted-foreground); font-size: 13px; white-space: nowrap; outline: none; transition: background-color 150ms, color 150ms; }
+.upload-sheets button { flex-shrink: 0; height: 28px; padding: 0 10px; border-radius: 8px; color: var(--muted-foreground); font-size: var(--fs-13); white-space: nowrap; outline: none; transition: background-color 150ms, color 150ms; }
 .upload-sheets button:hover { color: var(--foreground); }
 .upload-sheets button[aria-pressed="true"] { background: var(--accent); color: var(--foreground); }
 .upload-sheets button:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent); }
@@ -229,7 +229,7 @@
 /* Pages as pictures: always on white, like paper. */
 .upload-looks { background: var(--muted); }
 .upload-looks > div { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px; }
-.upload-look { display: flex; align-items: center; justify-content: center; width: 100%; max-width: 900px; min-height: 80px; aspect-ratio: 1 / 1.414; border-radius: 4px; overflow: hidden; background: #fff; color: #777; font-size: 14px; text-align: center; box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); }
+.upload-look { display: flex; align-items: center; justify-content: center; width: 100%; max-width: 900px; min-height: 80px; aspect-ratio: 1 / 1.414; border-radius: 4px; overflow: hidden; background: #fff; color: #777; font-size: var(--fs-14); text-align: center; box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); }
 .upload-look[data-wide] { aspect-ratio: 16 / 9; }
 .upload-look[data-there] { aspect-ratio: auto; }
 .upload-look > img { width: 100%; opacity: 0; transition: opacity 200ms ease-out; }
@@ -240,7 +240,7 @@
 .tree { padding: 6px 6px calc(24px + var(--home)); }
 .tree-part-of { border-radius: 10px; }
 .tree-part-of + .tree-part-of { margin-top: 14px; }
-.tree-part-of > h3 { padding: 8px 8px 6px; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--muted-foreground); }
+.tree-part-of > h3 { padding: 8px 8px 6px; font-size: var(--fs-13); line-height: var(--lh-18); font-weight: 400; color: var(--muted-foreground); }
 .tree-part-of[data-over] { box-shadow: inset 0 0 0 1.5px var(--ring); }
 .tree-row { position: relative; display: flex; align-items: center; border-radius: 10px; transition: background-color 150ms, opacity 150ms; }
 .tree-row:hover, .tree-row[data-state="open"], .tree-row:has([data-state="open"]) { background: var(--accent); }
@@ -249,13 +249,13 @@
 .tree-button { display: flex; flex: 1 1 0; align-items: center; gap: 12px; min-width: 0; padding: 6px 8px; border-radius: 10px; text-align: left; outline: none; }
 .tree-button:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
 .tree-name, .tree-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tree-name { font-size: 14px; line-height: 20px; }
-.tree-line { font-size: 13px; line-height: 18px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.tree-name { font-size: var(--fs-14); line-height: var(--lh-20); }
+.tree-line { font-size: var(--fs-13); line-height: var(--lh-18); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .tree-more { flex-shrink: 0; margin-right: 4px; opacity: 0; }
 .tree-row:hover .tree-more, .tree-more:focus-visible, .tree-more[data-state="open"] { opacity: 1; }
 @media (hover: none) { .tree-more { opacity: 1; } }
 .file-view[data-compact] .tree-button { min-height: 60px; padding: 8px 10px; }
-.file-view[data-compact] .tree-name { font-size: 15px; }
+.file-view[data-compact] .tree-name { font-size: var(--fs-15); }
 @media (prefers-reduced-motion: reduce) { .tree-row { transition: none; } }
 
 /* A long press opens the menu, and nothing of the phone's own: no selected text, no preview of a picture. */

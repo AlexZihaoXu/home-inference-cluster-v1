@@ -131,7 +131,7 @@ function Pages({ path }: { path: string }) {
           ) : (
             <span className="w-2" />
           )}
-          <h1 className="min-w-0 flex-1 truncate text-[16px] font-semibold">{now ? (ADMIN.includes(now) && now.title === "Usage" ? "Usage of everyone" : now.title) : "Settings"}</h1>
+          <h1 className="min-w-0 flex-1 truncate text-16 font-semibold">{now ? (ADMIN.includes(now) && now.title === "Usage" ? "Usage of everyone" : now.title) : "Settings"}</h1>
           <IconButton label="Close settings" onClick={closeSettings}>
             <XIcon />
           </IconButton>
@@ -143,9 +143,9 @@ function Pages({ path }: { path: string }) {
             <div className="px-1 pt-1 pb-3">{find}</div>
             {found ?? groups.map((g) => (
               <section key={g.title ?? ""} className="mt-1 not-first:mt-5">
-                {g.title && <h2 className="px-2.5 pb-1 text-[13px] leading-5 text-muted-foreground">{g.title}</h2>}
+                {g.title && <h2 className="px-2.5 pb-1 text-13 leading-5 text-muted-foreground">{g.title}</h2>}
                 {g.sections.map((s) => (
-                  <SectionLink key={s.id} section={s} className="h-12 gap-3 text-[15px] active:bg-accent [&_svg]:size-[18px]">
+                  <SectionLink key={s.id} section={s} className="h-12 gap-3 text-15 active:bg-accent [&_svg]:size-[18px]">
                     <ChevronRightIcon className="-mr-0.5 ml-auto text-muted-foreground" aria-hidden />
                   </SectionLink>
                 ))}
@@ -214,12 +214,12 @@ function SearchField({ query, onQuery, onEscape }: { query: string; onQuery: (q:
 /** The sections with something that fits, and those settings under them. */
 function Results({ query, sections, now }: { query: string; sections: Section[]; now: Section | null }) {
   const found = findSettings(query, sections, googleSignIn() ? "google" : "password");
-  if (!found.length) return <p className="px-2.5 py-2 text-[13px] leading-[18px] text-muted-foreground">Nothing found for “{query.trim()}”.</p>;
+  if (!found.length) return <p className="px-2.5 py-2 text-13 leading-l18 text-muted-foreground">Nothing found for “{query.trim()}”.</p>;
   return found.map(({ section, titles }) => {
     const s = sections.find((x) => x.id === section)!;
     return (
       <div key={section} className="set-result">
-        <SectionLink section={ADMIN.includes(s) && s.title === "Usage" ? { ...s, title: "Usage of everyone" } : s} className={cn("h-8 gap-2.5 hover:bg-sidebar-hover [&_svg]:size-4 max-md:h-11 max-md:text-[15px]", s === now && !titles.length && "bg-sidebar-active")} />
+        <SectionLink section={ADMIN.includes(s) && s.title === "Usage" ? { ...s, title: "Usage of everyone" } : s} className={cn("h-8 gap-2.5 hover:bg-sidebar-hover [&_svg]:size-4 max-md:h-11 max-md:text-15", s === now && !titles.length && "bg-sidebar-active")} />
         {titles.map((t) => <SettingLink key={t} section={section} title={t} />)}
       </div>
     );
@@ -235,7 +235,7 @@ function SettingLink({ section, title }: { section: string; title: string }) {
         link.onClick(e);
         if (e.defaultPrevented) reveal(title);
       }}
-      className="flex h-8 items-center truncate rounded-lg pr-2.5 pl-9 text-[13px] text-muted-foreground transition-colors outline-none hover:bg-sidebar-hover hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset max-md:h-10 max-md:text-[14px]"
+      className="flex h-8 items-center truncate rounded-lg pr-2.5 pl-9 text-13 text-muted-foreground transition-colors outline-none hover:bg-sidebar-hover hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset max-md:h-10 max-md:text-14"
     >
       {title}
     </a>

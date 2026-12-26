@@ -59,7 +59,7 @@ export function TellBox({ id, h, tells, off }: { id: string; h: PlacedHelper; te
     <div className="remote-fold shrink-0" data-folds={!shown || undefined} inert={!shown}>
       <div>
         <div className="px-3 pt-1 pb-[max(0.75rem,var(--home))]">
-          {left && <p role="status" className="remote-in px-2 pb-2 text-[13px] leading-5 text-muted-foreground">{h.state === "stopping" ? "This subagent is being stopped" : "This subagent has ended"}, so this can't be sent any more.</p>}
+          {left && <p role="status" className="remote-in px-2 pb-2 text-13 leading-5 text-muted-foreground">{h.state === "stopping" ? "This subagent is being stopped" : "This subagent has ended"}, so this can't be sent any more.</p>}
           <div className="flex items-end gap-1 rounded-[25px] border bg-card p-1.5">
             <textarea
               ref={area}
@@ -74,7 +74,7 @@ export function TellBox({ id, h, tells, off }: { id: string; h: PlacedHelper; te
                 e.preventDefault();
                 send();
               }}
-              className="thin-scroll block min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-1 text-[14px] leading-6 outline-none placeholder:text-muted-foreground read-only:text-muted-foreground [@media(hover:none)]:text-[16px]"
+              className="thin-scroll block min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-1 text-14 leading-6 outline-none placeholder:text-muted-foreground read-only:text-muted-foreground [@media(hover:none)]:text-16"
             />
             {left ? <CopyMessageButton text={text} side="top" className="size-8 rounded-full" /> : (
               <button

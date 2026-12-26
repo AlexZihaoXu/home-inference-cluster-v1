@@ -37,7 +37,7 @@ export function DropHint({ main }: { main: HTMLElement | null }) {
     >
       <div className="flex size-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-primary">
         <FilePlusIcon className="size-8 text-primary" strokeWidth={1.5} />
-        <p className="text-[15px] font-medium">Drop files to add them to your message</p>
+        <p className="text-15 font-medium">Drop files to add them to your message</p>
       </div>
     </div>,
     document.body,

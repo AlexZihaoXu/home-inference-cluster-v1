@@ -264,7 +264,7 @@ export const Composer = memo(function Composer({
         </div>
       )}
       {secret.length > 0 && (
-        <p className="px-4 pt-2 text-[13px] leading-[18px] text-muted-foreground">
+        <p className="px-4 pt-2 text-13 leading-l18 text-muted-foreground">
           {secret.length === 1 ? `${secret[0]} looks` : `${secret.join(" and ")} look`} as if there are passwords or keys inside. The model will read them.
         </p>
       )}
@@ -292,7 +292,7 @@ export const Composer = memo(function Composer({
               }
             }}
             className={cn(
-              "thin-scroll block max-h-[60vh] min-h-9 w-full resize-none bg-transparent px-1.5 py-1.5 text-[15px] leading-6 outline-none placeholder:text-muted-foreground",
+              "thin-scroll block max-h-[60vh] min-h-9 w-full resize-none bg-transparent px-1.5 py-1.5 text-15 leading-6 outline-none placeholder:text-muted-foreground",
               multiline && "pr-9",
               expanded && "min-h-[40vh]",
             )}

@@ -34,7 +34,7 @@ export function TodoBox({ list, still, open, onOpen, leaves }: { list: readonly 
   return (
     <div className="remote-fold" data-fresh data-folds={leaves || undefined} data-still={still || undefined}>
       <div>
-        <section aria-label="To-do list" className="remote-strip mx-6 overflow-hidden rounded-t-2xl border border-b-0 bg-muted/50 text-[13px] text-muted-foreground">
+        <section aria-label="To-do list" className="remote-strip mx-6 overflow-hidden rounded-t-2xl border border-b-0 bg-muted/50 text-13 text-muted-foreground">
           <Collapsible open={open} onOpenChange={onOpen}>
             <CollapsibleTrigger className={LINE}>
               {at ? <Ring share={done / list.length} /> : <CircleCheckIcon className="remote-turns size-4 shrink-0" aria-hidden />}
@@ -43,7 +43,7 @@ export function TodoBox({ list, still, open, onOpen, leaves }: { list: readonly 
               <RowChevron />
             </CollapsibleTrigger>
             <CollapsibleContent className={FOLD}>
-              <ul className="thin-scroll max-h-[45dvh] overflow-y-auto overscroll-contain border-t px-3.5 py-1.5 text-[14px] leading-5">
+              <ul className="thin-scroll max-h-[45dvh] overflow-y-auto overscroll-contain border-t px-3.5 py-1.5 text-14 leading-5">
                 {list.map((t, i) => <Row key={i} t={t} />)}
               </ul>
             </CollapsibleContent>

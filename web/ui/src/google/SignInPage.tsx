@@ -95,7 +95,7 @@ function WithGoogle({ google, product, trip: { to, ended } }: { google: Firebase
         <span className="grid size-[18px] place-items-center">{now === "idle" ? <GoogleIcon className="size-[18px]" /> : <LoaderIcon className="size-[18px] animate-spin" aria-hidden />}</span>
         {no ? "Use another account" : "Continue with Google"}
       </Button>
-      <p key={line} role={loud ? "alert" : "status"} className={cn("mt-4 min-h-10 animate-in text-center text-[14px] leading-5 text-pretty duration-200 fade-in-0 motion-reduce:animate-none", loud ? "text-destructive" : "text-muted-foreground")}>
+      <p key={line} role={loud ? "alert" : "status"} className={cn("mt-4 min-h-10 animate-in text-center text-14 leading-5 text-pretty duration-200 fade-in-0 motion-reduce:animate-none", loud ? "text-destructive" : "text-muted-foreground")}>
         {line}
       </p>
     </Screen>
@@ -111,7 +111,7 @@ function Screen({ face, title, text, children }: { face: Mood; title: string; te
         <div key={title} className="animate-in duration-500 fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none">
           <Face mood={face} className="mx-auto size-[92px]" />
           <h1 className="mt-7 text-center font-serif text-[2.5rem] leading-[1.15] tracking-tight text-balance">{title}</h1>
-          <p className="mt-3 text-center text-[16px] leading-6 text-pretty text-muted-foreground">{text}</p>
+          <p className="mt-3 text-center text-16 leading-6 text-pretty text-muted-foreground">{text}</p>
         </div>
         <div className="mt-9">{children}</div>
       </main>

@@ -86,7 +86,7 @@ function Form({ onCancel, onAdded }: { onCancel: () => void; onAdded: (id: strin
         <PasswordField label="Inference key" name="inference" autoComplete="off" error={on("inference")} hint="Lets this server send it replies to write" className="h-10" />
       </div>
       <Collapsible open={more} onOpenChange={setMore} className="mt-2">
-        <CollapsibleTrigger className="group/more -ml-1 flex h-9 items-center gap-1.5 rounded-lg px-1 text-[14px] text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+        <CollapsibleTrigger className="group/more -ml-1 flex h-9 items-center gap-1.5 rounded-lg px-1 text-14 text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
           More: name, admin key, web key
           <ChevronDownIcon className="fold-chevron size-4 group-data-[state=open]/more:rotate-180" aria-hidden />
         </CollapsibleTrigger>

@@ -47,7 +47,7 @@ export function Changes({ node }: { node?: string }) {
   return (
     // Opens once there is something to show, so that it slides to its full height.
     <Collapsible open={open && (list !== null || !!error)} onOpenChange={setOpen} className="border-t">
-      <CollapsibleTrigger onClick={() => open && list === null && setOpen(false)} className="group/changes flex h-11 w-full items-center gap-1.5 rounded-lg text-left text-[13px] text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+      <CollapsibleTrigger onClick={() => open && list === null && setOpen(false)} className="group/changes flex h-11 w-full items-center gap-1.5 rounded-lg text-left text-13 text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
         Recent changes
         <ChevronDownIcon className="fold-chevron size-4 group-data-[state=open]/changes:rotate-180" aria-hidden />
       </CollapsibleTrigger>

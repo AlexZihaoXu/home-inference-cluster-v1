@@ -38,7 +38,7 @@ export function Strip({ id, list, tells, off, onOpen: onShow }: { id: string; li
   return (
     <div className="remote-fold" data-fresh data-folds={leaves || undefined}>
       <div>
-        <section aria-label="In the background" className="remote-strip mx-6 overflow-hidden rounded-t-2xl border border-b-0 bg-muted/50 text-[13px] text-muted-foreground">
+        <section aria-label="In the background" className="remote-strip mx-6 overflow-hidden rounded-t-2xl border border-b-0 bg-muted/50 text-13 text-muted-foreground">
           {one ? <Line key={one.id} id={id} p={one} now={now} tells={tells} off={off} open={open} onOpen={setOpen} onShow={onShow} alone /> : (
             <Collapsible open={open} onOpenChange={setOpen}>
               <CollapsibleTrigger className={LINE}>
