@@ -133,6 +133,8 @@ export class Cron {
         // As a helper's commands: through the main session, so whoever judges calls there judges this one too.
         const r = await caller.executeTool("bash", { command: j.script, timeout: SCRIPT }, { signal: over.signal }), said = textOf(r.result?.content).trim();
         if (stop.aborted) return LOST;
+        // What grep, diff and test end with when there is nothing: code 1, and not a word.
+        if (r.isError && /^(?:\(no output\)\s*)?Command exited with code 1$/.test(said)) return { end: "nothing", line: "The script found nothing" };
         if (r.isError) return { end: "failed", line: `script: ${oneLine(said.split("\n").findLast((l) => l.trim() && !/^Command exited with code \d+$/.test(l.trim())) ?? said, 200) || "no reason was given"}` };
         if (!said || said === "(no output)") return { end: "nothing", line: "The script found nothing" };
         out = tell.cutOutput(said);

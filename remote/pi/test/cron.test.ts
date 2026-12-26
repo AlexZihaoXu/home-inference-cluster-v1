@@ -234,6 +234,18 @@ test("without a decision it's reminded once, and then its last answer is the rep
   expect(p.sent.length).toBe(1);
 });
 
+test("a script that ends with code 1 and says nothing found nothing, as grep does; with a word or another code it failed", async () => {
+  let said = "";
+  const p = make({ bash: () => ({ isError: true, content: [{ type: "text", text: said }] }) }), ends: Json[] = [];
+  await p.set({ every: "10m", script: "grep -i failed status.txt" });
+  for (said of ["Command exited with code 1", "(no output)\n\nCommand exited with code 1", "grep: status.txt: No such file\n\nCommand exited with code 1", "(no output)\n\nCommand exited with code 2"]) {
+    await p.time.on(10 * M);
+    await until(() => p.jobs()[0]!.runs === ends.length + 1);
+    ends.push(p.jobs()[0]!.last.end);
+  }
+  expect([ends, Pretend.all.length]).toEqual([["nothing", "nothing", "failed", "failed"], 0]);
+});
+
 test("a script decides whether a model is asked; three failures in a row are told once", async () => {
   let out: Json = { content: [{ type: "text", text: "(no output)" }] };
   const p = make({ bash: () => out });

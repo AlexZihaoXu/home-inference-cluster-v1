@@ -50,7 +50,7 @@ Give `at` or `every`, never both. Times are those of the user's computer.
 
 A branch carries the whole conversation in each step, and there are only a few places for long conversations. So for every 5 minutes or less take `fresh`, or give the job a `script`.
 
-**`script`:** a command that runs first. If it writes nothing, the model isn't asked at all; if it writes something, the run begins and gets that output. That is the cheapest check of all: use it whenever a command can tell. It may take 60 seconds. Let it write only what is new, not "all fine":
+**`script`:** a command that runs first. If it writes nothing, the model isn't asked at all; if it writes something, the run begins and gets that output. That is the cheapest check of all: use it whenever a command can tell. A `grep` that finds nothing counts as nothing. An error message, or another code than 0 or 1, is a failure. It may take 60 seconds. Let it write only what is new, not "all fine":
 
 ```json
 { "script": "curl -sf -m 10 https://example.com/healthz > /dev/null || echo 'the site does not answer'" }
