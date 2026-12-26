@@ -34,6 +34,13 @@ export interface TreeNode {
 }
 export type FlowCount = Omit<FlowNow, "phase">;
 
+/** A scheduled job. `when`: in words ("every 10 minutes"). `next`: ms until its next run, not while it runs or once it's over. `runs`: how many there
+ * were, of `most` (without it: no end). `where`: in a branch of the conversation, or a new agent. `last`: how its last run ended, in one line. */
+export interface Job {
+  id: string; name: string; when: string; where: "branch" | "fresh"; state: "waiting" | "running" | "over"; next?: number; runs: number; most?: number;
+  helper?: string; last?: { ago: number; end: "nothing" | "report" | "merge" | "failed"; line: string };
+}
+
 /** A slash command that can be given from HIC. `takes`: what can come after it, which it `needs`. `options`: what that can be, and which it is `now`. */
 export interface Command { name: string; kind: "pi" | "extension" | "prompt" | "skill"; about: string; takes?: string; needs?: boolean; now?: string; options?: { value: string; label?: string }[] }
 

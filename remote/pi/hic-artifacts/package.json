@@ -1,6 +1,6 @@
 {
   "name": "hic-artifacts",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "description": "Publish files of a project as artifacts in HIC. Needs the package hic",
   "private": true,
   "type": "module",
