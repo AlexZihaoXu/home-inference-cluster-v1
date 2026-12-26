@@ -66,6 +66,6 @@ Programs get the bare model: no system prompt, web search, Python, files or widg
 - **Add:** `POST /v1/artifacts` with `{"name": "plan.md", "content": "..."}`, also `title` and `note`.
 - **Update:** `POST /v1/artifacts/ID` with `{"base_version": 3, "content": "..."}`. On 409 `newer_version`, read the newest and change that one.
 - Only the web page can delete artifacts or go back to an older version.
-- **Notify:** `POST /v1/notifications` with `{"message": "Backup done"}`, one line, at most 200 characters. The answer is `{"sent": true, "devices": 2}`, or `"sent": false` with `why`: `off`, `no_device`, `open` or `failed`.
+- **Notify:** `POST /v1/notifications` with `{"message": "Backup done"}`, one line, at most 200 characters. The answer is `{"sent": true, "devices": 2}`, or `"sent": false` with `why`: `off`, `no_device`, `open` or `failed`. `"anyway": true` sends it also while they're at the session (`open`).
 
 Limits and error codes: `api/errors-and-limits.md`.

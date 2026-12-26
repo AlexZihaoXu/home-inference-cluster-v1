@@ -786,6 +786,7 @@ describe("from pi's agent, with a key", () => {
     const { row } = await ada.pi();
     await me.ask("POST", "/seen", { path: `/code/${row}`, visible: true });
     expect((await ada.v1("POST", { message: "x", session })).body).toEqual({ sent: false, why: "open" });
+    expect((await ada.v1("POST", { message: "x", session, anyway: true })).body).toEqual({ sent: true, devices: 1 });
     expect((await ada.v1("POST", { message: "x", session: { ...session, id: "two" } })).body.sent).toBe(true);
     await s.pass(75);
     expect((await ada.v1("POST", { message: "x", session })).body.sent).toBe(true);
