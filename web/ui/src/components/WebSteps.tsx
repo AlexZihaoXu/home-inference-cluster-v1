@@ -91,7 +91,7 @@ function StepDetails({ step }: { step: Step }) {
   if (step.skipped) return <p>Not run: this reply had used all its steps.</p>;
   if (stepKind(step) === "chats") return <ChatsDetails v={v?.kind === "chats" ? v : null} />;
   if (step.name === "hic_knowledge" && step.status !== "running") return <p>HIC's own notes for the AI on what it is and how it works.</p>;
-  if (step.name === "tool_help" && step.status !== "running") return <p>The app's own notes for the AI on how its tools work.</p>;
+  if (step.name === "tool_help" && step.status !== "running") return <p>The app's own notes for the AI on how to do this.</p>;
   if (!v) return <p>{step.status === "running" ? "Working…" : stepKind(step) === "file" ? "Stopped before it was finished, so nothing was changed." : "No details."}</p>;
   if (v.kind === "file") return <FileDetails v={v} />;
   if (v.kind === "artifact") return <ArtifactDetails v={v} />;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { systemPrompt } from "../src/llm.ts";
-import { KNOWLEDGE, makeToolHelp, TOOL_HELP, TOPICS, topicsFor, type TopicName } from "../src/tool-docs/index.ts";
+import { GUIDES, KNOWLEDGE, makeToolHelp, TOOL_HELP, TOPICS, topicsFor, type TopicName } from "../src/tool-docs/index.ts";
 import { findPages, makeKnowledge, PAGES } from "../src/tool-docs/knowledge.ts";
 import { ARTIFACT_TOOLS, FILE_TOOLS } from "../src/files/tools.ts";
 import { OPEN_TOOL, SEARCH_TOOL } from "../src/chat-search/tools.ts";
@@ -41,7 +41,19 @@ describe("the pages about the tools", () => {
     const all = topicsFor([...ALL, "widgets"]);
     expect((await read(all, "Files")).text).toBe(TOPICS.files.text);
     expect((await read(all, "run_python")).text).toBe(TOPICS.python.text);
-    expect(await read(all, "nothing")).toEqual({ text: "There is no page about that. Topics: widgets, files, artifacts, python, web, chats.", error: true });
+    expect(await read(all, "nothing")).toEqual({ text: "There is no page about that. Topics: widgets, files, artifacts, python, web, chats, teaching, research, writing, making.", error: true });
+  });
+  test("what people come with is in every prompt, and names only what there is to use", () => {
+    const bare = systemPrompt(false, false, false), full = systemPrompt(true, true, true, ALL);
+    for (const p of [bare, full]) for (const kind of ["Chatting", "A quick fact", "Explaining", "Teaching", "Deciding", "Finding out", "Numbers", "Writing something", "Making something", "Fixing something"]) expect(p).toContain(`- ${kind}`);
+    for (const word of ["widget", "run_python", "guide:", "Search if"]) expect(bare).not.toContain(word);
+    for (const g of Object.keys(GUIDES)) expect(full).toContain(`(guide: ${g})`);
+  });
+  test("a guide is opened like a topic, and stays short", async () => {
+    for (const [name, g] of Object.entries(GUIDES)) {
+      expect((await read(["web"], name)).text).toBe(g);
+      expect(g.length, name).toBeLessThan(4_500);
+    }
   });
   test("they stay short", () => {
     for (const [name, t] of Object.entries(TOPICS)) expect(t.text.length, name).toBeLessThan(5_000);

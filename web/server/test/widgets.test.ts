@@ -41,7 +41,7 @@ test("the prompt has the widget part only when asked", () => {
   for (const [web, files] of [[true, false], [false, true]] as const) expect(systemPrompt(web, false, files)).toContain("before the first tool call");
   expect(systemPrompt(false, true)).not.toContain("before the first tool call");
   // It goes with every request.
-  expect(systemPrompt(false, true).length).toBeLessThan(7_000);
+  expect(systemPrompt(false, true).length).toBeLessThan(8_600);
 });
 
 test("a database at version 3 is upgraded to 4 and keeps its messages", () => {

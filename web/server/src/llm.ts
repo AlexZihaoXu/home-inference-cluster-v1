@@ -28,6 +28,7 @@ import type { NodePool, Reply } from "./nodes/pool.ts";
 import { pictureRef, type Pictures } from "./nodes/threads.ts";
 import type { Caller } from "./node-queue.ts";
 import { PHOTOS_PROMPT } from "./photos/prompt.ts";
+import { purposesPrompt, STYLE_PROMPT } from "./purposes.ts";
 import { PYTHON_TOOL } from "./python/tool.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
@@ -176,23 +177,16 @@ export function toPiMessages(items: HistoryItem[], model: Model<"openai-completi
   return out;
 }
 
-/** How answers are written (kept short: it is part of every request). */
-const STYLE_PROMPT =
-  "Talk like a knowledgeable friend: plain words, contractions, no report. Give the answer first, in a sentence or two, then only what helps with this question, and stop. " +
-  "Match the length to the question: a casual one-line question gets a short reply. " +
-  "Prefer short paragraphs; use a list for steps or several options, and a small table only when several things are compared on several points. " +
-  "Use headings only for long answers with separate parts, never for one or two sections. " +
-  "When asked to compare or choose, say what you would pick and why. No introductions, summaries or conclusions that repeat the answer.";
-
 /** With tools: the reader hears something at once, not after a minute of steps. Last in the prompt, where it's followed best. */
-const FIRST_PROMPT = `# Answer first, then work
-When a reply takes tools or long thinking, first write the user one short sentence on what you're going to do, such as "I'll get the current scores for both.": after a moment's thought, before the first tool call. Then think and work as long as it takes. Do it once, not before each step. When you can simply answer, just answer.`;
+const firstPrompt = (help: boolean) => `# Answer first, then work
+When a reply takes tools or long thinking, first write the user one short sentence on what you're going to do, such as "I'll get the current scores for both.": after a moment's thought, before the first tool call. Then think and work as long as it takes. Do it once, not before each step. ${help ? `Opening one of your own pages (${TOOL_HELP}) needs no such sentence. ` : ""}When you can simply answer, just answer.`;
 
 /** `web`, `widgets`, `files`, `maps` (in widgets): which of them this request can use. `names`: all its tools. */
 export function systemPrompt(web = false, widgets = false, files = false, names: readonly string[] = [], maps = false): string {
   const base = `You are a helpful assistant. ${STYLE_PROMPT}\n\n${CLOCK_PROMPT}`;
+  const purposes = purposesPrompt({ web, widgets, files, python: names.includes(PYTHON_TOOL), guides: names.includes(TOOL_HELP) });
   const have = names.includes(TOOL_HELP) ? [toolsPrompt(topicsFor([...names, ...(widgets ? ["widgets"] : [])]), names.includes(KNOWLEDGE))] : [];
-  return [base, ...have, ...(widgets ? [widgetsPrompt(files, maps)] : []), ...(files ? [FILES_PROMPT] : []), ...(names.includes("publish_artifact") ? [ARTIFACTS_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(names.includes(SEARCH_TOOL) ? [CHATS_PROMPT] : []), ...(web || files ? [FIRST_PROMPT] : [])].join("\n\n");
+  return [base, purposes, ...have, ...(widgets ? [widgetsPrompt(files, maps)] : []), ...(files ? [FILES_PROMPT] : []), ...(names.includes("publish_artifact") ? [ARTIFACTS_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(names.includes(SEARCH_TOOL) ? [CHATS_PROMPT] : []), ...(web || files ? [firstPrompt(names.includes(TOOL_HELP))] : [])].join("\n\n");
 }
 
 /** Whether a chunk of the node's stream brings something written: the node sends one for each token. */

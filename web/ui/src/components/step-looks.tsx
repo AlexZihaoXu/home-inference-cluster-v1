@@ -97,8 +97,8 @@ const LOOKS: Record<string, Look> = {
     motion: (p, s) => (s.stage === "writing" ? <WritingIcon on {...p} /> : s.stage === "waiting" ? <HourglassIcon {...p} /> : <CodeIcon on {...p} />),
   },
 };
-/** The pages of tool_help (server: tool-docs/). */
-const TOPICS: Record<string, string> = { widgets: "widgets", files: "files", artifacts: "artifacts", python: "Python", web: "web search", chats: "your other chats", app: "this app" };
+/** The pages and guides of tool_help (server: tool-docs/). */
+const TOPICS: Record<string, string> = { widgets: "widgets", files: "files", artifacts: "artifacts", python: "Python", web: "web search", chats: "your other chats", app: "this app", teaching: "teaching", research: "research", writing: "writing", making: "making things" };
 const OTHER: Look = { words: ["Running", "Ran", "Couldn't run"], Icon: WrenchIcon, motion: "step-asks", what: (s) => s.name };
 export const lookOf = (name: string): Look => LOOKS[name] ?? OTHER;
 
