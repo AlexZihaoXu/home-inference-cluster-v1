@@ -5,7 +5,8 @@ everything in HIC works, and what is lost when it can't do one of these things.
 
 The node talks to its engine through an **adapter** ([`adapter.go`](../node/internal/engine/adapter.go)), so an engine
 doesn't have to use the requests shown here: an adapter can translate. But an adapter can't add an ability the engine doesn't
-have. There is one adapter today, for Strata NemoChonk; the examples are what it sends and reads.
+have. There are two adapters today, for Strata NemoChonk and
+for Pyroclast (a fork that speaks the same requests); the examples are what they send and read.
 
 ## At a glance
 
