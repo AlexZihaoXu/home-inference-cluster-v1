@@ -57,6 +57,15 @@ Where gains tend to hide, roughly in the order they paid off for us:
 - sharing one pass among several writers, and guessing several tokens at once
 - the system underneath: driver pauses, memory pages, background jobs
 
+### Let two engines teach each other
+
+When you have the source of a second engine for the same model, or your old one, compare the two **part by part**, above all when changing over to a new one. Not only the list of features: placement of the experts, copying, kernels, cache, sampling, guessing, tokenizer, chat template. For each part ask twice:
+
+- **Speed:** which one does it better on this machine, and why? An engine that is slower overall often has single parts that are faster.
+- **Quality:** where could the two write different words: precision, rounding, positions, order of the sampling steps, template? When they differ, the model's own definition says who is right.
+
+Keep it as a table: where in each source, which is better, measured or expected gain, taken or not and why. Take over ideas freely, and code only as far as the licences allow. What the old engine does is the bar: the new one replaces it when both have gone through the same tests and nothing that is used got worse.
+
 ## 6. Go all the way down
 
 Be a little crazy here. The engine only has to run on this one machine, so nothing is too low or too strange to touch: the hottest loops may be written for exactly this processor and exactly this card, instruction by instruction. "The library does that already" and "the compiler will take care of it" are guesses until they're measured. Ask what the hardware could do if the software weren't in the way, and treat the distance as a bug.
@@ -68,6 +77,10 @@ Be a little crazy here. The engine only has to run on this one machine, so nothi
 - **Absurd is fine, unmeasured is not.** Write down what you expect, try it, and drop it without regret. Most wild ideas fail, and one that works pays for all of them. The firm rules hold here twice: a wrong offset in such code gives wrong answers or hangs the card.
 
 Do this where the profile says the time is. A perfect kernel in a stage that nobody waits for brings nothing.
+
+### Several at the same time
+
+If the person is fine with the tokens and it is faster, split the work: one worker for each part of the engine, each with its own worktree and branch, its own small tests, and changes behind a switch. Write the shared rules into one file and let everyone read it. Two things can't be shared: **the card**, so only one session runs tests on it, one after another, with the watchdog; and **memory**, so builds wait for each other. Measure every change alone before measuring them together, or nobody knows which one helped.
 
 ## 7. Step back
 
