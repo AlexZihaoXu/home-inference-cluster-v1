@@ -108,7 +108,7 @@ Open http://localhost:8490 within five minutes and make the first account, which
 
 ## Run it for real
 
-**1. The node,** on the machine with the graphics card. Today it has an adapter for one engine, Strata NemoChonk; each engine gets its own adapter.
+**1. The node,** on the machine with the graphics card. Today it has an adapter for one engine, Strata NemoChonk; each engine gets its own adapter. What an engine has to be able to do, such as taking turns: [what an engine needs](docs/engine-requirements.md).
 
 ```sh
 cd node
@@ -146,7 +146,7 @@ It listens on `127.0.0.1:8480` only, for a tunnel or a reverse proxy with HTTPS 
 | Coding with pi | [Remote sessions](docs/remote-sessions.md), [Background commands](docs/background-commands.md), [Subagents](docs/subagents.md), [Workflows](docs/workflows.md), [Scheduled jobs](docs/scheduled-jobs.md) |
 | For programs | [The API](docs/api.md) |
 | Running it | [The node](docs/running-the-node.md), [Nodes in the web app](docs/web-nodes.md), [Signing in](docs/web-sign-in.md), [Backups](docs/web-backups.md) |
-| Building on it | [The node's API](docs/node-api.md), [the same as OpenAPI](spec/node.openapi.yaml) |
+| Building on it | [The node's API](docs/node-api.md), [the same as OpenAPI](spec/node.openapi.yaml), [What an engine needs](docs/engine-requirements.md) |
 
 ## Development
 

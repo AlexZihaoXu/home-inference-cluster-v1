@@ -4,7 +4,8 @@ The compute node runs one inference engine on a GPU machine and serves this HTTP
 machine) calls the node; the node itself never calls out. Optionally, a node can also act as a **web proxy** for the
 web UI's search and page tools (section 12): a separate fetcher service on the same machine makes those requests,
 so the node and engine stay offline. A node can also be a web proxy only, with no engine. The machine-readable contract is
-[`spec/node.openapi.yaml`](../spec/node.openapi.yaml); this page explains it.
+[`spec/node.openapi.yaml`](../spec/node.openapi.yaml); this page explains it. What the engine itself has to be able to do:
+[engine-requirements.md](engine-requirements.md).
 
 **In short**
 
