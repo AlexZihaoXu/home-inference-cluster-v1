@@ -1,6 +1,7 @@
 // The town for a point and the point for a town (src/places), from the list in the repository.
 
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { findTowns, kmBetween, nameOf, nearestTown } from "../src/places/places.ts";
 
 describe("places", () => {
@@ -22,6 +23,14 @@ describe("places", () => {
     expect(findTowns("Springfield", 3)).toHaveLength(3);
     expect(nameOf(findTowns("paris")[0]!)).toContain("France");
     expect(nameOf(findTowns("Paris, Texas")[0]!)).toBe("Paris, Texas, United States");
+    // GeoNames marks a double in its name.
+    expect(findTowns("Redford", 9).map((t) => t.name)).toEqual(["Redford"]);
     for (const q of ["", " , ", "qqqqzzz"]) expect(findTowns(q)).toEqual([]);
+  });
+  test("the list has only names: no addresses, notes or odd signs", async () => {
+    const text = Bun.zstdDecompressSync(await Bun.file(join(import.meta.dir, "../src/places/towns.txt.zst")).bytes()).toString();
+    const names = text.split("\n").slice(1).map((l) => l.split("\t")[0]!);
+    expect(names.length).toBeGreaterThan(64_000);
+    expect(names.filter((n) => /https?|www\.|@|duplicate|[[\]{}<>_\\]|\( | $|^$/i.test(n) || n.length > 100)).toEqual([]);
   });
 });

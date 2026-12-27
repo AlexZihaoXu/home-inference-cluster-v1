@@ -18,6 +18,13 @@ const FILES = {
 /** Parts of a town, and places where nobody lives any more. */
 const NOT_TOWNS = new Set(["PPLX", "PPLA5", "PPLH", "PPLQ", "PPLW", "PPLCH"]);
 
+/** Written for GeoNames' own people, and not towns: a bus depot, a hospital, a radio amateur's house. By their numbers there. */
+const NOT_NAMES = new Set(["8739860", "11280527", "13526888", "13526889"]);
+/** Doubles that are marked in the name ("… DUPLICATE OF https://…"), and parts of a town that aren't marked ("Seen (Kreis 3)"). */
+const NOT_ONE = /\bduplicate\b|\(Kreis \d+\)/i;
+/** What no name has. If one does, look at it, and at the lines above. */
+const ODD = /:\/\/|www\.|@|\.(com|org|net|html?)\b/i;
+
 const folder = process.argv[2];
 if (!folder) throw new Error("usage: bun src/places/make-list.ts FOLDER (with the files from GeoNames)");
 for (const [name, [size, sum]] of Object.entries(FILES)) {
@@ -29,7 +36,7 @@ const rows = (text: string) => text.split(/\r?\n/).filter((l) => l && !l.startsW
 const text = (name: string) => readFileSync(join(folder, name), "utf8");
 const plain = (s: string | undefined, what: string) => {
   const t = (s ?? "").normalize("NFC").trim();
-  if (!t || t.length > 100 || /[\p{Cc}<>"]/u.test(t)) throw new Error(`${what}: ${JSON.stringify(t.slice(0, 120))}`);
+  if (!t || t.length > 100 || /[\p{Cc}<>"]/u.test(t) || ODD.test(t)) throw new Error(`${what}: ${JSON.stringify(t.slice(0, 120))}`);
   return t;
 };
 
@@ -44,8 +51,9 @@ let count = 0;
 for (const r of rows(unpacked.stdout.toString("utf8"))) {
   if (r.length !== 19) throw new Error(`a line with ${r.length} columns`);
   if (r[6] !== "P" || NOT_TOWNS.has(r[7]!)) continue;
+  if (NOT_NAMES.has(r[0]!) || NOT_ONE.test(r[1]!)) continue;
   if (r[8] === "FR" && /^Paris \d\d /.test(r[1]!)) continue; // "Paris 16 Passy", which isn't marked as a part
-  const [name, country, lat, lon, people] = [plain(r[1], "town"), countries.get(r[8]!), Number(r[4]), Number(r[5]), Number(r[14])];
+  const [name, country, lat, lon, people] = [plain(r[1]!.replace(/ *\[[^\]]*\]/g, "").replace(/\( +/g, "("), "town"), countries.get(r[8]!), Number(r[4]), Number(r[5]), Number(r[14])];
   if (!country || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180) || !(people >= 0)) throw new Error(`a line that isn't right: ${r[0]}`);
   // Thousandths of a degree (about 100 m), and two digits of the number of people: more isn't needed to say what is near.
   const round = Number(people.toPrecision(2));
