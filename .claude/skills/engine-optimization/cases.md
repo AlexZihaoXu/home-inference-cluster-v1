@@ -44,6 +44,11 @@ A model of 95 billion parameters (mixture of experts, 53 GB file) on a mini PC: 
 - **The first test of it was empty:** the new code was never reached, both runs used the library. Since then every new path has a line in the log and a test that fails when it doesn't run.
 - **A kernel that read past its buffer** hung the card, because a step size was written in as a fixed number in one place. The unit test ran without the model loaded, so nothing else was harmed.
 
+- **How far down it went.** The processor's part: the inner loop in AVX2 by hand, the matrix turned to columns so that zeros cost nothing, each thread taking a block that fits its cache: 96 to 75 to 51 µs for one expert. Eight threads were as fast as thirteen, so by then the RAM was the limit.
+- **Looking for microseconds.** An empty step on the card costs 4 µs through the driver's library. A small program that wrote the packets into the card's queue itself showed 2 µs as the least the card can do. Half a day would have saved 0.3 ms of 12, so it stayed an experiment, but now the number is known.
+- **A guess about the hardware, corrected.** Loads from addresses that weren't aligned looked like the brake. The compiler had already merged them, and the "better" layout was slower.
+- **The profile of the other engine** (on the same machine): the card waits for the processor 28 to 33% of the time while it reads; one expert takes 82 µs where our loop took 51, each by its own engine's timer, so that has to be checked side by side first. And a pass with everything on the card takes 8.3 ms, while its kernels alone add up to 5.7. Two clear targets, found in six minutes.
+
 ## Several at once
 
 - **One pass for two writers:** they share matrices, router and experts. Together 71 to 96.
@@ -59,6 +64,7 @@ A model of 95 billion parameters (mixture of experts, 53 GB file) on a mini PC: 
 
 - **A link that says x16 and is x4.** The card reports the link to its own bridge. Measured: 7.1 GB/s. The first estimate of the ceiling was void, and it changed the plan: everything after was about sending less.
 - **A pause of one second in some runs.** It wasn't the engine: Linux moved memory around in the background, and the driver stopped the card meanwhile. Two workarounds in the engine cost as much as they brought; one system setting solved it, after the person agreed.
+- **The walls and the guard both earned their place.** The memory limit ended a run that wanted more RAM than there was, and the guard stopped a test that had hung the card. The machine stayed reachable each time.
 - **Heat** wasn't the limit, but the memory of the card came close to its limit. The watchdog watches it apart from the hotspot.
 
 ## Bugs that speed brought
