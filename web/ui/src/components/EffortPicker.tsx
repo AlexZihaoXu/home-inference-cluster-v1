@@ -48,7 +48,7 @@ export function EffortPicker({ below = false }: { below?: boolean }) {
           {!below && <ChevronDownIcon className="size-3.5 transition-transform duration-200 group-data-[state=open]/effort:rotate-180" aria-hidden />}
         </button>
       </PopoverTrigger>
-      <PopoverContent align={below ? "start" : "end"} sideOffset={10} className="w-[272px] rounded-3xl px-5 pt-4 pb-3.5">
+      <PopoverContent align={below ? "start" : "end"} sideOffset={10} className={cn("rounded-3xl px-5 pt-4 pb-3.5", levels.length > 4 ? "w-[300px]" : "w-[272px]")}>
         <div className="mb-3 text-center" aria-live="polite">
           <div className="text-15 leading-5 font-semibold">{current.label}</div>
           <div className="text-13 leading-5 text-muted-foreground">{describeEffort(current.id, current.id === boot?.node.effort.default)}</div>

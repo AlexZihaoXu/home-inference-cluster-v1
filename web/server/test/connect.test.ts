@@ -39,6 +39,13 @@ describe("the settings", () => {
     expect(p.models[1].thinkingLevelMap).toBeUndefined();
   });
 
+  test("Minimal is there for both agents exactly when the model has it", () => {
+    const list = [{ ...LIST[0]!, info: { ...BIG, thinking: { levels: ["none", "minimal", "low", "high", "xhigh"], default: "low" } } }];
+    expect((forPi(list, OF) as Json).providers[PROVIDER].models[0].thinkingLevelMap).toEqual({ off: "none", minimal: "minimal", low: "low", medium: null, high: "high", xhigh: null, max: "max" });
+    const { variants } = (forOpencode(list, OF, null) as Json).provider[PROVIDER].models["the-big-one"];
+    expect([Object.keys(variants), variants.minimal]).toEqual([["none", "minimal", "low", "high", "max"], { reasoningEffort: "minimal" }]);
+  });
+
   test("opencode: the form both of its versions read, the key from a file, a default only when asked for", () => {
     const o = forOpencode(LIST, OF, null) as Json;
     expect(Object.keys(o)).toEqual(["$schema", "provider"]);

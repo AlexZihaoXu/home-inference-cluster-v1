@@ -779,7 +779,7 @@ export const HELP = md([
   ...FILE_PLANS.map((p) => `| \`${p.key}\` | ${p.about} | |`),
   "| `/help` | this list | |",
   "",
-  "Effort sets the thinking length: Instant = no thinking, Low = short, High = longer, Max = very long. `[mock-error]` fails the request before streaming starts.",
+  "Effort sets the thinking length: Instant = no thinking, Minimal = very short, Low = short, High = longer, Max = very long. `[mock-error]` fails the request before streaming starts.",
 ]);
 
 // Generic reasoning, used to pad thinking to the length the effort asks for.

@@ -26,7 +26,7 @@
 // paused. POST /mock {"forget":true} loses the paused replies (a restart), {"busy":n} answers the next n requests with
 // 429 queue_full, {"pause":false} ignores pause_after (an older node).
 //
-// Several of them at once make a small platform. MOCK_NAME, MOCK_MODEL (its only model then), MOCK_LEVELS ("none,low"),
+// Several of them at once make a small platform. MOCK_NAME, MOCK_MODEL (its only model then), MOCK_LEVELS ("none,low", or "none,minimal,low,high,xhigh"),
 // MOCK_IMAGES=0, MOCK_TOOLS=0, MOCK_CONTEXT tell them apart. With MOCK_ADMIN_KEY it has the admin API (mock-admin.ts), and
 // with MOCK_WEB_KEY that key may use the web proxy, which answers every request with a small page. MOCK_PROXY_ONLY=1: no
 // engine at all. POST /mock also takes {"allow":false} (this address isn't let in), {"hang":true} (answers nothing any
@@ -79,7 +79,7 @@ if (key.length < 16) {
 }
 
 export const MODEL_ID = process.env.MOCK_MODEL ?? "mock-nemochonk_mxfp4";
-type Level = "none" | "low" | "high" | "xhigh";
+type Level = "none" | "minimal" | "low" | "high" | "xhigh";
 const LEVELS = (process.env.MOCK_LEVELS ?? "none,low,high,xhigh").split(",") as Level[];
 
 const engine = new MockEngine({
@@ -127,7 +127,6 @@ function keyOf(req: Request): "inference" | "admin" | "web" | null {
 function mapEffort(raw: unknown): Level {
   const v = typeof raw === "string" ? raw : "low";
   if (v === "max") return "xhigh";
-  if (v === "minimal") return "low";
   if (v === "medium") return "high";
   return LEVELS.includes(v as Level) ? (v as Level) : LEVELS.includes("low") ? "low" : LEVELS[0]!;
 }
@@ -293,8 +292,8 @@ function titleFor(text: string): string {
   return words.length ? words.map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ") : "New conversation";
 }
 
-const THINK_WORDS: Record<Level, number> = { none: 0, low: 60, high: 350, xhigh: 1100 };
-const ORDER: Level[] = ["none", "low", "high", "xhigh"];
+const THINK_WORDS: Record<Level, number> = { none: 0, minimal: 30, low: 60, high: 350, xhigh: 1100 };
+const ORDER: Level[] = ["none", "minimal", "low", "high", "xhigh"];
 
 function thinkingFor(sample: Sample, level: Level, text: string, images: number): string {
   if (level === "none") return "";

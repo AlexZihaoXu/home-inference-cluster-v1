@@ -2,7 +2,7 @@
 
 const ABOUT: Record<string, string> = {
   none: "Answers right away.",
-  minimal: "Barely thinks first.",
+  minimal: "Thinks for a moment at most.",
   low: "Thinks briefly.",
   medium: "Balanced.",
   high: "Thinks longer, for harder questions.",

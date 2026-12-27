@@ -680,6 +680,24 @@ describe("models", () => {
     expect((await boss.reply(await boss.say("hello /short"))).status).toBe("done");
   }, 20_000);
 
+  test("Minimal: chosen where the node has it; a chat that remembers it goes on at the default elsewhere", async () => {
+    const [m1, m2] = [await Mock.start("one", { MOCK_MODEL: "with", MOCK_LEVELS: "none,minimal,low,high,xhigh" }), await Mock.start("two", { MOCK_MODEL: "without" })];
+    const s = new Site();
+    const boss = s.as();
+    await boss.add(m1);
+    await boss.add(m2);
+    await boss.post("/api/admin/models/default", { id: "with" });
+    const { effort } = (await boss.get("/api/bootstrap")).body.node;
+    expect([effort.levels.map((l: any) => l.label), effort.default]).toEqual([["Instant", "Minimal", "Low", "High", "Max"], "low"]);
+    const c = await boss.say("hello /table", undefined, "minimal");
+    const first = await boss.reply(c);
+    expect([first.status, first.effort, first.stats.effort]).toEqual(["done", "minimal", "minimal"]);
+    await boss.post("/api/admin/models/default", { id: "without" });
+    await boss.say("hello /table", c, "minimal");
+    const second = await boss.reply(c);
+    expect([second.status, second.effort, second.stats.effort]).toEqual(["done", "low", "low"]);
+  }, 20_000);
+
   test("a prompt too long for one node goes to one with more room", async () => {
     const [m1, m2] = [await Mock.start("one", { MOCK_MODEL: "m", MOCK_CONTEXT: "50000" }), await Mock.start("two", { MOCK_MODEL: "m" })];
     const s = new Site();
