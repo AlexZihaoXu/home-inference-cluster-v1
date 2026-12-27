@@ -103,14 +103,15 @@ export function pageProblem(error: string): string {
   if (/not from search results/i.test(error)) return "Not opened: this link wasn't in the search results.";
   if (/timed? ?out|timeout/i.test(error)) return "Not read: the page took too long to answer.";
   if (/too (large|big)|size/i.test(error)) return "Not read: the page is too large.";
-  if (/\b(401|403)\b|forbidden|blocked|denied/i.test(error)) return "Not read: the site refused the request.";
+  if (/\b(401|403)\b|forbidden|blocked|denied/i.test(error)) return "Not read: this site doesn't let automated readers in.";
+  if (/\b429\b/.test(error)) return "Not read: the site got too many requests.";
   if (/\b404\b|not found/i.test(error)) return "Not read: the page wasn't found.";
   return `Not read: ${error.replace(/\.$/, "")}.`;
 }
 
 function StepDetails({ step }: { step: Step }) {
   const v = step.view;
-  if (step.skipped) return <p>Not run: this reply had used all its steps.</p>;
+  if (step.skipped) return <p>Not run: this reply had reached its limit.</p>;
   if (stepKind(step) === "chats") return <ChatsDetails v={v?.kind === "chats" ? v : null} />;
   if (step.name === "hic_knowledge" && step.status !== "running") return <p>HIC's own notes for the AI on what it is and how it works.</p>;
   if (step.name === "tool_help" && step.status !== "running") return <p>The app's own notes for the AI on how to do this.</p>;

@@ -16,8 +16,9 @@ import (
 	"time"
 )
 
-// UserAgent is sent with every request: honest, no browser disguise.
-const UserAgent = "inference-v1-node-webfetch/0.1 (web proxy for a self-hosted chat assistant)"
+// UserAgent is sent with every request: honest, no browser disguise, in the form that robots usually have, because some sites
+// turn away anything else. The web server's own is the same (web/server/src/web/safe-fetch.ts).
+const UserAgent = "Mozilla/5.0 (compatible; HIC-Reader/1.0; self-hosted chat assistant, opens pages for a person)"
 
 // Default request values.
 const (

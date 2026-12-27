@@ -261,7 +261,7 @@ export class ExaProvider extends McpSearchProvider {
     return `${this.opt.url ?? EXA_MCP_URL}?tools=web_search_exa${key}`;
   }
   protected call(query: string, numResults: number) {
-    return { name: "web_search_exa", arguments: { query, numResults } };
+    return { name: "web_search_exa", arguments: { query, objective: query, numResults } };
   }
   protected parse(text: string, max: number) {
     return parseTextBlocks(text, max);

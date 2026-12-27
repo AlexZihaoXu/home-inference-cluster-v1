@@ -35,15 +35,11 @@ import { PLACE_TOOL } from "./places/tool.ts";
 import { PYTHON_TOOL } from "./python/tool.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
-import { type Picture, TOOL_LIMIT_TEXT, type StepView, type StoredSteps, type ToolStage } from "./steps.ts";
+import { type Picture, type StepView, type StoredSteps, type ToolStage } from "./steps.ts";
 import { KNOWLEDGE, TOOL_HELP, toolsPrompt, topicsFor } from "./tool-docs/index.ts";
+import { ToolBudget } from "./tool-budget.ts";
 import { TOOLS_PROMPT } from "./web/tools.ts";
 import { widgetsPrompt } from "./widgets.ts";
-
-/** Tool calls allowed in one reply; later calls get an error result asking for the answer. */
-export const MAX_TOOL_CALLS = 24;
-/** Model turns in one reply, as a backstop. */
-export const MAX_MODEL_TURNS = 20;
 
 /** The node's effort vocabulary (docs/node-api.md §5), in order. */
 export const NODE_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
@@ -301,10 +297,9 @@ export class NodeClient {
     // chunks, which pi hands to this hook before it parses each one. One report per model turn.
     let node: NodeFinal | null = null;
     const nodeTurns: Array<NodeFinal | null> = [];
-    let toolCalls = 0;
+    const budget = new ToolBudget(model.contextWindow);
     /** It asked the person something: the reply is over, and their answer is the next message. */
     let asked = false;
-    let turns = 0;
     let cutOff = 0;
     const reply: Reply = this.pool.open(caller);
     const has = (name: string) => tools.some((t) => t.name === name);
@@ -328,16 +323,14 @@ export class NodeClient {
       },
       beforeToolCall: async () => {
         if (asked) return { block: true, reason: AFTER_QUESTION };
-        toolCalls++;
-        if (toolCalls > MAX_TOOL_CALLS) {
-          return { block: true, reason: `${TOOL_LIMIT_TEXT} (${MAX_TOOL_CALLS} calls in one reply). Answer now with what you have.` };
-        }
-        return undefined;
+        const no = budget.refuse();
+        return no ? { block: true, reason: no } : undefined;
       },
       finishTurn: ({ message }) => {
         // A call cut off by the length limit isn't run, and the model may write it all again: once, not for ever.
-        if (message.stopReason === "length") cutOff++;
-        return ++turns >= MAX_MODEL_TURNS || cutOff >= 2 || asked ? { action: "end" } : undefined;
+        cutOff = message.stopReason === "length" ? cutOff + 1 : 0;
+        const u = message.usage, over = budget.turn(u.input + u.cacheRead + u.output);
+        return over || cutOff >= 2 || asked ? { action: "end" } : undefined;
       },
     });
     let final: AssistantMessage | null = null;
@@ -382,6 +375,7 @@ export class NodeClient {
         const r = ev.result as { content?: Array<{ type: string; text?: string }>; details?: { view?: StepView; pictures?: Picture[]; stored?: string; ends?: true } } | undefined;
         if (r?.details?.ends) asked = true;
         const content = (r?.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
+        budget.result(content.length);
         opts.sink.toolEnd({
           id: ev.toolCallId, name: ev.toolName, isError: ev.isError, content: r?.details?.stored ?? content,
           view: r?.details?.view ?? null, ...(r?.details?.pictures ? { pictures: r.details.pictures } : {}), ms: typeof ev.durationMs === "number" ? Math.round(ev.durationMs) : null,

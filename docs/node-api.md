@@ -752,7 +752,7 @@ Reply (200, whatever HTTP status the site answered; the caller decides what a 40
 - Every redirect is checked again the same way, at most 5.
 - One deadline for everything; the body cap counts decompressed bytes, so a small gzip can't inflate past it.
 - No proxy from the environment (`HTTP_PROXY` and friends are ignored), no cookies, an honest
-  `User-Agent: inference-v1-node-webfetch/0.1 (web proxy for a self-hosted chat assistant)`.
+  `User-Agent: Mozilla/5.0 (compatible; HIC-Reader/1.0; self-hosted chat assistant, opens pages for a person)`.
 - Logs (node and fetcher): method, host, status, size and time per fetch; never the path, query or body (they can
   hold search terms or keys).
 

@@ -58,7 +58,9 @@ export class BlockedError extends Error {}
 /** The fetch went wrong (timeout, HTTP error, bad TLS, …). The message is safe to show to the model. */
 export class FetchFailed extends Error {}
 
-export const USER_AGENT = "inference-v1-web/0.1 (open_page tool; self-hosted chat assistant)";
+/** Says that it isn't a browser, in the form that robots usually have ("Mozilla/5.0 (compatible; …)"): some sites turn away anything else.
+ * The node's fetcher sends the same (node/internal/webfetch/fetcher.go). */
+export const USER_AGENT = "Mozilla/5.0 (compatible; HIC-Reader/1.0; self-hosted chat assistant, opens pages for a person)";
 const PORTS = new Set(["", "80", "443", "8080", "8443"]);
 const LOCAL_SUFFIXES = [
   ".localhost", ".local", ".localdomain", ".internal", ".intranet", ".lan", ".home", ".corp", ".private",

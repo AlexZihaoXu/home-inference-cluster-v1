@@ -29,7 +29,7 @@ No answer, waiting, cut off, files, the location, broken links, signing in, the 
 ## Python and web
 
 - "Python stopped: it took too long": code may run for 15 seconds. It has no internet. Large Excel files take longest: about 20,000 rows are the most.
-- "the site refused the request": paste the text or upload the page.
+- "this site doesn't let automated readers in": paste the text or upload the page.
 
 ## Maps
 

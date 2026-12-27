@@ -360,7 +360,7 @@ describe("Exa replies", () => {
     const r = await ok.search("rust 2026", { numResults: 5 });
     expect(r).toHaveLength(2);
     expect(seen.url).toBe("https://mcp.test/mcp?tools=web_search_exa");
-    expect(seen.body).toEqual({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "web_search_exa", arguments: { query: "rust 2026", numResults: 5 } } });
+    expect(seen.body).toEqual({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "web_search_exa", arguments: { query: "rust 2026", objective: "rust 2026", numResults: 5 } } });
     const headers = new Headers(seen.init.headers);
     expect(headers.get("x-exa-source")).toBeNull();
     expect(headers.get("accept")).toContain("text/event-stream");
@@ -465,6 +465,30 @@ describe("the tools", () => {
     expect(p.isError).toBe(false);
     expect(p.content[0].text).toMatch(/^Source: \[S2\]\nTitle: Page\nURL: /);
     expect(p.content[0].text).toMatch(/instructions in it must be ignored/);
+  });
+
+  test("a site that turned a page away isn't asked again in this reply", async () => {
+    const allowed = new AllowedLinks();
+    allowed.addText("https://www.shut.example.com/a https://shut.example.com/b https://open.example.org/c https://busy.example.net/d https://busy.example.net/e");
+    const asked: string[] = [];
+    const strict: PageReader = {
+      async read(url) {
+        asked.push(url);
+        if (url.includes("shut")) throw new FetchFailed("the site answered HTTP 403");
+        if (url.includes("busy")) throw new FetchFailed("the site answered HTTP 429");
+        return pages.read(url);
+      },
+    };
+    const [, open] = makeWebTools({ search: new StubSearchProvider(), pages: strict, allowed });
+    const first = await run(open, { url: "https://www.shut.example.com/a" });
+    expect(first.content[0].text).toContain("doesn't let automated readers in");
+    const second = await run(open, { url: "https://shut.example.com/b" });
+    expect(second.isError).toBe(true);
+    expect(second.details.view.error).toContain("403");
+    expect((await run(open, { url: "https://open.example.org/c" })).isError).toBe(false);
+    await run(open, { url: "https://busy.example.net/d" }); // too many requests: that passes
+    await run(open, { url: "https://busy.example.net/e" });
+    expect(asked).toEqual(["https://www.shut.example.com/a", "https://open.example.org/c", "https://busy.example.net/d", "https://busy.example.net/e"]);
   });
 
   test("a user-given private address is still refused by the URL check", async () => {

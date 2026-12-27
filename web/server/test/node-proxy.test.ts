@@ -125,7 +125,7 @@ describe("search providers through the proxy", () => {
     const sent = calls.find((c) => c.path === "/v1/web/fetch")!.body;
     expect(sent.method).toBe("POST");
     expect(sent.url).toBe("https://mcp.exa.ai/mcp?tools=web_search_exa");
-    expect(JSON.parse(sent.body).params.arguments).toEqual({ query: "bun", numResults: 3 });
+    expect(JSON.parse(sent.body).params.arguments).toEqual({ query: "bun", objective: "bun", numResults: 3 });
     expect(sent.headers["content-type"]).toBe("application/json");
     expect(sent.max_redirects).toBe(0);
     expect(sent.headers["user-agent"]).toBeUndefined();
