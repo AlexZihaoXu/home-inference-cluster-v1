@@ -31,6 +31,7 @@ import { pictureRef, type Pictures } from "./nodes/threads.ts";
 import type { Caller } from "./node-queue.ts";
 import { PHOTOS_PROMPT } from "./photos/prompt.ts";
 import { purposesPrompt, STYLE_PROMPT } from "./purposes.ts";
+import { PLACE_TOOL } from "./places/tool.ts";
 import { PYTHON_TOOL } from "./python/tool.ts";
 import type { GenerateResult, GenerateSink } from "./runs.ts";
 import { readNodeChunk, type NodeFinal } from "./stats.ts";
@@ -190,7 +191,7 @@ export function systemPrompt(web = false, widgets = false, files = false, names:
   const base = `You are a helpful assistant. ${STYLE_PROMPT}\n\n${CLOCK_PROMPT}`;
   const purposes = purposesPrompt({ web, widgets, files, python: names.includes(PYTHON_TOOL), ask: names.includes(ASK_TOOL), guides: names.includes(TOOL_HELP) });
   const have = names.includes(TOOL_HELP) ? [toolsPrompt(topicsFor([...names, ...(widgets ? ["widgets"] : [])]), names.includes(KNOWLEDGE))] : [];
-  return [base, purposes, ...have, ...(widgets ? [widgetsPrompt(files, maps)] : []), ...(files ? [FILES_PROMPT] : []), ...(names.includes("publish_artifact") ? [ARTIFACTS_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(names.includes(SEARCH_TOOL) ? [CHATS_PROMPT] : []), ...(names.includes(ASK_TOOL) ? [ASK_PROMPT] : []), ...(web || files ? [firstPrompt(names.includes(TOOL_HELP))] : [])].join("\n\n");
+  return [base, purposes, ...have, ...(widgets ? [widgetsPrompt(files, maps, names.includes(PLACE_TOOL))] : []), ...(files ? [FILES_PROMPT] : []), ...(names.includes("publish_artifact") ? [ARTIFACTS_PROMPT] : []), ...(web ? [TOOLS_PROMPT, PHOTOS_PROMPT] : []), ...(names.includes(SEARCH_TOOL) ? [CHATS_PROMPT] : []), ...(names.includes(ASK_TOOL) ? [ASK_PROMPT] : []), ...(web || files ? [firstPrompt(names.includes(TOOL_HELP))] : [])].join("\n\n");
 }
 
 /** Whether a chunk of the node's stream brings something written: the node sends one for each token. */

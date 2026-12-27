@@ -14,7 +14,7 @@ const text = (s: string) => [...new TextEncoder().encode(s)];
 const zigzag = (n: number) => (n < 0 ? -2 * n - 1 : 2 * n);
 
 /** One layer of a vector tile with one shape. `type`: 1 a point, 2 a line, 3 an area. */
-function layer(name: string, type: 1 | 2 | 3, points: Array<[number, number]>, tags: Record<string, string>): number[] {
+function layer(name: string, type: 1 | 2 | 3, points: Array<[number, number]>, tags: Record<string, string | number>): number[] {
   let [x, y] = [0, 0];
   const step = ([a, b]: [number, number]) => {
     const out = [...varint(zigzag(a - x)), ...varint(zigzag(b - y))];
@@ -24,7 +24,7 @@ function layer(name: string, type: 1 | 2 | 3, points: Array<[number, number]>, t
   const shape = [9, ...step(points[0]!), ...(type > 1 ? [...varint((points.length - 1) * 8 + 2), ...points.slice(1).flatMap(step)] : []), ...(type === 3 ? [15] : [])];
   const names = Object.keys(tags);
   const feature = [...bytes(2, names.flatMap((_, i) => [i, i])), ...varint(24), type, ...bytes(4, shape)];
-  return bytes(3, [...varint(120), 2, ...bytes(1, text(name)), ...bytes(2, feature), ...names.flatMap((k) => bytes(3, text(k))), ...names.flatMap((k) => bytes(4, bytes(1, text(tags[k]!)))), ...varint(40), ...varint(4096)]);
+  return bytes(3, [...varint(120), 2, ...bytes(1, text(name)), ...bytes(2, feature), ...names.flatMap((k) => bytes(3, text(k))), ...names.flatMap((k) => bytes(4, typeof tags[k] === "number" ? [...varint(40), ...varint(tags[k])] : bytes(1, text(tags[k]!)))), ...varint(40), ...varint(4096)]);
 }
 
 export const madeTile = (name: string): Uint8Array => Uint8Array.from([
@@ -33,11 +33,15 @@ export const madeTile = (name: string): Uint8Array => Uint8Array.from([
   ...layer("places", 1, [[2048, 2048]], { kind: "locality", name }),
 ]);
 
+/** A tile with these things: `at` from 0 to 1 across it, one place for a point, several for a line. */
+export const tileOf = (things: Array<{ layer: string; at: Array<[number, number]>; tags: Record<string, string | number> }>): Uint8Array =>
+  Uint8Array.from(things.flatMap((t) => layer(t.layer, t.at.length > 1 ? 2 : 1, t.at.map(([x, y]) => [Math.round(x * 4096), Math.round(y * 4096)]), t.tags)));
+
 /** Its lists: all in the first one, or `leaf` in each of others behind it. */
-export function madeMap(path: string, tiles: Array<{ z: number; x: number; y: number; name: string }>, { min = 0, max, leaf = 0 }: { min?: number; max: number; leaf?: number }): void {
+export function madeMap(path: string, tiles: Array<{ z: number; x: number; y: number; name: string; tile?: Uint8Array }>, { min = 0, max, leaf = 0 }: { min?: number; max: number; leaf?: number }): void {
   const data: Buffer[] = [];
   let at = 0;
-  const all = tiles.map((t) => ({ id: tileId(t.z, t.x, t.y), b: gzipSync(madeTile(t.name)) })).sort((a, b) => a.id - b.id)
+  const all = tiles.map((t) => ({ id: tileId(t.z, t.x, t.y), b: gzipSync(t.tile ?? madeTile(t.name)) })).sort((a, b) => a.id - b.id)
     .map(({ id, b }) => {
       data.push(b);
       return { id, run: 1, length: b.length, at: (at += b.length) - b.length };

@@ -31,15 +31,38 @@ Without the files nothing changes: the model isn't told about maps, and one in a
    | `world.pmtiles` | the whole world to zoom 9: towns, main roads, rivers | 1.6 GB |
    | `detail.pmtiles` | the chosen area from zoom 10 to 14: every street with its name, houses | a city some 10 MB, a very large country 8 GB |
 
+   | `places.sqlite` | the names in both, for looking places up (step 3) | a very large country 0.1 GB |
+
    One zoom more makes a file about twice as large (`--world-zoom`, `--detail-zoom`). Below 14 most small streets are missing. Either file can be left out.
 2. **Where the web app looks for them:** in prod it's the folder `inference-v1-maps` beside the repo's folder (`WEB_MAPS` for another one), which it can only read
    (`web/deploy/prod/compose.yml`). `web.sh` makes it, so it may stay empty.
-3. **The first time, start the web app again.** The log says `maps: up to zoom 14`, or `maps: no files there`.
+3. **Make the list of places**, once prod's image is there: `web/scripts/web.sh places`. It reads the two files and writes `places.sqlite` beside them.
+   For a very large country that takes ten minutes, 0.5 GB of memory and 0.6 GB of room meanwhile. Without it maps work, but only towns can be looked up.
+4. **The first time, start the web app again.** The log says `maps: up to zoom 14, with the list of places`, or `maps: no files there`.
 
-**To renew them** run the same command again, once or twice a year. Each file takes the place of the old one when it's whole, and the app
+**To renew them** run the same commands again, once or twice a year: `maps.py`, then `web.sh places`. Each file takes the place of the old one when it's whole, and the app
 notices within half a minute. Meanwhile there must be room for both. Which area it is stands only in the command and in the file, never in the repo.
 
 They aren't in the backups (`docs/web-backups.md`): they can be made again.
+
+## Looking places up
+
+So that the model doesn't guess where things are, it has the tool `find_place` (`web/server/src/places/`): up to 12 names in one call, or a kind of place
+near something ("library, Reykjavík"). It gets the coordinates, what it is, its town, and others of that name. **Nobody else hears what is looked up**,
+and it's in no log: only in that chat's steps, which go with the chat.
+
+- `make-index.ts` makes the list. In the tiles a street is in many pieces: they become one entry for each street and town, with a point that lies on it.
+  Rivers and railways are joined where they touch, and a building or park that is there twice is one.
+- `find.ts` looks things up, in some milliseconds. Names match without accents, with "St" for "Street" and "Ouest" for "West" (`words.ts`), and in the other languages that OpenStreetMap has.
+  When nothing is called exactly so, the closest name is given as such, or nothing.
+- Towns of the world come from GeoNames (the list that `docs/asking.md` describes), with their regions and countries.
+
+What it can't do: house numbers, every shop or sight, routes, and anything but towns, large parks and waters outside the detailed area. The town it names
+is the one whose middle is nearest, by how large they are: at its edge that can be the neighbouring one, and near a border so can the region. The
+coordinates are right.
+
+After a change to `words.ts` or the tables, `INDEX_VERSION` goes up and the list has to be made again. Until then the app says in its log that it can't
+use the old one, and looks up only towns.
 
 ## Where it comes from
 

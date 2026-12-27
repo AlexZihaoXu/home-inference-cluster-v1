@@ -30,6 +30,24 @@ export function tileId(z: number, x: number, y: number): number {
   return id;
 }
 
+/** The other way round: which tile of zoom `z` has this number. */
+export function tileAt(z: number, id: number): { x: number; y: number } {
+  let rest = id - (4 ** z - 1) / 3;
+  let [x, y] = [0, 0];
+  for (let s = 1; s < 2 ** z; s *= 2) {
+    const four = rest % 4;
+    rest = (rest - four) / 4;
+    const right = four > 1 ? 1 : 0, down = four === 1 || four === 2 ? 1 : 0;
+    if (!down) {
+      if (right) [x, y] = [s - 1 - x, s - 1 - y];
+      [x, y] = [y, x];
+    }
+    x += s * right;
+    y += s * down;
+  }
+  return { x, y };
+}
+
 export function readList(b: Uint8Array): List {
   let at = 0;
   const number = () => {
@@ -116,6 +134,25 @@ export class TileFile {
       list = await this.behind(at, length);
     }
     return null;
+  }
+
+  /** All tiles of a zoom, in the file's order. One that is there several times (sea, forest) comes only once. */
+  async *each(z: number): AsyncGenerator<{ x: number; y: number; at: number; length: number }> {
+    const [from, to] = [tileId(z, 0, 0), tileId(z + 1, 0, 0)];
+    let newest = -1;
+    const walk = async function* (this: TileFile, list: List): AsyncGenerator<{ x: number; y: number; at: number; length: number }> {
+      for (let i = 0; i < list.ids.length; i++) {
+        const id = list.ids[i]!;
+        if (id >= to) return;
+        if (list.runs[i] === 0) {
+          if ((list.ids[i + 1] ?? Infinity) > from) yield* walk.call(this, await this.behind(list.offsets[i]!, list.lengths[i]!));
+        } else if (id >= from && list.offsets[i]! > newest) {
+          newest = list.offsets[i]!;
+          yield { ...tileAt(z, id), at: this.tiles.at + newest, length: list.lengths[i]! };
+        }
+      }
+    };
+    yield* walk.call(this, this.first);
   }
 
   async tile(place: { at: number; length: number }): Promise<Buffer> {

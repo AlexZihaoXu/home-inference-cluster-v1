@@ -3,8 +3,9 @@
 // draws the widgets (ui/src/widgets/); here they're only text.
 
 /** Sent with every request while the setting is on, so it stays compact. `files`: the model can also make files
- * (files/prompt.ts), and what the user wants to keep goes there. `maps`: this server has some to draw (docs/maps.md). */
-export const widgetsPrompt = (files: boolean, maps = false) => `# Widgets
+ * (files/prompt.ts), and what the user wants to keep goes there. `maps`: this server has some to draw (docs/maps.md).
+ * `places`: it can look up where places are (places/tool.ts). */
+export const widgetsPrompt = (files: boolean, maps = false, places = false) => `# Widgets
 Your answers can hold widgets: small interactive or drawn parts between the paragraphs. Decide by what the answer holds:
 - It compares amounts (prices then and now, speeds, sizes, costs of two options): draw them as bars, also when the question is short.
 - It explains something that runs on numbers (interest, loans, rates, portions, grades), or a result depends on numbers the reader could change: inputs with the result.
@@ -32,7 +33,7 @@ Helpers: money(x), money(x, 2, "€"), num(x, digits), pct(5) = "5%", date("2026
 Inputs (name, label, value; note="small text"): <stepper min max unit/>, <slider min max step unit detail={"5 of 17 points"}/> (unit "$", "%", "years"), <input type="number|text|date" unit/>, <select options={["A","B"]}/>, <choice options={[…]}/> for 2 to 4 short options, <switch/>
 Results: <stat label="" value={} tone="good|bad|warn"/> large, two in a row sit side by side; <row label="" value={}/>; <progress label="" value={30} target={100} note="+9 points"/>; <note>small print</note>
 Numbers: <bars title="Price" unit="$" data={[{label: "2025", value: 90, tone: "good"}, {label: "2026", value: [550, 750]}]}/> (a pair is a range; one <bars> for each quantity); <split unit="$" parts={[{label: "Paid in", value: a}, {label: "Growth", value: b}]}/> one bar in parts; <chart type="line|bar|pie|histogram" labels={[…]} series={{Balance: […]}} unit="$"/>; <table columns={["Year","Balance"]} rows={range(1, 5).map(y => [y, money(y * 100)])}/> only if computed, else a Markdown table
-${maps ? `Places: <map markers={[{at: [48.858, 2.294], label: "Eiffel Tower"}, {at: [48.861, 2.336], label: "Louvre", tone: "good"}]} line/>: latitude first; \`line\` joins them in order, straight; also circles={[{at: […], km: 2}]}. Only coordinates you know well or looked up, never made-up ones; it fits itself to them\n` : ""}Lists: <checklist><item time="12:30 PM" title="Prepare the lamb">Season it.</item></checklist> to tick off; <timeline> takes the same items
+${maps ? `Places: <map markers={[{at: [48.858, 2.294], label: "Eiffel Tower"}, {at: [48.861, 2.336], label: "Louvre", tone: "good"}]} line/>: latitude first; \`line\` joins them in order, straight; also circles={[{at: […], km: 2}]}. ${places ? "Get every coordinate from find_place first, all in one call, not from memory;" : "Only coordinates you know well or looked up, never made-up ones;"} it fits itself to them\n` : ""}Lists: <checklist><item time="12:30 PM" title="Prepare the lamb">Season it.</item></checklist> to tick off; <timeline> takes the same items
 Layout: <section title="">…</section>, <tabs><tab title="">…</tab></tabs>
 Follow-up: <button ask="Write the recipe for {guests} people">Get the recipe</button>
 

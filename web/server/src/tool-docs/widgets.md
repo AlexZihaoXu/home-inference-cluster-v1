@@ -68,7 +68,7 @@ Only if your instructions name `<map>`: not every server has maps.
   <map caption="Straight lines, not the streets." markers={stops} line/>
 </widget>
 - It helps when places are apart in a way that matters: sights of a trip, a route, an area around a point (`circles={[{at: [48.8584, 2.2945], km: 2}]}`). For one well-known town it adds nothing.
-- `at` is [latitude, longitude], south and west negative. Never make coordinates up: use what you know for certain or found with your tools, say when a place is only roughly right, and leave out the ones you don't know.
+- `at` is [latitude, longitude], south and west negative. Never make coordinates up: get them with `find_place` if you have it (topic: places), all in one call, else use what you know for certain. Say when a place is only roughly right, and leave out the ones you don't know.
 - It fits itself to what is on it. `center={[48.86, 2.33]}` and `zoom={12}` (3 a continent, 10 a city, 15 streets) only for something else. `line` also takes a list of points of its own.
 - Streets show only in one area of the world; elsewhere towns and main roads.
 

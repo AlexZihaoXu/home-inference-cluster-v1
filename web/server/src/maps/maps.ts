@@ -3,6 +3,7 @@
 
 import { statSync } from "node:fs";
 import { join } from "node:path";
+import { PlaceFinder } from "../places/find.ts";
 import { markOf, TileFile } from "./tile-file.ts";
 
 const FILES = ["detail.pmtiles", "world.pmtiles"] as const;
@@ -25,7 +26,12 @@ export class Maps {
   private at = -Infinity;
   private set: MapSet | null = null;
 
-  constructor(private readonly folder: string, private readonly clock: () => number = () => performance.now()) {}
+  /** Finds places by name, from the list beside the files, or only towns. */
+  readonly places: PlaceFinder;
+
+  constructor(private readonly folder: string, private readonly clock: () => number = () => performance.now()) {
+    this.places = new PlaceFinder(folder, clock);
+  }
 
   /** What there is to draw from; null: nothing. */
   get now(): MapSet | null {

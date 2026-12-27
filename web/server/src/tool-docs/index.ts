@@ -9,6 +9,7 @@ import asking from "./asking.md" with { type: "text" };
 import chats from "./chat-search.md" with { type: "text" };
 import files from "./files.md" with { type: "text" };
 import making from "./making.md" with { type: "text" };
+import places from "./places.md" with { type: "text" };
 import python from "./python.md" with { type: "text" };
 import research from "./research.md" with { type: "text" };
 import teaching from "./teaching.md" with { type: "text" };
@@ -34,6 +35,7 @@ export const TOPICS = {
   artifacts: { tools: ["publish_artifact", "list_artifacts", "open_artifact"], line: "publish_artifact, list_artifacts, open_artifact: texts that the user keeps for good, in one list for all their chats and pi sessions", text: artifacts },
   python: { tools: ["run_python"], line: "run_python: calculate, check numbers, work through data, plot, and make or change Excel, Word, PowerPoint and PDF files", text: python },
   web: { tools: ["web_search", "open_page"], line: "web_search, open_page: look up what is recent or may have changed. <photos>, a tag in your answer: show pictures", text: web },
+  places: { tools: ["find_place"], line: "find_place: where places are (towns, streets, stations, parks, buildings), with coordinates for a map and distances", text: places },
   chats: { tools: ["search_chats", "open_chat"], line: "search_chats, open_chat: look something up in the user's other chats, when they allow it", text: chats },
   asking: { tools: ["ask_user", "ask_location"], line: "ask_user: a question to the user with choices to tap. ask_location: ask where they are", text: asking },
 } as const satisfies Record<string, Topic>;

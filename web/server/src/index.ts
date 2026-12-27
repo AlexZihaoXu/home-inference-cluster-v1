@@ -41,7 +41,7 @@ const voiceUrl = process.env.VOICE_URL;
 // The folder with the map files (docs/maps.md). Without them, the model isn't offered maps.
 const mapsDir = process.env.MAPS_DIR;
 const maps = mapsDir ? new Maps(mapsDir) : undefined;
-if (maps) console.log(maps.now ? `maps: up to zoom ${maps.now.zoom}` : "maps: no files there");
+if (maps) console.log(maps.now ? `maps: up to zoom ${maps.now.zoom}, ${maps.places.streets ? "with the list of places" : "without a list of places (docs/maps.md)"}` : "maps: no files there");
 // Where `web.sh backup prod` puts its copies, also set there: deleted chats are taken out of them.
 const backups = process.env.BACKUPS_DIR;
 const app = createApp(config, {

@@ -13,6 +13,7 @@
 #   scripts/web.sh reset-password dev|prod [email]   new password for someone who lost it (no email: the only admin)
 #   scripts/web.sh allow-people dev|prod < file      with Google sign-in: puts people on the list, one "email | note" on each
 #                                                    line; works before the first start and while it runs (docs/web-sign-in.md)
+#   scripts/web.sh places               makes the list of places from the map files, after they were made or renewed (docs/maps.md; ten minutes)
 #   scripts/web.sh backup prod          a copy of the database and images, while prod runs (docs/web-backups.md)
 #
 # Dev and prod never run at the same time: each refuses to start while the other runs.
@@ -142,6 +143,14 @@ backup() {
   compose prod exec -T web bun /app/index.js backup /backups
 }
 
+places() {
+  [ -f "$WEB_MAPS/detail.pmtiles" ] || [ -f "$WEB_MAPS/world.pmtiles" ] || die "places: no map files in $WEB_MAPS (docs/maps.md)"
+  docker image inspect inference-v1-web:prod >/dev/null 2>&1 || die "places: start prod once first: it's made with prod's image"
+  # On the side: no network, and little enough of the machine that nobody notices.
+  docker run --rm --name inference-v1-web-places --user "$WEB_UID:$WEB_GID" --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --cpus 2 --memory 1g --pids-limit 64 \
+    -e SQLITE_TMPDIR=/maps -v "$WEB_MAPS:/maps" inference-v1-web:prod bun /app/make-index.js /maps </dev/null
+}
+
 case "${1:-}" in
   start) start "${2:-}" "${3:-}" ;;
   stop) stop "${2:-}" ;;
@@ -158,6 +167,7 @@ case "${1:-}" in
   mock-key) ensure_mock_key ;;
   reset-password) reset_password "${2:-}" "${3:-}" ;;
   allow-people) allow_people "${2:-}" ;;
+  places) places ;;
   backup) backup "${2:-}" ;;
-  *) sed -n '2,18p' "$0"; exit 2 ;;
+  *) sed -n '2,19p' "$0"; exit 2 ;;
 esac

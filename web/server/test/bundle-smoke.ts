@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { Subprocess } from "bun";
+import { madeMap } from "./made-map.ts";
 
 const bundle = resolve(process.argv[2] ?? join(import.meta.dir, "../dist/index.js"));
 const KEY = "bundle-smoke-key-0123456789";
@@ -59,7 +60,12 @@ async function main() {
       web_tools: "stub",
     }),
   );
-  const web = Bun.spawn(["bun", bundle], { env: { ...process.env, WEB_CONFIG: join(dir, "config.json") }, stdout: "pipe", stderr: "inherit" });
+  // The list of places, made from a map file by the bundled script (scripts/web.sh places).
+  mkdirSync(join(dir, "maps"));
+  madeMap(join(dir, "maps/world.pmtiles"), [{ z: 0, x: 0, y: 0, name: "Quillonmere" }], { max: 0 });
+  const making = Bun.spawnSync([process.execPath, join(dirname(bundle), "make-index.js"), join(dir, "maps")]);
+  if (making.exitCode !== 0) throw new Error(`the list of places after bundling: ${making.stderr}`);
+  const web = Bun.spawn(["bun", bundle], { env: { ...process.env, WEB_CONFIG: join(dir, "config.json"), MAPS_DIR: join(dir, "maps") }, stdout: "pipe", stderr: "inherit" });
   procs.push(web);
   await waitFor(web, /listening on/);
 
@@ -122,6 +128,10 @@ async function main() {
   const where = (await over(given.messageId)).at(-2).content;
   if (!where.includes("near Reykjavík")) throw new Error(`the nearest town after bundling: ${where}`);
   console.log("bundle smoke: the nearest town ok");
+  const looked = await post(`/api/chats/${there.id}/messages`, { text: "/places", parentId: given.messageId });
+  const places = (await over(looked.messageId)).at(-1).steps[0]?.view?.places;
+  if (places?.map((p: any) => p.found[0]?.name).join() !== "Reykjavík,Akureyri,Selfoss,Quillonmere") throw new Error(`places after bundling: ${JSON.stringify(places)}`);
+  console.log("bundle smoke: places ok");
 
   // Another program, with an API key.
   const { secret } = await post("/api/keys", { name: "Smoke" });

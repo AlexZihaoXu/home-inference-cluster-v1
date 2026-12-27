@@ -5,9 +5,10 @@ import { findPages, makeKnowledge, PAGES } from "../src/tool-docs/knowledge.ts";
 import { ARTIFACT_TOOLS, FILE_TOOLS } from "../src/files/tools.ts";
 import { ASK_TOOL, LOCATION_TOOL } from "../src/ask/tools.ts";
 import { OPEN_TOOL, SEARCH_TOOL } from "../src/chat-search/tools.ts";
+import { PLACE_TOOL } from "../src/places/tool.ts";
 import { PYTHON_TOOL } from "../src/python/tool.ts";
 
-const ALL = [...FILE_TOOLS, ...ARTIFACT_TOOLS, PYTHON_TOOL, "web_search", "open_page", SEARCH_TOOL, OPEN_TOOL, ASK_TOOL, LOCATION_TOOL, TOOL_HELP];
+const ALL = [...FILE_TOOLS, ...ARTIFACT_TOOLS, PYTHON_TOOL, "web_search", "open_page", SEARCH_TOOL, OPEN_TOOL, ASK_TOOL, LOCATION_TOOL, PLACE_TOOL, TOOL_HELP];
 const read = async (topics: TopicName[], topic: unknown) => {
   const r = await makeToolHelp(topics).execute("1", { topic } as never);
   return { text: (r.content[0] as { text: string }).text, error: (r as { isError?: boolean }).isError === true };
@@ -25,7 +26,7 @@ describe("the pages about the tools", () => {
   });
   test("only what can be used is named", async () => {
     expect(topicsFor(["web_search", "open_page"])).toEqual(["web"]);
-    expect(topicsFor(ALL)).toEqual(["files", "artifacts", "python", "web", "chats", "asking"]);
+    expect(topicsFor(ALL)).toEqual(["files", "artifacts", "python", "web", "places", "chats", "asking"]);
     const now = new Date("2026-12-24T00:00:00Z");
     const some = systemPrompt(true, false, false, ["web_search", "open_page", TOOL_HELP]);
     expect(some).toContain("(topic: web)");
@@ -42,7 +43,7 @@ describe("the pages about the tools", () => {
     const all = topicsFor([...ALL, "widgets"]);
     expect((await read(all, "Files")).text).toBe(TOPICS.files.text);
     expect((await read(all, "run_python")).text).toBe(TOPICS.python.text);
-    expect(await read(all, "nothing")).toEqual({ text: "There is no page about that. Topics: widgets, files, artifacts, python, web, chats, asking, teaching, research, writing, making.", error: true });
+    expect(await read(all, "nothing")).toEqual({ text: "There is no page about that. Topics: widgets, files, artifacts, python, web, places, chats, asking, teaching, research, writing, making.", error: true });
   });
   test("what people come with is in every prompt, and names only what there is to use", () => {
     const bare = systemPrompt(false, false, false), full = systemPrompt(true, true, true, ALL);

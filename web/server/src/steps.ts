@@ -29,7 +29,8 @@ export type StepView =
   | PythonView
   | ArtifactStep
   | ChatsView
-  | AskView;
+  | AskView
+  | PlacesView;
 
 /** A question to the person that ended the reply (ask/tools.ts). The answer is the next message. */
 export interface AskView {
@@ -40,6 +41,13 @@ export interface AskView {
   choices?: string[];
   /** location: what for. */
   reason?: string;
+}
+
+/** Places that were looked up for a map (places/tool.ts). */
+export interface PlacesView {
+  kind: "places";
+  /** In the order they were asked for; `found` is empty when nothing was. For a kind of place it's the nearest ones. */
+  places: Array<{ asked: string; found: Array<{ name: string; about: string; km?: number }>; /** Only something with a similar name, or somewhere else. */ weak?: true }>;
 }
 
 /** What a reply did with the person's artifacts (artifacts/tools.ts). */

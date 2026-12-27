@@ -35,6 +35,6 @@ Only the app's own page may ask the browser at all (`Permissions-Policy: geoloca
 
 ## The towns
 
-`web/server/src/places/` knows about 65,000 towns with 5,000 people or more, without asking anyone: `nearestTown` for a point, `findTowns` for a name. The list is made from [GeoNames](https://www.geonames.org), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We left out parts of towns and all columns but the name, country, region, place and population, and rounded the coordinates to 3 decimals.
+`web/server/src/places/` knows about 65,000 towns with 5,000 people or more, without asking anyone: `nearestTown` for a point, `findTowns` for a name. The list is made from [GeoNames](https://www.geonames.org), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We left out parts of towns, doubles and a few that aren't towns, and all columns but the name, country, region, place and population, and rounded the coordinates to 3 decimals.
 
 To make it new, download `cities5000.zip`, `admin1CodesASCII.txt` and `countryInfo.txt` from https://download.geonames.org/export/dump/ and run `bun src/places/make-list.ts FOLDER` in `web/server`. The script has the sizes and checksums of the files it was made from, and refuses others until they are changed there.

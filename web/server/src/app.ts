@@ -72,6 +72,7 @@ import type { Maps } from "./maps/maps.ts";
 import { mapRoutes } from "./maps/routes.ts";
 import type { Python } from "./python/client.ts";
 import { makePythonTool } from "./python/tool.ts";
+import { makePlaceTool } from "./places/tool.ts";
 import { readAloudRoutes } from "./read-aloud/routes.ts";
 import type { Voice } from "./read-aloud/voice.ts";
 import { Settings } from "./settings.ts";
@@ -567,6 +568,7 @@ export function createApp(
         }
         tools.push(...makeWebTools({ search: web.search, pages: web.pages, allowed, ids }));
       }
+      if (opts.maps?.now) tools.push(makePlaceTool(opts.maps.places));
       tools.push(...makeAskTools());
       tools.push(makeToolHelp(topicsFor([...tools.map((t) => t.name), ...(widgets ? ["widgets"] : [])])), makeKnowledge(() => rightNow({ pool: nodes, models, settings, person: chat.user_id })));
       return node.generate({ history, effort, sessionId: chat.id, keep: chat.keep_id, person: chat.user_id, since, signal, sink, pictures: picturesFor(sink), tools, widgets, maps: !!opts.maps?.now });
