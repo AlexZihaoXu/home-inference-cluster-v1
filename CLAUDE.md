@@ -20,11 +20,12 @@ Claude can look after this project by itself with two jobs. They cost tokens at 
   "version": 1,
   "asked_on": "2027-01-15",
   "security_scan": { "enabled": true, "every_hours": 24, "apply": "without_asking" },
-  "engine_watch": { "enabled": false, "every_hours": 32, "apply": "ask_first" }
+  "engine_watch": { "enabled": false, "every_hours": 32, "apply": "ask_first" },
+  "engine_tracker": { "enabled": true }
 }
 ```
 
-`apply` is `without_asking` (patch or upgrade, then tell) or `ask_first` (only report, and wait for a yes).
+`apply` is `without_asking` (patch or upgrade, then tell) or `ask_first` (only report, and wait for a yes). `engine_tracker` is the page that shows how work on an engine is going; it's on unless it says `false` here, and needs no question.
 
 - **No such file, and a person is there to answer:** ask once, early in the first conversation: which of the two jobs they want, and whether Claude may apply what it finds without asking. Say that each run costs tokens. If they came with a task, do that first and ask at the end. Then write the file, also when the answer is no, and set up the schedules that were chosen.
 - **No such file, and nobody is there** (a subagent, a scheduled run, a script): don't ask, don't write the file, don't set anything up.

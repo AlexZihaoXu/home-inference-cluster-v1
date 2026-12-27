@@ -108,6 +108,19 @@ Also:
 - New code for the card gets its unit test before the model is loaded: a hang then harms nothing else.
 - What brings the live engine back must also survive you: a timer of the system, not a line at the end of your script.
 
+## The tracker
+
+One page the person can open on their phone at any time to see how far it is: **on by default, and optional**. If artifacts are available, make a private one when the first real measurement is there, give the link once, and say that it can be switched off. It is off when `.claude_preferences/jobs.json` has `"engine_tracker": { "enabled": false }`; write that when they don't want it. Without artifacts, skip it: the journal is enough.
+
+What has been useful on it, most important first:
+
+- speed now against the start, the live engine and the ceiling, for reading and for writing
+- what is being worked on, what is next, and what is waiting for the person
+- every idea that was tried: expected, measured, kept or dropped, and why
+- a short log, and how close the runs came to the watchdog's limits
+
+Update the same page after each round that changed something, not after every run, and keep its link in `.claude_preferences/engines.md`, so that the next session goes on with it. Measured numbers only, with their conditions; an estimate is called one. Nothing private: the page may be shared one day. The journal stays the full record, the tracker is the view.
+
 ## Working with the person
 
 Say in simple words what the limit is and what you try next. Tell them about large gains, failures and decisions, not about every round. Tell them when it's no longer worth it.
