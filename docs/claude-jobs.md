@@ -28,6 +28,8 @@ Updates of the operating system, and anything that belongs to another project on
 
 ## Engine watch, every 32 hours
 
+The skill `engine-optimization` (`.claude/skills/`) says how to search, compare and improve; its `bench.py` measures any engine. `.claude_preferences/engines.md` holds the engines seen so far and why each was left out: look at every reason again.
+
 1. **New versions** of the engine in use: releases, commits and issues since the last run. What matters is speed, quality or stability on this graphics card and with this model.
 2. **New engines:** search for ones that support the card and the model, or that could with little work. Compare published numbers only when the hardware is similar.
 3. **Is it worth trying?** Say in a line what it could bring. If nothing could, note what was seen and stop here.

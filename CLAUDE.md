@@ -11,7 +11,7 @@ A small self-hosted inference platform: compute nodes plus a central web UI / AP
 Claude can look after this project by itself with two jobs. They cost tokens at every run, so each person decides, and nothing runs without a yes. What each job does, step by step: `docs/claude-jobs.md`.
 
 - **Security scan**, every 24 hours: look for vulnerabilities and supply-chain attacks that affect what this project uses, and patch what needs it.
-- **Engine watch**, every 32 hours: look for new versions of the engine in use and for new engines that suit the graphics card, check that they are safe, try them when nobody is using the model, and upgrade when it's worth it.
+- **Engine watch**, every 32 hours (with the skill `engine-optimization`): look for new versions of the engine in use and for new engines that suit the graphics card, check that they are safe, try them when nobody is using the model, and upgrade when it's worth it.
 
 **The choice** is kept in `.claude_preferences/jobs.json`, in the main checkout (gitignored, so a fresh clone doesn't have it; in a worktree, look in the main checkout):
 
@@ -39,5 +39,5 @@ Claude can look after this project by itself with two jobs. They cost tokens at 
 - `remote/pi/`: the packages for pi, in TypeScript without a build (`cd remote/pi && bun test`): the base `hic-core/` and the extras `hic-background-tasks/`, `hic-subagents/`, `hic-cron/` (`docs/scheduled-jobs.md`), `hic-todos/`, `hic-artifacts/`, `hic-notify/`, all with one version. A new file must be named in `OURS` of `hic-core/src/remove.ts`, a deleted or renamed one in `GONE` of `web/server/src/connect/pi-package.ts`. Its subagents (`helpers` in the code): `docs/subagents.md`. Scripts that run several of them in steps: `docs/workflows.md`.
 - How people sign in to the web app, with a password or with Google and a list: `docs/web-sign-in.md`.
 - The web app runs on the central server: `web/scripts/sync-to-central.sh` copies it there, `web/scripts/web.sh` starts and stops dev or prod, never both at once.
-- The engine lives in its own repo, `strata-7900xtx-oculink`, with tags like `2026.12.2-nemochonk`. It isn't part of this repo.
+- How an engine is made fast on one machine: the skill `.claude/skills/engine-optimization/`, with the cases it comes from and a benchmark for any engine. The engine lives in its own repo, `strata-7900xtx-oculink`, with tags like `2026.12.2-nemochonk`. It isn't part of this repo.
 - `.experiments/` (gitignored) holds engine builds, runs, the journal and the serving notes.
