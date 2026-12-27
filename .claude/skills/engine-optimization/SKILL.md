@@ -57,6 +57,15 @@ Where gains tend to hide, roughly in the order they paid off for us:
 - sharing one pass among several writers, and guessing several tokens at once
 - the system underneath: driver pauses, memory pages, background jobs
 
+### Keep the loop short
+
+How many ideas you can try matters more than how exact each try is. So make every try as small as it can be and still show the effect:
+
+- **Tight time limits, on everything:** builds, runs, single requests, waiting for the engine to start. Know how long it normally takes and allow about one and a half to two times that, no more. A run that hangs should cost a minute, not the hour. Never wait without a limit.
+- **Short contexts first.** A few thousand tokens of prompt and a few hundred written show most changes. Use the smallest size at which the effect is still clear of the spread between equal runs, and put several questions into one start of the engine, because loading is dead time.
+- **Leave a margin, on purpose.** Too tight a limit cuts off the slow case, and the slow case is often the finding. When a limit is hit, keep the logs and timers and look at *why* before raising it. Let a run go a little past the point you're interested in, and look at the numbers you didn't ask for.
+- **Go long before you keep it.** Some problems only exist with a long context, several writers or after an hour: memory that runs out, chunks that get smaller, experts that leave the card, drift, leaks. What won the short test goes through a long one before it's kept, and every few rounds one long run looks for new slow spots.
+
 ### Let two engines teach each other
 
 When you have the source of a second engine for the same model, or your old one, compare the two **part by part**, above all when changing over to a new one. Not only the list of features: placement of the experts, copying, kernels, cache, sampling, guessing, tokenizer, chat template. For each part ask twice:
