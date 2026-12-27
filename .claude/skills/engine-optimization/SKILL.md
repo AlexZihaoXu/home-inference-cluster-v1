@@ -116,10 +116,10 @@ What has been useful on it, most important first:
 
 - speed now against the start, the live engine and the ceiling, for reading and for writing
 - what is being worked on, what is next, and what is waiting for the person
-- every idea that was tried: expected, measured, kept or dropped, and why
+- every round, newest first: what was new in it, expected, measured, kept or dropped, and why; and below it every single measurement
 - a short log, and how close the runs came to the watchdog's limits
 
-Update the same page after each round that changed something, not after every run, and keep its link in `.claude_preferences/engines.md`, so that the next session goes on with it. Measured numbers only, with their conditions; an estimate is called one. Nothing private: the page may be shared one day. The journal stays the full record, the tracker is the view.
+Update it after each round, also when it brought nothing: a failed idea on the page isn't tried twice. Stack the tables on a phone, so that no words are cut off at the side. Always use the same page, and keep its link in `.claude_preferences/engines.md`, so that the next session goes on with it. Measured numbers only, with their conditions; an estimate is called one. Nothing private: the page may be shared one day. The journal stays the full record, the tracker is the view.
 
 ## Working with the person
 
