@@ -421,9 +421,9 @@ has it all:
   "minimal": {
     "tokens": 1024,
     "notes": [
-      { "at_percent": 0, "text": "I have about 1,000 tokens to think, so I'll keep this short.\n" },
-      { "at_percent": 90, "text": "\nMy thinking budget is almost used up. I'll wrap up now and decide what to answer or do.\n" },
-      { "at_percent": 100, "text": "\nMy thinking budget is used up. I'll stop thinking and respond now with what I have." }
+      { "at_percent": 0, "text": "I have about 1024 tokens to think, so I'll keep this short.\n" },
+      { "at_percent": 90, "text": "\n(My thinking budget is almost used up. I'll wrap up now.)\n" },
+      { "at_percent": 100, "text": "\n(My thinking budget is used up. I'm answering now.)\n" }
     ]
   }
 }
