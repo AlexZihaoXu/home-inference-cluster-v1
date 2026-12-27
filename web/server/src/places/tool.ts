@@ -26,6 +26,7 @@ function said(asked: string, a: Answer): string {
 }
 
 const NOT_FOUND = "For those not found: don't guess. Try the town with it, or another name. If you have a web search, look up the address and find its street here. Otherwise use coordinates only if you're certain of them (a world-famous sight), say that they're roughly right, or leave the place out.";
+const STRAIGHT = "Distances are in a straight line. The way by road is longer, and isn't known here: look it up if they want it, or leave it out. Don't estimate it.";
 
 export function makePlaceTool(finder: PlaceFinder): AgentTool {
   const area = finder.streets;
@@ -56,6 +57,7 @@ export function makePlaceTool(finder: PlaceFinder): AgentTool {
         return wrong("The list of places can't be read right now. Go on without it.");
       }
       if (view.places.some((x) => !x.found.length)) out.push(NOT_FOUND);
+      if (near && view.places.some((x) => x.found.some((f) => f.km !== undefined))) out.push(STRAIGHT);
       return { content: [{ type: "text", text: out.join("\n\n") }], details: { view } };
     },
   };

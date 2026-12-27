@@ -24,6 +24,6 @@ Tool: `find_place`. Use it before every map (`<map>` in a widget), and when some
 
 - Streets, stations, parks and buildings are only in one area of the world; the description of the tool says which. Elsewhere there are only towns, large parks, islands, lakes and rivers. So sights abroad are mostly not found.
 - Also in that area it doesn't have every shop, restaurant or sight. Never say that the list of the nearest ones is complete, and say that opening hours aren't known.
-- No routes, travel times or traffic.
+- No routes, travel times or traffic. Look those up on the web when somebody asks how far it is, rather than estimating them.
 
 When something isn't found: check the spelling, add the town, try the name in the language of the place. Then search the web for its address, if you can, and look up the street and the town here. For a world-famous sight whose coordinates you're certain of, use them and say that they're roughly right. Otherwise leave the place out of the map and say so. Never put a guess on a map.

@@ -247,6 +247,7 @@ describe("the tool", () => {
 
   test("several places in one call, as the model and the person see them", async () => {
     const { text, view } = await run(finder, { places: ["Hallgrímskirkja, Reykjavík", "Laugavegur, Reykjavík", "Atlantis"], near: "Reykjavík" });
+    expect(text).toContain("in a straight line"); // and no guess of the way by road
     expect(text).toMatch(/"Hallgrímskirkja, Reykjavík":\n\[64\.141\d\d, -21\.\d{5}\] Hallgrímskirkja \(place of worship, Reykjavík, Capital Region, Iceland\), \d/);
     expect(text).toContain('"Atlantis": not found.');
     expect(text).toContain("don't guess");
