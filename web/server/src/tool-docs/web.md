@@ -2,7 +2,7 @@
 
 ## When
 - Search for current events, prices, versions, opening hours, people in office, anything that may have changed, or when the user wants sources. Answer directly when you already know and it doesn't change.
-- One good search beats five. Search again only with other words, or for another part of the question.
+- One good search beats five. Search again only with other words, or for another part of the question. When three in a row bring nothing new, stop and say what you couldn't find: the same words with another price or "site:" rarely help.
 
 ## web_search
 Gives up to 5 results with title, address, date and a short extract. Use a few exact words, not a sentence: `Bun 1.5 release notes`. Look at the dates. If the extracts already answer the question, you don't need to open a page.
