@@ -50,6 +50,8 @@ export interface PlacesView {
   places: Array<{ asked: string; found: Array<{ name: string; about: string; km?: number }>; /** Only something with a similar name, or somewhere else. */ weak?: true }>;
   /** Some weren't found because they are outside of this area, the only one with streets and buildings: "Iceland". */
   known?: string;
+  /** The address services that knew some of them (places/addresses.ts): "US Census Bureau". */
+  from?: string[];
 }
 
 /** What a reply did with the person's artifacts (artifacts/tools.ts). */

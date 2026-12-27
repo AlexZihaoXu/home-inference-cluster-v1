@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { systemPrompt } from "../src/llm.ts";
 import { Maps } from "../src/maps/maps.ts";
 import { TileFile, tileAt, tileId } from "../src/maps/tile-file.ts";
+import { Addresses, sameStreet, SERVICES } from "../src/places/addresses.ts";
 import { PlaceFinder } from "../src/places/find.ts";
 import { INDEX_FILE } from "../src/places/index-file.ts";
 import { makeIndex } from "../src/places/make-index.ts";
@@ -240,8 +241,8 @@ describe("looking up", () => {
 });
 
 describe("the tool", () => {
-  const run = async (f: PlaceFinder, params: unknown) => {
-    const r = await makePlaceTool(f).execute("1", params as never);
+  const run = async (f: PlaceFinder, params: unknown, addresses: Addresses | null = null) => {
+    const r = await makePlaceTool(f, addresses).execute("1", params as never);
     return { text: (r.content[0] as { text: string }).text, view: (r.details as any).view, error: (r as { isError?: boolean }).isError === true };
   };
 
@@ -263,6 +264,62 @@ describe("the tool", () => {
     expect(text).not.toContain("don't guess"); // that is for those that could be there
     expect(view.known).toBe("Iceland");
     expect((await run(finder, { places: ["Atlantis"] })).view.known).toBeUndefined();
+  });
+
+  /** An address service with one address, and what it was asked. */
+  const service = (status = 200) => {
+    const asked: string[] = [];
+    const fetch = (async (url: string) => {
+      const address = new URL(url).searchParams.get("address")!;
+      asked.push(address);
+      const matches = address.startsWith("1000 Lake") ? [{ matchedAddress: "1000 S LAKE AVE, SPRINGFIELD, IL, 62701", coordinates: { x: -89.6, y: 39.7 } }]
+        : address.startsWith("1001 Lake") ? [{ matchedAddress: "1001 LAKE AVE, SPRINGFIELD, IL, 62701", coordinates: { x: -89.7, y: 39.9 } }]
+        : address.startsWith("7 Elm") || address.startsWith("6 Elm") ? [{ matchedAddress: `${address[0]} OLD ELM RD, SPRINGFIELD, IL, 62701`, coordinates: { x: -89.6, y: 39.7 } }]
+        : address.startsWith("120 ") ? [{ matchedAddress: "120 NW 5TH ST, SPRINGFIELD, IL, 62701", coordinates: { x: -89.65, y: 39.8 } }] : [];
+      return status === 200 ? Response.json({ result: { addressMatches: matches } }) : new Response("", { status });
+    }) as unknown as typeof globalThis.fetch;
+    return { asked, addresses: new Addresses({ fetch }) };
+  };
+
+  test("an address of a country with an address service is asked for there, and nothing else is", async () => {
+    const { asked, addresses } = service();
+    const { text, view } = await run(finder, { places: ["120 NW 5th St, Springfield, Illinois", "999 Oak Ave, Springfield, IL", "Springfield, Illinois", "Eiffel Tower, Munich", "12 Laugavegur, Reykjavík", "120 Main St"], near: "Springfield, Illinois" }, addresses);
+    expect(asked.sort()).toEqual(["120 NW 5th St, Springfield, Illinois", "998 Oak Ave, Springfield, IL", "999 Oak Ave, Springfield, IL"]);
+    expect(text).toMatch(/\[39\.80000, -89\.65000\] 120 NW 5th St \(address, Springfield, IL 62701\), \S+ k?m away/);
+    expect(text).toContain("along its block");
+    expect(text).toContain("The US Census Bureau doesn't know that address");
+    expect(text).toContain('Not found: "Eiffel Tower, Munich". Outside Iceland');
+    expect(view.places[0]).toMatchObject({ asked: "120 NW 5th St, Springfield, Illinois", found: [{ name: "120 NW 5th St", about: "address, Springfield, IL 62701" }] });
+    expect(view.from).toEqual(["US Census Bureau"]);
+  });
+
+  test("a similar street isn't taken for the one that was asked for", async () => {
+    const { text, view } = await run(finder, { places: ["1000 Lake Ave, Springfield, IL", "7 Elm Rd, Springfield, IL"] }, service().addresses);
+    // Only the other side of the street is known: that one, not South Lake Avenue.
+    expect(text).toMatch(/\[39\.90000, -89\.70000\] 1001 Lake Ave .*\nThat is the number on the other side/);
+    expect(text).not.toContain("1000 S Lake");
+    expect(text).toMatch(/Nothing is called exactly that.*7 Old Elm Rd/);
+    expect(view.places.map((p: any) => [p.found[0].name, p.weak])).toEqual([["1001 Lake Ave", true], ["7 Old Elm Rd", true]]);
+    for (const [asked, found, several] of [["450 Hayes Street", "450 Hayes St"], ["350 Fifth Avenue", "350 5th Ave"], ["826 Valencia", "826 Valencia St"], ["450 Hayes St Apt 3", "450 Hayes St"], ["12 Oak St #4b", "12 Oak St"], ["100 Main St", "100 N Main St", true]] as const) expect(sameStreet(asked, found, several), asked).toBe(true);
+    for (const [asked, found] of [["1000 Van Ness Ave", "1000 S Van Ness Ave"], ["12 Oak St", "14 Oak St"], ["12 Oak St", "12 Oak Ave"]] as const) expect(sameStreet(asked, found), asked).toBe(false);
+  });
+
+  test("near an address, and an address service that doesn't answer", async () => {
+    const near = await run(finder, { places: ["Springfield, Illinois"], near: "120 NW 5th St, Springfield, IL" }, service().addresses);
+    expect(near.view.places[0].found[0].km).toBeLessThan(10);
+    const down = service(503), r = await run(finder, { places: ["120 NW 5th St, Springfield, IL", "Akureyri"] }, down.addresses);
+    expect(r.text).toContain("didn't answer");
+    expect([r.error, r.view.places.map((p: any) => p.found.length), r.view.from]).toEqual([false, [0, 1], undefined]);
+  });
+
+  test("every address service has its country in the list, and refuses replies of another form", () => {
+    for (const s of SERVICES) {
+      expect(finder.parts(`1 Main Street, Somewhere, ${s.country}`).country).toBe(s.country);
+      expect(new URL(s.url("1 Main Street, Somewhere")).protocol).toBe("https:");
+      for (const bad of [null, {}, [], "x", { result: {} }]) expect(() => s.parse(bad)).toThrow();
+    }
+    expect(makePlaceTool(finder, new Addresses()).description).toContain("addresses with house number, street and town in the United States");
+    expect(makePlaceTool(finder).description).not.toContain("house number");
   });
 
   test("says what it knows, and refuses what it can't do", async () => {

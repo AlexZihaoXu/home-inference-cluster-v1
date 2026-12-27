@@ -268,7 +268,7 @@ export class ExaProvider extends McpSearchProvider {
   }
 }
 
-async function readText(res: Response, max: number): Promise<string> {
+export async function readText(res: Response, max: number): Promise<string> {
   if (!res.body) return "";
   const reader = res.body.getReader();
   const dec = new TextDecoder();

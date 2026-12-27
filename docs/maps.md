@@ -48,8 +48,8 @@ They aren't in the backups (`docs/web-backups.md`): they can be made again.
 ## Looking places up
 
 So that the model doesn't guess where things are, it has the tool `find_place` (`web/server/src/places/`): up to 12 names in one call, or a kind of place
-near something ("library, Reykjavík"). It gets the coordinates, what it is, its town, and others of that name. **Nobody else hears what is looked up**,
-and it's in no log: only in that chat's steps, which go with the chat.
+near something ("library, Reykjavík"). It gets the coordinates, what it is, its town, and others of that name. **Nobody else hears what is looked up**, except
+for addresses in a country that has an address service (below), and it's in no log: only in that chat's steps, which go with the chat.
 
 - `make-index.ts` makes the list. In the tiles a street is in many pieces: they become one entry for each street and town, with a point that lies on it.
   Rivers and railways are joined where they touch, and a building or park that is there twice is one.
@@ -57,7 +57,14 @@ and it's in no log: only in that chat's steps, which go with the chat.
   When nothing is called exactly so, the closest name is given as such, or nothing.
 - Towns of the world come from GeoNames (the list that `docs/asking.md` describes), with their regions and countries.
 
-What it can't do: house numbers, every shop or sight, routes, and anything but towns, large parks and waters outside the detailed area. The town it names
+**Addresses with a house number** aren't in the list. Where a country has a public address service that needs no account, they are asked for
+there, if the web tools are on: for now the US Census Bureau, for the United States. It learns the address, and that this server (or the node that
+fetches for it) asks, not who. Only what is written like an address there goes to it, and the step names it. A street that comes back
+under another name ("South Lake Avenue" for "Lake Avenue") is only given as the closest one. Then the number across the street is tried first. Each service is an entry in `SERVICES` in
+`addresses.ts`: its country, how addresses are written there, the request and the reply. A new one also belongs in the privacy page
+(`remote/pi/hic-core/skills/hic-knowledge/account/privacy.md`).
+
+What the list can't do: house numbers, every shop or sight, routes, and anything but towns, large parks and waters outside the detailed area. The town it names
 is the one whose middle is nearest, by how large they are: at its edge that can be the neighbouring one, and near a border so can the region. The
 coordinates are right.
 

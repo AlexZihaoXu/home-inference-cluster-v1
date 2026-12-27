@@ -460,6 +460,8 @@ export interface PlacesStepView {
   places: Array<{ asked: string; found: Array<{ name: string; about: string; km?: number }>; weak?: true }>;
   /** Some weren't found because they are outside of this area, the only one with streets and buildings. */
   known?: string;
+  /** The address services that knew some of them. */
+  from?: string[];
 }
 
 /** A question to the person: with choices, or for where they are. It ended the reply (server: ask/). */

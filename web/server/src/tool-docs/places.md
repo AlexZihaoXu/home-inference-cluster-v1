@@ -1,6 +1,6 @@
 # Finding places
 
-Tool: `find_place`. Use it before every map (`<map>` in a widget), and when somebody asks where something is or how far apart two places are. It looks in data on this server: no map service or search engine hears of it.
+Tool: `find_place`. Use it before every map (`<map>` in a widget), and when somebody asks where something is or how far apart two places are. It looks in data on this server, and no map service or search engine hears of it. Only addresses with a house number go to a public address service, in the countries that the description of the tool names.
 
 ## How to ask
 
@@ -18,7 +18,9 @@ Tool: `find_place`. Use it before every map (`<map>` in a widget), and when some
 - **"Nothing is called exactly that"**: only the closest name. Use it only if it's clearly the same thing under another name.
 - **"Not there. Of that name, but somewhere else"**: almost always another place. Don't use it unless the user could mean that one.
 - **"That is in …, not in …"**: there are several towns of that name, and only the streets of a smaller one are known. Check which one is meant.
-- **A street**: the point is about in its middle, in the town it's listed with. There are no house numbers, so say "on King Street", not that the pin is at number 120.
+- **A street**: the point is about in its middle, in the town it's listed with. Without an address service there are no house numbers, so say "on King Street", not that the pin is at number 120.
+
+- **An address** from an address service: placed along its block by its number, so some metres off. Good enough for a pin. Sometimes only the number across the street is known, and says so: that's fine for a pin too. With "Nothing is called exactly that" it may be another street: don't use it unless it's clearly the same one, misspelt. Write it with house number, street, town and region: "120 Main Street, Springfield, Illinois".
 
 ## What isn't there
 

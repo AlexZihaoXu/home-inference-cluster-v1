@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { markOf } from "../maps/tile-file.ts";
 import { columnOf, INDEX_FILE, INDEX_VERSION, reachOf, rowOf, SURE_KM } from "./index-file.ts";
 import { kindsOf, sayKind } from "./kinds.ts";
-import { areaKind, findTowns, hasRegion, isIn, kmBetween, nameOf, splitName, type Town } from "./places.ts";
+import { areaKind, countryOf, findTowns, hasRegion, isIn, kmBetween, nameOf, splitName, type Town } from "./places.ts";
 import { isCommon, isRoad, isSide, wordsIn } from "./words.ts";
 
 const LOOK_MS = 30_000;
@@ -42,9 +42,9 @@ export interface Answer {
   outside?: true;
 }
 
-interface Point { lat: number; lon: number }
+export interface Point { lat: number; lon: number }
 /** Where to look: a town, a part of one, a point. */
-interface Spot extends Point { km: number; label: string; /** With its region and country. */ full: string; /** Its region is called the same: New York. */ same?: boolean }
+interface Spot extends Point { km: number; label: string; /** With its region and country. */ full: string; country?: string; /** Its region is called the same: New York. */ same?: boolean }
 /** `spots`: one of them; `areas`: regions and countries, each of them. */
 interface Where { spots: Spot[]; areas: string[]; unknown: string[]; /** The spots' name is also that of a region or country ("Victoria", "New York"). */ also?: string }
 interface Row { id: number; name: string; kind: string; lat: number; lon: number; weight: number; words: number; tname: string | null; region: string; country: string; tlat: number; tlon: number; people: number; /** Found by its name in another language. */ also?: true }
@@ -118,6 +118,18 @@ export class PlaceFinder {
     return answer;
   }
 
+  /** What stands before the first comma, and the country of what follows. */
+  parts(text: string): { street: string; rest: string; country: string | null } {
+    const [street = "", ...rest] = text.split(",").map((p) => p.trim()).filter(Boolean);
+    if (!rest.length) return { street, rest: "", country: null };
+    const w = this.where(rest);
+    return { street, rest: rest.join(", "), country: w.spots[0]?.country || (w.areas.map(countryOf).find((c) => c !== null) ?? null) };
+  }
+  /** Where "near" is. */
+  center(near: string): Point | null {
+    return near ? this.spot(near) : null;
+  }
+
   // ---- Where to look ----
 
   private spot(text: string): Spot | null {
@@ -151,12 +163,12 @@ export class PlaceFinder {
     const words = wordsIn(name);
     if (!words.length) return [];
     if (!this.list) {
-      return findTowns(name, 50).filter((t) => isCalled(t, words) && inside.areas.every((a) => isIn(t, a))).slice(0, 5).map((t) => ({ lat: t.lat, lon: t.lon, km: reachOf(t), label: t.name, full: nameOf(t) }));
+      return findTowns(name, 50).filter((t) => isCalled(t, words) && inside.areas.every((a) => isIn(t, a))).slice(0, 5).map((t) => ({ lat: t.lat, lon: t.lon, km: reachOf(t), label: t.name, full: nameOf(t), country: t.country }));
     }
     const rows = this.rows(words, { ...inside, unknown: [] }, TOWNS).filter((r) => r.words <= words.length && inside.areas.every((a) => isIn(r, a)));
     const best = rows.sort((a, b) => b.weight - a.weight).slice(0, 5);
     // (A hamlet isn't meant beside a town.)
-    return best.filter((r) => r.weight >= best[0]!.weight - 25).map((r) => ({ lat: r.lat, lon: r.lon, km: r.kind === "neighbourhood" ? 2 : reachOf({ people: 10 ** ((r.weight - 40) / 7) }), label: r.name, full: nameOf(r), same: isIn(r, name) }));
+    return best.filter((r) => r.weight >= best[0]!.weight - 25).map((r) => ({ lat: r.lat, lon: r.lon, km: r.kind === "neighbourhood" ? 2 : reachOf({ people: 10 ** ((r.weight - 40) / 7) }), label: r.name, full: nameOf(r), country: r.country, same: isIn(r, name) }));
   }
 
   // ---- By name ----

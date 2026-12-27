@@ -98,6 +98,7 @@ export function PlacesDetails({ v }: { v: PlacesStepView }) {
           {v.known && `Streets and buildings are only known in ${v.known}.`}
         </li>
       )}
+      {!!v.from?.length && <li className="text-12">Addresses from the {v.from.join(", ")}</li>}
     </ol>
   );
 }

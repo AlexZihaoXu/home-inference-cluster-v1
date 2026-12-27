@@ -99,6 +99,13 @@ export function areaKind(name: string): "region" | "country" | null {
   const w = areaWords(name), { regions, countries } = areasThere();
   return !w ? null : countries.has(w) ? "country" : regions.has(w) ? "region" : null;
 }
+/** The country that is called so, or that alone has a region called so. */
+export function countryOf(area: string): string | null {
+  const w = areaWords(area), { regions, countries } = areasThere();
+  if (countries.has(w)) return all().find((t) => areaWords(t.country) === w)!.country;
+  const having = regions.get(w);
+  return w && having?.size === 1 ? [...having][0]! : null;
+}
 /** Whether that country has a region of that name. */
 export const hasRegion = (country: string, region: string) => areasThere().regions.get(areaWords(region))?.has(country) ?? false;
 const areas = new Map<string, string>();

@@ -36,7 +36,7 @@ No answer, waiting, cut off, files, the location, broken links, signing in, the 
 - "Maps aren't set up on this server": whoever runs the server has to add the map files (`docs/maps.md` in HIC's code).
 - "This browser can't draw the map": it needs WebGL. Turn on graphics acceleration in the browser's settings, or use another browser.
 - "Not on the map: …": the model gave no usable place for it. Ask it to look the place up, with its town.
-- A pin in the wrong place, or a place "not found": say the town, or the address. HIC knows streets, not house numbers, and outside the area with streets only towns, large parks and waters.
+- A pin in the wrong place, or a place "not found": say the town, or the address. HIC knows streets, not house numbers (except in the United States), and outside the area with streets only towns, large parks and waters.
 
 ## The location isn't shared
 
