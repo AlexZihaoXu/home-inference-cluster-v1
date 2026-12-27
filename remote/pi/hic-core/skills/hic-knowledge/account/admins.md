@@ -61,6 +61,7 @@ Its page in Settings > Nodes shows the state and the reason, temperature, memory
 
 | Setting | At first | Effect |
 |---|---|---|
+| App name | HIC | what the app is called when it's installed, and on the sign-in page. Installed already: remove it and add it again. On an iPhone, notifications are then turned on again too. Empty the field for the first name |
 | Slice length | 2,048 tokens | how much an answer writes before the next has its turn. 64 to 65,536. Shorter: others wait less, but long answers stand still more often |
 | People at the same time | 4 for each node | the next ones wait in line. 1 to 100 |
 | Public links | on | "anyone with the link" for artifacts and files. Off stops such links at once; on again, they work again |

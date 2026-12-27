@@ -2,6 +2,9 @@
 // the server (server/src/settings.ts).
 
 import { api, type NumberSetting, type ServerSettings as All } from "@/lib/api";
+import { Input } from "@/components/ui/input";
+import { entered } from "@/lib/session";
+import { useApp } from "@/state";
 import { Switch } from "radix-ui";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FormError } from "@/components/fields";
@@ -13,10 +16,11 @@ export function ServerSettings() {
   const [error, setError] = useState<string>();
   useEffect(() => void api.serverSettings().then(setAll, (err: Error) => setError(err.message)), []);
   if (!all) return <FormError>{error}</FormError>;
-  const change = async (c: Record<string, number | null>) => setAll(await api.changeServerSettings(c));
+  const change = async (c: Record<string, number | string | null>) => setAll(await api.changeServerSettings(c));
   const seconds = (tokens: number) => (all.tokensPerS ? Math.max(1, Math.round(tokens / all.tokensPerS)) : null);
   return (
     <div className="animate-in duration-150 fade-in-0 motion-reduce:animate-none">
+      <AppName {...all.settings.appName} onChange={(name) => change({ appName: name })} />
       <NumberRow
         id="sliceTokens"
         title="Slice length"
@@ -45,6 +49,50 @@ export function ServerSettings() {
       <PublicLinks on={all.settings.publicLinks.value === 1} onChange={(on) => change({ publicLinks: on ? 1 : 0 })} />
       <ElectricityPart />
     </div>
+  );
+}
+
+/** Emptied: the config file's again. */
+function AppName({ value, first, max, onChange }: { value: string; first: string; max: number; onChange: (name: string | null) => Promise<void> }) {
+  const { user } = useApp();
+  const id = useId();
+  const [text, setText] = useState(value);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setText(value), [value]);
+  const save = async () => {
+    const name = text.trim();
+    if (name === value) return setText(value);
+    try {
+      await onChange(name && name !== first ? name : null);
+      if (!name) setText(first);
+      entered(user, name || first);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  return (
+    <Row id={id} title="App name" description={error ? <span className="text-destructive" role="alert">{error}</span> : "What it's called on a phone or computer it's installed on, and on the sign-in page. Where it's installed already, the old name may stay until it's added again."} below>
+      <Input
+        value={text}
+        placeholder={first}
+        maxLength={max}
+        aria-labelledby={id}
+        aria-invalid={!!error}
+        autoComplete="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        onChange={(e) => {
+          setText(e.target.value);
+          setError(null);
+        }}
+        onBlur={() => void save()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") setText(value);
+        }}
+        className="h-9 w-[220px] shrink-0 rounded-xl px-3 text-16 shadow-none max-sm:w-full md:text-sm"
+      />
+    </Row>
   );
 }
 

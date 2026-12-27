@@ -24,20 +24,37 @@ const SETTINGS = {
 export type SettingId = keyof typeof SETTINGS;
 const IDS = Object.keys(SETTINGS) as SettingId[];
 
+interface TextSetting { max: number; first: (c: Config) => string }
+const TEXTS = {
+  /** What the app is called when it's installed, and where people sign in. (The programs that use the API go on with the config file's.) */
+  appName: { max: 40, first: (c) => c.productName },
+} satisfies Record<string, TextSetting>;
+export type TextId = keyof typeof TEXTS;
+/** On one line, without characters that can't be seen. */
+const oneLine = (v: string) => v.replace(/[\p{Cc}\p{Cf}\p{Z}]+/gu, " ").trim();
+
 export class Settings {
   private readonly own = new Map<string, number>();
+  private readonly texts = new Map<string, string>();
 
   constructor(private readonly db: Database, private readonly config: Config) {
-    for (const r of db.query<{ id: string; value: string }, []>("SELECT id, value FROM settings").all()) this.own.set(r.id, Number(r.value));
+    for (const r of db.query<{ id: string; value: string }, []>("SELECT id, value FROM settings").all()) Object.hasOwn(TEXTS, r.id) ? this.texts.set(r.id, r.value) : this.own.set(r.id, Number(r.value));
   }
 
   get(id: SettingId): number {
     return this.own.get(id) ?? SETTINGS[id].first(this.config);
   }
 
+  text(id: TextId): string {
+    return this.texts.get(id) ?? TEXTS[id].first(this.config);
+  }
+
   /** All of them, with what they may be. */
   view() {
-    return Object.fromEntries(IDS.map((id) => [id, { value: this.get(id), first: SETTINGS[id].first(this.config), min: SETTINGS[id].min, max: SETTINGS[id].max }]));
+    return {
+      ...Object.fromEntries(IDS.map((id) => [id, { value: this.get(id), first: SETTINGS[id].first(this.config), min: SETTINGS[id].min, max: SETTINGS[id].max }])),
+      ...Object.fromEntries((Object.keys(TEXTS) as TextId[]).map((id) => [id, { value: this.text(id), first: TEXTS[id].first(this.config), max: TEXTS[id].max }])),
+    };
   }
 
   /** Changes the ones named: all of them or, when one is wrong, none. Null: back to the config file's. */
@@ -45,6 +62,12 @@ export class Settings {
     const ids = Object.keys(changes);
     if (ids.length === 0) throw new HttpError(400, "nothing to change");
     for (const id of ids) {
+      if (Object.hasOwn(TEXTS, id)) {
+        const { max } = TEXTS[id as TextId], v = changes[id], text = typeof v === "string" ? oneLine(v) : "";
+        if (v !== null && (!text || [...text].length > max)) throw new HttpError(400, `Use 1 to ${max} characters.`, id);
+        if (v !== null) changes[id] = text;
+        continue;
+      }
       const s = Object.hasOwn(SETTINGS, id) ? SETTINGS[id as SettingId] : null;
       if (!s) throw new HttpError(400, "unknown setting");
       const v = changes[id];
@@ -58,6 +81,9 @@ export class Settings {
         else this.db.query("INSERT INTO settings (id, value) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET value = ?2").run(id, String(changes[id]));
       }
     })();
-    for (const id of ids) changes[id] === null ? this.own.delete(id) : this.own.set(id, changes[id] as number);
+    for (const id of ids) {
+      const all: Map<string, unknown> = Object.hasOwn(TEXTS, id) ? this.texts : this.own;
+      changes[id] === null ? all.delete(id) : all.set(id, changes[id]);
+    }
   }
 }

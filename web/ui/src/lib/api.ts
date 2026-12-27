@@ -353,7 +353,7 @@ export interface NumberSetting {
 }
 export interface ServerSettings {
   /** `publicLinks`: 1 or 0. */
-  settings: { sliceTokens: NumberSetting; activePeople: NumberSetting; publicLinks: NumberSetting };
+  settings: { sliceTokens: NumberSetting; activePeople: NumberSetting; publicLinks: NumberSetting; appName: { value: string; first: string; max: number } };
   /** How fast a reply is written, measured; null when nothing was written since the server started. */
   tokensPerS: number | null;
 }
@@ -909,7 +909,7 @@ export const api = {
   nodeChanges: (id?: string) => call<{ changes: NodeChange[] }>("GET", `/api/admin/node-changes${id ? `?node=${id}` : ""}`),
   serverSettings: () => call<ServerSettings>("GET", "/api/admin/settings"),
   /** Null: back to the config file's value. */
-  changeServerSettings: (c: Record<string, number | null>) => call<ServerSettings>("PATCH", "/api/admin/settings", c),
+  changeServerSettings: (c: Record<string, number | string | null>) => call<ServerSettings>("PATCH", "/api/admin/settings", c),
   bootstrap: () => call<Bootstrap>("GET", "/api/bootstrap"),
   listChats: () => call<{ chats: ChatSummary[] }>("GET", "/api/chats"),
   search: (q: string) => call<{ results: SearchResult[] }>("GET", `/api/chats/search?q=${encodeURIComponent(q)}`),

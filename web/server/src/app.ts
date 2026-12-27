@@ -1113,6 +1113,9 @@ export function createApp(
 
   // ---- static UI ----
 
+  /** What the app is called when it's installed, among others: an admin can change the name (settings.ts). */
+  const MANIFEST = "app.webmanifest";
+
   async function staticFile(pathname: string): Promise<Response> {
     let rel: string;
     try {
@@ -1121,7 +1124,7 @@ export function createApp(
       return fail(400, "bad path");
     }
     const full = resolve(uiRoot, rel);
-    if (rel && rel !== "index.html" && full.startsWith(uiRoot + sep)) {
+    if (rel && rel !== "index.html" && rel !== MANIFEST && full.startsWith(uiRoot + sep)) {
       const f = Bun.file(full);
       if (await f.exists()) {
         const immutable = rel.startsWith("assets/");
@@ -1129,12 +1132,18 @@ export function createApp(
       }
       if (rel.startsWith("assets/")) return fail(404, "not found");
     }
+    const name = settings.text("appName");
+    if (rel === MANIFEST) {
+      const m = await Bun.file(join(uiRoot, MANIFEST)).json().catch(() => null);
+      return m ? new Response(JSON.stringify({ ...m, name, short_name: name }), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" } }) : fail(404, "not found");
+    }
     const index = Bun.file(join(uiRoot, "index.html"));
     if (!(await index.exists())) return new Response("UI not built", { status: 503 });
     const headers: Record<string, string> = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" };
     if (config.google && pathname === SIGN_IN_PATH) headers["Content-Security-Policy"] = signInCsp(config.google.firebase.authDomain);
     else if (!isLink(pathname)) headers["Permissions-Policy"] = "geolocation=(self)"; // a question for the location (ask/)
-    return new Response(index, { headers });
+    // The name that an iPhone suggests for the app on its home screen.
+    return new Response((await index.text()).replace(/(<meta name="apple-mobile-web-app-title" content=")[^"]*/, (_, tag: string) => tag + Bun.escapeHTML(name)), { headers });
   }
 
   const withSecurityHeaders = (res: Response, framed = false) => securityHeaders(config.https, res, framed);
@@ -1181,7 +1190,7 @@ export function createApp(
 
   const routes: readonly Route[] = [
     ...accountRoutes({
-      config, accounts, cookie, setup, google, clock, sessionsEnded, removeAccount, removeLeftFiles, carryOver: (session) => notificationStore.carryOver(session),
+      config, accounts, cookie, setup, google, clock, appName: () => settings.text("appName"), sessionsEnded, removeAccount, removeLeftFiles, carryOver: (session) => notificationStore.carryOver(session),
       stopReplies: (userId) => accounts.chatIds(userId).forEach((id) => runs.stop(id)),
     }),
 

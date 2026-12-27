@@ -79,6 +79,8 @@ const person = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, role: 
 
 export interface AccountDeps {
   config: Config;
+  /** What the app is called (settings.ts). */
+  appName: () => string;
   accounts: Accounts;
   cookie: SessionCookie;
   /** Null where people sign in with Google: there the config names the first admin. */
@@ -234,7 +236,7 @@ export function accountRoutes(d: AccountDeps): Route[] {
   return [
     anyone("GET", "/api/session", (c) => {
       const s = accounts.session(cookie.read(c.req));
-      return json({ product: config.productName, user: s && me(s.user), setup: setup?.state() ?? { state: "done" }, ...(config.google && { google: config.google.firebase }) });
+      return json({ product: d.appName(), user: s && me(s.user), setup: setup?.state() ?? { state: "done" }, ...(config.google && { google: config.google.firebase }) });
     }),
 
     withPasswords(anyone("POST", "/api/setup", async (c) => {

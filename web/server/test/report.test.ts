@@ -41,7 +41,7 @@ class Site {
   static n = 0;
   now = Date.parse("2026-12-22T19:30:00Z"); // 14:30 in Toronto
   readonly app: App;
-  private readonly server: ReturnType<typeof Bun.serve>;
+  readonly server: ReturnType<typeof Bun.serve>;
   constructor(raw: object = {}, readonly dir = join(root, `s${Site.n++}`)) {
     const config = parseConfig({ node: { url: nodeUrl, key_file: join(root, "key"), model: MODEL }, data_dir: dir, web_tools: "off", ...raw }, (p) => readFileSync(p, "utf8"));
     this.app = createApp(config, { flushMs: 20, keepMs: 20, now: () => this.now });
@@ -282,6 +282,34 @@ describe("the models' cards", () => {
 });
 
 describe("the server's settings", () => {
+  test("the app's name: for installing it and for signing in, kept over a restart", async () => {
+    const ui = mkdtempSync(join(root, "ui-"));
+    writeFileSync(join(ui, "index.html"), '<!doctype html><meta name="apple-mobile-web-app-title" content="HIC" /><title>t</title>');
+    writeFileSync(join(ui, "app.webmanifest"), JSON.stringify({ name: "HIC", short_name: "HIC", display: "standalone" }));
+    const s = new Site({ ui_dir: ui });
+    const boss = s.as("Boss", "admin");
+    const set = async (v: unknown) => { const r = await boss.patch("/api/admin/settings", { appName: v }); return r.status === 200 ? r.body.settings.appName.value : r.body.error.field; };
+    // (As somebody who isn't signed in: the browser asks for the manifest without a cookie.)
+    const seen = async (x: Site) => {
+      const get = (p: string) => fetch(`http://127.0.0.1:${x.server.port}${p}`);
+      const m = await get("/app.webmanifest"), page = await (await get("/c/abc")).text();
+      return [((await m.json()) as any).name, /title" content="([^"]*)"/.exec(page)![1], ((await (await get("/api/session")).json()) as any).product, m.headers.get("content-type")];
+    };
+    const type = "application/manifest+json";
+    expect(await seen(s)).toEqual(["HIC", "HIC", "HIC", type]);
+    for (const v of ["", "  ", "\u200b", 5, true, "x".repeat(41)]) expect(await set(v)).toBe("appName");
+    expect(await set(" chat.\n example.com ")).toBe("chat. example.com");
+    expect(await set("chat.example.com")).toBe("chat.example.com");
+    expect(await seen(s)).toEqual(["chat.example.com", "chat.example.com", "chat.example.com", type]);
+    await s.stop();
+    const again = new Site({ ui_dir: ui }, s.dir);
+    expect((await seen(again))[0]).toBe("chat.example.com");
+    const other = again.as("Other", "admin");
+    expect((await other.patch("/api/admin/settings", { appName: '"><script>$&' })).status).toBe(200);
+    expect((await seen(again)).slice(0, 2)).toEqual(['"><script>$&', "&quot;&gt;&lt;script&gt;$&amp;"]);
+    expect((await other.patch("/api/admin/settings", { appName: null })).body.settings.appName).toEqual({ value: "HIC", first: "HIC", max: 40 });
+  });
+
   test("the slice length: from the config until an admin sets it, kept over a restart", async () => {
     const s = new Site();
     const boss = s.as("Boss", "admin");
