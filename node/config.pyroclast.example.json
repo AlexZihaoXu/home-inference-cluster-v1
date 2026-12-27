@@ -1,0 +1,85 @@
+{
+  "node": { "name": "gpu-node-1" },
+  "listen": { "address": "127.0.0.1", "port": 8090, "tls_cert": "", "tls_key": "" },
+  "allowed_sources": [],
+  "keys": [
+    { "name": "webui-inference", "role": "inference", "sha256": "REPLACE_WITH_OUTPUT_OF_node_keygen_0000000000000000000000000000" },
+    { "name": "webui-admin", "role": "admin", "sha256": "REPLACE_WITH_OUTPUT_OF_node_keygen_0000000000000000000000000000" }
+  ],
+  "limits": {
+    "max_body_mib": 32,
+    "max_queue": 16,
+    "queue_timeout_s": 300,
+    "request_timeout_s": 3600,
+    "keepalive_s": 5,
+    "drain_timeout_s": 120
+  },
+  "threads": { "max_mib": 256, "ttl_s": 600 },
+  "engine": {
+    "adapter": "pyroclast",
+    "binary": "/opt/pyroclast/pyroclast",
+    "env": {
+      "PYROCLAST_HIP": "/opt/rocm/lib/libamdhip64.so.7",
+      "LD_LIBRARY_PATH": "/opt/rocm/lib",
+      "PYROCLAST_PYTHON": "/opt/pyroclast/python/bin/python3"
+    },
+    "internal_port": 18080,
+    "draft_dir": "/models/NemoChonk-MTP",
+    "ckpt_dir": "/var/lib/inference-node/chats-pyroclast",
+    "other_ckpt_dir": "/var/lib/inference-node/ckpt",
+    "work_dir": "",
+    "autostart": true,
+    "start_timeout_s": 600,
+    "stop_timeout_s": 30,
+    "settings": {
+      "ctx": 131072,
+      "slots": 4,
+      "kv": "int8",
+      "chunk": 16384,
+      "draft": true,
+      "guess": 3,
+      "swaps": 16,
+      "cpu_threads": 8,
+      "vram_reserve_gb": 1.5,
+      "ram_gb": 38,
+      "park_gb": 0,
+      "ssd": "off",
+      "ckpt": true,
+      "ckpt_pool_gb": 64,
+      "ckpt_min_free_gb": 20,
+      "ckpt_nobody": true
+    }
+  },
+  "models": [
+    {
+      "id": "nemochonk-nano-95b-a7b_mxfp4",
+      "weights": "/models/NemoChonk-Nano-95B-A7B-MXFP4_MOE/Nano-95B-A7B-DERISKED-MXFP4_MOE-00001-of-00002.gguf",
+      "mmproj": "",
+      "capabilities": { "tools": true },
+      "defaults": { "temperature": 1.0, "top_p": 1.0, "min_p": 0.005, "top_k": 0, "max_tokens": 16384, "reasoning_effort": "low" },
+      "thinking_levels": { "none": "none", "low": "low", "high": "high", "xhigh": "max" }
+    }
+  ],
+  "watchdog": {
+    "enabled": true,
+    "interval_ms": 500,
+    "min_ram_gib": 2.5,
+    "floor_ram_gib": 1.2,
+    "max_swap_growth_gib": 2.0,
+    "max_edge_c": 95,
+    "max_hotspot_c": 108,
+    "warn_vram_c": 94,
+    "max_vram_c": 99,
+    "min_disk_gib": 15,
+    "gpu_pci": ""
+  },
+  "web": {
+    "enabled": false,
+    "fetcher_url": "http://127.0.0.2:8095",
+    "fetcher_secret_file": "/etc/inference-node/webfetch.secret",
+    "max_concurrent": 4,
+    "timeout_s": 30
+  },
+  "state_dir": "/var/lib/inference-node/pyroclast",
+  "log": { "level": "info" }
+}

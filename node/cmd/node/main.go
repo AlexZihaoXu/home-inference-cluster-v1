@@ -37,6 +37,7 @@ import (
 	"github.com/AlexZihaoXu/inference-v1/node/internal/engine/strata"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/logbuf"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/models"
+	"github.com/AlexZihaoXu/inference-v1/node/internal/saved"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/server"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/stats"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/threads"
@@ -193,6 +194,7 @@ func serve(args []string) error {
 	} else {
 		go n.Watchdog.Run(stop)
 	}
+	emptyUnused(cfg, log)
 	if cfg.Engine.Autostart && !cfg.ProxyOnly() {
 		if err := n.Engine.Start(); err != nil {
 			log.Error("autostart failed", "error", err.Error())
@@ -236,6 +238,23 @@ func serve(args []string) error {
 	defer cancel()
 	_ = srv.Shutdown(ctx)
 	return nil
+}
+
+// emptyUnused removes the conversations that the engine that isn't in use has saved: a deletion doesn't reach them any
+// more. The log has only counts and bytes. When it can't be done, the node says so and goes on.
+func emptyUnused(cfg *config.Config, log *slog.Logger) {
+	dir := cfg.OtherCkptPath()
+	if dir == "" || cfg.ProxyOnly() {
+		return
+	}
+	name := cfg.UnusedEngine()
+	r, err := saved.Empty(name, dir, cfg.CkptPath())
+	if err != nil {
+		log.Error("conversations saved by the engine that is not in use could NOT all be removed; deleting a conversation does not reach them (engine.other_ckpt_dir)",
+			"engine", name, "error", err.Error(), "files_removed", r.Files, "bytes_removed", r.Bytes, "other_files", r.Other)
+	} else if r.Files > 0 || r.Other > 0 {
+		log.Info("conversations saved by the engine that is not in use were removed", "engine", name, "files_removed", r.Files, "bytes_removed", r.Bytes, "other_files", r.Other)
+	}
 }
 
 // Node is the wired-up node, also used by tests.
@@ -290,6 +309,7 @@ func buildEngine(cfg *config.Config, versionProbe bool) (engine.Adapter, *config
 	if e := cfg.Engine; e.Adapter == "pyroclast" {
 		ad = pyroclast.New(pyroclast.Options{
 			Binary: e.Binary, Env: e.Env, WorkDir: e.WorkDir, Port: e.InternalPort, DraftDir: e.DraftDir,
+			CkptDir: e.CkptDir, MinDiskGiB: cfg.Watchdog.MinDiskGiB,
 			ModelID: ms[0].ID, Weights: ms[0].Weights, Mmproj: ms[0].Mmproj, VersionProbe: versionProbe,
 		})
 	} else {

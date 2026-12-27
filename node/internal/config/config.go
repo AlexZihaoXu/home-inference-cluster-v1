@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/AlexZihaoXu/inference-v1/node/internal/saved"
 )
 
 // Config is the whole configuration file.
@@ -102,17 +104,19 @@ type ThreadsConfig struct {
 // EngineConfig selects the adapter. Paths live here, not in the admin settings, so the API can never point the
 // engine at another program or folder.
 type EngineConfig struct {
-	Adapter       string            `json:"adapter"`
-	Binary        string            `json:"binary"`
-	Env           map[string]string `json:"env"` // fixed environment for the engine, e.g. LD_LIBRARY_PATH
-	InternalPort  int               `json:"internal_port"`
-	CkptDir       string            `json:"ckpt_dir"`  // strata only
-	DraftDir      string            `json:"draft_dir"` // pyroclast only: the folder of the draft head
-	WorkDir       string            `json:"work_dir"`
-	Autostart     bool              `json:"autostart"`
-	StartTimeoutS int               `json:"start_timeout_s"`
-	StopTimeoutS  int               `json:"stop_timeout_s"`
-	Settings      map[string]any    `json:"settings"`
+	Adapter      string            `json:"adapter"`
+	Binary       string            `json:"binary"`
+	Env          map[string]string `json:"env"` // fixed environment for the engine, e.g. LD_LIBRARY_PATH
+	InternalPort int               `json:"internal_port"`
+	CkptDir      string            `json:"ckpt_dir"` // where the engine keeps conversations; each engine needs a folder of its own
+	// OtherCkptDir is the folder of the engine that isn't in use: what that one saved there is removed at every start.
+	OtherCkptDir  string         `json:"other_ckpt_dir"`
+	DraftDir      string         `json:"draft_dir"` // pyroclast only: the folder of the draft head
+	WorkDir       string         `json:"work_dir"`
+	Autostart     bool           `json:"autostart"`
+	StartTimeoutS int            `json:"start_timeout_s"`
+	StopTimeoutS  int            `json:"stop_timeout_s"` // not given: 15, for pyroclast 30
+	Settings      map[string]any `json:"settings"`
 }
 
 type ModelConfig struct {
@@ -160,6 +164,9 @@ type LogConfig struct {
 	Level string `json:"level"`
 }
 
+// unset stands for a stop_timeout_s that the file doesn't give.
+const unset = -1
+
 var envName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
 
 // Defaults returns a configuration with every optional field filled.
@@ -193,10 +200,17 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	c := Defaults()
+	c.Engine.StopTimeoutS = unset
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if c.Engine.StopTimeoutS == unset {
+		c.Engine.StopTimeoutS = Defaults().Engine.StopTimeoutS
+		if c.Engine.Adapter == "pyroclast" {
+			c.Engine.StopTimeoutS = 30 // it saves for up to 10 s, after the part of a prompt that it is reading
+		}
 	}
 	abs, _ := filepath.Abs(path)
 	c.Path = abs
@@ -295,8 +309,12 @@ func (c *Config) Check() error {
 			bad("engine.draft_dir: only for the pyroclast adapter")
 		}
 	case "pyroclast":
-		if e.CkptDir != "" {
-			bad("engine.ckpt_dir: the pyroclast adapter has no checkpoints on disk; leave it out")
+		if e.CkptDir == "auto" {
+			bad("engine.ckpt_dir: pyroclast has no folder of its own accord; give an absolute path, or leave it out")
+		} else if e.CkptDir != "" {
+			if err := saved.CheckPath(e.CkptDir); err != nil { // the engine makes it private
+				bad("engine.ckpt_dir: %v", err)
+			}
 		}
 	default:
 		bad("engine.adapter: %q is not supported (supported: strata, pyroclast, or none for a proxy-only node)", e.Adapter)
@@ -316,6 +334,7 @@ func (c *Config) Check() error {
 	if e.CkptDir != "" && e.CkptDir != "auto" && !filepath.IsAbs(e.CkptDir) {
 		bad("engine.ckpt_dir: empty, auto, or an absolute path")
 	}
+	c.checkOther(bad)
 	for k, v := range e.Env {
 		if !envName.MatchString(k) || strings.HasPrefix(k, "STRATA_") || strings.ContainsRune(v, 0) {
 			bad("engine.env: %q is not allowed (STRATA_* switches are settings)", k)
@@ -405,14 +424,56 @@ func (c *Config) checkWeb(bad func(string, ...any)) {
 	}
 }
 
-// CkptPath resolves the engine's checkpoint folder ("auto" is the engine's own default under $HOME).
-func (c *Config) CkptPath() string {
-	switch c.Engine.CkptDir {
+// checkOther checks the folder that is emptied at every start.
+func (c *Config) checkOther(bad func(string, ...any)) {
+	e, dir := c.Engine, c.OtherCkptPath()
+	if dir == "" {
+		return
+	}
+	if e.OtherCkptDir == "auto" && e.Adapter != "pyroclast" {
+		bad("engine.other_ckpt_dir: auto is strata's own folder; pyroclast's needs an absolute path")
+		return
+	}
+	if err := saved.CheckPath(dir); err != nil {
+		bad("engine.other_ckpt_dir: %v", err)
+		return
+	}
+	if used := c.CkptPath(); used != "" && (saved.Within(used, dir) || saved.Within(dir, used)) {
+		bad("engine.other_ckpt_dir: each engine needs a folder of its own; this one and engine.ckpt_dir are the same, or one lies in the other")
+	}
+	files := []string{c.StateDir, c.Path, e.Binary, e.DraftDir}
+	for _, m := range c.Models {
+		files = append(files, m.Weights, m.Mmproj)
+	}
+	for _, f := range files {
+		if f != "" && saved.Within(f, dir) {
+			bad("engine.other_ckpt_dir: it contains something that the node or the engine needs")
+			return
+		}
+	}
+}
+
+// UnusedEngine is the engine that OtherCkptDir belongs to.
+func (c *Config) UnusedEngine() string {
+	if c.Engine.Adapter == "pyroclast" {
+		return "strata"
+	}
+	return "pyroclast"
+}
+
+// CkptPath resolves the engine's checkpoint folder ("auto" is strata's own default under $HOME).
+func (c *Config) CkptPath() string { return resolve(c.Engine.CkptDir) }
+
+// OtherCkptPath does the same for the folder of the engine that isn't in use.
+func (c *Config) OtherCkptPath() string { return resolve(c.Engine.OtherCkptDir) }
+
+func resolve(dir string) string {
+	switch dir {
 	case "":
 		return ""
 	case "auto":
 		home, _ := os.UserHomeDir()
 		return filepath.Join(home, ".cache", "nemochonk-ckpt")
 	}
-	return c.Engine.CkptDir
+	return dir
 }

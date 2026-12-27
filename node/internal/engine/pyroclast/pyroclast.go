@@ -4,6 +4,7 @@ package pyroclast
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -19,7 +20,9 @@ type Options struct {
 	Env          map[string]string
 	WorkDir      string
 	Port         int
-	DraftDir     string // the draft head's folder; "" = guessing ahead isn't allowed
+	CkptDir      string  // where conversations are saved; "" = not allowed
+	MinDiskGiB   float64 // watchdog disk limit: the engine must stop saving before it
+	DraftDir     string  // the draft head's folder; "" = guessing ahead isn't allowed
 	ModelID      string
 	Weights      string
 	Mmproj       string // vision projector GGUF; "" = no images
@@ -50,7 +53,7 @@ func (a *Adapter) Name() string { return "pyroclast" }
 var schema = engine.Schema{
 	{Name: "ctx", Type: "integer", Min: 4096, Max: 1048576, Default: 131072, Description: "The longest conversation, tokens; the slots share the memory (--ctx)"},
 	{Name: "slots", Type: "integer", Min: 1, Max: 8, Default: 4, Description: "Requests served at once (--slots)"},
-	{Name: "kv", Type: "string", Enum: []string{"f16", "int8", "k6v4", "q4_0"}, Default: "f16", Description: "KV cache format; only f16 lets several write in one pass (--kv)"},
+	{Name: "kv", Type: "string", Enum: []string{"f16", "int8", "k6v4", "q4_0"}, Default: "int8", Description: "KV cache format; with f16 and int8 several write in one pass, with the others they take turns (--kv)"},
 	{Name: "chunk", Type: "integer", Min: 256, Max: 16384, Default: 16384, Description: "Prefill chunk, tokens (--chunk)"},
 	{Name: "draft", Type: "boolean", Default: true, Description: "Guess ahead with the draft head (--draft, folder set in the config file)"},
 	{Name: "guess", Type: "integer", Min: 0, Max: 3, Default: 3, Description: "Tokens guessed for each pass; 0 = off (--guess)"},
@@ -60,16 +63,31 @@ var schema = engine.Schema{
 	{Name: "ram_gb", Type: "integer", Min: 0, Max: 1024, Default: 38, Description: "RAM it may use, GiB; 0 = what is free at the start (--ram)"},
 	{Name: "park_gb", Type: "integer", Min: 0, Max: 1024, Default: 0, Description: "RAM for conversations that are set aside, GiB (--park)"},
 	{Name: "ssd", Type: "string", Enum: []string{"auto", "on", "off"}, Default: "off", Description: "Whether the rarest experts may stay on the SSD (--ssd)"},
+	{Name: "ckpt", Type: "boolean", Default: true, Description: "Save conversations to disk (--chats-dir, folder set in the config file); off also removes what was saved"},
+	{Name: "ckpt_pool_gb", Type: "integer", Min: 1, Max: 4096, Default: 64, Description: "Disk used by conversations, GiB (--chats-gb)"},
+	{Name: "ckpt_min_free_gb", Type: "integer", Min: 0, Max: 4096, Default: 20, Description: "Free disk that saving never goes below, GiB (--chats-free-gb)"},
+	{Name: "ckpt_nobody", Type: "boolean", Default: true, Description: "Also save requests that name no conversation, until they are pushed out; they can't be deleted one by one (--chats-nobody)"},
 }
 
 func (a *Adapter) Schema() engine.Schema { return schema }
 
 func (a *Adapter) Check(s map[string]any) []engine.FieldError {
+	var errs []engine.FieldError
 	if engine.Bool(s, "draft") && a.opt.DraftDir == "" {
-		return []engine.FieldError{{Field: "draft", Message: "no draft head in the config file (engine.draft_dir)"}}
+		errs = append(errs, engine.FieldError{Field: "draft", Message: "no draft head in the config file (engine.draft_dir)"})
 	}
-	return nil
+	if engine.Bool(s, "ckpt") && a.opt.CkptDir == "" {
+		errs = append(errs, engine.FieldError{Field: "ckpt", Message: "no folder for conversations in the config file (engine.ckpt_dir)"})
+	}
+	if engine.Bool(s, "ckpt") && float64(engine.Int(s, "ckpt_min_free_gb")) <= a.opt.MinDiskGiB {
+		errs = append(errs, engine.FieldError{Field: "ckpt_min_free_gb",
+			Message: fmt.Sprintf("must be above the watchdog disk limit (%g GiB), or the watchdog stops the engine first", a.opt.MinDiskGiB)})
+	}
+	return errs
 }
+
+// gb turns GiB into the engine's GB of 10^9 bytes.
+func gb(gib int) string { return strconv.FormatFloat(float64(gib)*(1<<30)/1e9, 'f', -1, 64) }
 
 func (a *Adapter) Capacity(s map[string]any) (int, int) {
 	return engine.Int(s, "slots"), engine.Int(s, "ctx")
@@ -106,6 +124,20 @@ func (a *Adapter) Launch(s map[string]any) (engine.Launch, error) {
 	}
 	if engine.Int(s, "ram_gb") > 0 {
 		args = append(args, "--ram", num("ram_gb"))
+	}
+	if engine.Bool(s, "ckpt") {
+		if a.opt.CkptDir == "" {
+			return engine.Launch{}, errors.New("saving conversations is on but engine.ckpt_dir is not set")
+		}
+		nobody := "off"
+		if engine.Bool(s, "ckpt_nobody") {
+			nobody = "on"
+		}
+		args = append(args, "--chats-dir", a.opt.CkptDir, "--chats-gb", gb(engine.Int(s, "ckpt_pool_gb")),
+			"--chats-free-gb", gb(engine.Int(s, "ckpt_min_free_gb")), "--chats-nobody", nobody)
+	} else if a.opt.CkptDir != "" {
+		// Without the folder the engine would say "deleted" and leave what was saved before. With no room it removes all of it.
+		args = append(args, "--chats-dir", a.opt.CkptDir, "--chats-gb", "0")
 	}
 	env := []string{"PATH=/usr/local/bin:/usr/bin:/bin", "PYTHONSAFEPATH=1"} // it opens pictures with Python
 	if home, err := os.UserHomeDir(); err == nil {

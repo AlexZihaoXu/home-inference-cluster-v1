@@ -12,10 +12,10 @@ import (
 // The other engine, through the same node: how it is started, a reply, a wait that is told, and forgetting.
 func TestPyroclast(t *testing.T) {
 	h := newHarness(t, opts{cfgHook: func(c *config.Config) {
-		c.Engine.Adapter, c.Engine.CkptDir, c.Engine.DraftDir = "pyroclast", "", "/models/head"
+		c.Engine.Adapter, c.Engine.DraftDir = "pyroclast", "/models/head"
 	}})
 	argv, _ := os.ReadFile(filepath.Join(h.rec, "argv.json"))
-	if !strings.HasPrefix(string(argv), `["serve","--model",`) || !strings.Contains(string(argv), `"--draft","/models/head"`) {
+	if !strings.HasPrefix(string(argv), `["serve","--model",`) || !strings.Contains(string(argv), `"--draft","/models/head"`) || !strings.Contains(string(argv), `"--chats-dir"`) {
 		t.Fatal(string(argv))
 	}
 	_, info := h.do("GET", "/v1/node/info", h.inf, nil)
