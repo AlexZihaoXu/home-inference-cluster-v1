@@ -106,10 +106,10 @@ globalThis.THREE = {
 };
 
 // ---- capturing the mouse ----
-// The frame's sandbox doesn't let a page capture the mouse, so a first-person game would wait forever for the capture
-// to begin. Here it begins in name only: the page is told so, the pointer is hidden, and near an edge the view goes on
-// turning, because the pointer can't go on. Escape ends it, as usual.
-if (self !== top && self.origin === "null") {
+// With a mouse the browser does it. Without one (a phone) it refuses, and a first-person game would wait forever for the
+// capture to begin. There it begins in name only: the page is told so, and near an edge the view goes on turning. Escape
+// ends it, as usual.
+if (self !== top && self.origin === "null" && !(Element.prototype.requestPointerLock && matchMedia("(any-pointer: fine)").matches)) {
   const EDGE = 40;
   const STEP = 9;
   const hide = document.createElement("style");

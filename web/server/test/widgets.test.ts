@@ -150,7 +150,7 @@ describe("in the app", () => {
     expect((await fetch(`${base}/widget-frame`)).headers.get("content-security-policy")).not.toContain(nonce);
     expect(r.headers.get("cache-control")).toBe("no-store");
     const d = new Map(csp.split("; ").map((x) => [x.split(" ")[0]!, x.split(" ").slice(1).join(" ")]));
-    expect(d.get("sandbox")).toBe("allow-scripts");
+    expect(d.get("sandbox")).toBe("allow-scripts allow-pointer-lock");
     expect(d.get("default-src")).toBe("'none'");
     expect(d.get("connect-src")).toBe("'none'");
     expect(d.get("frame-ancestors")).toBe("'self'");
@@ -176,7 +176,7 @@ describe("in the app", () => {
     expect(r.headers.get("access-control-allow-origin")).toBe(null); // so the frame, which has no origin, can't read it
     expect(r.headers.get("content-security-policy")).toContain("script-src 'self';");
     // The frame's lock, word for word: a change here needs a new look at the attacks (INF-5).
-    expect(frameCsp("N")).toBe("sandbox allow-scripts; default-src 'none'; script-src 'nonce-N'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
+    expect(frameCsp("N")).toBe("sandbox allow-scripts allow-pointer-lock; default-src 'none'; script-src 'nonce-N'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
     expect(FRAME_INLINE_ONLY).toBe("script-src 'unsafe-inline'");
   });
   test("another site's Host doesn't get the frame page either", async () => {

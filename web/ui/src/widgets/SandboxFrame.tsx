@@ -2,7 +2,8 @@
 //
 // The frame loads /widget-frame, a fixed page from our server whose own CSP allows inline code and
 // nothing from any network, and whose sandbox gives it no origin: it can't read this page, its storage
-// or cookies, open windows, submit forms or navigate the tab. This page's CSP (frame-src 'self') keeps
+// or cookies, open windows, submit forms or navigate the tab. It may capture the mouse, for games: only after a click,
+// and the browser itself says so and ends it with Escape. This page's CSP (frame-src 'self') keeps
 // the frame from going anywhere else. The HTML goes in by message; only the few messages in
 // frame-protocol.ts come out. A frame that stops answering is taken away. When the HTML uses Three.js, the library's
 // text goes in with it (three/).
@@ -180,7 +181,7 @@ export function SandboxFrame({ html, id, title, page = false, className, style, 
       ref={frame}
       src="/widget-frame"
       title={title}
-      sandbox="allow-scripts"
+      sandbox="allow-scripts allow-pointer-lock"
       referrerPolicy="no-referrer"
       allow=""
       className={cn("wg-iframe", shown && "wg-iframe-shown", className)}

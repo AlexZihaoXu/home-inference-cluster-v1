@@ -11,12 +11,15 @@
 // Three.js (ui/src/three/): the frame can't load it either. Our page sends its text along in the first message (`lib`),
 // and it runs like one of the app's own scripts, before them.
 //
+// Capturing the mouse (allow-pointer-lock) is the one thing the sandbox lets it do besides running scripts: a first-person game
+// can't be played without. It gives the page nothing but movements over itself, begins only after a click, and Escape ends it.
+//
 // Two policies, and everything must pass both: a module that a script with the nonce imports has the
 // nonce as well, from any address. The second policy knows no nonce and no address, only inline code.
 
 export const FRAME_INLINE_ONLY = "script-src 'unsafe-inline'";
 export const frameCsp = (nonce: string) => [
-  "sandbox allow-scripts",
+  "sandbox allow-scripts allow-pointer-lock",
   "default-src 'none'",
   `script-src 'nonce-${nonce}'`,
   "style-src 'unsafe-inline'",
