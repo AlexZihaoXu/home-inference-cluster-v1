@@ -6,7 +6,7 @@ Send, stop, edit, branch, effort, search, incognito, its questions, location, re
 - **Enter** sends, Shift+Enter makes a new line. On a phone Enter makes a new line and the button sends. Pasted text of 10,000 characters or more becomes a file. There are no other keyboard shortcuts.
 - **Stop** takes the place of the send button while an answer is written. What was written stays. Nothing new can be sent there before it ends.
 - An answer goes on when the page is closed; no notification comes when it's done (those are only for pi). A person can have 5 answers written at once, one in each chat.
-- **Effort** (beside the message box) is how long the model thinks first: from Instant over Low and High to Max, as far as the model has them. More is slower. A new chat starts at Low, if there is one; each chat keeps its own.
+- **Effort** (beside the message box) is how long the model thinks first: from Instant over Minimal, Low and High to Max, as far as the model has them. More is slower. A new chat starts at Low, if there is one; each chat keeps its own.
 - **How it answers** follows what is asked: "teach me" and homework get a lesson, one step and one task at a time ("just tell me" gets the result); "write" gets a text that can be sent; "look into" gets several sources. Saying what one wants, and how long, always counts more.
 - The model is the same for everyone; an admin chooses it. Its name is in Settings, General. It knows the date and time, in the zone of Settings, Account, or else the device's.
 - HIC's buttons and texts are in English only. Messages can be in other languages.

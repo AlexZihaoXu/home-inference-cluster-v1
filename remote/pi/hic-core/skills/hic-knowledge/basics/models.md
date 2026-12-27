@@ -28,13 +28,15 @@ These are the levels of NemoChonk Nano. Another model may have others.
 | Web chat ("Effort", beside the message box) | pi | API (`reasoning_effort`) | Good for |
 |---|---|---|---|
 | Instant | `off` | `none` | quick facts, rewriting |
+| Minimal, if the model has it | `minimal` | `minimal` | small questions and simple steps, with a short wait |
 | Low (a new chat begins with it) | `low` | `low` | everyday questions |
 | High | `high` | `high` | code, planning, math |
 | Max | `max` | `xhigh` or `max` | the hardest problems, slowest |
 
+- **Minimal** thinks as on Low, but stops at a limit, at first about 1,000 tokens for each step. The model is told on the way how much is used, and these notes are part of its thinking: "My thinking budget is almost used up" is no error. Not every server offers Minimal. If it's missing in the web chat, the model there has none; in pi, run the setup command again first.
 - The web chat remembers the effort for each chat, in this browser.
 - On the Code page, `/thinking high` changes pi's level.
-- In the API, a level the model doesn't have becomes the nearest one: `medium` becomes `high`, `minimal` becomes `low`. Without the field, the model's default counts (`default_reasoning_effort` in `/v1/models`).
+- In the API, a level the model doesn't have becomes the nearest one: `medium` becomes `high`, and `minimal` becomes `low` where there is no Minimal. Without the field, the model's default counts (`default_reasoning_effort` in `/v1/models`).
 - Thinking counts as output, so more effort means a longer wait and more tokens.
 
 ## Limits

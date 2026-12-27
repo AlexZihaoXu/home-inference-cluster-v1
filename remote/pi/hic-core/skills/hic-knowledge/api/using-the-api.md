@@ -50,7 +50,7 @@ Programs get the bare model: no system prompt, web search, Python, files or widg
 ## Thinking, tools, pictures
 
 - **Thinking** comes in `reasoning_content`, the answer in `content`. Both count towards `max_completion_tokens` (65,536 unless set up differently, or the context if that is less). With a small number the answer can be empty, with `finish_reason: "length"`.
-- `reasoning_effort`: `none` (thinking off), `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. A level that the model lacks becomes the nearest one.
+- `reasoning_effort`: `none` (thinking off), `minimal` (thinks up to a limit), `low`, `medium`, `high`, `xhigh` or `max`. A level that the model lacks becomes the nearest one: `minimal` is then `low`. `reasoning_efforts` in `/v1/models` names those it has.
 - **Tools:** functions only, at most 512. The program runs them itself and sends the result as a `tool` message with its `tool_call_id`.
 - **Pictures:** only if the model has `images: true`, only in `user` messages, as `image_url` with `data:image/png;base64,...`. PNG, JPEG, GIF, BMP. Links aren't opened.
 

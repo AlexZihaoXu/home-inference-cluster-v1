@@ -115,7 +115,7 @@ search, files or widgets of ours.
 | `temperature`, `top_p`, `seed`, `stop` | as with OpenAI; `stop` up to 4 texts. Best left out: each model has the values its makers recommend |
 | `min_p`, `top_k` | not OpenAI's; in the Python client through `extra_body` |
 | `tools`, `tool_choice` | functions |
-| `reasoning_effort` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` (or `max`); one the model doesn't have becomes the nearest. Also `reasoning.effort`, `reasoning.enabled`, `chat_template_kwargs.reasoning_effort`, `chat_template_kwargs.enable_thinking` and `enable_thinking`, for programs that use those |
+| `reasoning_effort` | `none`, `minimal` (thinks only a little, up to a limit), `low`, `medium`, `high`, `xhigh` (or `max`); one the model doesn't have becomes the nearest, so without a `minimal` it's `low`. `reasoning_efforts` says which it has. Also `reasoning.effort`, `reasoning.enabled`, `chat_template_kwargs.reasoning_effort`, `chat_template_kwargs.enable_thinking` and `enable_thinking`, for programs that use those |
 | `response_format` | passed on to the engine. The current one only does `{"type": "text"}` and refuses the others |
 | `thread` | not OpenAI's: [Sending only what's new](#10-sending-only-whats-new) |
 

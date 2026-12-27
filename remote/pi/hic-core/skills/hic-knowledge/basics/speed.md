@@ -35,7 +35,7 @@ In pi they are at the right end of the first line below the editor, also without
 
 | Cause | How to notice | What helps |
 |---|---|---|
-| It thinks for long | thinking runs on, no answer yet | less effort: Low or Instant in the web chat, `low` or `off` in pi |
+| It thinks for long | thinking runs on, no answer yet | less effort: Low, Minimal (if it's there) or Instant in the web chat, `low`, `minimal` or `off` in pi |
 | Others are writing | `(time slicing)`, red bars, "Waiting for its turn…" | try later |
 | Your own subagents in pi | 3 work at once unless changed, at most 8 | fewer at once: `/hic subagents 2` |
 | It reads much first | "Reading…", long time to the first token | see below |
