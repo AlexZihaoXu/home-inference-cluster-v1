@@ -126,6 +126,20 @@ type ModelConfig struct {
 	Capabilities   Capabilities      `json:"capabilities"`
 	Defaults       ModelDefaults     `json:"defaults"`
 	ThinkingLevels map[string]string `json:"thinking_levels"`
+	// ThinkingBudgets: for levels of ThinkingLevels, how much the model may think in one request. Checked in models.FromConfig.
+	ThinkingBudgets map[string]ThinkingBudget `json:"thinking_budgets"`
+}
+
+type ThinkingBudget struct {
+	Tokens int            `json:"tokens"`
+	Notes  []ThinkingNote `json:"notes"`
+}
+
+// ThinkingNote is written into the thinking by the engine. Its place is a share of the budget, so another budget needs no
+// other places.
+type ThinkingNote struct {
+	AtPercent int    `json:"at_percent"` // 0: the first thing; 100: the last, when the budget is used
+	Text      string `json:"text"`
 }
 
 type Capabilities struct {
@@ -355,6 +369,9 @@ func (c *Config) Check() error {
 		ids[m.ID] = true
 		if m.Weights == "" || !filepath.IsAbs(m.Weights) {
 			bad("models[%d].weights: must be an absolute path", i)
+		}
+		if len(m.ThinkingBudgets) > 0 && e.Adapter == "strata" {
+			bad("models[%d].thinking_budgets: the strata engine has no budget for thinking and would ignore it; remove it, and the levels that need it from thinking_levels", i)
 		}
 		if m.Mmproj != "" && !filepath.IsAbs(m.Mmproj) {
 			bad("models[%d].mmproj: must be an absolute path, or empty for a model without images", i)

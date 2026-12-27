@@ -26,6 +26,7 @@ import (
 
 	"github.com/AlexZihaoXu/inference-v1/node/internal/engine"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/models"
+	"github.com/AlexZihaoXu/inference-v1/node/internal/thinking"
 )
 
 // Options are the fixed parts from the configuration file (never from the API).
@@ -301,6 +302,8 @@ type engineReq struct {
 	ToolChoice     json.RawMessage `json:"tool_choice,omitempty"`
 	ResponseFormat json.RawMessage `json:"response_format,omitempty"`
 	Effort         string          `json:"reasoning_effort,omitempty"`
+	Budget         int             `json:"reasoning_budget_tokens,omitempty"` // this and the notes: pyroclast only
+	Notes          []thinking.Note `json:"reasoning_notes,omitempty"`
 	PauseAfter     int             `json:"pause_after,omitempty"`
 	SayWaiting     bool            `json:"say_waiting,omitempty"` // only for slots of different sizes
 	Keep           *keep           `json:"keep,omitempty"`
@@ -405,6 +408,7 @@ func (a *Adapter) Chat(ctx context.Context, r *engine.ChatRequest, emit func(eng
 		Model: r.Model, Stream: true, MaxTokens: r.MaxTokens,
 		Temperature: r.Temperature, TopP: r.TopP, MinP: r.MinP, TopK: r.TopK, Seed: r.Seed, Stop: r.Stop,
 		Tools: r.Tools, ToolChoice: r.ToolChoice, ResponseFormat: r.ResponseFormat, Effort: r.Effort,
+		Budget: r.Budget.Tokens, Notes: r.Budget.Notes,
 		PauseAfter: r.PauseAfter, SayWaiting: a.sized.Load(),
 	}
 	if r.Keep != "" && a.forgets.Load() {

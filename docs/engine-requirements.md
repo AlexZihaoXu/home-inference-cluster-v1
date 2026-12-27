@@ -156,6 +156,15 @@ it can't assign when it starts.
 - The level is set for each request, in `reasoning_effort`. The words are the model's own: `thinking_levels` in the node's
   configuration translates (`"xhigh": "max"`).
 - `none` really turns thinking off, for models that can. Titles and other short work use it.
+- **A budget** (good to have) limits the thinking of one request, and notes tell the model how much of it is used:
+  `"reasoning_budget_tokens": 1024, "reasoning_notes": [{"at": 0, "text": "…"}, {"at": 922, "text": "…"}, {"at": 1024, "text": "…"}]`.
+  - `at` counts tokens of thinking, ascending. The engine writes the text into the thinking there, as if the model had
+    written it: at the end of a line, or after a few tokens at the latest. It's streamed as `reasoning_content` like the rest.
+  - The note at the budget is the closing sentence: after it the thinking ends and the answer or tool call begins. Without one,
+    thinking just ends there. Thinking that ends sooner gets no more notes.
+  - It works together with `pause_after`, tools and guessing ahead. The fields are only sent for a level that has a budget in
+    [the node's configuration](node-api.md#levels-with-a-budget). An engine without them is fine, but its adapter has to refuse
+    that setting, or a limit would be promised that isn't there.
 - Earlier thinking in the messages is put into the prompt the way the model was trained for.
 
 ## Tool calls
@@ -221,6 +230,7 @@ Try these on the real card, with [the watchdog](node-api.md#9-watchdog) running:
 | Close the connection in the middle of a reply | the slot is free at once |
 | Delete a chat while it's written and saved, then look in the folder and in the memory of the process | its request ends with `conversation_deleted`, and nothing of it is found |
 | Kill it with SIGKILL while it saves, then start it | it starts, and answers as before |
+| A long problem with a budget and notes, once in one go and once with `pause_after: 100` | each note is there once, in its place; thinking ends at the budget, and an answer or a tool call follows |
 | All slots full, a picture, for an hour | RAM stays level and above the watchdog's limit |
 | The same tasks as with the engine before | no fewer are solved |
 

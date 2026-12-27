@@ -82,6 +82,19 @@ func TestOtherFolder(t *testing.T) {
 	}
 }
 
+// An engine that would ignore a budget doesn't get one.
+func TestThinkingBudgetNeedsPyroclast(t *testing.T) {
+	for adapter, ok := range map[string]bool{"pyroclast": true, "strata": false} {
+		cfg := Defaults()
+		cfg.Keys = []KeyConfig{{Name: "k", Role: "admin", SHA256: strings.Repeat("ab", 32)}}
+		cfg.Engine.Adapter, cfg.Engine.Binary = adapter, "/opt/engine"
+		cfg.Models = []ModelConfig{{ID: "m", Weights: "/m/w.gguf", ThinkingBudgets: map[string]ThinkingBudget{"minimal": {Tokens: 1024}}}}
+		if err := cfg.Check(); (err == nil) != ok || err != nil && !strings.Contains(err.Error(), "models[0].thinking_budgets") {
+			t.Errorf("%s: %v", adapter, err)
+		}
+	}
+}
+
 func TestStopTimeout(t *testing.T) {
 	for _, c := range []struct {
 		engine string

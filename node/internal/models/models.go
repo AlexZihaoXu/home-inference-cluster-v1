@@ -5,12 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/AlexZihaoXu/inference-v1/node/internal/config"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/thinking"
@@ -46,6 +48,9 @@ func FromConfig(c config.ModelConfig) (*Model, error) {
 	if err != nil {
 		return nil, fmt.Errorf("model %s: %w", c.ID, err)
 	}
+	if tm.Budgets, err = budgets(c.ThinkingBudgets, tm); err != nil {
+		return nil, fmt.Errorf("model %s: thinking_budgets: %w", c.ID, err)
+	}
 	d := c.Defaults
 	if d.MaxTokens < 1 {
 		return nil, fmt.Errorf("model %s: defaults.max_tokens must be at least 1", c.ID)
@@ -68,6 +73,46 @@ func FromConfig(c config.ModelConfig) (*Model, error) {
 		m.Created = st.ModTime().Unix()
 	}
 	return m, nil
+}
+
+const (
+	minBudget, maxBudget = 100, 1 << 20 // from 100 on, each percent is a place of its own
+	maxNotes, maxNote    = 16, 1000
+)
+
+// budgets checks the budgets of a model's levels, and turns the places of their notes into tokens.
+func budgets(in map[string]config.ThinkingBudget, tm thinking.Map) (map[thinking.Level]thinking.Budget, error) {
+	out := map[thinking.Level]thinking.Budget{}
+	for name, b := range in {
+		l, ok := thinking.Parse(name)
+		if _, has := tm.Engine[l]; !ok || l.String() != name || !has {
+			return nil, fmt.Errorf("%q is not one of the model's thinking_levels", name)
+		}
+		if l == thinking.None {
+			return nil, errors.New("none doesn't think, so it can't have a budget")
+		}
+		if b.Tokens < minBudget || b.Tokens > maxBudget {
+			return nil, fmt.Errorf("%s: tokens: %d not in %d..%d", name, b.Tokens, minBudget, maxBudget)
+		}
+		if len(b.Notes) > maxNotes {
+			return nil, fmt.Errorf("%s: at most %d notes", name, maxNotes)
+		}
+		budget, last := thinking.Budget{Tokens: b.Tokens}, -1
+		for i, n := range b.Notes {
+			switch {
+			case n.AtPercent < 0 || n.AtPercent > 100:
+				return nil, fmt.Errorf("%s: notes[%d].at_percent: %d not in 0..100", name, i, n.AtPercent)
+			case n.AtPercent <= last:
+				return nil, fmt.Errorf("%s: notes[%d].at_percent: %d must be more than the one before (%d)", name, i, n.AtPercent, last)
+			case strings.TrimSpace(n.Text) == "" || len(n.Text) > maxNote:
+				return nil, fmt.Errorf("%s: notes[%d].text: must be 1..%d bytes and not only spaces", name, i, maxNote)
+			}
+			last = n.AtPercent
+			budget.Notes = append(budget.Notes, thinking.Note{At: b.Tokens * n.AtPercent / 100, Text: n.Text})
+		}
+		out[l] = budget
+	}
+	return out, nil
 }
 
 // Shards returns the weight files of a model: the file itself, or every "-0000k-of-0000n" part next to it.

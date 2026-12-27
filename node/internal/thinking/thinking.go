@@ -10,6 +10,8 @@
 //   - none on a model that cannot turn thinking off becomes its lowest level;
 //   - any other level becomes the nearest supported thinking level; on a tie, the higher one. A request that asks
 //     for thinking never gets thinking turned off.
+//
+// A level can have a budget: at most so many tokens of thinking, and notes that the engine writes into it on the way.
 package thinking
 
 import (
@@ -58,9 +60,22 @@ func Parse(s string) (Level, bool) {
 	return None, false
 }
 
+// Budget limits the thinking of one request. The zero value is no limit.
+type Budget struct {
+	Tokens int
+	Notes  []Note // in the order they come
+}
+
+// Note is a text that the engine writes into the thinking, in the form it is sent to the engine.
+type Note struct {
+	At   int    `json:"at"` // after so many tokens of thinking; at the budget it is the last thing before the answer
+	Text string `json:"text"`
+}
+
 // Map is a model's supported levels with their engine values, and its default.
 type Map struct {
 	Engine  map[Level]string
+	Budgets map[Level]Budget // only the levels that have one
 	Default Level
 }
 
@@ -132,12 +147,19 @@ type Request struct {
 type Result struct {
 	Applied     Level
 	EngineValue string // "" for a model without thinking
+	Budget      Budget // the applied level's
 	Requested   *Level // set when a level was asked for and changed
 	Note        string // set when the level was changed
 }
 
 // Resolve picks the level to use for a request.
 func (m Map) Resolve(r Request) Result {
+	res := m.resolve(r)
+	res.Budget = m.Budgets[res.Applied]
+	return res
+}
+
+func (m Map) resolve(r Request) Result {
 	if !m.HasThinking() {
 		res := Result{Applied: None}
 		if r.Explicit && r.Level != None {

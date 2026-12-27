@@ -187,6 +187,10 @@ doesn't run (there is no engine to stop); stats still work.
   and their repository says that this makes endless answers more likely. A request's own values win.
 - The **`none`** level is offered: the engine sends an empty thinking block, which works even though the model's
   chat template only knows `low`, `high` and `max`.
+- The **`minimal`** level is offered with Pyroclast: `low`, but with at most 1,024 tokens of thinking, and notes that tell the
+  model how much is used. Number and texts are in the config (`thinking_budgets`,
+  [node-api.md](node-api.md#levels-with-a-budget)); a change needs a restart of the node. To leave it out, remove `minimal` there
+  and in `thinking_levels`. Strata can't do it.
 
 ## Without systemd (development)
 

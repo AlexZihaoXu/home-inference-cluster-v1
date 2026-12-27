@@ -392,9 +392,9 @@ The node contract uses OpenAI's `reasoning_effort` vocabulary, in order:
 
 Each node model lists, in its config, the canonical levels it supports and the engine value for each
 (`thinking_levels`), and a default (`defaults.reasoning_effort`). `/v1/models` shows `thinking.levels`,
-`thinking.default` and `thinking.can_disable`. Only levels the model's chat template really accepts are listed.
+`thinking.default` and `thinking.can_disable`. Only engine values the model's chat template really accepts are used.
 
-**NemoChonk Nano 95B (strata)**, read from the GGUF chat template and the engine source:
+**NemoChonk Nano 95B**, without a [budget](#levels-with-a-budget), read from the GGUF chat template and the engine source:
 
 | Canonical | Engine value | Chat template | What the model sees |
 |---|---|---|---|
@@ -407,6 +407,37 @@ Each node model lists, in its config, the canonical levels it supports and the e
 
 The template raises an error for anything but `low`, `high` and `max`; the strata engine does not check and would
 pass `medium` through as text the model was not trained on. The node's mapping prevents that.
+
+### Levels with a budget
+
+A level can limit how much the model thinks, with notes that the engine writes into the thinking to say how much is used.
+That's how `minimal` becomes a level of its own: the model thinks as on `low`, but only for about 1,000 tokens. Optional, in
+the model's config, only with the `pyroclast` adapter; [`node/config.pyroclast.example.json`](../node/config.pyroclast.example.json)
+has it all:
+
+```json
+"thinking_levels": { "none": "none", "minimal": "low", "low": "low", "high": "high", "xhigh": "max" },
+"thinking_budgets": {
+  "minimal": {
+    "tokens": 1024,
+    "notes": [
+      { "at_percent": 0, "text": "I have about 1,000 tokens to think, so I'll keep this short.\n" },
+      { "at_percent": 90, "text": "\nMy thinking budget is almost used up. I'll wrap up now and decide what to answer or do.\n" },
+      { "at_percent": 100, "text": "\nMy thinking budget is used up. I'll stop thinking and respond now with what I have." }
+    ]
+  }
+}
+```
+
+- **`tokens`**: the most the model thinks in one request, 100 to 1,048,576. Each step of a longer job (after a tool call) is a
+  request of its own.
+- **`notes`**: up to 16, in order, each at a share of the budget: `0` comes first of all, `100` is the last sentence when the
+  budget is used. A text has up to 1,000 bytes; line breaks (`\n`) put it on lines of its own. Without notes, thinking just ends
+  at the budget. When `tokens` changes, check the number in the first text too.
+- Any level in `thinking_levels` but `none` can have one. A mistake stops the node at its start and says where it is.
+- The notes are part of the thinking: they come in `reasoning_content`.
+- The engine has to [know budgets and notes](engine-requirements.md#thinking). Strata doesn't, so its adapter refuses the setting.
+- Without the setting, `minimal` becomes the nearest level, as in the table above.
 
 ### How a request names a level
 
@@ -661,7 +692,8 @@ others). See [`node/config.example.json`](../node/config.example.json). Unknown 
   error and the node goes on. The root, a home folder, the folder in use and one that contains the state folder, the
   engine or the model are refused as a mistake in the config.
 - `models`: one per engine for strata: `id`, `weights`, `mmproj` (vision projector GGUF, absolute path; empty or
-  absent = no images), `capabilities` (`tools`), `defaults`, `thinking_levels`. Images are on exactly when
+  absent = no images), `capabilities` (`tools`), `defaults`, `thinking_levels`, and optionally
+  `thinking_budgets` ([levels with a budget](#levels-with-a-budget)). Images are on exactly when
   `mmproj` is set; an old `capabilities.images` field is still accepted but must agree with `mmproj`.
 - `watchdog`: limits above.
 - `web` (optional, off by default): `enabled`, `fetcher_url` (default `http://127.0.0.2:8095`, loopback only),

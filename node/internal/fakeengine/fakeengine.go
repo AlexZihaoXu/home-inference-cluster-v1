@@ -255,7 +255,8 @@ func chat(w http.ResponseWriter, r *http.Request, model string, mmproj bool) {
 	images, imgErr := imageURLs(req.Messages, mmproj)
 	if os.Getenv("FAKE_RECORD") != "" {
 		rec, _ := json.Marshal(map[string]any{"keys": keys, "reasoning_effort": req.Effort, "stream": req.Stream,
-			"max_completion_tokens": req.MaxTokens, "temperature": raw["temperature"], "images": images, "messages": raw["messages"], "keep": raw["keep"]})
+			"max_completion_tokens": req.MaxTokens, "temperature": raw["temperature"], "images": images, "messages": raw["messages"], "keep": raw["keep"],
+			"reasoning_budget_tokens": raw["reasoning_budget_tokens"], "reasoning_notes": raw["reasoning_notes"]})
 		record("requests.jsonl", string(rec))
 	}
 	const deleted = `{"error":{"message":"This conversation was deleted","type":"invalid_request_error","code":"conversation_deleted"}}`

@@ -518,7 +518,9 @@ components:
 
     ReasoningEffort:
       type: string
-      description: Canonical levels, in order. "max" is accepted in requests as xhigh.
+      description: >-
+        Canonical levels, in order. "max" is accepted in requests as xhigh. One that the model doesn't have becomes the nearest.
+        A level can have a budget in the node's config: at most so many tokens of thinking in one request.
       enum: [none, minimal, low, medium, high, xhigh]
 
     Message:

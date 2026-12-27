@@ -57,7 +57,19 @@
       "mmproj": "",
       "capabilities": { "tools": true },
       "defaults": { "temperature": 1.0, "top_p": 1.0, "min_p": 0.005, "top_k": 0, "max_tokens": 16384, "reasoning_effort": "low" },
-      "thinking_levels": { "none": "none", "low": "low", "high": "high", "xhigh": "max" }
+      "thinking_levels": { "none": "none", "minimal": "low", "low": "low", "high": "high", "xhigh": "max" },
+      "thinking_budgets": {
+        "minimal": {
+          "tokens": 1024,
+          "notes": [
+            { "at_percent": 0, "text": "I have about 1,000 tokens to think, so I'll keep this short.\n" },
+            { "at_percent": 33, "text": "\nI've used a third of my thinking budget. From here on I'll focus on what matters most.\n" },
+            { "at_percent": 67, "text": "\nI've used two thirds of my thinking budget. I'll settle on one approach now.\n" },
+            { "at_percent": 90, "text": "\nMy thinking budget is almost used up. I'll wrap up now and decide what to answer or do.\n" },
+            { "at_percent": 100, "text": "\nMy thinking budget is used up. I'll stop thinking and respond now with what I have." }
+          ]
+        }
+      }
     }
   ],
   "watchdog": {

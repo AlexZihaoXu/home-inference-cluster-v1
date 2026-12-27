@@ -355,7 +355,7 @@ func (s *Server) prepare(b *chatBody, key, keep string) (*prepared, *APIError) {
 		return nil, bad("reasoning_effort", err.Error())
 	}
 	p.effort = m.Thinking.Resolve(treq)
-	r.Effort = p.effort.EngineValue
+	r.Effort, r.Budget = p.effort.EngineValue, p.effort.Budget
 	if p.effort.Note != "" {
 		p.warnings = append(p.warnings, warning{Code: "reasoning_effort_adjusted", Message: p.effort.Note})
 	}

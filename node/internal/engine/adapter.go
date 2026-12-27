@@ -8,6 +8,8 @@ package engine
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/AlexZihaoXu/inference-v1/node/internal/thinking"
 )
 
 // Adapter is everything engine-specific. Keep it small.
@@ -97,10 +99,11 @@ type ChatRequest struct {
 	TopK           *int
 	Seed           *int64
 	Stop           []string
-	Effort         string // engine value; "" when the model does not think
-	PauseAfter     int    // pause the reply after this many tokens; 0 = never
-	Keep           string // the conversation's name for Forget; "": it has none
-	ResumeID       string // go on with this paused reply; everything above is then the first request's
+	Effort         string          // engine value; "" when the model does not think
+	Budget         thinking.Budget // how much it may think; only engines that know budgets get one
+	PauseAfter     int             // pause the reply after this many tokens; 0 = never
+	Keep           string          // the conversation's name for Forget; "": it has none
+	ResumeID       string          // go on with this paused reply; everything above is then the first request's
 }
 
 // Delta is a piece of the reply. Tool call pieces use OpenAI's streaming form (index, id, type, function).
