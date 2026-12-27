@@ -415,7 +415,7 @@ export class NodeClient {
     const reply = this.pool.open(caller);
     const prompt = [
       "Write a short title (2 to 6 words) for a conversation that starts like this.",
-      "Reply with the title only: no quotes, no punctuation at the end.",
+      "Reply with one line and nothing else, without quotes or punctuation at the end: <title>the title</title>",
       "",
       `User: ${user.slice(0, 1500)}`,
       "",
@@ -431,8 +431,18 @@ export class NodeClient {
       });
     if (msg.stopReason === "error" || msg.stopReason === "aborted") return null;
     const text = msg.content.filter((c): c is TextContent => c.type === "text").map((c) => c.text).join("");
-    return cleanTitle(text);
+    return titleIn(text);
   }
+}
+
+/** The title in what the model wrote. Without thinking it sometimes thinks aloud first ("I need to write a short title…"), above all when
+ * there is little to go by: that is never the title. Null: there is none, and the next reply gets a new try. */
+export function titleIn(raw: string): string | null {
+  const text = raw.slice(0, 5000), open = text.lastIndexOf("<title>");
+  if (open >= 0) return cleanTitle(text.slice(open + 7).split("</title>", 1)[0]!);
+  const t = cleanTitle(text);
+  // Without the mark: only if it's one short line.
+  return t && !text.trim().includes("\n") && t.length <= 60 && t.split(/\s+/).length <= 10 ? t : null;
 }
 
 export function cleanTitle(raw: string): string | null {

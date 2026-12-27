@@ -10,7 +10,7 @@ import { FileSpace, cleanTitle as fileTitle, makeFileTools } from "../src/files/
 import { Files } from "../src/files/state.ts";
 import { cleanPath } from "../src/files/paths.ts";
 import { normalized } from "../src/files/unicode.ts";
-import { cleanTitle } from "../src/llm.ts";
+import { cleanTitle, titleIn } from "../src/llm.ts";
 import { photoTags } from "../src/photos/tag.ts";
 import { htmlToMarkdown } from "../src/web/extract.ts";
 import { AllowedLinks, urlsInText } from "../src/web/links.ts";
@@ -69,7 +69,15 @@ describe("what a model writes", () => {
     soon(() => photoTags(`<photos query=${many(" ")}{{>`));
     expect(photoTags(`<photos query = { "a cat" } count={3}/>`)).toEqual([{ query: "a cat", count: 3 }]);
   });
-  test("a chat's title", () => soon(() => cleanTitle(`a${many("*")}b`)));
+  test("a chat's title is never the model thinking aloud", () => {
+    expect(titleIn("<title>Compare rooms</title>")).toBe("Compare rooms");
+    expect(titleIn("I need to write a <title>short one</title>. The user says little.\n\n<title>\"Continue the talk\"</title>")).toBe("Continue the talk");
+    expect(titleIn("<title>Cut off here")).toBe("Cut off here");
+    expect(titleIn("Compare rooms.")).toBe("Compare rooms"); // without the mark
+    expect(titleIn("天气翻译")).toBe("天气翻译");
+    for (const aloud of ["I need to write a short title (2-6 words) for a conversation that starts with \"continue\"", "I need a title.\n\nThe user says little", "", "<title></title>"]) expect(titleIn(aloud)).toBeNull();
+  });
+  test("a long title", () => soon(() => cleanTitle(`a${many("*")}b`)));
   test("a folder's name", async () => {
     const space = new FileSpace(new Files([], []), {} as never);
     const at = performance.now();
