@@ -1,6 +1,6 @@
 // The Effort picker (reference: INF-1 screenshot 16): a pill in the composer with the current level; it
 // opens a card with the level's name, what it means, and a slider whose stops are the levels the model
-// supports. Default Low.
+// supports. The default is the node's.
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Slider } from "@/components/ui/slider";

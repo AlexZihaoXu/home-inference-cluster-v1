@@ -181,7 +181,8 @@ doesn't run (there is no engine to stop); stats still work.
 
 ## Defaults chosen so far
 
-- Thinking level: **`low`** by default (`defaults.reasoning_effort`).
+- Thinking level: `defaults.reasoning_effort` is where new chats in the web app begin, and what a request without a level
+  gets. The example has **`low`**; **`minimal`** is quicker on hard questions and gets a few more of them wrong.
 - Sampling for NemoChonk: **temperature 1.0, top_p 1.0, min_p 0.005**, no top_k, as its makers recommend for every thinking
   level (the model card). Set all of them in `defaults`: what is left out is filled in by the engine, which uses top_p 0.95,
   and their repository says that this makes endless answers more likely. A request's own values win.

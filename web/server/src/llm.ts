@@ -65,14 +65,14 @@ export interface EffortInfo {
   default: NodeLevel;
 }
 
-/** Effort stops for the UI: the node's levels in order; default Low when offered. */
+/** Effort stops for the UI: the node's levels in order, and the node's default. */
 export function effortInfo(info: NodeModelInfo | null): EffortInfo {
   const offered = new Set(info?.thinking?.levels ?? []);
   const levels = NODE_LEVELS.filter((l) => offered.has(l)).map((id) => ({ id, label: LABELS[id] }));
   if (levels.length === 0) return { levels: [], default: "none" };
   const ids = levels.map((l) => l.id);
   const nodeDefault = info?.thinking?.default as NodeLevel | undefined;
-  const def = ids.includes("low") ? "low" : nodeDefault && ids.includes(nodeDefault) ? nodeDefault : ids[0]!;
+  const def = nodeDefault && ids.includes(nodeDefault) ? nodeDefault : ids.includes("low") ? "low" : ids[0]!;
   return { levels, default: def };
 }
 

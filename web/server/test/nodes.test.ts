@@ -681,14 +681,14 @@ describe("models", () => {
   }, 20_000);
 
   test("Minimal: chosen where the node has it; a chat that remembers it goes on at the default elsewhere", async () => {
-    const [m1, m2] = [await Mock.start("one", { MOCK_MODEL: "with", MOCK_LEVELS: "none,minimal,low,high,xhigh" }), await Mock.start("two", { MOCK_MODEL: "without" })];
+    const [m1, m2] = [await Mock.start("one", { MOCK_MODEL: "with", MOCK_LEVELS: "none,minimal,low,high,xhigh", MOCK_EFFORT: "minimal" }), await Mock.start("two", { MOCK_MODEL: "without" })];
     const s = new Site();
     const boss = s.as();
     await boss.add(m1);
     await boss.add(m2);
     await boss.post("/api/admin/models/default", { id: "with" });
     const { effort } = (await boss.get("/api/bootstrap")).body.node;
-    expect([effort.levels.map((l: any) => l.label), effort.default]).toEqual([["Instant", "Minimal", "Low", "High", "Max"], "low"]);
+    expect([effort.levels.map((l: any) => l.label), effort.default]).toEqual([["Instant", "Minimal", "Low", "High", "Max"], "minimal"]);
     const c = await boss.say("hello /table", undefined, "minimal");
     const first = await boss.reply(c);
     expect([first.status, first.effort, first.stats.effort]).toEqual(["done", "minimal", "minimal"]);

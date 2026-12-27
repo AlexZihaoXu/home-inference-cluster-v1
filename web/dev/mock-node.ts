@@ -26,7 +26,7 @@
 // paused. POST /mock {"forget":true} loses the paused replies (a restart), {"busy":n} answers the next n requests with
 // 429 queue_full, {"pause":false} ignores pause_after (an older node).
 //
-// Several of them at once make a small platform. MOCK_NAME, MOCK_MODEL (its only model then), MOCK_LEVELS ("none,low", or "none,minimal,low,high,xhigh"),
+// Several of them at once make a small platform. MOCK_NAME, MOCK_MODEL (its only model then), MOCK_LEVELS ("none,low", or "none,minimal,low,high,xhigh"), MOCK_EFFORT (the default of them),
 // MOCK_IMAGES=0, MOCK_TOOLS=0, MOCK_CONTEXT tell them apart. With MOCK_ADMIN_KEY it has the admin API (mock-admin.ts), and
 // with MOCK_WEB_KEY that key may use the web proxy, which answers every request with a small page. MOCK_PROXY_ONLY=1: no
 // engine at all. POST /mock also takes {"allow":false} (this address isn't let in), {"hang":true} (answers nothing any
@@ -81,6 +81,7 @@ if (key.length < 16) {
 export const MODEL_ID = process.env.MOCK_MODEL ?? "mock-nemochonk_mxfp4";
 type Level = "none" | "minimal" | "low" | "high" | "xhigh";
 const LEVELS = (process.env.MOCK_LEVELS ?? "none,low,high,xhigh").split(",") as Level[];
+const DEFAULT = (process.env.MOCK_EFFORT as Level | undefined) ?? (LEVELS.includes("low") ? "low" : LEVELS[0]!);
 
 const engine = new MockEngine({
   slots, ctx: Number(process.env.MOCK_CONTEXT ?? 204800), loadMs: Number(process.env.MOCK_LOAD_S ?? 6) * 1000, maxCtx: Number(process.env.MOCK_MAX_CTX ?? 400_000),
@@ -97,8 +98,8 @@ function modelInfo() {
     max_context: Math.max(...engine.sizes),
     slots: engine.sizes.length,
     capabilities: { thinking: true, tools: flag(process.env.MOCK_TOOLS, true), images: flag(process.env.MOCK_IMAGES, true) },
-    thinking: { levels: LEVELS, default: LEVELS.includes("low") ? "low" : LEVELS[0], can_disable: LEVELS.includes("none") },
-    defaults: { max_tokens: 16384, reasoning_effort: "low", temperature: 1.0 },
+    thinking: { levels: LEVELS, default: DEFAULT, can_disable: LEVELS.includes("none") },
+    defaults: { max_tokens: 16384, reasoning_effort: DEFAULT, temperature: 1.0 },
     fingerprint: "fp_mock000000000000",
   };
 }
@@ -125,7 +126,7 @@ function keyOf(req: Request): "inference" | "admin" | "web" | null {
 }
 
 function mapEffort(raw: unknown): Level {
-  const v = typeof raw === "string" ? raw : "low";
+  const v = typeof raw === "string" ? raw : DEFAULT;
   if (v === "max") return "xhigh";
   if (v === "medium") return "high";
   return LEVELS.includes(v as Level) ? (v as Level) : LEVELS.includes("low") ? "low" : LEVELS[0]!;
