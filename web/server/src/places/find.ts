@@ -38,6 +38,8 @@ export interface Answer {
   kind?: string;
   /** What to know about it, for the model. */
   notes: string[];
+  /** Not found, and it may be because it's where only towns are known. */
+  outside?: true;
 }
 
 interface Point { lat: number; lon: number }
@@ -281,16 +283,16 @@ export class PlaceFinder {
         return done(rows, "elsewhere");
       }
     }
-    return { found: [], sure: "none", notes: [...notes, this.missing(where, center)] };
+    return { found: [], sure: "none", ...this.missing(where, center, notes) };
   }
 
   /** Why something may not be there. */
-  private missing(where: Where | null, center: Spot | null): string {
+  private missing(where: Where | null, center: Spot | null, notes: string[]): Pick<Answer, "notes" | "outside"> {
     const s = where?.spots[0] ?? center;
     const there = `Streets, stations, parks and many buildings are in the data for ${this.area}, but not every shop, sight or address.`;
-    if (s && this.detailed(s)) return there;
-    if (!s && !where?.areas.length) return `${there} Elsewhere it has only towns, large parks, lakes and rivers.`;
-    return `Outside ${this.area} the data has only towns, large parks, lakes and rivers: no streets, buildings or sights.`;
+    if (s && this.detailed(s)) return { notes: [...notes, there] };
+    if (!s && !where?.areas.length) return { notes: [...notes, `${there} Elsewhere it has only towns, large parks, lakes and rivers.`] };
+    return { notes: [...notes, `Outside ${this.area} the data has only towns, large parks, lakes and rivers: no streets, buildings or sights.`], outside: true };
   }
   /** Whether the list has streets there. */
   private detailed(p: Point): boolean {
@@ -339,7 +341,7 @@ export class PlaceFinder {
     }
     found.sort((a, b) => a.km - b.km);
     if (where?.spots[0] && at !== where.spots[0]) notes.push(elsewhere(at as Spot, where.spots[0]));
-    if (!found.length) return { found: [], sure: "none", kind: text, notes: [...notes, this.missing(where, center)] };
+    if (!found.length) return { found: [], sure: "none", kind: text, ...this.missing(where, center, notes) };
     return { found: found.slice(0, 5).map((r) => ({ ...this.show(r), km: r.km })), sure: "one", kind: text, notes: [...notes, `These are the nearest ones in the data${at.label ? ` to the middle of ${at.label}` : ""}. It doesn't have all of them.`] };
   }
 }

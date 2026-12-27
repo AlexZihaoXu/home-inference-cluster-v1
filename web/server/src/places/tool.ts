@@ -25,6 +25,9 @@ function said(asked: string, a: Answer): string {
   return [...lines, ...a.notes].join("\n");
 }
 
+/** For the model: those that can't be in the data, in one go. */
+const outside = (asked: string[], area: string) =>
+  `Not found: ${asked.map((a) => `"${a}"`).join(", ")}. Outside ${area} the data has only towns, large parks, lakes and rivers: no streets, buildings or sights. Don't ask here again for anything like that. For a map, use coordinates that a page gives or that you're certain of, and say that they're roughly right. Otherwise show the towns or districts, or list the places without a map.`;
 const NOT_FOUND = "For those not found: don't guess. Try the town with it, or another name. If you have a web search, look up the address and find its street here. Otherwise use coordinates only if you're certain of them (a world-famous sight), say that they're roughly right, or leave the place out.";
 const STRAIGHT = "Distances are in a straight line. The way by road is longer, and isn't known here: look it up if they want it, or leave it out. Don't estimate it.";
 
@@ -32,7 +35,7 @@ export function makePlaceTool(finder: PlaceFinder): AgentTool {
   const area = finder.streets;
   return {
     name: PLACE_TOOL, label: "Find places", executionMode: "sequential",
-    description: `Get the true coordinates of places, for a map or a distance. ${area ? `Knows towns, large parks and waters everywhere, and streets, stations, parks and many buildings in ${area}.` : "Knows towns of about 5,000 people or more, no streets or buildings."} All places of a map in one call.`,
+    description: `Get the true coordinates of places, for a map or a distance. ${area ? `Knows towns, large parks and waters everywhere, and streets, stations, parks and many buildings only in ${area}: don't ask for addresses, buildings or sights anywhere else.` : "Knows towns of about 5,000 people or more, no streets or buildings."} All places of a map in one call.`,
     parameters: { type: "object", required: ["places"], properties: {
       places: { type: "array", items: { type: "string" }, description: `Up to ${PLACE_LIMITS.places} names, each with its town, such as "Central Station, Amsterdam"${area ? ". Or a kind of place, for the nearest ones: \"library, Amsterdam\"" : ""}` },
       near: { type: "string", description: "Optional: what they are near, a name with its town or \"latitude, longitude\". You get the distances to it" },
@@ -44,11 +47,12 @@ export function makePlaceTool(finder: PlaceFinder): AgentTool {
       if (!asked.length) return wrong("places is required: a list of names.");
       if (asked.length > PLACE_LIMITS.places) return wrong(`At most ${PLACE_LIMITS.places} places in one call.`);
       const near = line(p.near);
-      const out: string[] = [], view: PlacesView = { kind: "places", places: [] };
+      const out: string[] = [], away: string[] = [], view: PlacesView = { kind: "places", places: [] };
       try {
         for (const text of asked) {
           const a = finder.find(text, near);
-          out.push(said(text, a));
+          if (a.outside) away.push(text);
+          else out.push(said(text, a));
           const show = (f: Found) => ({ name: f.name, about: [f.kind, f.where].filter(Boolean).join(", "), ...(f.km === undefined ? {} : { km: Number(f.km.toFixed(1)) }) });
           view.places.push({ asked: text, found: (a.kind ? a.found : a.found.slice(0, 1)).map(show), ...(a.sure === "weak" || a.sure === "elsewhere" ? { weak: true as const } : {}) });
           await new Promise((go) => setImmediate(go)); // others get their turn
@@ -56,7 +60,9 @@ export function makePlaceTool(finder: PlaceFinder): AgentTool {
       } catch {
         return wrong("The list of places can't be read right now. Go on without it.");
       }
-      if (view.places.some((x) => !x.found.length)) out.push(NOT_FOUND);
+      if (away.length) out.push(outside(away, finder.streets));
+      if (away.length) view.known = finder.streets;
+      if (view.places.some((x) => !x.found.length && !away.includes(x.asked))) out.push(NOT_FOUND);
       if (near && view.places.some((x) => x.found.some((f) => f.km !== undefined))) out.push(STRAIGHT);
       return { content: [{ type: "text", text: out.join("\n\n") }], details: { view } };
     },

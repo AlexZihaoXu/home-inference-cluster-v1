@@ -79,21 +79,25 @@ function ArtifactDetails({ v }: { v: ArtifactStepView }) {
 /** (No line break between the number and its unit.) */
 const distance = (km: number) => (km < 1 ? `${Math.max(100, Math.round(km * 10) * 100)}\u00a0m` : `${km < 10 ? km : int(km)}\u00a0km`);
 export function PlacesDetails({ v }: { v: PlacesStepView }) {
+  const missing = v.places.filter((p) => !p.found.length).map((p) => p.asked);
+  const none = missing.length === v.places.length;
   return (
     <ol className="space-y-1.5">
-      {v.places.map((p) => (p.found.length === 0 ? (
-        <li key={p.asked} className="min-w-0">
-          <span className="block truncate">{p.asked}</span>
-          <span className="block text-12">Not found</span>
-        </li>
-      ) : p.found.map((f, i) => (
+      {v.places.map((p) => p.found.map((f, i) => (
         <li key={`${p.asked} ${i}`} className="min-w-0">
           <span className="block truncate text-foreground">{f.name}</span>
           <span className="block text-12 break-words">
             {p.weak ? `The closest to "${p.asked}": ` : ""}{f.about}{f.km === undefined ? "" : `, ${distance(f.km)} away`}
           </span>
         </li>
-      ))))}
+      )))}
+      {/* Those that aren't there, in one line: the row above already says so when it's all of them. */}
+      {missing.length > 0 && (
+        <li className="min-w-0 break-words">
+          {none && v.known && missing.length > 1 ? "" : `Not found: ${missing.slice(0, 3).join("; ")}${missing.length > 3 ? `; and ${missing.length - 3} more` : ""}. `}
+          {v.known && `Streets and buildings are only known in ${v.known}.`}
+        </li>
+      )}
     </ol>
   );
 }
@@ -156,9 +160,10 @@ function StepDetails({ step }: { step: Step }) {
       <span className="block truncate text-12">{url}</span>
       {v.chars !== undefined && (
         <span className="block text-12">
-          {int(v.chars)} characters{v.cut ? `, cut to the first 20,000` : ""}
+          {v.copy && v.cut ? "The first 20,000 characters" : `${int(v.chars)} characters${v.cut ? ", cut to the first 20,000" : ""}`}
         </span>
       )}
+      {v.copy && <span className="block text-12">A copy from {v.copy}, which may be older: the site doesn't let automated readers in.</span>}
     </div>
   );
 }

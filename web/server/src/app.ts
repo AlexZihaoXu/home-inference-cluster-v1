@@ -88,6 +88,7 @@ import { Ledger } from "./usage/ledger.ts";
 import { Reports } from "./usage/report.ts";
 import { Requests } from "./usage/requests.ts";
 import { usageRoutes } from "./usage/routes.ts";
+import { PageCopies, type CopyReader } from "./web/copies.ts";
 import { AllowedLinks } from "./web/links.ts";
 import { numberedSources, SourceIds } from "./web/source-ids.ts";
 import { FallbackSearchProvider } from "./web/fallback.ts";
@@ -199,7 +200,7 @@ export function snippetAround(text: string | null, q: string, width = 60): strin
 export function createApp(
   config: Config,
   opts: {
-    node?: NodeClient; flushMs?: number; keepMs?: number; webTools?: { search: SearchProvider; pages: PageReader };
+    node?: NodeClient; flushMs?: number; keepMs?: number; webTools?: { search: SearchProvider; pages: PageReader; copies?: CopyReader };
     images?: { search: ImageSearch; fetch: PictureFetch };
     /** Gets the keys that Google signs ID tokens with. */
     googleKeys?: FetchKeys;
@@ -306,7 +307,7 @@ export function createApp(
   const exa = new ExaProvider({ apiKey: config.exaKey, fetch: searchFetch });
   const parallel = new ParallelProvider({ fetch: searchFetch });
   const keenable = new KeenableProvider({ fetch: searchFetch });
-  const web =
+  const web: { search: SearchProvider; pages: PageReader; copies?: CopyReader } | null =
     opts.webTools ??
     (config.webTools === "real"
       ? {
@@ -315,6 +316,7 @@ export function createApp(
             { onFallback: (from, to, why) => console.log(`web_search: ${from} failed (${why.slice(0, 120)}); trying ${to}`) },
           ),
           pages: new SafePageReader({ proxy }),
+          copies: new PageCopies({ fetch: searchFetch, exaKey: config.exaKey }),
         }
       : config.webTools === "stub"
         ? { search: new StubSearchProvider(700), pages: new StubPageReader(700) }
@@ -566,7 +568,7 @@ export function createApp(
             ids.addSteps(steps);
           }
         }
-        tools.push(...makeWebTools({ search: web.search, pages: web.pages, allowed, ids }));
+        tools.push(...makeWebTools({ search: web.search, pages: web.pages, copies: web.copies, allowed, ids }));
       }
       if (opts.maps?.now) tools.push(makePlaceTool(opts.maps.places));
       tools.push(...makeAskTools());

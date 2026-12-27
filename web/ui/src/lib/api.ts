@@ -446,7 +446,7 @@ export interface AnswerStats {
 /** What a tool step shows (server: web/server/src/steps.ts). */
 export type StepView =
   | { kind: "search"; query: string; results: Array<{ title: string; url: string; published: string | null; snippet?: string; id?: string }>; error?: string }
-  | { kind: "page"; url: string; finalUrl: string | null; title: string; /** Not known of a page that pi read. */ chars?: number; cut: boolean; error?: string; id?: string }
+  | { kind: "page"; url: string; finalUrl: string | null; title: string; /** Not known of a page that pi read. */ chars?: number; cut: boolean; error?: string; id?: string; /** The search service whose copy was read, because the site didn't let us in. */ copy?: string }
   | FileStepView
   | PythonStepView
   | ArtifactStepView
@@ -458,6 +458,8 @@ export type StepView =
 export interface PlacesStepView {
   kind: "places";
   places: Array<{ asked: string; found: Array<{ name: string; about: string; km?: number }>; weak?: true }>;
+  /** Some weren't found because they are outside of this area, the only one with streets and buildings. */
+  known?: string;
 }
 
 /** A question to the person: with choices, or for where they are. It ended the reply (server: ask/). */

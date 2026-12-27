@@ -64,17 +64,29 @@ function parentKeys(key: string): string[] {
 }
 
 export class AllowedLinks {
-  private readonly keys = new Set<string>();
+  /** Each with whether it came from a search: then it's no secret of the person's. */
+  private readonly keys = new Map<string, boolean>();
 
+  /** From search results. */
   add(url: string) {
-    const k = linkKey(url);
-    if (!k) return;
-    this.keys.add(k);
-    for (const p of parentKeys(k)) this.keys.add(p);
+    this.put(url, true);
   }
 
+  /** From a message of the person's. */
   addText(text: string) {
-    for (const u of urlsInText(text)) this.add(u);
+    for (const u of urlsInText(text)) this.put(u, false);
+  }
+
+  private put(url: string, found: boolean) {
+    const k = linkKey(url);
+    if (!k) return;
+    for (const p of [k, ...parentKeys(k)]) this.keys.set(p, found || this.keys.get(p) === true);
+  }
+
+  /** A search found this page, or one below it. */
+  found(url: string): boolean {
+    const k = linkKey(url);
+    return k !== null && this.keys.get(k) === true;
   }
 
   has(url: string): boolean {

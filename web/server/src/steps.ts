@@ -24,7 +24,7 @@ export const TOOL_LIMIT_TEXT = "Tool limit reached";
 
 export type StepView =
   | { kind: "search"; query: string; results: FoundPage[]; error?: string }
-  | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string; id?: string }
+  | { kind: "page"; url: string; finalUrl: string | null; title: string; chars: number; cut: boolean; error?: string; id?: string; /** Not from the site, which turned us away: the copy of this search service (web/copies.ts). */ copy?: string }
   | FileView
   | PythonView
   | ArtifactStep
@@ -48,6 +48,8 @@ export interface PlacesView {
   kind: "places";
   /** In the order they were asked for; `found` is empty when nothing was. For a kind of place it's the nearest ones. */
   places: Array<{ asked: string; found: Array<{ name: string; about: string; km?: number }>; /** Only something with a similar name, or somewhere else. */ weak?: true }>;
+  /** Some weren't found because they are outside of this area, the only one with streets and buildings: "Iceland". */
+  known?: string;
 }
 
 /** What a reply did with the person's artifacts (artifacts/tools.ts). */

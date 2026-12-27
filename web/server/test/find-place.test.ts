@@ -256,8 +256,17 @@ describe("the tool", () => {
     expect((await run(finder, { places: ["Akureyri"] })).text).not.toContain("don't guess");
   });
 
+  test("what is outside the area with streets is said once, however many they are", async () => {
+    const { text, view } = await run(finder, { places: ["1 Main Street, Springfield, Illinois", "Eiffel Tower, Munich", "Akureyri"] });
+    expect(text).toContain('Not found: "1 Main Street, Springfield, Illinois", "Eiffel Tower, Munich". Outside Iceland');
+    expect(text.match(/Outside Iceland/g)).toHaveLength(1);
+    expect(text).not.toContain("don't guess"); // that is for those that could be there
+    expect(view.known).toBe("Iceland");
+    expect((await run(finder, { places: ["Atlantis"] })).view.known).toBeUndefined();
+  });
+
   test("says what it knows, and refuses what it can't do", async () => {
-    expect(makePlaceTool(finder).description).toContain("in Iceland");
+    expect(makePlaceTool(finder).description).toContain("only in Iceland");
     expect(makePlaceTool(new PlaceFinder(null)).description).toContain("no streets");
     for (const p of [{}, { places: [] }, { places: [" "] }, { places: Array.from({ length: PLACE_LIMITS.places + 1 }, (_, i) => `p${i}`) }]) expect((await run(finder, p)).error).toBe(true);
     expect((await run(finder, { places: "Akureyri" })).view.places).toHaveLength(1); // not a list, but clear
