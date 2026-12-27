@@ -54,4 +54,6 @@ A dash under "kWh per million tokens" means that it isn't known yet: it takes mo
 
 - **Settings > Admin > Usage** ("Usage of everyone"): totals, electricity, and a table of people. "Idle" is what the machine always draws, "Direct use" is what didn't go through HIC's server.
 - **"Cost", "Price overall" and "Price per million tokens"** appear once the price of a kWh is set in Settings > Server. There is none at first.
+- **Nodes in different locations** have their own prices: add a place in Settings > Server > Places, then choose it on the node's page (Settings > Nodes > the node > Electricity). It counts from that day on. What the machine draws besides the graphics card and processor is an estimate on the same page: at first idle 20 W, working 45 W, power supply 90%.
+- **By node:** with more than one node, the page also shows the kWh and cost of each.
 - **Prices of a model** for the estimate "elsewhere" are in Settings > Models. There are none at first.

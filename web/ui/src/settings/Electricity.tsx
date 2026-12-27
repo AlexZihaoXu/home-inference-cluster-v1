@@ -1,20 +1,19 @@
-// Settings, "Server": what a kWh costs, from which day and at which time, and the machine's values that no node measures.
-// Everything here is saved together.
+// Settings, "Server": what a kWh costs in each place where there are nodes, from which day and at which time. Everything here
+// is saved together. Where a node is, and what no node measures, is on the node's own page (nodes/Electricity.tsx).
 
 import { FormError } from "@/components/fields";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { api, ApiError, type ElectricitySettings } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import { Choice } from "@/nodes/EngineOptions";
 import "@/nodes/nodes.css";
 import { timeZone } from "@/lib/time-zone";
 import { dayOf as dayOfDate, noon } from "@/usage/period";
-import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react";
+import { PlusIcon, XIcon } from "lucide-react";
 import { RadioGroup, Switch } from "radix-ui";
-import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DayPrice } from "./DayPrice";
-import { addPiece, addSheet, centsText, dayOf, draftOf, type Extra, fieldOf, flat, MACHINE, type PieceDraft, planOf, type PlanDraft, type PriceDraft, setApart, type SheetDraft, sheetOn, sorted, type Step } from "./electricity-plan";
+import { addPiece, addSheet, centsText, dayOf, draftOf, type Extra, fieldOf, flat, newPlace, type PieceDraft, type PlaceDraft, planOf, type PlanDraft, type PriceDraft, setApart, type SheetDraft, sheetOn, sorted, type Step } from "./electricity-plan";
+import { At, Field, SaveBar, Value, type Wrong, WrongContext } from "./Field";
 import { Part, PILL, Row } from "./Row";
 import { TimeZonePicker } from "./TimeZonePicker";
 import "@/usage/usage.css";
@@ -45,41 +44,50 @@ export function ElectricityPart() {
   );
 }
 
-/** What is wrong, by the field it's about ("" is about everything). */
-type Wrong = { field: string; text: string } | null;
-const WrongContext = createContext<{ wrong: Wrong; id: string }>({ wrong: null, id: "" });
-
 function Editor({ all, onSaved }: { all: ElectricitySettings; onSaved: (all: ElectricitySettings) => void }) {
   const id = useId();
   const [draft, setDraft] = useState(() => draftOf(all.plan));
   const [saved, setSaved] = useState(draft);
   const [wrong, setWrong] = useState<Wrong>(null);
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(() => currentOf(draft.price));
+  const [at, setAt] = useState(draft.places[0]!.id);
+  const [open, setOpen] = useState(() => currentOf(draft.places[0]!.price));
   const [weekend, setWeekend] = useState(false);
-  const [machine, setMachine] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  // Once it's there: it can be in the other days, or in the fold.
-  useEffect(() => void (wrong?.field && form.current?.querySelector<HTMLElement>(`[data-field="${wrong.field}"]`)?.focus()), [wrong]);
+  const focus = (field: string) => form.current?.querySelector<HTMLElement>(`[data-field="${field}"]`)?.focus();
+  // Once it's there: it can be in another place, or in the other days.
+  useEffect(() => void (wrong?.field && focus(wrong.field)), [wrong]);
   const changed = !same(draft, saved);
-  const { price } = draft;
+  const n = Math.max(0, draft.places.findIndex((p) => p.id === at));
+  const place = draft.places[n]!;
+  const { price } = place;
+  const path = `places.${n}`;
 
   const change = (d: PlanDraft) => {
     setDraft(d);
     setWrong(null);
   };
-  const setPrice = (p: PriceDraft | null) => change({ ...draft, price: p });
+  const setPlace = (p: PlaceDraft) => change({ ...draft, places: draft.places.with(n, p) });
+  const setPrice = (p: PriceDraft | null) => setPlace({ ...place, price: p });
+  const goTo = (p: PlaceDraft) => {
+    setAt(p.id);
+    setOpen(currentOf(p.price));
+    setWeekend(false);
+    setWrong(null);
+  };
   const undo = () => {
     change(saved);
-    if (!saved.price?.sheets.some((s) => s.key === open)) setOpen(currentOf(saved.price));
+    const p = saved.places.find((x) => x.id === at) ?? saved.places[0]!;
+    if (p.id !== at || !p.price?.sheets.some((s) => s.key === open)) goTo(p);
   };
   /** Shows an error at its field, wherever that is. */
   const say = (field: string, text: string, d: PlanDraft) => {
-    setWrong({ field, text });
-    const [, i, list] = /^price\.sheets\.(\d+)\.(\w+)/.exec(field) ?? [];
-    if (i) setOpen(d.price!.sheets[Number(i)]!.key);
+    const [, i, sheet, list] = /^places\.(\d+)\.(?:price\.sheets\.(\d+)\.(\w+))?/.exec(field) ?? [];
+    const p = i && d.places[Number(i)];
+    if (p && p.id !== at) goTo(p);
+    if (p && sheet) setOpen(p.price!.sheets[Number(sheet)]!.key);
     if (list === "weekday" || list === "weekend") setWeekend(list === "weekend");
-    if (field.startsWith("machine.")) setMachine(true);
+    setWrong({ field, text });
   };
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -100,23 +108,63 @@ function Editor({ all, onSaved }: { all: ElectricitySettings; onSaved: (all: Ele
     }
   };
 
-  const at = price?.sheets.findIndex((s) => s.key === open) ?? -1;
-  const sheet = price?.sheets[at];
+  const nth = price?.sheets.findIndex((s) => s.key === open) ?? -1;
+  const sheet = price?.sheets[nth];
   const now = all.now;
+  const cents = now.cents[place.id] ?? null;
+  const several = draft.places.length > 1;
+  const here = all.nodes[place.id] ?? [];
   return (
     <WrongContext value={{ wrong, id: `${id}-wrong` }}>
       <form ref={form} noValidate onSubmit={(e) => void save(e)}>
         <Row id={`${id}-power`} title="Power now" description="What the nodes draw from the wall">
           <Value>{now.watts === null ? "Not known" : `${Math.round(now.watts).toLocaleString("en-US")} W`}</Value>
         </Row>
+        <Row id={`${id}-places`} title="Places" description={<>Nodes in the same place have the same prices<At field="places" /></>} below={several}>
+          <div className="flex shrink-0 items-center gap-2">
+            {several && (
+              <Choice
+                value={place.id}
+                values={draft.places.map((p) => p.id)}
+                label={(x) => draft.places.find((p) => p.id === x)!.name.trim() || "New place"}
+                onChange={(x) => goTo(draft.places.find((p) => p.id === x)!)}
+                about={{ "aria-labelledby": `${id}-places` }}
+                className="w-[210px] max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
+              />
+            )}
+            <Button type="button" variant="outline" className={PILL} data-field="places" onClick={() => {
+              const p = newPlace();
+              change({ ...draft, places: [...draft.places, p] });
+              goTo(p);
+              window.setTimeout(() => focus(`places.${draft.places.length}.name`), 0);
+            }}>
+              <PlusIcon aria-hidden />
+              New place
+            </Button>
+          </div>
+        </Row>
+        {several && (
+          <Row id={`${id}-name`} title="Place name" description={<>{here.length ? `Here: ${here.join(", ")}` : "No node is here yet. You choose it on a node's page"}<At field={`${path}.name`} /></>} below>
+            <div className="flex shrink-0 items-center gap-2">
+              <Field field={`${path}.name`} value={place.name} onChange={(name) => setPlace({ ...place, name })} labelledBy={`${id}-name`} className="w-[210px] max-sm:w-auto max-sm:min-w-0 max-sm:flex-1" />
+              <Button type="button" variant="ghost" className={`${PILL} text-muted-foreground`} onClick={() => {
+                const places = draft.places.toSpliced(n, 1);
+                change({ ...draft, places });
+                goTo(places[Math.max(0, n - 1)]!);
+              }}>
+                Remove
+              </Button>
+            </div>
+          </Row>
+        )}
         {!price && (
-          <Row id={`${id}-none`} title="Price of a kWh" description="None set, so the usage pages show kWh only">
+          <Row id={`${id}-none`} title="Price of a kWh" description={several ? "None set, so what is used here has no cost" : "None set, so the usage pages show kWh only"}>
             <Button type="button" variant="outline" className={PILL} onClick={() => {
               const p = flat(timeZone(), today());
               setPrice(p);
               setOpen(p.sheets[0]!.key);
               setWeekend(false);
-              window.setTimeout(() => form.current?.querySelector<HTMLElement>('[data-field="price.sheets.0.weekday.0.price"]')?.focus(), 0);
+              window.setTimeout(() => focus(`${path}.price.sheets.0.weekday.0.price`), 0);
             }}>
               Set a price
             </Button>
@@ -125,7 +173,7 @@ function Editor({ all, onSaved }: { all: ElectricitySettings; onSaved: (all: Ele
         {price && sheet && (
           <>
             <Row id={`${id}-now`} title="Price of a kWh" description="Now, with everything in it">
-              <Value>{now.cents === null ? "None yet" : centsText(now.cents)}</Value>
+              <Value>{cents === null ? "None yet" : centsText(cents)}</Value>
             </Row>
             <Row id={`${id}-sheets`} title="Prices" description={price.sheets.length > 1 ? "Each goes on until the next begins" : "Add new ones when they change: the old ones stay for the days before"} below>
               <div className="flex shrink-0 items-center gap-2">
@@ -155,36 +203,29 @@ function Editor({ all, onSaved }: { all: ElectricitySettings; onSaved: (all: Ele
             <Sheet
               key={sheet.key}
               sheet={sheet}
-              path={`price.sheets.${at}`}
+              path={`${path}.price.sheets.${nth}`}
               weekend={weekend && sheet.apart}
               onWeekend={setWeekend}
-              onChange={(s) => setPrice({ ...price, sheets: price.sheets.with(at, s) })}
+              onChange={(s) => setPrice({ ...price, sheets: price.sheets.with(nth, s) })}
               onRemove={() => {
-                const sheets = price.sheets.toSpliced(at, 1);
+                const sheets = price.sheets.toSpliced(nth, 1);
                 setPrice(sheets.length ? { ...price, sheets } : null);
                 setOpen(currentOf({ ...price, sheets }));
               }}
             />
-            {(price.holidays.length > 0 || price.sheets.some((s) => s.apart)) && <Holidays days={price.holidays} onChange={(holidays) => setPrice({ ...price, holidays })} />}
-            <Row id={`${id}-tz`} title="Time zone" description={<>Whose clock the times are on<At field="price.tz" /></>} below>
-              <TimeZonePicker value={price.tz} onChange={(tz) => tz && setPrice({ ...price, tz })} labelledBy={`${id}-tz`} field="price.tz" wrong={wrong?.field === "price.tz"} className="w-[210px] max-sm:w-full" />
-            </Row>
-            <Row id={`${id}-currency`} title="Currency" description={<>{currencyName(price.currency) ?? "Three letters, such as USD"}<At field="price.currency" /></>} below>
-              <Field field="price.currency" value={price.currency} onChange={(c) => setPrice({ ...price, currency: c.toUpperCase() })} labelledBy={`${id}-currency`} className="w-[210px] max-sm:w-full" />
+            {(price.holidays.length > 0 || price.sheets.some((s) => s.apart)) && <Holidays field={`${path}.price.holidays`} days={price.holidays} onChange={(holidays) => setPrice({ ...price, holidays })} />}
+            <Row id={`${id}-tz`} title="Time zone" description={<>Whose clock the times are on<At field={`${path}.price.tz`} /></>} below>
+              <TimeZonePicker value={price.tz} onChange={(tz) => tz && setPrice({ ...price, tz })} labelledBy={`${id}-tz`} field={`${path}.price.tz`} wrong={wrong?.field === `${path}.price.tz`} className="w-[210px] max-sm:w-full" />
             </Row>
           </>
         )}
-        <Machine values={draft.machine} open={machine} onOpen={setMachine} onChange={(m) => change({ ...draft, machine: m })} />
+        {draft.places.some((p) => p.price) && (
+          <Row id={`${id}-currency`} title="Currency" description={<>{currencyName(draft.currency) ?? "Three letters, such as USD"}{several && ", for all places"}<At field="currency" /></>} below>
+            <Field field="currency" value={draft.currency} onChange={(c) => change({ ...draft, currency: c.toUpperCase() })} labelledBy={`${id}-currency`} className="w-[210px] max-sm:w-full" />
+          </Row>
+        )}
         <div className="mt-2 empty:hidden"><At field="" /></div>
-        <div className="node-save" data-open={changed} inert={!changed} role="region" aria-label="Unsaved changes">
-          <div>
-            <span className="truncate">Not saved yet</span>
-            <div className="flex shrink-0 gap-2">
-              <Button type="button" variant="ghost" className="h-8 rounded-full px-3 text-muted-foreground" onClick={undo}>Undo</Button>
-              <Button type="submit" className="h-8 rounded-full px-3.5" disabled={busy}>Save</Button>
-            </div>
-          </div>
-        </div>
+        <SaveBar open={changed} busy={busy} onUndo={undo} />
       </form>
     </WrongContext>
   );
@@ -195,42 +236,6 @@ function currentOf(p: PriceDraft | null): number {
   if (!p?.sheets.length) return 0;
   const list = [...p.sheets].sort((a, b) => (a.from < b.from ? -1 : 1));
   return list[Math.max(0, sheetOn(list, today()))]!.key;
-}
-
-const Value = ({ children }: { children: ReactNode }) => <span className="shrink-0 text-sm font-medium tabular-nums">{children}</span>;
-
-/** The error of a field, if it has one, on a line of its own. */
-function At({ field }: { field: string }) {
-  const { wrong, id } = useContext(WrongContext);
-  return wrong?.field === field ? <span id={id} role="alert" className="block text-13 leading-l18 text-destructive">{wrong.text}</span> : null;
-}
-
-function Field({ field, value, onChange, unit, type, label, labelledBy, className, disabled }: {
-  field: string; value: string; onChange: (v: string) => void; unit?: string; type?: "time" | "date"; label?: string; labelledBy?: string; className?: string; disabled?: boolean;
-}) {
-  const { wrong, id } = useContext(WrongContext);
-  const isWrong = wrong?.field === field;
-  return (
-    <label className={cn("set-field", className)} data-wrong={isWrong}>
-      <input
-        value={value}
-        type={type ?? "text"}
-        step={type === "time" ? 900 : undefined}
-        inputMode={unit ? "decimal" : undefined}
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        disabled={disabled}
-        data-field={field}
-        aria-label={label}
-        aria-labelledby={labelledBy}
-        aria-invalid={isWrong}
-        aria-describedby={isWrong ? id : undefined}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      {unit && <span>{unit}</span>}
-    </label>
-  );
 }
 
 const EXTRA_FIELDS: ReadonlyArray<{ id: Extra; name: string; unit: string }> = [
@@ -322,7 +327,7 @@ function Pieces({ list, path, onChange }: { list: PieceDraft[]; path: string; on
   );
 }
 
-function Holidays({ days, onChange }: { days: string[]; onChange: (days: string[]) => void }) {
+function Holidays({ field, days, onChange }: { field: string; days: string[]; onChange: (days: string[]) => void }) {
   const id = useId();
   const [day, setDay] = useState("");
   const add = () => {
@@ -332,10 +337,10 @@ function Holidays({ days, onChange }: { days: string[]; onChange: (days: string[
   };
   return (
     <div className="border-t [&>[data-setting]]:border-t-0">
-      <Row id={`${id}-days`} title="Holidays" description={<>Days with the prices of a weekend<At field="price.holidays" /></>} below>
+      <Row id={`${id}-days`} title="Holidays" description={<>Days with the prices of a weekend<At field={field} /></>} below>
         <div className="flex shrink-0 items-center gap-2">
           <label className="set-field w-[150px] max-sm:w-auto max-sm:min-w-0 max-sm:flex-1">
-            <input type="date" value={day} data-field="price.holidays" aria-labelledby={`${id}-days`} onChange={(e) => setDay(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())} />
+            <input type="date" value={day} data-field={field} aria-labelledby={`${id}-days`} onChange={(e) => setDay(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())} />
           </label>
           <Button type="button" variant="outline" className={PILL} disabled={!day} onClick={add}>Add</Button>
         </div>
@@ -351,38 +356,6 @@ function Holidays({ days, onChange }: { days: string[]; onChange: (days: string[
         </ul>
       )}
     </div>
-  );
-}
-
-const MACHINE_TEXT: Record<(typeof MACHINE)[number], { name: string; unit: string; about: string }> = {
-  idleW: { name: "Idle, everything else", unit: "W", about: "What all but the graphics cards and the processor draws with nothing to do. Those two say theirs. If the processor doesn't, as on Intel, add it here." },
-  workingW: { name: "Working, everything else", unit: "W", about: "The same while replies are being written." },
-  efficiency: { name: "Power supply", unit: "%", about: "How much of what it takes from the wall it passes on. The rest is heat." },
-};
-
-/** What no node measures: an estimate, which counts from when it's changed. */
-function Machine({ values, open, onOpen, onChange }: { values: PlanDraft["machine"]; open: boolean; onOpen: (open: boolean) => void; onChange: (m: PlanDraft["machine"]) => void }) {
-  const id = useId();
-  return (
-    <Collapsible open={open} onOpenChange={onOpen} className="border-t" data-setting="The machine">
-      <CollapsibleTrigger className="group/machine flex w-full items-center justify-between gap-4 rounded-lg py-[14px] text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-        <span className="min-w-0">
-          <span className="block text-sm leading-5 font-medium">The machine</span>
-          <span className="mt-0.5 block text-13 leading-l18 text-muted-foreground">What no node measures, as an estimate. Changes count from now on, not for the past.</span>
-        </span>
-        <ChevronDownIcon className="fold-chevron size-4 shrink-0 text-muted-foreground group-data-[state=open]/machine:rotate-180" aria-hidden />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="fold -mx-1 px-1">
-        {MACHINE.map((k) => {
-          const t = MACHINE_TEXT[k];
-          return (
-            <Row key={k} id={`${id}-${k}`} title={t.name} description={<>{t.about}<At field={`machine.${k}`} /></>} sub>
-              <Field field={`machine.${k}`} value={values[k]} unit={t.unit} onChange={(v) => onChange({ ...values, [k]: v })} labelledBy={`${id}-${k}`} className="w-[96px] shrink-0" />
-            </Row>
-          );
-        })}
-      </CollapsibleContent>
-    </Collapsible>
   );
 }
 

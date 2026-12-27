@@ -269,7 +269,7 @@ export function createApp(
   const energy = new Energy(store.db);
   const tokens = new TokenEnergy(store.db);
   const plans = new Plans(store.db);
-  const meter = new Meter({ nodes: () => nodes.all(), energy, tokens, machine: () => plans.get().machine, now: opts.now, sampled: () => load.poke(), ...opts.meterTimes });
+  const meter = new Meter({ nodes: () => nodes.all(), energy, tokens, machine: (id) => plans.machine(id), now: opts.now, sampled: () => load.poke(), ...opts.meterTimes });
   const reports = new Reports(store.db, models.prices);
   const node = opts.node ?? new NodeClient(nodes, config.maxOutputTokens);
   const keys = new Keys(store.db, opts.now);
@@ -1198,7 +1198,7 @@ export function createApp(
     ...outside.routes,
 
     ...usageRoutes({ accounts, reports, requests: new Requests(store.db), models, settings, nodes, now: opts.now ?? Date.now }),
-    ...electricityRoutes({ accounts, energy, tokens, models, meter, plans, reports, now: opts.now ?? Date.now }),
+    ...electricityRoutes({ accounts, energy, tokens, models, meter, plans, reports, nodes, changes: nodeStore, now: opts.now ?? Date.now }),
     ...nodeRoutes({
       pool: nodes, store: nodeStore, models,
       follow: (me, close) => {

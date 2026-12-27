@@ -223,7 +223,8 @@ export interface MeterDeps {
   nodes: () => Metered[];
   energy: Pick<Energy, "add">;
   tokens?: Pick<TokenEnergy, "add">;
-  machine: () => Machine;
+  /** Of a node, by its id. */
+  machine: (node: string) => Machine;
   now?: () => number;
   clock?: () => number;
   /** There is a new sample. */
@@ -284,7 +285,7 @@ export class Meter {
   }
 
   private follow(n: Metered) {
-    const split = new Splitter(this.d.machine, (e) => {
+    const split = new Splitter(() => this.d.machine(n.id), (e) => {
       const key = `${e.at} ${n.id} ${e.who}`;
       const entry = this.open.get(key);
       if (entry) entry.wh += e.wh;

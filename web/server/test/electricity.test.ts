@@ -11,8 +11,9 @@ import { Store } from "../src/db.ts";
 import { Energy, type Entry, perToken } from "../src/electricity/energy.ts";
 import { addRow, type Row, rowOf, split, TokenEnergy, Work } from "../src/electricity/tokens.ts";
 import { Meter, type Metered, Splitter } from "../src/electricity/meter.ts";
-import { FIRST_PLAN, type Plan, planOf, Plans, type Price, type Sheet } from "../src/electricity/plan.ts";
-import { PriceBook, QUARTER } from "../src/electricity/price.ts";
+import { migratePlaces } from "../src/electricity/migration.ts";
+import { FIRST_MACHINE, FIRST_PLAN, machineOf, type Plan, planOf, Plans, type Price, type Sheet } from "../src/electricity/plan.ts";
+import { PriceBook, Pricing, QUARTER } from "../src/electricity/price.ts";
 import { HttpError } from "../src/http.ts";
 import { Turns } from "../src/node-queue.ts";
 import type { Power } from "../src/nodes/node.ts";
@@ -23,7 +24,9 @@ const H = 3_600_000;
 const at = (iso: string) => Date.parse(iso);
 const plain = { added: 0, losses: 0, tax: 0, rebate: 0 };
 const sheet = (o: Partial<Sheet> = {}): Sheet => ({ from: "2026-01-01", weekday: [{ from: "00:00", price: 10 }, { from: "07:00", price: 20 }, { from: "19:00", price: 12 }], weekend: [{ from: "00:00", price: 5 }], ...plain, ...o });
-const price = (o: Partial<Price> = {}): Price => ({ tz: "America/New_York", currency: "USD", sheets: [sheet()], holidays: [], ...o });
+const price = (o: Partial<Price> = {}): Price => ({ tz: "America/New_York", sheets: [sheet()], holidays: [], ...o });
+/** All nodes in one place. */
+const all = (p: Price) => new Pricing({ places: [{ id: "a", name: "A", price: p }], nodes: {} });
 
 test("tokens for a kWh, and what a million of them cost", () => {
   expect(perToken({ total: { wh: 2000, cost: 0.3 }, unpricedWh: 0 }, 500_000)).toEqual({ tokensPerKwh: 250_000, perMillion: 0.6 });
@@ -51,8 +54,8 @@ describe("the price at a moment", () => {
   });
 
   test("with everything on top", () => {
-    const all = new PriceBook(price({ sheets: [sheet({ weekend: [{ from: "00:00", price: 10 }], added: 2, losses: 5, tax: 13, rebate: 20 })] }));
-    expect(all.at(at("2026-01-17T15:00:00Z"))).toBeCloseTo(12 * 1.05 * 0.93, 10);
+    const full = new PriceBook(price({ sheets: [sheet({ weekend: [{ from: "00:00", price: 10 }], added: 2, losses: 5, tax: 13, rebate: 20 })] }));
+    expect(full.at(at("2026-01-17T15:00:00Z"))).toBeCloseTo(12 * 1.05 * 0.93, 10);
   });
 
   test("when the clock is set: by what it shows", () => {
@@ -83,66 +86,138 @@ describe("the price at a moment", () => {
 });
 
 describe("a plan", () => {
-  const good = (): Plan => ({ machine: { idleW: 30, workingW: 75, efficiency: 90 }, price: price() });
-  const wrong = (field: string, change: (p: any) => void) => {
-    const p = good();
-    change(p);
+  const good = (): Plan => ({ currency: "USD", places: [{ id: "a", name: "Home", price: price() }, { id: "b", name: "Cabin", price: null }] });
+  const refused = (field: string, what: () => void) => {
     try {
-      planOf(p);
+      what();
     } catch (err) {
       expect(err).toBeInstanceOf(HttpError);
       expect([field, (err as HttpError).status, (err as HttpError).field]).toEqual([field, 400, field]);
       expect((err as HttpError).message).toMatch(/^[A-Z].*\.$/);
-      return;
+      return (err as HttpError).message;
     }
     throw new Error(`${field}: taken`);
+  };
+  const wrong = (field: string, change: (p: any) => void) => {
+    const p = good();
+    change(p);
+    refused(field, () => planOf(p));
   };
 
   test("is kept as it is, its sheets and holidays in order, nothing unknown in it", () => {
     expect(planOf(good())).toEqual(good());
-    expect(planOf({ ...good(), price: null })).toEqual({ ...good(), price: null });
-    const p = planOf({ ...good(), more: 1, price: price({ sheets: [sheet({ from: "2026-05-01" }), sheet()], holidays: ["2026-07-01", "2026-01-01", "2026-07-01"] }) });
-    expect(p.price!.sheets.map((s) => s.from)).toEqual(["2026-01-01", "2026-05-01"]);
-    expect(p.price!.holidays).toEqual(["2026-01-01", "2026-07-01"]);
+    const p = planOf({ ...good(), more: 1, places: [{ id: "a", name: "  My\n home ", price: price({ sheets: [sheet({ from: "2026-05-01" }), sheet()], holidays: ["2026-07-01", "2026-01-01", "2026-07-01"] }) }] });
+    expect(p.places[0]!.name).toBe("My home");
+    expect(p.places[0]!.price!.sheets.map((s) => s.from)).toEqual(["2026-01-01", "2026-05-01"]);
+    expect(p.places[0]!.price!.holidays).toEqual(["2026-01-01", "2026-07-01"]);
     expect(p).not.toHaveProperty("more");
   });
 
   test("says which field is wrong", () => {
-    wrong("machine", (p) => delete p.machine);
-    wrong("machine.idleW", (p) => (p.machine.idleW = -1));
-    wrong("machine.workingW", (p) => (p.machine.workingW = 2001));
-    wrong("machine.efficiency", (p) => (p.machine.efficiency = "90"));
-    wrong("price", (p) => delete p.price);
-    wrong("price.tz", (p) => (p.price.tz = "Nowhere/Town"));
-    wrong("price.currency", (p) => (p.price.currency = "usd"));
-    wrong("price.sheets", (p) => (p.price.sheets = []));
-    wrong("price.sheets", (p) => (p.price.sheets = Array(61).fill(sheet())));
-    wrong("price.sheets.1.from", (p) => p.price.sheets.push(sheet()));
-    wrong("price.sheets.0.from", (p) => (p.price.sheets[0].from = "2026-02-30"));
-    wrong("price.sheets.0.weekend", (p) => (p.price.sheets[0].weekend = []));
-    wrong("price.sheets.0.weekday", (p) => (p.price.sheets[0].weekday = Array(25).fill({ from: "00:00", price: 1 })));
-    wrong("price.sheets.0.weekday.0.from", (p) => (p.price.sheets[0].weekday[0].from = "01:00"));
-    wrong("price.sheets.0.weekday.1.from", (p) => (p.price.sheets[0].weekday[1].from = "07:10"));
-    wrong("price.sheets.0.weekday.2.from", (p) => (p.price.sheets[0].weekday[2].from = "07:00"));
-    wrong("price.sheets.0.weekday.1.price", (p) => (p.price.sheets[0].weekday[1].price = 1.00001));
-    wrong("price.sheets.0.weekday.1.price", (p) => (p.price.sheets[0].weekday[1].price = NaN));
-    wrong("price.sheets.0.added", (p) => (p.price.sheets[0].added = 1001));
-    for (const f of ["losses", "tax", "rebate"]) wrong(`price.sheets.0.${f}`, (p) => (p.price.sheets[0][f] = 101));
-    wrong("price.holidays", (p) => delete p.price.holidays);
-    wrong("price.holidays.1", (p) => (p.price.holidays = ["2026-01-01", "soon"]));
+    const at = "places.0.price";
+    const first = (change: (price: any) => void) => (p: any) => change(p.places[0].price);
+    wrong("currency", (p) => (p.currency = "usd"));
+    wrong("places", (p) => (p.places = []));
+    wrong("places.1", (p) => (p.places[1].id = "a"));
+    wrong("places.1", (p) => (p.places[1].id = "a b"));
+    wrong("places.1.name", (p) => (p.places[1].name = " "));
+    wrong("places.1.name", (p) => (p.places[1].name = "home"));
+    wrong("places.1.name", (p) => (p.places[1].name = "x".repeat(41)));
+    wrong(at, (p) => delete p.places[0].price);
+    wrong(`${at}.tz`, first((p) => (p.tz = "Nowhere/Town")));
+    wrong(`${at}.sheets`, first((p) => (p.sheets = [])));
+    wrong(`${at}.sheets`, first((p) => (p.sheets = Array(61).fill(sheet()))));
+    wrong(`${at}.sheets.1.from`, first((p) => p.sheets.push(sheet())));
+    wrong(`${at}.sheets.0.from`, first((p) => (p.sheets[0].from = "2026-02-30")));
+    wrong(`${at}.sheets.0.weekend`, first((p) => (p.sheets[0].weekend = [])));
+    wrong(`${at}.sheets.0.weekday`, first((p) => (p.sheets[0].weekday = Array(25).fill({ from: "00:00", price: 1 }))));
+    wrong(`${at}.sheets.0.weekday.0.from`, first((p) => (p.sheets[0].weekday[0].from = "01:00")));
+    wrong(`${at}.sheets.0.weekday.1.from`, first((p) => (p.sheets[0].weekday[1].from = "07:10")));
+    wrong(`${at}.sheets.0.weekday.2.from`, first((p) => (p.sheets[0].weekday[2].from = "07:00")));
+    wrong(`${at}.sheets.0.weekday.1.price`, first((p) => (p.sheets[0].weekday[1].price = 1.00001)));
+    wrong(`${at}.sheets.0.weekday.1.price`, first((p) => (p.sheets[0].weekday[1].price = NaN)));
+    wrong(`${at}.sheets.0.added`, first((p) => (p.sheets[0].added = 1001)));
+    for (const f of ["losses", "tax", "rebate"]) wrong(`${at}.sheets.0.${f}`, first((p) => (p.sheets[0][f] = 101)));
+    wrong(`${at}.holidays`, first((p) => delete p.holidays));
+    wrong(`${at}.holidays.1`, first((p) => (p.holidays = ["2026-01-01", "soon"])));
   });
 
-  test("the example in the ticket, and what isn't stored yet or can't be read", () => {
+  test("a machine's three values", () => {
+    const m = { idleW: 30, workingW: 75, efficiency: 90 };
+    expect(machineOf({ ...m, more: 1 })).toEqual(m);
+    refused("machine", () => machineOf(undefined));
+    refused("machine.idleW", () => machineOf({ ...m, idleW: -1 }));
+    refused("machine.workingW", () => machineOf({ ...m, workingW: 2001 }));
+    refused("machine.efficiency", () => machineOf({ ...m, efficiency: "90" }));
+  });
+
+  test("what isn't stored yet or can't be read", () => {
     const store = new Store(":memory:");
     const plans = new Plans(store.db);
     expect(plans.get()).toEqual(FIRST_PLAN);
-    plans.set(good());
-    expect(plans.get()).toEqual(good());
+    expect([plans.machine("n1"), plans.placeOf("n1").name]).toEqual([FIRST_MACHINE, "Home"]);
+    plans.setPlaces(good(), String);
+    expect(plans.get()).toEqual({ ...good(), nodes: {} });
     store.db.exec("UPDATE settings SET value = '{' WHERE id = 'electricity'");
     const said = console.error;
     console.error = () => {};
     expect(plans.get()).toEqual(FIRST_PLAN);
     console.error = said;
+    store.close();
+  });
+
+  test("a node goes to another place from the beginning of that day, by the clock there", () => {
+    const store = new Store(":memory:");
+    const plans = new Plans(store.db);
+    const m = { idleW: 1, workingW: 2, efficiency: 100 };
+    plans.setPlaces({ ...good(), places: [...good().places, { id: "c", name: "Paris", price: price({ tz: "Europe/Paris" }) }] }, String);
+    plans.setNode("n1", m, "c", at("2026-01-14T23:30:00Z")); // the 15th there
+    expect(plans.node("n1")).toEqual({ machine: m, stays: [{ from: 0, place: "a" }, { from: at("2026-01-14T23:00:00Z"), place: "c" }] });
+    plans.setNode("n1", FIRST_MACHINE, "a", at("2026-01-15T10:00:00Z")); // back on the same day
+    expect(plans.node("n1").stays).toEqual([{ from: 0, place: "a" }, { from: at("2026-01-14T23:00:00Z"), place: "c" }, { from: at("2026-01-15T05:00:00Z"), place: "a" }]);
+    plans.setNode("n1", FIRST_MACHINE, "c", at("2026-01-15T11:00:00Z"));
+    plans.setNode("n1", FIRST_MACHINE, "b", at("2026-01-20T11:00:00Z")); // without a price: by the clock of where it was
+    expect(plans.node("n1").stays.at(-1)).toEqual({ from: at("2026-01-19T23:00:00Z"), place: "b" });
+    refused("place", () => plans.setNode("n1", m, "x", 0));
+    store.close();
+  });
+
+  test("a place goes only when no node is or was there, and nobody else's prices change with it", () => {
+    const store = new Store(":memory:");
+    const plans = new Plans(store.db);
+    const [a, b] = good().places as [Plan["places"][0], Plan["places"][0]];
+    const only = (...places: Plan["places"]) => () => plans.setPlaces({ ...good(), places }, (id) => id.toUpperCase());
+    only(a, b)();
+    for (const id of ["n1", "n2"]) store.db.query("INSERT INTO nodes (id, name, address, place, created_at) VALUES (?1, '', ?1, ?1, 1)").run(id);
+    expect(refused("places", only(b))).toContain("N1 is in Home");
+    for (const id of ["n1", "n2"]) plans.setNode(id, FIRST_MACHINE, "b", at("2026-01-20T11:00:00Z"));
+    new Energy(store.db).add([{ at: at("2026-01-14T12:00:00Z"), node: "removed", who: "idle", wh: 1 }]);
+    expect(refused("places", only(b))).toContain("Home has to stay: what REMOVED used there");
+    only(b, a)(); // another first one
+    expect([plans.placeOf("n1").id, plans.placeOf("removed").id]).toEqual(["b", "a"]);
+    const c = { id: "c", name: "New", price: null };
+    only(b, a, c)();
+    plans.setNode("n2", FIRST_MACHINE, "c", at("2026-01-21T11:00:00Z"));
+    plans.setNode("n2", FIRST_MACHINE, "a", at("2026-01-22T11:00:00Z"));
+    only(b, a)(); // nothing was used in the new one
+    expect(plans.node("n2").stays).toEqual([{ from: 0, place: "a" }]);
+    expect(plans.get().places.map((p) => p.id)).toEqual(["b", "a"]);
+    store.close();
+  });
+
+  test("the one price of before is the first place's, and each node has the estimates it had", () => {
+    const store = new Store(":memory:");
+    store.db.exec("INSERT INTO nodes (id, name, address, place, created_at) VALUES ('n1', '', 'http://a', 'a', 1)");
+    const machine = { idleW: 30, workingW: 75, efficiency: 92 };
+    const old = (value: unknown) => {
+      store.db.query("INSERT OR REPLACE INTO settings (id, value) VALUES ('electricity', ?)").run(JSON.stringify(value));
+      migratePlaces(store.db);
+      return new Plans(store.db);
+    };
+    const plans = old({ machine, price: { ...price(), currency: "EUR" } });
+    expect(plans.get()).toEqual({ currency: "EUR", places: [{ id: "first", name: "Home", price: price() }], nodes: { n1: { machine, stays: [{ from: 0, place: "first" }] } } });
+    expect(plans.machine("n2")).toEqual(FIRST_MACHINE);
+    expect(old({ machine, price: null }).get()).toMatchObject({ currency: "USD", places: [{ price: null }] });
     store.close();
   });
 });
@@ -419,20 +494,20 @@ describe("what a token needs", () => {
     const tokens = new TokenEnergy(store.db);
     const seven = at("2026-01-14T12:00:00Z"); // 10 cents become 20
     const span = { start: at("2026-01-14T00:00:00Z"), end: at("2026-01-15T00:00:00Z") };
-    expect(tokens.report(span, price())).toEqual([]);
+    expect(tokens.report(span, all(price()))).toEqual([]);
     const row = many(100, [0, 0.03, 0], (r) => [500 + 5000 * r(), 0]);
     tokens.add([{ at: seven - QUARTER, node: "n1", model: "m", row }, { at: seven, node: "n1", model: "m", row }, { at: seven, node: "n2", model: "small", row: rowOf({ fresh: 5, cached: 0, output: 2000 }, { read: 0, wrote: 1 }) }]);
     tokens.add([{ at: seven, node: "n1", model: "m", row }]); // more of the same
     expect(store.db.query("SELECT n FROM token_energy WHERE model = 'm' ORDER BY at").values()).toEqual([[100], [200]]);
-    const all = row.read_wh + row.wrote_wh;
-    const cents = (all * 10 + (2 * all + 1) * 20) / (3 * all + 1);
+    const whole = row.read_wh + row.wrote_wh;
+    const cents = (whole * 10 + (2 * whole + 1) * 20) / (3 * whole + 1);
     const wh = (row.read_wh / row.fresh) * 1e6;
-    expect(tokens.report(span, price())).toEqual([
+    expect(tokens.report(span, all(price()))).toEqual([
       { id: "m", input: { wh: expect.closeTo(wh, 6), cost: expect.closeTo((wh / 1000) * (cents / 100), 9) }, cached: null, output: { wh: expect.closeTo(1200, 6), cost: expect.closeTo(1.2 * (cents / 100), 9) } },
       { id: "small", input: null, cached: null, output: { wh: 500, cost: expect.closeTo(0.5 * (cents / 100), 9) } },
     ]);
     expect(tokens.report(span, null)[0]!.output).toEqual({ wh: expect.closeTo(1200, 6), cost: null });
-    expect(tokens.report({ start: seven + QUARTER, end: span.end }, price())).toEqual([]);
+    expect(tokens.report({ start: seven + QUARTER, end: span.end }, all(price()))).toEqual([]);
     store.close();
   });
 });
@@ -562,16 +637,42 @@ describe("a report", () => {
     ]);
     const zone = new Zone("America/New_York");
     const days = cut(zone, "2026-01-13", "2026-01-15", "day");
-    const r = await energy.report(days, price());
+    const r = await energy.report(days, all(price()));
     expect(r.total).toEqual({ wh: 2640, cost: expect.closeTo(0.1 + 0.2 + 0.1 + 0.02 + 0.008, 10) });
     expect(Object.fromEntries(r.by)).toEqual({ [a]: { wh: 2500, cost: expect.closeTo(0.4, 10) }, [b]: { wh: 100, cost: expect.closeTo(0.02, 10) }, idle: { wh: 40, cost: expect.closeTo(0.008, 10) } });
     expect(r.series.map((s) => [s.total.wh, Object.keys(s.parts).length])).toEqual([[0, 0], [2640, 3], [0, 0]]);
     expect(r.series[0]!.total).toEqual({ wh: 0, cost: 0 });
     expect(r.unpricedWh).toBe(0);
-    const old = await energy.report(cut(zone, "2025-12-01", "2026-01-31", "month"), price(), b);
+    const old = await energy.report(cut(zone, "2025-12-01", "2026-01-31", "month"), all(price()), b);
     expect([old.total, old.unpricedWh, old.series[0]!.total]).toEqual([{ wh: 107, cost: expect.closeTo(0.02, 10) }, 7, { wh: 7, cost: null }]);
     expect((await energy.report(days, null)).total).toEqual({ wh: 2640, cost: null });
     expect(energy.since()).toBe(at("2025-12-31T12:00:00Z"));
+    store.close();
+  });
+
+  test("each node's by where it was, and by node", async () => {
+    const store = new Store(":memory:");
+    const [energy, tokens] = [new Energy(store.db), new TokenEnergy(store.db)];
+    const flat = (cents: number) => price({ tz: "UTC", sheets: [sheet({ weekday: [{ from: "00:00", price: cents }], weekend: [{ from: "00:00", price: cents }] })] });
+    const [before, after] = [at("2026-01-13T12:00:00Z"), at("2026-01-15T12:00:00Z")];
+    const moved = at("2026-01-15T00:00:00Z");
+    const pricing = new Pricing({
+      places: [{ id: "a", name: "A", price: flat(10) }, { id: "b", name: "B", price: flat(30) }, { id: "c", name: "C", price: null }],
+      nodes: { moves: { machine: FIRST_MACHINE, stays: [{ from: 0, place: "a" }, { from: moved, place: "b" }] }, free: { machine: FIRST_MACHINE, stays: [{ from: 0, place: "c" }] }, stays: { machine: FIRST_MACHINE, stays: [{ from: 0, place: "a" }] } },
+    });
+    const nodes = ["moves", "free", "stays", "unknown"];
+    energy.add(nodes.flatMap((node) => [before, after].map((t) => ({ at: t, node, who: "idle", wh: 1000 }))));
+    const days = cut(new Zone("UTC"), "2026-01-12", "2026-01-16", "day");
+    const r = await energy.report(days, pricing);
+    const [full, half] = [{ wh: 2000, cost: expect.closeTo(0.2, 10) }, { wh: 2000, cost: expect.closeTo(0.4, 10) }];
+    expect(Object.fromEntries(r.byNode)).toEqual({ moves: half, free: { wh: 2000, cost: null }, stays: full, unknown: full });
+    expect([r.total, r.unpricedWh]).toEqual([{ wh: 8000, cost: expect.closeTo(0.8, 10) }, 2000]);
+    expect(r.series.map((s) => s.parts.idle?.wh ?? 0)).toEqual([0, 4000, 0, 4000, 0]);
+    expect((await energy.report(days, pricing, "idle")).total).toEqual(r.total);
+    const row = rowOf({ fresh: 5, cached: 0, output: 1000 }, { read: 0, wrote: 1 });
+    tokens.add(["moves", "stays"].map((node) => ({ at: after, node, model: "m", row })));
+    expect(tokens.report({ start: days[0]!.start, end: days.at(-1)!.end }, pricing)[0]!.output).toEqual({ wh: 1000, cost: expect.closeTo(0.2, 10) }); // half at 10, half at 30 cents
+    expect([pricing.at("b", after), pricing.at("c", after)]).toEqual([30, null]);
     store.close();
   });
 
@@ -581,20 +682,20 @@ describe("a report", () => {
     const people = Array.from({ length: 100 }, (_, i) => addUser(store, `P${i}`).id);
     const start = at("2025-01-01T00:00:00Z");
     const put = store.db.query("INSERT INTO energy VALUES (?, 'n1', ?, ?)");
-    let all = 0;
+    let sum = 0;
     store.db.transaction(() => {
       for (let q = 0; q < 365 * 96; q++) {
         put.run(start + q * Q, "idle", 10);
-        all += 10;
-        for (let k = 0; k < 9; k++) (put.run(start + q * Q, people[(q * 7 + k * 11) % 100]!, 1 + k), (all += 1 + k));
+        sum += 10;
+        for (let k = 0; k < 9; k++) (put.run(start + q * Q, people[(q * 7 + k * 11) % 100]!, 1 + k), (sum += 1 + k));
       }
     })();
-    const plan = price({ sheets: [sheet({ from: "2025-01-01" }), sheet({ from: "2025-05-01" }), sheet({ from: "2025-11-01" })] });
+    const plan = all(price({ sheets: [sheet({ from: "2025-01-01" }), sheet({ from: "2025-05-01" }), sheet({ from: "2025-11-01" })] }));
     const spans = cut(new Zone("UTC"), "2025-01-01", "2025-12-31", "month");
     const from = performance.now();
     const r = await energy.report(spans, plan);
     const took = performance.now() - from;
-    expect(r.total.wh).toBeCloseTo(all, 3);
+    expect(r.total.wh).toBeCloseTo(sum, 3);
     expect(r.by.size).toBe(101);
     const one = performance.now();
     expect((await energy.report(spans, plan, people[3])).total.wh).toBeCloseTo(r.by.get(people[3]!)!.wh, 6);
@@ -639,13 +740,23 @@ describe("end to end", () => {
   };
 
   test("the plan: read, changed, refused; only for admins", async () => {
-    expect((await call(boss, "GET", "/api/admin/electricity/plan")).body).toMatchObject({ plan: FIRST_PLAN, now: { cents: null } });
-    const bad = await call(boss, "PUT", "/api/admin/electricity/plan", { ...FIRST_PLAN, price: price({ sheets: [sheet({ weekday: [{ from: "00:00", price: 1 }, { from: "7:00", price: 2 }] })] }) });
-    expect([bad.status, bad.body.error.field]).toEqual([400, "price.sheets.0.weekday.1.from"]);
+    const { nodes: _, ...first } = FIRST_PLAN;
+    expect((await call(boss, "GET", "/api/admin/electricity/plan")).body).toMatchObject({ plan: first, now: { cents: { first: null } } });
+    const placed = (p: Price) => ({ currency: "USD", places: [{ id: "first", name: "Home", price: p }] });
+    const bad = await call(boss, "PUT", "/api/admin/electricity/plan", placed(price({ sheets: [sheet({ weekday: [{ from: "00:00", price: 1 }, { from: "7:00", price: 2 }] })] })));
+    expect([bad.status, bad.body.error.field]).toEqual([400, "places.0.price.sheets.0.weekday.1.from"]);
     const flat = [{ from: "00:00", price: 20 }];
-    const plan = { machine: { idleW: 30, workingW: 80, efficiency: 80 }, price: price({ tz: "UTC", sheets: [sheet({ weekday: flat, weekend: flat })] }) };
+    const plan = placed(price({ tz: "UTC", sheets: [sheet({ weekday: flat, weekend: flat })] }));
     const saved = await call(boss, "PUT", "/api/admin/electricity/plan", plan);
-    expect([saved.status, saved.body.plan, saved.body.now.cents]).toEqual([200, plan, 20]);
+    expect([saved.status, saved.body.plan, saved.body.now.cents, saved.body.nodes.first.length]).toEqual([200, plan, { first: 20 }, 1]);
+    // Each node's own.
+    const url = `/api/admin/nodes/${app.store.db.query<{ id: string }, []>("SELECT id FROM nodes").get()!.id}/electricity`;
+    const machine = { idleW: 30, workingW: 80, efficiency: 80 };
+    expect((await call(boss, "GET", url)).body).toMatchObject({ machine: FIRST_MACHINE, place: "first", places: [{ id: "first", name: "Home" }] });
+    expect((await call(boss, "PUT", url, { machine, place: "first" })).body).toMatchObject({ machine, place: "first" });
+    expect((await call(boss, "PUT", url, { machine: { ...machine, idleW: "x" }, place: "first" })).body.error.field).toBe("machine.idleW");
+    expect((await call(boss, "PUT", url, { machine, place: "gone" })).body.error.field).toBe("place");
+    expect((await call(boss, "GET", "/api/admin/nodes/none/electricity")).status).toBe(404);
     const guest = fetchAs(app, "Guest");
     for (const [m, u] of [["GET", ""], ["GET", "/plan"], ["PUT", "/plan"], ["GET", "/removed"]] as const) expect((await call(guest, m, `/api/admin/electricity${u}`, m === "PUT" ? plan : undefined)).status).toBe(403);
     expect((await call(boss, "GET", "/api/admin/electricity/nobody")).status).toBe(404);

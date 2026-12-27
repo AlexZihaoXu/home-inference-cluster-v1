@@ -53,7 +53,7 @@ export const ENTRIES: Entry[] = [
   { section: "models", words: "context thinking node" },
   { section: "models", title: "Model for replies", words: "default llm ai choose" },
   { section: "models", title: "Prices", words: "cost dollars input output cached savings" },
-  { section: "nodes", words: "machines computers gpu engine context slots sizes conversation length same time restart stop start log keys address web access memory temperature" },
+  { section: "nodes", words: "machines computers gpu engine context slots sizes conversation length same time restart stop start log keys address web access memory temperature electricity power watts idle supply efficiency place location" },
   { section: "server", words: "configuration" },
   { section: "server", title: "App name", words: "rename title installed home screen icon sign in product" },
   { section: "server", title: "Slice length", words: "tokens turns queue waiting fair" },
@@ -61,12 +61,13 @@ export const ENTRIES: Entry[] = [
   { section: "server", title: "Public links", words: "share sharing shared artifacts anyone turn off" },
   { section: "server", title: "Electricity", words: "power energy kwh watts cost" },
   { section: "server", title: "Power now", words: "electricity watts energy draws consumption" },
+  { section: "server", title: "Places", words: "electricity prices kwh location nodes" },
+  { section: "server", title: "Place name", words: "electricity prices rename location" },
   { section: "server", title: "Price of a kWh", words: "electricity energy cost cents tariff" },
   { section: "server", title: "Prices", words: "electricity kwh cost cents tariff time weekend weekday losses tax rebate" },
   { section: "server", title: "Holidays", words: "electricity prices kwh weekend days" },
   { section: "server", title: "Time zone", words: "electricity prices kwh clock" },
   { section: "server", title: "Currency", words: "electricity prices kwh money dollars euro" },
-  { section: "server", title: "The machine", words: "electricity power watts idle working supply efficiency" },
 ];
 
 const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");

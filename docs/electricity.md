@@ -18,11 +18,11 @@ Together they are always all of the energy that was measured.
 
 Each node says by itself what its graphics cards draw ([node-api.md](node-api.md), `GET /v1/node/live`): 10 times a second while that changes fast and for 2 s after a
 request begins or ends, once a second while replies are written evenly, and every 2 to 4 s after 5 and 10 minutes of quiet. An older node, or one whose stream just broke off, is
-asked instead: every 2 seconds while something runs, else every 12. The rest of the machine has no meter, so an admin sets an estimate:
+asked instead: every 2 seconds while something runs, else every 12. The rest of the machine has no meter, so an admin sets an estimate, for each node on its own page:
 
     power = (cards + processor + rest of the machine) / efficiency of the power supply
 
-| In the settings of the server | At first |
+| On the page of a node | At first |
 |---|---|
 | The rest while nothing runs | 20 W |
 | The rest while something runs | 45 W |
@@ -38,15 +38,23 @@ These count from when they're changed. A power meter at the socket shows how wel
 
 ## The price
 
-It's a function of the time in pieces. A **price sheet** has the prices of a weekday and of a weekend, each from a time of day on, and holds from its first day
-until the next sheet begins. Holidays have the prices of a weekend. The times are those of the clock where the machine is.
+Nodes can be in different locations, where electricity costs something else. So prices belong to a **place**, such as "Home", and each node is in one. Nodes in the
+same place have the same prices. Places and their prices are in the settings of the server, and a node's place is on its own page, once there is more than one.
+
+- At first there is one place, and every node is in it, also each new one.
+- A node that goes to another place has that one's prices from the beginning of the day on, by the clock there. The days before keep theirs. Back on the same day: as if it never was.
+- A place can go when no node is there and nothing was used there. Else the past would lose its price.
+- All places have one currency, or there would be no sum. For a node in another country, enter its prices converted.
+
+The price in a place is a function of the time in pieces. A **price sheet** has the prices of a weekday and of a weekend, each from a time of day on, and holds from its first day
+until the next sheet begins. Holidays have the prices of a weekend. The times are those of the clock in that place.
 
     a kWh costs (price + added) x (1 + losses) x (1 + tax - rebate)
 
 For example 10 cents, 2 added, 5% losses, 13% tax and 3% back: 12 x 1.05 x 1.10 = 13.86 cents.
 
-Only the energy is stored. The cost is worked out each time it's shown, so a corrected price also corrects the past. What was used before the first sheet has no
-price, and the page says how much that is.
+Only the energy is stored. The cost is worked out each time it's shown, so a corrected price also corrects the past. What was used before the first sheet, or in a
+place without prices, has no price, and the page says how much that is. With more than one node, admins also see the kWh and the cost of each.
 
 ## Efficiency and the price overall
 
@@ -87,8 +95,8 @@ and nothing leads to the person any more.
 | `web/server/src/electricity/meter.ts` | asks the nodes, and splits the energy |
 | `…/energy.ts`, `migration.ts` | what is stored, and the sums with their cost |
 | `…/tokens.ts` | what a token of each kind needs |
-| `…/price.ts` | the price at a moment |
-| `…/plan.ts` | what an admin sets, and what is allowed there |
+| `…/price.ts` | the price at a moment, and which node has whose |
+| `…/plan.ts` | what an admin sets (places, and each node's place and machine), and what is allowed there |
 | `…/routes.ts` | the addresses for the page |
 
 The queue of each node (`node-queue.ts`) tells the meter each time others hold the slots or a reply gets its first token, so the time is shared to the millisecond. Replies never wait for the meter. If a node doesn't
@@ -98,9 +106,11 @@ answer it, a sample is missing and nothing else. What was measured is stored eve
 
 | | |
 |---|---|
-| `GET …/plan` | `{plan: {machine, price}, now: {watts, cents}}`. `now`: what all nodes draw, and what a kWh costs with everything |
-| `PUT …/plan` | the whole plan; answers the same. An error has the `field` that is wrong, such as `price.sheets.0.weekday.1.from` |
+| `GET …/plan` | `{plan: {currency, places: [{id, name, price}]}, now: {watts, cents}, nodes}`. `now`: what all nodes draw, and what a kWh costs with everything, by place. `nodes`: the names of those in each place |
+| `PUT …/plan` | all places; answers the same. Whoever adds one makes up its `id`. An error has the `field` that is wrong, such as `places.0.price.sheets.0.weekday.1.from` |
 | `GET …?period=30d&tz=Europe/Paris` | the kWh and cost of a period, by person and over time. Periods as on the usage page |
 | `GET …/ID` | the same for one person, or `removed` |
+
+A node's own is `GET` and `PUT /api/admin/nodes/ID/electricity`: `{machine: {idleW, workingW, efficiency}, place}`, and in the answer also `places` and `watts`.
 
 To try it without a real node: the mock node's power rises while it writes (`MOCK_POWER="12,280"`: exactly that), and `web/dev/seed-usage.ts` fills in some months.

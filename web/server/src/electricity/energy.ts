@@ -4,8 +4,7 @@
 import type { Database } from "bun:sqlite";
 import type { Span } from "../usage/calendar.ts";
 import { breath, REMOVED } from "../usage/report.ts";
-import type { Price } from "./plan.ts";
-import { PriceBook, QUARTER, type Stretch } from "./price.ts";
+import { type Group, nodeIs, nodesOf, type Pricing, QUARTER, unpriced } from "./price.ts";
 
 /** Nobody caused it: the machine is on. */
 export const IDLE = "idle";
@@ -30,10 +29,11 @@ export interface Electricity {
   unpricedWh: number;
   /** By who caused it. */
   by: Map<string, Used>;
+  byNode: Map<string, Used>;
   series: Array<Span & { total: Used; parts: Record<string, Used> }>;
 }
 
-interface Sum { who: string; wh: number; cents: number | null; unpriced: number }
+interface Sum { who: string; node: string; wh: number; cents: number | null; unpriced: number }
 
 class Adding {
   wh = 0;
@@ -64,6 +64,8 @@ export function perToken({ total, unpricedWh }: Pick<Electricity, "total" | "unp
   return { tokensPerKwh: (output / total.wh) * 1000, perMillion: total.cost !== null && priced > 0 ? ((total.cost / priced) * total.wh * 1e6) / output : null };
 }
 
+const used = (sums: Map<string, Adding>) => [...sums].map(([id, a]): [string, Used] => [id, a.used]);
+
 export class Energy {
   constructor(private readonly db: Database) {}
 
@@ -81,41 +83,42 @@ export class Energy {
     return this.db.query<{ at: number | null }, []>("SELECT MIN(at) AS at FROM energy").get()?.at ?? null;
   }
 
-  private sums(stretches: Stretch[], who: string | undefined): Sum[] {
+  private sums(g: Group, who: string | undefined): Sum[] {
     // Stretch by stretch, each a few steps in an index: CROSS JOIN keeps SQLite from starting at the other end.
+    const n = who === undefined ? 2 : 3;
     return this.db.query<Sum, string[]>(`
       WITH s AS MATERIALIZED (SELECT value ->> 'start' AS a, value ->> 'end' AS b, value ->> 'cents' AS cents FROM json_each(?1))
-      SELECT e.who, SUM(e.wh) AS wh, SUM(e.wh * s.cents) / 1000 AS cents, SUM(iif(s.cents IS NULL, e.wh, 0)) AS unpriced
-      FROM s CROSS JOIN energy e ${who === undefined ? "NOT INDEXED" : "INDEXED BY energy_who"} ON ${who === undefined ? "" : "e.who = ?2 AND "}e.at >= s.a AND e.at < s.b
-      GROUP BY e.who`).all(JSON.stringify(stretches), ...(who === undefined ? [] : [who]));
+      SELECT e.who, e.node_id AS node, SUM(e.wh) AS wh, SUM(e.wh * s.cents) / 1000 AS cents, SUM(iif(s.cents IS NULL, e.wh, 0)) AS unpriced
+      FROM s CROSS JOIN energy e ${who === undefined ? "NOT INDEXED" : "INDEXED BY energy_who"} ON ${who === undefined ? "" : "e.who = ?2 AND "}e.at >= s.a AND e.at < s.b${nodeIs(g, n)}
+      GROUP BY e.who, e.node_id`).all(JSON.stringify(g.stretches), ...(who === undefined ? [] : [who]), ...nodesOf(g));
   }
 
-  /** What was used in each of these spans, one after the other, and what it costs by today's plan. `who`: only that. */
-  async report(spans: Span[], price: Price | null, who?: string): Promise<Electricity> {
-    const adding = () => new Adding(price !== null);
+  /** What was used in each of these spans, one after the other, and what it costs by today's prices. `who`: only that. */
+  async report(spans: Span[], pricing: Pricing | null, who?: string): Promise<Electricity> {
+    const adding = () => new Adding(pricing !== null);
     const total = adding();
-    const by = new Map<string, Adding>();
+    const [by, byNode] = [new Map<string, Adding>(), new Map<string, Adding>()];
+    const of = <K>(map: Map<K, Adding>, key: K) => {
+      let sum = map.get(key);
+      if (!sum) map.set(key, (sum = adding()));
+      return sum;
+    };
     const series: Electricity["series"] = [];
-    const book = price && new PriceBook(price);
     const [since, last] = [this.since() ?? Infinity, this.db.query<{ at: number | null }, []>("SELECT MAX(at) AS at FROM energy").get()?.at ?? 0];
     for (const span of spans) {
       const column = adding();
-      const parts: Record<string, Used> = {};
+      const parts = new Map<string, Adding>();
       // Only where something was measured: the period can be ten years.
       const measured = { start: Math.max(span.start, since), end: Math.min(span.end, last + QUARTER) };
       if (measured.start < measured.end) {
-        for (const s of this.sums(book ? book.stretches(measured) : [{ ...measured, cents: null }], who)) {
-          let sum = by.get(s.who);
-          if (!sum) by.set(s.who, (sum = adding()));
-          const part = adding();
-          for (const x of [total, column, sum, part]) x.add(s);
-          parts[s.who] = part.used;
+        for (const g of pricing?.in(measured) ?? unpriced(measured)) {
+          for (const s of this.sums(g, who)) for (const x of [total, column, of(by, s.who), of(byNode, s.node), of(parts, s.who)]) x.add(s);
         }
         await breath();
       }
-      series.push({ ...span, total: column.used, parts });
+      series.push({ ...span, total: column.used, parts: Object.fromEntries(used(parts)) });
     }
-    return { total: total.used, unpricedWh: total.unpriced, by: new Map([...by].map(([id, a]) => [id, a.used])), series };
+    return { total: total.used, unpricedWh: total.unpriced, by: new Map(used(by)), byNode: new Map(used(byNode)), series };
   }
 }
 

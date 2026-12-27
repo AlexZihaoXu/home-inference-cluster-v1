@@ -163,6 +163,8 @@ export interface ElectricityReport extends Pick<UsageReport, "from" | "to" | "da
   /** Only those with some, the most first. */
   people: Array<Energy & { id: string; name: string }>;
   removed: Energy | null;
+  /** What each node drew, the most first; for one person: empty. */
+  nodes: Array<Energy & { id: string; name: string }>;
   /** Tokens written since measuring began. */
   output: number;
   /** How many of them a kWh wrote, and what a million of them cost; null where that isn't known. Idle is in everyone's. */
@@ -187,14 +189,16 @@ export interface PriceSheet {
   tax: number;
   rebate: number;
 }
-export interface ElectricityPrice { tz: string; currency: string; sheets: PriceSheet[]; holidays: string[] }
-export interface ElectricityPlan {
-  /** The machine without its graphics cards, in watts, and what its power supply passes on, in percent. */
-  machine: { idleW: number; workingW: number; efficiency: number };
-  price: ElectricityPrice | null;
-}
-/** `watts`: what all nodes draw now; `cents`: what a kWh costs now, with everything. Null: not known, or no price. */
-export interface ElectricitySettings { plan: ElectricityPlan; now: { watts: number | null; cents: number | null } }
+export interface ElectricityPrice { tz: string; sheets: PriceSheet[]; holidays: string[] }
+/** Nodes in the same place have the same prices. */
+export interface ElectricityPlace { id: string; name: string; price: ElectricityPrice | null }
+export interface ElectricityPlan { currency: string; places: ElectricityPlace[] }
+/** `watts`: what all nodes draw now; `cents`: what a kWh costs now, with everything, by place. Null: not known, or no price. `nodes`: the names of those in each place. */
+export interface ElectricitySettings { plan: ElectricityPlan; now: { watts: number | null; cents: Record<string, number | null> }; nodes: Record<string, string[]> }
+/** A machine without its graphics cards, in watts, and what its power supply passes on, in percent. */
+export interface MachineEstimate { idleW: number; workingW: number; efficiency: number }
+/** `watts`: what the node draws now. */
+export interface NodeElectricity { machine: MachineEstimate; place: string; places: Array<{ id: string; name: string }>; watts: number | null }
 
 /** One request to a model, for admins (server: web/server/src/usage/requests.ts). Never what it said. */
 export interface ModelRequest {
@@ -905,6 +909,8 @@ export const api = {
   nodeEngine: (id: string, action: "start" | "stop" | "restart", now: boolean) => call<{ node: ComputeNode }>("POST", `/api/admin/nodes/${id}/engine`, { action, now }),
   nodeSettings: (id: string) => call<EngineSettings>("GET", `/api/admin/nodes/${id}/settings`),
   saveNodeSettings: (id: string, version: number, settings: EngineValues) => call<EngineSettings>("PATCH", `/api/admin/nodes/${id}/settings`, { version, settings }),
+  nodeElectricity: (id: string) => call<NodeElectricity>("GET", `/api/admin/nodes/${id}/electricity`),
+  setNodeElectricity: (id: string, c: { machine: MachineEstimate; place: string }) => call<NodeElectricity>("PUT", `/api/admin/nodes/${id}/electricity`, c),
   nodeLogUrl: (id: string, source: "engine" | "node") => `/api/admin/nodes/${id}/logs?source=${source}&follow=1`,
   nodeChanges: (id?: string) => call<{ changes: NodeChange[] }>("GET", `/api/admin/node-changes${id ? `?node=${id}` : ""}`),
   serverSettings: () => call<ServerSettings>("GET", "/api/admin/settings"),

@@ -65,8 +65,8 @@ Its page in Settings > Nodes shows the state and the reason, temperature, memory
 | Slice length | 2,048 tokens | how much an answer writes before the next has its turn. 64 to 65,536. Shorter: others wait less, but long answers stand still more often |
 | People at the same time | 4 for each node | the next ones wait in line. 1 to 100 |
 | Public links | on | "anyone with the link" for artifacts and files. Off stops such links at once; on again, they work again |
-| Price of a kWh | none | needed for the cost of electricity. By time of day, weekends, holidays, with losses, tax and rebate |
-| The machine | idle 20 W, working 45 W, power supply 90% | what isn't measured: everything besides the graphics card and processor |
+| Places | one, "Home" | locations of nodes, each with its own electricity prices. All in one currency |
+| Price of a kWh | none | for each place, needed for the cost of electricity. By time of day, weekends, holidays, with losses, tax and rebate |
 
 ## Only on the server itself
 

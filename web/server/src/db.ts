@@ -6,7 +6,7 @@ import { migrateArtifacts } from "./artifacts/migration.ts";
 import { migrateAnswers } from "./ask/migration.ts";
 import { migrateChatFinds } from "./chat-search/migration.ts";
 import { migrateForgotten } from "./forget/migration.ts";
-import { migrateElectricity } from "./electricity/migration.ts";
+import { migrateElectricity, migratePlaces } from "./electricity/migration.ts";
 import { migrateTokenEnergy } from "./electricity/tokens.ts";
 import { migrateUploads } from "./uploads/migration.ts";
 import { migrateDownloads } from "./downloads/migration.ts";
@@ -311,6 +311,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migrateDownloads,
   // 30: answers to questions of the model (ask/answers.ts).
   migrateAnswers,
+  // 31: electricity prices by place, and each node's own machine (electricity/plan.ts).
+  migratePlaces,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */

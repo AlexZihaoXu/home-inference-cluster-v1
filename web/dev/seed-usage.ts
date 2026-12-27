@@ -174,16 +174,19 @@ if (measured < now - QUARTER) {
   }
   const node = nodes[0] ?? db.query<{ id: string }, []>("SELECT id FROM nodes ORDER BY rowid LIMIT 1").get()?.id ?? "seed";
   const put = db.query("INSERT INTO energy (at, node_id, who, wh) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET wh = wh + excluded.wh");
-  db.transaction(() => energy.forEach((e) => put.run(e.at, node, e.who, e.wh)))();
+  // Two nodes: a part of it is on the second one, which is somewhere else.
+  const second = nodes[1] ?? null;
+  db.transaction(() => energy.forEach((e) => second ? (put.run(e.at, node, e.who, e.wh * 0.7), put.run(e.at, second, e.who, e.wh * 0.3)) : put.run(e.at, node, e.who, e.wh)))();
   const day = (ago: number) => new Date(now - ago * DAY).toISOString().slice(0, 10);
   const more = { added: 2.4, losses: 4, tax: 8, rebate: 0 };
   const night = (cheap: number, dear: number, middle: number) => [{ from: "00:00", price: cheap }, { from: "07:00", price: dear }, { from: "11:00", price: middle }, { from: "17:00", price: dear }, { from: "19:00", price: cheap }];
   db.query("INSERT OR IGNORE INTO settings (id, value) VALUES ('electricity', ?)").run(JSON.stringify({
-    machine: { idleW: 20, workingW: 45, efficiency: 90 },
-    price: {
-      tz: "America/New_York", currency: "USD", holidays: [day(20)],
+    currency: "USD",
+    nodes: second ? { [second]: { machine: { idleW: 35, workingW: 70, efficiency: 92 }, stays: [{ from: 0, place: "cabin" }] } } : {},
+    places: [{ id: "first", name: "Home", price: {
+      tz: "America/New_York", holidays: [day(20)],
       sheets: [{ from: day(90), weekday: night(9, 19, 14), weekend: [{ from: "00:00", price: 9 }], ...more }, { from: day(35), weekday: night(10, 24, 16), weekend: [{ from: "00:00", price: 10 }], ...more }],
-    },
+    } }, ...(second ? [{ id: "cabin", name: "Cabin", price: { tz: "America/Los_Angeles", holidays: [], sheets: [{ from: day(90), weekday: [{ from: "00:00", price: 31 }], weekend: [{ from: "00:00", price: 31 }], ...more }] } }] : [])],
   }));
 }
 console.log(`seed-usage: ${rows.length} requests of ${habits.length} people over ${months} months`);

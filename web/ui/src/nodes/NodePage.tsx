@@ -14,6 +14,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Connection, type Open } from "./Connection";
 import { useLive } from "./data";
+import { Electricity } from "./Electricity";
 import { EngineOptions } from "./EngineOptions";
 import { Log } from "./Log";
 import { Changes, Fact, Note, State } from "./shared";
@@ -113,6 +114,7 @@ export function NodePage({ id }: { id: string }) {
               </Part>
             )
           )}
+          {n.state !== "web" && n.keys.inference && <Electricity node={id} />}
           {known.current && n.keys.admin && <Part title="Log"><div className="mt-3"><Log node={id} /></div></Part>}
           <div ref={connection} className="set-part">
             <Part title="Connection" description="How this server reaches the node.">

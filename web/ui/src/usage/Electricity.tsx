@@ -2,7 +2,7 @@
 // on its own: the rest of the page neither waits for it nor breaks with it.
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import type { ElectricityReport, ModelRates, TokenRate } from "@/lib/api";
+import type { ElectricityReport, Energy, ModelRates, TokenRate } from "@/lib/api";
 import { dayInText } from "@/lib/time";
 import "@/nodes/nodes.css";
 import { useLink } from "@/settings/parts";
@@ -80,6 +80,21 @@ function Report({ r, person, measure, onOpen }: { r: ElectricityReport; person: 
           {users.map((u) => <Line key={u.id} u={u} all={r.total.wh} kwh={kwh} cost={cost} onOpen={onOpen} />)}
         </ul>
       )}
+      {r.nodes.length > 1 && (
+        <section className="mt-6" aria-label="By node">
+          <h3 className="use-title mb-2">By node</h3>
+          <ul className="use-energy" data-cost={cost !== null}>
+            {r.nodes.map((n) => (
+              <li key={n.id}>
+                <div className="use-energy-row">
+                  <span className="truncate">{n.name}</span>
+                  <Numbers e={n} all={r.total.wh} kwh={kwh} cost={cost} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <Notes r={r} person={person} kwh={kwh} />
       <Models models={r.models} measure={measure} currency={r.currency} idle={person === null} />
     </>
@@ -129,15 +144,19 @@ const ABOUT = { input: "What the model reads for the first time", cached: "What 
 
 interface Say { all: number; kwh: (v: number) => string; cost: ((v: number) => string) | null; onOpen?: () => void }
 
-/** One line: the mark is also the chart's legend. */
-function Line({ u, inside, ...say }: { u: User; /** Of the others: without a mark of its own. */ inside?: boolean } & Say) {
-  const numbers = (
+function Numbers({ e, ...say }: { e: Energy } & Say) {
+  return (
     <>
-      <span className="use-num font-medium">{say.kwh(u.wh / 1000)}</span>
-      {say.cost && <span className="use-num">{u.cost === null ? "–" : say.cost(u.cost)}</span>}
-      <span className="use-num text-muted-foreground" title={`${percent(u.wh / say.all)} of all electricity`}>{percent(u.wh / say.all)}</span>
+      <span className="use-num font-medium">{say.kwh(e.wh / 1000)}</span>
+      {say.cost && <span className="use-num">{e.cost === null ? "–" : say.cost(e.cost)}</span>}
+      <span className="use-num text-muted-foreground" title={`${percent(e.wh / say.all)} of all electricity`}>{percent(e.wh / say.all)}</span>
     </>
   );
+}
+
+/** One line: the mark is also the chart's legend. */
+function Line({ u, inside, ...say }: { u: User; /** Of the others: without a mark of its own. */ inside?: boolean } & Say) {
+  const numbers = <Numbers e={u} {...say} />;
   const name = (label: ReactNode) => (
     <span className="flex min-w-0 items-center gap-2.5">
       <i className="use-mark" style={{ background: inside ? undefined : u.colour }} aria-hidden />
@@ -189,7 +208,7 @@ function Notes({ r, person, kwh }: { r: ElectricityReport; person: string | null
   const notes = [
     began && <>Measured since {dayInText(r.since!)}.</>,
     person !== null && <>What the machine draws anyway isn&apos;t in it.</>,
-    r.currency && r.total.cost !== null && r.unpricedWh > 0 && <>The cost leaves out {kwh(r.unpricedWh / 1000)} from days without a price.</>,
+    r.currency && r.total.cost !== null && r.unpricedWh > 0 && <>The cost leaves out {kwh(r.unpricedWh / 1000)} {r.nodes.length > 1 ? "from times or places" : "from days"} without a price.</>,
     !r.currency && user.role === "admin" && (
       <>
         With <a {...link} onClick={(e) => (link.onClick(e), e.defaultPrevented && reveal("Price of a kWh"))} className="text-link underline-offset-4 hover:underline">the price of a kWh</a>, this also shows what it cost.

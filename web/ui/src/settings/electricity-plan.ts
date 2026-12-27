@@ -1,7 +1,7 @@
 // The electricity plan while it's being edited: what's in the fields as text, and back. The rules are the server's
 // (server/src/electricity); here is only what it takes to read numbers and to draw a day.
 
-import type { ElectricityPlan, PricePiece, PriceSheet } from "@/lib/api";
+import type { ElectricityPlan, ElectricityPrice, MachineEstimate, PricePiece, PriceSheet } from "@/lib/api";
 
 let last = 0;
 const key = () => ++last;
@@ -17,23 +17,26 @@ export interface SheetDraft extends Record<Extra, string> {
   /** Weekends and holidays have prices of their own; else `weekend` doesn't count. */
   apart: boolean;
 }
-export interface PriceDraft { tz: string; currency: string; sheets: SheetDraft[]; holidays: string[] }
+export interface PriceDraft { tz: string; sheets: SheetDraft[]; holidays: string[] }
 export const MACHINE = ["idleW", "workingW", "efficiency"] as const;
-export interface PlanDraft { machine: Record<(typeof MACHINE)[number], string>; price: PriceDraft | null }
+export type MachineDraft = Record<(typeof MACHINE)[number], string>;
+export interface PlaceDraft { id: string; name: string; price: PriceDraft | null }
+export interface PlanDraft { currency: string; places: PlaceDraft[] }
 
 const pieces = (list: PricePiece[]): PieceDraft[] => list.map((p) => ({ key: key(), from: p.from, price: String(p.price) }));
 const sheetDraft = (s: PriceSheet): SheetDraft => ({
   key: key(), from: s.from, weekday: pieces(s.weekday), weekend: pieces(s.weekend), apart: JSON.stringify(s.weekday) !== JSON.stringify(s.weekend),
   added: String(s.added), losses: String(s.losses), tax: String(s.tax), rebate: String(s.rebate),
 });
-export const draftOf = (p: ElectricityPlan): PlanDraft => ({
-  machine: { idleW: String(p.machine.idleW), workingW: String(p.machine.workingW), efficiency: String(p.machine.efficiency) },
-  price: p.price && { tz: p.price.tz, currency: p.price.currency, holidays: p.price.holidays, sheets: p.price.sheets.map(sheetDraft) },
-});
+const priceDraft = (p: ElectricityPrice): PriceDraft => ({ tz: p.tz, holidays: p.holidays, sheets: p.sheets.map(sheetDraft) });
+export const draftOf = (p: ElectricityPlan): PlanDraft => ({ currency: p.currency, places: p.places.map((x) => ({ ...x, price: x.price && priceDraft(x.price) })) });
+export const machineDraft = (m: MachineEstimate): MachineDraft => ({ idleW: String(m.idleW), workingW: String(m.workingW), efficiency: String(m.efficiency) });
 
+/** Its name is still to be given. */
+export const newPlace = (): PlaceDraft => ({ id: Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join(""), name: "", price: null });
 /** One price for every hour, to begin with; what it is, one has to say. */
 export const flat = (tz: string, today: string): PriceDraft => ({
-  tz, currency: "USD", holidays: [],
+  tz, holidays: [],
   sheets: [{ key: key(), from: today, weekday: [{ key: key(), from: "00:00", price: "" }], weekend: [], apart: false, added: "0", losses: "0", tax: "0", rebate: "0" }],
 });
 
@@ -68,45 +71,68 @@ const numberIn = (text: string): number | null => {
 /** In the order the server wants. */
 export const sorted = (d: PlanDraft): PlanDraft => ({
   ...d,
-  price: d.price && { ...d.price, sheets: [...d.price.sheets].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)).map((s) => ({ ...s, weekday: byTime(s.weekday), weekend: byTime(s.weekend) })) },
+  places: d.places.map((p) => ({
+    ...p,
+    price: p.price && { ...p.price, sheets: [...p.price.sheets].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)).map((s) => ({ ...s, weekday: byTime(s.weekday), weekend: byTime(s.weekend) })) },
+  })),
 });
 
+type Wrong = { field: string; error: string };
+/** Reads numbers; the first that isn't one is `wrong`. */
+function reader() {
+  const r = {
+    wrong: null as Wrong | null,
+    read(field: string, text: string, example: string) {
+      const n = numberIn(text);
+      if (n === null) r.wrong ??= { field, error: `Use a number like ${example}.` };
+      return n ?? 0;
+    },
+  };
+  return r;
+}
+
 /** What to send, or the first field that isn't a number, by the path the server would give it. `d` is sorted. */
-export function planOf(d: PlanDraft): { plan: ElectricityPlan } | { field: string; error: string } {
-  let wrong: { field: string; error: string } | null = null;
-  const read = (field: string, text: string, example: string) => {
-    const n = numberIn(text);
-    if (n === null) wrong ??= { field, error: `Use a number like ${example}.` };
-    return n ?? 0;
-  };
-  const list = (path: string, l: PieceDraft[]) => l.map((p, i) => ({ from: p.from, price: read(`${path}.${i}.price`, p.price, "12.5") }));
-  const price = d.price && {
-    tz: d.price.tz.trim(), currency: d.price.currency.trim().toUpperCase(), holidays: [...d.price.holidays].sort(),
-    sheets: d.price.sheets.map((s, i) => {
-      const at = `price.sheets.${i}`;
-      const weekday = list(`${at}.weekday`, s.weekday);
-      return {
-        from: s.from, weekday, weekend: s.apart ? list(`${at}.weekend`, s.weekend) : weekday,
-        added: read(`${at}.added`, s.added, "2.5"), losses: read(`${at}.losses`, s.losses, "3"), tax: read(`${at}.tax`, s.tax, "13"), rebate: read(`${at}.rebate`, s.rebate, "10"),
-      };
-    }),
-  };
-  const machine = { idleW: read("machine.idleW", d.machine.idleW, "30"), workingW: read("machine.workingW", d.machine.workingW, "75"), efficiency: read("machine.efficiency", d.machine.efficiency, "90") };
-  return wrong ?? { plan: { machine, price } };
+export function planOf(d: PlanDraft): { plan: ElectricityPlan } | Wrong {
+  const r = reader();
+  const list = (path: string, l: PieceDraft[]) => l.map((p, i) => ({ from: p.from, price: r.read(`${path}.${i}.price`, p.price, "12.5") }));
+  const places = d.places.map(({ id, name, price: p }, n) => ({
+    id, name: name.trim(),
+    price: p && {
+      tz: p.tz.trim(), holidays: [...p.holidays].sort(),
+      sheets: p.sheets.map((s, i) => {
+        const at = `places.${n}.price.sheets.${i}`;
+        const weekday = list(`${at}.weekday`, s.weekday);
+        return {
+          from: s.from, weekday, weekend: s.apart ? list(`${at}.weekend`, s.weekend) : weekday,
+          added: r.read(`${at}.added`, s.added, "2.5"), losses: r.read(`${at}.losses`, s.losses, "3"), tax: r.read(`${at}.tax`, s.tax, "13"), rebate: r.read(`${at}.rebate`, s.rebate, "10"),
+        };
+      }),
+    },
+  }));
+  return r.wrong ?? { plan: { currency: d.currency.trim().toUpperCase(), places } };
+}
+export function machineOf(d: MachineDraft): { machine: MachineEstimate } | Wrong {
+  const r = reader();
+  const machine = { idleW: r.read("machine.idleW", d.idleW, "30"), workingW: r.read("machine.workingW", d.workingW, "75"), efficiency: r.read("machine.efficiency", d.efficiency, "90") };
+  return r.wrong ?? { machine };
 }
 
 /** Which field on the page an error of the server is about: the one it names or, where that has none, the closest. */
 export function fieldOf(path: string | undefined, d: PlanDraft): string {
-  if (!path) return "";
-  if (/^machine\.(idleW|workingW|efficiency)$/.test(path) || /^price\.(tz|currency)$/.test(path)) return path;
-  if (/^price\.holidays/.test(path)) return "price.holidays";
-  const m = /^price\.sheets\.(\d+)(?:\.(.+))?$/.exec(path);
-  const s = m && d.price?.sheets[Number(m[1])];
+  if (path === "currency" || path === "places") return path;
+  const place = /^places\.(\d+)\.(.+)$/.exec(path ?? "");
+  const p = place && d.places[Number(place[1])];
+  if (!p) return "";
+  const [of, rest] = [`places.${place[1]}`, place[2]!];
+  if (rest === "name" || rest === "price.tz") return `${of}.${rest}`;
+  if (rest.startsWith("price.holidays")) return `${of}.price.holidays`;
+  const m = /^price\.sheets\.(\d+)(?:\.(.+))?$/.exec(rest);
+  const s = m && p.price?.sheets[Number(m[1])];
   if (!s) return "";
-  const at = `price.sheets.${m[1]}`;
-  const rest = s.apart ? (m[2] ?? "") : (m[2] ?? "").replace(/^weekend/, "weekday");
-  if (rest === "from" || (EXTRAS as readonly string[]).includes(rest)) return `${at}.${rest}`;
-  const piece = /^(weekday|weekend)(?:\.(\d+)(?:\.(from|price))?)?$/.exec(rest);
+  const at = `${of}.price.sheets.${m[1]}`;
+  const inside = s.apart ? (m[2] ?? "") : (m[2] ?? "").replace(/^weekend/, "weekday");
+  if (inside === "from" || (EXTRAS as readonly string[]).includes(inside)) return `${at}.${inside}`;
+  const piece = /^(weekday|weekend)(?:\.(\d+)(?:\.(from|price))?)?$/.exec(inside);
   return piece ? `${at}.${piece[1]}.${piece[2] ?? 0}.${piece[3] ?? "price"}` : `${at}.from`;
 }
 

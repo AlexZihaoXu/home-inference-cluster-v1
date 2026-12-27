@@ -8,8 +8,7 @@
 
 import type { Database } from "bun:sqlite";
 import type { Span } from "../usage/calendar.ts";
-import type { Price } from "./plan.ts";
-import { PriceBook, QUARTER } from "./price.ts";
+import { nodeIs, nodesOf, type Pricing, QUARTER, unpriced } from "./price.ts";
 
 /** The node's own numbers of a finished request. `fresh`: input that wasn't cached. */
 export interface Tokens { fresh: number; cached: number; output: number }
@@ -148,18 +147,26 @@ export class TokenEnergy {
   }
 
   /** The models with something to say about in this time, the one that worked most first. All at one price: that of an average kWh of this work. */
-  report({ start, end }: Span, price: Price | null): ModelRates[] {
+  report({ start, end }: Span, pricing: Pricing | null): ModelRates[] {
     const known = this.db.query<{ first: number | null; last: number | null }, []>("SELECT (SELECT MIN(at) FROM token_energy) AS first, (SELECT MAX(at) FROM token_energy) AS last").get()!;
     if (known.first === null) return [];
     const span = { start: Math.max(start, known.first), end: Math.min(end, known.last! + QUARTER) };
     if (span.start >= span.end) return [];
-    const stretches = price ? new PriceBook(price).stretches(span) : [{ ...span, cents: null }];
-    const rows = this.db.query<Row & { model: string; cents: number; priced: number }, [string]>(`
-      WITH s AS MATERIALIZED (SELECT value ->> 'start' AS a, value ->> 'end' AS b, value ->> 'cents' AS cents FROM json_each(?1))
-      SELECT e.model, ${ALL.map((k) => `SUM(e.${k}) AS ${k}`).join(", ")},
-        ifnull(SUM((e.read_wh + e.wrote_wh) * s.cents), 0) AS cents, SUM(iif(s.cents IS NULL, 0, e.read_wh + e.wrote_wh)) AS priced
-      FROM s CROSS JOIN token_energy e ON e.at >= s.a AND e.at < s.b
-      GROUP BY e.model ORDER BY SUM(e.read_wh + e.wrote_wh) DESC`).all(JSON.stringify(stretches));
+    type Found = Row & { model: string; cents: number; priced: number };
+    const by = new Map<string, Found>();
+    for (const g of pricing?.in(span) ?? unpriced(span)) {
+      for (const r of this.db.query<Found, string[]>(`
+        WITH s AS MATERIALIZED (SELECT value ->> 'start' AS a, value ->> 'end' AS b, value ->> 'cents' AS cents FROM json_each(?1))
+        SELECT e.model, ${ALL.map((k) => `SUM(e.${k}) AS ${k}`).join(", ")},
+          ifnull(SUM((e.read_wh + e.wrote_wh) * s.cents), 0) AS cents, SUM(iif(s.cents IS NULL, 0, e.read_wh + e.wrote_wh)) AS priced
+        FROM s CROSS JOIN token_energy e ON e.at >= s.a AND e.at < s.b${nodeIs(g, 2)}
+        GROUP BY e.model`).all(JSON.stringify(g.stretches), ...nodesOf(g))) {
+        const all = by.get(r.model);
+        if (!all) by.set(r.model, r);
+        else for (const k of [...ALL, "cents", "priced"] as const) all[k] += r[k];
+      }
+    }
+    const rows = [...by.values()].sort((a, b) => b.read_wh + b.wrote_wh - a.read_wh - a.wrote_wh);
     const [cents, priced] = [rows.reduce((n, r) => n + r.cents, 0), rows.reduce((n, r) => n + r.priced, 0)];
     const at = (r: Rate | null): Priced | null => r && { ...r, cost: priced > 0 ? (r.wh / 1000) * (cents / priced / 100) : null };
     return rows.flatMap((r) => {
