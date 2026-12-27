@@ -51,6 +51,24 @@ TimeoutStartSec=150
 
 Here `100.x.y.z` is the node's own address and `100.a.b.c` the web server's.
 
+### Pyroclast instead of strata
+
+Everything of the other engine lies beside what is there, so that the way back stays open: another config, one drop-in.
+Both configs need a node that knows `other_ckpt_dir`; an older one refuses to start with it, so keep the untouched config
+with the old program.
+
+1. Write a second config from [`config.pyroclast.example.json`](../node/config.pyroclast.example.json): the same keys and
+   addresses, a `state_dir` of its own, a `ckpt_dir` of its own, and strata's folder as `other_ckpt_dir`. If `ckpt_dir`
+   was `auto`, that is `auto` here. In the old config, add the new engine's folder as `other_ckpt_dir`, for the way back.
+2. Install the drop-in [`deploy/inference-node-pyroclast.conf`](../deploy/inference-node-pyroclast.conf). It adds what the
+   engine needs and takes nothing from the sandbox.
+3. Stop the node, put the new config in the old one's place (keep that one), start the node.
+
+**Emptying can't be undone.** The first start with the new engine removes all conversations that strata saved. No chat is
+lost, but the first request in each reads its whole text again. The same happens on the way back: put the old config
+in its place, remove the drop-in, `daemon-reload`, restart. Without `other_ckpt_dir`, or if the log says that not all could
+be removed, conversations that people delete later stay in the other engine's folder.
+
 ### Second watchdog
 
 The node's own watchdog stops the engine on low memory, heat or a full disk. `inference-node-guard` is a second one
