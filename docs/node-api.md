@@ -519,6 +519,11 @@ proxy nodes by `capabilities.web_fetch`. A proxy-only node has `adapter: "none"`
 many tokens it holds, and whether a request has it. At most a second old. A slot that is free still holds its last
 conversation, so that it goes on quickly. Nothing says whose it is.
 
+`context_room` is there when the slots share one room: so many tokens can the conversations have together that are read or
+written at the same time. `ctx` is then only the limit for each: four slots of 458,752 may have room for 500,000 together.
+Whoever sends requests should count, and let long conversations take turns with `pause_after`; what doesn't fit waits in the
+engine.
+
 **`GET /v1/node/stats`**: `cpu` (`usage_pct`, `per_core_pct`, `cores`, `temp_c`, `load`), `memory` (bytes: total,
 available, used, swap total, swap used), `gpus` (per AMD GPU: `pci`, `integrated`, `vram_used_bytes`, `vram_total_bytes`,
 `busy_pct`, `temp_edge_c`, `temp_hotspot_c`, `temp_mem_c`, `power_w`, `power_limit_w`, `fan_rpm`, `fan_pct`,

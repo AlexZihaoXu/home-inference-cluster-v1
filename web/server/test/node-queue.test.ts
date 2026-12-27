@@ -31,6 +31,83 @@ describe("turns", () => {
     expect([turns.of("ada"), turns.of("bob")]).toEqual([1, 1]);
   });
 
+  describe("slots that share their room", () => {
+    const setup = (room: number) => {
+      const turns = new Turns(4);
+      turns.setRoom(room);
+      const order: string[] = [];
+      const take = (chat: string, size: number, signal = never) => turns.take({ chat, size, short: false, goesOn: false }, signal, () => {}).then(() => void order.push(chat), () => {});
+      const now = async () => (await tick(), turns.holders.length);
+      return { turns, order, take, now };
+    };
+
+    test("two long ones take turns, though slots are free", async () => {
+      const { turns, order, take, now } = setup(500);
+      void take("a", 400);
+      void take("b", 400);
+      expect([await now(), turns.someoneWaits, turns.tight, turns.share]).toEqual([1, true, true, 0.625]);
+      turns.give("a");
+      void take("a", 410);
+      expect([await now(), order.join("")]).toEqual([1, "ab"]);
+      turns.give("b");
+      void take("b", 410);
+      expect([await now(), order.join("")]).toEqual([1, "aba"]);
+      turns.give("a");
+      expect([await now(), order.join(""), turns.tight, turns.share]).toEqual([1, "abab", false, 1]);
+    });
+    test("one alone may have more than the room, but only alone", async () => {
+      const { turns, order, take, now } = setup(300);
+      void take("small", 10);
+      void take("huge", 400);
+      void take("late", 10);
+      expect([await now(), order.join()]).toEqual([1, "small"]);
+      turns.give("small");
+      expect([await now(), order.join()]).toEqual([1, "small,huge"]);
+      turns.give("huge");
+      expect([await now(), order.join()]).toEqual([1, "small,huge,late"]);
+    });
+    test("small ones pass the first in line, unless it has to wait longer for that", async () => {
+      const { turns, order, take, now } = setup(500);
+      void take("a", 300);
+      void take("b", 440);
+      void take("c", 50); // beside a, and beside b as well
+      expect([await now(), order.join("")]).toEqual([2, "ac"]);
+      void take("d", 50); // beside a, but not beside b and c
+      expect([await now(), order.join("")]).toEqual([2, "ac"]);
+      turns.give("c");
+      void take("c", 50); // d is before it now
+      expect([await now(), order.join("")]).toEqual([2, "acd"]);
+      turns.give("a");
+      expect([await now(), order.join("")]).toEqual([2, "acdb"]);
+      turns.give("b");
+      expect([await now(), order.join("")]).toEqual([2, "acdbc"]);
+    });
+    test("when the first in line leaves, those behind it can begin", async () => {
+      const { turns, order, take, now } = setup(500);
+      const gone = new AbortController();
+      void take("a", 200);
+      void take("b", 450, gone.signal);
+      void take("c", 200);
+      expect([await now(), order.join("")]).toEqual([1, "a"]);
+      gone.abort();
+      expect([await now(), order.join("")]).toEqual([2, "ac"]);
+      expect(turns.someoneWaits).toBe(false);
+    });
+    test("they outgrow the room, or it gets smaller or larger", async () => {
+      const { turns, order, take, now } = setup(500);
+      void take("a", 200);
+      expect(turns.resize("a", 600)).toBe(true); // alone
+      turns.resize("a", 200);
+      void take("b", 200);
+      expect(await now()).toBe(2);
+      expect([turns.resize("a", 290), turns.resize("a", 310)]).toEqual([true, false]);
+      void take("c", 100);
+      expect(await now()).toBe(2);
+      turns.setRoom(Infinity);
+      expect([await now(), order.join("")]).toEqual([3, "abc"]);
+    });
+  });
+
   test("how many take turns: those without a slot, once that has lasted, also while slots that are too small are free", () => {
     let t = 0;
     const turns = new Turns(4, undefined, () => t);
@@ -219,6 +296,7 @@ class FakeNode {
     this.paused.delete(body.resume_id);
     this.most = Math.max(this.most, ++this.writing);
     const id = `part${this.requests.length}`;
+    const resume = `rsm_${this.requests.length}`;
     const signal = init.signal!;
     const enc = new TextEncoder();
     const self = this;
@@ -244,7 +322,7 @@ class FakeNode {
         let paused = "";
         for (; at < from.script.length; at++) {
           if (self.pauses && body.pause_after && at - from.at >= body.pause_after) {
-            paused = `rsm_${self.requests.length}`;
+            paused = resume;
             self.paused.set(paused, { at, script: from.script });
             break;
           }
@@ -301,6 +379,31 @@ async function read(res: Response) {
     error: chunks.find((c) => c.error)?.error,
   };
 }
+
+describe("a room for all", () => {
+  test("replies that don't fit together are written in slices, one after the other, and come out whole", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.delay = 2;
+    const q = new NodeQueue(2, { fetch: node.fetch });
+    q.turns.setSlots(4);
+    q.turns.setRoom(20); // each is guessed at 10 tokens, and has 14 and more once the node said how long its prompt is
+    const all = await Promise.all(["a", "b", "c"].map((chat) => ask(q, { chat }, { model: chat }).then(read)));
+    for (const r of all) expect([r.deltas, r.done, r.usage?.usage.completion_tokens]).toEqual([[{ role: "assistant", content: "" }, ...SCRIPT], true, SCRIPT.length]);
+    // Two only at the start, by the guess.
+    expect(node.most).toBeLessThanOrEqual(2);
+    expect(node.order.join("")).toMatch(/a.*b.*c.*a.*b/);
+    expect(q.turns.count).toEqual({ writing: 0, waiting: 0 });
+  });
+  test("with room enough all write at once", async () => {
+    const node = new FakeNode(SCRIPT);
+    node.delay = 2;
+    const q = new NodeQueue(2, { fetch: node.fetch });
+    q.turns.setSlots(4);
+    q.turns.setRoom(1000);
+    await Promise.all(["a", "b", "c"].map((chat) => ask(q, { chat }, { model: chat }).then(read)));
+    expect(node.most).toBe(3);
+  });
+});
 
 describe("slices", () => {
   test("cut anywhere, it's the same single stream", async () => {

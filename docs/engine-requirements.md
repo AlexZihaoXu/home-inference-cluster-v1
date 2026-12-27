@@ -134,6 +134,17 @@ engine has to:
 - say that it waits, at the start and every few seconds: `{"queued": true, "slots": 2, "waiting": 1}` (slots that are large enough,
   requests waiting for them), and `{"queued": false}` when it goes on. The web app then gives the turn to someone else.
 
+### Slots that share their room
+
+The other way: every slot takes a conversation of any length, and all of them share one room. Then it's nearly always enough for
+four, but not for four very long ones. The engine has to:
+
+- say how much they can have together, `context_room` in `/health`: the web app counts, and lets those take turns that don't fit
+  together;
+- keep room for what a reply may write until it pauses (`pause_after`) before it takes the next request, and let that one wait if
+  there isn't enough: the count from outside is only an estimate until a text was read;
+- put away the conversations of free slots when the room is needed, to disk rather than to RAM: a long one is gigabytes.
+
 ## Forgetting a conversation
 
 Deleting a chat deletes it on the nodes too. Requests carry a name for their conversation, `"keep": {"id": "…"}`; the engine
@@ -194,6 +205,7 @@ it can't assign when it starts.
 | `completion_tokens_details.reasoning_tokens` | at the end, optional | API |
 | `timings`: `prompt_n`, `prompt_ms`, `predicted_n`, `predicted_ms` | at the end | speeds, how long a turn takes |
 | `slot_list`: `{"ctx", "tokens", "busy"}` for each slot | `/health` | the slots on the node's page |
+| `context_room`, if the slots share their room | `/health` | long conversations take turns instead of filling the card |
 | `kv_token_bytes`, `state_bytes` | `/health` | how much memory other slot sizes would take |
 
 `cached_tokens` are those that weren't read again, `disk_tokens` those of them that came from disk, and `new_tokens` those after the
@@ -224,6 +236,7 @@ Try these on the real card, with [the watchdog](node-api.md#9-watchdog) running:
 | Try | Good when |
 |---|---|
 | The same request alone, same `seed`, once in one go and once with `pause_after: 100`, over thinking, answer and a tool call | the parts joined are the same text |
+| If slots share their room: long conversations that don't fit together | they take turns, all are right, free RAM stays level |
 | Six long replies on two slots, in slices | all finish, nothing is mixed up, a change takes about a second |
 | Pause, restart the engine, send the conversation again | almost all of it comes from disk (`disk_tokens`) |
 | Send 100,000 tokens while others write | the others go on; a short question is answered soon |

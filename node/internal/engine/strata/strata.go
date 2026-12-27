@@ -223,6 +223,7 @@ type health struct {
 	StateBytes int64            `json:"state_bytes"`
 	SlotBytes  int64            `json:"slot_bytes"` // an engine that says itself what a slot takes besides its tokens
 	Forget     bool             `json:"forget"`
+	Room       int              `json:"context_room"` // when the slots share it
 }
 
 func (a *Adapter) health(ctx context.Context) (*health, error) {
@@ -255,7 +256,7 @@ func (a *Adapter) SlotReport(ctx context.Context) (*engine.SlotReport, error) {
 	if err != nil || h.SlotList == nil {
 		return nil, err
 	}
-	r := &engine.SlotReport{Slots: h.SlotList}
+	r := &engine.SlotReport{Slots: h.SlotList, Room: max(0, h.Room)}
 	if h.TokenBytes > 0 {
 		// Each slot has its state and a copy of it on the card, a buffer for saving it, and up to four points to go back to.
 		r.Memory = &engine.Memory{TokenBytes: h.TokenBytes, SlotBytes: 7 * h.StateBytes}

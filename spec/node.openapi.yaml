@@ -881,6 +881,11 @@ components:
               ctx: { type: integer, description: Tokens it has room for. }
               tokens: { type: integer, description: Tokens it holds; also when it is free. }
               busy: { type: boolean }
+        context_room:
+          type: integer
+          description: >-
+            Only when the slots share their room: how many tokens the conversations that are read or written at the same
+            time can have together. One alone may have more, up to its slot's ctx. Whoever sends more at once waits.
         recent:
           type: object
           description: Token-weighted over the last 20 finished requests.

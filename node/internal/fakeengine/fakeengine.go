@@ -102,7 +102,7 @@ func Main() {
 			busy := i == len(sizes)-1 && len(large) > 0
 			list = append(list, fmt.Sprintf(`{"ctx":%s,"tokens":%d,"busy":%t}`, n, 100*i, busy))
 		}
-		fmt.Fprintf(w, `{"status":"ok","slots":%d,"slot_list":[%s],"kv_token_bytes":6400,"state_bytes":1000,"forget":%t}`, len(sizes), strings.Join(list, ","), can)
+		fmt.Fprintf(w, `{"status":"ok","slots":%d,"slot_list":[%s],"context_room":500000,"kv_token_bytes":6400,"state_bytes":1000,"forget":%t}`, len(sizes), strings.Join(list, ","), can)
 	})
 	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) { chat(w, r, model, mmproj) })
 	mux.HandleFunc("DELETE /v1/chat/completions/{id}", func(w http.ResponseWriter, r *http.Request) {

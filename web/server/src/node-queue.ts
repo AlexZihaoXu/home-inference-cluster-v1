@@ -75,13 +75,18 @@ interface Ticket {
   seated: boolean;
   /** For the electricity meter. */
   work?: Work;
+  /** Tokens it will have at the end of its turn, about. */
+  size: number;
   tell: (ahead: number | null) => void;
   start: () => void;
   leave: (why: Error) => void;
 }
 
 /** Someone who has a turn. `who`: the account, if it was said. */
-type Holder = Pick<Ticket, "chat" | "person" | "who" | "work">;
+type Holder = Pick<Ticket, "chat" | "person" | "who" | "work" | "size"> & {
+  /** It began while this one was first in line and didn't fit. */
+  passed?: Ticket | null;
+};
 /** The same for the electricity meter (electricity/meter.ts). `writing`: it was when this was said. */
 export interface Held { who: string | null; work?: Work; writing?: boolean }
 
@@ -122,6 +127,10 @@ export class Turns {
   /** Those who have a turn, but wait inside the node for a slot that is large enough for them. */
   private apart: Holder[] = [];
   private waiting: Ticket[] = [];
+  /** Tokens that all who write can have together, if the node's slots share their room. One alone may have more. */
+  private room = Infinity;
+  /** The first in line, for whom there wasn't enough room. Others may only begin if they don't make it wait longer. */
+  private first: Ticket | null = null;
   /** The people who were let in, with how many of their replies aren't over. */
   private readonly inside = new Map<string, number>();
   /** Told at once when others hold the slots than before, or one of them begins to write (electricity/meter.ts). */
@@ -138,6 +147,37 @@ export class Turns {
   setSlots(n: number) {
     this.slots = n;
     this.next();
+  }
+
+  setRoom(tokens: number) {
+    if (tokens === this.room) return;
+    this.room = tokens;
+    this.next();
+  }
+  private get holding(): Holder[] {
+    return [...this.writing, ...this.apart];
+  }
+  private readonly sum = (some: Array<{ size: number }>) => some.reduce((n, x) => n + x.size, 0);
+
+  /** Whether there is room for it now, beside those who write. */
+  private fits(t: Pick<Ticket, "size">): boolean {
+    const all = this.holding;
+    if (all.length === 0) return true;
+    if (this.sum(all) + t.size > this.room) return false;
+    const { first } = this;
+    return !first || first === t || this.sum(all.filter((h) => h.passed === first)) + t.size + first.size <= this.room;
+  }
+
+  /** Those who want to write have more tokens together than there is room for, and so they take turns. */
+  get tight(): boolean {
+    return this.sum(this.holding) + this.sum(this.waiting.filter(this.may)) > this.room;
+  }
+
+  /** This one's size is known better now, or it has grown. False: they no longer fit together, and it should give its turn. */
+  resize(chat: string, size: number): boolean {
+    const h = this.holding.find((h) => h.chat === chat);
+    if (h) h.size = size;
+    return this.holding.length < 2 || this.sum(this.holding) <= this.room;
   }
 
   /** `people` says something else now. */
@@ -178,8 +218,10 @@ export class Turns {
 
   /** The part of the time in which each of those who take turns can write: 1 when nobody waits. */
   get share(): number {
-    const n = this.busy + this.waiting.filter((t) => !t.short && this.may(t)).length;
-    return n > this.slots ? this.slots / n : 1;
+    const waiting = this.waiting.filter((t) => !t.short && this.may(t));
+    const n = this.busy + waiting.length;
+    const tokens = this.sum(this.holding) + this.sum(waiting);
+    return Math.min(n > this.slots ? this.slots / n : 1, waiting.length > 0 && tokens > this.room ? Math.max(1 / n, this.room / tokens) : 1);
   }
 
   /** How many requests one person has here, running or waiting. */
@@ -248,13 +290,14 @@ export class Turns {
   /** Sends away those who wait and haven't begun. */
   sendAway() {
     for (const t of this.waiting.filter((t) => t.fresh)) t.leave(new Moved("sent to another node"));
+    this.next();
   }
 
   /** Resolves when it may write; `give` ends the turn. Rejects when the signal aborts first. */
-  take(asked: Pick<Ticket, "chat" | "short" | "goesOn" | "work"> & { person?: string; fresh?: boolean; seated?: boolean }, signal: AbortSignal, onWait: (ahead: number | null) => void): Promise<void> {
+  take(asked: Pick<Ticket, "chat" | "short" | "goesOn" | "work"> & { person?: string; fresh?: boolean; seated?: boolean; size?: number }, signal: AbortSignal, onWait: (ahead: number | null) => void): Promise<void> {
     if (signal.aborted) return Promise.reject(aborted());
-    const t = { ...asked, person: asked.person ?? asked.chat, who: asked.person ?? null, fresh: asked.fresh === true, seated: asked.seated === true };
-    if (this.busy < this.slots && this.may(t)) {
+    const t = { ...asked, person: asked.person ?? asked.chat, who: asked.person ?? null, fresh: asked.fresh === true, seated: asked.seated === true, size: asked.size ?? 0 };
+    if (this.busy < this.slots && this.may(t) && this.fits(t)) {
       this.begin(t);
       return Promise.resolve();
     }
@@ -263,10 +306,14 @@ export class Turns {
         signal.removeEventListener("abort", onAbort);
         this.waiting.splice(this.waiting.indexOf(ticket), 1);
         this.counted();
+        if (this.first === ticket) this.first = null;
         this.tell();
         reject(why);
       };
-      const onAbort = () => leave(aborted());
+      const onAbort = () => {
+        leave(aborted());
+        this.next(); // someone may have waited behind it for room
+      };
       const ticket: Ticket = {
         ...t,
         tell: onWait,
@@ -279,7 +326,7 @@ export class Turns {
       signal.addEventListener("abort", onAbort, { once: true });
       this.waiting.push(ticket);
       this.counted();
-      this.tell();
+      this.next(); // begins nothing, but says who is first in line
     });
   }
 
@@ -293,17 +340,17 @@ export class Turns {
     this.next();
   }
 
-  private begin({ chat, person, who, work, short, seated }: Holder & Pick<Ticket, "short" | "seated">) {
+  private begin({ chat, person, who, work, size, short, seated }: Holder & Pick<Ticket, "short" | "seated">) {
     this.busy++;
     if (!short && !seated) this.inside.set(person, (this.inside.get(person) ?? 0) + 1);
-    this.writing.push({ chat, person, who, work });
+    this.writing.push({ chat, person, who, work, size, passed: this.first });
     this.held();
   }
 
   /**
    * Short work first, then a reply whose turn isn't used up, then the others in the order they came. A person with several
    * requests counts once: a second one at the same time goes behind the first one of everyone else. So does a chat, among
-   * the same person's.
+   * the same person's. Whoever is first and doesn't fit beside those who write gets the room as they end their turns.
    */
   private next() {
     while (this.busy < this.slots) {
@@ -325,7 +372,12 @@ export class Turns {
         const before = ofPerson(t);
         return { t, rank: t.short ? -2 : t.goesOn ? -1 : before };
       });
-      const { t } = ranked.reduce((best, x) => (x.rank < best.rank ? x : best));
+      ranked.sort((a, b) => a.rank - b.rank);
+      if (this.first && !able.includes(this.first)) this.first = null;
+      if (!this.first && !this.fits(ranked[0]!.t)) this.first = ranked[0]!.t;
+      const t = (this.first && this.fits(this.first) ? this.first : ranked.find((x) => this.fits(x.t))?.t) ?? null;
+      if (!t) break;
+      if (t === this.first) this.first = null;
       this.waiting.splice(this.waiting.indexOf(t), 1);
       this.counted();
       this.begin(t);
@@ -398,9 +450,16 @@ export class NodeQueue {
     return share < 1 ? { ms: Math.round((this.sliceFor(large) / (this.tokensPerS ?? SPEED_GUESS)) * 1000 / share), share } : null;
   }
 
-  /** Those who take turns in a large slot are put away and fetched again each time, up to a second for a long conversation. */
+  /** Those who take turns in a large slot, or because they don't fit together, are put away and fetched again each time, up to a
+   * second or two for a long conversation. */
   private sliceFor(large: number | null): number {
-    return this.slice() * (large === null ? 1 : 2);
+    return this.slice() * (large === null && !this.turns.tight ? 1 : 2);
+  }
+
+  /** How many tokens a prompt has for each that was guessed: code has more than prose. */
+  private perGuess = 1;
+  private guessed(guess: number, tokens: number) {
+    if (guess >= 2000 && tokens > 0) this.perGuess += (Math.min(2, Math.max(0.5, tokens / guess)) - this.perGuess) * 0.3;
   }
 
   private measured(tokens: number, ms: number) {
@@ -479,6 +538,11 @@ export class NodeQueue {
       writing = false;
     };
     const wait = (on: boolean) => out.wait(on);
+    /** Its tokens at the end of its turn, as far as they're known. */
+    const size = () => {
+      const n = all.count(() => talk.tokens * this.perGuess * 1.05);
+      return Math.ceil(n.input + n.output + 2 * this.slice());
+    };
 
     let resumeId: string | null = null; // null: the first slice
     let last: string | null = null; // the newest resume id
@@ -585,6 +649,10 @@ export class NodeQueue {
           ended ||= !!choice?.finish_reason;
           const isFirst = lengthOf(choice?.delta) > 0 && entry.token();
           const chunk = all.add(e);
+          if (e.prompt && !resumeId) {
+            this.guessed(talk.tokens, Number(e.prompt.tokens));
+            this.turns.resize(c.chat, size());
+          }
           if (chunk) out.send(chunk);
           if (isFirst || e.prompt || performance.now() - entry.savedAt >= COUNT_MS) save();
         }
@@ -600,7 +668,7 @@ export class NodeQueue {
       let busySince: number | null = null;
       for (;;) {
         if (!writing) {
-          await this.turns.take({ chat: c.chat, person: c.person, short: c.short === true, goesOn: turn.left > 0, fresh: !begun && !!c.elsewhere, seated: !!turn.leave, work }, signal, (ahead) => out.wait(true, ahead));
+          await this.turns.take({ chat: c.chat, person: c.person, short: c.short === true, goesOn: turn.left > 0, fresh: !begun && !!c.elsewhere, seated: !!turn.leave, work, size: size() }, signal, (ahead) => out.wait(true, ahead));
           writing = true;
           if (!c.short) turn.leave ??= () => this.turns.leave(c.person ?? c.chat);
           if (!resumeId) wait(false);
@@ -653,7 +721,7 @@ export class NodeQueue {
         resumeId = r.next;
         turn.left = 0;
         signal.throwIfAborted();
-        if (this.turns.someoneWaits) {
+        if (!this.turns.resize(c.chat, size()) || this.turns.someoneWaits) {
           c.onRound?.(this.round(large));
           give();
         }

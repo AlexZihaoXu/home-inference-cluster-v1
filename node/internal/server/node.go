@@ -87,6 +87,9 @@ func (s *Server) load(w http.ResponseWriter, r *http.Request) {
 	}
 	if r := s.Engine.SlotReport(); r != nil {
 		out["slot_list"] = r.Slots
+		if r.Room > 0 {
+			out["context_room"] = r.Room
+		}
 	}
 	writeJSON(w, 200, out)
 }

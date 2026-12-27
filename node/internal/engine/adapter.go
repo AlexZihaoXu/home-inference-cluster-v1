@@ -55,6 +55,9 @@ type Forgetter interface {
 type SlotReport struct {
 	Slots  []SlotUse
 	Memory *Memory
+	// Room is how many tokens the conversations that are read or written at the same time can have together; 0: not said,
+	// each slot has its own.
+	Room int
 }
 
 // SlotUse is one slot.

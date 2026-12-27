@@ -323,6 +323,7 @@ export class ComputeNode {
     this.setEngine(almost ? "starting" : load.state, ready ? "ready" : "stopped");
     const slots = num(load.slots) ?? this.models.find((m) => m.slots)?.slots ?? null;
     this.slots = slots && slots > 0 ? slots : null;
+    this.queue.turns.setRoom(num(load.context_room) || Infinity);
     this.queue.turns.setSlots(this.slots ?? Infinity);
     const list = Array.isArray(load.slot_list) ? (load.slot_list as Json[]).slice(0, 64) : [];
     this.slotList = list.length && list.every((s) => num(s?.ctx) && num(s?.tokens) !== null) ? list.map((s) => ({ size: s.ctx, filled: Math.min(s.ctx, s.tokens), busy: s.busy === true })) : null;

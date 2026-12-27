@@ -48,6 +48,12 @@ node's matter. A reply that has to wait there for one of the large slots gives i
 share a large slot take turns in it, each for twice as many tokens as usual, because putting a long conversation away and
 fetching it again takes up to a second; their pages show an even pace over that round, the others' don't notice.
 
+**Slots that share their room:** a node may take a conversation of any length in every slot, but not four very long ones at once.
+It says how much they can have together (`context_room`), and the server counts: what the node said of a prompt, or an estimate
+before that, with what was written and two slices more. When the next one doesn't fit beside those that write, it's first in line.
+The others give their turn at the end of their slice, until there is room for it. Smaller ones may begin meanwhile if it doesn't
+have to wait longer for that. So two chats of 400,000 tokens are written in turns, while short ones go on beside them.
+
 **Only what's new goes there.** Nodes remember conversations for about 10 minutes ([node-api.md](node-api.md#sending-only-whats-new)),
 so the server sends each one only the messages it doesn't have, for the chats and for every program with an API key. It keeps the
 names of conversations (hashes) for that, never their content; pictures of a chat are only read from the disk when a node

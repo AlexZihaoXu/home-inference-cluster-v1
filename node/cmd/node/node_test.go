@@ -822,6 +822,9 @@ func TestWaitingInsideTheEngine(t *testing.T) {
 	first, second, third := later("large:900", usage), later("large:1", usage), later("large:1", map[string]any{"stream": true})
 	_, load := h.do("GET", "/v1/node/load", h.inf, nil)
 	list, _ := load["slot_list"].([]any)
+	if load["context_room"] != 500000.0 {
+		t.Errorf("context_room: %v", load["context_room"])
+	}
 	if load["slots"] != 3.0 || load["slots_busy"] != 1.0 || load["queued"] != 2.0 || len(list) != 3 {
 		t.Fatalf("load: %v", load)
 	}
