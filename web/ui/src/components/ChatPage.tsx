@@ -24,7 +24,7 @@ import { Composer } from "./Composer";
 import { ImagePreview } from "./ImagePreview";
 import { PanelButton } from "./PanelButton";
 import { type PhotoSource, PhotosContext } from "./Photos";
-import { askedIn, buildTimeline, foldSummary, groupRows, type SummaryPart, type TimelineItem } from "@/lib/timeline";
+import { askedIn, buildTimeline, foldSummary, groupRows, runsOf, type SummaryPart, type TimelineItem } from "@/lib/timeline";
 import { IN_CHAT, sharpen } from "@/lib/tiny";
 import { cn } from "@/lib/utils";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -37,6 +37,7 @@ import { type SourceIds, SourceIdsContext, type SourceMap, SourcesContext, sourc
 import { markersToLinks } from "@/lib/citations";
 import { type ChatSearch, ChatSearchContext, SearchCard } from "./ChatSearch";
 import { RunPictures } from "./PythonStep";
+import { StepRun } from "./StepRun";
 import { CAP, FOLD, ROW, RowChevron, SourceList, StepLine, SummaryLine } from "./WebSteps";
 import { Later } from "./Later";
 import { FileCards, type FilesApi } from "@/files/FileCards";
@@ -727,28 +728,31 @@ const AssistantMessage = memo(function AssistantMessage({
       <MessageContent className="relative">
         {items.length > 0 && (
           <ReplySteps folded={folded} summary={summary} className={answer.text.trim() || streaming || question ? "mb-3" : "mb-1"}>
-            {groupRows(items).map((g) => (
-              <div key={g.key} className="flex min-w-0 flex-col gap-0.5">
-                {g.rows.map((r) => {
-                  if (r.type === "step") return <StepLine key={r.step.id} step={r.step} live={!!live} newest={r.step.id === newest} />;
-                  const it = r.item;
-                  if (it.kind === "thinking") {
-                    const active = thinkingActive(it);
+            {runsOf(groupRows(items)).map((run) => {
+              const groups = run.groups.map((g) => (
+                <div key={g.key} className="flex min-w-0 flex-col gap-0.5">
+                  {g.rows.map((r) => {
+                    if (r.type === "step") return <StepLine key={r.step.id} step={r.step} live={!!live} newest={r.step.id === newest} />;
+                    const it = r.item;
+                    if (it.kind === "thinking") {
+                      const active = thinkingActive(it);
+                      return (
+                        <Reasoning key={`${m.id}-${it.key}`} isStreaming={active} durationMs={it.ms} defaultOpen={active}>
+                          <ReasoningTrigger />
+                          <ReasoningContent fade={fadeFor(thinkingClock, it.offset, thinkingFade)}>{it.text}</ReasoningContent>
+                        </Reasoning>
+                      );
+                    }
                     return (
-                      <Reasoning key={`${m.id}-${it.key}`} isStreaming={active} durationMs={it.ms} defaultOpen={active}>
-                        <ReasoningTrigger />
-                        <ReasoningContent fade={fadeFor(thinkingClock, it.offset, thinkingFade)}>{it.text}</ReasoningContent>
-                      </Reasoning>
+                      <div key={it.key} className={cn("min-w-0 transition-colors", folded && "text-muted-foreground")}>
+                        <Answer text={it.text} streaming={false} fade={fadeFor(textClock, it.offset, textFade)} state={widgets} ask={ask} />
+                      </div>
                     );
-                  }
-                  return (
-                    <div key={it.key} className={cn("min-w-0 transition-colors", folded && "text-muted-foreground")}>
-                      <Answer text={it.text} streaming={false} fade={fadeFor(textClock, it.offset, textFade)} state={widgets} ask={ask} />
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
+                  })}
+                </div>
+              ));
+              return run.steps ? <StepRun key={run.key} steps={run.steps} grows={run.steps.at(-1)!.id === newest}>{groups}</StepRun> : groups;
+            })}
           </ReplySteps>
         )}
         <SearchCard steps={live?.steps ?? NO_STEPS} />

@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import type { Round, Step } from "./api";
-import { askedIn, buildTimeline, foldSummary, groupRows, seconds, type TimelineItem } from "./timeline";
+import { askedIn, buildTimeline, foldSummary, groupRows, runsOf, seconds, type TimelineItem } from "./timeline";
 
 const step = (id: string, turn: number, at: number, name = "web_search"): Step => ({ id, name, args: {}, at, status: "done", view: null, turn });
 const show = (items: TimelineItem[]) =>
@@ -112,6 +112,14 @@ describe("groupRows", () => {
       st(2, step("f", 2, 0)),
     ];
     expect(shape(items)).toEqual(["thinking:th0", "search:a,b", "page:c,d", "search:e", "thinking:th2", "text:tx2", "search:f"]);
+  });
+
+  test("steps without a word or thought in between are one run, whatever their kinds; code stays by itself", () => {
+    const items = [th(0), st(0, step("a", 0, 0), step("b", 0, 0, "open_page")), st(1, step("c", 1, 0)), tx(2), st(2, step("d", 2, 0), step("e", 2, 0, "run_python"), step("f", 2, 0, "find_place"))];
+    const runs = runsOf(groupRows(items));
+    expect(runs.map((r) => r.steps?.map((s) => s.id).join("") ?? r.groups[0]!.kind)).toEqual(["thinking", "abc", "text", "d", "python", "f"]);
+    expect(runs[1]!.groups.map((g) => g.kind)).toEqual(["search", "page", "search"]);
+    expect(runs[1]!.key).toBe("g-a"); // the same while it grows
   });
 
   test("thoughts and texts are groups of their own; failed page reads group with reads", () => {

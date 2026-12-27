@@ -120,12 +120,14 @@ export type Row =
   | { type: "text"; item: Extract<TimelineItem, { kind: "text" }> }
   | { type: "step"; step: Step };
 
+export interface RowGroup { key: string; kind: string; rows: Row[] }
+
 /**
  * The opened list's rows in groups: rows next to each other of the same kind belong together
  * (searches, page reads, other steps); a thought and the text between rounds are groups of their own.
  */
-export function groupRows(items: TimelineItem[]): Array<{ key: string; kind: string; rows: Row[] }> {
-  const groups: Array<{ key: string; kind: string; rows: Row[] }> = [];
+export function groupRows(items: TimelineItem[]): RowGroup[] {
+  const groups: RowGroup[] = [];
   for (const it of items) {
     if (it.kind === "steps") {
       for (const s of it.steps) {
@@ -138,6 +140,21 @@ export function groupRows(items: TimelineItem[]): Array<{ key: string; kind: str
     else groups.push({ key: `g-${it.key}`, kind: "text", rows: [{ type: "text", item: it }] });
   }
   return groups;
+}
+
+/** Runs of steps with nothing said or thought in between, whatever their kinds; everything else by itself. Code that runs isn't part
+ * of one: it has its own boxes. */
+export function runsOf(groups: RowGroup[]): Array<{ key: string; steps: Step[] | null; groups: RowGroup[] }> {
+  const runs: Array<{ key: string; steps: Step[] | null; groups: RowGroup[] }> = [];
+  for (const g of groups) {
+    const steps = g.kind === "thinking" || g.kind === "text" || g.kind === "python" ? null : g.rows.flatMap((r) => (r.type === "step" ? [r.step] : []));
+    const last = runs.at(-1);
+    if (steps && last?.steps) {
+      last.steps.push(...steps);
+      last.groups.push(g);
+    } else runs.push({ key: g.key, steps, groups: [g] });
+  }
+  return runs;
 }
 
 /** A thinking time, as the thinking blocks show it: "6 s", "7 min 28 s". */

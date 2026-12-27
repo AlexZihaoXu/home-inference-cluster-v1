@@ -14,7 +14,7 @@
 // Tools: when the request carries `tools`, "/search" makes the mock call web_search (streamed as
 // delta.tool_calls with finish_reason "tool_calls", like the real node), and "/read" searches, then
 // opens the first result with open_page; after the tool results come back it answers citing the
-// links it got. "/many" makes 26 calls in one go (one link not from results, two past the call limit).
+// links it got. "/many" makes 26 calls in one go (three links not from results), then 8 more.
 // The file scenarios ("/file", "/doc", "/deletefile", …) and the questions to the person ("/ask", "/location", …) are in file-samples.ts. "/call NAME {json}" calls any tool of the
 // request with these arguments, then says what came back: for other programs (coding agents) with tools of their own.
 // Very long replies ("/big-code size=200 live=3000", …) are in long-samples.ts.
@@ -150,8 +150,8 @@ function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
   const results = after.filter((m) => m.role === "tool").map((m) => (typeof m.content === "string" ? m.content : ""));
   const opened = after.some((m) => m.tool_calls?.some((c) => c.function?.name === "open_page"));
   const query = userText.replace(/(^|\s)\/(search|read|one|many)\b/gi, " ").replace(/\s+/g, " ").trim() || "latest news";
-  // "/many": a link that wasn't in any results (not opened), 23 searches, then 2 page reads past the
-  // server's 24-call limit (skipped).
+  // "/many": a link that wasn't in any results (not opened), 23 searches and 2 page reads of the same kind; then a word in
+  // between, and 8 more searches.
   if (wantsMany && results.length === 0) {
     return {
       calls: [
@@ -162,6 +162,7 @@ function toolPlan(messages: Msg[], userText: string): ToolPlan | null {
       ],
     };
   }
+  if (wantsMany && results.length === 26) return { calls: Array.from({ length: 8 }, (_, k) => ({ name: "web_search", args: { query: `${query} again ${k + 1}` } })), say: "Two of them don't agree, so I'm looking for a third source." };
   if (results.length === 0) return { calls: [{ name: "web_search", args: { query: query.slice(0, 120) } }] };
   const urls = [...results.join("\n").matchAll(/^\s*URL: (\S+)/gm)].map((m) => m[1]!);
   // Source numbers as the server gives them ("[S3] Title" in a search, "Source: [S3]" on a page).

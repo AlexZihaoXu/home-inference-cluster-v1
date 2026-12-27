@@ -414,6 +414,8 @@
 }
 .fold[data-state="open"] { animation: fold-open 200ms cubic-bezier(0.33, 1, 0.68, 1); }
 .fold[data-state="closed"] { animation: fold-close 200ms cubic-bezier(0.33, 1, 0.68, 1); }
+/* A run of steps moves in when it becomes a long one (StepRun). */
+.step-run { transition: margin-left 200ms, padding-left 200ms, border-color 200ms; transition-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
 /* The chevron turns at the same pace. */
 .fold-chevron { transition-property: rotate, transform; transition-duration: 200ms; transition-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
 
@@ -752,7 +754,7 @@
   .turn-wait, .turn-wait[data-on] { transition: none; }
   .group\/row:hover .title-scroll[data-overflow="true"] { transition: none; }
   .fold[data-state] { animation: none; }
-  .fold-chevron { transition: none; }
+  .fold-chevron, .step-run { transition: none; }
 }
 
 /* Thin scrollbars like the reference (the chat, menus, opened content at its cap), never with arrow
