@@ -2,7 +2,7 @@
 // sources under the answer (one line, "3 sources", that opens to the list). Links open in a new tab without a referrer or opener.
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import type { ArtifactStepView, FileStepView, Source, Step } from "@/lib/api";
+import type { ArtifactStepView, FileStepView, PlacesStepView, Source, Step } from "@/lib/api";
 import { Changes } from "@/files/Changes";
 import { fileSize } from "@/files/model";
 import { hostOf } from "@/lib/steps";
@@ -76,6 +76,28 @@ function ArtifactDetails({ v }: { v: ArtifactStepView }) {
   return <p className="break-words">{v.same ? `Version ${v.v} is the same text.` : `Version ${v.v}${v.path ? `, from ${v.path}` : ""}`}</p>;
 }
 
+/** (No line break between the number and its unit.) */
+const distance = (km: number) => (km < 1 ? `${Math.max(100, Math.round(km * 10) * 100)}\u00a0m` : `${km < 10 ? km : int(km)}\u00a0km`);
+export function PlacesDetails({ v }: { v: PlacesStepView }) {
+  return (
+    <ol className="space-y-1.5">
+      {v.places.map((p) => (p.found.length === 0 ? (
+        <li key={p.asked} className="min-w-0">
+          <span className="block truncate">{p.asked}</span>
+          <span className="block text-12">Not found</span>
+        </li>
+      ) : p.found.map((f, i) => (
+        <li key={`${p.asked} ${i}`} className="min-w-0">
+          <span className="block truncate text-foreground">{f.name}</span>
+          <span className="block text-12 break-words">
+            {p.weak ? `The closest to "${p.asked}": ` : ""}{f.about}{f.km === undefined ? "" : `, ${distance(f.km)} away`}
+          </span>
+        </li>
+      ))))}
+    </ol>
+  );
+}
+
 /** A page that couldn't be read, in plain words. */
 export function pageProblem(error: string): string {
   if (/not from search results/i.test(error)) return "Not opened: this link wasn't in the search results.";
@@ -94,6 +116,7 @@ function StepDetails({ step }: { step: Step }) {
   if (step.name === "tool_help" && step.status !== "running") return <p>The app's own notes for the AI on how to do this.</p>;
   if (!v) return <p>{step.status === "running" ? "Working…" : stepKind(step) === "file" ? "Stopped before it was finished, so nothing was changed." : "No details."}</p>;
   if (v.kind === "file") return <FileDetails v={v} />;
+  if (v.kind === "places") return <PlacesDetails v={v} />;
   if (v.kind === "artifact") return <ArtifactDetails v={v} />;
   if (v.kind === "python" || v.kind === "chats" || v.kind === "ask") return null; // (PythonDetails, ChatsDetails, Asked)
   if (v.error) {

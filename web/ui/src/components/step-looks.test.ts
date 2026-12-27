@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ChatsStepView, PythonStepView, Step } from "@/lib/api";
+import type { ChatsStepView, PlacesStepView, PythonStepView, Step } from "@/lib/api";
 import { wordsOf } from "./step-looks";
 
 const step = (more: Partial<Step>, view?: Partial<PythonStepView>): Step => ({ id: "a", name: "run_python", args: { code: "x" }, at: 0, status: "done", view: view ? { kind: "python", ended: "done", how: "Python", ...view } : null, ...more });
@@ -48,4 +48,17 @@ describe("a look into one's other chats in words", () => {
 test("a link to download a file", () => {
   const link = (more: Partial<Step>) => says({ id: "a", name: "download_link", args: { path: "budget.xlsx" }, at: 0, status: "done", view: { kind: "file", op: "link", path: "budget.xlsx" }, ...more });
   expect([link({ status: "running", view: null }), link({}), link({ status: "error" })]).toEqual(["Making a link to budget.xlsx", "Made a link to budget.xlsx", "Couldn't make a link to budget.xlsx"]);
+});
+
+test("places looked up for a map", () => {
+  const found = [{ name: "Harpa", about: "theatre, Reykjavík, Iceland" }];
+  const look = (places: PlacesStepView["places"] | null, more: Partial<Step> = {}) => says({ id: "a", name: "find_place", args: { places: ["Harpa, Reykjavík", "Atlantis"] }, at: 0, status: "done", view: places && { kind: "places", places }, ...more });
+  const [harpa, atlantis] = [{ asked: "Harpa, Reykjavík", found }, { asked: "Atlantis", found: [] }];
+  expect(look(null, { status: "running" })).toBe("Looking up on the map: 2 places");
+  expect(look([harpa])).toBe("Looked up on the map: Harpa, Reykjavík");
+  expect(look([harpa, atlantis])).toBe("Looked up on the map: 1 of 2 places");
+  expect(look([atlantis])).toBe("Not found on the map: Atlantis");
+  expect(look([atlantis, atlantis])).toBe("Not found on the map: 2 places");
+  expect(look(null, { status: "error" })).toBe("Not finished: 2 places");
+  expect(look(null, { status: "running", args: {} })).toBe("Looking up on the map:");
 });

@@ -451,7 +451,14 @@ export type StepView =
   | PythonStepView
   | ArtifactStepView
   | ChatsStepView
-  | AskView;
+  | AskView
+  | PlacesStepView;
+
+/** Places looked up for a map (server: places/tool.ts). `found` is empty when nothing was; for a kind of place it's the nearest ones. */
+export interface PlacesStepView {
+  kind: "places";
+  places: Array<{ asked: string; found: Array<{ name: string; about: string; km?: number }>; weak?: true }>;
+}
 
 /** A question to the person: with choices, or for where they are. It ended the reply (server: ask/). */
 export interface AskView {

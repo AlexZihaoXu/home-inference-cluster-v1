@@ -1,11 +1,11 @@
 // How each tool's step looks: its words, its icon, and how the icon moves while the tool works (index.css, .step-*). A new
 // tool is one entry here. What a step shows when it's opened is in WebSteps.tsx (StepDetails).
 
-import type { ArtifactStepView, ChatsStepView, FileStepView, PythonStepView, Step } from "@/lib/api";
+import type { ArtifactStepView, ChatsStepView, FileStepView, PlacesStepView, PythonStepView, Step } from "@/lib/api";
 import { hostOf } from "@/lib/steps";
 import { cn } from "@/lib/utils";
 import {
-  BookOpenIcon, CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, LibraryIcon, LinkIcon, MapPinIcon, MessageCircleQuestionMarkIcon, MessagesSquareIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
+  BookOpenIcon, CircleSlashIcon, CodeXmlIcon, CopyIcon, FilePenLineIcon, FilePlusIcon, FileTextIcon, FolderInputIcon, FolderTreeIcon as TreeIcon, GlobeIcon, ImageIcon, LibraryIcon, LinkIcon, MapPinIcon, MapPinnedIcon, MessageCircleQuestionMarkIcon, MessagesSquareIcon, SearchIcon, TextSearchIcon, Trash2Icon, TriangleAlertIcon, WrenchIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -66,6 +66,14 @@ const words = (s: Step) => looked(s)?.query ?? String(s.args.query ?? "");
 const chatTitle = (s: Step) => looked(s)?.chats?.[0]?.title ?? s.ask?.title ?? (looked(s)?.ended === "found" ? "you've since deleted" : "");
 const asks = (Icon: LucideIcon, motion: string) => (p: { className: string }, s: Step) => (s.stage === "asking" ? <MessageCircleQuestionMarkIcon className={cn(p.className, "step-asks")} /> : <Icon className={cn(p.className, motion)} />);
 
+const placed = (s: Step): PlacesStepView | null => (s.view?.kind === "places" ? s.view : null);
+/** "Hyde Park, London", "6 places", "4 of 6 places". */
+function placesOf(s: Step): string {
+  const asked = placed(s)?.places.map((p) => p.asked) ?? (Array.isArray(s.args.places) ? s.args.places.map(String) : []);
+  const found = placed(s)?.places.filter((p) => p.found.length).length ?? asked.length;
+  return asked.length < 2 ? (asked[0] ?? "") : `${found && found < asked.length ? `${found} of ` : ""}${asked.length} places`;
+}
+
 const LOOKS: Record<string, Look> = {
   web_search: { words: ["Searching:", "Searched:", "Search failed:"], Icon: SearchIcon, motion: "searching", what: (s) => (s.view?.kind === "search" ? s.view.query : String(s.args.query ?? "")) },
   open_page: { words: ["Reading:", "Read:", "Couldn't read:"], Icon: GlobeIcon, motion: (p) => <ScanTextIcon on {...p} />, what: (s) => hostOf(s.view?.kind === "page" ? (s.view.finalUrl ?? s.view.url) : String(s.args.url ?? "")) },
@@ -90,6 +98,10 @@ const LOOKS: Record<string, Look> = {
   open_artifact: { words: ["Opening", "Opened", "Couldn't open"], Icon: LibraryIcon, motion: "step-looks", what: (s) => artifact(s)?.title ?? "an artifact" },
   search_chats: { words: ["Searching your chats for", "Searched your chats for", "Couldn't search your chats for"], Icon: MessagesSquareIcon, motion: asks(SearchIcon, "searching"), what: words, says: chatWords("Asking to search your chats for", "Didn't search your chats for", words) },
   open_chat: { words: ["Reading the chat", "Read the chat", "Couldn't read a chat"], Icon: MessagesSquareIcon, motion: (p, s) => (s.stage === "asking" ? asks(SearchIcon, "")(p, s) : <ScanTextIcon on {...p} />), what: chatTitle, says: chatWords("Asking to read the chat", "Didn't read the chat", chatTitle) },
+  find_place: {
+    words: ["Looking up on the map:", "Looked up on the map:", "Couldn't look up on the map:"], Icon: MapPinnedIcon, motion: "step-looks", what: placesOf,
+    says: (s) => (placed(s)?.places.every((p) => !p.found.length) ? { verb: "Not found on the map:", what: placesOf(s) } : null),
+  },
   // While they are written, or when they were called wrongly: a question that was asked has its own card (Asking.tsx).
   ask_user: { words: ["Asking you something", "Asked you something", ""], Icon: MessageCircleQuestionMarkIcon, motion: "step-asks", says: (s) => (s.status === "error" ? { verb: "Couldn't ask you something", what: "" } : null) },
   ask_location: { words: ["Asking where you are", "Asked where you are", ""], Icon: MapPinIcon, motion: "step-asks", says: (s) => (s.status === "error" ? { verb: "Couldn't ask where you are", what: "" } : null) },
@@ -101,7 +113,7 @@ const LOOKS: Record<string, Look> = {
   },
 };
 /** The pages and guides of tool_help (server: tool-docs/). */
-const TOPICS: Record<string, string> = { widgets: "widgets", files: "files", artifacts: "artifacts", python: "Python", web: "web search", chats: "your other chats", asking: "asking you", app: "this app", teaching: "teaching", research: "research", writing: "writing", making: "making things" };
+const TOPICS: Record<string, string> = { widgets: "widgets", files: "files", artifacts: "artifacts", python: "Python", web: "web search", chats: "your other chats", places: "finding places", asking: "asking you", app: "this app", teaching: "teaching", research: "research", writing: "writing", making: "making things" };
 const OTHER: Look = { words: ["Running", "Ran", "Couldn't run"], Icon: WrenchIcon, motion: "step-asks", what: (s) => s.name };
 export const lookOf = (name: string): Look => LOOKS[name] ?? OTHER;
 
