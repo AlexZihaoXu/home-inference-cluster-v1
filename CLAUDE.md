@@ -6,6 +6,30 @@ A small self-hosted inference platform: compute nodes plus a central web UI / AP
 
 - Ticket prefix: `INF` (`INF-1`, `INF-2`, ...). Tickets live in `.local_tickets/` (gitignored).
 
+## Recurring jobs
+
+Claude can look after this project by itself with two jobs. They cost tokens at every run, so each person decides, and nothing runs without a yes. What each job does, step by step: `docs/claude-jobs.md`.
+
+- **Security scan**, every 24 hours: look for vulnerabilities and supply-chain attacks that affect what this project uses, and patch what needs it.
+- **Engine watch**, every 32 hours: look for new versions of the engine in use and for new engines that suit the graphics card, check that they are safe, try them when nobody is using the model, and upgrade when it's worth it.
+
+**The choice** is kept in `.claude_preferences/jobs.json`, in the main checkout (gitignored, so a fresh clone doesn't have it; in a worktree, look in the main checkout):
+
+```json
+{
+  "version": 1,
+  "asked_on": "2027-01-15",
+  "security_scan": { "enabled": true, "every_hours": 24, "apply": "without_asking" },
+  "engine_watch": { "enabled": false, "every_hours": 32, "apply": "ask_first" }
+}
+```
+
+`apply` is `without_asking` (patch or upgrade, then tell) or `ask_first` (only report, and wait for a yes).
+
+- **No such file, and a person is there to answer:** ask once, early in the first conversation: which of the two jobs they want, and whether Claude may apply what it finds without asking. Say that each run costs tokens. If they came with a task, do that first and ask at the end. Then write the file, also when the answer is no, and set up the schedules that were chosen.
+- **No such file, and nobody is there** (a subagent, a scheduled run, a script): don't ask, don't write the file, don't set anything up.
+- **The file is there:** follow it and don't ask again. When the person changes their mind, change the file and the schedules together.
+
 ## Layout
 
 - `node/`: the compute node, Go, standard library only. `go test ./...` runs against a fake engine; no GPU needed.

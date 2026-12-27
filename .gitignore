@@ -4,6 +4,9 @@
 # Local tickets (see the projects-folder CLAUDE.md)
 .local_tickets/
 
+# What each person chose for Claude Code in this repo (see CLAUDE.md, "Recurring jobs")
+.claude_preferences/
+
 # Dependencies and build output
 node_modules
 dist/
