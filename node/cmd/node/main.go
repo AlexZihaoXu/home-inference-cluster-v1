@@ -33,6 +33,7 @@ import (
 	"github.com/AlexZihaoXu/inference-v1/node/internal/auth"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/config"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/engine"
+	"github.com/AlexZihaoXu/inference-v1/node/internal/engine/pyroclast"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/engine/strata"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/logbuf"
 	"github.com/AlexZihaoXu/inference-v1/node/internal/models"
@@ -283,13 +284,21 @@ func buildEngine(cfg *config.Config, versionProbe bool) (engine.Adapter, *config
 		weightFP[m.ID] = fp
 	}
 	if len(ms) != 1 {
-		return fail(errors.New("the strata adapter serves exactly one model; list one in models"))
+		return fail(errors.New("the engine serves exactly one model; list one in models"))
 	}
-	ad := strata.New(strata.Options{
-		Binary: cfg.Engine.Binary, Env: cfg.Engine.Env, WorkDir: cfg.Engine.WorkDir, Port: cfg.Engine.InternalPort,
-		CkptDir: cfg.Engine.CkptDir, MinDiskGiB: cfg.Watchdog.MinDiskGiB,
-		ModelID: ms[0].ID, Weights: ms[0].Weights, Mmproj: ms[0].Mmproj, VersionProbe: versionProbe,
-	})
+	var ad engine.Adapter
+	if e := cfg.Engine; e.Adapter == "pyroclast" {
+		ad = pyroclast.New(pyroclast.Options{
+			Binary: e.Binary, Env: e.Env, WorkDir: e.WorkDir, Port: e.InternalPort, DraftDir: e.DraftDir,
+			ModelID: ms[0].ID, Weights: ms[0].Weights, Mmproj: ms[0].Mmproj, VersionProbe: versionProbe,
+		})
+	} else {
+		ad = strata.New(strata.Options{
+			Binary: e.Binary, Env: e.Env, WorkDir: e.WorkDir, Port: e.InternalPort,
+			CkptDir: e.CkptDir, MinDiskGiB: cfg.Watchdog.MinDiskGiB,
+			ModelID: ms[0].ID, Weights: ms[0].Weights, Mmproj: ms[0].Mmproj, VersionProbe: versionProbe,
+		})
+	}
 	initial, errs := ad.Schema().Validate(cfg.Engine.Settings, true)
 	if len(errs) == 0 {
 		errs = ad.Check(initial)

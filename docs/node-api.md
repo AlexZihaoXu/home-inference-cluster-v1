@@ -588,6 +588,23 @@ On start, the node uses `pending` if present. If the engine does not become heal
 | `pass_convs` | integer | 2–4 | 4 | `STRATA_PASS_CONVS` (engine 2026.12.5 or later) |
 | `slot_plan` | string | `block:count,…` or empty | `4:45,5:60,7:95,8:60,9:70,10:30` | `STRATA_SLOT_PLAN` |
 
+**Pyroclast settings** (`engine.adapter: "pyroclast"`; it speaks the same HTTP as strata)
+
+| Setting | Type | Range | Default | Engine |
+|---|---|---|---|---|
+| `ctx` | integer | 4096–1048576 | 131072 | `--ctx`: the longest conversation; the slots share the memory |
+| `slots` | integer | 1–8 | 4 | `--slots` |
+| `kv` | string | `f16`, `int8`, `k6v4`, `q4_0` | `f16` | `--kv`; only `f16` lets several write in one pass |
+| `chunk` | integer | 256–16384 | 16384 | `--chunk` |
+| `draft` | boolean | | true | `--draft <config engine.draft_dir>`, or `off` |
+| `guess` | integer | 0–3 (0 off) | 3 | `--guess` |
+| `swaps` | integer | 0–256 | 16 | `--swaps` |
+| `cpu_threads` | integer | 0–16 (0 auto) | 8 | `--threads` |
+| `vram_reserve_gb` | number | 0–16 | 1.5 | `--reserve` |
+| `ram_gb` | integer | 0–1024 (0 = what is free at the start) | 38 | `--ram` |
+| `park_gb` | integer | 0–1024 | 0 | `--park`: RAM for conversations that are set aside |
+| `ssd` | string | `auto`, `on`, `off` | `off` | `--ssd` |
+
 The engine always listens on 127.0.0.1 at `engine.internal_port`. `ckpt_min_free_gb` must be above the watchdog's
 disk limit, so the engine stops writing checkpoints before the watchdog has to stop the engine.
 
@@ -629,7 +646,9 @@ others). See [`node/config.example.json`](../node/config.example.json). Unknown 
   `max_mib` (256; 0 = off) and `ttl_s` (600). With a full store the node's process took 375 MB instead of 14 (measured).
 - `engine`: `adapter`, `binary`, `env` (fixed environment, e.g. `LD_LIBRARY_PATH`; `STRATA_*` are settings),
   `internal_port`, `ckpt_dir` (`auto` = `~/.cache/nemochonk-ckpt`, a path, or empty for none), `autostart`,
-  timeouts, and the initial `settings`.
+  timeouts, and the initial `settings`. `pyroclast` has no `ckpt_dir` but `draft_dir` (the folder of the draft head, or
+  empty), and needs `PYROCLAST_HIP` (the path of `libamdhip64.so`) in `env`. `settings.json` holds the settings of one
+  adapter: use another `state_dir` when you change it.
 - `models`: one per engine for strata: `id`, `weights`, `mmproj` (vision projector GGUF, absolute path; empty or
   absent = no images), `capabilities` (`tools`), `defaults`, `thinking_levels`. Images are on exactly when
   `mmproj` is set; an old `capabilities.images` field is still accepted but must agree with `mmproj`.

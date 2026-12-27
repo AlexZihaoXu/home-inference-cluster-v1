@@ -31,3 +31,23 @@ func TestMmprojAndImagesFlag(t *testing.T) {
 		}
 	}
 }
+
+func TestEngineFolders(t *testing.T) {
+	for _, c := range []struct {
+		adapter, ckpt, draft string
+		wrong                string
+	}{
+		{"strata", "auto", "", ""}, {"pyroclast", "", "/head", ""}, {"pyroclast", "", "", ""},
+		{"strata", "", "/head", "draft_dir"}, {"pyroclast", "auto", "", "ckpt_dir"}, {"pyroclast", "", "head", "draft_dir"}, {"other", "", "", "adapter"},
+	} {
+		cfg := Defaults()
+		cfg.Engine.Adapter, cfg.Engine.CkptDir, cfg.Engine.DraftDir = c.adapter, c.ckpt, c.draft
+		err := cfg.Check() // other parts are missing, which it says as well
+		if c.wrong != "" && (err == nil || !strings.Contains(err.Error(), "engine."+c.wrong)) {
+			t.Errorf("%+v: %v", c, err)
+		}
+		if c.wrong == "" && err != nil && (strings.Contains(err.Error(), "engine.adapter") || strings.Contains(err.Error(), "_dir")) {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+}

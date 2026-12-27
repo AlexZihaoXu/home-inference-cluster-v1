@@ -40,6 +40,7 @@ type Options struct {
 	Weights      string
 	Mmproj       string // vision projector GGUF; "" = no images (--mmproj)
 	VersionProbe bool   // run "binary --version" for Info
+	SayWaiting   bool   // always ask to be told of waiting, not only with slots of different sizes
 }
 
 // Adapter is the strata adapter.
@@ -48,7 +49,7 @@ type Adapter struct {
 	client *http.Client
 	binFP  string
 
-	sized   atomic.Bool // the engine was started with slots of different sizes
+	sized   atomic.Bool // the engine was started with slots of different sizes (or see SayWaiting)
 	forgets atomic.Bool // it can forget a conversation
 	verOnce sync.Once
 	version string
@@ -64,6 +65,7 @@ func New(opt Options) *Adapter {
 		IdleConnTimeout:    30 * time.Second,
 	}
 	a := &Adapter{opt: opt, client: &http.Client{Transport: tr}}
+	a.sized.Store(opt.SayWaiting)
 	a.binFP, _ = models.FileFingerprint([]string{opt.Binary})
 	return a
 }
@@ -147,7 +149,7 @@ func (a *Adapter) Numerics(s map[string]any) string {
 
 // Launch builds argv and env. The engine listens on 127.0.0.1 only.
 func (a *Adapter) Launch(s map[string]any) (engine.Launch, error) {
-	a.sized.Store(engine.Str(s, "slot_ctx") != "")
+	a.sized.Store(a.opt.SayWaiting || engine.Str(s, "slot_ctx") != "")
 	return a.launch(s)
 }
 
@@ -218,6 +220,7 @@ type health struct {
 	SlotList   []engine.SlotUse `json:"slot_list"` // this and the next two: not from older builds
 	TokenBytes int64            `json:"kv_token_bytes"`
 	StateBytes int64            `json:"state_bytes"`
+	SlotBytes  int64            `json:"slot_bytes"` // an engine that says itself what a slot takes besides its tokens
 	Forget     bool             `json:"forget"`
 }
 
@@ -255,6 +258,9 @@ func (a *Adapter) SlotReport(ctx context.Context) (*engine.SlotReport, error) {
 	if h.TokenBytes > 0 {
 		// Each slot has its state and a copy of it on the card, a buffer for saving it, and up to four points to go back to.
 		r.Memory = &engine.Memory{TokenBytes: h.TokenBytes, SlotBytes: 7 * h.StateBytes}
+		if h.SlotBytes > 0 {
+			r.Memory.SlotBytes = h.SlotBytes
+		}
 	}
 	return r, nil
 }

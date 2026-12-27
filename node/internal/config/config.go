@@ -106,7 +106,8 @@ type EngineConfig struct {
 	Binary        string            `json:"binary"`
 	Env           map[string]string `json:"env"` // fixed environment for the engine, e.g. LD_LIBRARY_PATH
 	InternalPort  int               `json:"internal_port"`
-	CkptDir       string            `json:"ckpt_dir"`
+	CkptDir       string            `json:"ckpt_dir"`  // strata only
+	DraftDir      string            `json:"draft_dir"` // pyroclast only: the folder of the draft head
 	WorkDir       string            `json:"work_dir"`
 	Autostart     bool              `json:"autostart"`
 	StartTimeoutS int               `json:"start_timeout_s"`
@@ -288,8 +289,20 @@ func (c *Config) Check() error {
 		return errors.Join(errs...)
 	}
 	e := c.Engine
-	if e.Adapter != "strata" {
-		bad("engine.adapter: %q is not supported (supported: strata, or none for a proxy-only node)", e.Adapter)
+	switch e.Adapter {
+	case "strata":
+		if e.DraftDir != "" {
+			bad("engine.draft_dir: only for the pyroclast adapter")
+		}
+	case "pyroclast":
+		if e.CkptDir != "" {
+			bad("engine.ckpt_dir: the pyroclast adapter has no checkpoints on disk; leave it out")
+		}
+	default:
+		bad("engine.adapter: %q is not supported (supported: strata, pyroclast, or none for a proxy-only node)", e.Adapter)
+	}
+	if e.DraftDir != "" && !filepath.IsAbs(e.DraftDir) {
+		bad("engine.draft_dir: must be an absolute path")
 	}
 	if e.Binary == "" || !filepath.IsAbs(e.Binary) {
 		bad("engine.binary: must be an absolute path")
