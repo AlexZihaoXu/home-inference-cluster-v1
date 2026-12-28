@@ -64,6 +64,11 @@ with the old program.
    engine needs and takes nothing from the sandbox.
 3. Stop the node, put the new config in the old one's place (keep that one), start the node.
 
+Keep the three `MALLOC_…` lines in `env`. Without them the engine's heap holds on to memory it no longer uses: after some
+30 pictures that was about 0.6 GB more, and requests with many pictures made it worse. The speed is the same. The engine also
+keeps the last 32 pictures ready, up to 0.5 GB: leave that much, and about 0.7 GB for moments with many pictures, free above
+`min_ram_gib`.
+
 **Emptying can't be undone.** The first start with the new engine removes all conversations that strata saved. No chat is
 lost, but the first request in each reads its whole text again. The same happens on the way back: put the old config
 in its place, remove the drop-in, `daemon-reload`, restart. Without `other_ckpt_dir`, or if the log says that not all could

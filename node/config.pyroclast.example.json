@@ -21,7 +21,10 @@
     "env": {
       "PYROCLAST_HIP": "/opt/rocm/lib/libamdhip64.so.7",
       "LD_LIBRARY_PATH": "/opt/rocm/lib",
-      "PYROCLAST_PYTHON": "/opt/pyroclast/python/bin/python3"
+      "PYROCLAST_PYTHON": "/opt/pyroclast/python/bin/python3",
+      "MALLOC_ARENA_MAX": "2",
+      "MALLOC_MMAP_THRESHOLD_": "1048576",
+      "MALLOC_TRIM_THRESHOLD_": "33554432"
     },
     "internal_port": 18080,
     "draft_dir": "/models/NemoChonk-MTP",
