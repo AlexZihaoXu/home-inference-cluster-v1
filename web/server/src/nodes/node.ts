@@ -82,6 +82,10 @@ export class ComputeNode {
   after: After | null = null;
   /** Chosen for this many replies that aren't in its queue yet. */
   coming = 0;
+  /** An admin stopped its engine from here, and nobody has started it since. */
+  stopped = false;
+  /** The watchdog's last stop: whether memory was low, and whether the node starts the engine again by itself. */
+  trip: { lowMemory: boolean; restarts: boolean } | null = null;
   /** Why the last thing an admin asked for didn't happen. */
   trouble: string | null = null;
 
@@ -321,6 +325,8 @@ export class ComputeNode {
     // The three answers aren't from the same moment: an engine that just got ready may have a model that says it isn't yet.
     const almost = load.state === "ready" && this.models.length > 0 && !ready;
     this.setEngine(almost ? "starting" : load.state, ready ? "ready" : "stopped");
+    if (this.engine === "ready" || this.engine === "starting") this.stopped = false;
+    this.trip = load.last_trip ? { lowMemory: load.last_trip.low_ram === true, restarts: load.last_trip.restarts === true } : null;
     const slots = num(load.slots) ?? this.models.find((m) => m.slots)?.slots ?? null;
     this.slots = slots && slots > 0 ? slots : null;
     this.queue.turns.setRoom(num(load.context_room) || Infinity);

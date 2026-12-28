@@ -50,6 +50,7 @@ import { KeyBox } from "./nodes/secrets.ts";
 import { NodeStore } from "./nodes/store.ts";
 import { Notifications } from "./notifications/notifications.ts";
 import type { PushFetch } from "./notifications/outgoing.ts";
+import { viewOf } from "./notifications/nodes.ts";
 import { notificationKeyRoutes, notificationRoutes } from "./notifications/routes.ts";
 import { NotificationStore } from "./notifications/store.ts";
 import { pictureRef, type Pictures } from "./nodes/threads.ts";
@@ -302,6 +303,7 @@ export function createApp(
   const notifications: Notifications = new Notifications({
     store: notificationStore, box, now: opts.now, fetch: opts.push,
     site: config.https && config.allowedHosts[0] ? `https://${config.allowedHosts[0]}` : null,
+    nodes: () => nodes.all().map(viewOf).filter((n) => n !== null),
     session: (user, id) => { const row = remoteRows.get(user, id); return row && remote.view(row); },
     chat: (user, id) => {
       const c = store.chatOfAnyone(id);

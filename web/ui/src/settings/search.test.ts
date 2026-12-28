@@ -29,7 +29,11 @@ test("what goes with the way people sign in", () => {
   expect(findSettings("add pe", ALL)).toEqual([{ section: "people", titles: ["Add person"] }]);
   expect(findSettings("add pe", ALL, "google")).toEqual([{ section: "people", titles: ["Add people"] }]);
 });
-test("others don't find what admins have", () => expect(findSettings("price person slice", MINE)).toEqual([]));
+test("others don't find what admins have", () => {
+  expect(findSettings("price person slice", MINE)).toEqual([]);
+  expect(findSettings("offline", ALL)).toEqual([{ section: "notifications", titles: ["Node offline"] }]);
+  expect(findSettings("offline", MINE)).toEqual([]);
+});
 test("every row can be found, and every entry is there", () => {
   const src = readdirSync(import.meta.dir).filter((f) => f.endsWith(".tsx")).map((f) => readFileSync(join(import.meta.dir, f), "utf8")).join("\n");
   const rows = [...src.matchAll(/<(?:Row|NumberRow)\b[^>]*?\btitle="([^"]+)"/g)].map((m) => m[1]!);

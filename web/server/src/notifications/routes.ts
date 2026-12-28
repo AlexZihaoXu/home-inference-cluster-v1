@@ -7,7 +7,7 @@ import { id as idOf, isObject, line } from "../remote/check.ts";
 import { deviceId, type RemoteRow, type RemoteRows } from "../remote/rows.ts";
 import { RateLimit } from "../shares/limit.ts";
 import { type Notifications, pathOf } from "./notifications.ts";
-import { type Kind, KINDS, MAX_DEVICES, type NotificationStore } from "./store.ts";
+import { type Kind, kindsFor, MAX_DEVICES, type NotificationStore, type Wanted } from "./store.ts";
 import { areKeys, endpointOf } from "./web-push.ts";
 
 export interface NotificationRouteDeps {
@@ -16,6 +16,9 @@ export interface NotificationRouteDeps {
   /** ms, never set back. */
   clock: () => number;
 }
+
+/** Those that this person can have. A program with a key is told of none that are only for admins: it isn't one. */
+const shown = ({ kinds, names }: Wanted, admin: boolean) => ({ kinds: Object.fromEntries(kindsFor(admin).map((k) => [k, kinds[k]])), names });
 
 const GONE = "This device isn't here any more.";
 
@@ -32,7 +35,7 @@ export function notificationRoutes({ notifications, store, clock }: Notification
     return d;
   };
   const view = (me: Me) => json({
-    key: notifications.publicKey, ...store.wanted(me.user.id),
+    key: notifications.publicKey, ...shown(store.wanted(me.user.id), me.user.role === "admin"),
     devices: store.devices(me.user.id).map((d) => ({ id: d.id, name: d.name, added: d.added, last_ok: d.last_ok, here: d.login === me.session })),
   });
 
@@ -40,7 +43,7 @@ export function notificationRoutes({ notifications, store, clock }: Notification
     signedIn("GET", "/api/notifications", (_c, me) => view(me)),
     signedIn("PATCH", "/api/notifications", (c, me) => {
       const { kinds = {}, names } = c.body;
-      if (!isObject(kinds) || !Object.entries(kinds).every(([k, on]) => KINDS.includes(k as Kind) && typeof on === "boolean") || (names !== undefined && typeof names !== "boolean")) throw new HttpError(400, "unknown setting");
+      if (!isObject(kinds) || !Object.entries(kinds).every(([k, on]) => kindsFor(me.user.role === "admin").includes(k as Kind) && typeof on === "boolean") || (names !== undefined && typeof names !== "boolean")) throw new HttpError(400, "unknown setting");
       const now = store.wanted(me.user.id);
       store.want(me.user.id, { kinds: { ...now.kinds, ...kinds }, names: names ?? now.names });
       return view(me);
@@ -134,7 +137,7 @@ export function notificationKeyRoutes({ notifications, store, rows, live, clock,
     withKey("GET", "/v1/notifications", (_c, key) => {
       mayAsk(key);
       const why = notifications.why(key.user_id, "pi_message");
-      return answer({ devices: store.devices(key.user_id).length, ...store.wanted(key.user_id), can_send: why === null, why });
+      return answer({ devices: store.devices(key.user_id).length, ...shown(store.wanted(key.user_id), false), can_send: why === null, why });
     }),
     withKey("POST", "/v1/notifications", async (c, key) => {
       mayAsk(key);

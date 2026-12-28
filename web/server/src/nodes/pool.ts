@@ -418,6 +418,7 @@ export class NodePool {
     try {
       await n.link.json(`/v1/admin/engine/${what}${now ? "?drain_timeout_s=0" : ""}`, { method: "POST", key: n.row.keys.admin });
       n.engine = "draining"; // until it says more
+      n.stopped = what === "stop";
     } finally {
       n.after = null;
       setTimeout(() => n.doubt(), 400).unref?.();

@@ -3,6 +3,7 @@
 
 import type { KeyBox } from "../nodes/secrets.ts";
 import { line, type State } from "../remote/check.ts";
+import { Away, type NodeNews, type NodeView, textOf } from "./nodes.ts";
 import { Outgoing, type PushFetch, type Went } from "./outgoing.ts";
 import { Seen } from "./seen.ts";
 import type { Kind, NotificationStore, PushDevice } from "./store.ts";
@@ -31,7 +32,7 @@ export type Why = "off" | "no_device" | "open";
 
 const HOUR = 3600;
 /** For so many seconds a device that is off can still get it. */
-const TTL: Record<Note["kind"], number> = { pi_question: 4 * HOUR, pi_message: 4 * HOUR, pi_error: 24 * HOUR, chat_done: 24 * HOUR, test: 300 };
+const TTL: Record<Note["kind"], number> = { pi_question: 4 * HOUR, pi_message: 4 * HOUR, pi_error: 24 * HOUR, chat_done: 24 * HOUR, node_down: 24 * HOUR, test: 300 };
 
 export interface NotificationDeps {
   store: NotificationStore;
@@ -42,6 +43,8 @@ export interface NotificationDeps {
   session(user: string, row: string): SessionView | null;
   /** A chat, if it's this person's. */
   chat(user: string, id: string): ChatView | null;
+  /** All nodes that are there for answers. */
+  nodes?(): NodeView[];
   now?: () => number;
   fetch?: PushFetch;
 }
@@ -56,6 +59,7 @@ export class Notifications {
   private readonly signs;
   private readonly now: () => number;
   private readonly turns: Turns;
+  private readonly away: Away;
   /** Chats whose answer has just ended, and when. In memory only. */
   private readonly answers = new Map<string, { user: string; error: boolean; at: number }>();
   private readonly out: Outgoing;
@@ -69,6 +73,7 @@ export class Notifications {
     this.seen = new Seen(this.now);
     this.out = new Outgoing(d.fetch ?? fetch);
     this.turns = new Turns((n) => this.needs(n), this.now);
+    this.away = new Away((news) => this.nodes(news), this.now);
     this.ticker = setInterval(() => this.tick(), 1000);
   }
 
@@ -76,6 +81,7 @@ export class Notifications {
     try {
       this.turns.tick();
       this.chats();
+      if (this.d.nodes) this.away.tick(this.d.nodes());
     } catch (err) {
       console.error("notifications: failed:", (err as Error).name); // without its text, which could repeat one
     }
@@ -113,6 +119,17 @@ export class Notifications {
       // An incognito chat has no name, and none of it is said.
       const name = this.d.store.wanted(user).names && !chat.incognito ? (line(chat.title, 120) ?? "") : "";
       this.says(user, "chat_done", name, error ? "The answer stopped with an error" : "Your answer is ready", chatPath(id), id);
+    }
+  }
+
+  // ---- from the nodes ----
+
+  /** One tag for all nodes, as each says how it is with all of them: "back" takes the place of "offline". */
+  private nodes(news: NodeNews) {
+    for (const user of this.d.store.admins()) {
+      if (this.why(user, "node_down")) continue;
+      const { title, body } = textOf(news, this.d.store.wanted(user).names);
+      void this.toAll(user, { v: 1, kind: "node_down", title: line(title, 200)!, body, path: "/settings/nodes", tag: "node_down" });
     }
   }
 
@@ -154,7 +171,7 @@ export class Notifications {
       url: device.endpoint,
       headers: {
         "Authorization": authorization(device.endpoint, { public: this.publicKey, signs: this.signs }, this.d.site, this.now()),
-        "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "TTL": String(TTL[note.kind]), "Urgency": note.kind === "pi_question" ? "high" : "normal",
+        "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "TTL": String(TTL[note.kind]), "Urgency": note.kind === "pi_question" || note.kind === "node_down" ? "high" : "normal",
       },
       body: encrypt(JSON.stringify(note), device),
     }));

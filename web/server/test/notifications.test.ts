@@ -391,7 +391,7 @@ class Site {
   status = (_url: string): number => 201;
   constructor(readonly dir = join(root, `s${Site.n++}`), config: object = {}) {
     this.app = createApp(parseConfig({ data_dir: dir, ui_dir: dir, web_tools: "off", ...config }, () => ""), {
-      now: () => Date.now() + this.later, clock: () => performance.now() + this.later, remoteTimes: { leaveMs: 50 },
+      now: () => Date.now() + this.later, clock: () => performance.now() + this.later, remoteTimes: { leaveMs: 50 }, nodeTimes: { checkMs: 20, passingMs: 20, downMs: [20] },
       push: async (url, init) => {
         this.pushed.push({ url, headers: new Headers(init.headers), body: init.body as unknown as Buffer });
         return new Response("", { status: this.status(url) });
@@ -412,8 +412,8 @@ class Site {
     this.app.notifications.tick();
     await Bun.sleep(5);
   }
-  person(name: string) {
-    const user = addUser(this.app.store, name);
+  person(name: string, role: "user" | "admin" = "user") {
+    const user = addUser(this.app.store, name, role);
     const { row, key } = this.app.outside["d"].keys.create(user.id, "Laptop");
     /** One more browser where they sign in. */
     const login = () => {
@@ -783,6 +783,95 @@ describe("from shared sessions", () => {
     await is("working");
     expect(JSON.stringify(warn.mock.calls)).toBe('[["notifications: fcm.googleapis.com couldn\'t be sent: Error"]]');
     warn.mockRestore();
+  });
+});
+
+describe("nodes, for admins", () => {
+  const LOW = { last_trip: { time: "2027-01-15T04:00:00Z", reason: "low RAM: 1.46 GiB available", low_ram: true, restarts: true } };
+  /** A node that says what it's told to. */
+  function fakeNode() {
+    const n = { load: { state: "ready" } as Json, up: true };
+    const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r) => {
+      const path = new URL(r.url).pathname;
+      if (!n.up) return new Response("", { status: 502 });
+      if (path === "/v1/models") return Response.json({ data: [{ id: "m", max_context: 8192, status: n.load.state === "ready" ? "ready" : "unavailable" }] });
+      if (path === "/v1/node/load") return Response.json({ object: "node.load", slots: 1, ...n.load });
+      if (path === "/v1/admin/engine/stop") n.load = { state: "stopped" };
+      return Response.json(path === "/v1/node/info" ? { object: "node.info", name: "gpu-node" } : {});
+    } });
+    return Object.assign(n, { address: `http://127.0.0.1:${s.port}`, stop: () => s.stop(true) });
+  }
+  async function setUp() {
+    const s = new Site(), node = fakeNode(), boss = s.person("Ada", "admin"), other = s.person("Bob"), [b, c] = [browser(), browser()], me = boss.login();
+    await me.turnOn(b);
+    await other.login().turnOn(c);
+    const n = s.app.nodes.add({ name: "Attic", address: node.address, web: false, keys: { inference: "inference-key-0123456789", admin: "admin-key-0123456789" } });
+    await until(() => n.usable);
+    await s.pass(1);
+    /** It says something else, and that has been heard. */
+    const is = async (load: Json, heard: () => boolean) => { node.load = load; await until(heard); await s.pass(1); };
+    return { s, node, n, boss, me, b, other, c, is };
+  }
+
+  test("offline and back, with one tag; only for admins, and as they want it", async () => {
+    const { s, node, n, me, b, c, is } = await setUp();
+    await is({ state: "tripped", ...LOW }, () => n.engine === "tripped");
+    await s.pass(58);
+    expect(s.pushed).toEqual([]);
+    await s.pass(5);
+    const OF = { v: 1, kind: "node_down", path: "/settings/nodes", tag: "node_down" };
+    expect(s.got(b)).toEqual([{ ...OF, title: "Attic is offline", body: "Its model can't answer. Low memory: it starts again by itself." }]);
+    expect(s.pushed[0]!.headers.get("urgency")).toBe("high");
+    await s.pass(35 * 60);
+    await is({ state: "ready", last_trip: { ...LOW.last_trip, restarts: false } }, () => n.usable);
+    await s.pass(1);
+    expect(s.got(b).slice(1)).toEqual([{ ...OF, title: "Attic is back", body: "It was away for 36 min." }]);
+
+    await me.ask("PATCH", "", { names: false });
+    node.up = false;
+    await until(() => n.problem);
+    await s.pass(1);
+    await s.pass(61);
+    expect(s.got(b).at(-1)).toMatchObject({ title: "A node is offline", body: "Its model can't answer. It refuses access." });
+    await me.ask("PATCH", "", { kinds: { node_down: false } });
+    node.up = true;
+    await until(() => n.usable);
+    await s.pass(1);
+    expect(s.got(b)).toHaveLength(3);
+    expect(s.got(c)).toEqual([]);
+    node.stop();
+  });
+
+  test("none when an admin stopped or paused it", async () => {
+    const { s, node, n, me } = await setUp();
+    await me.ask("PATCH", `/api/admin/nodes/${n.id}`, { paused: true });
+    node.up = false;
+    await until(() => n.problem);
+    await s.pass(300);
+    await s.pass(300);
+    node.up = true;
+    await me.ask("PATCH", `/api/admin/nodes/${n.id}`, { paused: false });
+    await until(() => n.usable);
+    expect((await me.ask("POST", `/api/admin/nodes/${n.id}/engine`, { action: "stop" })).status).toBe(202);
+    await until(() => n.engine === "stopped");
+    await s.pass(1);
+    node.stop(); // and then the machine is turned off
+    await until(() => n.problem);
+    await s.pass(1);
+    await s.pass(300);
+    expect(s.pushed).toEqual([]);
+  });
+
+  test("nobody else can have it, or learns of it", async () => {
+    const { node, me, boss, other } = await setUp();
+    const his = other.login();
+    expect((await his.ask("GET")).body.kinds).toEqual({ chat_done: true, pi_question: true, pi_error: true, pi_message: true });
+    expect((await his.ask("PATCH", "", { kinds: { node_down: true } })).status).toBe(400);
+    expect((await me.ask("GET")).body.kinds.node_down).toBe(true);
+    expect((await me.ask("PATCH", "", { kinds: { node_down: false } })).body.kinds.node_down).toBe(false);
+    expect((await me.ask("PATCH", "", { kinds: { pi_error: false } })).body.kinds).toMatchObject({ node_down: false, pi_error: false });
+    expect((await boss.v1("GET")).body.kinds).not.toHaveProperty("node_down"); // programs neither
+    node.stop();
   });
 });
 

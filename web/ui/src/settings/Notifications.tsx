@@ -79,12 +79,12 @@ export function NotificationSettings() {
   });
   if (!now) return <FormError>{error}</FormError>;
   const { all, here } = now;
-  const kind = (k: Kind) => ({ on: all.kinds[k], onChange: (on: boolean) => void change((n) => ({ ...n, kinds: { ...n.kinds, [k]: on } }), () => notifications.change({ kinds: { [k]: on } })) });
+  const kind = (k: Kind) => ({ on: all.kinds[k] === true, onChange: (on: boolean) => void change((n) => ({ ...n, kinds: { ...n.kinds, [k]: on } }), () => notifications.change({ kinds: { [k]: on } })) });
   return (
     <div className="animate-in duration-150 fade-in-0 motion-reduce:animate-none">
       {error && <div className="mb-3"><FormError>{error}</FormError></div>}
       <ThisDevice all={all} here={here} onBusy={() => ++changes.current} onChange={(n) => (++changes.current, setNow(n))} onReached={() => void look()} />
-      <Which kind={kind} names={all.names} onNames={(names) => void change((n) => ({ ...n, names }), () => notifications.change({ names }))} />
+      <Which kind={kind} nodes={all.kinds.node_down !== undefined} names={all.names} onNames={(names) => void change((n) => ({ ...n, names }), () => notifications.change({ names }))} />
       <Devices
         list={all.devices}
         onRemove={async (d) => {
@@ -197,7 +197,7 @@ function Test({ device, facts: f, onReached }: { device: Device; facts: Facts; o
   );
 }
 
-function Which({ kind, names, onNames }: { kind: (k: Kind) => { on: boolean; onChange: (on: boolean) => void }; names: boolean; onNames: (on: boolean) => void }) {
+function Which({ kind, nodes, names, onNames }: { kind: (k: Kind) => { on: boolean; onChange: (on: boolean) => void }; nodes: boolean; names: boolean; onNames: (on: boolean) => void }) {
   const id = useId();
   return (
     <>
@@ -221,6 +221,15 @@ function Which({ kind, names, onNames }: { kind: (k: Kind) => { on: boolean; onC
           </Row>
         </Part>
       </div>
+      {nodes && (
+        <div className={PART}>
+          <Part title="Nodes" description="The machines that the models run on. Only admins have this.">
+            <Row id={`${id}-node`} title="Node offline" description="A node can't answer for a minute or more and no admin stopped it, and when it's back.">
+              <Toggle {...kind("node_down")} labelledBy={`${id}-node`} />
+            </Row>
+          </Part>
+        </div>
+      )}
       <div className={PART}>
         <Part title="Privacy" description="What others could read on your lock screen. Messages from pi are always shown in full.">
           <Row id={`${id}-names`} title="Show names" description={names ? "A notification says which chat or session it is, for example “Fix the login page: pi needs your answer”" : "A notification only says “pi needs your answer”, not in which session"}>

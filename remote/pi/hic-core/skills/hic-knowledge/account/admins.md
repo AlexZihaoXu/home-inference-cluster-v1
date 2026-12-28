@@ -57,6 +57,8 @@ Its page in Settings > Nodes shows the state and the reason, temperature, memory
 | Stopped by an error | read the log, undo the last change of the settings, then "Start" |
 | Stopped, Paused | "Start" or "Resume" |
 
+Admins get a notification when a node is offline for a minute without an admin having paused or stopped it, and when it's back. A model that is loading has 5 minutes. Settings > Notifications > "Node offline" turns it off; "This device" has to be on.
+
 ## Server
 
 | Setting | At first | Effect |

@@ -7,15 +7,17 @@ HIC can tell you on your phone and your computers when an answer is ready or pi 
 - **pi asks something** and waits for your answer: after 10 seconds, if you haven't answered by then.
 - **pi stopped with an error,** after working for a minute or more.
 - **A message from pi itself,** with the extra **Notifications** (`hic-notify`). Its agent sends you one when it wants your attention: "The tests fail: 2 in login". That is also how you hear that pi is done: its agent knows best what is worth telling, so HIC doesn't say it as well.
+- **For admins: a node is offline,** when its model couldn't be used for a minute and no admin wanted that; and that it's back, with how long it was
+  away. [More](#nodes-for-admins)
 
-A click opens the chat or session.
+A click opens the chat or session, or the nodes in the settings.
 
 ## Turning them on
 
 In **Settings, Notifications**, on each device that should get them: turn on the switch, and the browser asks if it may. The test button shows at
 once whether it works. On an iPhone or iPad, HIC has to be on the Home Screen first (Share, Add to Home Screen) and be opened from there.
 
-The same page has the list of your devices, a switch for each of the four kinds, and one for names. What you change there holds for all of
+The same page has the list of your devices, a switch for each kind (that about nodes only for admins), and one for names. What you change there holds for all of
 your devices, and at once. At first all of them are on.
 
 **When none comes:**
@@ -31,7 +33,20 @@ your devices, and at once. At first all of them are on.
   again there.
 
 A newer notification of the same kind from the same session takes the place of the older one. A device that was off still gets them when it's
-back: questions and messages for 4 hours, answers and errors for a day.
+back: questions and messages for 4 hours, answers, errors and nodes for a day.
+
+### Nodes, for admins
+
+"Attic is offline. Its model can't answer. Low memory: it starts again by itself." And later: "Attic is back. It was away for 36 min."
+
+- It comes when a node can't be reached, refuses HIC, or its engine stopped with an error or [by its watchdog](node-api.md#9-watchdog), and that lasted
+  60 seconds. A model that is being loaded has 5 minutes, so a restart that comes back is never told, whoever began it.
+- None comes when an admin paused or removed the node, or stopped its engine, also if the machine is turned off afterwards. A restart by an admin that
+  fails is told.
+- Several nodes are one notification, for example when this server has lost its network: "3 nodes are offline". They wait up to 45 seconds for each other
+  before it says that they're back.
+- There is only ever one of them on a device: "back" takes the place of "offline".
+- If all of HIC is down, nobody can send one: this server is what notices.
 
 ## What others can see
 
@@ -71,6 +86,7 @@ and `open` don't count. Errors are as in [api.md](api.md).
 |---|---|
 | `web/server/src/notifications/web-push.ts` | Web Push: which addresses are allowed, the encryption, the signature |
 | `…/turns.ts` | when pi needs its person, from what the hub hears |
+| `…/nodes.ts` | when a node is offline or back, from what the pool knows, and the words for it |
 | `…/seen.ts` | what people have on their screens |
 | `…/notifications.ts` | whether one goes out, what it says, to whom |
 | `…/outgoing.ts` | sends them, a few at a time |
@@ -89,8 +105,8 @@ its status, and it has 10 seconds. After `404` or `410` the device is removed: t
 ([web-nodes.md](web-nodes.md)). If that file is lost there's a new pair, and all devices are forgotten: a browser only takes what the pair it knows has signed. People
 turn them on again. As its contact the server names its own address: the first of `allowed_hosts`, with `https` in the config.
 
-**What is sent,** as JSON, encrypted: `{v: 1, kind, title, body, path, tag}`. `kind` is one of the four or `test`. `path` is where a click leads on this
-site. `tag` is one for each chat or session, and kind.
+**What is sent,** as JSON, encrypted: `{v: 1, kind, title, body, path, tag}`. `kind` is one of the five or `test`. `path` is where a click leads on this
+site. `tag` is one for each chat or session, and kind; all nodes have one together.
 
 | Kind | Without names | With names | Kept for the device | Urgency |
 |---|---|---|---|---|
@@ -98,10 +114,11 @@ site. `tag` is one for each chat or session, and kind.
 | `chat_done` | Your answer is ready, or: The answer stopped with an error | *chat* / the same | 24 h | normal |
 | `pi_error` | pi stopped with an error | *session or folder* / the same | 24 h | normal |
 | `pi_message` | pi / *the message* | *session or folder* / *the message* | 4 h | normal |
+| `node_down`, only for admins | A node is offline / *why*, or: A node is back / *how long it was away* | *node* is offline, *node* is back / the same | 24 h | high |
 
 **When.** The hub tells `turns.ts` each state of a session with remote control, and once a second it's looked whether something is due. A question is due 10 s after it came up, an error
-5 s after it. An answer in a chat is due 3 s after its end, and the first one of a chat once its title is written, 30 s later at most (`notifications.ts`). All of it is in memory. A question is known by when it came up, so a connection that broke off and is back causes nothing twice. After a restart of the server a session's
-work until then counts, and a question that is open already isn't told, as it probably was before.
+5 s after it. An answer in a chat is due 3 s after its end, and the first one of a chat once its title is written, 30 s later at most (`notifications.ts`). All of it is in memory. A question is known by when it came up, so a connection that broke off and is back causes nothing twice. Nodes are looked at once a second too; a node that is down is known to be so within 12 s, and back within 30 s. After a restart of the server a session's
+work until then counts, and a question that is open already isn't told, as it probably was before. A node that is offline then is told (again).
 
 **Who looks at what:** a page says what it shows, when that changes and every 30 s while it's visible and somebody is at it: the last movement of the mouse, key or touch is less than 2 minutes ago (`web/ui/src/notifications/page.ts`; the server only hears whether, not what). It's in memory only and forgotten after 75 s.
 
@@ -112,7 +129,7 @@ work until then counts, and a question that is open already isn't told, as it pr
 | | |
 |---|---|
 | `GET /api/notifications` | `{key, kinds, names, devices: [{id, name, added, last_ok, here}]}`. `key`: the public one, for the browser. `here`: this login's device. Times in ms |
-| `PATCH /api/notifications` | any of `{kinds: {…}, names}` |
+| `PATCH /api/notifications` | any of `{kinds: {…}, names}`. `node_down` is only there, and only taken, for admins |
 | `POST /api/notifications/devices` | `{endpoint, keys: {p256dh, auth}, name}`. It takes the place of the device this login had, and of whoever had this browser before. At most 20 for a person |
 | `DELETE /api/notifications/devices/ID` | |
 | `POST /api/notifications/devices/ID/test` | `{sent: true}`, or an error in words for people |

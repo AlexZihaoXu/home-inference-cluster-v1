@@ -6,9 +6,12 @@ import { newId } from "../db.ts";
 import type { KeyBox } from "../nodes/secrets.ts";
 import { newPushKey, type PushKey, type Subscription } from "./web-push.ts";
 
-/** A chat's answer is ready; pi asks, pi stopped with an error, and what pi's agent says itself. */
-export const KINDS = ["chat_done", "pi_question", "pi_error", "pi_message"] as const;
+/** A chat's answer is ready; pi asks, pi stopped with an error, and what pi's agent says itself; a node is offline, or back. */
+export const KINDS = ["chat_done", "pi_question", "pi_error", "pi_message", "node_down"] as const;
 export type Kind = (typeof KINDS)[number];
+/** Only admins have these: nobody else is told that they exist. */
+const ADMINS: readonly Kind[] = ["node_down"];
+export const kindsFor = (admin: boolean): Kind[] => KINDS.filter((k) => admin || !ADMINS.includes(k));
 /** What a person wants. `names`: a notification may say what a chat or session is called. */
 export interface Wanted { kinds: Record<Kind, boolean>; names: boolean }
 
@@ -33,13 +36,17 @@ export class NotificationStore {
   constructor(private readonly db: Database, private readonly now: () => number = Date.now) {}
 
   wanted(userId: string): Wanted {
-    const r = this.db.query<Record<Kind | "names", number>, [string]>("SELECT chat_done, pi_question, pi_error, pi_message, names FROM notification_settings WHERE user_id = ?").get(userId);
-    return { kinds: { chat_done: r?.chat_done !== 0, pi_question: r?.pi_question !== 0, pi_error: r?.pi_error !== 0, pi_message: r?.pi_message !== 0 }, names: r?.names !== 0 };
+    const r = this.db.query<Record<Kind | "names", number>, [string]>(`SELECT ${KINDS.join(", ")}, names FROM notification_settings WHERE user_id = ?`).get(userId);
+    return { kinds: Object.fromEntries(KINDS.map((k) => [k, r?.[k] !== 0])) as Record<Kind, boolean>, names: r?.names !== 0 };
   }
 
   want(userId: string, { kinds, names }: Wanted) {
-    this.db.query("INSERT OR REPLACE INTO notification_settings (user_id, chat_done, pi_question, pi_error, pi_message, names) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(userId, ...([kinds.chat_done, kinds.pi_question, kinds.pi_error, kinds.pi_message, names].map(Number) as [number, number, number, number, number]));
+    this.db.query(`INSERT OR REPLACE INTO notification_settings (user_id, ${KINDS.join(", ")}, names) VALUES (?${", ?".repeat(KINDS.length + 1)})`).run(userId, ...KINDS.map((k) => Number(kinds[k])), Number(names));
+  }
+
+  /** The admins, who are told about the nodes. */
+  admins(): string[] {
+    return this.db.query<{ id: string }, []>("SELECT id FROM users WHERE role = 'admin' AND disabled = 0").all().map((u) => u.id);
   }
 
   /** The oldest first. */

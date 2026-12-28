@@ -9,6 +9,8 @@ export interface Entry {
   words: string;
   /** Only there with this way of signing in. */
   way?: "password" | "google";
+  /** Only admins have it, though everybody has its section. */
+  admin?: true;
 }
 
 /** Each section and each setting. A new <Row> gets an entry here. */
@@ -36,6 +38,7 @@ export const ENTRIES: Entry[] = [
   { section: "notifications", title: "Questions", words: "notify notifications pi needs answer permission asks waits" },
   { section: "notifications", title: "Errors", words: "notify notifications pi stopped ended failed error" },
   { section: "notifications", title: "Messages from pi", words: "notify notifications sends agent tell own done finished work" },
+  { section: "notifications", title: "Node offline", words: "notify notifications nodes machine model down back engine watchdog memory", admin: true },
   { section: "notifications", title: "Show names", words: "notifications session sessions chats titles lock screen private privacy" },
   { section: "notifications", title: "Your devices", words: "push notify notifications phones computers list remove" },
   { section: "keys", words: "api openai programs apps scripts developer token secret client sdk" },
@@ -77,8 +80,9 @@ const plain = (s: string) => s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu
 export function findSettings(query: string, sections: ReadonlyArray<{ id: string; title: string }>, way: Entry["way"] = "password"): Array<{ section: string; titles: string[] }> {
   const asked = plain(query).split(/\s+/).filter(Boolean);
   if (!asked.length) return [];
+  const admin = sections.some((s) => s.id === "nodes");
   return sections.flatMap(({ id, title }) => {
-    const own = ENTRIES.filter((e) => e.section === id && (e.way ?? way) === way);
+    const own = ENTRIES.filter((e) => e.section === id && (e.way ?? way) === way && (admin || !e.admin));
     const fits = (text: string) => asked.every((w) => plain(text).split(/[^\p{L}\p{N}]+/u).some((x) => x.startsWith(w)));
     const rows = own.filter((e) => e.title && fits(`${e.title} ${e.words}`));
     const named = (e: Entry) => (fits(e.title!) ? 0 : 1);

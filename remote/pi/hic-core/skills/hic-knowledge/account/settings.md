@@ -30,13 +30,14 @@ Only an admin can delete an account.
 
 ## Notifications
 
-They tell about pi, not about the web chat.
+They tell about chats and pi, and admins about nodes.
 
 - **This device:** turns them on for this browser, which then asks for permission. "Send a test" tries it. On an iPhone or iPad (iOS 16.4 or newer), HIC must first be added to the Home Screen and opened from there.
 - **Answers:** in a chat, one that took 15 seconds or more is ready or stopped with an error, and nobody looks at that chat.
 - **Questions:** pi has waited 10 seconds for an answer. **Errors:** pi stopped with an error after a minute or more. Both only with `/remote-control` on.
 - **Messages from pi:** what pi, also when long work is done, or a program with an API key, writes to the person. Also without remote control.
-- **Show names:** off hides those of chats and sessions on the lock screen. Messages from pi are always shown in full.
+- **Node offline** (only admins): a node's model can't be used for a minute and no admin wanted that, and when it's back.
+- **Show names:** off hides those of chats, sessions and nodes on the lock screen. Messages from pi are always shown in full.
 - **Your devices:** the list, with "Remove". At most 20.
 
 At first all kinds and the names are on. None comes for a session that is open on a screen just then, or on a device that signed out or didn't open HIC for 30 days.

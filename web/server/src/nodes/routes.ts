@@ -188,6 +188,7 @@ export function nodeRoutes(d: NodeDeps): Route[] {
       await n.link.json("/v1/admin/engine/start", { method: "POST", key }).catch((err) => { throw explain(err); });
       n.trouble = null;
       n.engine = "starting";
+      n.stopped = false;
       setTimeout(() => n.doubt(), 400).unref?.();
       return store.note(me.user.id, named(n), "Started the engine");
     }

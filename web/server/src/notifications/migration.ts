@@ -35,3 +35,9 @@ export function migrateChatNotifications(db: Database) {
   if (has.has("pi_done")) db.exec("ALTER TABLE notification_settings RENAME COLUMN pi_done TO pi_error");
   if (!has.has("chat_done")) db.exec("ALTER TABLE notification_settings ADD COLUMN chat_done INTEGER NOT NULL DEFAULT 1");
 }
+
+/** Migration 34: one for admins, when a node is offline and when it's back. */
+export function migrateNodeNotifications(db: Database) {
+  const has = db.query<{ name: string }, []>("PRAGMA table_info(notification_settings)").all().some((c) => c.name === "node_down");
+  if (!has) db.exec("ALTER TABLE notification_settings ADD COLUMN node_down INTEGER NOT NULL DEFAULT 1");
+}
