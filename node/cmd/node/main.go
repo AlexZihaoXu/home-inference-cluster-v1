@@ -392,6 +392,7 @@ func buildRest(cfg *config.Config, logs *logbuf.Buffer, log *slog.Logger, ad eng
 	wd := &watchdog.Watchdog{Limits: cfg.Watchdog, FS: col.FS, Disks: col.Disks, Engine: mgr, Log: log}
 	live := stats.NewLive(col.FS, func() int { return mgr.Status().SlotsBusy })
 	mgr.Preflight, mgr.OnLaunch, mgr.OnSlots = wd.Preflight, wd.ResetBaseline, live.Changed
+	mgr.RestartLowRAM, mgr.FreeRAM, mgr.KeepFreeGiB = cfg.Watchdog.RestartOnLowRAM, wd.FreeRAM, wd.KeepFreeGiB()
 	mgr.Init()
 	srv := &server.Server{Cfg: cfg, Auth: au, Models: ms, WeightFP: weightFP, Engine: mgr, Stats: col, Live: live,
 		Watchdog: wd, Logs: logs, Audit: audit, Log: log, Version: Version,

@@ -68,6 +68,7 @@
     "warn_vram_c": 94,
     "max_vram_c": 99,
     "min_disk_gib": 15,
+    "restart_on_low_ram": true,
     "gpu_pci": ""
   },
   "web": {

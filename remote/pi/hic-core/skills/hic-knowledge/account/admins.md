@@ -53,7 +53,7 @@ Its page in Settings > Nodes shows the state and the reason, temperature, memory
 |---|---|
 | Can't be reached | the machine, its node program or the network between is down: look there |
 | No access | the node refused, often because of a wrong key: enter it again under "Connection" |
-| Stopped by the watchdog | memory ran low, it got too hot or the disk is full. Remove the cause, then "Start" |
+| Stopped by the watchdog | memory ran low, it got too hot or the disk is full. After low memory a newer node starts its engine again by itself when enough is free, at most 3 times an hour and 6 in 6 hours; "Stop" ends that. Else remove the cause, then "Start" |
 | Stopped by an error | read the log, undo the last change of the settings, then "Start" |
 | Stopped, Paused | "Start" or "Resume" |
 

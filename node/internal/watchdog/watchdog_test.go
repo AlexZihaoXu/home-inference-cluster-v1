@@ -13,9 +13,11 @@ type fakeEngine struct {
 	running bool
 	reason  string
 	hard    bool
+	again   int // calls of StartAgain
 }
 
 func (f *fakeEngine) Running() bool { return f.running }
+func (f *fakeEngine) StartAgain()   { f.again++ }
 func (f *fakeEngine) Trip(reason string, hard bool) bool {
 	if !f.running {
 		return false
@@ -114,8 +116,8 @@ func TestIdleWhenEngineStopped(t *testing.T) {
 	w, fx, eng, _ := setup(t)
 	eng.running = false
 	fx.SetMemory(48<<20, 1<<20, 8<<20, 8<<20)
-	if w.Check() {
-		t.Fatal("nothing to stop")
+	if w.Check() || eng.again != 1 {
+		t.Fatal("nothing to stop, only perhaps to start again")
 	}
 }
 

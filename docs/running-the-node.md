@@ -73,7 +73,11 @@ be removed, conversations that people delete later stay in the other engine's fo
 
 The node's own watchdog stops the engine on low memory, heat or a full disk. `inference-node-guard` is a second one
 outside the node, with the same limits: it still works when the node hangs, and it also reacts to a GPU reset in the
-kernel log. It starts with the node. When it stops the node, the node stays off until someone starts it.
+kernel log. It starts with the node. When it stops the node, the node stays off until someone starts it, also after low RAM.
+
+When the node's own watchdog stopped the engine for low RAM, the node [starts it again by itself](node-api.md#after-low-ram) as soon as
+there is enough. That only works while the node runs, so give this second one a lower limit for RAM (`--min-ram-gib`) than
+`watchdog.min_ram_gib` in the node's config: then the node is the first to act.
 
 ```sh
 sudo install -D -m 0755 deploy/inference-node-guard.py /usr/local/lib/inference-node/guard.py

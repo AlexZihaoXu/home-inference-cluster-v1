@@ -172,6 +172,8 @@ type WatchdogConfig struct {
 	MaxVRAMC         float64 `json:"max_vram_c"`
 	MinDiskGiB       float64 `json:"min_disk_gib"`
 	GPUPCI           string  `json:"gpu_pci"` // empty: the AMD GPU with the most VRAM
+	// After a stop for low RAM, and only then, start the engine again by itself (docs/node-api.md §9).
+	RestartOnLowRAM bool `json:"restart_on_low_ram"`
 }
 
 type LogConfig struct {
@@ -193,7 +195,7 @@ func Defaults() Config {
 		Watchdog: WatchdogConfig{
 			Enabled: true, IntervalMs: 500,
 			MinRAMGiB: 2.5, FloorRAMGiB: 1.2, MaxSwapGrowthGiB: 2,
-			MaxEdgeC: 95, MaxHotspotC: 108, WarnVRAMC: 94, MaxVRAMC: 99, MinDiskGiB: 15,
+			MaxEdgeC: 95, MaxHotspotC: 108, WarnVRAMC: 94, MaxVRAMC: 99, MinDiskGiB: 15, RestartOnLowRAM: true,
 		},
 		Web: WebConfig{FetcherURL: "http://127.0.0.2:8095", MaxConcurrent: 4, TimeoutS: 30},
 		Log: LogConfig{Level: "info"},

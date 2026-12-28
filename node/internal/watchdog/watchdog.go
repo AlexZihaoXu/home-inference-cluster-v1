@@ -2,6 +2,8 @@
 //
 // It is a port of the experiments' guard.py, with the same limits. Two readings in a row past a limit stop the
 // engine; the RAM floor stops it at once. RAM trips use SIGKILL (freeing memory cannot wait), the others SIGTERM.
+// After a stop for low RAM the engine starts again by itself when there is enough (engine/again.go); after any other it
+// stays off until a person starts it.
 // It only ever stops the engine the node started. It never touches the GPU power limit or the fan.
 package watchdog
 
@@ -37,8 +39,10 @@ type Reading struct {
 
 // Stopper is the engine manager.
 type Stopper interface {
-	Trip(reason string, hard bool) bool
+	Trip(reason string, lowRAM bool) bool
 	Running() bool
+	// StartAgain starts the engine by itself if low RAM was why it was stopped, and there is enough again.
+	StartAgain()
 }
 
 // Watchdog checks limits every interval while the engine runs.
@@ -69,12 +73,13 @@ type Limits struct {
 	WarnVRAMC        float64 `json:"warn_vram_c"`
 	MaxVRAMC         float64 `json:"max_vram_c"`
 	MinDiskGiB       float64 `json:"min_disk_gib"`
+	RestartOnLowRAM  bool    `json:"restart_on_low_ram"`
 }
 
 // PublicLimits returns the limits for the API.
 func (w *Watchdog) PublicLimits() Limits {
 	l := w.Limits
-	return Limits{l.Enabled, l.MinRAMGiB, l.FloorRAMGiB, l.MaxSwapGrowthGiB, l.MaxEdgeC, l.MaxHotspotC, l.WarnVRAMC, l.MaxVRAMC, l.MinDiskGiB}
+	return Limits{l.Enabled, l.MinRAMGiB, l.FloorRAMGiB, l.MaxSwapGrowthGiB, l.MaxEdgeC, l.MaxHotspotC, l.WarnVRAMC, l.MaxVRAMC, l.MinDiskGiB, l.RestartOnLowRAM}
 }
 
 // Events returns the last events, oldest first.
@@ -159,9 +164,26 @@ func (w *Watchdog) Preflight() string {
 
 func over(v *float64, limit float64) bool { return v != nil && *v > limit }
 
+// startRoomGiB is how much more than the RAM limit has to stay free beside an engine that starts by itself: right at the limit
+// it would be stopped again soon.
+const startRoomGiB = 1
+
+// KeepFreeGiB is the RAM that has to be left beside such an engine.
+func (w *Watchdog) KeepFreeGiB() float64 { return w.Limits.MinRAMGiB + startRoomGiB }
+
+// FreeRAM is the RAM that programs can still have, in GiB.
+func (w *Watchdog) FreeRAM() (float64, bool) {
+	m, ok := w.FS.ReadMemory()
+	return m.AvailableGiB(), ok
+}
+
 // Check runs one round. It returns true if it stopped the engine.
 func (w *Watchdog) Check() bool {
-	if !w.Limits.Enabled || !w.Engine.Running() {
+	if !w.Limits.Enabled {
+		return false
+	}
+	if !w.Engine.Running() {
+		w.Engine.StartAgain()
 		return false
 	}
 	w.mu.Lock()

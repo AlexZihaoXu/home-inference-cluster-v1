@@ -519,6 +519,10 @@ proxy nodes by `capabilities.web_fetch`. A proxy-only node has `adapter: "none"`
 many tokens it holds, and whether a request has it. At most a second old. A slot that is free still holds its last
 conversation, so that it goes on quickly. Nothing says whose it is.
 
+`last_trip` is there once the watchdog has stopped the engine, until the node itself starts anew:
+`{"time": "…", "reason": "low RAM: 1.46 GiB available", "low_ram": true, "restarts": true}`. `restarts` says that the engine is off
+and [starts again by itself](#after-low-ram); with `false` it's back already, on its way, or stays off until an admin starts it (see `state`).
+
 `context_room` is there when the slots share one room: so many tokens can the conversations have together that are read or
 written at the same time. `ctx` is then only the limit for each: four slots of 458,752 may have room for 500,000 together.
 Whoever sends requests should count, and let long conversations take turns with `pause_after`; what doesn't fit waits in the
@@ -529,7 +533,7 @@ available, used, swap total, swap used), `gpus` (per AMD GPU: `pci`, `integrated
 `busy_pct`, `temp_edge_c`, `temp_hotspot_c`, `temp_mem_c`, `power_w`, `power_limit_w`, `fan_rpm`, `fan_pct`,
 `sclk_mhz`, `mclk_mhz`; `null` when a card does not report a value), `disks` (by role: `root`, `state`,
 `checkpoints`; free and total bytes, no paths), `checkpoints` (`enabled`, `bytes`, `files`), `engine` (state,
-since, slots busy, queue, last error, last exit), `watchdog` (`active`, limits and the last events; not active on a
+since, slots busy, queue, last error, last exit), `watchdog` (`active`, limits, the last events and `last_trip`, as in `load`, or `null`; not active on a
 proxy-only node), `threads` (`enabled`, `bytes`, `max_bytes`, `ttl_s`, `conversations`, `messages`: how much is remembered),
 `web` (`enabled`; when on also `fetcher` `up`/`down`, `active`, `requests_total`,
 `failed_total`, `refused_total`).
@@ -573,6 +577,8 @@ writes; that is no change. All who listen share the same readings, and with nobo
  "restart_required": false, "started_at": "…"}
 ```
 
+`last_trip` is there after a stop by the watchdog, as in [`load`](#7-node-info-load-and-stats).
+
 States: `stopped`, `starting`, `ready`, `draining`, `stopping`, `failed` (did not start, or exited on its own),
 `tripped` (stopped by the watchdog).
 
@@ -581,7 +587,8 @@ States: `stopped`, `starting`, `ready`, `draining`, `stopping`, `failed` (did no
 `503 engine_unavailable` with `Retry-After`, running ones may finish for up to `drain_timeout_s` (default
 `limits.drain_timeout_s`), then they are cancelled and the engine gets SIGTERM (SIGKILL after
 `engine.stop_timeout_s`). Only one operation runs at a time (`409 operation_in_progress`). Start is refused while a
-watchdog limit is still exceeded (state `failed`, `last_error` says why).
+watchdog limit is still exceeded (state `failed`, `last_error` says why). Stop also works while the engine is off and would
+[start again by itself](#after-low-ram), or is just doing so: then it stays off.
 
 ### Settings
 
@@ -676,7 +683,25 @@ A port of the experiments' `guard.py`, with the same limits. Every `interval_ms`
 
 Two readings in a row past a limit stop the engine (the RAM floor: one). The GPU is the AMD card with the most
 VRAM, or `watchdog.gpu_pci`. A stop sets the state to `tripped`, records the reason in `last_exit` and the
-watchdog events, and the engine stays off until an admin starts it. Limits are read-only from the API.
+watchdog events. After low RAM the engine starts again by itself; after anything else it stays off until an admin starts it.
+Limits are read-only from the API.
+
+### After low RAM
+
+Low RAM passes: the engine's own end frees most of it, or another program is done. So the node starts the engine again by itself.
+Heat, swapping, a full disk or an engine that ended on its own need a person, and nothing is started.
+
+- **When:** the engine's process is gone, and for 15 seconds in a row there was enough RAM and nothing else that would refuse a start.
+- **Enough RAM** is what the engine takes, plus `min_ram_gib`, plus 1 GiB, so that it isn't stopped again at once. What it takes: with
+  pyroclast `ram_gb` + `park_gb`; with strata, or `ram_gb` 0, what was gone when it was last ready (nothing, if it never was).
+  `last_error` says how much that is. It waits for as long as it takes.
+- **How often:** 3 times in an hour and 6 in 6 hours. The second within an hour waits 1 minute instead of 15 seconds, the third 4. Then the
+  engine stays off until an admin starts it. Such a start that fails is tried again too, and counts.
+- **With which settings:** those it ran with. What an admin saved for the next restart still waits for one.
+- **An admin decides:** any start, stop or restart by an admin ends it. After a stop the engine stays off. The count begins anew.
+- **To turn it off:** `"restart_on_low_ram": false` under `watchdog` in the config. Without the field it's on.
+
+What was counted is in memory only: a new start of the node begins at 0.
 
 ## 10. Configuration
 
@@ -703,7 +728,7 @@ others). See [`node/config.example.json`](../node/config.example.json). Unknown 
   absent = no images), `capabilities` (`tools`), `defaults`, `thinking_levels`, and optionally
   `thinking_budgets` ([levels with a budget](#levels-with-a-budget)). Images are on exactly when
   `mmproj` is set; an old `capabilities.images` field is still accepted but must agree with `mmproj`.
-- `watchdog`: limits above.
+- `watchdog`: limits above, and `restart_on_low_ram` (true): [start again after low RAM](#after-low-ram).
 - `web` (optional, off by default): `enabled`, `fetcher_url` (default `http://127.0.0.2:8095`, loopback only),
   `fetcher_secret_file` (absolute path, mode 600), `max_concurrent` (4), `timeout_s` (30). See section 12.
 - **Proxy-only node**: `"engine": {"adapter": "none"}`, `"models": []` and `web.enabled: true`. Every other

@@ -886,6 +886,7 @@ components:
           description: >-
             Only when the slots share their room: how many tokens the conversations that are read or written at the same
             time can have together. One alone may have more, up to its slot's ctx. Whoever sends more at once waits.
+        last_trip: { $ref: "#/components/schemas/WatchdogTrip" }
         recent:
           type: object
           description: Token-weighted over the last 20 finished requests.
@@ -922,6 +923,16 @@ components:
         level: { enum: [warning, trip] }
         reason: { type: string }
         hard: { type: boolean }
+
+    WatchdogTrip:
+      type: [object, "null"]
+      description: The watchdog's last stop since the node started (missing on older nodes).
+      required: [time, reason, low_ram, restarts]
+      properties:
+        time: { type: string, format: date-time }
+        reason: { type: string }
+        low_ram: { type: boolean, description: RAM ran low; only then does the engine start again by itself. }
+        restarts: { type: boolean, description: "The engine is off, and the node starts it by itself once enough RAM is free." }
 
     NodeLive:
       type: object
@@ -1017,7 +1028,9 @@ components:
                 warn_vram_c: { type: number }
                 max_vram_c: { type: number }
                 min_disk_gib: { type: number }
+                restart_on_low_ram: { type: boolean, description: not a limit; whether the engine starts again by itself after low RAM }
             events: { type: array, items: { $ref: "#/components/schemas/WatchdogEvent" } }
+            last_trip: { $ref: "#/components/schemas/WatchdogTrip" }
 
     EngineState:
       enum: [stopped, starting, ready, draining, stopping, failed, tripped, none]
@@ -1051,6 +1064,7 @@ components:
         last_exit: { $ref: "#/components/schemas/ExitInfo" }
         restart_required: { type: boolean }
         started_at: { type: string, format: date-time }
+        last_trip: { $ref: "#/components/schemas/WatchdogTrip" }
 
     Settings:
       type: object

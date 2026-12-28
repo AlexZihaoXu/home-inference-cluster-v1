@@ -93,6 +93,14 @@ func (a *Adapter) Capacity(s map[string]any) (int, int) {
 	return engine.Int(s, "slots"), engine.Int(s, "ctx")
 }
 
+// NeedsRAM: what it may use, by the settings; 0 when it takes what is free.
+func (a *Adapter) NeedsRAM(s map[string]any) float64 {
+	if engine.Int(s, "ram_gb") == 0 {
+		return 0
+	}
+	return float64(engine.Int(s, "ram_gb") + engine.Int(s, "park_gb"))
+}
+
 func (a *Adapter) Numerics(s map[string]any) string {
 	return fmt.Sprintf("kv=%s;engine=%s", engine.Str(s, "kv"), a.binFP)
 }

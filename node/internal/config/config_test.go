@@ -112,6 +112,19 @@ func TestStopTimeout(t *testing.T) {
 	}
 }
 
+// A file from before the field has it on.
+func TestRestartOnLowRAM(t *testing.T) {
+	for watchdog, want := range map[string]bool{`{"min_ram_gib": 1.5}`: true, `{"restart_on_low_ram": false}`: false} {
+		p := filepath.Join(t.TempDir(), "config.json")
+		os.WriteFile(p, []byte(`{"keys": [{"name": "k", "role": "admin", "sha256": "`+strings.Repeat("ab", 32)+`"}],
+			"engine": {"binary": "/opt/engine"}, "models": [{"id": "m", "weights": "/m/w.gguf"}], "watchdog": `+watchdog+`}`), 0o600)
+		cfg, err := Load(p)
+		if err != nil || cfg.Watchdog.RestartOnLowRAM != want {
+			t.Errorf("%s: %v %v", watchdog, cfg, err)
+		}
+	}
+}
+
 // The examples are what someone starts from: they have to be right, but for the keys, which nobody has yet.
 func TestExamples(t *testing.T) {
 	for _, n := range []string{"config.example.json", "config.pyroclast.example.json"} {

@@ -61,6 +61,7 @@ type Status struct {
 	LastExit        *ExitInfo  `json:"last_exit,omitempty"`
 	RestartRequired bool       `json:"restart_required"`
 	StartedAt       *time.Time `json:"started_at,omitempty"`
+	LastTrip        *Trip      `json:"last_trip,omitempty"`
 }
 
 type process struct {
@@ -85,6 +86,12 @@ type Manager struct {
 	Preflight func() string
 	// OnLaunch runs right after the process starts (the watchdog resets its swap baseline).
 	OnLaunch func()
+	// RestartLowRAM: after a stop for low RAM the engine starts again by itself (again.go), when FreeRAM (GiB) has shown for
+	// AgainPause that it has room and KeepFreeGiB are left.
+	RestartLowRAM bool
+	FreeRAM       func() (float64, bool)
+	KeepFreeGiB   float64
+	AgainPause    time.Duration
 	// OnSlots runs when a request takes a slot or leaves it. The manager is locked meanwhile: it may not wait or call back.
 	OnSlots func()
 
@@ -108,6 +115,8 @@ type Manager struct {
 	runCtx    context.Context
 	runCancel context.CancelFunc
 	recent    *Recent
+	trip      *Trip
+	again     again
 }
 
 // Init prepares the manager; call once before use.
@@ -119,6 +128,9 @@ func (m *Manager) Init() {
 	m.runCtx, m.runCancel = context.WithCancel(context.Background())
 	m.runCancel()
 	m.recent = NewRecent(20)
+	if m.AgainPause == 0 {
+		m.AgainPause = 15 * time.Second
+	}
 	if m.Log == nil {
 		m.Log = slog.Default()
 	}
@@ -134,11 +146,16 @@ func (m *Manager) setState(s State) {
 func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	var trip *Trip
+	if m.trip != nil {
+		t := *m.trip // it changes
+		trip = &t
+	}
 	return Status{
 		State: m.state, Since: m.since, Adapter: m.Adapter.Name(), Engine: m.info,
 		Slots: m.slots, MaxContext: m.maxCtx, SlotsBusy: min(m.busy, m.slots), Queued: len(m.waiters) + m.away,
 		Operation: m.op, LastError: m.lastError, LastExit: m.lastExit, StartedAt: m.startedAt,
-		RestartRequired: m.Store.Get().Pending != nil,
+		RestartRequired: m.Store.Get().Pending != nil, LastTrip: trip,
 	}
 }
 
@@ -356,6 +373,7 @@ func (m *Manager) Start() error {
 	if err := m.beginOp("start"); err != nil {
 		return err
 	}
+	m.noAgain()
 	go func() {
 		defer m.endOp()
 		m.doStart()
@@ -370,6 +388,9 @@ func (m *Manager) Stop(drain time.Duration) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.callOff("stopped by admin") {
+		return nil
+	}
 	if m.proc == nil {
 		return fmt.Errorf("engine is not running (%s)", m.state)
 	}
@@ -393,6 +414,7 @@ func (m *Manager) Restart(drain time.Duration) error {
 	if err := m.beginOp("restart"); err != nil {
 		return err
 	}
+	m.noAgain()
 	running := m.proc != nil
 	go func() {
 		defer m.endOp()
@@ -406,6 +428,10 @@ func (m *Manager) Restart(drain time.Duration) error {
 
 // Shutdown stops the engine and waits; for node exit.
 func (m *Manager) Shutdown(drain time.Duration) {
+	m.mu.Lock()
+	m.again.closed = true
+	m.callOff("node shutting down")
+	m.mu.Unlock()
 	m.Wait()
 	m.mu.Lock()
 	running := m.proc != nil
@@ -494,6 +520,7 @@ func (m *Manager) launch(settings map[string]any) error {
 		}
 		ln.Close()
 	}
+	free, measured := m.freeRAM()
 	cmd := exec.Command(l.Path, l.Args...)
 	cmd.Env, cmd.Dir = l.Env, l.Dir
 	w := m.Logs.Writer("engine")
@@ -504,6 +531,10 @@ func (m *Manager) launch(settings map[string]any) error {
 	m.mu.Lock()
 	m.setState(Starting)
 	m.lastError = ""
+	m.again.wanted = false
+	if m.trip != nil {
+		m.trip.Restarts = false
+	}
 	m.mu.Unlock()
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("could not start the engine: %w", err)
@@ -543,10 +574,14 @@ func (m *Manager) launch(settings map[string]any) error {
 	info := m.Adapter.Info(ictx)
 	cancel()
 	slots, maxCtx := m.Adapter.Capacity(settings)
+	left, ok := m.freeRAM()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.proc != p { // stopped or tripped meanwhile
 		return errors.New("engine stopped while starting")
+	}
+	if measured && ok {
+		m.again.took = max(0, free-left)
 	}
 	now := time.Now().UTC()
 	m.info, m.slots, m.maxCtx, m.startedAt = info, slots, maxCtx, &now
@@ -657,8 +692,9 @@ func (m *Manager) doStop(drain time.Duration, reason string) {
 	m.mu.Unlock()
 }
 
-// Trip stops the engine at once for the watchdog. hard means SIGKILL.
-func (m *Manager) Trip(reason string, hard bool) bool {
+// Trip stops the engine at once for the watchdog. With lowRAM by SIGKILL, as freeing memory can't wait, and then it may
+// start again by itself.
+func (m *Manager) Trip(reason string, lowRAM bool) bool {
 	m.mu.Lock()
 	p := m.proc
 	if p == nil {
@@ -667,11 +703,18 @@ func (m *Manager) Trip(reason string, hard bool) bool {
 	}
 	m.setState(Tripped)
 	m.lastError = "stopped by the watchdog: " + reason
+	m.trip = &Trip{Time: time.Now().UTC(), Reason: reason, LowRAM: lowRAM}
+	m.again.wanted = false
+	// Not when somebody is stopping it already.
+	if lowRAM && p.reason == "" && m.op != "stop" && m.op != "shutdown" && m.again.off == "" {
+		m.lastError += m.planAgain()
+	}
+	restarts := m.trip.Restarts
 	m.runCancel()
 	m.failWaiters()
 	m.mu.Unlock()
-	m.Log.Error("watchdog stopped the engine", "reason", reason, "hard", hard)
-	m.kill(p, "watchdog: "+reason, hard)
+	m.Log.Error("watchdog stopped the engine", "reason", reason, "hard", lowRAM, "restarts", restarts)
+	m.kill(p, "watchdog: "+reason, lowRAM)
 	return true
 }
 

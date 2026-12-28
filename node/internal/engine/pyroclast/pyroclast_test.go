@@ -35,6 +35,9 @@ func TestLaunch(t *testing.T) {
 	if env := strings.Join(l.Env, "\n"); !strings.Contains(env, "PYROCLAST_HIP=/opt/rocm/libamdhip64.so.7") || strings.Contains(env, "STRATA_") {
 		t.Fatalf("env: %q", l.Env)
 	}
+	if n := a.NeedsRAM(s); n != 38 {
+		t.Fatalf("RAM: %g", n)
+	}
 	if n, ctx := a.Capacity(s); n != 4 || ctx != 131072 {
 		t.Fatalf("capacity: %d %d", n, ctx)
 	}
@@ -49,7 +52,7 @@ func TestWithoutHeadAndWithPictures(t *testing.T) {
 	s["draft"] = false
 	l, _ := a.Launch(s)
 	if len(a.Check(s)) > 0 || !slices.Equal(l.Args[3:7], []string{"--draft", "off", "--eyes", "/eyes.gguf"}) ||
-		slices.Contains(l.Args, "--threads") || slices.Contains(l.Args, "--chats-dir") || slices.Contains(l.Args, "--ram") {
+		slices.Contains(l.Args, "--threads") || slices.Contains(l.Args, "--chats-dir") || slices.Contains(l.Args, "--ram") || a.NeedsRAM(s) != 0 {
 		t.Fatalf("argv: %q", l.Args)
 	}
 }

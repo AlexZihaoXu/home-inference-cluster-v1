@@ -85,6 +85,9 @@ func (s *Server) load(w http.ResponseWriter, r *http.Request) {
 		"slots": st.Slots, "slots_busy": st.SlotsBusy, "queued": st.Queued, "max_queue": s.Cfg.Limits.MaxQueue,
 		"recent": s.Engine.Recent().Speeds(),
 	}
+	if st.LastTrip != nil {
+		out["last_trip"] = st.LastTrip
+	}
 	if r := s.Engine.SlotReport(); r != nil {
 		out["slot_list"] = r.Slots
 		if r.Room > 0 {
@@ -102,7 +105,7 @@ func (s *Server) statsJSON() map[string]any {
 		"disks": snap.Disks, "checkpoints": snap.Checkpoints,
 		"engine": map[string]any{"state": st.State, "since": st.Since, "slots_busy": st.SlotsBusy, "queued": st.Queued,
 			"last_error": st.LastError, "last_exit": st.LastExit},
-		"watchdog": map[string]any{"active": !s.Cfg.ProxyOnly(), "limits": s.Watchdog.PublicLimits(), "events": s.Watchdog.Events()},
+		"watchdog": map[string]any{"active": !s.Cfg.ProxyOnly(), "limits": s.Watchdog.PublicLimits(), "events": s.Watchdog.Events(), "last_trip": st.LastTrip},
 		"web":      s.webJSON(true), "threads": s.Threads.Stats(),
 	}
 }
