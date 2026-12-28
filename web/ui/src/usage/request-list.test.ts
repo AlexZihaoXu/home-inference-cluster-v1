@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ModelRequest, RequestPage } from "@/lib/api";
 import { separatorDay } from "@/lib/time";
-import { append, begin, mostly, partsOf, refresh, show, speedOf, spoken, state, timesOf, why } from "./request-list";
+import { append, arrived, begin, mostly, partsOf, refresh, show, speedOf, spoken, state, timesOf, why } from "./request-list";
 
 const req = (id: number, o: Partial<ModelRequest> = {}): ModelRequest => ({
   id, at: id * 1000, person: { id: "a", name: "Ada" }, category: "chat", key: null, model: "m", modelName: "M", node: "attic", counts: true,
@@ -45,6 +45,11 @@ test("new ones go in while nobody reads, and wait while someone does", () => {
   expect(ids(show(again))).toEqual([8, 7, 6, 5, 4, 3]);
   expect(show(again)).toMatchObject({ held: [], more: true });
   expect(again.rows[0]!.output).toBe(7); // a row gets its newer numbers where it stands
+});
+
+test("which rows came in above: not older ones that were loaded, nor all of a list that began anew", () => {
+  const rows = (...n: number[]) => n.map((id) => req(id));
+  expect([arrived(rows(5, 4), rows(7, 6, 5, 4)), arrived(rows(5, 4), rows(5, 4, 3, 2)), arrived(rows(5, 4), rows(12, 11)), arrived([], rows(1)), arrived(rows(1), [])]).toEqual([[7, 6], [], [], [1], []]);
 });
 
 test("more new ones than a page holds: the list starts anew instead of leaving a hole", () => {

@@ -17,6 +17,9 @@
 /* It floats over the list and takes no room, so nothing moves when it comes. */
 .req-new { position: sticky; z-index: 3; top: 12px; display: flex; justify-content: center; height: 0; }
 
+/* At the top a new row comes into sight, rather than the browser holding on to the old ones. */
+.req-list { overflow-anchor: none; }
+
 .req-page { --cols: 62px minmax(0, 1fr) 168px 74px 78px 76px; --gap: 18px; }
 .req-heads, .req-row { display: grid; grid-template-columns: var(--cols); column-gap: var(--gap); }
 .req-heads { position: relative; padding: 6px 0 7px; font-size: var(--set-text); line-height: var(--lh-20); color: var(--muted-foreground); }

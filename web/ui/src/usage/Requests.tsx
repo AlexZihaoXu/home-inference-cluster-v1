@@ -14,12 +14,13 @@ import { separatorDay, timeLabel } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Head } from "@/settings/parts";
 import { ArrowUpIcon, CheckIcon, ChevronDownIcon, DatabaseIcon, HardDriveIcon, KeyRoundIcon, MemoryStickIcon, XIcon, type LucideIcon } from "lucide-react";
-import { Fragment, memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { nameOf } from "./categories";
+import { still } from "@/files/use-glide";
 import { Failed } from "./Failed";
 import { exact, percent, short } from "./format";
 import { PeriodPicker } from "./PeriodPicker";
-import { mostly, type Part, PARTS, partsOf, speedOf, spoken, state, timesOf, why } from "./request-list";
+import { arrived, mostly, type Part, PARTS, partsOf, speedOf, spoken, state, timesOf, why } from "./request-list";
 import { usePeriod } from "./use-period";
 import { useRequests } from "./use-requests";
 import "./requests.css";
@@ -40,12 +41,8 @@ export function Requests() {
   const body = useRef<HTMLDivElement>(null);
   /** The rows whose details are open. */
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
-  // Someone reads: scrolled down, the pointer over the list, the keyboard in it, or details open.
-  const calm = () => {
-    const list = body.current;
-    const scrolled = scrollerOf(body.current)?.scrollTop ?? 0;
-    return !list || (scrolled < 24 && open.size === 0 && !(window.matchMedia("(hover: hover)").matches && list.matches(":hover")) && !list.querySelector(":focus-visible"));
-  };
+  // At the top new ones come in by themselves. Whoever scrolled down or opened details reads: then nothing moves.
+  const calm = () => (scrollerOf(body.current)?.scrollTop ?? 0) < 24 && open.size === 0;
   const filters = new URLSearchParams(FILTERS.flatMap((f) => (query.get(f) ? [[f, query.get(f)!]] : []))).toString();
   const what = filters ? `${asked}&${filters}` : asked;
   const { list, stale, error, retry, showHeld, loadOlder, older } = useRequests(what, calm);
@@ -54,6 +51,7 @@ export function Requests() {
     const rows = scrollerOf(body.current);
     if (rows?.classList.contains("req-body")) rows.scrollTop = 0; // other requests: from the newest
   }, [what]);
+  useArrivals(body, list);
   const toggle = useCallback((id: number, on: boolean) => setOpen((s) => {
     const next = new Set(s);
     on ? next.add(id) : next.delete(id);
@@ -130,6 +128,28 @@ export function Requests() {
       )}
     </div>
   );
+}
+
+/** More than so many at once only light up: that much sliding would be a blur. */
+const SLIDE = 8;
+/** New rows push the others down and are lit for a moment, so that it's plain that something came. */
+function useArrivals(body: RefObject<HTMLElement | null>, list: { asked: string; rows: ModelRequest[] } | null) {
+  const was = useRef<typeof list>(null);
+  useLayoutEffect(() => {
+    const before = was.current;
+    was.current = list;
+    if (!list || before?.asked !== list.asked || before.rows === list.rows) return;
+    const fresh = arrived(before.rows, list.rows);
+    for (const id of fresh) {
+      const line = body.current?.querySelector<HTMLElement>(`[data-id="${id}"]`);
+      if (!line) continue;
+      if (fresh.length <= SLIDE && !still()) {
+        line.style.overflowY = "clip";
+        line.animate([{ height: 0, opacity: 0 }, { height: `${line.offsetHeight}px`, opacity: 1 }], { duration: 420, easing: "cubic-bezier(0.32, 0.72, 0, 1)" }).onfinish = () => (line.style.overflowY = "");
+      }
+      line.querySelector(".req-row")?.animate([{ backgroundColor: "color-mix(in srgb, var(--primary) 26%, transparent)", offset: 0 }], { pseudoElement: "::before", duration: 2200, easing: "cubic-bezier(0.4, 0, 0.6, 1)" });
+    }
+  }, [list, body]);
 }
 
 /** Loads older ones as soon as the end of the list comes near. */
@@ -224,7 +244,7 @@ const Line = memo(function Line({ r, open, onOpen }: { r: ModelRequest; open: bo
   const who = r.person?.name ?? "Removed account";
   const runs = r.outcome === "running";
   return (
-    <li className="req animate-in duration-300 fade-in-0 motion-reduce:animate-none" data-outcome={r.outcome ?? undefined}>
+    <li className="req animate-in duration-300 fade-in-0 motion-reduce:animate-none" data-id={r.id} data-outcome={r.outcome ?? undefined}>
       <Collapsible open={open} onOpenChange={(o) => onOpen(r.id, o)}>
         <CollapsibleTrigger className="req-row" data-unread={r.input === 0 || undefined} aria-label={spoken(r, time, who, through(r))}>
           <span className="req-time">{time}</span>

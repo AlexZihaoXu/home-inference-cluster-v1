@@ -134,3 +134,10 @@ export function show(l: List, more = true): List {
 
 /** For the server: older ones than this. */
 export const placeOf = (r: ModelRequest) => `${r.at}-${r.id}`;
+
+/** Which rows are new above one that was there; not the older ones that were loaded at the end, nor those of a list that began anew. */
+export function arrived(before: readonly ModelRequest[], now: readonly ModelRequest[]): number[] {
+  const known = new Set(before.map((r) => r.id));
+  const last = before.length ? now.findLastIndex((r) => known.has(r.id)) : now.length;
+  return now.slice(0, Math.max(last, 0)).flatMap((r) => (known.has(r.id) ? [] : [r.id]));
+}
