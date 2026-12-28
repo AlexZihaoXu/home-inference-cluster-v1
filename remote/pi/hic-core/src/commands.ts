@@ -22,6 +22,8 @@ export interface Pi<M extends Model = Model> {
   compact: (instructions: string | undefined) => Promise<string | undefined>;
   /** A new session, shared like this one. */
   renew: () => Promise<string | undefined>;
+  /** Its packages, skills and settings are loaded again; the session goes on. */
+  reload: () => Promise<string | undefined>;
   /** Gives pi a command of an extension. */
   run: (text: string) => void;
 }
@@ -39,13 +41,13 @@ export function levelsOf(m: Model | undefined): string[] {
 /** pi's own that open something on its screen, or are for whoever sits there. With `true` something can come after them. */
 const THERE: Record<string, boolean> = {
   settings: false, tree: false, "scoped-models": false, export: true, import: true, share: false, bug: true, copy: false, session: false, changelog: false, hotkeys: false,
-  fork: false, clone: false, trust: false, login: true, logout: true, resume: false, reload: false, quit: false,
+  fork: false, clone: false, trust: false, login: true, logout: true, resume: false, quit: false,
   // Of extensions that come with pi.
   mcp: true, llama: true,
 };
 /** Ours, which need pi's screen, or would end the sharing. */
 const OURS = new Set(["remote-control", "remote-control-off", "hic", "ps"]);
-const DONE = ["compact", "thinking", "model", "name", "new"];
+const DONE = ["compact", "thinking", "model", "name", "new", "reload"];
 
 /** Models: someone with keys for a few large providers has hundreds. */
 const MOST = 200, MODELS = 1000, MODEL_BYTES = 100_000, BYTES = 150_000;
@@ -68,6 +70,7 @@ export class Commands<M extends Model = Model> {
       { name: "model", kind: "pi", about: "Choose another model", takes: "model", needs: true, ...(now ? { now: `${now.provider}/${now.id}` } : {}), options: models },
       { name: "name", kind: "pi", about: "Give this session a name", takes: "name", needs: true },
       { name: "new", kind: "pi", about: "Start a new session, with remote control too" },
+      { name: "reload", kind: "pi", about: "Load skills, extensions and settings again" },
     ];
     const seen = new Set<string>();
     for (const c of this.pi.others()) {
@@ -103,8 +106,8 @@ export class Commands<M extends Model = Model> {
     const c = text.startsWith("/") ? parse(text) : undefined;
     if (!c) return { what: "message" };
     if (OURS.has(c.name) || (Object.hasOwn(THERE, c.name) && (!c.rest || THERE[c.name]))) return { what: "inpi" };
-    // Nothing can come after this one, in pi either.
-    if (c.name === "new" && c.rest) return { what: "message" };
+    // Nothing can come after these, in pi either.
+    if ((c.name === "new" || c.name === "reload") && c.rest) return { what: "message" };
     return { ...c, what: DONE.includes(c.name) ? "own" : this.other(c.name)?.source === "extension" ? "extension" : "message" };
   }
   /** Whether files can go along: with a message, also one with a skill. A prompt template may leave out what stands after it, where they're named. */
@@ -121,6 +124,7 @@ export class Commands<M extends Model = Model> {
     switch (name) {
       case "compact": return this.pi.compact(rest || undefined);
       case "new": return this.pi.renew();
+      case "reload": return this.pi.reload();
       case "name": { const to = oneLine(rest, 100); if (!to) return "noname"; this.pi.rename(to); return undefined; }
       case "thinking": {
         const level = rest.toLowerCase();

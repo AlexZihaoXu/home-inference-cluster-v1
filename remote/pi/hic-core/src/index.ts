@@ -56,6 +56,8 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   /** Whoever waits for pi to begin with a new session, and the one that this was begun from. */
   let renewing: ((why?: string) => void) | undefined;
   let after: string | undefined;
+  /** Whoever waits for pi to begin with loading its packages again. */
+  let reloading: ((why?: string) => void) | undefined;
   /** Whoever waits for what pi's prompt is made of. */
   let asking: (() => void) | undefined;
   let shown: look.Block | undefined;
@@ -142,6 +144,15 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       const late = setTimeout(() => begun(), 10_000);
       renewing = begun;
       pi.sendUserMessage("/hic new", { expandPromptTemplates: true });
+    }),
+    // The same. pi only does it when it's done, and would say so on its own screen alone.
+    reload: () => new Promise((done) => {
+      if (working || compacting || next.length > 0 || ctx?.isIdle() === false) { done("atwork"); return; }
+      if (reloading) { done("failed"); return; }
+      const begun = (why?: string) => { clearTimeout(late); if (reloading === begun) reloading = undefined; done(why); };
+      const late = setTimeout(() => begun("failed"), 10_000);
+      reloading = begun;
+      pi.sendUserMessage("/hic reload", { expandPromptTemplates: true });
     }),
     compact: (instructions) => new Promise((done) => {
       if (!ctx?.model) { done("model"); return; }
@@ -352,6 +363,13 @@ export default async function (pi: ExtensionAPI): Promise<void> {
         renewals[RENEWAL] = { session: c.sessionManager.getSessionId(), at: Date.now(), server: share.server, person: share.person.id, typed: true };
         const began = await c.newSession().then((r) => !r.cancelled, () => false);
         if (!began) { renewals[RENEWAL] = undefined; renewing?.("failed"); }
+        return;
+      }
+      if (args.trim() === "reload" && reloading) {
+        // The page hears it before the connection ends for a moment. After it this copy of the package is over.
+        reloading();
+        await new Promise((r) => setTimeout(r, 0));
+        await c.reload();
         return;
       }
       if (args.trim().toLowerCase() === "remove") { await remove(c); return; }

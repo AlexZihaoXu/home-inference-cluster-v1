@@ -28,6 +28,7 @@ const WHY: Record<string, string> = {
   busy: "Too many messages are waiting in pi already. Try again in a moment.",
   unknown: "This command isn't there any more.",
   inpi: "This command only works in pi itself, on the computer.",
+  atwork: "pi is still working. Try again when it's done, or stop it first.",
   small: "There isn't enough in this conversation to summarize yet.",
   making: "pi is summarizing the conversation already.",
   level: "The model doesn't have this thinking level.",

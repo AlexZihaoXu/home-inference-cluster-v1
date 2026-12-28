@@ -24,7 +24,7 @@ The user may be on a phone, away from this computer. You aren't told whether the
 - **An address on this computer,** such as `http://localhost:3000`, doesn't open on their phone. Send a screenshot, or publish a finished page with the tool `artifact`, if you have it.
 - **Notifications:** `notify`, if you have it, reaches their phone and computers. With remote control they're also told by themselves when you ask a question, and when you're done after a minute or more, if they left that on. `notification_settings` says what they get right now.
 - **What they send:** a message that ends with "[Files sent from HIC, saved on this computer: …]" lists files in a temporary folder. Read them there, and copy what should stay into the project.
-- **Slash commands** work there too: `/model`, `/thinking`, `/compact`, `/new`, skills and prompt templates. Those that need pi's screen, such as `/settings` and `/tree`, don't.
+- **Slash commands** work there too: `/model`, `/thinking`, `/compact`, `/new`, `/reload`, skills and prompt templates. Those that need pi's screen, such as `/settings` and `/tree`, don't.
 
 ## How many subagents work at once
 
