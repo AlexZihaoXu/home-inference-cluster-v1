@@ -2,10 +2,14 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { nowWords } from "./helpers.ts";
 import { EMPTY, follow } from "./session.ts";
-import { AsksContext, ToolLine } from "./Steps.tsx";
-import { ByAgent } from "./Turns.tsx";
 import type { ToolItem } from "./types.ts";
 import { helperWords, messageStep } from "./words.ts";
+
+// (What a page keeps of its settings listens to the browser as soon as it's read. Another test may have left `window` there, but empty.)
+const W = globalThis as Record<string, unknown>, added = ["window", "document"].filter((k) => W[k] === undefined);
+for (const k of added) W[k] = { addEventListener: () => {} };
+const { AsksContext, ToolLine } = await import("./Steps.tsx"), { ByAgent } = await import("./Turns.tsx");
+for (const k of added) delete W[k];
 
 const item = (what: string, more: Partial<ToolItem> = {}): ToolItem => ({ kind: "tool", id: "n", at: 1, tool: "other", name: "message", what, state: "ok", ...more });
 const line = (what: string, more?: Partial<ToolItem>, asks: string[] = []) => renderToStaticMarkup(<AsksContext.Provider value={new Set(asks)}><ToolLine fresh={false} item={item(what, more)} /></AsksContext.Provider>);
