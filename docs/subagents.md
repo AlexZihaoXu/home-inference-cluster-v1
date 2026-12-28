@@ -8,7 +8,7 @@ You don't have to do anything: pi uses subagents when they fit, for wide searche
 it: "use three subagents to look through the logs of these services".
 
 - **In the conversation** a subagent has one or two lines: what it's doing now, its model and level of thinking, its steps, time and tokens, and with
-  one of HIC's models how many tokens a second it writes, on average. `ctrl+o` opens its last steps and its whole answer.
+  one of HIC's models how many tokens a second it writes, on average: while it writes, and once it's finished, but not while a command runs. `ctrl+o` opens its last steps and its whole answer.
 - **`/ps`** lists the subagents beside the commands in the background. Enter shows what one did, `x` twice stops it, `m` writes to it. While some work, the status line
   has `2 running`.
 - **On HIC's Code page,** with remote control: the same, live ([remote-sessions.md](remote-sessions.md)).

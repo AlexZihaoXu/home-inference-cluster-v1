@@ -93,7 +93,9 @@ test("/ps: one that is ready stands behind those at work, is written to and ende
 
 test("with what thinks in it, and how fast one of ours writes; the model isn't told", () => {
   const mind = { model: "Nano", level: "high", ours: true as const };
-  expect(text(look.agentResult(look.drawn(helper({ mind, speed: 62 })), false, ""))).toEndWith("\n  a1: Nano (high), 4 steps, 42 s, 51k tokens, 62 tok/s");
+  expect(text(look.agentResult(look.drawn(helper({ mind, speed: 62, writes: true })), false, ""))).toEndWith("\n  a1: Nano (high), 4 steps, 42 s, 51k tokens, 62 tok/s");
+  expect(text(look.agentResult(look.drawn(helper({ mind, speed: 62 })), false, ""))).toEndWith("\n  a1: Nano (high), 4 steps, 42 s, 51k tokens");
+  expect(text(look.agentResult(look.drawn(over({ state: "done", mind, speed: 62 })), false, "x"))).toContain("62 tok/s");
   expect(text(look.agentResult(look.drawn(over({ state: "done", mind: { model: "far" } })), false, "x"))).toBe("✓ Done: far, 4 steps, 42 s, 51k tokens (a1)");
   expect(text(look.agentResult(look.drawn(helper({ state: "waiting", mind })), false, ""))).toBe("○ Waits for its turn\n  a1: Nano (high)");
   expect(result(over({ state: "done", answer: "x", mind, speed: 62 }))).not.toContain("Nano");

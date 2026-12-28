@@ -1,7 +1,7 @@
 // A workflow as it's kept: what it's about, its helpers, and what happened. workflow.ts runs it; tell.ts, look.ts and follow.ts say how
 // far it is. Its tree is phase > parallel or pipeline > item > helper, as the script called them (sandbox.ts says where a call stands).
 
-import { tokensOf, workedFor, type Helper, type Mind } from "./helpers.ts";
+import { paceOf, tokensOf, workedFor, type Helper, type Mind } from "./helpers.ts";
 import { oneLine, sizeOf, type FlowCount, type FlowNow, type TreeNode } from "../../hic-core/src/protocol.ts";
 import type { Place } from "./sandbox.ts";
 
@@ -33,7 +33,7 @@ export const isFlow = (x: object): x is Flow => "parts" in x;
 export const flowOver = (f: Pick<Flow, "state">): boolean => f.state !== "running" && f.state !== "stopping";
 
 /** One of its helpers right now. */
-export const partNow = (p: Part): Part => (p.helper ? { ...p, state: p.helper.state, steps: p.helper.steps, ms: workedFor(p.helper), tokens: tokensOf(p.helper), mind: p.helper.mind ?? p.mind, speed: p.helper.speed } : p);
+export const partNow = (p: Part): Part => (p.helper ? { ...p, state: p.helper.state, steps: p.helper.steps, ms: workedFor(p.helper), tokens: tokensOf(p.helper), mind: p.helper.mind ?? p.mind, speed: paceOf(p.helper) } : p);
 const count = (parts: readonly Part[]): FlowCount => {
   const all = parts.map((p) => partNow(p).state), n = (...s: string[]) => all.filter((x) => s.includes(x)).length;
   return { total: all.length, done: n("done"), failed: n("failed", "stopped"), running: n("running", "stopping"), waiting: n("waiting") };

@@ -17,7 +17,7 @@ import { What } from "./Steps";
 import type { Grown } from "./use-flow";
 import { useNow } from "./use-now";
 import { Mind } from "./HelperSteps";
-import { helperCount, helperWords, lastingExact, size } from "./words";
+import { helperCount, helperWords, lastingExact, paceOf, size } from "./words";
 
 /** As high as this, by what it is. */
 const HIGH = { phase: 36, branch: 30, helper: 46 }, HIGH_COMPACT = { phase: 44, branch: 44, helper: 54 };
@@ -190,7 +190,7 @@ function Does({ n }: { n: Twig["n"] }) {
           {what && n.now && <What item={{ kind: "tool", id: "", at: 0, state: "running", tool: n.now.tool, what }} />}
         </>
       )}
-      <span className="ml-auto shrink-0 pl-2">{[n.steps ? helperCount({ steps: n.steps }, null) : "", n.tokens ? `${size(n.tokens)} tokens` : "", n.speed ? `${n.speed} tok/s` : ""].flatMap((s, i) => (s ? [{ s, i }] : [])).map(({ s, i }, at) => <span key={i} className={i === 1 ? "flow-tokens" : undefined}>{at > 0 && ", "}{s}</span>)}</span>
+      <span className="ml-auto shrink-0 pl-2">{[n.steps ? helperCount({ steps: n.steps }, null) : "", n.tokens ? `${size(n.tokens)} tokens` : "", paceOf(n) ? `${paceOf(n)} tok/s` : ""].flatMap((s, i) => (s ? [{ s, i }] : [])).map(({ s, i }, at) => <span key={i} className={i === 1 ? "flow-tokens" : undefined}>{at > 0 && ", "}{s}</span>)}</span>
     </span>
   );
 }

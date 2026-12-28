@@ -4,7 +4,7 @@
 import { seal } from "../../hic-core/src/feed.ts";
 import type { HelpersPage } from "../../hic-core/src/hub.ts";
 import { countOf, flowOver, flowTokens, isFlow, partNow, treeOf, type Flow } from "./flows.ts";
-import { isOver, tokensOf, workedFor, type Helper, type Helpers } from "./helpers.ts";
+import { isOver, paceOf, tokensOf, workedFor, type Helper, type Helpers } from "./helpers.ts";
 import { oneLine, PART_BYTES, sizeOf, type Helper as Listed, type Item, type Said } from "../../hic-core/src/protocol.ts";
 import { hideSecrets } from "../../hic-core/src/secrets.ts";
 
@@ -54,7 +54,7 @@ export class Follow implements HelpersPage {
   private listed(h: Helper): Listed {
     const call = this.o.itemOf(h.call);
     return {
-      id: h.id, ...(h.name ? { name: this.line(h.name) } : {}), task: this.line(h.label ?? h.prompt), state: h.state, ms: Math.max(0, workedFor(h)), steps: h.steps, tokens: tokensOf(h), ...(h.mind ? { model: h.mind.model, ...(h.mind.level ? { level: h.mind.level } : {}) } : {}), ...(h.speed ? { speed: h.speed } : {}),
+      id: h.id, ...(h.name ? { name: this.line(h.name) } : {}), task: this.line(h.label ?? h.prompt), state: h.state, ms: Math.max(0, workedFor(h)), steps: h.steps, tokens: tokensOf(h), ...(h.mind ? { model: h.mind.model, ...(h.mind.level ? { level: h.mind.level } : {}) } : {}), ...(paceOf(h) ? { speed: paceOf(h)! } : {}),
       ...(h.now ? { now: { tool: h.now.tool, what: this.line(h.now.what || h.now.name) } } : {}), ...(h.background || h.workflow ? { background: true } : {}), ...(h.ready ? { ready: true } : {}), ...(this.o.helpers.hears(h) ? { tells: true } : {}), ...(call ? { call } : {}), ...(h.workflow ? { workflow: h.workflow } : {}),
     };
   }

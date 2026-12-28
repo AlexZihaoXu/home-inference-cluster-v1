@@ -3,7 +3,7 @@
 import { dim, many, muted, newsBlock, notNow, part, row, text, type Block, type Part } from "../../hic-core/src/look.ts";
 import { oneLine, type Item, type TreeNode } from "../../hic-core/src/protocol.ts";
 import { countOf, flowOver, partNow, type Flow, type FlowCopy, type Part as FlowPart } from "./flows.ts";
-import { isOver, type Helper, type HelperState } from "./helpers.ts";
+import { isOver, paceOf, type Helper, type HelperState } from "./helpers.ts";
 import { effort, flowCount, flowEffort, short, span, taskOf, tokens } from "./tell.ts";
 
 export * from "../../hic-core/src/look.ts";
@@ -13,7 +13,7 @@ export * from "../../hic-core/src/look.ts";
 /** "NemoChonk Nano (high)" */
 export const mindOf = (m: { model?: string | undefined; level?: string | undefined } | undefined): string => (m?.model ? `${m.model}${m.level ? ` (${m.level})` : ""}` : "");
 /** What the user reads of how much one did; the model gets it without what thinks in it (tell.ts). */
-export const much = (h: Helper, read?: number): string => [mindOf(h.mind), effort(h, undefined, read), h.speed && `${h.speed} tok/s`].filter(Boolean).join(", ");
+export const much = (h: Helper, read?: number): string => [mindOf(h.mind), effort(h, undefined, read), paceOf(h) && `${paceOf(h)} tok/s`].filter(Boolean).join(", ");
 /** One as it's kept in the result of its step: what is drawn of it, also when the session is opened again. */
 export interface Drawn { id: string; name?: string; state: HelperState; ready?: true; effort: string; now?: string; trail: { step: string; failed?: true }[]; error?: string; line?: string }
 export const drawn = (h: Helper, line?: string): Drawn => ({

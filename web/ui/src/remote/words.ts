@@ -104,10 +104,12 @@ export const lastWords = (j: PlacedJob, now = Date.now()): string => (j.last && 
 const stepsOf = (n: number) => (n === 1 ? "1 step" : `${n} steps`);
 /** What thinks in a helper: "NemoChonk Nano (high)". */
 export const mindOf = (h: Pick<PlacedHelper, "model" | "level">): string => (h.model ? `${h.model}${h.level ? ` (${h.level})` : ""}` : "");
+/** Tokens a second, on average. Not beside a command that runs: then it writes nothing. */
+export const paceOf = (h: { state?: PlacedHelper["state"]; speed?: number | undefined; now?: unknown }): number | undefined => (h.state === "waiting" || (h.state === "running" && h.now) ? undefined : h.speed);
 /** How a helper is, or how it went: only that, with its steps, or also with how much it read and wrote. */
 export type Detail = "state" | "steps" | "all";
 export function helperWords(h: PlacedHelper, now = Date.now(), detail: Detail = "steps"): string {
-  const more = `${h.steps && detail !== "state" ? `, ${stepsOf(h.steps)}` : ""}${detail === "all" && h.tokens ? `, ${size(h.tokens)} tokens` : ""}${h.speed && detail !== "state" ? `, ${h.speed} tok/s` : ""}${h.model && detail !== "state" ? `, ${mindOf(h)}` : ""}`;
+  const more = `${h.steps && detail !== "state" ? `, ${stepsOf(h.steps)}` : ""}${detail === "all" && h.tokens ? `, ${size(h.tokens)} tokens` : ""}${paceOf(h) && detail !== "state" ? `, ${paceOf(h)} tok/s` : ""}${h.model && detail !== "state" ? `, ${mindOf(h)}` : ""}`;
   switch (h.state) {
     case "waiting": return `Waiting for its turn${h.model && detail !== "state" ? `, ${mindOf(h)}` : ""}`;
     case "running": return `Working for ${lasting(now - h.began)}${more}`;
@@ -118,7 +120,7 @@ export function helperWords(h: PlacedHelper, now = Date.now(), detail: Detail = 
   }
 }
 /** Beside its step in the conversation: "4 steps, 32 s, 62 tok/s". `ms`: null when that stands elsewhere. */
-export const helperCount = (h: Pick<PlacedHelper, "steps" | "speed">, ms: number | null): string => [h.steps ? stepsOf(h.steps) : "", ms === null ? "" : lastingExact(ms), h.speed ? `${h.speed} tok/s` : ""].filter(Boolean).join(", ");
+export const helperCount = (h: Pick<PlacedHelper, "steps" | "speed"> & Partial<Pick<PlacedHelper, "state" | "now">>, ms: number | null): string => [h.steps ? stepsOf(h.steps) : "", ms === null ? "" : lastingExact(ms), paceOf(h) ? `${paceOf(h)} tok/s` : ""].filter(Boolean).join(", ");
 
 /** Tokens: "840", "3.4k", "34k", "1.2M". */
 export function size(n: number): string {

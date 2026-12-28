@@ -81,6 +81,8 @@ export interface Helper {
   usage?: Usage; model?: { provider: string; id: string };
   /** Known from the beginning, also while it waits; and how fast it writes, in tokens a second, on average since it was asked last: only of our own models. */
   mind?: Mind; speed?: number | undefined;
+  /** An answer is coming in right now. */
+  writes?: true;
   /** So many may work at once for it to begin, if its workflow has a number of its own. */
   among?: number;
   memory?: Memory;
@@ -129,6 +131,8 @@ interface Run {
 
 export const isOver = (h: Pick<Helper, "state">): boolean => h.state === "done" || h.state === "failed" || h.state === "stopped";
 export const workedFor = (h: Helper, now = Date.now()): number => h.before + (h.started === undefined ? 0 : (h.ended ?? now) - h.started);
+/** Tokens a second, on average: while it writes, and once it's over. Beside a command that runs, or while it waits, it would say what isn't so. */
+export const paceOf = (h: Helper): number | undefined => (isOver(h) || (h.state === "running" && h.writes) ? h.speed : undefined);
 export const tokensOf = (h: Helper): number => h.read.before + h.read.now;
 const why = (e: unknown): string => oneLine(e instanceof Error ? e.message : String(e), 600) || "no reason was given";
 
@@ -199,7 +203,7 @@ export class Helpers {
   /** It still knows what it did, and goes on from there. */
   again(h: Helper, o: Order): void {
     h.before = workedFor(h);
-    for (const k of ["started", "ended", "by", "answer", "error", "usage", "now", "background", "told", "unread", "speed", "ready", "asker", "since", "room", "printed"] as const) delete h[k];
+    for (const k of ["started", "ended", "by", "answer", "error", "usage", "now", "background", "told", "unread", "speed", "ready", "asker", "writes", "since", "room", "printed"] as const) delete h[k];
     // What the user asks of it doesn't change what it's known by.
     if (o.from && o.from !== "model") { h.label ??= oneLine(h.prompt, 200); h.asker = "user"; }
     if (o.keep !== undefined) this.keep(h, o.keep);
@@ -349,10 +353,11 @@ export class Helpers {
       case "compaction_end": delete h.room; h.since = this.clock.now(); this.changed(h, false); break;
       case "message_start": if (e.message?.role === "user") { this.reads(h, run, e.message); break; }
       // falls through
-      case "message_update": if (e.message?.role === "assistant") { run.current = e.message; if (h.mind?.ours && e.type === "message_update") h.speed = run.pace.piece(e.message) ?? h.speed; this.changed(h, false); } break;
+      case "message_update": if (e.message?.role === "assistant") { run.current = e.message; if (e.type === "message_update") { h.writes = true; if (h.mind?.ours) h.speed = run.pace.piece(e.message) ?? h.speed; } this.changed(h, false); } break;
       case "message_end": {
         if (e.message?.role === "assistant") {
           run.current = undefined;
+          delete h.writes;
           const { usage } = e.message as Message & { usage?: Usage }, all = usage?.totalTokens ?? 0;
           if (h.mind?.ours) h.speed = run.pace.end(e.message, usage?.output ?? 0) ?? h.speed;
           if (all > 0) { if (all < h.read.now) h.read.before += h.read.now; h.read.now = all; }

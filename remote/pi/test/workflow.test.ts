@@ -383,10 +383,13 @@ test("what thinks in each subagent is in the tree from the beginning, by the nam
   const f = t.flows.running!, minds = () => treeOf(f).tree.filter((n) => n.kind === "helper").map((n) => [n.state, n.model, n.level]);
   expect(minds()).toEqual([...Array(3).fill(["running", "Ours", "low"]), ["waiting", "Ours", "high"]]);
   expect(wholeTree(treeOf(f).tree).at(-1)!.parts.map((p) => p.text).join("")).toEndWith("○ d, Ours (high)");
-  t.agents.helpers.list()[0]!.speed = 61;
+  Object.assign(t.agents.helpers.list()[0]!, { speed: 61, writes: true });
   expect(shortTree(treeOf(f).tree).map((l) => l.parts.map((p) => p.text).join("")).find((l) => l.includes(" a,"))).toMatch(/● a, Ours \(low\): thinking \(0 steps, \d s, 61 tok\/s\)$/);
   t.follow.tell();
   expect(t.said.findLast((m) => m.t === "agents")!.list.find((h: Json) => h.id === "a1")).toMatchObject({ model: "Ours", level: "low", speed: 61 });
+  // Not while it writes nothing.
+  delete t.agents.helpers.list()[0]!.writes;
+  expect(shortTree(treeOf(f).tree).map((l) => l.parts.map((p) => p.text).join("")).find((l) => l.includes(" a,"))).toMatch(/● a, Ours \(low\): thinking \(0 steps, \d s\)$/);
   await until(() => { for (const go of free.splice(0)) go(); return t.entries.length > 0; });
   expect(t.entries[0]!.data.tree.filter((n: Json) => n.kind === "helper").map((n: Json) => [n.model, n.level])).toEqual([["Ours", "low"], ["Ours", "low"], ["Ours", "low"], ["Ours", "high"]]);
 });
