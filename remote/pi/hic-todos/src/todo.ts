@@ -16,6 +16,8 @@ export const REMINDER = "hic-todo";
 /** After so many steps without a word about the list. */
 export const EVERY = 10;
 const MOST = 50, LONG = 200;
+/** So many finished ones are several. */
+const OLD = 3;
 
 type Json = Record<string, unknown>;
 const record = (v: unknown): Json => (v !== null && typeof v === "object" ? (v as Json) : {});
@@ -51,6 +53,12 @@ export function changeOf(before: readonly Todo[], now: readonly Todo[]): string 
   if (fresh.length > 0) return `Done: ${fresh.map((t) => t.text).join(", ")}`;
   const stuck = now.find((t) => t.state === "blocked" && !before.some((b) => b.text === t.text && b.why === t.why));
   return stuck ? `Blocked: ${stuck.why}` : "Updated the to-do list";
+}
+
+/** Whether it only gets longer: something new, and still there are several that were done before. */
+export function grew(before: readonly Todo[], now: readonly Todo[]): boolean {
+  const was = new Set(before.map((t) => t.text)), done = new Set(before.filter((t) => t.state === "done").map((t) => t.text));
+  return now.some((t) => !was.has(t.text) && t.state !== "done") && now.filter((t) => t.state === "done" && done.has(t.text)).length >= OLD;
 }
 
 /** The list that a session's branch ends with. */
@@ -124,12 +132,12 @@ export class TodoList {
   private write(todos: unknown) {
     const list = listOf(todos);
     if (typeof list === "string") throw new Error(`${list} The list stays as it was.`);
-    const said = changeOf(this.list, list);
+    const said = changeOf(this.list, list), longer = grew(this.list, list);
     this.list = list;
     this.steps = 0;
     this.changed();
     // As it was given: so it's read again.
-    return { content: [{ type: "text", text: tell.todoSaved(list) }], details: { todos: list.map((t) => ({ content: t.text, ...(t.now ? { activeForm: t.now } : {}), status: Object.keys(STATES).find((k) => STATES[k] === t.state), ...(t.why ? { reason: t.why } : {}) })), said } };
+    return { content: [{ type: "text", text: tell.todoSaved(list, longer) }], details: { todos: list.map((t) => ({ content: t.text, ...(t.now ? { activeForm: t.now } : {}), status: Object.keys(STATES).find((k) => STATES[k] === t.state), ...(t.why ? { reason: t.why } : {}) })), said } };
   }
 
   /** The user goes on after all was done: that list is over. */

@@ -362,6 +362,9 @@ For work with three or more steps the model keeps a to-do list with the tool `to
 `blocked` or `completed`, at most 50 items. A blocked item has to say in `reason` what it waits for, such as an answer from the user; the model sets it and takes it away again. The list is in the `details` of the tool's results, so in pi's session file and nowhere else: after `/reload`, `/tree` and `pi -r` it's the one that the branch ends with, and it stays when the
 conversation is summarized.
 
+**When it begins anew.** The list is for the work the model is at: finished items stay while that goes on, and the next piece of work begins with a new list that only takes along what is still open. That is a recommendation in the tool's description, and the user's word goes first,
+also in `AGENTS.md` ("keep one long list"). When new items come to three or more that were finished before, the result says so once more. Nothing is taken out by itself, except when all of it is done and the user goes on.
+
 **Reminders.** Only the model sees them. They are messages of their own (`custom_message` with `display: false`), added after everything that is there, so what the model server has read already stays valid:
 
 - 10 steps without a change to the list while something in it is open: a reminder with the list as it stands, and again every 10 steps.

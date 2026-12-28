@@ -8,7 +8,8 @@ export const TODO = {
     + "- Mark an item in_progress before you begin with it, only one at a time, and completed as soon as it's done, not several at the end.\n"
     + "- completed means really done: with failing tests or an open error it stays in_progress. Add what you find on the way, and leave out what is no longer needed.\n"
     + "- blocked means that it can't go on until something happens that isn't up to you, such as an answer from the user. Say in reason what it waits for: the user sees it. When you need the user, first mark the item so, then ask and end your turn: an item that waits for them is never in_progress. Once it can go on, set it to in_progress again.\n"
-    + "- An empty list clears it.",
+    + "- The list is for the work you're at, not a record of all that was done. Finished items stay while that piece of work goes on. When the next one begins, write a new list without them, and take along only what is still open. An empty list clears it.\n"
+    + "- That is how it's usually best. If the user wants it otherwise, such as one long list that keeps what is done, do it their way.",
   promptSnippet: "Keep a to-do list for work with three or more steps",
   parameters: {
     type: "object",
@@ -32,8 +33,13 @@ export const TODO = {
 };
 const TODO_MARKS = { open: "[ ]", now: "[in progress]", blocked: "[blocked]", done: "[x]" };
 const todoLines = (l: readonly Todo[]) => l.map((t) => `${TODO_MARKS[t.state]} ${t.text}${t.why ? ` (${t.why})` : ""}`).join("\n");
-export function todoSaved(l: readonly Todo[]): string {
+/** `grew`: new items came to several that were done before. */
+export function todoSaved(l: readonly Todo[], grew = false): string {
   if (l.length === 0) return "The list is empty now.";
+  const s = saved(l);
+  return grew ? `${s} New items came to finished ones: if those belong to earlier work, leave them out with the next update, unless the user wants to keep them.` : s;
+}
+function saved(l: readonly Todo[]): string {
   const done = l.filter((t) => t.state === "done").length, now = l.filter((t) => t.state === "now"), head = `Saved: ${done} of ${l.length} done.`;
   if (done === l.length) return `${head} All of it is done.`;
   if (now.length > 1) return `${head} ${now.length} items are in progress: work on one at a time.`;

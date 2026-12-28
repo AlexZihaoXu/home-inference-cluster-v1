@@ -175,3 +175,14 @@ test("above the input: drawn while there is a list, again when it's different, a
   t.prompted();
   expect([widgets.length, widgets.at(-1), changes]).toEqual([2, undefined, 3]);
 });
+
+test("a list that only gets longer: finished items of earlier work are to go, unless the user wants them", async () => {
+  const m = make(), said = async (l: Json[]) => (await m.write(l)).content[0].text as string, HINT = "leave them out with the next update, unless the user wants to keep them";
+  const old = ["a", "b", "c"].map((t) => item(t, "completed"));
+  expect(await said([...old.slice(0, 2), item("c", "in_progress"), item("d")])).not.toContain(HINT);
+  expect(await said([...old, item("d", "in_progress")])).not.toContain(HINT); // the same work goes on
+  expect(await said([...old, item("d", "in_progress"), item("e")])).toContain(HINT);
+  expect(await said([...old, item("d", "completed"), item("e", "in_progress")])).not.toContain(HINT);
+  expect(await said([item("e", "completed"), item("f", "in_progress")])).not.toContain(HINT);
+  expect(await said([])).toBe("The list is empty now.");
+});
