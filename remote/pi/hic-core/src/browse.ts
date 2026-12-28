@@ -1,7 +1,7 @@
 // The files of the session's folder as HIC's pages see them, only while somebody looks: a folder's list, a text in pieces, or a
-// picture. What is open follows what changes on the disk. Nothing here writes, and nothing outside of the folder is shown.
+// picture, a video or a sound. Any of them can be saved, piece by piece. What is open follows what changes on the disk. Nothing here writes, and nothing outside of the folder is shown.
 
-import { lstat, open, opendir, realpath } from "node:fs/promises";
+import { type FileHandle, lstat, open, opendir, realpath } from "node:fs/promises";
 import { constants, type Stats } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { fit, type Said } from "./protocol.ts";
@@ -14,6 +14,9 @@ const PIECE = 64 * 1024;
 const TEXT = 1024 * 1024, ENTRIES = 1000, READ = 10_000;
 export const PICTURE = 20 * 1024 * 1024;
 const LOOKS = 8, PATH = 2000;
+/** So much of a file goes at once, and so many texts are on their way at a time. */
+export const PART = 4 * 1024 * 1024;
+const LOADS = 6, START = 8000;
 
 export type Why = "missing" | "outside" | "secret" | "denied" | "large" | "other" | "failed";
 export interface Entry { name: string; dir?: true; size?: number }
@@ -28,6 +31,32 @@ export function isPicture(b: Uint8Array): boolean {
   const at = (from: number, s: string) => s === String.fromCharCode(...b.subarray(from, from + s.length));
   return at(0, "\x89PNG") || at(0, "\xff\xd8\xff") || at(0, "GIF8") || (at(0, "RIFF") && at(8, "WEBP")) || at(4, "ftypavif");
 }
+
+/** What a browser may be able to play, by the first bytes. Undefined: it's something else. (web/server/src/files/kind.ts has the same.) */
+export function mediaType(b: Uint8Array): string | undefined {
+  const at = (from: number, s: string) => s === String.fromCharCode(...b.subarray(from, from + s.length));
+  if (at(4, "ftyp")) return at(8, "avi") || at(8, "hei") || at(8, "mif1") || at(8, "msf1") || at(8, "crx ") ? undefined : at(8, "M4A") || at(8, "M4B") ? "audio/mp4" : at(8, "qt  ") ? "video/quicktime" : "video/mp4";
+  if (at(0, "\x1a\x45\xdf\xa3")) return String.fromCharCode(...b.subarray(0, 64)).includes("webm") ? "video/webm" : "video/x-matroska";
+  if (at(0, "OggS")) return String.fromCharCode(...b.subarray(0, 64)).includes("theora") ? "video/ogg" : "audio/ogg";
+  if (at(0, "ID3")) return "audio/mpeg";
+  if (at(0, "fLaC")) return "audio/flac";
+  if (at(0, "RIFF") && at(8, "WAVE")) return "audio/wav";
+  // A frame of MP3 or AAC, without anything before it. (UTF-16 begins with ff fe, which is none.)
+  if (b[0] === 0xff && (b[1]! & 0xf6) === 0xf0 && b.length > 3) return "audio/aac";
+  if (b[0] === 0xff && (b[1]! & 0xe6) === 0xe2 && (b[1]! & 0x18) !== 0x08 && b.length > 3 && b[2]! >> 4 !== 15 && b[2]! >> 4 !== 0 && (b[2]! & 0x0c) !== 0x0c) return "audio/mpeg";
+  return undefined;
+}
+/** Something people read, by how it begins: no signs that only programs write. */
+export function isText(b: Uint8Array): boolean {
+  if (b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) return false; // %PDF
+  for (let i = 0; i < Math.min(START, b.length); i++) { const c = b[i]!; if (c < 7 || (c > 13 && c < 27) || c === 28 || c === 29) return false; }
+  return true;
+}
+
+/** A piece of a file that a page saves or plays. `last`: there's nothing after it. */
+export interface Part { bytes: Buffer; type: string; v: string; last: boolean; /** Of the whole file; a text doesn't have one, as secrets in it are hidden. */ size?: number }
+/** A text on its way: how far it was read, and what is ready. A letter is a byte here, so whatever isn't hidden stays as it is. */
+interface Load { stamp: string; at: number; hider: Hider; ready: Buffer[]; bytes: number; over: boolean }
 
 interface Look {
   path: unknown;
@@ -108,15 +137,21 @@ export async function listIn(folder: string, asked: unknown, at: Place): Promise
 /** The beginning of a file that placeIn found. Null: something else has taken its place, such as a link that leads out. */
 export async function readStart(at: Place, most: number): Promise<Buffer | null> {
   // (Without waiting, if it's a pipe by now. Windows has no such thing.)
+  const f = await openAt(at);
+  if (!f) return null;
+  try { return await readFrom(f, 0, Math.min(most, (await f.stat()).size)); } finally { await f.close(); }
+}
+async function openAt(at: Place): Promise<FileHandle | null> {
   const f = await open(at.path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-  try {
-    const s = await f.stat();
-    if (marks(s).id !== at.id) return null;
-    const b = Buffer.alloc(Math.min(most, s.size));
-    let n = 0;
-    while (n < b.length) { const { bytesRead } = await f.read(b, n, b.length - n, n); if (bytesRead === 0) break; n += bytesRead; }
-    return b.subarray(0, n);
-  } finally { await f.close(); }
+  try { if (marks(await f.stat()).id === at.id) return f; } catch (e) { await f.close(); throw e; }
+  await f.close();
+  return null;
+}
+async function readFrom(f: FileHandle, from: number, most: number): Promise<Buffer> {
+  const b = Buffer.alloc(most);
+  let n = 0;
+  while (n < b.length) { const { bytesRead } = await f.read(b, n, b.length - n, from + n); if (bytesRead === 0) break; n += bytesRead; }
+  return b.subarray(0, n);
 }
 /** pi goes on in between. */
 export async function hideIn(text: string, secrets: readonly string[]): Promise<string> {
@@ -140,7 +175,7 @@ export class Browse {
   unlook(to: string): void { this.looks.delete(to); }
   /** What was sent got lost on the way. */
   again(): void { for (const l of this.looks.values()) l.anew = true; }
-  close(): void { this.looks.clear(); }
+  close(): void { this.looks.clear(); this.loads.clear(); }
 
   private async follow(to: string, l: Look): Promise<void> {
     const here = () => this.looks.get(to) === l;
@@ -172,7 +207,13 @@ export class Browse {
       this.o.say({ t: "file", to, picture: { size: at.size, v: at.stamp } });
       return;
     }
-    if (bytes.subarray(0, 8000).includes(0)) { this.none(to, l, "other", at); return; }
+    const type = mediaType(bytes);
+    if (type !== undefined) {
+      this.other(l, at.stamp);
+      this.o.say({ t: "file", to, media: { size: at.size, v: at.stamp, type } });
+      return;
+    }
+    if (!isText(bytes)) { this.none(to, l, "other", at); return; }
     const cut = bytes.length > TEXT;
     const text = await hideIn(this.decode(cut ? bytes.subarray(0, TEXT) : bytes, cut), this.o.secrets());
     if (!here()) return;
@@ -210,6 +251,50 @@ export class Browse {
     // Up to the end of a line, so that no word and no secret is only half there.
     const line = text.lastIndexOf("\n");
     return line > 0 ? text.slice(0, line + 1) : text.replace(/\ufffd+$/, "");
+  }
+  private readonly loads = new Map<string, Load>();
+  /** A piece of any file that may be seen, from a byte on. A text goes from its beginning to its end under one `load`, with its secrets hidden. */
+  async part(path: unknown, from: unknown, most: unknown, load: unknown): Promise<Part | Why> {
+    if (!Number.isSafeInteger(from) || (from as number) < 0 || !Number.isSafeInteger(most) || (most as number) < 1) return "failed";
+    const at = await placeIn(this.o.root(), path);
+    if (typeof at === "string") return at;
+    if (at.dir) return "other";
+    if (keepsSecrets(at.path)) return "secret";
+    try {
+      const f = await openAt(at);
+      if (!f) return "failed";
+      try {
+        const head = await readFrom(f, 0, START), picture = isPicture(head), media = picture ? undefined : mediaType(head);
+        if (!picture && media === undefined && isText(head)) return await this.textPart(f, at, from as number, typeof load === "string" ? load.slice(0, 100) : "");
+        const bytes = await readFrom(f, from as number, Math.min(most as number, PART));
+        return { bytes, type: media ?? "application/octet-stream", v: at.stamp, size: at.size, last: (from as number) + bytes.length >= at.size };
+      } finally { await f.close(); }
+    } catch (e) { return why(e); }
+  }
+  private async textPart(f: FileHandle, at: Place, from: number, id: string): Promise<Part | Why> {
+    let l = this.loads.get(id);
+    if (from === 0) {
+      // (A secret that isn't plain is looked for as its bytes are.)
+      l = { stamp: at.stamp, at: 0, hider: new Hider(this.o.secrets().map((s) => Buffer.from(s, "utf8").toString("latin1"))), ready: [], bytes: 0, over: false };
+      this.loads.delete(id);
+      this.loads.set(id, l);
+      if (this.loads.size > LOADS) this.loads.delete(this.loads.keys().next().value!);
+    }
+    // It changed meanwhile, or another one took its place: half of each would be neither.
+    if (!l || l.stamp !== at.stamp) return "failed";
+    const add = (text: string) => { const b = Buffer.from(text, "latin1"); l.ready.push(b); l.bytes += b.length; };
+    while (!l.over && l.bytes < PART) {
+      const b = await readFrom(f, l.at, 256 * 1024);
+      l.at += b.length;
+      for (let i = 0; i < b.length; i += 16_384) { add(l.hider.push(b.toString("latin1", i, i + 16_384))); await new Promise((done) => setImmediate(done)); }
+      if (b.length === 0) { add(l.hider.end()); l.over = true; }
+    }
+    const all = Buffer.concat(l.ready), bytes = all.subarray(0, PART), rest = all.subarray(PART);
+    l.ready = rest.length ? [rest] : [];
+    l.bytes = rest.length;
+    const last = l.over && rest.length === 0;
+    if (last) this.loads.delete(id);
+    return { bytes, type: "text/plain", v: at.stamp, last };
   }
   /** The bytes of a picture, or why not. */
   async picture(path: unknown): Promise<Buffer | Why> {

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { FileInfo, FileStepView, PythonStepView, Step } from "@/lib/api";
 import { foldSummary } from "@/lib/timeline";
-import { atVersion, cardLine, cardRows, cardsOf, fileSize, hasPreview, kindOf, langOf, nameOf, sameTarget, targetOf, withSteps } from "./model";
+import { atVersion, cardLine, cardRows, cardsOf, fileSize, hasPreview, kindOf, langOf, mediaOf, nameOf, playsAs, sameTarget, targetOf, withSteps } from "./model";
 
 const step = (id: string, view: Partial<FileStepView>, status: Step["status"] = "done"): Step => ({ id, name: view.op ?? "write", args: {}, at: 0, status, view: status === "running" ? null : { kind: "file", op: "write", path: "a.html", ...view } });
 const info = (o: Partial<FileInfo>): FileInfo => ({ path: "a.html", id: "r1", size: 1, lines: 1, versions: true, v: 1, ask: null, deleted: false, at: 5, history: [{ id: "r1", at: 5 }], ...o });
@@ -11,6 +11,14 @@ test("kinds and names", () => {
   expect(["a.html", "a.md", "a.svg", "a.csv", "a.js"].map(hasPreview)).toEqual([true, true, true, false, false]);
   expect([langOf("a.tsx"), langOf("a.unknown"), nameOf("a/b/c.md"), nameOf("c.md")]).toEqual(["tsx", "", "c.md", "c.md"]);
   expect([0, 999, 1500, 25_300, 2_400_000].map(fileSize)).toEqual(["0 B", "999 B", "1.5 kB", "25 kB", "2.4 MB"]);
+});
+
+test("what plays", () => {
+  expect(["a.MP4", "b/c.webm", "a.mp3", "a.flac", "mp3", "a.gif", "a.ts"].map(mediaOf)).toEqual(["video", "video", "audio", "audio", null, null, null]);
+  const as = (path: string, label: string, way: "binary" | "text" = "binary") => playsAs(path, { way, label });
+  // By what is in the file; its name only decides where that says too little.
+  expect([as("a.mp3", "Video"), as("a", "Audio"), as("a.gif", "GIF picture"), as("a.ogv", "Audio or video"), as("a.ogg", "Audio or video"), as("a.mp3", "Binary file")]).toEqual(["video", "audio", "picture", "video", "audio", "audio"]);
+  expect([as("a.exe", "Binary file"), as("a.mp4", "Text", "text"), playsAs("a.mp4", undefined)]).toEqual([null, null, null]);
 });
 
 test("the running reply's changes go on top of the saved files", () => {

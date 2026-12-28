@@ -16,7 +16,7 @@ const MAGIC: Array<[label: string, place: number, magic: string | number[]]> = [
   ["bzip2 file", 0, "BZh"], ["Zstandard file", 0, [0x28, 0xb5, 0x2f, 0xfd]], ["tar archive", 257, "ustar"],
   ["Linux program", 0, [0x7f, 0x45, 0x4c, 0x46]], ["Mac program", 0, [0xcf, 0xfa, 0xed, 0xfe]], ["Mac program", 0, [0xca, 0xfe, 0xba, 0xbe]], ["WebAssembly", 0, [0, 0x61, 0x73, 0x6d]],
   ["SQLite database", 0, "SQLite format 3\0"], ["Parquet table", 0, "PAR1"], ["GGUF model", 0, "GGUF"],
-  ["Audio", 0, "ID3"], ["Audio", 0, "fLaC"], ["Audio or video", 0, "OggS"], ["Video", 0, [0x1a, 0x45, 0xdf, 0xa3]],
+  ["Audio", 0, "ID3"], ["Audio", 0, "fLaC"], ["MIDI", 0, "MThd"], ["Audio or video", 0, "OggS"], ["Video", 0, [0x1a, 0x45, 0xdf, 0xa3]],
   ["Font", 0, "wOFF"], ["Font", 0, "wOF2"], ["Font", 0, "OTTO"], ["Font", 0, [0, 1, 0, 0, 0]],
 ];
 
@@ -26,8 +26,33 @@ export function binaryLabel(b: Uint8Array, name: string): string {
   if (at(b, 4, "ftyp")) return at(b, 8, "hei") || at(b, 8, "mif1") ? "HEIC picture" : at(b, 8, "avif") ? "AVIF picture" : at(b, 8, "M4A") ? "Audio" : "Video";
   if (at(b, 0, "MZ")) return "Windows program";
   if (at(b, 0, "PK\x03\x04") || at(b, 0, "PK\x05\x06")) return of(ZIPS, extOf(name)) ?? "Zip archive";
-  return MAGIC.find(([, place, magic]) => at(b, place, magic))?.[0] ?? "Binary file";
+  return MAGIC.find(([, place, magic]) => at(b, place, magic))?.[0] ?? (shownType(b)?.startsWith("audio/") ? "Audio" : "Binary file");
 }
+/** What a browser may be able to play. (remote/pi/hic-core/src/browse.ts has the same, for files that never come here as a whole.) */
+const MEDIA: ReadonlySet<string> = new Set(["video/mp4", "video/quicktime", "video/webm", "video/x-matroska", "video/ogg", "audio/mp4", "audio/mpeg", "audio/aac", "audio/ogg", "audio/flac", "audio/wav"]);
+export const isMedia = (type: string) => MEDIA.has(type);
+/** What a browser shows or plays, by its first 64 bytes; null: something else, which is only for saving. */
+export function shownType(b: Uint8Array): string | null {
+  const has = (word: string) => String.fromCharCode(...b.subarray(0, 64)).includes(word);
+  if (at(b, 0, [0x89, 0x50, 0x4e, 0x47])) return "image/png";
+  if (at(b, 0, [0xff, 0xd8, 0xff])) return "image/jpeg";
+  if (at(b, 0, "GIF8")) return "image/gif";
+  if (at(b, 0, "RIFF")) return at(b, 8, "WEBP") ? "image/webp" : at(b, 8, "WAVE") ? "audio/wav" : null;
+  if (at(b, 4, "ftyp")) {
+    if (at(b, 8, "avi")) return "image/avif";
+    if (at(b, 8, "hei") || at(b, 8, "mif1") || at(b, 8, "msf1") || at(b, 8, "crx ")) return null;
+    return at(b, 8, "M4A") || at(b, 8, "M4B") ? "audio/mp4" : at(b, 8, "qt  ") ? "video/quicktime" : "video/mp4";
+  }
+  if (at(b, 0, [0x1a, 0x45, 0xdf, 0xa3])) return has("webm") ? "video/webm" : "video/x-matroska";
+  if (at(b, 0, "OggS")) return has("theora") ? "video/ogg" : "audio/ogg";
+  if (at(b, 0, "ID3")) return "audio/mpeg";
+  if (at(b, 0, "fLaC")) return "audio/flac";
+  // A frame of MP3 or AAC, without anything before it.
+  if (b.length > 3 && b[0] === 0xff && (b[1]! & 0xf6) === 0xf0) return "audio/aac";
+  if (b.length > 3 && b[0] === 0xff && (b[1]! & 0xe6) === 0xe2 && (b[1]! & 0x18) !== 0x08 && b[2]! >> 4 !== 15 && b[2]! >> 4 !== 0 && (b[2]! & 0x0c) !== 0x0c) return "audio/mpeg";
+  return null;
+}
+
 /** Only what is on the list: every object also has a "constructor", and a file can be named like that. */
 const of = (list: Record<string, string>, key: string) => (Object.hasOwn(list, key) ? list[key] : undefined);
 /** Formats that are a zip inside: the name tells them apart until the converter has looked. */

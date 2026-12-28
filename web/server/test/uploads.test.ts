@@ -12,7 +12,7 @@ import { parseConfig } from "../src/config.ts";
 import { migrate, Store } from "../src/db.ts";
 import { Finder, hexBytes, patternOf, type Mode } from "../src/files/find.ts";
 import { filesIntro, WHOLE } from "../src/files/intro.ts";
-import { binaryLabel, separatorOf, tableRows, textLabel } from "../src/files/kind.ts";
+import { binaryLabel, separatorOf, shownType, tableRows, textLabel } from "../src/files/kind.ts";
 import { cleanPath, fits, freePath, uploadName } from "../src/files/paths.ts";
 import { byteRange } from "../src/files/reading.ts";
 import { Scanner } from "../src/files/scan.ts";
@@ -373,6 +373,32 @@ describe("in the app", () => {
     // It can't be shared, and an artifact's link carries only the artifact.
     await say(id, "x", [up.id], [["copy", { path: "uploads/a\"bü.html", to: "page.html" }]]);
     expect((await api(`/api/chats/${id}/shares`, { file: up.id, access: "people" })).status).toBe(404);
+  });
+
+  test("a GIF, a video or a sound is shown as what its bytes say, in parts, and nothing else is", async () => {
+    await newChat();
+    const film = new Uint8Array(6 << 20).map((_, i) => i & 255);
+    film.set([0, 0, 0, 24, ...bytes("ftypisom")]);
+    const { body: up } = await upload("clip.mp4", film);
+    expect(up.upload.label).toBe("Video");
+    const get = (q: string, headers: Record<string, string> = {}) => me(`${base}/api/attachments/${up.id}${q}`, { headers });
+    const a = await get("?show", { range: "bytes=0-1" });
+    expect([a.status, a.headers.get("content-type"), a.headers.get("content-range"), a.headers.get("content-disposition"), Buffer.from(await a.arrayBuffer())]).toEqual([206, "video/mp4", `bytes 0-1/${film.length}`, "inline", Buffer.from([0, 0])]);
+    const b = await get("?show", { range: "bytes=100-" });
+    expect(b.headers.get("content-range")).toBe(`bytes 100-${100 + (4 << 20) - 1}/${film.length}`);
+    expect(Buffer.from(await b.arrayBuffer()).equals(film.subarray(100, 100 + (4 << 20)))).toBe(true);
+    expect((await get("?show", { range: `bytes=${film.length}-` })).status).toBe(416);
+    expect(Buffer.from(await (await get("?show", { range: "bytes=-3" })).arrayBuffer())).toEqual(Buffer.from(film.slice(-3)));
+    // Without `show`, or to save: as before, and all that was asked for.
+    for (const q of ["", "?save", "?show&save"]) {
+      const r = await get(q, { range: "bytes=100-" });
+      expect([r.headers.get("content-type"), r.headers.get("content-disposition")]).toEqual(["application/octet-stream", "attachment; filename*=UTF-8''clip.mp4"]);
+      expect((await r.arrayBuffer()).byteLength).toBe(q === "" ? 4 << 20 : film.length - 100);
+    }
+    const page = (await upload("x.gif", "<script>alert(1)</script>")).body;
+    expect((await me(`${base}/api/attachments/${page.id}?show`)).headers.get("content-disposition")).toStartWith("attachment");
+    expect(["GIF89a", "RIFF\0\0\0\0WEBP", "RIFF\0\0\0\0WAVE", "\0\0\0\x20ftypM4A ", "\0\0\0\x20ftypheic", "\x1aE\xdf\xa3\0\0webm", "OggS", "ID3", "\xff\xfb\x90\0", "\xff\xf1\x50\x80", "\xff\xfeh\0", "%PDF-1.7", "<svg"].map((s) => shownType(Buffer.from(s, "latin1"))))
+      .toEqual(["image/gif", "image/webp", "audio/wav", "audio/mp4", null, "video/webm", "audio/ogg", "audio/mpeg", "audio/mpeg", "audio/aac", null, null, null]);
   });
 
   test("one that isn't sent can be taken back, and goes by itself after an hour", async () => {

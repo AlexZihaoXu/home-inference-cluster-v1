@@ -61,6 +61,7 @@ Web search comes from another package, which the setup script offers.
 pi summarizes a long conversation to make room. That can take a minute or more, and messages wait meanwhile. `/compact` starts it early.
 
 - "the prompt is longer than the model's context window", or "exceeds the context window", in red: HIC's limit was lowered after pi was set up, and pi summarized too late. Send `/compact`, then go on. From 1.29.3 pi asks HIC for the limit while it works: run "Update", then `/reload`.
+- "To download or play files from here, update HIC on …" on the Code page: the package is older than 1.30.0. Run "Update", then `/reload`.
 
 ## Subagents, workflows, commands
 

@@ -5,7 +5,7 @@ import { Feed } from "./feed.ts";
 import { dropFiles, fetchFiles, giveFile, offers, type Saved } from "./files.ts";
 import { Link, type Heard, type Socket } from "./link.ts";
 import * as look from "./look.ts";
-import { isPicture, PICTURE, type Browse, type Why } from "./browse.ts";
+import { isPicture, PICTURE, type Browse, type Part, type Why } from "./browse.ts";
 import type { Finder } from "./find.ts";
 import type { Trees } from "./tree.ts";
 import type { Computer } from "./computer.ts";
@@ -116,7 +116,7 @@ export class Share {
         return {
           t: "hello", v: 1, key: o.key, device: { id: device, name: oneLine(hostname(), 100), os: OS[process.platform] ?? process.platform },
           session: { id: o.host.session.id, name: this.hide(o.host.session.name()), folder: this.hide(this.folder()), ...(o.after ? { after: o.after } : {}) },
-          ...state, facts, replies: true, can: ["name", ...o.runs.can, "commands", "files", "browse", "tree", ...(o.host.interrupt ? ["interrupt"] : []), ...(o.host.line ? ["server"] : [])],
+          ...state, facts, replies: true, can: ["name", ...o.runs.can, "commands", "files", "browse", "parts", "tree", ...(o.host.interrupt ? ["interrupt"] : []), ...(o.host.line ? ["server"] : [])],
         };
       },
       hear: (m) => this.hear(m),
@@ -266,7 +266,7 @@ export class Share {
     }
     if (m.t === "give") {
       this.done(m.id);
-      void this.give(m).catch(() => "failed").then((why) => this.ack(m, why));
+      void this.give(m).catch(() => "failed").then((o) => (typeof o === "object" ? this.say({ t: "ack", id: m.id, ok: true, ...o }) : this.ack(m, o)));
       return;
     }
     if (m.t === "send" && m.files !== undefined) {
@@ -302,7 +302,15 @@ export class Share {
     if (found !== undefined) this.say({ t: "ack", id, ...(found ? { ok: true, ...found } : { ok: false, why: "failed" }) });
   }
   /** A picture that a page wants to show. */
-  private async give(m: Heard): Promise<string | undefined> {
+  private async give(m: Heard): Promise<string | { part: Omit<Part, "bytes"> & { n: number } } | undefined> {
+    if (m.from !== undefined) {
+      // A piece of any file, to save or to play it.
+      const got = await this.o.browse.part(m.path, m.from, m.most, m.load);
+      if (typeof got === "string") return got;
+      const { bytes, ...about } = got;
+      if (bytes.length) await giveFile(m.to, bytes, { address: this.o.setup.address, key: this.o.key });
+      return { part: { ...about, n: bytes.length } };
+    }
     const got = m.item === undefined ? await this.o.browse.picture(m.path) : this.pictured(m);
     if (typeof got === "string") return got;
     await giveFile(m.to, got, { address: this.o.setup.address, key: this.o.key });

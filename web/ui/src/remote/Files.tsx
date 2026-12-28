@@ -10,13 +10,14 @@ import { FileMenu } from "@/files/FileMenu";
 import "@/files/files.css";
 import { fileSize, kindOf, nameOf } from "@/files/model";
 import { Handle, useBackCloses, useBeforeEscape } from "@/files/panel-host";
-import { saveFile } from "@/files/text";
+import { MediaView, NoPreview } from "@/files/MediaView";
+import { saveFile, saveFrom } from "@/files/text";
 import { sharpen } from "@/lib/tiny";
 import { useStable } from "@/lib/use-stable";
 import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon, FolderIcon, PanelLeftIcon, XIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { isPicture, parentOf, type Shown, type Why } from "./browse";
+import { isPicture, parentOf, rawOf, type Shown, type Why } from "./browse";
 import { above, beside, type Changed, closeTab, deletedOf, fitting, left, onlyFolder, openFile, type Place, START, tabNames, toggleFolder, unfold } from "./finder";
 import "./finder.css";
 import { Name } from "./Name";
@@ -46,18 +47,13 @@ const WHY: Record<Why, string> = {
   secret: "This file isn't shown here, as it may hold passwords or keys.",
   denied: "pi may not read this.",
   large: "This picture is too large to show here.",
-  other: "This is neither a text nor a picture, so it can't be shown here.",
+  other: "There's no preview for this kind of file.",
   failed: "This couldn't be read. Close another file or output and try again.",
 };
+/** With a package that can't give any file yet: what helps. */
+const UPDATE = " To play or download it here, update HIC on this session's computer: run the command in Settings > API keys there again, then type /reload in pi.";
 /** A preview that needs nothing else: a page would miss its scripts and styles. */
 const previews = (path: string) => kindOf(path) === "document" || kindOf(path) === "drawing";
-
-function savePicture(src: string, name: string) {
-  const a = Object.assign(document.createElement("a"), { href: src, download: name, hidden: true });
-  document.body.append(a);
-  a.click();
-  a.remove();
-}
 
 /** So many folders of changed files are followed as well, to know which of those files are still there. */
 const CHANGED_IN = 20;
@@ -78,8 +74,8 @@ export function useDeleted(changed: readonly Changed[], folders: Folders): Reado
   }, [now, sure]);
 }
 
-interface PanelProps { id: string; /** The session's, as people write it. */ folder: string; /** By pi, in this session. */ changed: readonly Changed[]; /** Nothing can be asked of pi just now. */ off: boolean; compact: boolean; onClose: () => void }
-export function FilesPanel({ id, folder, changed, off, compact, onClose }: PanelProps) {
+interface PanelProps { id: string; /** The session's, as people write it. */ folder: string; /** By pi, in this session. */ changed: readonly Changed[]; /** Nothing can be asked of pi just now. */ off: boolean; /** Any file can be saved, and videos and sounds played. */ parts: boolean; compact: boolean; onClose: () => void }
+export function FilesPanel({ id, folder, changed, off, parts, compact, onClose }: PanelProps) {
   const [place, setPlace] = useState(() => places.get(id) ?? START);
   useEffect(() => void places.set(id, place), [id, place]);
   const { file, open } = place;
@@ -193,7 +189,7 @@ export function FilesPanel({ id, folder, changed, off, compact, onClose }: Panel
         <div className="h-full" style={both ? { width } : undefined}>
           {room > 0 && (
             <Side
-              id={id} folder={folder} folders={folders} trouble={trouble} open={open} file={file} changed={changed} deleted={deleted} there={there} query={query} found={found} off={off} seek={seek} compact={compact}
+              id={id} folder={folder} folders={folders} trouble={trouble} open={open} file={file} changed={changed} deleted={deleted} there={there} query={query} found={found} off={off} parts={parts} seek={seek} compact={compact}
               onQuery={setQuery} onOpen={show} onToggle={toggle} onReveal={reveal} onCloseAll={() => setPlace((p) => ({ ...p, open: new Set() }))} onSought={sought} onClose={both ? null : onClose}
             />
           )}
@@ -203,7 +199,7 @@ export function FilesPanel({ id, folder, changed, off, compact, onClose }: Panel
         {both && !hidden && <Handle label="Resize the list" before width={width} min={COLUMN_MIN} max={room - FILE_MIN} onWidth={resize} />}
         {(both || file) && (
           <File
-            id={id} folder={folder} path={file} tabs={place.tabs} used={place.used} changed={there} off={off} compact={compact} both={both} hidden={hidden} inSight={inSight}
+            id={id} folder={folder} path={file} tabs={place.tabs} used={place.used} changed={there} off={off} parts={parts} compact={compact} both={both} hidden={hidden} inSight={inSight}
             onOpen={(path) => setPlace((p) => openFile(p, path))} onShut={(path) => setPlace((p) => closeTab(p, path))} onReveal={reveal} onHide={() => setHidden(!isHidden)} onBack={back} onClose={onClose}
           />
         )}
@@ -215,12 +211,12 @@ export function FilesPanel({ id, folder, changed, off, compact, onClose }: Panel
 // ---- the file ----
 
 interface FileProps {
-  id: string; folder: string; path: string | null; tabs: readonly string[]; used: readonly string[]; changed: readonly Changed[]; off: boolean; compact: boolean;
+  id: string; folder: string; path: string | null; tabs: readonly string[]; used: readonly string[]; changed: readonly Changed[]; off: boolean; parts: boolean; compact: boolean;
   both: boolean; hidden: boolean; /** The tree is. */ inSight: boolean;
   onOpen: (path: string) => void; onShut: (path: string) => void; onReveal: (path: string) => void; onHide: () => void; onBack: () => void; onClose: () => void;
   /** On a phone, where nothing else says where it is. */ canReveal?: boolean;
 }
-export function File({ id, folder, path: at, tabs, used, changed, off, compact, both, hidden, inSight, onOpen, onShut, onReveal, onHide, onBack, onClose, canReveal }: FileProps) {
+export function File({ id, folder, path: at, tabs, used, changed, off, parts, compact, both, hidden, inSight, onOpen, onShut, onReveal, onHide, onBack, onClose, canReveal }: FileProps) {
   const path = at ?? "";
   /** Those of which one wants to see the text and not the preview. */
   const [texts, setTexts] = useState<ReadonlySet<string>>(new Set());
@@ -231,7 +227,9 @@ export function File({ id, folder, path: at, tabs, used, changed, off, compact, 
   const picture = shown?.kind === "picture" ? `/api/remote/${encodeURIComponent(id)}/picture?path=${encodeURIComponent(path)}&v=${encodeURIComponent(shown.v)}` : null;
   const name = nameOf(path);
   const complete = shown?.kind === "text" && shown.whole && !shown.cut;
-  const save = picture ? () => savePicture(picture, name) : complete ? () => void saveFile(name, shown.text) : null;
+  // As it is on the disk, from pi; with an older package only what is here already.
+  const there = !!shown && shown.kind !== "folder" && (shown.kind !== "none" || shown.why === "large" || shown.why === "other");
+  const save = there && parts && !off ? () => saveFrom(rawOf(id, path, true), name) : picture ? () => saveFrom(picture, name) : complete ? () => void saveFile(name, shown.text) : null;
   const viewSwitch = text !== null && previews(path) && <ViewSwitch code={code} disabled={false} compact={compact} onCode={setCode} />;
   const mine = changed.find((c) => c.path === path);
   const counts = mine && <Changes added={mine.add} removed={mine.del} className="finder-counts" />;
@@ -240,7 +238,7 @@ export function File({ id, folder, path: at, tabs, used, changed, off, compact, 
   const tools = (
     <>
       {text !== null && <CopyTool text={text} />}
-      {(text !== null || picture) && <Tool label={shown?.kind === "text" && shown.cut ? "Too long to download here" : "Download"} disabled={!save} onClick={() => save?.()}><DownloadIcon className="size-4" /></Tool>}
+      {there && <Tool label={save ? "Download" : off ? "pi isn't connected" : "To download this, update HIC on that computer"} disabled={!save} onClick={() => save?.()}><DownloadIcon className="size-4" /></Tool>}
     </>
   );
   return (
@@ -284,7 +282,7 @@ export function File({ id, folder, path: at, tabs, used, changed, off, compact, 
             {trouble ? <Note>{trouble}</Note>
               : !shown ? <p className="remote-late flex px-[18px] py-4" role="status" aria-label="Loading"><span className="pending-dot" aria-hidden /></p>
               : shown.kind === "none" && shown.why === "missing" && mine?.busy ? <Note>{"pi is writing this file. You'll see it here once it's saved."}</Note>
-              : <Content key={shown.kind} path={path} shown={shown} picture={picture} code={code} />}
+              : <Content key={shown.kind} path={path} shown={shown} picture={picture} code={code} session={id} parts={parts} save={save} />}
           </Kept>
         )}
       </div>
@@ -414,9 +412,11 @@ function Crumbs({ folder, path, onReveal, children }: { folder: string; path: st
 
 const Note = ({ children }: { children: string }) => <div className="file-note text-muted-foreground"><p className="max-w-sm text-pretty">{children}</p></div>;
 
-function Content({ path, shown, picture, code }: { path: string; shown: Shown; picture: string | null; code: boolean }) {
+interface ContentProps { path: string; shown: Shown; picture: string | null; code: boolean; session: string; parts: boolean; save: (() => void) | null }
+function Content({ path, shown, picture, code, session, parts, save }: ContentProps) {
   switch (shown.kind) {
-    case "none": return <Note>{WHY[shown.why] ?? WHY.failed}</Note>;
+    case "none": return <NoPreview onSave={save}>{(WHY[shown.why] ?? WHY.failed) + (!parts && (shown.why === "other" || shown.why === "large") ? UPDATE : "")}</NoPreview>;
+    case "media": return parts ? <Plays session={session} path={path} v={shown.v} type={shown.type} save={save} /> : <Note>{WHY.other + UPDATE}</Note>;
     case "folder": return <Note>This is a folder now.</Note>;
     case "picture": return <Picture src={picture!} name={nameOf(path)} />;
     case "text":
@@ -431,6 +431,18 @@ function Content({ path, shown, picture, code }: { path: string; shown: Shown; p
         </div>
       );
   }
+}
+
+/** While a video is still being written, it isn't begun anew each second. */
+const SETTLED_MS = 1500;
+function Plays({ session, path, v: now, type, save }: { session: string; path: string; v: string; type: string; save: (() => void) | null }) {
+  const [v, setV] = useState(now);
+  useEffect(() => {
+    if (v === now) return;
+    const t = setTimeout(() => setV(now), SETTLED_MS);
+    return () => clearTimeout(t);
+  }, [v, now]);
+  return <MediaView src={rawOf(session, path, false, v)} name={nameOf(path)} media={type.startsWith("audio/") ? "audio" : "video"} onSave={save} />;
 }
 
 function Picture({ src, name }: { src: string; name: string }) {

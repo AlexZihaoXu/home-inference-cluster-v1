@@ -8,6 +8,7 @@ With "+", by dropping them on the chat, or by pasting.
 - **Limits:** 30 MB a file, pictures 10 MB (the server's setup can change that one), 20 files a message, 200 files a chat, 1 GB for all chats of a person. When that is full, delete old chats with files.
 - **Read:** PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), OpenDocument (.odt, .ods, .odp), .rtf, .epub, .eml, .ipynb, .zip, pictures, code, CSV and every other text.
 - **Not read:** .doc, .xls, .ppt (save as .docx, .xlsx, .pptx), files with a password, .7z, .rar, .tar, .gz, audio, video, programs. They are kept, but the model only sees their name, kind and size.
+- **Videos, sounds and GIFs** can be played: click the file. MP4, WebM, MP3, WAV and the like; which of them depends on the browser, and otherwise there is Download. A GIF added as a picture becomes a still one.
 - **Very large documents** are read in part: at most 2,000 PDF pages, 1,000 files in a zip. The model is told what is missing. Long files are searched and read piece by piece.
 - **How it looks:** the model can look at PDF pages as pictures, so scans work. Of Word, Excel, PowerPoint and e-books it reads the text (with a presentation's notes) and can look at the pictures inside, but doesn't see the layout: save them as PDF if that matters. Looking needs a model that takes images.
 - Comments, macros and the attachments of a mail aren't read.

@@ -49,7 +49,7 @@ export function Items({ items, view, onOpen, around, after, words, meant }: Item
     <ul ref={area} className={cn("items", icons ? "items-icons" : "items-list")} data-many={items.length > ALL || undefined}>
       {items.map((i) => {
         const el = (
-          <li key={i.key} data-path={i.path} data-gone={i.gone || undefined} data-meant={i.path === meant || undefined} className="item">
+          <li key={i.key} data-path={i.path} data-folder={i.folder || undefined} data-gone={i.gone || undefined} data-meant={i.path === meant || undefined} className="item">
             <button type="button" className="item-button" title={i.path} aria-disabled={i.gone || undefined} aria-label={icons ? [i.name, i.line].filter(Boolean).join(", ") : undefined} onClick={() => !i.gone && onOpen(i)}>
               {icons ? <InGrid i={i} room={room} /> : <InRow i={i} words={words} />}
             </button>

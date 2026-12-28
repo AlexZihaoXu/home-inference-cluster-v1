@@ -21,6 +21,7 @@ reads that they can't be read right now. What a run of Python makes for the chat
 - What a file is, is decided by its content, never by its name. The converter isn't told the name.
 - Only a PDF can be seen exactly as it looks. There is no office suite here on purpose; for the rest the way is "save it as PDF".
 - Not read: doc, xls, ppt and xlsb (older formats), files with a password, copy-protected books. Each gets a plain sentence.
+- Videos, sounds and moving pictures (GIF, WebP, AVIF) aren't read, but the page plays them: `GET /api/attachments/ID?show` gives them with their own type, and parts of them (`Range`), as a player asks for them. Without `?show` the original is saved.
 - Limits: 31 MB a file, 24 MB of text, 2,000 pages, 1,000 files of a zip, 45 s. What is left out is said.
 
 ## Why it's safe to give it anyone's file

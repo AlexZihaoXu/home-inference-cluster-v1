@@ -721,6 +721,7 @@ const ROUTES: Record<string, { rule: "anyone" } | { rule: "api-key" } | { rule: 
   "GET /api/remote/:id/file": { rule: "own-thing" },
   "GET /api/remote/:id/tree": { rule: "own-thing" },
   "GET /api/remote/:id/picture": { rule: "own-thing" },
+  "GET /api/remote/:id/raw": { rule: "own-thing" },
   "POST /api/remote/:id/tree": { rule: "own-thing", body: { tree: "x", open: ["src"] } },
   "POST /api/remote/:id/find": { rule: "own-thing", body: { words: "x" } },
   "POST /api/remote/:id/send": { rule: "own-thing", body: { text: "hello" } },

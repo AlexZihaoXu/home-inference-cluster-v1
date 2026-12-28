@@ -139,5 +139,5 @@ export type SessionEvent =
   | { t: "jobs"; list: Job[] }
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string; /** The model is one of HIC's. */ own?: boolean }
   | ({ t: "server" } & ServerLoad)
-  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; interrupt?: boolean; agents?: boolean; steer?: boolean; ready?: boolean; jobs?: boolean }
+  | { t: "replies"; allowed: boolean; files?: boolean; browse?: boolean; parts?: boolean; interrupt?: boolean; agents?: boolean; steer?: boolean; ready?: boolean; jobs?: boolean }
   | { t: "gone"; why?: Gone };

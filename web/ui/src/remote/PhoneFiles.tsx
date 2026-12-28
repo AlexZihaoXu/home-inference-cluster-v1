@@ -26,8 +26,8 @@ interface Place { folder: string; file: string | null }
 const places = new Map<string, Place>();
 const TOP: Place = { folder: "", file: null };
 
-interface PhoneFilesProps { id: string; /** The session's, as people write it. */ folder: string; /** By pi, in this session. */ changed: readonly Changed[]; /** Nothing can be asked of pi just now. */ off: boolean; onClose: () => void }
-export function PhoneFiles({ id, folder, changed, off, onClose }: PhoneFilesProps) {
+interface PhoneFilesProps { id: string; /** The session's, as people write it. */ folder: string; /** By pi, in this session. */ changed: readonly Changed[]; /** Nothing can be asked of pi just now. */ off: boolean; /** Any file can be saved. */ parts: boolean; onClose: () => void }
+export function PhoneFiles({ id, folder, changed, off, parts, onClose }: PhoneFilesProps) {
   const [place, setPlace] = useState(() => places.get(id) ?? TOP);
   useEffect(() => void places.set(id, place), [id, place]);
   const { folder: here, file } = place;
@@ -71,7 +71,7 @@ export function PhoneFiles({ id, folder, changed, off, onClose }: PhoneFilesProp
   }, [found, enter]);
 
   const list = (items: readonly Item[], view = look.view, words?: string) => (
-    <Held><Items items={items} view={view} words={words} meant={meant} onOpen={(i) => (i.folder ? go(i.path) : show(i.path))} /></Held>
+    <Held session={parts && !off ? id : null}><Items items={items} view={view} words={words} meant={meant} onOpen={(i) => (i.folder ? go(i.path) : show(i.path))} /></Held>
   );
   const fileItem = (path: string): Item => ({ key: path, path, name: nameOf(path), folder: false, kind: labelOf(path) });
 
@@ -131,7 +131,7 @@ export function PhoneFiles({ id, folder, changed, off, onClose }: PhoneFilesProp
       node: (
         <div className="file-view finder" data-compact>
           <div className="finder-file">
-            <File id={id} folder={folder} path={file} tabs={[]} used={[]} changed={there} off={off} compact both={false} hidden={false} inSight={false} onOpen={show} onShut={() => {}} onReveal={reveal} onHide={() => {}} onBack={() => go(here)} onClose={onClose} canReveal />
+            <File id={id} folder={folder} path={file} tabs={[]} used={[]} changed={there} off={off} parts={parts} compact both={false} hidden={false} inSight={false} onOpen={show} onShut={() => {}} onReveal={reveal} onHide={() => {}} onBack={() => go(here)} onClose={onClose} canReveal />
           </div>
         </div>
       ),
@@ -146,21 +146,26 @@ export function PhoneFiles({ id, folder, changed, off, onClose }: PhoneFilesProp
 }
 
 /** One menu for all that is in it. */
-function Held({ children }: { children: ReactNode }) {
+function Held({ session, children }: { /** Its files can be saved. */ session: string | null; children: ReactNode }) {
   const [path, setPath] = useState<string | null>(null);
+  const [folder, setFolder] = useState(false);
   const item = useRef<HTMLElement | null>(null);
   const mean = (el: HTMLElement | null) => {
     delete item.current?.dataset.menu;
     item.current = el;
   };
+  const about = (el: HTMLElement | null) => {
+    setPath(el?.dataset.path ?? null);
+    setFolder(el?.dataset.folder !== undefined);
+  };
   const at = (e: { target: EventTarget }) => (e.target as Element).closest<HTMLElement>(".item");
   return (
-    <PathMenu path={path} onOpened={() => { if (item.current) item.current.dataset.menu = ""; }} onClosed={() => mean(null)}>
+    <PathMenu path={path} session={folder ? null : session} onOpened={() => { if (item.current) item.current.dataset.menu = ""; }} onClosed={() => mean(null)}>
       <div
         // (An iPhone doesn't tell of a context menu: there the menu goes by how long the finger rests.)
-        onPointerDownCapture={(e) => { mean(at(e)); setPath(at(e)?.dataset.path ?? null); }}
+        onPointerDownCapture={(e) => { mean(at(e)); about(at(e)); }}
         onPointerDown={(e) => { if (!at(e)) e.preventDefault(); }}
-        onContextMenuCapture={(e) => { const el = at(e); if (!el) return e.stopPropagation(); mean(el); setPath(el.dataset.path!); }}
+        onContextMenuCapture={(e) => { const el = at(e); if (!el) return e.stopPropagation(); mean(el); about(el); }}
       >{children}</div>
     </PathMenu>
   );

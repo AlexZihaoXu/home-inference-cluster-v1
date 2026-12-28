@@ -26,7 +26,18 @@ export function kindOf(path: string): Kind {
   if (e === "csv" || e === "tsv") return "table";
   return langOf(path) ? "code" : "text";
 }
-export const labelOf = (path: string) => KINDS[kindOf(path)].label;
+/** What can be heard or seen, by its name: for a file of which only that is known. */
+export type Media = "video" | "audio";
+export const mediaOf = (path: string): Media | null => (/^(?:mp4|m4v|mov|webm|mkv|ogv)$/.test(extOf(path)) ? "video" : /^(?:mp3|m4a|aac|wav|ogg|oga|opus|flac)$/.test(extOf(path)) ? "audio" : null);
+export const labelOf = (path: string) => ({ video: "Video", audio: "Audio" })[mediaOf(path) as Media] ?? KINDS[kindOf(path)].label;
+/** How an uploaded file is shown that the model has only as bytes: by its label, which comes from them. */
+export function playsAs(path: string, u: Pick<UploadView, "way" | "label"> | undefined): Media | "picture" | null {
+  if (u?.way !== "binary") return null;
+  if (/^(?:GIF|WebP|AVIF) picture$/.test(u.label)) return "picture";
+  if (u.label === "Video" || u.label === "Audio") return u.label === "Video" ? "video" : "audio";
+  // (Ogg can be both. And an MP3 without anything before it had no label once.)
+  return u.label === "Audio or video" ? (mediaOf(path) ?? "audio") : u.label === "Binary file" ? mediaOf(path) : null;
+}
 /** Has something to show besides its text. */
 export const hasPreview = (path: string) => ["page", "document", "drawing"].includes(kindOf(path));
 

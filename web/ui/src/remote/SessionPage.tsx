@@ -218,8 +218,8 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
         {known.current && <RemoteOff row={known.current} open={asksOff} onOpenChange={setAsksOff} />}
         <PanelHost open={panel !== null} label={view.current === "files" ? "Files" : ACTIVITIES} onClose={closePanel}>
           {(compact, phone) => view.current === "files"
-            ? phone ? <PhoneFiles id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} onClose={closePanel} />
-              : <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} compact={compact} onClose={closePanel} />
+            ? phone ? <PhoneFiles id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} parts={live.parts} onClose={closePanel} />
+              : <FilesPanel id={id} folder={known.current?.folder ?? ""} changed={changed} off={broken || offline} parts={live.parts} compact={compact} onClose={closePanel} />
             : <ProgramsPanel id={id} list={beside ?? []} jobs={jobs ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={tells} off={broken || offline} compact={compact} phone={phone} onClose={closePanel} />}
         </PanelHost>
       </div>

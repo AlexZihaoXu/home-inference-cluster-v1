@@ -23,7 +23,9 @@ It needs HIC's package (`pi/setup.md`). pi must keep running.
 - **Answer pi's questions** with buttons or own words.
 - **Commands:** `/compact`, `/thinking`, `/model`, `/name`, `/new`, `/reload` (since package 1.27.0, once pi is done working), and those of extensions, prompts and skills. Those that need pi's screen, such as `/resume`, `/ps` and `/hic`, only work in pi itself.
 - **Activities** (top right, once there are some): subagents, commands, monitors and scheduled jobs. Watch them, stop them, write to a subagent.
-- **Files** (top right): look at the session's folder, find files, see what pi changed, copy, download. It is read only. What is in password files such as `.env` isn't shown.
+- **Files** (top right): look at the session's folder, find files, see what pi changed, copy. Pictures, GIFs, videos and sounds are shown and played. It is read only.
+- **Download any file**, of any size: the arrow at the top of an open file, or right click (long press on a phone) on it in the list. Not whole folders. Needs package 1.30.0: run "Update", then `/reload`.
+- Password and key files such as `.env` can't be opened or downloaded. In other texts, passwords and keys that are found are replaced by `[hidden]`, also in the download.
 - **Pictures** that pi looks at, such as a screenshot, appear in the conversation. `localhost:3000` on the computer doesn't open on the phone: ask pi for a screenshot or an artifact.
 
 ## What remote control means

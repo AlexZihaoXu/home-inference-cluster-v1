@@ -997,6 +997,60 @@ describe("the files of a session's folder", () => {
     expect(id).toBeString();
   });
 
+  test("any file can be saved, a video plays from any place, and only pieces of it are ever here", async () => {
+    const { s, ada, pi, id } = await setup();
+    const raw = (q: string, range?: string, me = ada) => me.raw(`/api/remote/${id}/raw?${q}`, range ? { headers: { range } } : undefined);
+    // 9 MB that begin like an MP4.
+    const film = new Uint8Array(9 << 20).map((_, i) => (i * 7 + (i >> 12)) & 255);
+    film.set([0, 0, 0, 24, ...new TextEncoder().encode("ftypisom")]);
+    pi.file("clip.mp4", film);
+    pi.file("data.bin", new Uint8Array([1, 0, 2, 0, 3]));
+    pi.file("empty", "");
+    const look = await ada.file(id, "clip.mp4"), other = await ada.file(id, "data.bin");
+    await until(() => look.of("file").length && other.of("file").length);
+    expect(look.of("file")[0]).toEqual({ media: { size: film.length, v: expect.any(String), type: "video/mp4" } });
+    expect(other.of("file")[0]).toEqual({ none: { why: "other", size: 5 } });
+    // As Safari begins, then what a player asks for: a piece, and it asks again.
+    const begin = await raw("path=clip.mp4", "bytes=0-1");
+    expect([begin.status, begin.headers.get("content-type"), begin.headers.get("content-range"), begin.headers.get("content-disposition"), (await begin.bytes()).length]).toEqual([206, "video/mp4", `bytes 0-1/${film.length}`, "inline", 2]);
+    const rest = await raw("path=clip.mp4", "bytes=1000-");
+    expect(rest.headers.get("content-range")).toBe(`bytes 1000-${1000 + (4 << 20) - 1}/${film.length}`);
+    expect(Buffer.from(await rest.bytes()).equals(film.subarray(1000, 1000 + (4 << 20)))).toBe(true);
+    const end = await raw("path=clip.mp4", `bytes=${film.length - 10}-${film.length + 50}`);
+    expect([end.headers.get("content-range"), (await end.bytes()).length]).toEqual([`bytes ${film.length - 10}-${film.length - 1}/${film.length}`, 10]);
+    expect((await raw("path=clip.mp4", `bytes=${film.length}-`)).status).toBe(416);
+    // Saved: all of it, whatever part was asked for, and never as something a browser opens.
+    for (const [q, want] of [["path=clip.mp4&save", film], ["path=data.bin", new Uint8Array([1, 0, 2, 0, 3])], ["path=src/a.ts", new TextEncoder().encode("one\n")], ["path=empty", new Uint8Array(0)]] as const) {
+      const r = await raw(q, "bytes=0-");
+      if (q === "path=data.bin") { expect(r.status).toBe(206); continue; }
+      expect([r.status, r.headers.get("content-type"), r.headers.get("content-disposition")!.startsWith("attachment; filename*=UTF-8''"), r.headers.get("content-security-policy")]).toEqual([200, "application/octet-stream", true, "default-src 'none'; sandbox"]);
+      expect(Buffer.from(await r.bytes()).equals(Buffer.from(want))).toBe(true);
+    }
+    expect(s.app.carry.now).toEqual({ bytes: 0, files: 0 });
+    for (const [q, status] of [["path=nope", 409], ["path=../x", 409], ["", 400]] as const) expect((await raw(q)).status).toBe(status);
+    expect((await raw("path=clip.mp4", undefined, s.person("Bob"))).status).toBe(404);
+    // Whoever stops in the middle leaves nothing behind.
+    const half = (await raw("path=clip.mp4&save")).body!.getReader();
+    await half.read();
+    await half.cancel();
+    await until(() => s.app.carry.now.files === 0 && s.app.carry.now.bytes === 0);
+  });
+
+  test("a file that changes while it's saved breaks off, and an older package can't", async () => {
+    const { ada, pi, id } = await setup();
+    const film = new Uint8Array(20 << 20).fill(1);
+    pi.file("big.bin", film);
+    const r = (await ada.raw(`/api/remote/${id}/raw?path=big.bin`)).body!.getReader();
+    await r.read();
+    pi.file("big.bin", new Uint8Array(20 << 20).fill(2));
+    let got = 0;
+    expect(await (async () => { try { for (let x; !(x = await r.read()).done; ) got += x.value.length; return "whole"; } catch { return "broke off"; } })()).toBe("broke off");
+    expect(got).toBeLessThan(film.length);
+    const old = await setup({ can: ["name", "browse", "tree"] });
+    const no = await old.ada.raw(`/api/remote/${old.id}/raw?path=p.png`);
+    expect([no.status, ((await no.json()) as Json).error.message]).toEqual([409, expect.stringContaining("update HIC on Fake PC")]);
+  });
+
   test("are only for the owner, and only the owner's key brings a picture, once", async () => {
     const { s, ada, pi, id, get } = await setup({}, { answerMs: 200, filesMs: 200 });
     const bob = s.person("Bob");
@@ -1468,7 +1522,7 @@ describe("files for pi", () => {
     const bob = s.person("Bob");
     const page = await ada.page(rowOf(pi));
     await until(() => page.of("replies").length);
-    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true, browse: true, interrupt: true, agents: true, steer: true, ready: true, jobs: true });
+    expect(page.of("replies")[0]).toEqual({ allowed: true, files: true, browse: true, interrupt: true, agents: true, steer: true, ready: true, jobs: true, parts: true });
     const r = await send(ada, form("look", new File([PNG], "a.png", { type: "image/png" }), new File(["hello"], "../n\u202eotes.md", { type: "text/markdown" }), new File(["x"], "fake.png", { type: "image/png" })));
     expect([r.status, r.body]).toEqual([200, { ok: true }]);
     expect(pi.files.map((f) => [f.name, f.type, f.size])).toEqual([["a.png", "image/png", 15], ["notes.md", "text/markdown", 5], ["fake.png", "application/octet-stream", 1]]);

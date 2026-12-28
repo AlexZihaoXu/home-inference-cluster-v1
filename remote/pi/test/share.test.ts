@@ -110,7 +110,7 @@ test("shared for the person whose key it is, and what they do from HIC gets into
   expect(did.at(-1)).toBe("send a bred[2J2J\tc\nde");
   expect(await answer({ t: "answer", id: "6z", item: "q", text: "\u001b[2Jorders\u0007" })).toMatchObject({ ok: true });
   expect(did.at(-1)).toBe('answer q {"text":"orders"}');
-  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands", "files", "browse", "tree", "interrupt", "server"], 0]);
+  expect([hello.can, hello.running]).toEqual([["name", "programs", "commands", "files", "browse", "parts", "tree", "interrupt", "server"], 0]);
   expect(await answer({ t: "send", id: "c1", text: "/compact\u001b[2J" })).toEqual({ t: "ack", id: "c1", ok: true, ran: true });
   expect(did.at(-1)).toBe("run /compact");
   expect(await answer({ t: "send", id: "c2", text: "/settings" })).toMatchObject({ ok: false, why: "inpi" });
@@ -411,6 +411,11 @@ test("the folder's files: looked at over the connection, and a picture is brough
   expect(await answer({ t: "give", id: "g2", to: "place2", path: "a.txt" })).toMatchObject({ ok: false, why: "other" });
   expect(await answer({ t: "give", id: "g3", to: "place3", path: "../x" })).toMatchObject({ ok: false, why: "outside" });
   expect(await answer({ t: "give", id: "g4", to: "../x", path: "p.png" })).toMatchObject({ ok: false, why: "failed" });
+  // Any file, in parts.
+  expect(await answer({ t: "give", id: "p1", to: "part1", path: "a.txt", from: 0, most: 100, load: "x" })).toEqual({ t: "ack", id: "p1", ok: true, part: { n: 17, type: "text/plain", v: expect.any(String), last: true } });
+  expect(new TextDecoder().decode(server.given.get("part1"))).toBe("one\nkey [hidden]\n");
+  expect(await answer({ t: "give", id: "p2", to: "part2", path: "p.png", from: 4, most: 1, load: "x" })).toMatchObject({ ok: true, part: { n: 1, size: 6, last: false } });
+  expect(await answer({ t: "give", id: "p3", to: "part3", path: "../x", from: 0, most: 1 })).toMatchObject({ ok: false, why: "outside" });
   // Of the conversation: this message has none.
   expect(await answer({ t: "give", id: "g5", to: "place5", item: "u1", n: 0 })).toMatchObject({ ok: false, why: "missing" });
   expect(await answer({ t: "give", id: "g6", to: "place6", item: 7, n: -1 })).toMatchObject({ ok: false, why: "missing" });

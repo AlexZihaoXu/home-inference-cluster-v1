@@ -39,7 +39,7 @@ const KEEP_MS = 60_000;
 type No = "key" | "version" | "limit" | "busy" | "off";
 type Gone = "lost" | "off" | "closed" | "new" | "removed";
 /** What became of a command. "lost": the connection broke off, "late": no answer. */
-export type Outcome = { ok: boolean; why?: string; /** It was a slash command, which pi did itself. */ ran?: boolean; /** What a search found. */ found?: check.Found } | "lost" | "late" | "many";
+export type Outcome = { ok: boolean; why?: string; /** It was a slash command, which pi did itself. */ ran?: boolean; /** What a search found. */ found?: check.Found; /** About a piece of a file that it brought. */ part?: check.Part } | "lost" | "late" | "many";
 
 export interface HubDeps {
   rows: RemoteRows;
@@ -342,7 +342,7 @@ export class Hub {
   }
 
   /** What can be sent to it. */
-  private replies = (room: Room) => ({ allowed: room.allowed, files: room.can.includes("files"), browse: room.can.includes("browse"), interrupt: room.can.includes("interrupt"), agents: room.can.includes("agents") || undefined, steer: room.can.includes("steer") || undefined, ready: room.can.includes("ready") || undefined, jobs: room.can.includes("jobs") || undefined });
+  private replies = (room: Room) => ({ allowed: room.allowed, files: room.can.includes("files"), browse: room.can.includes("browse"), parts: room.can.includes("parts") || undefined, interrupt: room.can.includes("interrupt"), agents: room.can.includes("agents") || undefined, steer: room.can.includes("steer") || undefined, ready: room.can.includes("ready") || undefined, jobs: room.can.includes("jobs") || undefined });
 
   // ---- what pi says ----
 
@@ -399,7 +399,7 @@ export class Hub {
         return id !== undefined && typeof m.text === "string" ? this.toFollowers(room, sse("add", { id, text: m.text })) : undefined;
       }
       case "ack":
-        if (typeof m.id === "string") room.commands.get(m.id)?.({ ok: m.ok === true, why: check.line(m.why, 300), ran: m.ran === true, found: check.found(m) });
+        if (typeof m.id === "string") room.commands.get(m.id)?.({ ok: m.ok === true, why: check.line(m.why, 300), ran: m.ran === true, found: check.found(m), part: check.part(m.part) });
         return;
       case "bye":
         return this.end(c, m.why === "off" || m.why === "new" ? m.why : "closed");
@@ -681,7 +681,7 @@ export class Hub {
   onlyThere = (row: RemoteRow, item: string) => this.rooms.get(row.id)?.there.has(item) === true;
   allows = (row: RemoteRow) => this.rooms.get(row.id)?.allowed === true;
 
-  can = (row: RemoteRow, what: "name" | "programs" | "files" | "browse" | "tree" | "interrupt" | "agents" | "steer" | "ready" | "jobs") => this.rooms.get(row.id)?.can.includes(what) === true;
+  can = (row: RemoteRow, what: "name" | "programs" | "files" | "browse" | "parts" | "tree" | "interrupt" | "agents" | "steer" | "ready" | "jobs") => this.rooms.get(row.id)?.can.includes(what) === true;
 
   /** Removes rows of one person, live or not. */
   remove(user: string, rows: readonly RemoteRow[]) {

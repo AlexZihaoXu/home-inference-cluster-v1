@@ -41,7 +41,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0, `/reload` since 1.27.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [subagents](#helpers), `steer` when those at work can be [written to](#tell), `ready` since 1.25.0 when those that are done can be too, and one can be interrupted, `server` since 1.19.0 where there is a line to show [how the server is doing](#server), `jobs` since 1.23.0 with the extra for [scheduled jobs](scheduled-jobs.md).
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0, `/reload` since 1.27.0), `files` since 1.8.0, `browse` since 1.9.0, `parts` since 1.30.0 (any file, [piece by piece](#parts)), `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [subagents](#helpers), `steer` when those at work can be [written to](#tell), `ready` since 1.25.0 when those that are done can be too, and one can be interrupted, `server` since 1.19.0 where there is a line to show [how the server is doing](#server), `jobs` since 1.23.0 with the extra for [scheduled jobs](scheduled-jobs.md).
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -62,7 +62,7 @@ pi says:
 | `todos` | `list [{text, now, state, why}]`, `state: "open" \| "now" \| "blocked" \| "done"` | the [to-do list](#to-do-list) that the model keeps, all of it, since 1.20.0: when a page opens (also an empty one), and on each change. `now`: the item in other words, for while it's at it. `blocked` since 1.27.0, with `why`: what it waits for |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
 | `agent` | `to`, `id`, `items[]`, `cut`, `gone`, `tree[]`, `treeCut` | what a subagent did, the answer to `look`: all of it each time. `tree` only of a [workflow](#workflows) |
-| `file` | `to`, and `folder`, `text`, `picture` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
+| `file` | `to`, and `folder`, `text`, `picture`, `media` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
 | `tree` | `to`, `folders [{path, fresh, list, gone, more, none}]` | what is in the open folders of a tree, then what changes ([below](#tree)) |
 | `replies` | `allowed: boolean` | the package is always `true`; before 1.1.0 it was `false` until a code was typed |
 | `ack` | `id`, `ok`, `ran` (it was a slash command), `hits` and `more` (for `find`), `why: "permission" \| "answered" \| "empty" \| "long" \| "there" \| "unknown" \| "stays" \| "files" \| "disk" \| "plain" \| "over" \| "many" \| "full"` | what became of a command; the server has the words for people |
@@ -86,7 +86,7 @@ The server says:
 | `look` | `id`, `path` | a page opened a file or folder ("" is the session's own); `unlook` ends it. Only if `can` has `browse`, as `give` |
 | `tree` | `id`, `open [path]` | these folders are open in a page's tree now, besides the session's own; again with the same `id` when others are. `unlook` ends it. Only if `can` has `tree`, as `find` |
 | `find` | `id`, `words` | files by a part of their name; `unlook` calls it off, and then there is no `ack` |
-| `give` | `id`, `to`, and `path` or `item` and `n` | bring a picture of the folder, or the nth of an item, to `POST /v1/remote/files/TO` |
+| `give` | `id`, `to`, and `path` or `item` and `n` | bring a picture of the folder, or the nth of an item, to `POST /v1/remote/files/TO`. With `path`, `from`, `most` and `load`: [a piece of any file](#parts). Only if `can` has `parts` |
 | `end` | `id`, `program` | stop that command, subagent, or workflow with all its subagents; or remove that scheduled job (`j1`), with the run that is at work. The `ack` comes when it has ended |
 | `tell` | `id`, `program`, `text`, `interrupt` | a [message for a subagent](#tell), also one of a workflow, by its id. The `ack` comes at once. Only if `can` has `steer`. With `interrupt: true` and no `text` it ends the step that one is at, for what waits there; only if `can` has `ready` |
 | `restarting` | | the server stops in a moment and is back soon ([below](#when-hic-is-away)), since 1.28.0. pi waits with its next request, and tries to connect again every 3 s at most. An older package passes over it |
@@ -209,7 +209,8 @@ so there are no circles. `treeCut`: something was left out for its size.
 **Files of the session's folder** can be looked at, never changed. A path is relative to that folder; whatever leads out of it, also over a link, is `none` with `outside`. What is open follows the disk, which is asked once a
 second. `folder {list [{name, dir, size}], more}`: folders first, at most 1,000 entries. `text {from, del, add, size, fresh, whole, cut}` is a change to what the page has: at `from` take out `del` characters and put in `add`;
 `fresh` begins with nothing, `whole` says that it's all there now. Texts come in pieces of 64 KB up to 1 MB (`cut`: the file goes on). `picture {size, v}`: the page fetches it, again when `v` is another one.
-`none {why, size}`: `missing`, `outside`, `secret`, `denied`, `large`, `other` (neither text nor a picture), `failed`. Files that are there to hold secrets (`.env`, `*.pem`, what is in `.ssh` …) aren't shown; in others
+`media {size, v, type}`: a video or a sound, known by its first bytes, which the page plays.
+`none {why, size}`: `missing`, `outside`, `secret`, `denied`, `large`, `other` (nothing that can be shown), `failed`. Files that are there to hold secrets (`.env`, `*.pem`, what is in `.ssh` …) aren't shown; in others
 secrets are hidden as everywhere. Looks at files, commands and subagents count together, at most 8. Of a link that leads out a list has only the name. A size is as it was when the folder last changed.
 
 <a id="tree"></a>
@@ -237,6 +238,16 @@ or as a list, and `Find.tsx` the search at the bottom. How things are shown and 
 
 **Pictures** (PNG, JPEG, GIF, WebP, AVIF, at most 20 MB) of the folder, and those of the conversation: what was sent in a message or what a tool gave the model, exactly as the model got it, wherever it was from. The page asks
 for one, the server tells pi a place, pi brings it with its key, and the page has it: in memory only, checked by its first bytes on both sides, and gone at once.
+
+<a id="parts"></a>
+**Any file can be saved, and videos and sounds play** (`GET /api/remote/ID/raw?path=…`, with `&save` to save it). The server asks pi for one piece after the other, of at most 4 MB: `give {id, to, path, from, most, load}`. pi brings the bytes to
+`TO` as it does a picture, then says `ack {ok, part: {n, size, v, last, type}}`: how many there were, how long the file is, which state of it, whether that was the end, and what plays (`type`, only for videos and sounds). So a file may be of any
+size, and only one or two pieces are ever in the server's memory, none on its disk. A player asks for parts (`Range`) and gets one piece each time, so it can jump. If the file changes under way (`v`), a download breaks off, as it would be half
+the one and half the other. Whoever signs out, or whose session goes offline, gets no more pieces.
+- **Files that are there to hold secrets** aren't given, as they aren't shown. In a text the secrets that are found are replaced by `[hidden]`, and every other byte stays as it is. pi keeps the state of such a text under `load`, a word of the
+  server's for one download, and its length is only known at the end (no `size`). In other files (a program, a zip) nothing is looked for.
+- **The player** is Video.js 10 (`web/ui/src/files/Player.tsx`), for a chat's files too, and is only loaded when there's something to play. What plays depends on the browser: if it can't, the page says so and offers the download.
+- **A package before 1.30.0** has none of it. The page offers no download then for what it can't show, and says that an update is needed.
 
 **Limits:** a message 256 KB; what the owner sends 64,000 characters; 10 live sessions a person; about 1 MB/s and 100 messages/s
 each, with more in short bursts (snapshots that were asked for don't count); a snapshot 3 MB, the newest items (`more`: earlier

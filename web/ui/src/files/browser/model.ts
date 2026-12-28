@@ -2,7 +2,7 @@
 
 import type { FileInfo, UploadView } from "@/lib/api";
 import { shorten } from "@/remote/finder";
-import { aboutUpload, fileSize, labelOf, linesLabel, nameOf, under } from "../model";
+import { aboutUpload, fileSize, labelOf, linesLabel, nameOf, playsAs, under } from "../model";
 import { folderOf, UPLOADS } from "../tree";
 
 /** One thing in a folder, wherever that is. */
@@ -97,7 +97,7 @@ function fileItem(f: FileInfo): Item {
   return {
     key: u?.id ?? f.history[0]?.id ?? f.id, path: f.path, name: f.title || nameOf(f.path), folder: false, kind: u?.label ?? labelOf(f.path), date: f.at, size: f.size, upload: u,
     line: u && !f.lines ? fileSize(f.size) : linesLabel(f.lines), about: `${u ? aboutUpload(f) : `${under(f.path, f.title)}, ${linesLabel(f.lines)}`}${version}`,
-    picture: u?.way === "picture" ? `/api/attachments/${u.id}` : undefined,
+    picture: u?.way === "picture" ? `/api/attachments/${u.id}` : u && playsAs(f.path, u) === "picture" ? `/api/attachments/${u.id}?show` : undefined,
   };
 }
 

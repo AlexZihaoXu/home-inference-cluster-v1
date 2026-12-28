@@ -24,6 +24,8 @@ export interface Live {
   files: boolean;
   /** The files of its folder and the pictures of the conversation can be seen; null: not known yet. */
   browse: boolean | null;
+  /** Any file of its folder can be saved, and videos and sounds played. */
+  parts: boolean;
   /** Whether it can be interrupted for a message that waits. */
   interrupt: boolean;
   /** The commands in the background; null: not known. */
@@ -53,7 +55,7 @@ export interface Live {
 }
 
 export const EMPTY: Live = {
-  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, server: null, replies: null, files: false, browse: null, interrupt: false, programs: null, helpers: null, asks: new Set(), jobs: null, agents: false, steer: false, ready: false, commands: null, waits: [], todos: [], gone: null, snaps: 0, coming: null,
+  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, server: null, replies: null, files: false, browse: null, parts: false, interrupt: false, programs: null, helpers: null, asks: new Set(), jobs: null, agents: false, steer: false, ready: false, commands: null, waits: [], todos: [], gone: null, snaps: 0, coming: null,
 };
 
 /** The same one while the same are in it, so that no step is drawn again. */
@@ -179,7 +181,7 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
         return;
       }
       case "replies":
-        s = { ...s, replies: e.allowed, files: e.files === true, browse: e.browse === true, interrupt: e.interrupt === true, agents: e.agents === true, steer: e.steer === true, ready: e.ready === true, helpers: e.agents === true ? s.helpers : null, jobs: e.jobs === true ? s.jobs : null };
+        s = { ...s, replies: e.allowed, files: e.files === true, browse: e.browse === true, parts: e.parts === true, interrupt: e.interrupt === true, agents: e.agents === true, steer: e.steer === true, ready: e.ready === true, helpers: e.agents === true ? s.helpers : null, jobs: e.jobs === true ? s.jobs : null };
         return;
       case "gone":
         s = { ...s, gone: e.why ?? "lost", coming: null, waits: [], server: null };

@@ -9,7 +9,9 @@ import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, DownloadIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CodeText, CopyTool, Drawing, type FileViewProps, Fits, OldBar, ToList, Tool, VersionMenu, ViewSwitch } from "./FileView";
-import { aboutUpload, kindOf, nameOf } from "./model";
+import { MediaView } from "./MediaView";
+import { aboutUpload, kindOf, nameOf, playsAs } from "./model";
+import { saveFrom } from "./text";
 import { columnsOf, hasHeading, narrowHex, numberColumns, rowsOf } from "./table";
 import "./files.css";
 
@@ -32,7 +34,8 @@ export function UploadPanel({ file, target, compact, busy, onTarget, onRestore, 
   const [sheet, setSheet] = useState(1);
   const [code, setCode] = useState(false);
   const asked = useRef(0);
-  const picture = u.way === "picture";
+  const plays = playsAs(path, u);
+  const picture = u.way === "picture" || plays === "picture";
   const start = u.unit === "sheet" ? sheet : 0;
   const load = useCallback(async (next: UploadPart["next"], more: boolean) => {
     const n = ++asked.current;
@@ -49,8 +52,8 @@ export function UploadPanel({ file, target, compact, busy, onTarget, onRestore, 
   }, [u.id]);
   const again = useCallback(() => void load(start ? { part: start } : null, false), [load, start]);
   useEffect(() => {
-    if (!picture) again();
-  }, [again, picture]);
+    if (!picture && !plays) again();
+  }, [again, picture, plays]);
 
   const name = nameOf(file.path);
   const last = parts[parts.length - 1];
@@ -60,12 +63,7 @@ export function UploadPanel({ file, target, compact, busy, onTarget, onRestore, 
     : u.way !== "text" ? null : kind === "table" ? "table" : whole && kind === "document" ? "document" : whole && kind === "drawing" ? "drawing" : null;
   // Parts of one long line go on where the one before ended, rows of a sheet under the same letters; others begin a new line.
   const text = parts.map((p, i) => (i > 0 && !parts[i - 1]!.next?.position ? "\n" : "") + (i > 0 && u.unit === "sheet" ? p.text.slice(p.text.indexOf("\n") + 1) : p.text)).join("");
-  const save = () => {
-    const a = document.createElement("a");
-    a.href = `/api/attachments/${u.id}?save`;
-    a.download = name;
-    a.click();
-  };
+  const save = () => saveFrom(`/api/attachments/${u.id}?save`, name);
   const viewSwitch = nice && nice !== "sheet" && <ViewSwitch code={code} disabled={false} compact={compact} onCode={setCode} />;
   const shown = parts.length > 1 ? last!.note.replace(/([Ll]ine|[Pp]age|[Rr]ow|[Ss]lide|[Cc]hapter)s? [\d,]+(?: to)? /, (_, w: string) => `${w}s 1 to `).replace(/ to of /, " to ") : last?.note;
   const showing = code ? null : nice;
@@ -90,7 +88,8 @@ export function UploadPanel({ file, target, compact, busy, onTarget, onRestore, 
       )}
       {u.sheets && u.sheets.length > 1 && <Sheets names={u.sheets} at={sheet} onPick={(n) => { setParts([]); setSheet(n); }} />}
       <div className="file-body">
-        {picture ? <div className="file-drawing !bg-transparent"><img src={`/api/attachments/${u.id}`} alt={name} onLoad={(e) => sharpen(e.currentTarget, null)} /></div>
+        {picture ? <div className="file-drawing !bg-transparent"><img src={`/api/attachments/${u.id}${plays ? "?show" : ""}`} alt={name} onLoad={(e) => sharpen(e.currentTarget, null)} /></div>
+          : plays === "video" || plays === "audio" ? <MediaView key={u.id} src={`/api/attachments/${u.id}?show`} name={name} media={plays} onSave={save} />
           : showing === "looks" ? <Looks u={u} name={name} />
           : error && !parts.length ? (
             <div className="file-note">

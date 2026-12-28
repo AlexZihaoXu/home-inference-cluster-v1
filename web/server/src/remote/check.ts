@@ -2,6 +2,7 @@
 // lying: only fields that are known go on, each with its type and length, and only http(s) addresses. All texts stay texts: the
 // page never takes one for HTML.
 
+import { isMedia } from "../files/kind.ts";
 import { FILES, HELPERS, JOBS, MAX_HITS, TREE } from "./limits.ts";
 import type { Device, Session } from "./rows.ts";
 
@@ -230,7 +231,7 @@ const isName = (v: unknown): v is string => typeof v === "string" && v !== "" &&
 const entries = (v: readonly unknown[]) => v.slice(0, 1000).flatMap((e) => (isObject(e) && isName(e.name) ? [{ name: e.name, dir: e.dir === true || undefined, size: number(e.size) }] : []));
 
 const NONE = ["missing", "outside", "secret", "denied", "large", "other", "failed"] as const;
-/** What pi says of a file or a folder that a page looks at: a list, a change of a text, a picture that can be fetched, or why
+/** What pi says of a file or a folder that a page looks at: a list, a change of a text, a picture, a video or a sound that can be fetched, or why
  * there is nothing. Null: none of these. */
 export function file(m: Json): Json | null {
   if (isObject(m.folder) && Array.isArray(m.folder.list)) {
@@ -242,7 +243,19 @@ export function file(m: Json): Json | null {
     return { text: { from: number(from) ?? 0, del: number(del) ?? 0, add: text(add) ?? "", size: number(size) ?? 0, fresh: fresh === true || undefined, whole: whole === true || undefined, cut: cut === true || undefined } };
   }
   if (isObject(m.picture)) return { picture: { size: number(m.picture.size) ?? 0, v: line(m.picture.v, 80) ?? "" } };
+  if (isObject(m.media) && media(m.media.type)) return { media: { size: number(m.media.size) ?? 0, v: line(m.media.v, 80) ?? "", type: media(m.media.type) } };
   return isObject(m.none) ? { none: { why: oneOf(m.none.why, NONE) ?? "failed", size: number(m.none.size) } } : null;
+}
+
+/** What a browser may be able to play, as pi names it (remote/pi/hic-core/src/browse.ts); what plays never opens as a page. */
+const media = (v: unknown) => (typeof v === "string" && isMedia(v) ? v : undefined);
+/** A piece of a file: how long it is, and of what. Without `size` the file is as long as it turns out to be. */
+export interface Part { n: number; v: string; last: boolean; size?: number; media?: string }
+export function part(v: unknown): Part | undefined {
+  if (!isObject(v)) return undefined;
+  const whole = (x: unknown) => (Number.isSafeInteger(x) && (x as number) >= 0 ? (x as number) : undefined);
+  const n = whole(v.n);
+  return n === undefined ? undefined : { n, v: line(v.v, 80) ?? "", last: v.last === true, size: whole(v.size), media: media(v.type) };
 }
 
 /** What is in the open folders of a tree, or what changed there; only of those that `open` knows. Null: nothing. */

@@ -47,6 +47,14 @@ export function useText(id: string | null, load: () => Promise<{ content: string
   return { loaded: id !== null && have !== undefined ? { id, text: have } : loaded, error, retry: () => setTries((n) => n + 1) };
 }
 
+/** Saves what is at an address of ours. */
+export function saveFrom(href: string, name: string) {
+  const a = Object.assign(document.createElement("a"), { href, download: name, hidden: true });
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
 /** Saves a text on the reader's device. Made here from the text, and never as something a browser would run. A page that
  * uses Three.js gets the library inside, so it also works there. */
 export async function saveFile(name: string, text: string) {

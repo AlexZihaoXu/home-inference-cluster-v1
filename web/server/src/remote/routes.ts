@@ -5,8 +5,9 @@ import { type Call, HttpError, json, type Me, readJson, type Route, signedIn, wi
 import { ApiError } from "../outside/errors.ts";
 import { RateLimit } from "../shares/limit.ts";
 import { newId } from "../db.ts";
-import { id as idOf, isPath, sessionName } from "./check.ts";
+import { id as idOf, isPath, type Part, sessionName } from "./check.ts";
 import { type Attached, type Carry, pictureType } from "./carry.ts";
+import { saveAs } from "../range.ts";
 import type { Hub, Outcome, Seen } from "./hub.ts";
 import { FILES, MAX_LIVE, MAX_SEND, MAX_WORDS, OPEN } from "./limits.ts";
 import type { Outbox } from "./outbox.ts";
@@ -15,6 +16,8 @@ import { deviceId, type RemoteRow, type RemoteRows } from "./rows.ts";
 /** Where pi opens its WebSocket. */
 export const REMOTE_PATH = "/v1/remote";
 const MAX_BODY = 512 * 1024;
+/** Of a file that is saved or played; pi gives no more at once. */
+const PIECE = 4 * 1024 * 1024;
 
 const OFFLINE = "This session isn't connected right now.";
 /** Why pi refused. Only these are known: what a computer writes there isn't shown as ours. */
@@ -244,6 +247,74 @@ export function remoteRoutes({ hub, carry, rows, clock, follow }: RemoteDeps): R
       } finally {
         place.drop();
       }
+    }),
+
+    // Any file of the folder, to save it or to play it. It comes from pi in pieces, and only one or two of them are ever here.
+    signedIn("GET", "/api/remote/:id/raw", async (c, me) => {
+      own(c, me);
+      const path = pathOf(c), name = path.split("/").pop() || "file";
+      const asked = c.req.headers.get("range"), first = /^bytes=(\d{1,15})-(\d{0,15})$/.exec(asked?.trim() ?? "");
+      const load = newId();
+      const piece = async (from: number, most: number): Promise<{ part: Part; bytes: Uint8Array<ArrayBuffer> }> => {
+        // (Looked at anew for each piece: a long download shouldn't outlive the session of whoever began it.)
+        me.check();
+        const row = own(c, me);
+        if (!hub.isLive(row)) throw new HttpError(409, OFFLINE);
+        mayBrowse(row);
+        if (!hub.can(row, "parts")) throw new HttpError(409, `To download or play files from here, update HIC on ${row.device_name}: run the command in Settings > API keys there again, then type /reload in pi.`);
+        const place = carry.expect(me.user.id);
+        try {
+          const o = await hub.command(row, { t: "give", path, from, most, load, to: place.id });
+          answer(o);
+          me.check();
+          const part = typeof o === "object" ? o.part : undefined, bytes = part?.n === 0 ? new Uint8Array(0) : place.bytes();
+          if (!part || !bytes || bytes.length !== part.n) throw new HttpError(409, WHY.failed!);
+          return { part, bytes };
+        } finally {
+          place.drop();
+        }
+      };
+      const about = { "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; sandbox" };
+      const save = c.url.searchParams.has("save");
+      const shown = (p: Part) => ({ ...about, "Content-Type": p.media && !save ? p.media : "application/octet-stream", "Content-Disposition": p.media && !save ? "inline" : saveAs(name) });
+
+      // A part: at most one piece. A player asks for the next one when it needs it.
+      if (first && !save) {
+        const from = Number(first[1]), most = Math.min(PIECE, first[2] ? Number(first[2]) - from + 1 : PIECE);
+        if (most > 0) {
+          const { part, bytes } = await piece(from, most);
+          if (part.size !== undefined) {
+            if (!bytes.length) return new Response(null, { status: 416, headers: { ...about, "Content-Range": `bytes */${part.size}` } });
+            return new Response(bytes, { status: 206, headers: { ...shown(part), "Accept-Ranges": "bytes", "Content-Range": `bytes ${from}-${from + bytes.length - 1}/${part.size}` } });
+          }
+          // (A text has no size before its end: it goes as a whole.)
+        }
+      }
+      let at = await piece(0, PIECE), sent = 0;
+      const { part: begin } = at;
+      let gone = false;
+      const over = follow(me, () => (gone = true));
+      c.server.timeout(c.req, 0);
+      const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          try {
+            if (sent) at = await piece(sent, PIECE);
+            // What was half sent isn't mixed with what it became.
+            if (gone || at.part.v !== begin.v) throw new Error("changed");
+            sent += at.bytes.length;
+            if (at.bytes.length) controller.enqueue(at.bytes);
+            if (at.part.last || !at.bytes.length) {
+              over();
+              controller.close();
+            }
+          } catch {
+            over();
+            controller.error(new Error("broke off"));
+          }
+        },
+        cancel: over,
+      }, { highWaterMark: 1 });
+      return new Response(body, { headers: { ...shown(begin), ...(begin.size === undefined ? {} : { ...(save ? {} : { "Accept-Ranges": "bytes" }), "Content-Length": String(begin.size) }) } });
     }),
 
     post("tree", async (c, me) => {

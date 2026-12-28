@@ -16,10 +16,11 @@ import type { Config } from "./config.ts";
 import { addressOf, connectScript } from "./connect/scripts.ts";
 import { newId, Store, type AttachmentRow, type ChatRow, type MessageRow } from "./db.ts";
 import { about, filesIntro } from "./files/intro.ts";
-import { extOf } from "./files/kind.ts";
+import { extOf, shownType } from "./files/kind.ts";
 import { freePath, UPLOADS, uploadName } from "./files/paths.ts";
 import { partText, readCells, readParts } from "./files/parts.ts";
 import { readHex, readText } from "./files/reading.ts";
+import { rangeOf, saveAs } from "./range.ts";
 import { fileNote, Files, type Upload } from "./files/state.ts";
 import { type Delta, delta, sum } from "./files/delta.ts";
 import { ArtifactFeed } from "./artifacts/feed.ts";
@@ -149,6 +150,9 @@ function stopReasonOf(usage: string | null): string | null {
     return null;
   }
 }
+
+/** A part of an uploaded file that goes at once, however much was asked for: a player asks again. */
+const PLAYED = 4 * 1024 * 1024;
 
 /** `google`: what the page with Google's button needs on top (signInCsp). */
 const csp = (google?: { script: string; connect: string; frame: string }) => [
@@ -1007,21 +1011,30 @@ export function createApp(
     return new Response(null, { status: 204, headers: { "Cache-Control": cache, Vary: "Cookie" } });
   }
 
-  /** An image, to be shown; anything else only to be saved: a file that someone uploaded never opens as a page of ours. */
-  function attachment(req: Request, id: string, me: Me, save: boolean): Response {
+  /** An image, to be shown; anything else only to be saved: a file that someone uploaded never opens as a page of ours. `show`:
+   * what its first bytes say that a browser shows or plays, such as a GIF or a video, as that. */
+  async function attachment(req: Request, id: string, me: Me, how: { save: boolean; show: boolean }): Promise<Response> {
     const a = store.getAttachment(id, me.user.id);
     if (!a) return fail(404, "not found");
+    const file = Bun.file(join(filesDir, a.file));
+    const type = how.show && !how.save ? shownType(await file.slice(0, 64).bytes().catch(() => new Uint8Array(0))) : null;
     // An image never changes, but the browser has to ask each time: whoever is signed in then may not see it.
-    const cache = { "Cache-Control": "private, no-cache", ETag: `"${a.id}"` };
+    const cache = { "Cache-Control": "private, no-cache", ETag: `"${a.id}${type ? "-shown" : ""}"` };
     if (req.headers.get("if-none-match") === cache.ETag) return new Response(null, { status: 304, headers: cache });
-    return new Response(Bun.file(join(filesDir, a.file)), {
-      headers: {
-        "Content-Type": a.mime,
-        ...cache,
-        "Content-Disposition": isImage(a) && !save ? "inline" : `attachment; filename*=UTF-8''${encodeURIComponent((a.name ?? `picture.${extOf(a.file)}`).split("/").pop()!).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
-        "Content-Security-Policy": "default-src 'none'; sandbox",
-      },
-    });
+    const headers = {
+      "Content-Type": type ?? a.mime,
+      ...cache,
+      "Accept-Ranges": "bytes",
+      "Content-Disposition": type || (isImage(a) && !how.save) ? "inline" : saveAs((a.name ?? `picture.${extOf(a.file)}`).split("/").pop()!),
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+    };
+    const ifRange = req.headers.get("if-range");
+    const range = ifRange && ifRange !== cache.ETag ? "all" : rangeOf(req.headers.get("range"), file.size);
+    if (range === "none") return new Response(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${file.size}` } });
+    if (range === "all") return new Response(file, { headers });
+    // As bytes: a file with a range of ours would be cut once more by Bun.
+    const to = how.save ? range.to : Math.min(range.to, range.from + PLAYED - 1);
+    return new Response(await file.slice(range.from, to + 1).bytes(), { status: 206, headers: { ...headers, "Content-Range": `bytes ${range.from}-${to}/${file.size}` } });
   }
 
   /** The pictures of one <photos> tag in a reply: waits for them, some seconds at most. */
@@ -1252,7 +1265,7 @@ export function createApp(
     signedIn("GET", "/api/site-icon", (c, me) => siteIcon(c.url.searchParams.get("host") ?? "", me)),
     signedIn("POST", "/api/attachments", (c, me) => upload(c.req, me), true),
     signedIn("POST", "/api/uploads", (c, me) => uploadFile(c.req, c.url.searchParams.get("name") ?? "", me), true),
-    signedIn("GET", "/api/attachments/:id", (c, me) => attachment(c.req, c.params.id!, me, c.url.searchParams.has("save"))),
+    signedIn("GET", "/api/attachments/:id", (c, me) => attachment(c.req, c.params.id!, me, { save: c.url.searchParams.has("save"), show: c.url.searchParams.has("show") })),
     signedIn("GET", "/api/attachments/:id/part", (c, me) => uploadPart(c.params.id!, c.url.searchParams, me)),
     signedIn("GET", "/api/attachments/:id/looks/:n", (c, me) => uploadLook(c.params.id!, c.params.n!, me)),
     // One that isn't sent yet.

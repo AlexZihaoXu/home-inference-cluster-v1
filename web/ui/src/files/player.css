@@ -1,0 +1,17 @@
+/* A video or a sound in a file panel. The player's own looks come with it (@videojs/react); here only its place and our colors. */
+.player { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; animation: file-in 200ms backwards; }
+.file-view[data-compact] .player { padding: 12px 12px calc(12px + var(--home)); }
+.player-room { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; container-type: size; }
+.player .video-skin { --media-border-radius: var(--radius-xl); }
+.player .video-skin:not(:fullscreen) { width: min(100cqw, 100cqh * var(--shape)); height: min(100cqh, 100cqw / var(--shape)); }
+.player .audio-skin {
+  width: 100%; --media-background: var(--card); --media-foreground: var(--foreground); --media-controls: var(--muted); --media-controls-foreground: var(--foreground);
+  --media-popover: var(--popover); --media-popover-foreground: var(--foreground); --media-primary: var(--foreground); --media-primary-foreground: var(--background);
+  --media-accent: color-mix(in srgb, var(--foreground) 9%, transparent); --media-accent-foreground: var(--foreground); --media-muted: color-mix(in srgb, var(--foreground) 16%, transparent);
+  --media-muted-foreground: var(--muted-foreground); --media-border: var(--border); --media-ring: var(--ring); --media-shadow-surface: 0 0 0 1px var(--border); --media-shadow-surface-inset: none; --media-shadow-current-color: transparent;
+}
+.player-audio { flex-direction: column; gap: 18px; max-width: 520px; margin-inline: auto; }
+.player-sign { display: grid; place-items: center; width: 96px; height: 96px; border-radius: 24px; background: var(--muted); color: var(--muted-foreground); }
+.player-sign svg { width: 40px; height: 40px; }
+.player-name { max-width: 100%; overflow: hidden; font-size: var(--fs-15); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .player { animation: none; } }

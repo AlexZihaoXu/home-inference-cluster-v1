@@ -15,13 +15,14 @@ import { FileGlyph } from "@/files/FileIcon";
 import { closeMenu } from "@/files/FileMenu";
 import { Tool } from "@/files/FileView";
 import { fileSize, nameOf } from "@/files/model";
+import { saveFrom } from "@/files/text";
 import { still, useGlide } from "@/files/use-glide";
 import { useStable } from "@/lib/use-stable";
 import { cn } from "@/lib/utils";
-import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, ChevronsDownUpIcon, CopyIcon, SearchIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, ChevronRightIcon, ChevronsDownUpIcon, CopyIcon, DownloadIcon, SearchIcon, XIcon } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, memo, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { isPicture, parentOf } from "./browse";
+import { isPicture, parentOf, rawOf } from "./browse";
 import { Name } from "./Name";
 import { type Changed, marked, moveOf, pieces, type Row, rowsOf, typedTo } from "./finder";
 import type { Folders } from "./tree";
@@ -37,6 +38,8 @@ export interface SideProps {
   open: ReadonlySet<string>;
   /** The file that's shown, or was last. */
   file: string | null;
+  /** Any file can be saved. */
+  parts: boolean;
   changed: readonly Changed[];
   /** Those of them that aren't there any more, and the others. */
   deleted: ReadonlySet<string>;
@@ -69,7 +72,7 @@ export function Side(p: SideProps) {
   const { compact, query, found, onOpen, onClose } = p;
   const field = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLDivElement>(null);
-  const [menu, setMenu] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ path: string; folder: boolean } | null>(null);
   /** The row whose menu is open. */
   const meant = useRef<HTMLElement | null>(null);
   const mean = (row: HTMLElement | null) => {
@@ -122,14 +125,14 @@ export function Side(p: SideProps) {
         </div>
         {!compact && onClose && <Tool label="Close" onClick={onClose}><XIcon className="size-[18px]" /></Tool>}
       </header>
-      <PathMenu path={menu} onClosed={() => mean(null)}>
+      <PathMenu path={menu?.path ?? null} session={p.parts && !p.off && !menu?.folder ? p.id : null} onClosed={() => mean(null)}>
         <div
           className="min-h-0 flex-1" ref={area}
           onKeyDown={(e) => !e.defaultPrevented && step(e, (e.target as Element).closest("[data-row]"))}
           onContextMenuCapture={(e) => {
             const row = (e.target as Element).closest<HTMLElement>("[data-path]");
             if (!row) return e.stopPropagation();
-            setMenu(row.dataset.path!);
+            setMenu({ path: row.dataset.path!, folder: row.hasAttribute("aria-expanded") });
             mean(row);
           }}
         >
@@ -140,8 +143,8 @@ export function Side(p: SideProps) {
   );
 }
 
-/** The menu of a row: nothing can be changed from here, but its path is good to have. */
-export function PathMenu({ path, onOpened, onClosed, children }: { path: string | null; onOpened?: () => void; onClosed: () => void; children: ReactNode }) {
+/** The menu of a row: nothing can be changed from here, but its path is good to have, and a file can be saved. */
+export function PathMenu({ path, session, onOpened, onClosed, children }: { path: string | null; /** Whose file it is, if it can be saved. */ session: string | null; onOpened?: () => void; onClosed: () => void; children: ReactNode }) {
   const [state, copy] = useCopy();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -156,6 +159,7 @@ export function PathMenu({ path, onOpened, onClosed, children }: { path: string 
         <ContextMenuItem className={MENU_ITEM} onSelect={(e) => { e.preventDefault(); if (path !== null) copy(path); }}>
           {state === "ok" ? <CheckIcon /> : <CopyIcon />}{state === "ok" ? "Copied" : state === "fail" ? "Couldn't copy" : "Copy path"}
         </ContextMenuItem>
+        {session !== null && path !== null && <ContextMenuItem className={MENU_ITEM} onSelect={() => saveFrom(rawOf(session, path, true), nameOf(path))}><DownloadIcon />Download</ContextMenuItem>}
       </ContextMenuContent>
     </ContextMenu>
   );

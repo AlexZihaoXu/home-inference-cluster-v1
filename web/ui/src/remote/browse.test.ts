@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { inside, isPicture, NOTHING, parentOf, type Told, told } from "./browse.ts";
+import { inside, isPicture, NOTHING, parentOf, rawOf, type Told, told } from "./browse.ts";
 
 const all = (...m: Told[]) => m.reduce(told, NOTHING);
 const text = (from: number, del: number, add: string, more: object = {}): Told => ({ text: { from, del, add, size: 9, ...more } });
@@ -22,11 +22,13 @@ describe("what is at a path", () => {
     const t = all(text(0, 0, "a", { fresh: true, whole: true }));
     expect(told(t, { none: { why: "missing" } }).shown).toEqual({ kind: "none", why: "missing" });
     expect(told(t, { picture: { size: 1, v: "2" } }).shown).toEqual({ kind: "picture", size: 1, v: "2" });
+    expect(told(t, { media: { size: 1, v: "2", type: "video/mp4" } }).shown).toEqual({ kind: "media", size: 1, v: "2", type: "video/mp4" });
     expect(told(t, { folder: { list: [{ name: "a" }] } }).shown).toEqual({ kind: "folder", list: [{ name: "a" }], more: false });
     expect(told(t, {})).toBe(t);
   });
   test("paths", () => {
     expect([parentOf("a/b/c"), parentOf("a"), parentOf(""), inside("", "a"), inside("a", "b")]).toEqual(["a/b", "", "", "a", "a/b"]);
     expect([isPicture("a/B.PNG"), isPicture("png"), isPicture("a.svg")]).toEqual([true, false, false]);
+    expect([rawOf("s", "a/b &c.mp4", true), rawOf("s", "a.mp4", false, "1:2")]).toEqual(["/api/remote/s/raw?path=a%2Fb%20%26c.mp4&save", "/api/remote/s/raw?path=a.mp4&v=1%3A2"]);
   });
 });

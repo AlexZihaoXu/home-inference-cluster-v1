@@ -216,7 +216,7 @@ export function More({ text, name, path, reload, share, save, items }: { text: s
         {reload && <DropdownMenuItem className={item} onSelect={reload}><RotateCwIcon />Start again</DropdownMenuItem>}
         <CopyItem label="Copy" text={text} onDone={() => setOpen(false)} />
         {path && <CopyItem label="Copy path" text={path} onDone={() => setOpen(false)} />}
-        <DropdownMenuItem className={item} disabled={text === null} onSelect={() => (save ? save() : text !== null && void saveFile(name, text))}><DownloadIcon />Download</DropdownMenuItem>
+        <DropdownMenuItem className={item} disabled={!save && text === null} onSelect={() => (save ? save() : text !== null && void saveFile(name, text))}><DownloadIcon />Download</DropdownMenuItem>
         {share && <DropdownMenuItem className={item} disabled={share.disabled} onSelect={share.open}><ShareMark on={share.on} />{share.on ? "Shared" : "Share"}</DropdownMenuItem>}
         {items?.map(({ label, Icon, red, onSelect }) => <DropdownMenuItem key={label} className={cn(item, red && "text-destructive focus:text-destructive [&_svg]:!text-destructive")} onSelect={onSelect}><Icon />{label}</DropdownMenuItem>)}
       </DropdownMenuContent>

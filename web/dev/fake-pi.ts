@@ -29,6 +29,7 @@
 // A helper can be written to, too: at work it reads it after its step, or at once if it's interrupted; one that is over goes on with it.
 
 import { deflateSync } from "node:zlib";
+import { isMedia, shownType } from "../server/src/files/kind.ts";
 
 type Json = Record<string, any>;
 /** A made-up picture: soft stripes of a color, 0 to 360. */
@@ -71,7 +72,7 @@ const works = (h: Helper) => h.state === "waiting" || h.state === "running" || h
 const AT_ONCE = 3;
 
 /** What this package can do. */
-const CAN = ["name", "programs", "commands", "files", "browse", "tree", "interrupt", "agents", "steer", "ready", "jobs"];
+const CAN = ["name", "programs", "commands", "files", "browse", "parts", "tree", "interrupt", "agents", "steer", "ready", "jobs"];
 const SNAP_BYTES = 200 * 1024;
 const SNAPSHOT_BYTES = 3 * 1024 * 1024;
 
@@ -220,9 +221,17 @@ export class FakePi {
         this.watching = m.n;
         return;
       case "give": {
+        const to = (body: Uint8Array<ArrayBuffer>) => fetch(`${this.o.url.replace(/\/$/, "")}/v1/remote/files/${m.to}`, { method: "POST", headers: { authorization: `Bearer ${this.o.key}` }, body });
+        if (m.from !== undefined) {
+          const f = this.folder.get(m.path);
+          if (f === undefined) return ack(false, m.path.includes("..") ? "outside" : "missing");
+          const all = typeof f === "string" ? new TextEncoder().encode(f) : f, part = all.slice(m.from, m.from + m.most), type = typeof f === "string" ? null : shownType(f);
+          const about = { n: part.length, v: `${Bun.hash.crc32(all)}`, last: m.from + part.length >= all.length, ...(typeof f === "string" ? {} : { size: all.length }), type: type && isMedia(type) ? type : "application/octet-stream" };
+          return void (part.length ? to(part).then((r) => r.ok) : Promise.resolve(true)).then((ok) => (ok ? this.say({ t: "ack", id: m.id, ok, part: about }) : ack(false, "failed")));
+        }
         const b = m.item !== undefined ? this.pictures.get(`${m.item} ${m.n}`) : this.folder.get(m.path);
         if (!b || typeof b === "string") return ack(false, b === undefined ? "missing" : "other");
-        return void fetch(`${this.o.url.replace(/\/$/, "")}/v1/remote/files/${m.to}`, { method: "POST", headers: { authorization: `Bearer ${this.o.key}` }, body: b }).then((r) => ack(r.ok, "failed"));
+        return void to(b).then((r) => ack(r.ok, "failed"));
       }
       case "off":
         ack(true);
@@ -367,6 +376,8 @@ export class FakePi {
     const f = this.folder.get(path), list = f === undefined && this.listOf(path);
     if (/(^|\/)\.env$/.test(path)) return this.say({ t: "file", to, none: { why: "secret", size: 20 } });
     if (f === undefined) return this.say({ t: "file", to, ...(list ? { folder: { list } } : { none: { why: path.includes("..") ? "outside" : "missing" } }) });
+    const type = typeof f === "string" ? null : shownType(f);
+    if (typeof f !== "string" && !type?.startsWith("image/")) return this.say({ t: "file", to, ...(type ? { media: { size: f.length, v: `${Bun.hash.crc32(f)}`, type } } : { none: { why: "other", size: f.length } }) });
     if (typeof f !== "string") return this.say({ t: "file", to, picture: { size: f.length, v: `${f.length}` } });
     // In pieces, as from a disk far away.
     const size = 24_000, parts = Math.max(1, Math.ceil(f.length / size));
