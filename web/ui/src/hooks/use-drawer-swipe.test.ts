@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 
-(globalThis as { document?: unknown }).document ??= { documentElement: { dataset: {} } };
+// Only while it's read: what other tests load would take it for a real page.
+const W = globalThis as { document?: unknown }, real = W.document;
+W.document ??= { documentElement: { dataset: {} } };
 const { lands, pulled, reach, stays } = await import("./use-drawer-swipe");
+if (real === undefined) delete W.document;
 
 test("the page goes with the finger, and no further than its places", () => {
   expect([pulled(0, 1, 80, 320), pulled(0, 1, -20, 320), pulled(0, 1, 500, 320), pulled(1, 1, -80, 320), pulled(1, 1, 40, 320)]).toEqual([0.25, 0, 1, 0.75, 1]);
