@@ -86,6 +86,8 @@ interface Ticket {
 type Holder = Pick<Ticket, "chat" | "person" | "who" | "work" | "size"> & {
   /** It began while this one was first in line and didn't fit. */
   passed?: Ticket | null;
+  /** The node lets it wait, although it has a slot by our count. */
+  stuck?: boolean;
 };
 /** The same for the electricity meter (electricity/meter.ts). `writing`: it was when this was said. */
 export interface Held { who: string | null; work?: Work; writing?: boolean }
@@ -246,13 +248,14 @@ export class Turns {
     this.held();
   }
 
-  /** How many have no slot because others have them, or because only some of the slots are large enough for them: these take turns.
+  /** How many have no slot because others have them, or because only some of the slots are large enough for them,
+   * or because the node has no room for them: these take turns.
    * Not from one moment to the next, but as it has been for a while. */
   get slicing(): number {
     return this.without.value;
   }
   private counted() {
-    this.without.set(this.waiting.length + this.apart.length);
+    this.without.set(this.waiting.length + this.apart.length + this.writing.filter((w) => w.stuck).length);
     this.onChange?.();
   }
   private held() {
@@ -263,6 +266,14 @@ export class Turns {
   /** How many wait inside the node for a large slot. */
   get aside(): number {
     return this.apart.length;
+  }
+
+  /** Its turn has come, but the node has no room for it yet: it takes turns with the others there. */
+  stuck(chat: string, on: boolean) {
+    const w = this.writing.find((w) => w.chat === chat);
+    if (!w || !!w.stuck === on) return;
+    w.stuck = on;
+    this.counted();
   }
 
   /** Whether only some of the slots are large enough, when so many are. */
@@ -332,7 +343,8 @@ export class Turns {
 
   give(chat: string) {
     this.busy--;
-    const [{ person }] = this.writing.splice(this.writing.findIndex((w) => w.chat === chat), 1) as [Holder];
+    const [{ person, stuck }] = this.writing.splice(this.writing.findIndex((w) => w.chat === chat), 1) as [Holder];
+    if (stuck) this.counted();
     this.held();
     // What else this person asked for goes to the back, this chat's last: they just had a turn.
     const place = (t: Ticket) => (t.chat === chat ? 2 : t.person === person ? 1 : 0);
@@ -529,6 +541,7 @@ export class NodeQueue {
     let apart = false; // or waits there for a large one
     let large: number | null = null; // its part of the time in those, when it had to wait for one the last time
     const stepBack = () => {
+      this.turns.stuck(c.chat, false);
       if (apart) this.turns.stepBack(c.chat);
       apart = false;
     };
@@ -625,7 +638,10 @@ export class NodeQueue {
               apart = heard = true;
               const now = slots / (slots + Math.max(1, waiting));
               if (now !== large) c.onRound?.(this.round((large = now)));
-            } else work.missed = true; // it holds a slot here, but nothing is drawn for it
+            } else {
+              work.missed = true; // it holds a slot here, but nothing is drawn for it
+              this.turns.stuck(c.chat, true);
+            }
             continue;
           }
           const choice = e.choices?.[0];

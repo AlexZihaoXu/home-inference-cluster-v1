@@ -31,6 +31,27 @@ describe("turns", () => {
     expect([turns.of("ada"), turns.of("bob")]).toEqual([1, 1]);
   });
 
+  test("one that waits in the node takes turns too, though it has a slot by our count", async () => {
+    let t = 0;
+    const turns = new Turns(4, undefined, () => t);
+    for (const chat of ["a", "b", "c"]) await turns.take({ chat, short: false, goesOn: false }, never, () => {});
+    turns.stuck("b", true);
+    turns.stuck("b", true);
+    expect(turns.slicing).toBe(0); // not from one moment to the next
+    t += 1500;
+    expect([turns.slicing, turns.count.writing]).toEqual([1, 3]);
+    turns.stuck("b", false);
+    turns.stuck("c", true); // another one now: it stays one
+    t += 2000;
+    expect(turns.slicing).toBe(1);
+    turns.give("c"); // stopped while it waited
+    t += 5000;
+    expect(turns.slicing).toBe(0);
+    turns.stuck("gone", true);
+    t += 5000;
+    expect(turns.slicing).toBe(0);
+  });
+
   describe("slots that share their room", () => {
     const setup = (room: number) => {
       const turns = new Turns(4);
