@@ -383,7 +383,7 @@ test("what thinks in each subagent is in the tree from the beginning, by the nam
   const f = t.flows.running!, minds = () => treeOf(f).tree.filter((n) => n.kind === "helper").map((n) => [n.state, n.model, n.level]);
   expect(minds()).toEqual([...Array(3).fill(["running", "Ours", "low"]), ["waiting", "Ours", "high"]]);
   expect(wholeTree(treeOf(f).tree).at(-1)!.parts.map((p) => p.text).join("")).toEndWith("○ d, Ours (high)");
-  Object.assign(t.agents.helpers.list()[0]!, { speed: 61, writes: true });
+  Object.assign(t.agents.helpers.list()[0]!, { speed: 61, writes: "thoughts" });
   expect(shortTree(treeOf(f).tree).map((l) => l.parts.map((p) => p.text).join("")).find((l) => l.includes(" a,"))).toMatch(/● a, Ours \(low\): thinking \(0 steps, \d s, 61 tok\/s\)$/);
   t.follow.tell();
   expect(t.said.findLast((m) => m.t === "agents")!.list.find((h: Json) => h.id === "a1")).toMatchObject({ model: "Ours", level: "low", speed: 61 });

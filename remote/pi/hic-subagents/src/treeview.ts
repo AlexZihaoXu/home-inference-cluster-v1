@@ -39,7 +39,7 @@ function nameOf(n: TreeNode, under: string): string {
 }
 function line(n: TreeNode, under = "", same = false): Part[] {
   const much = `${many(n.steps ?? 0, "step")}, ${span(n.ms ?? 0)}${n.speed ? `, ${n.speed} tok/s` : ""}`, mind = n.kind === "helper" ? mindOf(n) : "";
-  const said = n.kind !== "helper" ? (n.error ?? (same ? "" : counted(n))) : n.awaits ? awaited(n.awaits).toLowerCase() : n.state === "waiting" ? "" : n.state === "stopping" ? "stopping…" : n.state === "running" ? `${n.now ? short(`${n.now.tool} ${n.now.what}`, 80) : "thinking"} (${much})` : n.state === "done" ? much : (n.error ?? n.state);
+  const said = n.kind !== "helper" ? (n.error ?? (same ? "" : counted(n))) : n.awaits ? awaited(n.awaits).toLowerCase() : n.state === "waiting" ? "" : n.state === "stopping" ? "stopping…" : n.state === "running" ? `${n.now ? short(`${n.now.tool} ${n.now.what}`, 80) : n.writes === true ? "writing" : n.writes ? (n.writes.tool === "run" ? "writing a command" : short(`${n.writes.tool} ${n.writes.what}`, 80)) : "thinking"} (${much})` : n.state === "done" ? much : (n.error ?? n.state);
   return [mark(n), part("text", ` ${nameOf(n, under)}`, n.kind === "phase"), ...(mind ? [part("dim", `, ${mind}`)] : []), ...(said ? [part("muted", `: ${said}`)] : [])];
 }
 /** An item with one helper is one line, as they say the same: that of the helper, by its own name. */

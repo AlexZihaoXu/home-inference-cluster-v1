@@ -1,7 +1,7 @@
 // A workflow as it's kept: what it's about, its helpers, and what happened. workflow.ts runs it; tell.ts, look.ts and follow.ts say how
 // far it is. Its tree is phase > parallel or pipeline > item > helper, as the script called them (sandbox.ts says where a call stands).
 
-import { paceOf, tokensOf, workedFor, type Helper, type Mind } from "./helpers.ts";
+import { drafts, paceOf, tokensOf, workedFor, type Helper, type Mind } from "./helpers.ts";
 import { oneLine, sizeOf, type FlowCount, type FlowNow, type TreeNode } from "../../hic-core/src/protocol.ts";
 import type { Place } from "./sandbox.ts";
 
@@ -107,8 +107,8 @@ export function treeOf(f: Flow, line: (s: string) => string = (s) => oneLine(s),
       for (const x of all) {
         const up = parent === undefined ? {} : { parent }, step = x.step ? { step: x.step } : {};
         if (isPart(x)) {
-          const p = partNow(x), now = p.helper?.now;
-          out.push({ id: p.node, ...up, kind: "helper", title: line(p.label), state: p.state, ...(p.id ? { helper: p.id } : {}), ...step, ...(p.state === "waiting" ? {} : { ms: Math.max(0, p.ms), steps: p.steps, tokens: p.tokens, ...(p.speed ? { speed: p.speed } : {}) }), ...(p.mind ? { model: p.mind.model, ...(p.mind.level ? { level: p.mind.level } : {}) } : {}), ...(now ? { now: { tool: now.tool, what: line(now.what || now.name) } } : {}), ...(p.helper?.awaits ? { awaits: p.helper.awaits } : {}), ...(p.error ? { error: line(p.error) } : {}) });
+          const p = partNow(x), now = p.helper?.now, writes = p.helper && drafts(p.helper);
+          out.push({ id: p.node, ...up, kind: "helper", title: line(p.label), state: p.state, ...(p.id ? { helper: p.id } : {}), ...step, ...(p.state === "waiting" ? {} : { ms: Math.max(0, p.ms), steps: p.steps, tokens: p.tokens, ...(p.speed ? { speed: p.speed } : {}) }), ...(p.mind ? { model: p.mind.model, ...(p.mind.level ? { level: p.mind.level } : {}) } : {}), ...(now ? { now: { tool: now.tool, what: line(now.what || now.name) } } : writes ? { writes: writes === true ? writes : { tool: writes.tool, what: writes.tool === "run" ? "" : line(writes.what || writes.name) } } : {}), ...(p.helper?.awaits ? { awaits: p.helper.awaits } : {}), ...(p.error ? { error: line(p.error) } : {}) });
           continue;
         }
         if (gone.has(x)) continue;

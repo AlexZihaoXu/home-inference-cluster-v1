@@ -62,7 +62,7 @@ export interface Helper {
   awaits?: string[]; woken?: true;
   /** All it has read and written: before its context was summarized, and since. */
   read: { before: number; now: number };
-  now?: { name: string; tool: ToolKind; what: string };
+  now?: Step;
   trail: { name: string; what: string; failed?: true }[];
   /** Nobody waits for it: pi is told when it's over. */
   background?: true;
@@ -87,8 +87,8 @@ export interface Helper {
   usage?: Usage; model?: { provider: string; id: string };
   /** Known from the beginning, also while it waits; and how fast it writes, in tokens a second, on average since it was asked last: only of our own models. */
   mind?: Mind; speed?: number | undefined;
-  /** An answer is coming in right now. */
-  writes?: true;
+  /** What its model writes right now: it thinks, or it's text, or a call that isn't whole yet. */
+  writes?: Writes;
   /** So many may work at once for it to begin, if its workflow has a number of its own. */
   among?: number;
   memory?: Memory;
@@ -143,8 +143,21 @@ interface Run {
   kept?: string | undefined;
 }
 
+export interface Step { name: string; tool: ToolKind; what: string }
+export type Writes = Step | "text" | "thoughts";
+const record = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" ? (v as Record<string, unknown>) : {});
 export const isOver = (h: Pick<Helper, "state">): boolean => h.state === "done" || h.state === "failed" || h.state === "stopped";
 export const workedFor = (h: Helper, now = Date.now()): number => h.before + (h.started === undefined ? 0 : (h.ended ?? now) - h.started);
+/** The end of what the model has written so far says what it's at. Of a command only that it is one: half of it says nothing. */
+export function writesNow(m: Message): Writes {
+  const b = record(Array.isArray(m.content) ? m.content.at(-1) : undefined);
+  if (b.type === "text") return typeof b.text === "string" && b.text.trim() ? "text" : "thoughts";
+  if (b.type !== "toolCall" || typeof b.name !== "string" || !b.name) return "thoughts";
+  const { tool, what } = stepOf(b.name, b.arguments);
+  return { name: oneLine(b.name, 60), tool, what: tool === "run" ? "" : what };
+}
+/** The same for those who only want to know what it does: nothing while it thinks, true for text. */
+export const drafts = (h: Helper): Exclude<Writes, string> | true | undefined => (h.state !== "running" || h.now || !h.writes || h.writes === "thoughts" ? undefined : h.writes === "text" ? true : h.writes);
 /** Tokens a second, on average: while it writes, and once it's over. Beside a command that runs, or while it waits, it would say what isn't so. */
 export const paceOf = (h: Helper): number | undefined => (isOver(h) || (h.state === "running" && h.writes && Date.now() - (wrote.get(h) ?? Infinity) < QUIET) ? h.speed : undefined);
 /** When the last piece of an answer came. None for so long: HIC is away, and nothing is written (outage.ts). */
@@ -410,7 +423,7 @@ export class Helpers {
       case "compaction_end": delete h.room; h.since = this.clock.now(); this.changed(h, false); break;
       case "message_start": if (e.message?.role === "user") { this.reads(h, run, e.message); break; }
       // falls through
-      case "message_update": if (e.message?.role === "assistant") { run.current = e.message; if (e.type === "message_update") { h.writes = true; wrote.set(h, Date.now()); if (e.assistantMessageEvent?.contentIndex === 0 && e.assistantMessageEvent.type.endsWith("_start")) run.pace.anew(); if (h.mind?.ours) h.speed = run.pace.piece(e.message) ?? h.speed; } this.changed(h, false); } break;
+      case "message_update": if (e.message?.role === "assistant") { run.current = e.message; if (e.type === "message_update") { h.writes = writesNow(e.message); wrote.set(h, Date.now()); if (e.assistantMessageEvent?.contentIndex === 0 && e.assistantMessageEvent.type.endsWith("_start")) run.pace.anew(); if (h.mind?.ours) h.speed = run.pace.piece(e.message) ?? h.speed; } this.changed(h, false); } break;
       case "message_end": {
         if (e.message?.role === "assistant") {
           run.current = undefined;

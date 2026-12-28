@@ -57,15 +57,18 @@ export function askedWords(state: Helper["state"], name?: string, waits = true):
 /** For several at once. */
 export const groupWords = (states: ReadonlyArray<Helper["state"]>, waits = true): string => `${waits && states.some((state) => runs({ state })) ? "Asking" : "Asked"} ${states.length} subagents`;
 
-/** What a helper does right now. Without a step it thinks, or writes its answer. */
-export function nowWords(h: Pick<Helper, "state" | "now" | "awaits">): { verb: string; what: string } {
+/** What a helper does right now: its step, or what it writes, which is the next step or its answer. `tool`: beside `what`. */
+export function nowWords(h: Pick<Helper, "state" | "now" | "writes" | "awaits">): { verb: string; what: string; tool?: Tool } {
   if (h.state === "waiting") return { verb: h.awaits ? awaitWords(h.awaits) : "Waiting for its turn", what: "" };
   if (h.state === "stopping") return { verb: "Stopping", what: "" };
-  if (!h.now) return { verb: "Thinking", what: "" };
-  const { tool, what } = h.now;
+  if (!h.now && h.writes === true) return { verb: "Writing", what: "" };
+  const at = h.now ?? (h.writes || null);
+  if (!at || at === true) return { verb: "Thinking", what: "" };
+  const { tool, what } = at;
+  if (!h.now && tool === "run") return { verb: "Writing a command", what: "" };
   const skill = tool === "read" ? skillOf(what) : null;
-  if (skill) return { verb: SKILL[0], what: skillWords(skill) };
-  return { verb: tool === "search" ? "Searching" : tool === "page" ? "Reading" : VERBS[tool][0], what };
+  if (skill) return { verb: SKILL[0], what: skillWords(skill), tool };
+  return { verb: tool === "search" ? "Searching" : tool === "page" ? "Reading" : VERBS[tool][0], what, tool };
 }
 
 /** What the page has of one's steps. */

@@ -1553,6 +1553,11 @@ describe("what pi says of subagents", () => {
     const items = clean(agent({ items: [{ kind: "user", id: "1", at: 1, text: "x", by: "agent", who: "a2", asks: true, waits: true }, { kind: "user", id: "2", at: 1, text: "x", who: "a2", asks: 1 }, { kind: "tool", id: "3", at: 1, name: "message", what: "ask a2: x", waits: true, who: "a2" }] })!.items);
     expect(items.map((i: Json) => [i.by, i.who, i.asks, i.waits])).toEqual([["agent", "a2", true, true], [undefined, undefined, undefined, undefined], [undefined, undefined, undefined, true]]);
   });
+  test("what one still writes: a call, or true for text", () => {
+    const all = [true, { tool: "read", what: "src/a\nb", x: 1 }, { tool: "run" }, { tool: "x" }, "text", false], good = [true, { tool: "read", what: "src/a b" }, { tool: "run", what: "" }, undefined, undefined, undefined];
+    expect(clean(agents(all.map((writes, i) => ({ id: `a${i}`, state: "running", writes })))).map((h: Json) => h.writes)).toEqual(good);
+    expect(clean(tree(all.map((writes, i) => ({ id: `h${i}`, kind: "helper", state: "running", writes })))!.tree).map((n: Json) => n.writes)).toEqual(good);
+  });
   test("a workflow in the list: its phase and numbers, nothing else", () => {
     const [f, h] = clean(agents([{ id: "w1", state: "running", flow: { phase: "a\nb", total: 12, done: "4", failed: -1, running: 3, waiting: 1e9, x: 1 } }, { id: "a1", state: "done", workflow: "w1", flow: "x" }]));
     expect([f.flow, h.workflow, "flow" in h]).toEqual([{ phase: "a b", total: 12, done: 0, failed: 0, running: 3, waiting: 9999 }, "w1", false]);

@@ -113,7 +113,7 @@ export const agents = (v: unknown): Json[] => {
     const { name: kind, task, ms, steps, tokens, background, call, workflow, flow } = h as Json;
     return [{
       id: name, name: line(kind, 60) || undefined, task: line(task, 200) ?? "", state, ms: number(ms) ?? 0, steps: number(steps) ?? 0, tokens: number(tokens) ?? 0, ...mind(h as Json),
-      now: step((h as Json).now), background: background === true || undefined, call: id(call), workflow: id(workflow, 40), flow: isObject(flow) ? flowOf(flow) : undefined,
+      now: step((h as Json).now), writes: writes((h as Json).writes), background: background === true || undefined, call: id(call), workflow: id(workflow, 40), flow: isObject(flow) ? flowOf(flow) : undefined,
       // Done, and it stays there for messages; and whether it takes any now.
       ready: (state === "done" && (h as Json).ready === true) || undefined, tells: (h as Json).tells === true || undefined,
       awaits: state === "waiting" ? awaits((h as Json).awaits) : undefined,
@@ -127,6 +127,8 @@ const step = (v: unknown) => {
   const tool = isObject(v) ? oneOf(v.tool, TOOLS) : undefined;
   return tool && { tool, what: line((v as Json).what, 200) ?? "" };
 };
+/** What its model still writes: a call, or true for text. */
+const writes = (v: unknown) => (v === true ? v : step(v));
 /** How many helpers are how far. */
 const counts = (f: Json) => Object.fromEntries(["total", "done", "failed", "running", "waiting"].map((k) => [k, Math.min(number(f[k]) ?? 0, 9999)]));
 /** One that is a workflow: a script that has helpers work in steps. Its phase, and how many of its helpers are how far. */
@@ -147,7 +149,7 @@ export function tree(v: unknown): { tree: Json[]; treeCut?: true } | undefined {
     if (name === undefined || !kind || !state || levels.has(name) || above === undefined || above >= TREE.levels) continue;
     const node = {
       id: name, parent: n.parent, kind, title: line(n.title, 200) ?? "", state, helper: kind === "helper" ? id(n.helper, 40) : undefined, step: number(n.step) || undefined,
-      ms: number(n.ms), steps: number(n.steps), tokens: number(n.tokens), ...(kind === "helper" ? mind(n) : {}), now: step(n.now), awaits: kind === "helper" && state === "waiting" ? awaits(n.awaits) : undefined, error: line(n.error, 200) || undefined,
+      ms: number(n.ms), steps: number(n.steps), tokens: number(n.tokens), ...(kind === "helper" ? mind(n) : {}), now: step(n.now), writes: writes(n.writes), awaits: kind === "helper" && state === "waiting" ? awaits(n.awaits) : undefined, error: line(n.error, 200) || undefined,
       count: kind !== "helper" && isObject(n.count) ? counts(n.count) : undefined, n: kind === "parallel" || kind === "pipeline" ? number(n.n) : undefined,
     };
     bytes += Buffer.byteLength(JSON.stringify(node)) + 1;

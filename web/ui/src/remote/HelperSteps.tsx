@@ -47,11 +47,11 @@ export const Mind = ({ h, className }: { h: Pick<PlacedHelper, "model" | "level"
 
 /** "Reading: src/auth/login.ts" */
 function Now({ h }: { h: PlacedHelper }) {
-  const { verb, what } = nowWords(h);
+  const { verb, what, tool } = nowWords(h);
   return (
     <>
       <span className="shrink-0">{what ? `${verb}:` : verb}</span>
-      {what && h.now && <What item={{ kind: "tool", id: "", at: 0, state: "running", tool: h.now.tool, what }} />}
+      {what && tool && <What item={{ kind: "tool", id: "", at: 0, state: "running", tool, what }} />}
     </>
   );
 }

@@ -180,14 +180,14 @@ const Row = memo(function Row({ r, height, tab, still, now, onPress }: { r: Flow
 
 /** Below its name: what it does, or how it went, and how much that was. */
 function Does({ n }: { n: Twig["n"] }) {
-  const { verb, what } = nowWords(n);
+  const { verb, what, tool } = nowWords(n);
   const words = n.state === "done" ? "Finished" : n.state === "stopped" ? "Stopped" : n.state === "failed" ? (n.error ?? "Failed") : null;
   return (
     <span className="flex min-w-0 items-baseline gap-1.5 text-13 leading-l18 tabular-nums">
       {words ? <span className="min-w-0 truncate">{words}</span> : (
         <>
           <span className="shrink-0">{what ? `${verb}:` : verb}</span>
-          {what && n.now && <What item={{ kind: "tool", id: "", at: 0, state: "running", tool: n.now.tool, what }} />}
+          {what && tool && <What item={{ kind: "tool", id: "", at: 0, state: "running", tool, what }} />}
         </>
       )}
       <span className="ml-auto shrink-0 pl-2">{[n.steps ? helperCount({ steps: n.steps }, null) : "", n.tokens ? `${size(n.tokens)} tokens` : "", paceOf(n) ? `${paceOf(n)} tok/s` : ""].flatMap((s, i) => (s ? [{ s, i }] : [])).map(({ s, i }, at) => <span key={i} className={i === 1 ? "flow-tokens" : undefined}>{at > 0 && ", "}{s}</span>)}</span>

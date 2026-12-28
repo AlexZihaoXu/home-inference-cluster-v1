@@ -2,7 +2,7 @@
 
 import { afterEach, expect, test } from "bun:test";
 import { AT_ONCE } from "../hic-core/src/computer.ts";
-import { Helpers, isOver, Pace, tokensOf, type Helper, type Session } from "../hic-subagents/src/helpers.ts";
+import { drafts, Helpers, isOver, Pace, tokensOf, writesNow, type Helper, type Session } from "../hic-subagents/src/helpers.ts";
 import { Memory, Pretend, type Json } from "./pi.ts";
 
 afterEach(() => { Pretend.all = []; }); // for the files after this one
@@ -153,6 +153,14 @@ test("told something on the way: shown as not read until it is, read before its 
   t.helpers.again(w, { prompt: "more", call: "c9", make: t.session });
   await t.helpers.wait(w);
   expect([w.answer, w.unread, w.told]).toEqual(["then more", undefined, undefined]);
+});
+
+test("what it writes: thoughts, text, or a call that isn't whole yet; beside a step, that step", () => {
+  const w = (...content: Json[]) => writesNow({ role: "assistant", content } as never), think = { type: "thinking", thinking: "Hm" }, call = (name: string, a: Json) => ({ type: "toolCall", id: "c", name, arguments: a });
+  expect([w(), w(think), w(think, { type: "text", text: "\n" }), w(think, { type: "text", text: "It is" }), w({ type: "text", text: "x" }, think)]).toEqual(["thoughts", "thoughts", "thoughts", "text", "thoughts"]);
+  expect([w(think, call("read", { path: "src/a" })), w(call("read", {})), w(call("bash", { command: "curl -H 'key" }))]).toEqual([{ name: "read", tool: "read", what: "src/a" }, { name: "read", tool: "read", what: "" }, { name: "bash", tool: "run", what: "" }]);
+  const d = (more: Json) => drafts({ state: "running", ...more } as never), step = { name: "read", tool: "read", what: "x" };
+  expect([d({}), d({ writes: "thoughts" }), d({ writes: "text" }), d({ writes: step }), d({ writes: "text", now: step }), d({ writes: "text", state: "stopping" })]).toEqual([undefined, undefined, true, step as never, undefined, undefined]);
 });
 
 test("how fast it writes: from the first piece to the last, the wait before it doesn't count", () => {

@@ -4,7 +4,7 @@ import { dim, many, muted, newsBlock, notNow, part, row, text, type Block, type 
 import { oneLine, type Item, type TreeNode } from "../../hic-core/src/protocol.ts";
 import { countOf, flowOver, partNow, type Flow, type FlowCopy, type Part as FlowPart } from "./flows.ts";
 import { stepOf } from "../../hic-core/src/items.ts";
-import { isOver, paceOf, type Helper, type HelperState } from "./helpers.ts";
+import { drafts, isOver, paceOf, type Helper, type HelperState } from "./helpers.ts";
 import { effort, flowCount, flowEffort, short, span, taskOf, tokens } from "./tell.ts";
 
 export * from "../../hic-core/src/look.ts";
@@ -18,8 +18,10 @@ export const much = (h: Helper, read?: number): string => [mindOf(h.mind), effor
 /** One as it's kept in the result of its step: what is drawn of it, also when the session is opened again. */
 export interface Drawn { id: string; name?: string; state: HelperState; ready?: true; effort: string; now?: string; awaits?: string[]; trail: { step: string; failed?: true }[]; error?: string; line?: string }
 export const drawn = (h: Helper, line?: string): Drawn => ({
-  id: h.id, ...(h.name ? { name: h.name } : {}), state: h.state, ...(h.ready ? { ready: true as const } : {}), effort: h.state === "waiting" ? mindOf(h.mind) : much(h), ...(h.now ? { now: stepLine(h.now) } : {}), ...(h.awaits ? { awaits: h.awaits } : {}), trail: h.trail.map((t) => ({ step: stepLine(t), ...(t.failed ? { failed: true as const } : {}) })), ...(h.error ? { error: h.error } : {}), ...(line ? { line } : {}),
+  id: h.id, ...(h.name ? { name: h.name } : {}), state: h.state, ...(h.ready ? { ready: true as const } : {}), effort: h.state === "waiting" ? mindOf(h.mind) : much(h), ...(h.now ? { now: stepLine(h.now) } : drafts(h) ? { now: draftLine(drafts(h)!) } : {}), ...(h.awaits ? { awaits: h.awaits } : {}), trail: h.trail.map((t) => ({ step: stepLine(t), ...(t.failed ? { failed: true as const } : {}) })), ...(h.error ? { error: h.error } : {}), ...(line ? { line } : {}),
 });
+/** What the model still writes. */
+const draftLine = (w: NonNullable<ReturnType<typeof drafts>>): string => (w === true ? "Writing" : w.tool === "run" ? "Writing a command" : stepLine(w));
 const stepLine = (s: { name: string; what: string }) => (s.name === "message" ? messageWords(s.what, 200) : oneLine(`${s.name} ${s.what}`, 200));
 const helperMark = (state: HelperState, ready?: true): Part => (ready ? part("accent", "●") : state === "done" ? part("success", "✓") : state === "failed" ? part("error", "✗") : state === "running" ? part("success", "●") : part("muted", "○"));
 /** "Waits for a reply from a2" */

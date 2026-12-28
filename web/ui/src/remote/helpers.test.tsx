@@ -64,6 +64,10 @@ test("words for what one was asked and does", () => {
   const now = (tool: NonNullable<Helper["now"]>["tool"]) => nowWords({ state: "running", now: { tool, what: "x" } }).verb;
   expect((["run", "read", "edit", "write", "list", "find", "search", "page", "other"] as const).map(now)).toEqual(["Running", "Reading", "Editing", "Writing", "Listing files", "Looking for", "Searching", "Reading", "Using"]);
   expect([nowWords({ state: "running" }).verb, nowWords({ state: "waiting", now: { tool: "run", what: "x" } })]).toEqual(["Thinking", { verb: "Waiting for its turn", what: "" }]);
+  // What it still writes: the same words as in its own view.
+  const writes = (w: Helper["writes"], more: Partial<Helper> = {}) => { const { verb, what } = nowWords({ state: "running", writes: w, ...more }); return what ? `${verb}: ${what}` : verb; };
+  expect([writes(true), writes({ tool: "read", what: "src/a" }), writes({ tool: "run", what: "" }), writes({ tool: "write", what: "" }), writes(true, { now: { tool: "run", what: "make" } }), writes(true, { state: "waiting" })])
+    .toEqual(["Writing", "Reading: src/a", "Writing a command", "Writing", "Running: make", "Waiting for its turn"]);
 });
 
 test("several, with commands: how many work, wait, and how they went", () => {

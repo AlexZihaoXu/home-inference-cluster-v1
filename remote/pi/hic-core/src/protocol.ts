@@ -23,7 +23,7 @@ export type ItemOf<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 export interface Listed { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; ms: number; code?: number; left?: boolean; watched?: boolean; monitor?: true }
 
 /** A helper: another agent with a context of its own, at work on one task. `name`: which kind, from an agent file. `waiting`: for its turn, as only a few run at once. `now`: its step at the moment. `ms`: how long it works, or worked. `tokens`: all it read and wrote. `model`, `level`: what thinks in it, and how much. `speed`: tokens a second that it writes, of HIC's models. `call`: the item of the step that started it. `ready`: it's done and stays ready for messages. `tells`: it can be written to now, also when it's done. */
-export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: ToolKind; what: string }; background?: true; ready?: true; tells?: true; /** Whose reply it waits for: "main", or ids. */ awaits?: string[]; call?: string; /** The workflow that it belongs to. */ workflow?: string; /** This is a workflow itself, "w1", in the same list: `task` is what it's about, `steps` how many of its helpers are over. */ flow?: FlowNow }
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: ToolKind; what: string }; /** What its model writes right now, if it doesn't think: a call that isn't whole yet, or true for text. */ writes?: { tool: ToolKind; what: string } | true; background?: true; ready?: true; tells?: true; /** Whose reply it waits for: "main", or ids. */ awaits?: string[]; call?: string; /** The workflow that it belongs to. */ workflow?: string; /** This is a workflow itself, "w1", in the same list: `task` is what it's about, `steps` how many of its helpers are over. */ flow?: FlowNow }
 /** How far a workflow is: its phase, and its helpers so far. `failed`: also those that were stopped. */
 export interface FlowNow { phase?: string; total: number; done: number; failed: number; running: number; waiting: number }
 
@@ -32,7 +32,7 @@ export interface FlowNow { phase?: string; total: number; done: number; failed: 
  * below it belongs to, from 1. */
 export interface TreeNode {
   id: string; parent?: string; kind: "phase" | "parallel" | "pipeline" | "item" | "helper"; title: string; state: Helper["state"];
-  helper?: string; step?: number; ms?: number; steps?: number; tokens?: number; model?: string; level?: string; speed?: number; now?: { tool: ToolKind; what: string }; error?: string; awaits?: string[]; count?: FlowCount; n?: number;
+  helper?: string; step?: number; ms?: number; steps?: number; tokens?: number; model?: string; level?: string; speed?: number; now?: { tool: ToolKind; what: string }; writes?: Helper["writes"]; error?: string; awaits?: string[]; count?: FlowCount; n?: number;
 }
 export type FlowCount = Omit<FlowNow, "phase">;
 
