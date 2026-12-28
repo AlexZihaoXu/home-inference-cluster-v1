@@ -899,7 +899,13 @@ describe("turns", () => {
     await s.mock({ allow: false });
     await s.app.nodes.look(0);
     expect(await errorOf(await s.chat(secret))).toEqual([503, "model_unavailable"]);
+    // pi asks now and then whether it's back: its node is asked anew for that.
+    const card = async () => { const r = await s.ask(secret, `/models/${encodeURIComponent(n.models[0]!.id)}`); return [r.status, ((await r.json()) as Json).available]; };
+    expect(await card()).toEqual([200, false]);
     await s.mock({ allow: true });
+    expect(await card()).toEqual([200, false]);
+    (n as unknown as { askedAt: number }).askedAt = -Infinity;
+    expect(await card()).toEqual([200, true]);
   }, 20_000);
 });
 

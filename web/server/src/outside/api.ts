@@ -48,6 +48,8 @@ export const REFUSED: Record<NoUse, string> = {
 };
 /** How long the first request after a start waits to hear from the nodes. */
 const NODE_WAIT_MS = 1500;
+/** How old what is known of an offline node may be, when somebody asks for its model. */
+const LOOK_AGAIN_MS = 4000;
 
 export class Outside {
   readonly routes: readonly Route[];
@@ -61,7 +63,7 @@ export class Outside {
     this.throttle = new Throttle(d.clock);
     this.routes = [
       withKey("GET", "/v1/models", async () => Response.json({ object: "list", data: (await this.models()).map((m) => this.card(m, this.d.models.publicId(m.id))) }, { headers: NO_STORE })),
-      withKey("GET", "/v1/models/:model", async (c) => { const id = decoded(c.params.model!); return Response.json(this.card(await this.model(id), id), { headers: NO_STORE }); }),
+      withKey("GET", "/v1/models/:model", async (c) => { const id = decoded(c.params.model!); await this.isBack(id); return Response.json(this.card(await this.model(id), id), { headers: NO_STORE }); }),
       withKey("POST", "/v1/chat/completions", (c, key) => this.complete(c, key)),
       // For the scripts that set up a coding agent (connect/). `?details`: more columns. `?ids`: the models' other ids too.
       // `?default=`: a model's id. `?provider=host`: the provider under the name of this host.
@@ -151,6 +153,12 @@ export class Outside {
     const { pool } = this.d;
     if (pool.all().some((n) => n.unknown)) await Promise.race([pool.look(60_000), Bun.sleep(NODE_WAIT_MS)]);
     return pool.models();
+  }
+
+  /** Who asks for a model that is offline waits for it (pi does): its node is asked anew, as it's seldom asked while it's down. */
+  private async isBack(asked: string): Promise<void> {
+    const { pool } = this.d, id = this.d.models.meant(asked);
+    if (id !== null && !pool.canUse(id)) await Promise.race([pool.look(LOOK_AGAIN_MS), Bun.sleep(NODE_WAIT_MS)]);
   }
 
   /** By any of its ids. */
