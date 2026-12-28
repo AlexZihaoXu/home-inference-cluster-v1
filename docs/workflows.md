@@ -12,6 +12,7 @@ takes a subagent alone.
   ([more about it](subagents.md#at-once)). For one workflow only, ask for it ("at least 6 in parallel"). A workflow can have 200 in all.
 - **One workflow at a time.** pi is told so if it wants to start a second one.
 - **If a subagent fails,** the others go on. pi gets the result with a gap and is told which one failed and why.
+- **If HIC or the model is offline,** nothing fails: the workflow waits where it is and goes on by itself, from 1.29.0 ([more](remote-sessions.md#when-hic-is-away)). Keep pi open.
 
 ## Seeing what it does
 

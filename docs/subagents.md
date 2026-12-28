@@ -21,6 +21,7 @@ it: "use three subagents to look through the logs of these services".
   step it's at and goes on; nothing begins again. pi is told what you wrote, together with the answer. From 1.17.0.
 - **[Staying ready, asking one yourself, and interrupting](#ready),** from 1.25.0.
 - **[They write to each other and to pi](#messages)** while they work, from 1.28.0.
+- **If HIC or the model is offline,** they wait where they are and go on by themselves, from 1.29.0 ([more](remote-sessions.md#when-hic-is-away)).
 - **`/reload`** stops subagents that work. pi is told, and can let each go on where it was.
 - **When pi closes,** also with `/new` and `/resume`, all are stopped and what they knew is gone. Open the session again and it says which ones.
 - **What they use** is in pi's totals (`/session`, and the line at the bottom).

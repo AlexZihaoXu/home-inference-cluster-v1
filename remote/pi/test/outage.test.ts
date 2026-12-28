@@ -2,11 +2,12 @@ import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { away } from "../hic-core/src/look.ts";
-import { ASKS_AGAIN, GAVE_UP, Outage, patient, type Away, type OutageOptions, type Run } from "../hic-core/src/outage.ts";
+import { ASKS_AGAIN, gaveUp, Outage, patient, type Away, type OutageOptions, type Run } from "../hic-core/src/outage.ts";
 import { installed, Whole } from "./whole.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Json = Record<string, any>;
+const GONE = gaveUp("unreachable");
 
 // ---- a server that comes and goes ----
 
@@ -14,6 +15,8 @@ let server: ReturnType<typeof Bun.serve> | undefined, port = 0, looks = 0, asked
 /** What it does with a request for an answer; one for each, the last one stays. */
 let acts: ((signal: AbortSignal) => Response | Promise<Response>)[] = [];
 let health: () => Response = () => Response.json({ status: "up" });
+/** What it says of the model, and what it was asked with. */
+let model: () => Response = () => Response.json({ available: true }), askedWith: (string | null)[] = [];
 const event = (o: Json) => `data: ${JSON.stringify(o)}\n\n`, text = (t: string) => event({ choices: [{ delta: { content: t } }] }), DONE = "data: [DONE]\n\n";
 const sse = (...parts: string[]) => new Response(parts.join(""), { headers: { "content-type": "text/event-stream; charset=utf-8" } });
 const whole = () => sse(text("All "), text("of it"), DONE);
@@ -23,6 +26,7 @@ const cut = (...parts: string[]) => () => new Response(new ReadableStream({ asyn
 function up(): void {
   server = Bun.serve({ port, fetch: (req) => {
     if (new URL(req.url).pathname === "/healthz") { looks++; return health(); }
+    if (req.method === "GET") { askedWith.push(`${new URL(req.url).pathname} ${req.headers.get("authorization")}`); return model(); }
     const act = acts[Math.min(asked++, acts.length - 1)]!;
     return act(req.signal);
   } });
@@ -38,7 +42,7 @@ const run: Run = (_model, _context, options) => (async function* () {
   const m: Json = { role: "assistant", content: [], stopReason: "pending", timestamp: Date.now() };
   yield { type: "start", partial: m };
   try {
-    const r = await options!.fetch!(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", body: "{}", ...(options?.signal ? { signal: options.signal } : {}) });
+    const r = await options!.fetch!(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: { Authorization: "Bearer k" }, body: "{}", ...(options?.signal ? { signal: options.signal } : {}) });
     if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 100)}`);
     let rest = "", step = false, end = false;
     for await (const b of r.body!) {
@@ -68,18 +72,18 @@ const run: Run = (_model, _context, options) => (async function* () {
 })();
 
 let said: Away[] = [], late: Away[] = [], outage: Outage, sure = 0;
-const fresh = (o: Partial<OutageOptions> = {}) => (outage = new Outage({ address: `http://127.0.0.1:${port}`, changed: (a) => said.push({ ...a }), late: (a) => late.push(a), pauses: [20, 30], every: 30, slow: 40, ...o }));
+const fresh = (o: Partial<OutageOptions> = {}) => (outage = new Outage({ address: `http://127.0.0.1:${port}`, changed: (a) => said.push({ ...a }), late: (a) => late.push(a), limited: () => true, pauses: [20, 30], every: 30, slow: 40, ...o }));
 /** What pi hears of one request, until it's over. */
 async function ask(signal?: AbortSignal, r: Run = run): Promise<{ events: Json[]; last: Json }> {
   const events: Json[] = [];
   let over!: () => void;
   const done = new Promise<void>((x) => { over = x; });
-  patient(r, { outage, out: () => ({ push: (e) => { events.push({ ...(e as Json), at: Date.now() }); }, end: () => over() }), over: (f) => f, back: () => { sure++; } })({} as never, {} as never, signal ? { signal } : {});
+  patient(r, { outage, out: () => ({ push: (e) => { events.push({ ...(e as Json), at: Date.now() }); }, end: () => over() }), over: (f) => f, back: () => { sure++; } })({ id: "some/model" } as never, {} as never, signal ? { signal } : {});
   await done;
   return { events, last: events.at(-1)! };
 }
 const states = () => said.map((a) => `${a.why} ${a.state}`);
-beforeEach(() => { outage?.close(); down(); up(); looks = asked = sure = 0; acts = [whole]; health = () => Response.json({ status: "up" }); said = []; late = []; fresh(); });
+beforeEach(() => { outage?.close(); down(); up(); looks = asked = sure = 0; acts = [whole]; health = () => Response.json({ status: "up" }); said = []; late = []; askedWith = []; model = () => Response.json({ available: true }); fresh(); });
 
 test("while HIC is there nothing is asked, said or waited for", async () => {
   const { events, last } = await ask();
@@ -149,12 +153,12 @@ test("only this connection was lost: asked again without a word, but not for eve
 });
 
 test("all other errors stay as they are, at once", async () => {
-  for (const [status, code] of [[400, "context_length_exceeded"], [401, undefined], [404, undefined], [429, "limit"], [500, undefined], [502, "engine_error"], [503, "model_loading"], [503, "busy"], [504, "timeout"]] as const) {
+  for (const [status, code] of [[400, "context_length_exceeded"], [401, undefined], [404, undefined], [429, "limit"], [500, undefined], [502, "engine_error"], [503, "busy"], [504, "timeout"]] as const) {
     asked = 0; acts = [refused(status, code)];
     const { last } = await ask();
     expect([status, last.type, last.error.errorMessage.slice(0, 3), asked]).toEqual([status, "error", String(status), 1]);
   }
-  acts = [() => sse(text("Half"), event({ error: { message: "The engine stopped", code: "cut_off" } }))];
+  acts = [() => sse(text("Half"), event({ error: { message: "The engine stopped", code: "engine_error" } }))];
   expect((await ask()).last.error.errorMessage).toBe("The engine stopped");
   expect([looks, said.length]).toEqual([0, 0]);
 });
@@ -191,20 +195,68 @@ test("too long: pi stops waiting and says so, and hears of it when HIC is back",
   down();
   fresh({ most: 90, same: 60 });
   const { last } = await ask();
-  expect([last.type, last.error.stopReason, last.error.errorMessage]).toEqual(["error", "error", GAVE_UP]);
+  expect([last.type, last.error.stopReason, last.error.errorMessage]).toEqual(["error", "error", GONE]);
   expect(states()).toEqual(["unreachable waiting", "unreachable over"]);
   // One that asks right after it doesn't wait so long once more.
   const t = Date.now();
-  expect((await ask()).last.error.errorMessage).toBe(GAVE_UP);
+  expect((await ask()).last.error.errorMessage).toBe(GONE);
   expect(Date.now() - t).toBeLessThan(40);
   // Later it does, and it's still the same time that HIC was away.
   await sleep(80);
-  expect((await ask()).last.error.errorMessage).toBe(GAVE_UP);
+  expect((await ask()).last.error.errorMessage).toBe(GONE);
   expect(states()).toEqual(["unreachable waiting", "unreachable over", "unreachable waiting", "unreachable over"]);
   up();
   await sleep(120);
   expect([late.length, late[0]!.state, new Set(said.map((a) => a.since)).size]).toEqual([1, "back", 1]);
   expect((await ask()).last.type).toBe("done");
+});
+
+test("with somebody there pi waits for as long as it takes, and hears of it when it was long", async () => {
+  down();
+  fresh({ most: 60, limited: () => false });
+  const one = ask(), two = ask();
+  await sleep(300);
+  expect([states(), late.length]).toEqual([["unreachable waiting"], 0]);
+  up();
+  expect([(await one).last.type, (await two).last.type, late.length, states().at(-1)]).toEqual(["done", "done", 1, "unreachable back"]);
+});
+
+test("only the model is offline: the same, and HIC is asked for that model with the same key", async () => {
+  fresh({ most: 60, limited: () => false });
+  model = () => Response.json({ available: false });
+  acts = [() => sse(text("Half "), event({ error: { message: "The answer broke off", code: "cut_off" } })), refused(503, "model_unavailable"), whole];
+  const one = ask();
+  await sleep(150);
+  // One that comes later isn't even sent.
+  acts = [whole]; asked = 0;
+  const two = ask();
+  await sleep(100);
+  expect([states(), asked, looks]).toEqual([["offline waiting"], 0, 0]);
+  model = refused(503, "model_loading");
+  await sleep(60);
+  model = () => Response.json({ available: true });
+  const r = await Promise.all([one, two]);
+  expect(r.map((x) => x.last.message?.content[0].text)).toEqual(["All of it", "All of it"]);
+  expect([states(), late.length]).toEqual([["offline waiting", "offline back"], 1]);
+  expect(new Set(askedWith)).toEqual(new Set(["/v1/models/some%2Fmodel Bearer k"]));
+});
+
+test("another model isn't held up, and one that comes and goes is one line", async () => {
+  model = () => Response.json({ available: false });
+  acts = [refused(503, "model_unavailable"), whole];
+  const one = ask();
+  await sleep(60);
+  expect([outage.away, outage.of("some/model").away, outage.of("other").away]).toEqual([false, true, false]);
+  acts = [refused(503, "model_unavailable"), refused(503, "model_unavailable"), whole]; asked = 0;
+  model = () => Response.json({ available: true });
+  expect((await one).last.type).toBe("done");
+  expect([asked, new Set(said.map((a) => a.since)).size]).toEqual([3, 1]);
+});
+
+test("the model was removed or the key doesn't work any more: the request itself says so", async () => {
+  model = refused(404, "model_not_found");
+  acts = [refused(503, "model_unavailable"), refused(404, "model_not_found")];
+  expect((await ask()).last.error.errorMessage).toStartWith("404");
 });
 
 test("the link says goodbye: the next request waits before it's sent, and goes on once the link is back", async () => {
@@ -260,9 +312,11 @@ test("the words", () => {
   const w = (why: Away["why"], state: Away["state"], ms?: number) => away({ why, state, ...(ms === undefined ? {} : { ms }) });
   expect([w("restarting", "waiting"), w("unreachable", "waiting"), w("restarting", "back", 14_200), w("unreachable", "back", 100), w("unreachable", "over"), w("restarting", "left")])
     .toEqual(["HIC is restarting, waiting…", "HIC can't be reached, waiting…", "HIC was back after 14 s", "HIC was back after 1 s", "HIC can't be reached", "HIC was restarting"]);
+  expect([w("offline", "waiting"), w("offline", "back", 2_160_000), w("offline", "over"), w("offline", "left"), gaveUp("offline")])
+    .toEqual(["The model is offline, waiting…", "The model was back after 36 min", "The model is offline", "The model was offline", "The model was offline for 10 minutes, so pi stopped waiting."]);
   // pi asks again after the first and not after the second (its utils/retry.js).
   const again = /connection.?lost|retry your request|server.?error|50[234]|52[0-9]|timed? ?out|terminated|fetch failed|overloaded/i;
-  expect([again.test(ASKS_AGAIN), again.test(GAVE_UP)]).toEqual([true, false]);
+  expect([again.test(ASKS_AGAIN), again.test(GONE)]).toEqual([true, false]);
 });
 
 // ---- in the packages as pi loads them ----
@@ -325,16 +379,31 @@ test("in pi without a terminal: it's said where such things are said", async () 
   await print.close();
 });
 
-test("in pi: it stopped waiting, and HIC is back later: a notification, if that package is there", async () => {
+test("in pi: it was long, and pi goes on: a notification, if that package is there", async () => {
   const w = await pi("rpc", [], ["hic-core", "hic-notify"], (t) => t.replace("const MOST = 600_000", "const MOST = 1").replace("const SLOW = 30_000", "const SLOW = 100"));
   w.ctx.modelRegistry.getProvider = () => ({ baseUrl: `http://127.0.0.1:${port}/v1` });
   down();
-  expect((await request(w)).error.errorMessage).toBe(GAVE_UP);
+  const one = request(w);
+  await sleep(1300);
   const told: Json[] = [];
-  acts = [];
-  server = Bun.serve({ port, fetch: async (req) => { const { pathname } = new URL(req.url); if (pathname === "/healthz") return Response.json({ status: "up" }); if (req.method === "POST") told.push({ pathname, ...((await req.json()) as Json) }); return Response.json({ sent: true, devices: 1 }); } });
+  server = Bun.serve({ port, fetch: async (req) => {
+    const { pathname } = new URL(req.url);
+    if (pathname === "/healthz") return Response.json({ status: "up" });
+    if (pathname.endsWith("/chat/completions")) return whole();
+    if (req.method === "POST") told.push({ pathname, ...((await req.json()) as Json) });
+    return Response.json({ sent: true, devices: 1 });
+  } });
+  expect((await one).type).toBe("done");
   for (const end = Date.now() + 3000; !told.length && Date.now() < end; await sleep(20));
-  expect(told).toMatchObject([{ pathname: "/v1/notifications", message: expect.stringMatching(/^HIC is back after \d s\. pi had stopped waiting/), session: { id: "s1" } }]);
-  expect(marks(w)).toEqual(["waiting", "over", "back"]);
+  expect(told).toMatchObject([{ pathname: "/v1/notifications", message: expect.stringMatching(/^HIC is back after \d s, and pi goes on/), session: { id: "s1" } }]);
+  expect(marks(w)).toEqual(["waiting", "back"]);
+  await w.close();
+});
+
+test("in pi with -p: nobody is there, so it ends after a while", async () => {
+  const w = await pi("print", [], ["hic-core"], (t) => t.replace("const MOST = 600_000", "const MOST = 1")), write = process.stderr.write;
+  down();
+  process.stderr.write = (() => true) as never;
+  try { expect((await request(w)).error.errorMessage).toBe(GONE); } finally { process.stderr.write = write; }
   await w.close();
 });

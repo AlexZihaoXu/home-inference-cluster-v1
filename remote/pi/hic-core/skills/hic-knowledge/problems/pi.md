@@ -48,10 +48,11 @@ Web search comes from another package, which the setup script offers.
 - "This package is too old for HIC", "HIC doesn't take this API key any more": run "Update", then `/reload`.
 - No notification: turn on Settings, Notifications, "This device" on each device, and `/remote-control` for the session. None comes while the user is at it on a screen (mouse, key or touch in the last 2 minutes) unless they ask pi for one, or for work under a minute, also if it failed.
 
-## "HIC is restarting, waiting…" or "HIC can't be reached, waiting…"
+## "HIC is restarting, waiting…", "HIC can't be reached, waiting…" or "The model is offline, waiting…"
 
-- HIC is being updated, or there's no way to it. From 1.28.0 pi waits for up to 10 minutes and goes on by itself; subagents too. Afterwards the line says "HIC was back after 14 s". Nothing to do; Esc or Stop ends the wait.
-- "HIC couldn't be reached for 10 minutes, so pi stopped waiting": check the internet connection, or ask the admin. Then write anything, such as "go on". With `hic-notify` a notification comes once HIC is back, if pi is still open.
+- HIC is being updated, there's no way to it, or the model isn't running. pi waits and goes on by itself, with its subagents and workflows, however long it takes (from 1.29.0). Leave pi open: closing it or `/reload` ends subagents and workflows. Afterwards the line says "HIC was back after 14 s". Nothing to do; Esc or Stop ends the wait.
+- It takes long: check the internet connection, or ask the admin. If it was more than 10 minutes, a notification says that pi goes on (with `hic-notify`).
+- "… for 10 minutes, so pi stopped waiting": only with `pi -p`. With 1.28.0 also otherwise, and it didn't wait for an offline model: run "Update", then `/reload`.
 - "Connection lost while this was written": the step that was being written didn't run. pi asks for it again by itself.
 - An older package shows a red error such as "terminated" and gives up after three tries: run "Update", then `/reload`.
 

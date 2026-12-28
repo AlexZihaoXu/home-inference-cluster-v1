@@ -422,7 +422,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   // ---- requests to HIC's models, shared or not ----
 
   const here = readSetup(folder);
-  /** Each time that HIC was away, for its line in the terminal. */
+  /** Each time that HIC or a model was away, for its line in the terminal. */
   const aways = new Map<number, Away>();
   const outage = here && new Outage({
     address: here.address,
@@ -438,7 +438,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
       // So that pi draws the line again.
       ctx.ui.setStatus("hic-away", undefined);
     }),
-    late: safe((a) => { if (ctx && !working) void parts.notify?.tell(ctx, `HIC is back after ${span(a.ms ?? 0)}. pi had stopped waiting for it: write to it to go on`).catch(() => {}); }),
+    // Nobody is there with -p, only perhaps a script that waits for its end.
+    limited: () => ctx === undefined,
+    late: safe((a) => { if (ctx) void parts.notify?.tell(ctx, `${a.why === "offline" ? "The model" : "HIC"} is back after ${span(a.ms ?? 0)}, and pi goes on`).catch(() => {}); }),
   });
   const threads = here && outage && (await provide(pi, here, () => computer.threads(), outage));
 
