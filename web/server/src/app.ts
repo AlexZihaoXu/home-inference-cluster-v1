@@ -81,6 +81,7 @@ import { isLink, shareRoutes, unlisted, withoutToken } from "./shares/routes.ts"
 import { Shares } from "./shares/store.ts";
 import { deriveStats, parseStats } from "./stats.ts";
 import { type Backups, Forgotten } from "./forget/forgotten.ts";
+import { ProgramNames } from "./forget/programs.ts";
 import { type Documents, noDocuments } from "./uploads/documents.ts";
 import { MADE, pictureInfo, UPLOAD_LIMITS, uploadOf, Uploads } from "./uploads/uploads.ts";
 import { parseSteps, searchUrlsOf, sourcesOf, uiRounds, uiSteps, type StepView, type UiSource } from "./steps.ts";
@@ -295,7 +296,8 @@ export function createApp(
     site: config.https && config.allowedHosts[0] ? `https://${config.allowedHosts[0]}` : null,
     session: (user, id) => { const row = remoteRows.get(user, id); return row && remote.view(row); },
   });
-  const outside: Outside = new Outside({ config, keys, pool: nodes, models, clock, quiet: opts.quiet, more: [...remoteKeyRoutes({ hub: remote, carry, rows: remoteRows }), loadStreams.route, ...artifactKeyRoutes({ artifacts, clock, refused }), ...notificationKeyRoutes({ notifications, store: notificationStore, rows: remoteRows, live: remote.isLive, clock, refused })] });
+  const programs = new ProgramNames(store.db);
+  const outside: Outside = new Outside({ config, keys, programs, pool: nodes, models, clock, quiet: opts.quiet, more: [...remoteKeyRoutes({ hub: remote, carry, rows: remoteRows }), loadStreams.route, ...artifactKeyRoutes({ artifacts, clock, refused }), ...notificationKeyRoutes({ notifications, store: notificationStore, rows: remoteRows, live: remote.isLive, clock, refused })] });
   const ttl = config.incognitoTtlS;
   const uiRoot = resolve(config.uiDir);
   // The web tools send their requests through the nodes that have web access switched on and working, else from here.
@@ -1381,6 +1383,7 @@ export function createApp(
       shares.sweep();
       downloads.sweep();
       removeLeftFiles();
+      programs.sweep();
       forgotten.sweep();
       if (opts.documents) void uploads.readAgain(ending.signal);
     },

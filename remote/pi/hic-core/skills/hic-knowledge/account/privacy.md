@@ -15,7 +15,7 @@ The models run on HIC's own machines. HIC sends conversations to no AI company s
 | Notifications | the text isn't stored on the server |
 | Python, read aloud | run on HIC's own server, without internet, and keep nothing themselves |
 
-**On the node** (the machine with the model): to go on quickly, it can remember conversations in memory, normally for 10 minutes, and save them on its disk. When a web chat is deleted, that goes too. **For API and pi there is no way to delete it:** what is on the disk stays until newer conversations need the space.
+**On the node** (the machine with the model): to go on quickly, it can remember conversations in memory, normally for 10 minutes, and save them on its disk. When a web chat is deleted, that goes too. **For API and pi** it goes within a day after the conversation was last used, or within about a minute when its API key is deleted (later if the node is off just then).
 
 Stored chats aren't encrypted on the server.
 

@@ -658,6 +658,7 @@ describe("what reaches the node", () => {
     expect(r.status).toBe(200);
     expect(s.sent).toEqual([{
       thread: { scope: expect.stringMatching(/^[0-9a-f]{32}$/) },
+      keep: { id: expect.stringMatching(/^[0-9a-f]{32}$/) },
       model: MODEL, stream: true, stream_options: { include_usage: true }, pause_after: 2048, // the queue's own
       messages: [
         { role: "developer", content: "d" },

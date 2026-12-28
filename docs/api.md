@@ -198,7 +198,8 @@ for API keys".
   in a web page would be readable by its visitors anyway. Programs, scripts, servers and desktop apps aren't affected.
 - Prompts and answers aren't stored or logged. Kept are the numbers: when, which key, which model, how many tokens, how long.
   The node that writes keeps a conversation in its memory for about 10 minutes after its last request, so that it needn't be
-  sent there again.
+  sent there again. It can also save what it has read on its disk, so that a long conversation goes on without being read again.
+  That is deleted within a day after the conversation was last used, and within about a minute when its API key is deleted.
 
 ## 9. Coding agents: pi and opencode
 

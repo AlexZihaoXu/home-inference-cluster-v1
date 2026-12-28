@@ -437,6 +437,11 @@ describe("the nodes", () => {
       if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
       return (await r.json()) as Json;
     };
+    const program = async (secret: string) => {
+      const r = await fetch(`http://127.0.0.1:${server.port}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${secret}` }, body: JSON.stringify({ model: app.nodes.models()[0]!.id, messages: [{ role: "user", content: "Hello there" }] }) });
+      await r.text();
+      return r.status;
+    };
     const mock = async (set?: object) => (await fetch(`${node}/mock`, { method: set ? "POST" : "GET", headers: { authorization: `Bearer ${KEY}` }, ...(set ? { body: JSON.stringify(set) } : {}) })).json() as Promise<Json>;
     /** A chat with a reply and its title. */
     const chat = async (text = "Hello there") => {
@@ -453,7 +458,7 @@ describe("the nodes", () => {
       app.store.db.exec("UPDATE forgotten SET at = at - 5000");
       app.sweep();
     };
-    return Object.assign(s, { app, ask, mock, chat, notes, later, stop: async () => (server.stop(true), await app.shutdown(), void relay.stop(true)) });
+    return Object.assign(s, { app, ask, program, mock, chat, notes, later, stop: async () => (server.stop(true), await app.shutdown(), void relay.stop(true)) });
   }
   const until = async (ok: () => unknown) => {
     for (let i = 0; i < 700; i++) if (await ok()) return;
@@ -486,6 +491,58 @@ describe("the nodes", () => {
     // The other goes on as ever.
     await s.ask("POST", `/api/chats/${b.id}/messages`, { text: "More", parentId: s.app.store.messagesOf(b.id).at(-1)!.id });
     await until(() => s.app.store.messagesOf(b.id).length === 4 && s.app.store.messagesOf(b.id).every((m) => m.status === "done"));
+    await s.stop();
+  }, 30_000);
+
+  test("requests with an API key have a name too, a new one every hour, and the node forgets each a day later", async () => {
+    const s = site(able);
+    await until(() => s.app.nodes.models().length > 0);
+    const key = async (name: string) => (await s.ask("POST", "/api/keys", { name })) as { key: { id: string }; secret: string };
+    const [pi, other] = [await key("pi"), await key("other")];
+    /** Asks as a program does, and says under which name that went to the node. */
+    const as = async (k: { secret: string }) => {
+      const at = s.sent.length;
+      const r = await s.program(k.secret);
+      expect(r).toBe(200);
+      // (Twice when the node had forgotten how it begins: then it's sent whole.)
+      const names = [...new Set(s.sent.slice(at).filter((x) => x.body?.messages).map((x) => x.body!.keep?.id))];
+      expect(names).toEqual([expect.stringMatching(/^[0-9a-f]{32}$/)]);
+      return names[0] as string;
+    };
+    const past = (hours: number) => s.app.store.db.query("UPDATE key_names SET since = since - ?1, used_at = used_at - ?1").run(hours * 3600_000);
+    const left = () => s.app.store.db.query<{ k: string }, []>("SELECT keep_id AS k FROM key_names ORDER BY since, rowid").all().map((r) => r.k);
+    const first = await as(pi);
+    expect(await as(pi)).toBe(first);
+    const theirs = await as(other);
+    expect(theirs).not.toBe(first);
+    for (const r of s.sent) expect(JSON.stringify(r)).not.toContain(pi.key.id);
+
+    past(1);
+    const second = await as(pi);
+    expect(second).not.toBe(first);
+    s.app.sweep();
+    expect([left(), s.notes()]).toEqual([[first, theirs, second], []]);
+    past(22); // the first two: 23 hours, the last: 22
+    s.app.sweep();
+    expect([left(), s.notes().sort()]).toEqual([[second], [first, theirs].sort()]);
+    s.later();
+    await until(() => s.notes().length === 0);
+    const now = await s.mock();
+    expect([now.kept.includes(second), now.kept.includes(first), now.kept.includes(theirs)]).toEqual([true, false, false]);
+    expect(now.forgotten.slice(-2).sort()).toEqual([first, theirs].sort());
+
+    // With its key it goes at once; and it's a new name after a day away.
+    const third = await as(pi);
+    expect([first, second]).not.toContain(third);
+    await s.ask("DELETE", `/api/keys/${pi.key.id}`);
+    expect([left(), s.notes().sort()]).toEqual([[], [second, third].sort()]);
+    s.later();
+    await until(() => s.notes().length === 0);
+    expect((await s.mock()).kept).not.toContain(third);
+    // And with the account.
+    await as(other);
+    s.app.store.db.exec("DELETE FROM users");
+    expect([left(), s.notes().length]).toEqual([[], 1]);
     await s.stop();
   }, 30_000);
 

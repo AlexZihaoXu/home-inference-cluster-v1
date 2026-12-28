@@ -2,7 +2,8 @@
 //
 // A request goes through the same pool and queue as the chats: it waits for its turn, is written in slices and can move to
 // another node, and the caller only notices a wait. It gets the bare model: no system prompt, tools or files of ours.
-// Nothing of what is asked or answered is stored or logged here; the ledger gets numbers.
+// Nothing of what is asked or answered is stored or logged here; the ledger gets numbers. What a node saves goes after a day
+// (forget/programs.ts).
 
 import type { Round } from "../node-queue.ts";
 import { clientAddress } from "../accounts/routes.ts";
@@ -10,6 +11,7 @@ import { Throttle } from "../accounts/throttle.ts";
 import type { Config } from "../config.ts";
 import { type Call, matchRoute, type Route, withKey } from "../http.ts";
 import { hashOfKey, type KeyRow, type Keys, type NoUse } from "../keys/store.ts";
+import type { ProgramNames } from "../forget/programs.ts";
 import type { NodeModelInfo } from "../llm.ts";
 import type { Models } from "../models.ts";
 import type { NodePool, Reply } from "../nodes/pool.ts";
@@ -28,6 +30,7 @@ import { elementsOf } from "./slices.ts";
 export interface OutsideDeps {
   config: Config;
   keys: Keys;
+  programs: ProgramNames;
   pool: NodePool;
   models: Models;
   /** ms, never set back. */
@@ -251,7 +254,7 @@ export class Outside {
 
       // All requests of a key are one "chat" for the queue: they take turns with each other, after its owner's own chats.
       reply = pool.open({
-        chat: `key:${key.id}`, person: key.user_id, category: "key", since,
+        chat: `key:${key.id}`, person: key.user_id, category: "key", since, keep: this.d.programs.of(key.id),
         // Asked each time: it can be renamed while this runs. A deleted key keeps its last name.
         key: { id: key.id, get name() { return keys.nameOf(key.id) ?? still.name; } },
         onRound: (r) => (round = r),
