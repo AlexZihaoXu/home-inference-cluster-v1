@@ -202,21 +202,28 @@ function Which({ kind, names, onNames }: { kind: (k: Kind) => { on: boolean; onC
   return (
     <>
       <div className={PART}>
-        <Part title="Notify me about" description="What happens in pi, the coding agent on your computer.">
+        <Part title="Chats" description="What happens in your chats here, while you aren't looking at them.">
+          <Row id={`${id}-chat`} title="Answers" description="An answer that took a while is ready, or stopped with an error.">
+            <Toggle {...kind("chat_done")} labelledBy={`${id}-chat`} />
+          </Row>
+        </Part>
+      </div>
+      <div className={PART}>
+        <Part title="Coding sessions" description="What happens in pi, the coding agent on your computer.">
           <Row id={`${id}-question`} title="Questions" description="pi waits for your answer or your permission. Only with remote control on.">
             <Toggle {...kind("pi_question")} labelledBy={`${id}-question`} />
           </Row>
-          <Row id={`${id}-done`} title="Finished work" description="pi is done after a minute or more, or stopped with an error. Only with remote control on.">
-            <Toggle {...kind("pi_done")} labelledBy={`${id}-done`} />
+          <Row id={`${id}-error`} title="Errors" description="pi stopped with an error after a minute or more. Only with remote control on.">
+            <Toggle {...kind("pi_error")} labelledBy={`${id}-error`} />
           </Row>
-          <Row id={`${id}-message`} title="Messages from pi" description="pi writes to you, for example because you asked it to ping you. Also without remote control.">
+          <Row id={`${id}-message`} title="Messages from pi" description="pi writes to you itself, for example when long work is done or you asked it to ping you. Also without remote control.">
             <Toggle {...kind("pi_message")} labelledBy={`${id}-message`} />
           </Row>
         </Part>
       </div>
       <div className={PART}>
         <Part title="Privacy" description="What others could read on your lock screen. Messages from pi are always shown in full.">
-          <Row id={`${id}-names`} title="Show session names" description={names ? "A notification says for example “Fix the login page: pi is done”" : "A notification only says “pi is done”, not in which session"}>
+          <Row id={`${id}-names`} title="Show names" description={names ? "A notification says which chat or session it is, for example “Fix the login page: pi needs your answer”" : "A notification only says “pi needs your answer”, not in which session"}>
             <Toggle on={names} onChange={onNames} labelledBy={`${id}-names`} />
           </Row>
         </Part>

@@ -9,7 +9,7 @@ import { NOTIFY, NotifyTools, SETTINGS } from "../hic-notify/src/notify.ts";
 
 type Json = Record<string, any>;
 const KEY = "the-very-secret-key";
-const ON = { devices: 2, kinds: { pi_question: true, pi_done: false, pi_message: true }, names: false, can_send: true, why: null };
+const ON = { devices: 2, kinds: { pi_question: true, chat_done: true, pi_error: false, pi_message: true }, names: false, can_send: true, why: null };
 let top = "", server: ReturnType<typeof Bun.serve>, asked: Json[] = [], answer: Json = {}, status = 200, key: string | undefined = KEY;
 beforeEach(() => {
   top = mkdtempSync(join(tmpdir(), "hic-notify-"));
@@ -97,7 +97,7 @@ test("the settings are asked for each time, and only read", async () => {
   const said = await t.run("notification_settings");
   expect(said).toContain("the user can change it at any time");
   expect(said).toContain("Devices that get notifications: 2");
-  expect(said).toMatch(/asks a question.*: on\n.*is done.*: off\n.*with notify: on\n/);
+  expect(said).toMatch(/asks a question.*: on\n.*web chat is ready: on\n.*with an error.*: off\n.*with notify: on\n/);
   expect(said).toContain("Session names in notifications: not shown");
   expect(said).toEndWith("A message with notify would be sent.");
   answer = { ...ON, kinds: { ...ON.kinds, pi_message: false }, can_send: false, why: "off" };

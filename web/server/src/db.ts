@@ -15,7 +15,7 @@ import type { FileRow } from "./files/state.ts";
 import type { NewChange } from "./files/tools.ts";
 import { migrateKeys } from "./keys/migration.ts";
 import { migrateNodes } from "./nodes/migration.ts";
-import { migrateNotifications } from "./notifications/migration.ts";
+import { migrateChatNotifications, migrateNotifications } from "./notifications/migration.ts";
 import { migrateRemote } from "./remote/migration.ts";
 import { migrateArtifactShares, migrateShares } from "./shares/migration.ts";
 import { migrateDisk, migrateRequests, migrateUsage } from "./usage/ledger.ts";
@@ -316,6 +316,8 @@ export const MIGRATIONS: Array<(db: Database) => void> = [
   migratePlaces,
   // 32: what nodes know the conversations of API keys by (forget/programs.ts).
   migratePrograms,
+  // 33: notifications about answers in chats (notifications/migration.ts).
+  migrateChatNotifications,
 ];
 
 /** Brings a database (also an empty one) up to date. `to`: only up to this version, for tests of the later steps. */

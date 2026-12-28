@@ -15,11 +15,23 @@ export interface Note { v: 1; kind: Kind | "test"; title: string; body: string; 
 /** What people call a session, and whether it's shared right now. */
 export interface SessionView { name: string; folder: string; live: boolean }
 
+/** A chat, and what happens in it: an answer is written, only its title still is, or nothing. */
+export interface ChatView { title: string | null; incognito: boolean; now: "writing" | "naming" | "still" }
+
+export const CHATS = {
+  /** Who waited for less is still there. */
+  tookMs: 15_000,
+  /** They may only be coming back to the page, */
+  afterMs: 3000,
+  /** and the first title is written after the answer. */
+  titleMs: 30_000,
+};
+
 export type Why = "off" | "no_device" | "open";
 
 const HOUR = 3600;
 /** For so many seconds a device that is off can still get it. */
-const TTL: Record<Note["kind"], number> = { pi_question: 4 * HOUR, pi_message: 4 * HOUR, pi_done: 24 * HOUR, test: 300 };
+const TTL: Record<Note["kind"], number> = { pi_question: 4 * HOUR, pi_message: 4 * HOUR, pi_error: 24 * HOUR, chat_done: 24 * HOUR, test: 300 };
 
 export interface NotificationDeps {
   store: NotificationStore;
@@ -28,12 +40,15 @@ export interface NotificationDeps {
   site: string | null;
   /** A shared session by its row, if it's this person's. */
   session(user: string, row: string): SessionView | null;
+  /** A chat, if it's this person's. */
+  chat(user: string, id: string): ChatView | null;
   now?: () => number;
   fetch?: PushFetch;
 }
 
 /** Where a shared session is. */
 export const pathOf = (row: string) => `/code/${row}`;
+const chatPath = (id: string) => `/c/${id}`;
 
 export class Notifications {
   readonly publicKey: string;
@@ -41,6 +56,8 @@ export class Notifications {
   private readonly signs;
   private readonly now: () => number;
   private readonly turns: Turns;
+  /** Chats whose answer has just ended, and when. In memory only. */
+  private readonly answers = new Map<string, { user: string; error: boolean; at: number }>();
   private readonly out: Outgoing;
   private readonly ticker: ReturnType<typeof setInterval>;
 
@@ -58,6 +75,7 @@ export class Notifications {
   tick() {
     try {
       this.turns.tick();
+      this.chats();
     } catch (err) {
       console.error("notifications: failed:", (err as Error).name); // without its text, which could repeat one
     }
@@ -69,10 +87,33 @@ export class Notifications {
   over = (row: string) => this.turns.over(row);
 
   private needs(n: Needs) {
-    if (this.why(n.user, n.kind, n.row)) return;
-    const says = n.kind === "pi_question" ? "pi needs your answer" : n.error ? "pi stopped with an error" : "pi is done";
-    const name = this.nameOf(n.user, n.row);
-    void this.toAll(n.user, { v: 1, kind: n.kind, ...(name ? { title: name, body: says } : { title: says, body: "" }), path: pathOf(n.row), tag: `${n.kind}:${n.row}` });
+    if (this.why(n.user, n.kind, pathOf(n.row))) return;
+    this.says(n.user, n.kind, this.nameOf(n.user, n.row), n.kind === "pi_question" ? "pi needs your answer" : "pi stopped with an error", pathOf(n.row), n.row);
+  }
+  private says(user: string, kind: Kind, name: string, says: string, path: string, of: string) {
+    void this.toAll(user, { v: 1, kind, ...(name ? { title: name, body: says } : { title: says, body: "" }), path, tag: `${kind}:${of}` });
+  }
+
+  // ---- from chats ----
+
+  /** An answer has ended by itself, after `ms`. */
+  answered(user: string, chat: string, error: boolean, ms: number) {
+    if (ms >= CHATS.tookMs) this.answers.set(chat, { user, error, at: this.now() });
+  }
+
+  private chats() {
+    for (const [id, { user, error, at }] of this.answers) {
+      const ago = this.now() - at;
+      if (ago < CHATS.afterMs) continue;
+      const chat = this.d.chat(user, id);
+      if (chat?.now === "naming" && ago < CHATS.titleMs) continue;
+      this.answers.delete(id);
+      // Deleted meanwhile, or they went on.
+      if (!chat || chat.now === "writing" || this.why(user, "chat_done", chatPath(id))) continue;
+      // An incognito chat has no name, and none of it is said.
+      const name = this.d.store.wanted(user).names && !chat.incognito ? (line(chat.title, 120) ?? "") : "";
+      this.says(user, "chat_done", name, error ? "The answer stopped with an error" : "Your answer is ready", chatPath(id), id);
+    }
   }
 
   // ---- from pi's agent ----
@@ -89,10 +130,10 @@ export class Notifications {
   // ---- all of them ----
 
   /** Why none goes out now; null: one would. */
-  why(user: string, kind: Kind, row: string | null = null): Why | null {
+  why(user: string, kind: Kind, path: string | null = null): Why | null {
     if (!this.d.store.wanted(user).kinds[kind]) return "off";
     if (!this.d.store.devices(user).length) return "no_device";
-    return row !== null && this.seen.sees(user, pathOf(row)) ? "open" : null;
+    return path !== null && this.seen.sees(user, path) ? "open" : null;
   }
 
   /** What the person calls it; "" when it has no name, or when notifications shouldn't say it. */

@@ -173,6 +173,16 @@ function Tabbed({ children }: { children: ReactNode }) {
     const t = requestAnimationFrame(() => setAt((lastTab = open)));
     return () => cancelAnimationFrame(t);
   }, [open]);
+  // What the tab shows comes in from the side the tab is on.
+  const inside = useRef<HTMLDivElement>(null);
+  const shown = useRef(at);
+  useLayoutEffect(() => {
+    if (open < 0) return;
+    const from = shown.current;
+    shown.current = open;
+    if (from < 0 || from === open || still()) return;
+    inside.current!.animate([{ opacity: 0, transform: `translateX(${open > from ? 32 : -32}px)` }, { opacity: 1, transform: "none" }], { duration: 240, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+  }, [open]);
   const [foot, setFoot] = useState<HTMLElement | null>(null);
   // Beside a search they stand a bit further to the left: they glide there from where they were in the cover before.
   const nav = useRef<HTMLElement>(null);
@@ -184,7 +194,7 @@ function Tabbed({ children }: { children: ReactNode }) {
   }, [foot]);
   return (
     <div className="cover-in" data-tabs={some || undefined}>
-      <div className="h-full"><Foot.Provider value={foot}>{children}</Foot.Provider></div>
+      <div ref={inside} className="h-full"><Foot.Provider value={foot}>{children}</Foot.Provider></div>
       <div className="cover-foot">
         {some && (
           <nav ref={nav} aria-label="Panels" className="cover-tabs" style={{ "--of": tabs.length, "--at": Math.min(at < 0 ? open : at, tabs.length - 1) } as CSSProperties}>

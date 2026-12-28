@@ -303,6 +303,10 @@ export function createApp(
     store: notificationStore, box, now: opts.now, fetch: opts.push,
     site: config.https && config.allowedHosts[0] ? `https://${config.allowedHosts[0]}` : null,
     session: (user, id) => { const row = remoteRows.get(user, id); return row && remote.view(row); },
+    chat: (user, id) => {
+      const c = store.chatOfAnyone(id);
+      return c && c.user_id === user ? { title: c.title, incognito: c.incognito === 1, now: runs.active(id) ? "writing" : runs.isBusy(id) ? "naming" : "still" } : null;
+    },
   });
   const programs = new ProgramNames(store.db);
   const outside: Outside = new Outside({ config, keys, programs, pool: nodes, models, clock, quiet: opts.quiet, more: [...remoteKeyRoutes({ hub: remote, carry, rows: remoteRows }), loadStreams.route, ...artifactKeyRoutes({ artifacts, clock, refused }), ...notificationKeyRoutes({ notifications, store: notificationStore, rows: remoteRows, live: remote.isLive, clock, refused })] });
@@ -358,6 +362,8 @@ export function createApp(
         });
         store.finishRun(run.id, run.status, run.seq);
         store.touchChat(run.chatId, ttl);
+        const user = store.chatOfAnyone(run.chatId)?.user_id;
+        if (user && (run.status === "done" || run.status === "error")) notifications.answered(user, run.chatId, run.status === "error", (run.endedAt ?? 0) - run.startedAt);
       },
     },
     // Chat titles are written by the model after the first good reply.

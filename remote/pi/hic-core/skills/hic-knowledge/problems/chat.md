@@ -75,13 +75,13 @@ A server uses either passwords or Google.
 
 ## Notifications don't come
 
-They are for pi, not for chat answers.
+They are for chat answers that take 15 seconds or more, and for pi.
 
 1. Turn on Settings, Notifications, "This device", on each device. Then "Send a test".
 2. "They're blocked here": allow them in the browser's and device's settings.
 3. iPhone, iPad: iOS 16.4 or newer. Use Share, "Add to Home Screen", and open HIC from there.
-4. Check "Questions", "Finished work" and "Messages from pi". The first two need remote control on (`/remote-control` in pi).
+4. Check "Answers" for chats, and "Questions", "Errors" and "Messages from pi". Questions and errors need remote control on (`/remote-control` in pi). That pi is done, its agent says itself with the package `hic-notify`: ask it to.
 
-None comes while the session is open on a screen, for a question answered within 10 seconds, or for work under a minute.
+None comes while that chat or session is open on a screen, when you stopped it, or for a question answered within 10 seconds.
 
 **Still wrong:** reload the page, then tell the admin the exact message and the time.

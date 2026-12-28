@@ -2,7 +2,7 @@
 
 import { call } from "@/lib/api";
 
-export type Kind = "pi_question" | "pi_done" | "pi_message";
+export type Kind = "chat_done" | "pi_question" | "pi_error" | "pi_message";
 export interface Device {
   id: string;
   name: string;
@@ -16,7 +16,7 @@ export interface Notifications {
   /** The server's public key, which a browser subscribes with. */
   key: string;
   kinds: Record<Kind, boolean>;
-  /** They say the names of sessions. */
+  /** They say the names of chats and sessions. */
   names: boolean;
   devices: Device[];
 }

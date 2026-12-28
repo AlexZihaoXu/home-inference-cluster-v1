@@ -160,10 +160,10 @@ describe("when pi needs its person", () => {
   beforeEach(() => {
     now = 1_000_000;
     said = [];
-    turns = new Turns((n: Needs) => said.push(`${n.row} ${n.kind}${n.kind === "pi_done" && n.error ? " error" : ""}`), () => now);
+    turns = new Turns((n: Needs) => said.push(`${n.row} ${n.kind}`), () => now);
     is("idle");
   });
-  const is = (state: State["state"], more: Partial<State> = {}, row = "one") => turns.heard("ada", row, { state, since: now, ...(state === "idle" ? { ended: "done" as const } : {}), ...more });
+  const is = (state: State["state"], more: Partial<State> = {}, row = "one") => turns.heard("ada", row, { state, since: now, ...(state === "idle" ? { ended: "error" as const } : {}), ...more });
   /** So many seconds pass, one after the other. */
   const wait = (s: number) => { for (let i = 0; i < s; i++) { now += 1000; turns.tick(); } };
 
@@ -197,7 +197,7 @@ describe("when pi needs its person", () => {
     expect(said).toEqual(["one pi_question"]);
   });
 
-  test("done or failed, 5 s after a minute of work or more", () => {
+  test("failed, 5 s after a minute of work or more", () => {
     is("working");
     wait(59);
     is("idle");
@@ -209,12 +209,12 @@ describe("when pi needs its person", () => {
     wait(4);
     expect(said).toEqual([]);
     wait(1);
-    expect(said).toEqual(["one pi_done"]);
+    expect(said).toEqual(["one pi_error"]);
     is("working");
     wait(60);
     is("idle", { ended: "error" });
     wait(60);
-    expect(said).toEqual(["one pi_done", "one pi_done error"]);
+    expect(said).toEqual(["one pi_error", "one pi_error"]);
   });
 
   test("questions in between neither count as work nor begin it anew", () => {
@@ -238,11 +238,11 @@ describe("when pi needs its person", () => {
     wait(30);
     is("idle");
     wait(10);
-    expect(said).toEqual(["one pi_done"]);
+    expect(said).toEqual(["one pi_error"]);
   });
 
-  test("not when it was stopped, or when nothing had been said", () => {
-    for (const ended of ["stopped", undefined] as const) {
+  test("not when it's done, which its agent says itself, when it was stopped, or when nothing had been said", () => {
+    for (const ended of ["done", "stopped", undefined] as const) {
       is("working");
       wait(100);
       is("idle", { ended });
@@ -270,7 +270,7 @@ describe("when pi needs its person", () => {
     expect(said).toEqual([]);
     is("idle");
     wait(5);
-    expect(said).toEqual(["one pi_done"]);
+    expect(said).toEqual(["one pi_error"]);
     is("working"); // a short one after that
     wait(10);
     is("idle");
@@ -294,7 +294,7 @@ describe("when pi needs its person", () => {
     wait(5);
     is("idle", { since: end });
     wait(60);
-    expect(said).toEqual(["one pi_question", "one pi_done"]);
+    expect(said).toEqual(["one pi_question", "one pi_error"]);
   });
 
   test("a session that this server hears of for the first time: what it worked until now counts, an old question or end is nothing new", () => {
@@ -306,7 +306,7 @@ describe("when pi needs its person", () => {
     is("idle", {}, "c");
     is("idle", {}, "d");
     wait(20);
-    expect(said).toEqual(["c pi_done"]);
+    expect(said).toEqual(["c pi_error"]);
   });
 
   test("none within a minute after the session's own message; another session's are as always", () => {
@@ -318,7 +318,7 @@ describe("when pi needs its person", () => {
     is("idle");
     is("idle", {}, "two");
     wait(5);
-    expect(said).toEqual(["two pi_done"]);
+    expect(said).toEqual(["two pi_error"]);
     is("question");
     wait(20);
     expect(said).toHaveLength(1);
@@ -327,7 +327,7 @@ describe("when pi needs its person", () => {
     wait(9);
     expect(said).toHaveLength(1);
     wait(1); // a minute and more after it
-    expect(said).toEqual(["two pi_done", "one pi_question"]);
+    expect(said).toEqual(["two pi_error", "one pi_question"]);
     turns.told("nobody");
   });
 
@@ -434,7 +434,7 @@ class Site {
       pis.add(p);
       await p.connect();
       const is = async (state: string, more: Json = {}) => {
-        p.say({ t: "state", state, since: Date.now() + Math.random(), ...(state === "idle" ? { ended: "done" } : {}), ...more });
+        p.say({ t: "state", state, since: Date.now() + Math.random(), ...(state === "idle" ? { ended: "error" } : {}), ...more });
         await until(() => this.app.remote.list(user.id).rows.find((r) => r.id === p.welcome!.row)?.state === state);
         await Bun.sleep(5);
       };
@@ -453,7 +453,7 @@ describe("devices and settings", () => {
   test("at first: everything on, no device", async () => {
     const s = new Site();
     const { body } = await s.person("Ada").login().ask("GET");
-    expect(body).toEqual({ key: expect.stringMatching(/^B[\w-]{86}$/), kinds: { pi_question: true, pi_done: true, pi_message: true }, names: true, devices: [] });
+    expect(body).toEqual({ key: expect.stringMatching(/^B[\w-]{86}$/), kinds: { chat_done: true, pi_question: true, pi_error: true, pi_message: true }, names: true, devices: [] });
   });
 
   test("a device is this login's; the switches change one at a time", async () => {
@@ -464,10 +464,10 @@ describe("devices and settings", () => {
     const on = await phone.turnOn(b, " My\nphone\u202e ");
     expect(on.body.devices).toEqual([{ id: expect.stringMatching(/^\w{16}$/), name: "My phone", added: expect.any(Number), last_ok: null, here: true }]);
     expect((await laptop.ask("GET")).body.devices).toEqual([{ ...on.body.devices[0], here: false }]);
-    expect((await laptop.ask("PATCH", "", { kinds: { pi_done: false } })).body).toMatchObject({ kinds: { pi_question: true, pi_done: false, pi_message: true }, names: true, devices: [{}] });
-    expect((await laptop.ask("PATCH", "", { names: false })).body).toMatchObject({ kinds: { pi_done: false }, names: false });
-    for (const wrong of [{ kinds: { other: true } }, { kinds: { pi_done: 1 } }, { kinds: [] }, { names: "yes" }, { kinds: { constructor: true } }]) expect((await laptop.ask("PATCH", "", wrong)).status).toBe(400);
-    expect((await phone.ask("GET")).body).toMatchObject({ kinds: { pi_question: true, pi_done: false, pi_message: true }, names: false });
+    expect((await laptop.ask("PATCH", "", { kinds: { pi_error: false } })).body).toMatchObject({ kinds: { pi_question: true, pi_error: false, pi_message: true }, names: true, devices: [{}] });
+    expect((await laptop.ask("PATCH", "", { names: false })).body).toMatchObject({ kinds: { pi_error: false }, names: false });
+    for (const wrong of [{ kinds: { other: true } }, { kinds: { pi_error: 1 } }, { kinds: [] }, { names: "yes" }, { kinds: { constructor: true } }]) expect((await laptop.ask("PATCH", "", wrong)).status).toBe(400);
+    expect((await phone.ask("GET")).body).toMatchObject({ kinds: { pi_question: true, pi_error: false, pi_message: true }, names: false });
   });
 
   test("the test button, and what the service said", async () => {
@@ -585,6 +585,82 @@ describe("devices and settings", () => {
   });
 });
 
+describe("from chats", () => {
+  const START = { incognito: false };
+  async function setUp(o = START) {
+    const s = new Site(), ada = s.person("Ada"), b = browser(), me = ada.login();
+    await me.turnOn(b);
+    const chat = s.app.store.createChat(ada.id, o.incognito, 600);
+    s.app.store.setTitle(chat.id, "Trip to the lake");
+    return { s, ada, b, me, id: chat.id };
+  }
+  const READY = { v: 1, kind: "chat_done", title: "Trip to the lake", body: "Your answer is ready" };
+
+  test("an answer that took a while is ready, and which chat it is", async () => {
+    const { s, ada, b, me, id } = await setUp();
+    s.app.notifications.answered(ada.id, id, false, 14_000);
+    await s.pass(10);
+    expect(s.pushed).toEqual([]);
+    s.app.notifications.answered(ada.id, id, false, 15_000);
+    await s.pass(2);
+    expect(s.pushed).toEqual([]);
+    await s.pass(1);
+    expect(s.got(b)).toEqual([{ ...READY, path: `/c/${id}`, tag: `chat_done:${id}` }]);
+    await s.pass(60);
+    expect(s.pushed).toHaveLength(1);
+    s.app.notifications.answered(ada.id, id, true, 15_000);
+    await s.pass(3);
+    expect(s.got(b).at(-1)).toMatchObject({ title: "Trip to the lake", body: "The answer stopped with an error" });
+    await me.ask("PATCH", "", { names: false });
+    s.app.notifications.answered(ada.id, id, false, 15_000);
+    await s.pass(3);
+    expect(s.got(b).at(-1)).toMatchObject({ title: "Your answer is ready", body: "" });
+  });
+
+  test("none when they look at that chat, turned it off, or the chat is gone", async () => {
+    const { s, ada, b, me, id } = await setUp();
+    const ends = async () => { s.app.notifications.answered(ada.id, id, false, 60_000); await s.pass(3); return s.got(b).length; };
+    await me.ask("POST", "/seen", { page: "p", path: `/c/${id}`, visible: true });
+    expect(await ends()).toBe(0);
+    await me.ask("POST", "/seen", { page: "p", path: "/c/another", visible: true });
+    expect(await ends()).toBe(1);
+    await me.ask("PATCH", "", { kinds: { chat_done: false } });
+    expect(await ends()).toBe(1);
+    await me.ask("PATCH", "", { kinds: { chat_done: true } });
+    s.app.store.db.query("DELETE FROM chats WHERE id = ?").run(id);
+    expect(await ends()).toBe(1);
+  });
+
+  test("an incognito chat isn't named", async () => {
+    const { s, ada, b, id } = await setUp({ incognito: true });
+    s.app.notifications.answered(ada.id, id, false, 60_000);
+    await s.pass(3);
+    expect(s.got(b)).toMatchObject([{ title: "Your answer is ready", body: "" }]);
+  });
+
+  test("from the answers themselves: ended by itself, not stopped, and not when the next one is being written", async () => {
+    const { s, b, id } = await setUp();
+    const answer = async (status: "done" | "stopped" | "error", ms = 60_000) => {
+      let end!: () => void;
+      const over = new Promise<void>((r) => (end = r)), run = s.app.runs.start(id, "m1", null, async () => { await over; return { status, ...(status === "error" ? { error: "x" } : {}) }; });
+      (run as { startedAt: number }).startedAt -= ms;
+      return async () => { end(); await until(() => !s.app.runs.isBusy(id)); };
+    };
+    await (await answer("stopped"))();
+    await s.pass(5);
+    await (await answer("done", 1000))();
+    await s.pass(5);
+    expect(s.pushed).toEqual([]);
+    await (await answer("done"))();
+    const next = await answer("error");
+    await s.pass(5);
+    expect(s.pushed).toEqual([]);
+    await next();
+    await s.pass(5);
+    expect(s.got(b).map((n) => n.body)).toEqual(["The answer stopped with an error"]);
+  });
+});
+
 describe("from shared sessions", () => {
   test("a question and an end, without names and with them", async () => {
     const s = new Site();
@@ -607,7 +683,7 @@ describe("from shared sessions", () => {
     s.later += 60_000;
     await is("idle");
     await s.pass(5);
-    expect(s.got(b).at(-1)).toEqual({ v: 1, kind: "pi_done", title: "Fix the door", body: "pi is done", path: `/code/${row}`, tag: `pi_done:${row}` });
+    expect(s.got(b).at(-1)).toEqual({ v: 1, kind: "pi_error", title: "Fix the door", body: "pi stopped with an error", path: `/code/${row}`, tag: `pi_error:${row}` });
     expect([s.pushed[1]!.headers.get("urgency"), s.pushed[1]!.headers.get("ttl")]).toEqual(["normal", "86400"]);
     p.know({ name: "" });
     await is("working");
@@ -633,15 +709,15 @@ describe("from shared sessions", () => {
     s.later += 60_000;
     await is("idle");
     await s.pass(5);
-    expect(s.got(b).map((n) => n.kind)).toEqual(["pi_done"]);
-    await me.ask("PATCH", "", { kinds: { pi_question: true, pi_done: false } });
+    expect(s.got(b).map((n) => n.kind)).toEqual(["pi_error"]);
+    await me.ask("PATCH", "", { kinds: { pi_question: true, pi_error: false } });
     await is("working");
     s.later += 60_000;
     await is("idle");
     await s.pass(5);
     await is("question");
     await s.pass(10);
-    expect(s.got(b).map((n) => n.kind)).toEqual(["pi_done", "pi_question"]);
+    expect(s.got(b).map((n) => n.kind)).toEqual(["pi_error", "pi_question"]);
   });
 
   test("none while a page shows the session, but when it shows another", async () => {
@@ -716,7 +792,7 @@ describe("from pi's agent, with a key", () => {
   test("the settings as they are now", async () => {
     const s = new Site();
     const ada = s.person("Ada");
-    const kinds = { pi_question: true, pi_done: true, pi_message: true };
+    const kinds = { chat_done: true, pi_question: true, pi_error: true, pi_message: true };
     expect(await ada.v1("GET")).toEqual({ status: 200, body: { devices: 0, kinds, names: true, can_send: false, why: "no_device" } });
     const me = ada.login();
     await me.turnOn(browser());
@@ -807,7 +883,7 @@ describe("from pi's agent, with a key", () => {
     expect((await ada.v1("POST", { message: "Done", session })).body.sent).toBe(true);
     for (const x of [one, two]) await x.is("idle");
     await s.pass(5);
-    expect(kinds()).toEqual(["pi_message:one", "pi_done:two"]);
+    expect(kinds()).toEqual(["pi_message:one", "pi_error:two"]);
     await one.is("question");
     await s.pass(10);
     expect(kinds()).toHaveLength(2);

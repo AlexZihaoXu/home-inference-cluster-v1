@@ -6,7 +6,7 @@ import { ApiError, bad } from "../outside/errors.ts";
 import { id as idOf, isObject, line } from "../remote/check.ts";
 import { deviceId, type RemoteRow, type RemoteRows } from "../remote/rows.ts";
 import { RateLimit } from "../shares/limit.ts";
-import type { Notifications } from "./notifications.ts";
+import { type Notifications, pathOf } from "./notifications.ts";
 import { type Kind, KINDS, MAX_DEVICES, type NotificationStore } from "./store.ts";
 import { areKeys, endpointOf } from "./web-push.ts";
 
@@ -142,7 +142,7 @@ export function notificationKeyRoutes({ notifications, store, rows, live, clock,
       const user = key.user_id;
       const row = session && rows.find(user, deviceId(user, session.device), session.id);
       // `anyway`: also when they look at the session. What they turned off stays off.
-      const why = notifications.why(user, "pi_message", !anyway && row && live(row) ? row.id : null);
+      const why = notifications.why(user, "pi_message", !anyway && row && live(row) ? pathOf(row.id) : null);
       if (why) return answer({ sent: false, why });
       count(user);
       // (Of a session that was never shared, a name that says nothing about it.)

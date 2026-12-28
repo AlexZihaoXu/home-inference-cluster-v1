@@ -57,11 +57,12 @@ In pi's list (`pi -r` or `/resume`), a session that had remote control has `(rem
 | Kind | Comes when |
 |---|---|
 | **Questions** | pi has waited 10 seconds for an answer or permission |
-| **Finished work** | pi worked for a minute or more, then finished or stopped with an error |
-| **Messages from pi** | pi sends one itself; just ask it to ("tell me when the tests pass") |
+| **Errors** | pi worked for a minute or more, then stopped with an error |
+| **Messages from pi** | pi sends one itself, for example when long work is done, or you asked it to ("tell me when the tests pass"). Needs `hic-notify` |
 
-- All three are on at first. "Show session names" is on too: turn it off to keep names off the lock screen.
-- Questions and finished work only come from sessions with remote control. Messages from pi also come without `/remote-control`.
+- HIC doesn't tell by itself that pi is done: its agent decides that.
+- All three are on at first. "Show names" is on too: turn it off to keep names off the lock screen.
+- Questions and errors only come from sessions with remote control. Messages from pi also come without `/remote-control`.
 
 **None came?** Usual reasons:
 

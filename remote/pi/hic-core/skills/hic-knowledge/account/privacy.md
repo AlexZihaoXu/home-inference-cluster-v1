@@ -45,7 +45,7 @@ The chat's model only learns it when the user taps "Once" or "Always in this cha
 
 - **Web search:** the search words go to a search service (Parallel, Keenable or Exa). Opened pages and photos are fetched by HIC, so the sites see HIC's address, not the person's. When a site turns HIC away, a page **that a search found** is asked for at one of those services, which learns its address; links the user wrote never go there. If the model searches for something near a shared location, the search service learns the area.
 - **Addresses on a map:** places are looked up on HIC's own server. Only an address with a house number in the United States goes to the US Census Bureau's address service, which sees the address and HIC's server, not the person.
-- **Notifications** go through the browser's maker (Google, Apple, Mozilla, Microsoft), encrypted. It can't read the text. On a locked screen others can read them: Settings > Notifications > "Show session names".
+- **Notifications** go through the browser's maker (Google, Apple, Mozilla, Microsoft), encrypted. It can't read the text. On a locked screen others can read them: Settings > Notifications > "Show names".
 - **Google sign-in,** if the server uses it: Google knows who signed in.
 - **pi** itself runs on the user's computer. What its web tools or other providers send doesn't go through HIC.
 

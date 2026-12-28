@@ -1,38 +1,41 @@
 # Notifications
 
-HIC can tell you on your phone and your computers when pi needs you, also when no page of HIC is open.
+HIC can tell you on your phone and your computers when an answer is ready or pi needs you, also when no page of HIC is open.
+
+- **An answer in a chat is ready,** or stopped with an error: when it took 15 seconds or more, and you aren't looking at that chat. It says which chat it is.
 
 - **pi asks something** and waits for your answer: after 10 seconds, if you haven't answered by then.
-- **pi is done, or stopped with an error,** after working for a minute or more.
-- **A message from pi itself,** with the extra **Notifications** (`hic-notify`). Its agent can send you one when it wants your attention: "The tests fail: 2 in login".
+- **pi stopped with an error,** after working for a minute or more.
+- **A message from pi itself,** with the extra **Notifications** (`hic-notify`). Its agent sends you one when it wants your attention: "The tests fail: 2 in login". That is also how you hear that pi is done: its agent knows best what is worth telling, so HIC doesn't say it as well.
 
-A click opens the session.
+A click opens the chat or session.
 
 ## Turning them on
 
 In **Settings, Notifications**, on each device that should get them: turn on the switch, and the browser asks if it may. The test button shows at
 once whether it works. On an iPhone or iPad, HIC has to be on the Home Screen first (Share, Add to Home Screen) and be opened from there.
 
-The same page has the list of your devices, a switch for each of the three kinds, and one for names. What you change there holds for all of
-your devices, and at once. At first all three kinds and the names are on.
+The same page has the list of your devices, a switch for each of the four kinds, and one for names. What you change there holds for all of
+your devices, and at once. At first all of them are on.
 
-**When none comes, although pi asked or is done:**
+**When none comes:**
 
-- You are at that session on some screen: you see it anyway. A page in the background doesn't count, nor one where nobody moved the mouse, typed or touched the screen for 2 minutes. If you ask pi for a notification, it can send that one all the same.
-- You stopped pi yourself, or it worked for less than a minute. The time it waited for your answers doesn't count as work.
-- pi goes on by itself within 5 seconds. You hear of it when all of it is done.
+- You are at that chat or session on some screen: you see it anyway. A page in the background doesn't count, nor one where nobody moved the mouse, typed or touched the screen for 2 minutes. If you ask pi for a notification, it can send that one all the same.
+- You stopped it yourself, or it was quick: an answer in a chat under 15 seconds, or pi under a minute. The time pi waited for your answers doesn't count as work.
+- pi is done and its agent didn't send one. Ask it to, or install `hic-notify` if it hasn't the tool.
+- It goes on: pi by itself within 5 seconds, or you with the next message in the chat.
 - pi's agent sent you a message less than a minute before. One is enough.
-- Remote control isn't on for the session. The first two kinds need `/remote-control` ([remote-sessions.md](remote-sessions.md)); a message from the
+- Remote control isn't on for the session. Questions and errors of pi need `/remote-control` ([remote-sessions.md](remote-sessions.md)); a message from the
   agent comes from every session of a pi that is set up with your key.
 - You signed out on that device, or weren't in HIC there for 30 days. **A device gets notifications as long as you're signed in on it.** Turn them on
   again there.
 
 A newer notification of the same kind from the same session takes the place of the older one. A device that was off still gets them when it's
-back: questions and messages for 4 hours, "done" for a day.
+back: questions and messages for 4 hours, answers and errors for a day.
 
 ## What others can see
 
-- **On a locked screen** stands what the notification says. That is also what the session is called, unless you turn names off: then it only says "pi needs your answer".
+- **On a locked screen** stands what the notification says. That is also what the chat or session is called, unless you turn names off: then it only says "Your answer is ready" or "pi needs your answer". An incognito chat is never named.
   A message from pi's agent is shown as it was written; pi is told not to put secrets into it. If you don't want that, turn that kind off.
 - **The browser's maker** brings the notifications to your device (Google, Apple, Mozilla or Microsoft). They can't read them. They
   see that something came for this browser, when, about how long it is, how urgent, and from which HIC.
@@ -53,7 +56,7 @@ curl https://YOUR-SERVER/v1/notifications -H "Authorization: Bearer YOUR_KEY" -H
 
 | | |
 |---|---|
-| `GET /v1/notifications` | `{devices: N, kinds: {pi_question, pi_done, pi_message}, names, can_send, why}`: whether a message would go out now; if not, `why` is `off` or `no_device`. It can change at any time |
+| `GET /v1/notifications` | `{devices: N, kinds: {chat_done, pi_question, pi_error, pi_message}, names, can_send, why}`: whether a message would go out now; if not, `why` is `off` or `no_device`. It can change at any time |
 | `POST /v1/notifications` | `message`: one line of 1 to 200 characters. `session: {id, device}`, only for pi: its own ids, as in `hello` ([remote-sessions.md](remote-sessions.md)). `anyway: true`: also while they are at that session |
 
 The answer is `{"sent": true, "devices": N}`, or `{"sent": false, "why": …}`: `off` (this kind is turned off), `no_device`, `open` (they look at that session
@@ -86,17 +89,18 @@ its status, and it has 10 seconds. After `404` or `410` the device is removed: t
 ([web-nodes.md](web-nodes.md)). If that file is lost there's a new pair, and all devices are forgotten: a browser only takes what the pair it knows has signed. People
 turn them on again. As its contact the server names its own address: the first of `allowed_hosts`, with `https` in the config.
 
-**What is sent,** as JSON, encrypted: `{v: 1, kind, title, body, path, tag}`. `kind` is one of the three or `test`. `path` is where a click leads on this
-site. `tag` is one for each session and kind.
+**What is sent,** as JSON, encrypted: `{v: 1, kind, title, body, path, tag}`. `kind` is one of the four or `test`. `path` is where a click leads on this
+site. `tag` is one for each chat or session, and kind.
 
 | Kind | Without names | With names | Kept for the device | Urgency |
 |---|---|---|---|---|
 | `pi_question` | pi needs your answer | *session or folder* / pi needs your answer | 4 h | high |
-| `pi_done` | pi is done, or: pi stopped with an error | *session or folder* / the same | 24 h | normal |
+| `chat_done` | Your answer is ready, or: The answer stopped with an error | *chat* / the same | 24 h | normal |
+| `pi_error` | pi stopped with an error | *session or folder* / the same | 24 h | normal |
 | `pi_message` | pi / *the message* | *session or folder* / *the message* | 4 h | normal |
 
-**When.** The hub tells `turns.ts` each state of a session with remote control, and once a second it's looked whether something is due. A question is due 10 s after it came up, an end
-5 s after it. All of it is in memory. A question is known by when it came up, so a connection that broke off and is back causes nothing twice. After a restart of the server a session's
+**When.** The hub tells `turns.ts` each state of a session with remote control, and once a second it's looked whether something is due. A question is due 10 s after it came up, an error
+5 s after it. An answer in a chat is due 3 s after its end, and the first one of a chat once its title is written, 30 s later at most (`notifications.ts`). All of it is in memory. A question is known by when it came up, so a connection that broke off and is back causes nothing twice. After a restart of the server a session's
 work until then counts, and a question that is open already isn't told, as it probably was before.
 
 **Who looks at what:** a page says what it shows, when that changes and every 30 s while it's visible and somebody is at it: the last movement of the mouse, key or touch is less than 2 minutes ago (`web/ui/src/notifications/page.ts`; the server only hears whether, not what). It's in memory only and forgotten after 75 s.

@@ -33,9 +33,10 @@ Only an admin can delete an account.
 They tell about pi, not about the web chat.
 
 - **This device:** turns them on for this browser, which then asks for permission. "Send a test" tries it. On an iPhone or iPad (iOS 16.4 or newer), HIC must first be added to the Home Screen and opened from there.
-- **Questions:** pi has waited 10 seconds for an answer. **Finished work:** pi is done after a minute or more, or stopped with an error. Both only with `/remote-control` on.
-- **Messages from pi:** what pi, or a program with an API key, writes to the person. Also without remote control.
-- **Show session names:** off hides them on the lock screen. Messages from pi are always shown in full.
+- **Answers:** in a chat, one that took 15 seconds or more is ready or stopped with an error, and nobody looks at that chat.
+- **Questions:** pi has waited 10 seconds for an answer. **Errors:** pi stopped with an error after a minute or more. Both only with `/remote-control` on.
+- **Messages from pi:** what pi, also when long work is done, or a program with an API key, writes to the person. Also without remote control.
+- **Show names:** off hides those of chats and sessions on the lock screen. Messages from pi are always shown in full.
 - **Your devices:** the list, with "Remove". At most 20.
 
 At first all kinds and the names are on. None comes for a session that is open on a screen just then, or on a device that signed out or didn't open HIC for 30 days.

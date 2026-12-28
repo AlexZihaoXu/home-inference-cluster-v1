@@ -28,3 +28,10 @@ export function migrateNotifications(db: Database) {
     CREATE TABLE IF NOT EXISTS push_key (id INTEGER PRIMARY KEY CHECK (id = 1), public TEXT NOT NULL, private TEXT NOT NULL);
   `);
 }
+
+/** Migration 33: one for the answers in chats; and of pi's ends only the failed ones are told, as its agent tells the others itself. */
+export function migrateChatNotifications(db: Database) {
+  const has = new Set(db.query<{ name: string }, []>("PRAGMA table_info(notification_settings)").all().map((c) => c.name));
+  if (has.has("pi_done")) db.exec("ALTER TABLE notification_settings RENAME COLUMN pi_done TO pi_error");
+  if (!has.has("chat_done")) db.exec("ALTER TABLE notification_settings ADD COLUMN chat_done INTEGER NOT NULL DEFAULT 1");
+}

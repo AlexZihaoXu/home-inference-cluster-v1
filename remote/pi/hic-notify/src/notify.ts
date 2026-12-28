@@ -18,7 +18,7 @@ export const NOTIFY = {
   promptSnippet: "Send a notification to the user's phone and computers",
   // In pi's system prompt, for as long as the tool is there.
   promptGuidelines: [
-    "When you want the user's attention, use notify: you can't go on without their decision or answer, something failed that they have to know about, work that took minutes is done, or they asked to be told. Send it before you ask or finish, and still write everything in your answer too.",
+    "When you want the user's attention, use notify: you can't go on without their decision or answer, something failed that they have to know about, work that took minutes is done, or they asked to be told. Nobody tells them otherwise that you are done. Send it before you ask or finish, and still write everything in your answer too.",
     "Don't use notify for progress, for quick answers, or twice for the same thing: each one interrupts the user.",
   ],
   parameters: {
@@ -46,7 +46,7 @@ const NOT_SENT: Record<string, string> = {
   failed: "none of the user's devices could be reached",
 };
 const KINDS: Record<string, string> = {
-  pi_question: "When pi asks a question or for permission, in a session with remote control", pi_done: "When pi is done after a minute or more, or stopped with an error, in a session with remote control", pi_message: "Your own messages, with notify",
+  pi_question: "When pi asks a question or for permission, in a session with remote control", chat_done: "When an answer in a web chat is ready", pi_error: "When pi stopped with an error, in a session with remote control", pi_message: "Your own messages, with notify",
 };
 
 const VERSION = versionOf(import.meta.url);

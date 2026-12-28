@@ -351,8 +351,8 @@ conversation with entries of type `hic`, which the model doesn't get. Slash comm
 `fetch` below it; models, key and everything else stay as `models.json` and `auth.json` have them. It remembers names of conversations (hashes),
 not what is in them. Whatever it doesn't expect goes out the way pi wrote it. To look for a fault: `"threads": false` in `state.json`.
 
-**Notifications** come from the `state` of a session with remote control, when pi asks or is done and nobody looks: "pi needs your answer". The server passes on nothing of what the
-session contains for that, and by default not even its name. The tools `notify` and `notification_settings` are for pi's agent, with remote control or without: [notifications.md](notifications.md). They're in `hic-notify`; the ones for a question and the end come without it.
+**Notifications** come from the `state` of a session with remote control, when pi asks or stopped with an error and nobody looks: "pi needs your answer". The server passes on nothing of what the
+session contains for that, and by default not even its name. The tools `notify` and `notification_settings` are for pi's agent, with remote control or without: [notifications.md](notifications.md). They're in `hic-notify`; the ones for a question and an error come without it.
 
 **The tool `artifact`** (`hic-artifacts`) lets pi publish a file of the session's folder to the person's artifacts in HIC, list them and get one, with remote control
 or without. It's there once pi has HIC's key. What it can't do and what it hides: [artifacts.md](artifacts.md#safety).

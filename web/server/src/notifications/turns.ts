@@ -1,4 +1,5 @@
-// When pi needs its person: it asks something and still waits, or it's done after working for a while. Worked out from the states
+// When pi needs its person: it asks something and still waits, or it stopped with an error after working for a while. That it's done is for its
+// agent to say (`notify`). Worked out from the states
 // that shared sessions tell the hub (remote/hub.ts), in memory only.
 
 import type { State } from "../remote/check.ts";
@@ -6,8 +7,8 @@ import type { State } from "../remote/check.ts";
 export const TURNS = {
   /** A question that is answered at once needs no notification, */
   questionMs: 10_000,
-  /** nor does an end after which pi goes on, for example as a command in the background ended. */
-  doneMs: 5000,
+  /** nor does an error after which pi goes on by itself. */
+  errorMs: 5000,
   /** Someone who waited for less is still there. */
   workMs: 60_000,
   /** pi's agent said something itself: it often does that right before it stops, and one notification is enough. */
@@ -16,7 +17,7 @@ export const TURNS = {
 /** Sessions that are remembered; then the ones that were heard of longest ago go. */
 const MAX_SESSIONS = 5000;
 
-export type Needs = { user: string; row: string } & ({ kind: "pi_question" } | { kind: "pi_done"; error: boolean });
+export type Needs = { user: string; row: string } & ({ kind: "pi_question" } | { kind: "pi_error" });
 
 interface Turn {
   user: string;
@@ -59,11 +60,11 @@ export class Turns {
     else if (state.state === "question") {
       if (state.since === t.asked) t.due = null;
       else if (was.state !== "question" || was.since !== state.since) t.due = now + TURNS.questionMs;
-    } else if (state.ended !== "done" && state.ended !== "error") {
-      // The person stopped it.
+    } else if (state.ended !== "error") {
+      // It's done, or the person stopped it.
       t.work = 0;
       t.due = null;
-    } else if (was.state !== "idle") t.due = now + TURNS.doneMs;
+    } else if (was.state !== "idle") t.due = now + TURNS.errorMs;
   }
 
   /** The person got a message from the session itself. */
@@ -88,7 +89,7 @@ export class Turns {
       else t.work = 0;
       if (now - t.told < TURNS.toldMs) continue;
       if (state.state === "question") this.needs({ user, row, kind: "pi_question" });
-      else if (work >= TURNS.workMs) this.needs({ user, row, kind: "pi_done", error: state.ended === "error" });
+      else if (work >= TURNS.workMs) this.needs({ user, row, kind: "pi_error" });
     }
   }
 }
