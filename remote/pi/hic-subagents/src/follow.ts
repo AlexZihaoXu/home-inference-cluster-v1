@@ -29,6 +29,8 @@ export interface FollowOptions {
   /** Tells one something more, for the user; or why not. `interrupt`: its step is ended for it, and without a text for what waits. */
   write?: (h: Helper, text: string | undefined, interrupt?: boolean) => string | undefined;
   flows?: () => Flow[];
+  /** The steps of the main agent that wait for a reply, by pi's id of the call. */
+  asks?: () => readonly string[];
   stopFlow?: (f: Flow) => Promise<boolean>;
   /** What a helper of a workflow did, when it's no longer in the list. */
   kept?: (id: unknown) => Past | undefined;
@@ -55,7 +57,7 @@ export class Follow implements HelpersPage {
     const call = this.o.itemOf(h.call);
     return {
       id: h.id, ...(h.name ? { name: this.line(h.name) } : {}), task: this.line(h.label ?? h.prompt), state: h.state, ms: Math.max(0, workedFor(h)), steps: h.steps, tokens: tokensOf(h), ...(h.mind ? { model: h.mind.model, ...(h.mind.level ? { level: h.mind.level } : {}) } : {}), ...(paceOf(h) ? { speed: paceOf(h)! } : {}),
-      ...(h.now ? { now: { tool: h.now.tool, what: this.line(h.now.what || h.now.name) } } : {}), ...(h.background || h.workflow ? { background: true } : {}), ...(h.ready ? { ready: true } : {}), ...(this.o.helpers.hears(h) ? { tells: true } : {}), ...(call ? { call } : {}), ...(h.workflow ? { workflow: h.workflow } : {}),
+      ...(h.now ? { now: { tool: h.now.tool, what: this.line(h.now.what || h.now.name) } } : {}), ...(h.background || h.workflow ? { background: true } : {}), ...(h.ready ? { ready: true } : {}), ...(h.awaits ? { awaits: h.awaits } : {}), ...(this.o.helpers.hears(h) ? { tells: true } : {}), ...(call ? { call } : {}), ...(h.workflow ? { workflow: h.workflow } : {}),
     };
   }
   private listedFlow(f: Flow): Listed {
@@ -70,8 +72,8 @@ export class Follow implements HelpersPage {
     if (!this.o.open()) return;
     this.told = Date.now();
     const flows = this.flows.slice(-FLOWS), most = LIST - flows.length;
-    const all = this.o.helpers.list(), works = all.filter((h) => !isOver(h) || h.ready), over = all.filter((h) => !works.includes(h)).slice(-Math.max(0, most - works.length) || all.length);
-    this.o.say({ t: "agents", list: [...flows.map((f) => this.listedFlow(f)), ...all.filter((h) => works.includes(h) || over.includes(h)).slice(-most).map((h) => this.listed(h))] });
+    const all = this.o.helpers.list(), asks = (this.o.asks?.() ?? []).flatMap((c) => this.o.itemOf(c) ?? []), works = all.filter((h) => !isOver(h) || h.ready), over = all.filter((h) => !works.includes(h)).slice(-Math.max(0, most - works.length) || all.length);
+    this.o.say({ t: "agents", list: [...flows.map((f) => this.listedFlow(f)), ...all.filter((h) => works.includes(h) || over.includes(h)).slice(-most).map((h) => this.listed(h))], ...(asks.length > 0 ? { asks } : {}) });
   }
   changed(h: One, state: boolean): void {
     if (!state) this.list = true;
@@ -119,7 +121,7 @@ export class Follow implements HelpersPage {
     this.sealed.set(h, kept);
     let bytes = 0;
     for (let i = all.length - 1; i >= 0 && out.length < ITEMS; i--) {
-      const item = all[i]!, settled = item.kind === "tool" ? item.state !== "running" : i < all.length - 3, key = `${item.id}${item.kind === "tool" ? item.state : ""}`;
+      const item = all[i]!, settled = item.kind === "tool" ? item.state !== "running" : i < all.length - 3, key = `${item.id}${item.kind === "tool" ? `${item.state}${item.waits ? " waits" : ""}` : ""}`;
       let s = settled ? kept.get(key) : undefined;
       if (!s) { s = seal(item, this.o.secrets()); if (settled) kept.set(key, s); }
       bytes += sizeOf(s) + 1;

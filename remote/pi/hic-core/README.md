@@ -51,6 +51,7 @@ Each is a folder beside this one, has the same version, and brings one thing. Wi
 | | `looks.ts` | who looks at a monitor's lines before pi does: when a look begins, and what comes of it |
 | | `watch.ts` | the same for HIC's page: the list, what one writes while somebody looks, ending one |
 | `hic-subagents` | `agent.ts`, `helpers.ts` | subagents ([docs](../../../docs/subagents.md)): the tool `agent` and the session behind each; and whose turn it is, how far each is, ending one |
+| | `message.ts`, `from.ts` | the tool `message`: the main agent and the subagents write to each other, with questions, replies, reminders, limits, and who waits for whom; and the line at the top of a message that says who wrote it |
 | | `agents.ts`, `search.ts` | the kinds of subagents, three of ours and those from files; and grep, find and ls for them, as commands that the main session's bash runs |
 | | `workflow.ts`, `sandbox.ts`, `flows.ts`, `treeview.ts` | workflows ([docs](../../../docs/workflows.md)): the tool `workflow`; the script in pi's own sandbox; how far each is, with its tree; and that tree in the terminal |
 | | `beside.ts` | runs beside the conversation, for scheduled jobs and monitors: one at a time, the tools `run_context` and `run_decide`, and the rule between them |

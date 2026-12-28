@@ -26,7 +26,7 @@ export function make(pi: ExtensionAPI, base: Base): Agents {
   const { computer, agentDir, mail, runs, secrets } = base, post = mail.post.bind(mail), regular = regularIn(pi), status = new FlowStatus(regular);
   const agents = new AgentTool(pi, { computer, agentDir, ours: base.ours, post, there: () => runs.offerStop(), changed: (h, state) => { if (state) base.ran(); page.changed(h, state); if (h.workflow) workflows.helperChanged(h, state); }, ask: base.prompt }), { helpers } = agents;
   const workflows = new WorkflowTool(pi, { computer, agents, post, changed: (f, state) => { if (state) base.ran(); status.show(f); page.changed(f, state); }, secrets, above: regular });
-  const page = new Follow({ helpers, say: base.say, open: base.open, secrets, itemOf: base.itemOf, stop: (h) => agents.stopByUser(h), write: (h, text, interrupt) => agents.tellByUser(h, text, "hic", interrupt), flows: () => workflows.list(), stopFlow: (f) => workflows.stopByUser(f), kept: (id) => workflows.steps(id) });
+  const page = new Follow({ helpers, say: base.say, open: base.open, secrets, itemOf: base.itemOf, stop: (h) => agents.stopByUser(h), write: (h, text, interrupt) => agents.tellByUser(h, text, "hic", interrupt), asks: () => agents.letters.waits("main"), flows: () => workflows.list(), stopFlow: (f) => workflows.stopByUser(f), kept: (id) => workflows.steps(id) });
   const beside = new Beside(pi, { agents, prompt: base.prompt });
   /** Those of a workflow are in its tree, and it has a line of its own. */
   const own = (all: Helper[]) => all.filter((h) => !h.workflow);
@@ -47,6 +47,7 @@ export function make(pi: ExtensionAPI, base: Base): Agents {
       try { await agents.close(reason); } catch { /* they end with the process */ }
       status.ctx = undefined;
     },
+    began: () => agents.letters.began(), turned: (e) => agents.letters.turned(e.toolResults ?? []), settles: (e) => agents.letters.settles(e), settled: (how) => agents.letters.settled(how),
     get knows() { return agents.knows; },
     beside,
     prompted: (options) => agents.prompted(options), wrote: () => agents.wrote(), more() { helpers.next(); workflows.more(); },

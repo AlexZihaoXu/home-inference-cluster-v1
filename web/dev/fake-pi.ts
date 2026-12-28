@@ -60,7 +60,7 @@ export interface FakeOptions {
 export interface Program { id: string; command: string; state: "running" | "stopping" | "done" | "failed" | "stopped" | "time"; started: number; ended?: number; code?: number; left?: boolean; watched?: boolean; monitor?: boolean; out: string; cut?: boolean; /** Can't be stopped. */ stays?: boolean }
 
 /** Another agent with a task of its own, and what it did. */
-export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; started?: number; ended?: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: string; what: string }; background?: true; call?: string; workflow?: string; error?: string; items: Json[]; cut?: boolean; /** It stays ready for messages when it's done; and it is. */ keep?: boolean; ready?: boolean }
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; started?: number; ended?: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: string; what: string }; /** It waits for a reply, from these. */ awaits?: string[]; background?: true; call?: string; workflow?: string; error?: string; items: Json[]; cut?: boolean; /** It stays ready for messages when it's done; and it is. */ keep?: boolean; ready?: boolean }
 /** A scheduled job. `at`: its next run. */
 export interface Job { id: string; name: string; when: string; where: "branch" | "fresh"; state: "waiting" | "running" | "over"; at?: number; runs: number; most?: number; helper?: string; last?: { at: number; end: "nothing" | "report" | "merge" | "failed"; line: string } }
 /** A script that has helpers work in steps. `nodes`: its tree, without how far each is. */
@@ -485,13 +485,15 @@ export class FakePi {
   /** Those whose step ends for a message. */
   private readonly cut = new Set<string>();
   private get helps() { return (this.o.can ?? CAN).includes("agents"); }
+  /** The steps of the conversation that wait for a reply of a helper. */
+  asks: string[] = [];
   private tellHelpers() {
     if (!this.viewers.size || !this.helps) return;
     const flows = this.flows.slice(-5).map((f) => {
       const all = this.helpers.filter((h) => h.workflow === f.id), n = (...s: string[]) => all.filter((h) => s.includes(h.state)).length;
       return { id: f.id, task: f.title, state: f.state, ms: (f.ended ?? Date.now()) - f.started, steps: n("done", "failed", "stopped"), tokens: all.reduce((sum, h) => sum + h.tokens, 0), background: true, call: f.call, flow: { phase: f.phase, total: all.length, done: n("done"), failed: n("failed", "stopped"), running: n("running", "stopping"), waiting: n("waiting") } };
     });
-    this.say({ t: "agents", list: [...flows, ...this.helpers.slice(flows.length - 50).map((x) => { const { items: _, started, ended, cut: __, error: ___, keep: ____, ready, ...h } = x; return { ...h, ms: started ? (ended ?? Date.now()) - started : 0, ...(this.readies ? { ready: ready || undefined, tells: this.hears(x) || undefined } : {}) }; })] });
+    this.say({ t: "agents", list: [...flows, ...this.helpers.slice(flows.length - 50).map((x) => { const { items: _, started, ended, cut: __, error: ___, keep: ____, ready, ...h } = x; return { ...h, ms: started ? (ended ?? Date.now()) - started : 0, ...(this.readies ? { ready: ready || undefined, tells: this.hears(x) || undefined } : {}) }; })], ...(this.asks.length > 0 ? { asks: this.asks } : {}) });
   }
   /** A new one, or something else about one. */
   helper(h: Helper | (Omit<Helper, "id" | "steps" | "tokens" | "items"> & Partial<Helper>), change: Partial<Helper> = {}): Helper {
@@ -1141,6 +1143,26 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
     p.is("idle", "done");
     await Bun.sleep(1000);
     p.tells(build, "Leave out the tests, they take too long.");
+  } },
+  messages: { name: "Agents that ask each other", folder: "~/projects/shop", play: async (p) => {
+    history(p, "Have the basket and the checkout looked at, by two at a time. They can ask each other.");
+    const message = (what: string, more: Json = {}): Json => ({ kind: "tool", tool: "other", name: "message", what, state: "ok", ms: 3, ...more });
+    const is = (task: string, more: Partial<Helper>) => { const h = p.helper({ task, state: "running", started: Date.now() - 95_000, steps: 7, tokens: 38_000, background: true, ...more }); p.does(h, { kind: "user", text: task, images: 0, from: "pi", by: "agent" }); return h; };
+    const cart = is("Find out where the basket rounds its prices", { state: "waiting", awaits: ["a2"] }), pay = is("Find out what the checkout charges", { now: { tool: "run", what: "bun test src/checkout" } });
+    const lost = is("Read the reports of the last month", { state: "waiting", awaits: ["main"] });
+    p.does(cart, { kind: "tool", tool: "read", name: "read", what: "src/cart/basket.ts", state: "ok", ms: 40, lines: 140 });
+    for (const i of [message("list"), message("to a2: The basket rounds in src/cart/money.ts, line 40"), message("ask a2: Does the checkout round once more?", { waits: true })]) p.does(cart, i);
+    p.does(cart, { kind: "text", text: "I need to know that before I go on.", open: false });
+    for (const [text, more] of [["The basket rounds in src/cart/money.ts, line 40", { who: "a1" }], ["Look at vouchers too, please.", {}], ["Does the checkout round once more?", { who: "a1", asks: true }]] as const) p.does(pay, { kind: "user", text, images: 0, from: "pi", by: "agent", ...more });
+    for (const i of [message("reply main: Yes, vouchers are in it"), message("close q4: already answered"), message("interrupt main: Stop", { state: "error", out: "The main agent can't be interrupted. Nothing was sent. Send it again without interrupt: it reads it after the step it's at." })]) p.does(pay, i);
+    p.does(lost, message("ask main: Which month do you mean?", { waits: true }));
+    p.item(message("to a2: Look at vouchers too, please."));
+    p.item(message("reply a1: The prices are in cents"));
+    const asks = p.item(message("ask a2: How far are you?"));
+    p.item({ kind: "note", sort: "other", text: '○ a3, Read the reports of the last month: asks pi: "Which month do you mean?"' });
+    p.asks = [asks.id as string];
+    p.helper(pay, {});
+    p.is("idle", "done");
   } },
   workflow: { name: "Check the whole shop", folder: "~/projects/shop", play: async (p) => {
     for (;;) {

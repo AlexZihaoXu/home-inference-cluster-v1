@@ -88,10 +88,18 @@ function whatOf(tool: ToolKind, name: string, a: Record<string, unknown>): strin
       if (name === "run_context" || name === "job_context") return "";
       if (name === "run_decide" || name === "job_decide") return string(a.end);
       if (name === "notify") return oneLine(string(a.message), 200);
+      // To whom, or which question; the result knows who asked that.
+      if (name === "message") return messageOf(a);
       // What changed is known with the result.
       if (name === "todo_write") return "";
       return Object.entries(a).slice(0, 12).map(([k, v]) => `${k}: ${typeof v === "string" ? v.slice(0, 400) : (JSON.stringify(v) ?? "").slice(0, 400)}`).join("\n");
   }
+}
+
+function messageOf(a: Record<string, unknown>): string {
+  const re = oneLine(string(a.reply_to), 20), to = oneLine(string(a.to), 20) || "?", text = string(a.text).trim();
+  if (re) return a.close && !text ? `close ${re}: ${a.close === "answered" ? "already answered" : "not needed"}` : `reply ${re}: ${text}`;
+  return to === "list" ? to : `${a.interrupt === true ? "interrupt" : a.needs_reply === true ? "ask" : "to"} ${to}: ${text}`;
 }
 
 /** What a workflow's script is about, in a few words: the comment that it begins with, or the names of its phases. */
@@ -282,7 +290,7 @@ export class Mapping {
         if (url) item.page = { url, title: oneLine(d.title) };
         break;
       }
-      default: if (item.name === "todo_write" && string(d.said)) item.what = oneLine(d.said, 1000); else item.out = text;
+      default: if ((item.name === "todo_write" || item.name === "message") && string(d.said)) item.what = oneLine(d.said, 1000); else item.out = text;
     }
     return item;
   }

@@ -44,7 +44,7 @@ export function HelperView({ id, h, tells, off, small }: { id: string; h: Placed
     return () => clearTimeout(t);
   }, [there]);
   const interrupt = tells === "all" && !off && on && hears(h, tells) ? () => remote.interruptHelper(id, h.id).then(() => {}, (err: Error) => { notify(err.message); throw err; }) : null;
-  const waits: Sent[] = [...unread.map((m): Sent => ({ key: keyOf(m.id), text: m.text, cut: m.cut, state: "there", after: null, ...(m.by ? { by: m.by } : {}) })), ...told];
+  const waits: Sent[] = [...unread.map((m): Sent => ({ key: keyOf(m.id), text: m.text, cut: m.cut, state: "there", after: null, ...(m.by ? { by: m.by, who: m.who, asks: m.asks } : {}) })), ...told];
   if (!items?.length && !told.length) {
     const words = trouble ?? (h.state === "waiting" ? "It begins once another subagent is done. How many work at once can be changed in pi: /hic subagents" : items && !runs(h) ? "It has done nothing." : null);
     if (words) return <p role="status" className={cn("remote-in py-3 text-13 leading-5 text-muted-foreground", small ? "px-3.5" : "px-[18px]")}>{words}</p>;

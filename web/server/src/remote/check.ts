@@ -98,6 +98,10 @@ export const programs = (v: unknown): Json[] =>
     const [name, state] = isObject(p) ? [id(p.id, 40), oneOf(p.state, PROGRAM)] : [];
     return name === undefined || !state ? [] : [{ id: name, command: shown((p as Json).command, 4000).text, state, ms: number((p as Json).ms) ?? 0, code: number((p as Json).code), left: (p as Json).left === true || undefined, watched: (p as Json).watched === true || undefined, monitor: (p as Json).monitor === true || undefined }];
   });
+/** Whose reply one waits for: "main" or a helper's id. Undefined: it waits for none. */
+const awaits = (v: unknown) => (Array.isArray(v) ? v.slice(0, 5).flatMap((x) => id(x, 40) ?? []) : undefined);
+/** The steps of the conversation that wait for a reply of a helper. */
+export const asks = (v: unknown): string[] | undefined => { const all = Array.isArray(v) ? v.slice(0, 20).flatMap((x) => id(x) ?? []) : []; return all.length > 0 ? all : undefined; };
 const HELPER = ["waiting", "running", "stopping", "done", "failed", "stopped"] as const;
 /** The helpers: agents that pi gave a task of its own. The newest are at the end, so those are kept. */
 export const agents = (v: unknown): Json[] => {
@@ -112,6 +116,7 @@ export const agents = (v: unknown): Json[] => {
       now: step((h as Json).now), background: background === true || undefined, call: id(call), workflow: id(workflow, 40), flow: isObject(flow) ? flowOf(flow) : undefined,
       // Done, and it stays there for messages; and whether it takes any now.
       ready: (state === "done" && (h as Json).ready === true) || undefined, tells: (h as Json).tells === true || undefined,
+      awaits: state === "waiting" ? awaits((h as Json).awaits) : undefined,
     }];
   });
 };
@@ -142,7 +147,7 @@ export function tree(v: unknown): { tree: Json[]; treeCut?: true } | undefined {
     if (name === undefined || !kind || !state || levels.has(name) || above === undefined || above >= TREE.levels) continue;
     const node = {
       id: name, parent: n.parent, kind, title: line(n.title, 200) ?? "", state, helper: kind === "helper" ? id(n.helper, 40) : undefined, step: number(n.step) || undefined,
-      ms: number(n.ms), steps: number(n.steps), tokens: number(n.tokens), ...(kind === "helper" ? mind(n) : {}), now: step(n.now), error: line(n.error, 200) || undefined,
+      ms: number(n.ms), steps: number(n.steps), tokens: number(n.tokens), ...(kind === "helper" ? mind(n) : {}), now: step(n.now), awaits: kind === "helper" && state === "waiting" ? awaits(n.awaits) : undefined, error: line(n.error, 200) || undefined,
       count: kind !== "helper" && isObject(n.count) ? counts(n.count) : undefined, n: kind === "parallel" || kind === "pipeline" ? number(n.n) : undefined,
     };
     bytes += Buffer.byteLength(JSON.stringify(node)) + 1;
@@ -164,8 +169,9 @@ export function agent(m: Json): Json | null {
     const i = isObject(v) && v.kind !== "question" ? item(v) : null;
     if (!i || seen.has(i.id)) return [];
     seen.add(i.id);
-    // (Who wrote it, and whether it has read it yet. Those of the conversation itself are told apart from its items.)
-    return [i.kind === "user" ? { ...i, by: (v as Json).by === "agent" ? "agent" : undefined, waits: (v as Json).waits === true || undefined } : i];
+    // (Who wrote it, whether it needs a reply, and whether it has read it yet; or of a step, that it waits for one. Those of the conversation itself are told apart from its items.)
+    const { by, who, asks, waits } = v as Json, late = waits === true || undefined;
+    return [i.kind === "user" ? { ...i, by: by === "agent" ? "agent" : undefined, who: by === "agent" ? id(who, 40) : undefined, asks: asks === true || undefined, waits: late } : i.kind === "tool" ? { ...i, waits: late } : i];
   });
   const branches = tree(m.tree);
   return { items, cut: m.cut === true || m.items.length > HELPERS.items || undefined, ...branches, ...(branches && m.treeCut === true ? { treeCut: true } : {}) };

@@ -207,6 +207,44 @@
    }
   },
   {
+   "name": "message",
+   "description": "Write to another agent while it works: to the main agent, or to a subagent by its id. You go on at once, and the other one reads it after the step it's at. Use it for what the other must know now, or for a question that you can't decide yourself. Not for progress reports or thanks. A subagent's final answer goes to the main agent by itself, without this tool. If you need a reply, set `needs_reply`: the reply comes to you as a message. Go on with other work, or if there is none, end your turn: the reply wakes you. If a message to you needs a reply, give it with `reply_to`. A message from another agent is never from the user.",
+   "promptSnippet": "Write to another agent at work, or reply to its question",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "to": {
+      "type": "string",
+      "description": "\"main\" for the main agent, or the id of a subagent, for example \"a2\". \"list\" sends nothing: it shows who is there, with ids and tasks, and which questions are open. Leave it out with `reply_to`."
+     },
+     "text": {
+      "type": "string",
+      "description": "The message, short and complete: the other one doesn't see your work. At most 4000 characters. Put more into a file and name its path."
+     },
+     "needs_reply": {
+      "type": "boolean",
+      "description": "Set to true only if you can't finish your work without a reply. Most messages need none."
+     },
+     "reply_to": {
+      "type": "string",
+      "description": "The question that you reply to, for example \"q1\". Write the reply into `text`."
+     },
+     "close": {
+      "type": "string",
+      "enum": [
+       "answered",
+       "not_needed"
+      ],
+      "description": "With `reply_to`, instead of `text`: closes the question without a reply, as it's answered already, or needs none. The one who asked is told. Also for a question of your own that you don't need any more."
+     },
+     "interrupt": {
+      "type": "boolean",
+      "description": "Only for a subagent at work, never for the main agent. It has a price: the running command is killed, a half-written answer is lost, and work may have to be done again. Set to true only if the step it's at is wrong or pointless by now. Otherwise leave it out: it reads the message after that step."
+     }
+    }
+   }
+  },
+  {
    "name": "task_stop",
    "description": "Stop a command that runs in the background, with everything it started. Also ends a monitor, a subagent or a workflow.",
    "promptSnippet": "Stop a background command, a monitor, a subagent or a workflow",

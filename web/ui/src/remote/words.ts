@@ -111,7 +111,7 @@ export type Detail = "state" | "steps" | "all";
 export function helperWords(h: PlacedHelper, now = Date.now(), detail: Detail = "steps"): string {
   const more = `${h.steps && detail !== "state" ? `, ${stepsOf(h.steps)}` : ""}${detail === "all" && h.tokens ? `, ${size(h.tokens)} tokens` : ""}${paceOf(h) && detail !== "state" ? `, ${paceOf(h)} tok/s` : ""}${h.model && detail !== "state" ? `, ${mindOf(h)}` : ""}`;
   switch (h.state) {
-    case "waiting": return `Waiting for its turn${h.model && detail !== "state" ? `, ${mindOf(h)}` : ""}`;
+    case "waiting": return `${h.awaits ? awaitWords(h.awaits) : "Waiting for its turn"}${h.model && detail !== "state" ? `, ${mindOf(h)}` : ""}`;
     case "running": return `Working for ${lasting(now - h.began)}${more}`;
     case "stopping": return "Stopping…";
     case "done": return h.ready ? `Ready for messages${more}` : `Finished after ${lasting(h.ms)}${more}`;
@@ -164,6 +164,28 @@ export function jobStep({ tool, name, what = "" }: Pick<ToolItem, "tool" | "name
     case "remove": return { words: [`Removing${job}`, `Removed${job}`, `Couldn't remove${job}`], about: named };
     case "list": return { words: ["Looking at the scheduled jobs", "Looked at the scheduled jobs", "Couldn't look at the scheduled jobs"], about: "" };
     default: return { words: ["Using the schedule", "Used the schedule", "Couldn't use the schedule"], about: "" };
+  }
+}
+
+/** An agent in a sentence: "a2", "the main agent". */
+const agentName = (id: string): string => (id === "main" ? "the main agent" : id);
+/** Whose reply one waits for: "Waiting for a reply from a2". */
+export const awaitWords = (from: readonly string[]): string => `Waiting for a reply${from.length > 0 ? ` from ${from.map(agentName).join(" and ")}` : ""}`;
+/** The package's tool for messages between agents: "to a2: …", "ask main: …", "interrupt a2: …", "reply a2: …", "close q1: not needed", "list". The words for running, done
+ * and failed, and what it was about. Null: it's another tool, also one of this name from another package. */
+export function messageStep({ tool, name, what = "" }: Pick<ToolItem, "tool" | "name" | "what">): { does: string; words: [string, string, string]; about: string } | null {
+  if (tool !== "other" || name !== "message") return null;
+  if (what === "list") return { does: what, words: ["Looking who is there", "Looked who is there", "Couldn't look who is there"], about: "" };
+  const [, does, id = "", about = ""] = /^(to|ask|interrupt|reply|close) (\S+?): ?([^]*)$/.exec(what) ?? [];
+  // (Until it went, only the question is known, whose number says nothing to a person.)
+  const who = /^q\d+$/i.test(id) ? "" : agentName(id);
+  switch (does) {
+    case "to": return { does, words: [`Writing to ${who}`, `Wrote to ${who}`, `Couldn't write to ${who}`], about };
+    case "ask": return { does, words: [`Asking ${who}`, `Asked ${who}`, `Couldn't ask ${who}`], about };
+    case "interrupt": return { does, words: [`Interrupting ${who}`, `Interrupted ${who}`, `Couldn't interrupt ${who}`], about };
+    case "reply": return { does, words: ["Replying", who ? `Replied to ${who}` : "Replied", "Couldn't reply"], about };
+    case "close": return { does, words: ["Closing a question", "Closed a question", "Couldn't close a question"], about };
+    default: return null;
   }
 }
 

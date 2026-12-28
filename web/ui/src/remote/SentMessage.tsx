@@ -59,7 +59,7 @@ export function AtTheEnd({ end, children }: { end: string; children: ReactNode }
 export function SentMessage({ m, waits, onInterrupt = null, again = null, onDrop }: { m: Sent; waits: Until | null; onInterrupt?: (() => Promise<void>) | null; again?: (() => void) | null; onDrop?: () => void }) {
   return (
     <Message from="user" className="remote-in pt-2 pb-0">
-      {m.by && <ByAgent />}
+      {m.by && <ByAgent m={m} />}
       <Bubble
         text={m.text} cut={m.cut} pictures={m.files?.filter((f) => f.picture)} files={m.files?.filter((f) => !f.picture).map((f) => ({ name: f.name, line: f.size ? fileSize(f.size) : "Attached" }))}
         className={cn("transition-opacity duration-300", (m.state === "sending" || m.state === "failed") && "opacity-60")}

@@ -372,7 +372,7 @@ export class Hub {
       case "programs":
         return this.toViewers(room, "programs", { list: check.programs(m.list) });
       case "agents": // (from a package that said it has them: a page takes the rest for older)
-        return room.can.includes("agents") ? this.toViewers(room, "agents", { list: check.agents(m.list) }) : undefined;
+        return room.can.includes("agents") ? this.toViewers(room, "agents", { list: check.agents(m.list), asks: check.asks(m.asks) }) : undefined;
       case "jobs":
         return room.can.includes("jobs") ? this.toViewers(room, "jobs", { list: check.jobs(m.list) }) : undefined;
       case "waits":

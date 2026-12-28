@@ -18,8 +18,8 @@ test("a subagent is a session with nothing but what it needs, and gives back its
   expect(r.text).toMatch(/^It's in a\.ts:3\n\n\[Subagent a1: 1 step, 0 s, 2k tokens\. To ask it more, call agent with id "a1"\.\]$/);
   expect(r.isError).toBeUndefined();
   const { o } = Pretend.all[0]!, l = o.resourceLoader.o;
-  expect(o.customTools.map((x: Json) => x.name)).toEqual(["read", "edit", "web_search", "bash"]);
-  expect(o.tools).toEqual(["read", "edit", "web_search", "bash"]);
+  expect(o.customTools.map((x: Json) => x.name)).toEqual(["read", "edit", "web_search", "bash", "message"]);
+  expect(o.tools).toEqual(["read", "edit", "web_search", "bash", "message"]);
   expect([o.model.contextWindow, o.thinkingLevel, o.modelRuntime]).toEqual([190_000, "low", t.ctx.modelRegistry.runtime]);
   expect([l.noExtensions, l.noSkills, l.noContextFiles, l.noPromptTemplates]).toEqual([true, true, true, true]);
   expect(l.agentsFilesOverride()).toEqual({ agentsFiles: [{ path: "/AGENTS.md", content: "rules" }] });
@@ -27,7 +27,7 @@ test("a subagent is a session with nothing but what it needs, and gives back its
   expect(l.appendSystemPromptOverride()).toHaveLength(1);
   expect(o.settingsManager).toMatchObject({ packages: [], extensions: [], theme: "dark" });
   expect(o.customTools[0]).toMatchObject({ promptSnippet: "Read files", promptGuidelines: ["Read first"] });
-  const bash = o.customTools.at(-1);
+  const bash = o.customTools.find((x: Json) => x.name === "bash")!;
   expect(bash.parameters.properties.run_in_background).toBeUndefined();
   expect(bash.description).toContain("10 minutes");
   expect(t.used).toEqual([{ kind: "helper", provider: "hic", model: "ours", usage: { ...usage(2500), input: 2470, output: 30, cost: { input: 3, output: 3, cacheRead: 0, cacheWrite: 0, total: 6 } }, note: "a1" }]);
@@ -62,7 +62,7 @@ test("a kind from a file: its words, its tools of those that there are, its mode
   Pretend.model = async (s) => { got = await s.calls("grep", { pattern: "secret" }); s.says("ok"); };
   await t.call({ prompt: "p", agent: "Scout" });
   const { o } = Pretend.all[0]!;
-  expect(o.tools).toEqual(["grep", "read"]);
+  expect(o.tools).toEqual(["grep", "read", "message"]);
   expect([o.model.id, o.model.contextWindow, o.thinkingLevel]).toEqual(["big", 100_000, "high"]);
   expect(o.resourceLoader.o.appendSystemPromptOverride().at(-1)).toBe("You look around.");
   expect([got.isError, got.content[0].text]).toEqual([true, "Blocked"]);
@@ -274,7 +274,7 @@ test("a subagent doesn't touch the user's to-do list", async () => {
   const t = make({ tools: ["read", "todo_write"] });
   t.tools.set("todo_write", { name: "todo_write", description: "list", parameters: {}, execute: async () => ({ content: [{ type: "text", text: "changed" }] }) });
   await t.call({ prompt: "p" });
-  expect(Pretend.all[0]!.o.tools).toEqual(["read"]);
+  expect(Pretend.all[0]!.o.tools).toEqual(["read", "message"]);
   Pretend.model = async (s) => { expect((await s.calls("todo_write", { todos: [] })).content[0].text).toContain("isn't for you"); s.says("ok"); };
   await t.call({ prompt: "p", fork: true });
   expect(t.ran).toEqual([]);

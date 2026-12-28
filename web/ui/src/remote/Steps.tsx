@@ -13,14 +13,14 @@ import { Changes } from "@/files/Changes";
 import "@/files/files.css";
 import { seconds } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
-import { BellOffIcon, BookOpenIcon, CheckIcon, EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, GaugeIcon, GlobeIcon, LibraryIcon, ListTodoIcon, LoaderCircleIcon, MergeIcon, MessageSquareIcon, SearchIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
+import { BellOffIcon, BookOpenIcon, CheckIcon, EyeIcon, FilePenIcon, FileSearchIcon, FileTextIcon, GaugeIcon, GlobeIcon, LibraryIcon, ListTodoIcon, LoaderCircleIcon, MergeIcon, MessageCircleQuestionMarkIcon, MessageSquareIcon, MessageSquareReplyIcon, MessageSquareTextIcon, SearchIcon, TerminalIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
 import { createContext, memo, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { flowVerb } from "./flow";
 import { askedWords, SKILL, VERBS } from "./helpers";
 import { Draft, Output } from "./Output";
 import type { Tool, ToolItem } from "./types";
 import { webStep } from "./web-items";
-import { artifactWords, jobStep, notifyWords, pathParts, skillOf, skillWords, todoWords, wasNotSent } from "./words";
+import { artifactWords, jobStep, messageStep, notifyWords, pathParts, skillOf, skillWords, todoWords, wasNotSent } from "./words";
 
 /** Our own tool that tells pi what a command in the background writes. */
 const MONITOR: [string, string, string] = ["Beginning to watch", "Watching", "Couldn't watch"];
@@ -39,6 +39,9 @@ const PATHS: ReadonlySet<Tool> = new Set(["read", "edit", "write", "list"]);
 const skillIn = (item: ToolItem) => (item.tool === "read" ? skillOf(item.what ?? "") : null);
 /** What each skill of this pi is for, by its name. */
 export const SkillsContext = createContext<ReadonlyMap<string, string>>(new Map());
+
+/** The steps that wait for a reply of a helper (session.ts). */
+export const AsksContext = createContext<ReadonlySet<string>>(new Set());
 
 /** A command that runs this long shows what it writes; one that is done goes on showing it this long. */
 const OPENS_MS = 500;
@@ -98,6 +101,8 @@ function Icon({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
   if (isArtifact(item)) return <LibraryIcon className={cn(cls, on && "searching")} aria-hidden />;
   if (isNotify(item)) return wasNotSent(item) ? <BellOffIcon className={cls} aria-hidden /> : <BellIcon on={on} className={cls} />;
   if (isNotifySettings(item)) return <BellIcon className={cls} />;
+  const message = messageStep(item);
+  if (message) return <MessageIcon does={message.does} className={cls} />;
   if (jobStep(item)) return <JobIcon item={item} on={on} className={cls} />;
   if (!on && skillIn(item)) return <BookOpenIcon className={cls} aria-hidden />;
   return <ToolIcon tool={item.tool} on={on} fresh={fresh} className={cls} />;
@@ -111,9 +116,15 @@ function JobIcon({ item: { name, what }, on, className }: { item: ToolItem; on: 
   return <Ended className={className} aria-hidden />;
 }
 
+/** Of a message to another agent: a question, a reply, or neither. */
+function MessageIcon({ does, className }: { does: string; className: string }) {
+  const Kind = does === "ask" ? MessageCircleQuestionMarkIcon : does === "reply" ? MessageSquareReplyIcon : MessageSquareTextIcon;
+  return <Kind className={className} aria-hidden />;
+}
+
 export function What({ item, asks }: { item: ToolItem; asks?: Asks }): ReactNode {
   const artifact = isArtifact(item) ? artifactWords(item.what ?? "") : null;
-  const job = jobStep(item);
+  const job = jobStep(item) ?? messageStep(item);
   const what = artifact?.about ?? job?.about ?? item.what ?? "";
   if (item.tool === "run" || isMonitor(item)) return <span className="min-w-0 truncate font-mono text-13">{what.trimStart().split("\n")[0]}</span>;
   const skill = skillIn(item);
@@ -151,7 +162,8 @@ function Line({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
   const tool = item.tool as keyof typeof VERBS;
   const artifact = isArtifact(item) ? artifactWords(item.what ?? "") : null;
   const notice = isNotify(item) || isNotifySettings(item) ? notifyWords(item) : null;
-  const job = jobStep(item);
+  const job = jobStep(item) ?? messageStep(item);
+  const waits = useContext(AsksContext).has(item.id) || !!item.waits;
   const skill = skillIn(item);
   const about = useContext(SkillsContext).get((skill && !skill.file && skill.name) || "");
   // A command that is still being written doesn't run yet.
@@ -183,6 +195,7 @@ function Line({ item, fresh, asks }: { item: ToolItem; fresh: boolean; asks?: As
         <span className={cn("shrink-0", running && "shimmer-text")}>{what ? `${verb}:` : verb}</span>
         {what && <What item={item} asks={asks} />}
         <Changes added={item.add} removed={item.del} className="shrink-0" />
+        {waits && <span className="remote-in shrink-0 pl-1 text-13">waiting for a reply</span>}
         {took && <span className="shrink-0 pl-1 text-13 tabular-nums">{took}</span>}
       </span>
     </>

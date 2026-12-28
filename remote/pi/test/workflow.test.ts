@@ -71,7 +71,7 @@ test("steps in the background: 3 at a time, an object back, one message at the e
   expect(t.states).toContain("Find: 3 running, 2 waiting");
   expect(t.sent).toHaveLength(1);
   // A helper has neither `workflow` nor `agent`; the one that is asked for an object has a tool for it.
-  expect(Pretend.all.map((p) => p.o.tools.join())).toEqual(expect.arrayContaining(["read", "read,answer"]));
+  expect(Pretend.all.map((p) => p.o.tools.join())).toEqual(expect.arrayContaining(["read,message", "read,message,answer"]));
   expect(Pretend.all.every((p) => !p.o.tools.includes("workflow") && !p.o.tools.includes("agent"))).toBe(true);
   // Those of a workflow don't push out what the user can still ask.
   expect(t.agents.helpers.list().every((h) => h.workflow === "w1")).toBe(true);
@@ -397,9 +397,13 @@ test("what thinks in each subagent is in the tree from the beginning, by the nam
 test("the guide: its examples are what the tools take, and both tools tell to read it first", async () => {
   const text = readFileSync(join(import.meta.dir, "../hic-subagents/skills/subagents/SKILL.md"), "utf8"), t = make();
   await t.ready();
-  const { properties, required } = t.tools.get("agent")!.parameters, examples = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!) as Json);
-  expect(examples.length).toBe(4);
-  for (const e of examples) { for (const need of required) expect(e).toHaveProperty(need); for (const [k, v] of Object.entries(e)) expect([k, properties[k]?.type]).toEqual([k, typeof v]); }
+  const all = [...text.matchAll(/```json\n([\s\S]*?)```/g), ...text.matchAll(/`(\{"[^`]*\})`/g)].map((m) => JSON.parse(m[1]!) as Json);
+  // Those for `message` stand within the lines, and have no prompt.
+  for (const [name, count] of [["agent", 4], ["message", 2]] as const) {
+    const { properties, required = [] } = t.tools.get(name)!.parameters, examples = all.filter((e) => ("prompt" in e) === (name === "agent"));
+    expect([name, examples.length]).toEqual([name, count]);
+    for (const e of examples) { for (const need of required) expect(e).toHaveProperty(need); for (const [k, v] of Object.entries(e)) expect([k, properties[k]?.type]).toEqual([k, typeof v]); }
+  }
   await t.call({ script: /```js\n([\s\S]*?)```/.exec(text)![1]!, args: { matter: "the parser" } });
   const { m } = await t.news();
   expect(m.content).toContain("Workflow w1 is done (4 subagents");

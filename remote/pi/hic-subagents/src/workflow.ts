@@ -11,7 +11,7 @@ import type { AgentTool, Caller } from "./agent.ts";
 import { NEWS, type Post, type Said } from "../../hic-core/src/mailbox.ts";
 import { MOST_AT_ONCE, type Computer } from "../../hic-core/src/computer.ts";
 import { copyOf, flowFrom, flowOver, Tree, treeOf, type Flow, type FlowCopy, type Part } from "./flows.ts";
-import { isOver, tokensOf, type Helper } from "./helpers.ts";
+import { isOver, tokensOf, workedFor, type Helper } from "./helpers.ts";
 import { seal } from "../../hic-core/src/feed.ts";
 import { textOf, titleOf, type Entry } from "../../hic-core/src/items.ts";
 import * as look from "./look.ts";
@@ -309,13 +309,13 @@ export class WorkflowTool {
     const h: Helper = await this.o.agents.start({
       prompt: answer ? `${a.prompt}\n\n${tell.USE_ANSWER}` : form ? `${a.prompt}\n\n${tell.writeJson(form.schema)}` : a.prompt, fork, system: words(a.system), call: f.call, label: part.label, workflow: f.id, agent: words(a.agent), model: words(a.model), among: atOnce, signal,
       ...(answer ? { extra: [answer], more: () => (got || rounds++ >= ROUNDS ? undefined : tell.NO_ANSWER), given: () => got && JSON.stringify(form.whole ? got.value : got.value.answer) } : {}),
-      ...(form && fork ? { more: () => (written() || rounds++ >= ROUNDS ? undefined : tell.notJson(wrong)) } : {}),
+      ...(form && fork ? { more: () => (got || written() || rounds++ >= ROUNDS ? undefined : tell.notJson(wrong)) } : {}),
     }, c);
     part.helper = h;
     part.id = h.id;
     this.changed(f, true);
     await this.o.agents.helpers.wait(h);
-    Object.assign(part, { state: h.state, steps: h.steps, ms: Math.max(0, (h.ended ?? Date.now()) - (h.started ?? h.ended ?? Date.now())), tokens: tokensOf(h), mind: h.mind ?? part.mind, speed: h.speed });
+    Object.assign(part, { state: h.state, steps: h.steps, ms: Math.max(0, workedFor(h)), tokens: tokensOf(h), mind: h.mind ?? part.mind, speed: h.speed });
     // helpers.ts forgets it before long; what it did can be opened longer than that.
     this.keep(h);
     part.helper = undefined;

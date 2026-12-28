@@ -108,7 +108,7 @@ export function treeOf(f: Flow, line: (s: string) => string = (s) => oneLine(s),
         const up = parent === undefined ? {} : { parent }, step = x.step ? { step: x.step } : {};
         if (isPart(x)) {
           const p = partNow(x), now = p.helper?.now;
-          out.push({ id: p.node, ...up, kind: "helper", title: line(p.label), state: p.state, ...(p.id ? { helper: p.id } : {}), ...step, ...(p.state === "waiting" ? {} : { ms: Math.max(0, p.ms), steps: p.steps, tokens: p.tokens, ...(p.speed ? { speed: p.speed } : {}) }), ...(p.mind ? { model: p.mind.model, ...(p.mind.level ? { level: p.mind.level } : {}) } : {}), ...(now ? { now: { tool: now.tool, what: line(now.what || now.name) } } : {}), ...(p.error ? { error: line(p.error) } : {}) });
+          out.push({ id: p.node, ...up, kind: "helper", title: line(p.label), state: p.state, ...(p.id ? { helper: p.id } : {}), ...step, ...(p.state === "waiting" ? {} : { ms: Math.max(0, p.ms), steps: p.steps, tokens: p.tokens, ...(p.speed ? { speed: p.speed } : {}) }), ...(p.mind ? { model: p.mind.model, ...(p.mind.level ? { level: p.mind.level } : {}) } : {}), ...(now ? { now: { tool: now.tool, what: line(now.what || now.name) } } : {}), ...(p.helper?.awaits ? { awaits: p.helper.awaits } : {}), ...(p.error ? { error: line(p.error) } : {}) });
           continue;
         }
         if (gone.has(x)) continue;

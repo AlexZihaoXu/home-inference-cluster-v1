@@ -33,14 +33,14 @@ export interface Placed extends Program { began: number }
 /** A helper: another agent that pi gave a task of its own. `name`: which kind. `waiting`: for its turn, as only a few work at once. `now`: its
  * step at the moment. `ms`: how long it works, or worked. `call`: the step in the conversation that started it.
  * `model`, `level`: what thinks in it, and how much. `speed`: tokens a second that it writes, of HIC's own models. */
-export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: Tool; what: string }; background?: boolean; /** It's done, and stays there for messages. */ ready?: boolean; /** It can be written to now. */ tells?: boolean; call?: string; /** The workflow that it belongs to. */ workflow?: string; /** It's a workflow itself: a script that has helpers work in steps. `task` is what it's about. */ flow?: FlowCount }
+export interface Helper { id: string; name?: string; task: string; state: "waiting" | "running" | "stopping" | "done" | "failed" | "stopped"; ms: number; steps: number; tokens: number; model?: string; level?: string; speed?: number; now?: { tool: Tool; what: string }; background?: boolean; /** It's done, and stays there for messages. */ ready?: boolean; /** It can be written to now. */ tells?: boolean; /** It waits for a reply, from these: "main" or a helper's id. */ awaits?: string[]; call?: string; /** The workflow that it belongs to. */ workflow?: string; /** It's a workflow itself: a script that has helpers work in steps. `task` is what it's about. */ flow?: FlowCount }
 /** The phase it's in, and how many of its helpers are how far. `failed`: also those that were stopped. */
 export interface FlowCount { phase?: string; total: number; done: number; failed: number; running: number; waiting: number }
 export interface PlacedHelper extends Helper { began: number }
 /** A piece of a workflow's tree. `parallel`: all of its items at once. `pipeline`: each item goes through the steps on its own; `steps` is how many
  * there are, and `step` which one something belongs to, or an item is at. `helper`: its id, once it has begun.
  * `count`: the helpers below a branch, also those that were left out; `n`: how many parts a group was given, also those that needed no helper. */
-export interface FlowNode { id: string; parent?: string; kind: "phase" | "parallel" | "pipeline" | "item" | "helper"; title: string; state: Helper["state"]; helper?: string; step?: number; ms?: number; steps?: number; tokens?: number; model?: string; level?: string; speed?: number; now?: Helper["now"]; error?: string; count?: Omit<FlowCount, "phase">; n?: number }
+export interface FlowNode { id: string; parent?: string; kind: "phase" | "parallel" | "pipeline" | "item" | "helper"; title: string; state: Helper["state"]; helper?: string; step?: number; ms?: number; steps?: number; tokens?: number; model?: string; level?: string; speed?: number; now?: Helper["now"]; awaits?: string[]; error?: string; count?: Omit<FlowCount, "phase">; n?: number }
 export interface PlacedNode extends FlowNode { ms: number; began: number }
 /** Whatever is at work beside the conversation. */
 export type Entry = Placed | PlacedHelper;
@@ -72,7 +72,7 @@ interface Of<K extends string> {
   /** Something of it was left out: of a command's output the beginning. */
   cut?: boolean;
 }
-export interface UserItem extends Of<"user"> { text: string; images?: number; from?: "pi" | "hic"; /** What was typed here, if pi made more of it. */ typed?: string; /** Names of the files that came along, besides the images. */ files?: string[]; /** For a helper, which hasn't read it yet: it stays at the end until then. */ waits?: boolean; /** Also for one: the main agent wrote it, and not the user. */ by?: "agent" }
+export interface UserItem extends Of<"user"> { text: string; images?: number; from?: "pi" | "hic"; /** What was typed here, if pi made more of it. */ typed?: string; /** Names of the files that came along, besides the images. */ files?: string[]; /** For a helper, which hasn't read it yet: it stays at the end until then. */ waits?: boolean; /** Also for one: the main agent wrote it, and not the user. */ by?: "agent"; /** Or another helper, by its id. */ who?: string; /** It needs a reply. */ asks?: boolean }
 export interface TextItem extends Of<"text"> { text: string; open?: boolean }
 export interface ThinkingItem extends Of<"thinking"> { text: string; open?: boolean; ms?: number | null }
 export type Tool = "run" | "read" | "edit" | "write" | "list" | "find" | "search" | "page" | "other";
@@ -85,6 +85,8 @@ export interface ToolItem extends Of<"tool"> {
   state: "running" | "ok" | "error";
   /** The call itself is still being written; `out` is the end of its text so far. */
   writing?: boolean;
+  /** Of a helper: it asked another agent something, and there is no reply yet. Those of the conversation are in `asks`. */
+  waits?: boolean;
   ms?: number | null;
   add?: number;
   del?: number;
@@ -133,7 +135,7 @@ export type SessionEvent =
   | { t: "waits"; list: Waiting[] }
   | { t: "todos"; list: Todo[] }
   | { t: "programs"; list: Program[] }
-  | { t: "agents"; list: Helper[] }
+  | { t: "agents"; list: Helper[]; /** Steps of the conversation that wait for a reply of a helper. */ asks?: string[] }
   | { t: "jobs"; list: Job[] }
   | { t: "facts"; model?: string | null; level?: string | null; context?: Context | null; name?: string; /** The model is one of HIC's. */ own?: boolean }
   | ({ t: "server" } & ServerLoad)

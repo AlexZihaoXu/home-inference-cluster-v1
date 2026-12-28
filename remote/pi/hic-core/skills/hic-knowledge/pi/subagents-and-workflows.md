@@ -1,5 +1,5 @@
 # pi: subagents and workflows
-Subagents in pi: fresh or branch, workflows, how many at once, kinds, writing to one, keeping one ready, interrupting, stopping.
+Subagents in pi: fresh or branch, workflows, how many at once, kinds, messages, keeping one ready, interrupting, stopping.
 
 ## What they are
 
@@ -69,6 +69,18 @@ Run the tests. Report only what fails.
 - What it answers the user stays in it. pi only gets a note that the user wrote.
 - **Interrupt** (`i` in `/ps`, the button at a waiting message on the Code page) ends the step it is at, so it reads the message at once. A running command is killed; what it did until then stays.
 - If a message isn't read for a minute, pi is told once and decides: leave it, interrupt it or stop it.
+
+## Messages between agents
+
+Since 1.28.0 pi's main agent and its subagents, also those of a workflow, can write to each other while they work.
+
+- The other one reads it after its current step. The sender goes on.
+- A message can need a reply. A subagent that can't go on without it waits ("Waiting for a reply from a2"), uses no place meanwhile, and is woken by the reply.
+- Whoever still owes a reply at its end is reminded once. If none comes, the asker is told, so nobody waits for ever.
+- A subagent can interrupt another one's step, but never pi's main agent.
+- Limits: 6 messages between two without other work in between, 5 open questions for each, 40 messages for one task, 4000 characters.
+- A message from another agent never counts as the user's word.
+- The user sees them as steps, in `/ps` and on the Code page. There is nothing to turn on.
 
 ## Stopping
 

@@ -8,7 +8,7 @@ export type Json = Record<string, any>;
 let last = 0;
 /** Never the same twice, as in life. */
 const now = () => (last = Math.max(last + 1, Date.now()));
-const plain = (text: string) => text.replace(/^\[(?:Message from the (?:user|main agent)|Go on)[^\n]*\]\n?/, "");
+const plain = (text: string) => text.replace(/^\[(?:Message from (?:the (?:user|main agent)|subagent a\d+)|Automatic notice|Go on)[^\n]*\]\n?/, "");
 export class Memory {
   entries: Json[];
   constructor(entries: Json[] = []) { this.entries = entries.filter((e) => e.type !== "session"); }
@@ -49,7 +49,7 @@ export class Pretend {
     this.tell({ type: "tool_execution_start", toolCallId: id, toolName: name, args });
     let r: Json;
     try { r = await this.o.customTools.find((t: Json) => t.name === name).execute(id, args, this.over.signal, () => {}); } catch (e) { r = { content: [{ type: "text", text: (e as Error).message }], isError: true }; }
-    this.o.sessionManager.add({ role: "toolResult", toolCallId: id, toolName: name, content: r.content, isError: r.isError === true });
+    this.o.sessionManager.add({ role: "toolResult", toolCallId: id, toolName: name, content: r.content, ...(r.details ? { details: r.details } : {}), isError: r.isError === true });
     this.tell({ type: "tool_execution_end", toolCallId: id, toolName: name, isError: r.isError === true });
     return r;
   }

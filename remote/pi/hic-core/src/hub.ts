@@ -71,6 +71,8 @@ export interface Agents extends Runner {
   readonly knows: boolean;
   /** More may work at once than before. */
   more(): void;
+  /** The main agent's turns, for the messages between it and its helpers: one began; one of its answers with the steps in it is done; it's about to hand back, and may be reminded of a reply that it owes; it did. */
+  began(): void; turned(e: { toolResults?: readonly { toolName?: unknown }[] }): void; settles(e: never): object | undefined; settled(how: "done" | "failed" | "stopped"): void;
   beside: Beside;
   page: HelpersPage;
 }

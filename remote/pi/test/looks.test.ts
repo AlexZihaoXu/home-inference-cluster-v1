@@ -95,7 +95,7 @@ test("a branch knows the conversation and has the tools of the main session, wor
   await until(() => Pretend.all.length === 2);
   const [branch, fresh] = Pretend.all as [Pretend, Pretend];
   expect(branch.o.customTools.map((t: Json) => [t.name, t.description, t.parameters])).toEqual(p.active.map((n) => { const t = p.tools.get(n)!; return [n, t.description, t.parameters]; }));
-  expect(p.active).toEqual(["bash", "agent", "task_stop", "run_context", "run_decide", "monitor", "schedule", "workflow"]);
+  expect(p.active).toEqual(["bash", "agent", "message", "task_stop", "run_context", "run_decide", "monitor", "schedule", "workflow"]);
   expect(branch.o.sessionManager.entries.slice(0, 2).map((e: Json) => e.id)).toEqual(["m1", "m2"]);
   expect(branch.o.sessionManager.entries.find((e: Json) => e.customType === "hic-branch").content).toBe(said.asideBranch("monitor"));
   expect(fresh.o.sessionManager.entries[0].message.role).toBe("user");

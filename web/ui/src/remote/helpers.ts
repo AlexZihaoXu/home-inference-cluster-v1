@@ -3,7 +3,7 @@
 import { runs } from "./running";
 import { merge } from "./session";
 import type { Helper, Item, PlacedHelper, Tool, ToolItem, UserItem } from "./types";
-import { skillOf, skillWords } from "./words";
+import { awaitWords, skillOf, skillWords } from "./words";
 
 /** What pi does, in words: while it runs, done, and when it didn't work. */
 export const VERBS: Record<Exclude<Tool, "search" | "page">, [string, string, string]> = {
@@ -58,8 +58,8 @@ export function askedWords(state: Helper["state"], name?: string, waits = true):
 export const groupWords = (states: ReadonlyArray<Helper["state"]>, waits = true): string => `${waits && states.some((state) => runs({ state })) ? "Asking" : "Asked"} ${states.length} subagents`;
 
 /** What a helper does right now. Without a step it thinks, or writes its answer. */
-export function nowWords(h: Pick<Helper, "state" | "now">): { verb: string; what: string } {
-  if (h.state === "waiting") return { verb: "Waiting for its turn", what: "" };
+export function nowWords(h: Pick<Helper, "state" | "now" | "awaits">): { verb: string; what: string } {
+  if (h.state === "waiting") return { verb: h.awaits ? awaitWords(h.awaits) : "Waiting for its turn", what: "" };
   if (h.state === "stopping") return { verb: "Stopping", what: "" };
   if (!h.now) return { verb: "Thinking", what: "" };
   const { tool, what } = h.now;

@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Json } from "./pi.ts";
+import { Pretend, type Json } from "./pi.ts";
 import { ALL, installed, PARTS, Whole } from "./whole.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -39,7 +39,7 @@ test("all of them together: the tools of the one package, word for word and in i
 test("they find each other whichever comes first", async () => {
   const names = ["hic-core", "hic-subagents", "hic-background-tasks"], orders = names.flatMap((a) => names.filter((b) => b !== a).map((b) => [a, b, names.find((c) => c !== a && c !== b)!]));
   for (const order of [...orders, [...PARTS, "hic-core"], [...PARTS.slice(0, 2), "hic-core", ...PARTS.slice(2)].reverse()]) {
-    const w = await pi(order), jobs = order.includes("hic-cron") ? ["schedule"] : [], ends = ["agent", "task_stop", "run_context", "run_decide", "monitor", ...jobs, "workflow"];
+    const w = await pi(order), jobs = order.includes("hic-cron") ? ["schedule"] : [], ends = ["agent", "message", "task_stop", "run_context", "run_decide", "monitor", ...jobs, "workflow"];
     expect([order, added(w).slice(-ends.length), w.notes, w.wrong]).toEqual([order, ends, [], []]);
     expect(about(w, "ps")).toBe(`Commands in the background, subagents${jobs.length > 0 ? ", workflows and scheduled jobs" : " and workflows"}: see what they do, write to a subagent, stop them`);
   }
@@ -63,7 +63,7 @@ test("each part alone with the base: its tools, task_stop by what there is, and 
   expect(back.tools.get("bash")!.parameters.properties).toHaveProperty("run_in_background");
   expect(stop(back)).toEqual(["Stop a command that runs in the background, with everything it started. Also ends a monitor.", 'The id of the background command or the monitor, for example "bg-1"']);
   expect(about(back, "ps")).toBe("Commands in the background: see what they write, stop them");
-  expect(added(agents)).toEqual(["agent", "task_stop", "workflow"]);
+  expect(added(agents)).toEqual(["agent", "message", "task_stop", "workflow"]);
   expect([agents.tools.has("bash"), stop(agents), about(agents, "hic")]).toEqual([false, ["Stop a subagent or a workflow.", 'The id of what to stop, for example "a1" or "w1"'], "HIC on this computer: remote control, how many subagents work at once, remove"]);
   expect(about(agents, "ps")).toBe("Subagents and workflows: see what they do, write to a subagent, stop them");
   expect(agents.call("task_stop", { id: "bg-1" })).rejects.toThrow('There is no subagent or workflow "bg-1".');
@@ -86,6 +86,28 @@ test("news and task_stop work with subagents alone, and with commands alone", as
   expect([back.sent[0]!.m.content.split("\n")[0], back.status.get("hic-background")]).toEqual(["[This comes from background commands, not from the user]", undefined]);
 });
 
+test("a subagent asks the main agent while that waits for it: pi's own turns carry the question, the reminder before the to-do list's, and the end", async () => {
+  const w = await pi(["hic-core", "hic-subagents", "hic-todos"]), was = Pretend.model;
+  let turn = 0;
+  Pretend.model = async (s, text) => { if (++turn % 2 === 1) { await s.calls("message", { to: "main", text: "Which port?", needs_reply: true }); s.says("..."); } else s.says(`went on: ${text.split("\n")[0]}`); };
+  try {
+    await w.emit("agent_start");
+    await w.call("todo_write", { todos: [{ content: "Look", activeForm: "Looking", status: "in_progress" }] });
+    await w.emit("turn_end", { message: { role: "assistant" }, toolResults: [{ toolName: "read" }], outcome: "completed" });
+    expect(await w.call("agent", { prompt: "Look" })).toStartWith("This call ends early, so that you can answer a question of subagent a1.");
+    expect(w.sent).toEqual([]);
+    await w.emit("turn_end", { message: { role: "assistant" }, toolResults: [{ toolName: "agent" }], outcome: "completed" });
+    expect(w.sent.at(-1)!.m.content).toStartWith("[This comes from your subagents, not from the user]\n\nSubagent a1 (task: Look) asks you something. Question q1 needs your reply:\n> Which port?");
+    const settles = async () => (await w.emit("agent_before_settle", { outcome: "completed", entries: [] })).find(Boolean) as Json | undefined;
+    expect((await settles())!.entries.map((e: Json) => [e.customType, e.content.includes("Question q1 from subagent a1")])).toEqual([["hic-message", true]]);
+    expect((await settles())?.entries[0].customType).not.toBe("hic-message");
+    await w.emit("agent_settled", { aborted: false });
+    await until(() => w.sent.length === 2);
+    expect(w.sent[1]!.m.content).toContain("went on: No reply comes to your question q1: the main agent ended its turn without one.");
+    expect([w.notes, w.wrong]).toEqual([[], []]);
+  } finally { Pretend.model = was; }
+});
+
 test("without the base, or with one of another version, a part has no tools and says so once", async () => {
   for (const p of PARTS) {
     const alone = await pi([p]), base = await pi([p, "hic-core"], { old: ["hic-core"] });
@@ -101,7 +123,7 @@ test("without the base, or with one of another version, a part has no tools and 
 
 test("scheduled jobs need subagents: with them their three tools, before that of workflows, and without them one line that says so", async () => {
   const w = await pi(["hic-core", "hic-cron", "hic-subagents"]), alone = await pi(["hic-core", "hic-cron"]);
-  expect([added(w), w.notes, w.wrong]).toEqual([["agent", "task_stop", "run_context", "run_decide", "schedule", "workflow"], [], []]);
+  expect([added(w), w.notes, w.wrong]).toEqual([["agent", "message", "task_stop", "run_context", "run_decide", "schedule", "workflow"], [], []]);
   expect([added(alone), alone.commands.has("ps"), alone.notes, alone.wrong]).toEqual([[], false, ["hic-cron is off: it needs the package hic-subagents in the same version. Run HIC's setup command again and choose Subagents too"], []]);
   expect((await pi(["hic-core", "hic-cron", "hic-subagents"], { old: ["hic-subagents"] })).tools.has("schedule")).toBe(false);
 });
@@ -138,8 +160,8 @@ test("after /reload the tools come in the same order, or the server would read t
   const before = names();
   await w.reload(dir, ALL);
   expect(names()).toEqual(before);
-  expect(before.slice(-8)).toEqual(["agent", "task_stop", "workflow", "bash", "run_context", "run_decide", "monitor", "schedule"]);
-  expect([w.early!.tools.includes("agent"), w.early!.tools.includes("workflow"), w.early!.drawn]).toEqual([false, false, ["agent", "workflow", "run_decide", "job_context", "job_decide"]]);
+  expect(before.slice(-9)).toEqual(["agent", "message", "task_stop", "workflow", "bash", "run_context", "run_decide", "monitor", "schedule"]);
+  expect([w.early!.tools.includes("agent"), w.early!.tools.includes("workflow"), w.early!.drawn]).toEqual([false, false, ["agent", "message", "workflow", "run_decide", "job_context", "job_decide"]]);
   expect(w.wrong).toEqual([]);
 });
 
@@ -153,5 +175,5 @@ test("two sessions, one after the other, in the same process", async () => {
   all.push(two);
   await two.begin("new");
   await until(() => two.tools.has("workflow"));
-  expect([two.status.get("hic-background"), two.said().length, two.notes, two.wrong]).toEqual([undefined, 12, [], []]);
+  expect([two.status.get("hic-background"), two.said().length, two.notes, two.wrong]).toEqual([undefined, 13, [], []]);
 });

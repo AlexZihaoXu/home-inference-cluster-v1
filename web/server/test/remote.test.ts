@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { FakePi, type FakeOptions, normal } from "../../dev/fake-pi.ts";
 import { createApp, type App } from "../src/app.ts";
 import { parseConfig } from "../src/config.ts";
-import { address, agent, agents, folders, found, isPath, item, jobs, line, tree } from "../src/remote/check.ts";
+import { address, agent, agents, asks, folders, found, isPath, item, jobs, line, tree } from "../src/remote/check.ts";
 import type { Times } from "../src/remote/hub.ts";
 import { HELPERS, MAX_FINDS, MAX_FRAME, MAX_LIVE, MAX_LOOKS, MAX_MESSAGE, MAX_NEW, MAX_TREES, Meter, TREE } from "../src/remote/limits.ts";
 import { type Load, loads, steady } from "../src/remote/load.ts";
@@ -1544,6 +1544,14 @@ describe("what pi says of subagents", () => {
     const mind = { model: `Nano\n${"x".repeat(90)}`, level: "high", speed: 62 }, seen = { model: `Nano ${"x".repeat(90)}`.slice(0, 60), level: "high", speed: 62 };
     expect(clean(agents([{ ...ok, ...mind }, { id: "a2", state: "done", model: 5, level: {}, speed: "62" }]))).toEqual([{ id: "a1", ...bare, ...seen }, { id: "a2", ...bare }]);
     expect(clean(tree([{ id: "h", kind: "helper", state: "done", title: "h", ...mind }, { id: "i", kind: "item", state: "done", title: "i", ...mind }])!.tree)).toEqual([{ id: "h", kind: "helper", title: "h", state: "done", ...seen }, { id: "i", kind: "item", title: "i", state: "done" }]);
+  });
+  test("whose reply one waits for, and who wrote to one: ids, and only where they belong", () => {
+    const ok = { id: "a1", state: "waiting" };
+    expect(clean(agents([{ ...ok, awaits: ["a2", "main", 5, "x\u0000", "y".repeat(41)] }, { ...ok, id: "a2", awaits: "a1" }, { ...ok, id: "a3", state: "running", awaits: ["a1"] }])).map((h: Json) => h.awaits)).toEqual([["a2", "main"], undefined, undefined]);
+    expect(clean(tree([{ id: "h", kind: "helper", state: "waiting", awaits: ["a2"] }, { id: "i", kind: "item", state: "waiting", awaits: ["a2"] }])!.tree).map((n: Json) => n.awaits)).toEqual([["a2"], undefined]);
+    expect([asks(["m5.0", 7, "x".repeat(300)]), asks([]), asks("m5"), asks(undefined)]).toEqual([["m5.0"], undefined, undefined, undefined]);
+    const items = clean(agent({ items: [{ kind: "user", id: "1", at: 1, text: "x", by: "agent", who: "a2", asks: true, waits: true }, { kind: "user", id: "2", at: 1, text: "x", who: "a2", asks: 1 }, { kind: "tool", id: "3", at: 1, name: "message", what: "ask a2: x", waits: true, who: "a2" }] })!.items);
+    expect(items.map((i: Json) => [i.by, i.who, i.asks, i.waits])).toEqual([["agent", "a2", true, true], [undefined, undefined, undefined, undefined], [undefined, undefined, undefined, true]]);
   });
   test("a workflow in the list: its phase and numbers, nothing else", () => {
     const [f, h] = clean(agents([{ id: "w1", state: "running", flow: { phase: "a\nb", total: 12, done: "4", failed: -1, running: 3, waiting: 1e9, x: 1 } }, { id: "a1", state: "done", workflow: "w1", flow: "x" }]));

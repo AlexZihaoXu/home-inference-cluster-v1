@@ -519,7 +519,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   // Nothing is given back: that would change the prompt.
   pi.on("before_agent_start", ((e: { systemPromptOptions?: unknown }) => { parts.agents?.prompted(e.systemPromptOptions); try { parts.todos?.prompted(); } catch { /* it stays */ } }) as never);
   pi.on("tool_call", ((e: { toolCallId: string; parentToolCallId?: string }) => { parts.background?.called(e.toolCallId, e.parentToolCallId); }) as never);
-  pi.on("agent_start", safe((_e, c) => { ctx = c; mail.working(true); if (!working) { working = true; at(); feed?.working(true); share?.sayState(); } tidy(); }));
+  pi.on("agent_start", safe((_e, c) => { ctx = c; parts.agents?.began(); mail.working(true); if (!working) { working = true; at(); feed?.working(true); share?.sayState(); } tidy(); }));
   pi.on("agent_settled", safe((e, c) => {
     ctx = c;
     named();
@@ -533,6 +533,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     if (next.length > 0) goOn(); else { share?.sayState(); share?.sayWaits(); }
     share?.sayFacts();
     if (share) gone();
+    try { parts.agents?.settled(e.aborted ? "stopped" : ended === "error" ? "failed" : "done"); } catch { /* the rest comes all the same */ }
     mail.working(false, e.aborted === true);
   }));
   pi.on("message_start", safe((e) => {
@@ -554,11 +555,11 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   pi.on("tool_execution_update", safe((e) => feed?.toolUpdate(e.toolCallId, e.partialResult as Result)));
   pi.on("tool_execution_end", safe((e) => feed?.toolEnd(e.toolCallId, e.result as Result, e.isError, (e as { durationMs?: number }).durationMs)));
   // These give nothing back: that would change what pi does next.
-  pi.on("turn_end", ((e: { message?: Message }) => { try { feed?.sync(); share?.sayFacts(); } catch { /* as above */ } try { mail.turn(e.message?.stopReason === "aborted"); } catch { /* it comes later */ } }) as never);
+  pi.on("turn_end", ((e: { message?: Message; toolResults?: { toolName?: unknown }[] }) => { try { parts.agents?.turned(e); } catch { /* as above */ } try { feed?.sync(); share?.sayFacts(); } catch { /* as above */ } try { mail.turn(e.message?.stopReason === "aborted"); } catch { /* it comes later */ } }) as never);
 
-  // But for the to-do list: a reminder that only the model sees, after a step or before it's done.
+  // But for the to-do list, and a question that waits for a reply: a reminder that only the model sees, after a step or before it's done.
   pi.on("turn_end", ((e: never) => { try { return parts.todos?.turn(e); } catch { return undefined; } }) as never);
-  pi.on("agent_before_settle", ((e: never) => { try { return parts.todos?.settles(e); } catch { return undefined; } }) as never);
+  pi.on("agent_before_settle", ((e: never) => { try { const owes = parts.agents?.settles(e); if (owes) return owes; } catch { /* as below */ } try { return parts.todos?.settles(e); } catch { return undefined; } }) as never);
 
   const room = safe(() => { const was = compacting; compacting = false; if (was && !working) at(); feed?.sync(); share?.sayFacts(); if (was) share?.sayState(); setTimeout(safe(() => { if (!compacting) held.release(); }), 100).unref?.(); });
   pi.on("session_before_compact", (e) => { try { summarized(e.preparation); } catch { /* it has the report */ } compacting = true; madeSince = Date.now(); making?.(); share?.sayState(); });

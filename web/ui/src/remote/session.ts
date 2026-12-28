@@ -30,6 +30,8 @@ export interface Live {
   programs: Placed[] | null;
   /** Its helpers; null: not known, or pi's package has none. */
   helpers: PlacedHelper[] | null;
+  /** The steps that wait for a reply of one. */
+  asks: ReadonlySet<string>;
   /** Its scheduled jobs; null: not known, or pi's package has none. */
   jobs: PlacedJob[] | null;
   /** pi's package has helpers. */
@@ -51,8 +53,11 @@ export interface Live {
 }
 
 export const EMPTY: Live = {
-  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, server: null, replies: null, files: false, browse: null, interrupt: false, programs: null, helpers: null, jobs: null, agents: false, steer: false, ready: false, commands: null, waits: [], todos: [], gone: null, snaps: 0, coming: null,
+  items: null, more: false, state: "idle", since: null, ended: null, room: false, model: null, level: null, context: null, server: null, replies: null, files: false, browse: null, interrupt: false, programs: null, helpers: null, asks: new Set(), jobs: null, agents: false, steer: false, ready: false, commands: null, waits: [], todos: [], gone: null, snaps: 0, coming: null,
 };
+
+/** The same one while the same are in it, so that no step is drawn again. */
+const sameSet = (was: ReadonlySet<string>, now: readonly string[]): ReadonlySet<string> => (was.size === now.length && now.every((x) => was.has(x)) ? was : new Set(now));
 
 /** The newest are asked for most. */
 function placeOf(items: readonly Item[], id: string): number {
@@ -151,7 +156,7 @@ export function follow(live: Live, events: readonly SessionEvent[]): Live {
         s = { ...s, programs: place(e.list ?? [], s.programs) };
         return;
       case "agents":
-        s = { ...s, helpers: place(e.list ?? [], s.helpers) };
+        s = { ...s, helpers: place(e.list ?? [], s.helpers), asks: sameSet(s.asks, e.asks ?? []) };
         return;
       case "jobs":
         s = { ...s, jobs: placeJobs(e.list ?? [], s.jobs) };
@@ -250,7 +255,7 @@ export interface Sent {
   state: "sending" | "there" | "failed";
   why?: string;
   /** To a helper, by the main agent. */
-  by?: "agent";
+  by?: "agent"; who?: string; asks?: boolean;
   /** The items known when it was sent end here. */
   after: string | null;
 }

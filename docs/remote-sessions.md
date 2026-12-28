@@ -55,7 +55,7 @@ pi says:
 | `item` | `item` | a new item, or a whole new state of one with the same `id` |
 | `add` | `id`, `text` | more text at the end of an item, joined for about 100 ms |
 | `programs` | `list [{id, command, state, ms, code, left, watched, monitor}]` | the commands in the background, all of them, and since 1.24.0 the monitors on them (`command` is `monitor "PATTERN": COMMAND`, and their output says how the looks went). Each monitor, also one with a command of its own, has `monitor: true` since 1.25.0, and the page lists them apart. Sent when a page opens, and when one begins, ends or is over |
-| `agents` | `list [{id, name, task, state, ms, steps, tokens, model, level, speed, now {tool, what}, background, call, workflow, flow}]` | pi's [subagents](#helpers) and [workflows](#workflows), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
+| `agents` | `list [{id, name, task, state, ms, steps, tokens, model, level, speed, now {tool, what}, background, call, workflow, flow, awaits}]`, `asks` | pi's [subagents](#helpers) and [workflows](#workflows), all that work or wait and those that ended, the newest last, at most 50: when a page opens, and on each change, about once a second at most. Only if `can` has `agents` |
 | `jobs` | `list [{id, name, when, where, state, next, runs, most, helper, last {ago, end, line}}]` | pi's [scheduled jobs](scheduled-jobs.md), at most 50: when a page opens, and when one of them changes. Its run is a subagent, `helper` is its id. The server keeps none of it. Only if `can` has `jobs` |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
 | `waits` | `list [{text, cut, files}]` | the messages from HIC that pi hasn't begun with, the last 20, `files` as names, since 1.14.0: when a page opens, and when one is added or read. So a page that is loaded anew still shows them |
@@ -97,7 +97,7 @@ Items, in order, each with `id` and `at`, and `cut` when something of it was lef
 
 | `kind` | Fields |
 |---|---|
-| `user` | `text`, `images` (a number), `from: "pi" \| "hic"`, `typed` when pi made more of what was sent, `files` (names of those that came along, but for the images in `images`), `waits: true` only among the items of a subagent: it [hasn't read this yet](#tell) |
+| `user` | `text`, `images` (a number), `from: "pi" \| "hic"`, `typed` when pi made more of what was sent, `files` (names of those that came along, but for the images in `images`), `waits: true` only among the items of a subagent: it [hasn't read this yet](#tell); there also `by`, `who` and `asks`: [who wrote it](#between) |
 | `text` | `text`, `open` while it's written |
 | `thinking` | `text`, `open`, `ms` |
 | `tool` | `tool: "run" \| "read" \| "edit" \| "write" \| "list" \| "find" \| "search" \| "page" \| "other"`, `name`, `what` (command, path, query, address), `state: "running" \| "ok" \| "error"`, `ms`, `add`, `del`, `lines`, `out` (its end, at most 8 KB), `cut`, `writing: true` while the model still writes the call, `images` (how many pictures it gave the model), `results [{title, url, text, date}]` for `search`, `page {url, title}` |
@@ -187,6 +187,11 @@ yet), `empty` or `long`; the text is then in the box again. On its way to pi the
 **One that is done can be written to as well,** if `can` has `ready`, and it goes on from there. `tells: true` in the list says of each whether it takes a message now, so the box is there for these; a package without `ready` doesn't say it, and the box is only there for those at work. `ready: true` beside `state: "done"` is one that
 [stays ready for messages](subagents.md#ready): it stands with those at work, not among the finished, and "End" lets it go. A page or a server that doesn't know the word shows it as finished. `full`: 20 work or wait already.
 A message in its items has `by: "agent"` if the main agent wrote it, its task too; the page then says "Main agent" above it. At the last one that waits is "Interrupt" while the subagent is at a step (`POST …/interrupt` with `{agent}`, which goes to pi as `tell`: an older package would take `interrupt` for the session itself).
+
+<a id="between"></a>
+**[Agents that write to each other](subagents.md#messages),** since 1.28.0. A message is a `tool` item with the name `message`, whose `what` says what it did and to whom: `to a2: TEXT`, `ask a2: TEXT` (it needs a reply), `interrupt a2: TEXT`, `reply a2: TEXT`, `close q1: not needed` or `close q1: already answered`, `list` (who is there); `main` is the main agent. Until the call has run, a reply
+has the question's number in place of the name. The page makes words of it, and takes a tool of this name whose `what` looks otherwise for another package's. As long as there is no reply, a subagent's own item has `waits: true`; for the conversation, whose items don't change any more, `asks` beside the `list` of `agents` has their ids. `awaits` of a subagent, in the list and in a workflow's tree: its `state` is `waiting`, but for a reply
+of these (`main` or ids), and not for its turn. A message in a subagent's items has `who` (an id) beside `by: "agent"` if another subagent wrote it, and `asks: true` if it needs a reply. All of these are left out if there is nothing to say, so an older package looks as before, an older server drops them, and an older page shows such a step as one of any tool and "Waiting for its turn".
 
 <a id="workflows"></a>
 **A workflow** is a script of pi's that has subagents work in steps. It's an entry of `agents` itself, `task` is what it's about, with `flow {phase, total, done, failed, running, waiting}`: how many of its subagents are how far (`failed`: also those
@@ -310,7 +315,7 @@ The page shows what there is and says where to answer.
 **What pi can refuse a command with** besides the words above: `model` (none is chosen in pi) `busy` (too many messages wait there), and for commands `inpi`, `small`, `making`, `level`, `nomodel`, `nokey`, `noname`, `failed`. The page
 gets a sentence of ours for each; a word we don't know is "pi didn't take this."
 
-To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol (`--no-tree`: like a package before 1.14.0, `--no-steer`: like one whose subagents can't be written to, `--no-ready`: like one whose subagents don't stay ready). `--only ready` has one that is ready, one that is done and one that hasn't read a message.
+To try it without pi: `web/dev/fake-pi.ts` plays sessions through the real protocol (`--no-tree`: like a package before 1.14.0, `--no-steer`: like one whose subagents can't be written to, `--no-ready`: like one whose subagents don't stay ready). `--only ready` has one that is ready, one that is done and one that hasn't read a message. `--only messages` has some that ask each other.
 
 A row that is offline is gray, can't be opened, and can be removed.
 

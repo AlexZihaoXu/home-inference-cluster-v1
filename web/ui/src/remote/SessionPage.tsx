@@ -28,7 +28,7 @@ import { type Attached, type Live, type Turn, turnsOf, withWaits } from "./sessi
 import { RemoteOff } from "./SessionMenu";
 import { Strip } from "./Strip";
 import { StateLine } from "./StateLine";
-import { SkillsContext } from "./Steps";
+import { AsksContext, SkillsContext } from "./Steps";
 import { Thinks } from "./Thinks";
 import { TodoStrip } from "./TodoStrip";
 import { Turns } from "./Turns";
@@ -152,7 +152,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
   }));
 
   return (
-    <SkillsContext.Provider value={skills}>
+    <SkillsContext.Provider value={skills}><AsksContext.Provider value={live.asks}>
       <div className="flex min-h-0 flex-1 flex-col">
         {items === null ? (
           <Waiting where={where} trouble={trouble} />
@@ -223,7 +223,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
             : <ProgramsPanel id={id} list={beside ?? []} jobs={jobs ?? []} helpers={helpers} shown={one} inside={helper} direct={direct} tells={tells} off={broken || offline} compact={compact} phone={phone} onClose={closePanel} />}
         </PanelHost>
       </div>
-    </SkillsContext.Provider>
+    </AsksContext.Provider></SkillsContext.Provider>
   );
 }
 

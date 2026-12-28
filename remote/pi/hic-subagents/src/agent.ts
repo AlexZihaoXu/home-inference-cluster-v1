@@ -15,6 +15,7 @@ import { CLOCK, type Clock } from "../../hic-core/src/hub.ts";
 import { Helpers, isOver, READY, type HandedHelpers, type Helper, type Mind, type Order, type Session, type Told } from "./helpers.ts";
 import type { Entry } from "../../hic-core/src/items.ts";
 import * as look from "./look.ts";
+import { Letters } from "./message.ts";
 import { oneLine } from "../../hic-core/src/protocol.ts";
 import * as tell from "./tell.ts";
 import { SEARCH } from "./search.ts";
@@ -45,7 +46,7 @@ const BRANCH = "hic-branch";
 const ROOM = 100_000;
 const OUR_SKILLS = new Set(["hic", "hic-knowledge", "subagents", "background-commands", "artifacts"]);
 
-interface Box { session: string; at: number; handed: HandedHelpers }
+interface Box { session: string; at: number; handed: HandedHelpers; /** So many questions had a number. */ asked?: number }
 const BOX = Symbol.for("hic.helpers.handover"), TOLD = Symbol.for("hic.helpers.told");
 const global = globalThis as unknown as { [BOX]?: Box | undefined; [TOLD]?: boolean };
 
@@ -90,6 +91,8 @@ type Model = NonNullable<ExtensionContext["model"]>;
 
 export class AgentTool {
   readonly helpers = new Helpers();
+  /** What it and the main agent write to each other (message.ts). */
+  readonly letters: Letters;
   /** This pi has the tool, and it's ours. */
   on = false;
   private readonly pi: ExtensionAPI;
@@ -99,8 +102,8 @@ export class AgentTool {
   private session = "";
   /** pi's tools, as one of its own gets them: for what the user asks of a subagent, where no call of ours is. */
   private caller: Caller | undefined;
-  /** How to let go of those that somebody waits for. `late`: for the one that hasn't read a message. */
-  private readonly move = new Map<Helper, (late?: Helper) => void>();
+  /** How to let go of those that somebody waits for. `late`: for the one that hasn't read a message; `asks`: for the one that asks pi something. */
+  private readonly move = new Map<Helper, (late?: Helper, asks?: Helper) => void>();
   /** Those with a message that isn't read yet. */
   private readonly unheard = new Map<Helper, unknown>();
   private readonly clock: Clock;
@@ -111,18 +114,26 @@ export class AgentTool {
     this.o = o;
     this.kinds = new Kinds({ agentDir: o.agentDir, agreed: (f, h) => o.computer.agreed(f, h), agree: (f, h) => o.computer.agree(f, h) });
     this.clock = this.helpers.clock = o.clock ?? CLOCK;
+    this.letters = new Letters(pi, {
+      helpers: this.helpers, post: o.post, changed: (h) => { try { o.changed(h, true); } catch { /* only those who watch */ } },
+      // It couldn't read that while it waits for one of them, and that one may wait for the reply.
+      asked: (h) => { for (const go of [...this.move.values()]) go(undefined, h); },
+      again: (h, prompt, call, c) => this.run(call, { id: h.id, prompt, run_in_background: true }, undefined, undefined, c as Caller) as never,
+    });
     this.helpers.on = this.events;
     this.helpers.most = () => o.computer.atOnce();
     // After /reload pi draws the conversation again before it says that the session has started. The tool itself has to wait for that: were it there
     // sooner than at the first start, the system prompt would name the tools in another order, and the server would read the whole conversation again.
-    if (global[BOX]) drawnBefore(pi, NAME, this.drawn);
+    if (global[BOX]) { drawnBefore(pi, NAME, this.drawn); this.letters.drawnBefore(); }
   }
   private get events() {
     return {
       // Who stopped it knows. What /reload stopped is said by the package that comes after this one.
       ended: (h: Helper) => { if (h.by === undefined) { if (forUser(h)) this.note(h); else this.o.post(this.post(h)); } },
       told: (h: Helper) => this.watch(h),
-      changed: (h: Helper, state: boolean) => { if (isOver(h)) this.count(h); this.o.changed(h, state); },
+      changed: (h: Helper, state: boolean) => { if (isOver(h)) { this.count(h); this.letters.over(h); } this.o.changed(h, state); },
+      ends: (h: Helper, last: boolean) => this.letters.ends(h, last),
+      waits: (h: Helper) => this.letters.waits(h),
     };
   }
   private post(h: Helper): Post { return { id: h.id, said: look.helperSaid(h), text: tell.helperNews(h) }; }
@@ -172,6 +183,8 @@ export class AgentTool {
     this.on = true;
     this.session = c.sessionManager.getSessionId();
     this.register(this.kinds.list(this.place(c)));
+    this.letters.begin();
+    if (box?.asked) this.letters.countFrom(box.asked);
     this.o.there();
     if (box?.handed.v === 1 && reason === "reload" && box.session === c.sessionManager.getSessionId()) {
       this.helpers.take(box.handed);
@@ -185,6 +198,7 @@ export class AgentTool {
     for (const e of c.sessionManager.getBranch() as unknown as Entry[]) {
       const d = record(e.message?.details ?? e.details);
       count(record(d.agent).id);
+      this.letters.countIn(e);
       if (e.type === "custom" && e.customType === CLOSED) { closed = (record(e.data).helpers as typeof closed) ?? []; for (const h of closed) count(h.id); }
       if (e.type === "custom_message" && e.customType === NEWS && d.helpers) closed = [];
     }
@@ -200,9 +214,10 @@ export class AgentTool {
     this.unheard.clear();
     this.caller = undefined;
     const all = this.helpers.list().filter((h) => h.ready || !isOver(h));
-    if (reason !== "reload") try { if (all.length > 0) this.pi.appendEntry(CLOSED, { helpers: all.map((h) => ({ id: h.id, task: tell.taskOf(h), ...(h.ready ? { ready: true } : {}) })) }); } catch { /* they're stopped all the same */ }
+    if (reason !== "reload") try { if (all.length > 0) this.pi.appendEntry(CLOSED, { helpers: all.map((h) => ({ id: h.id, task: tell.taskOf(h), ...(h.ready ? { ready: true } : {}), ...(this.letters.owed(h).length > 0 ? { asked: this.letters.owed(h) } : {}) })) }); } catch { /* they're stopped all the same */ }
     await this.helpers.stopAll(reason === "reload" ? "reload" : "closed");
-    if (reason === "reload" && this.on && this.session) global[BOX] = { session: this.session, at: Date.now(), handed: this.helpers.hand() };
+    if (reason === "reload" && this.on && this.session) global[BOX] = { session: this.session, at: Date.now(), handed: this.helpers.hand(), asked: this.letters.asked };
+    this.letters.close();
     this.on = false;
     this.helpers.on = {};
   }
@@ -341,8 +356,8 @@ export class AgentTool {
   /** Until it's over, or the user writes something. */
   private async wait(h: Helper, signal: AbortSignal | undefined, update: ((r: Result) => void) | undefined): Promise<Result> {
     const { helpers } = this, over = helpers.wait(h).then(() => "over" as const);
-    let late: Helper | undefined;
-    const away = new Promise<"away">((r) => { this.move.set(h, (by) => { if (isOver(h) || h.state === "stopping") return; late = by; this.move.delete(h); h.background = true; r("away"); }); });
+    let late: Helper | undefined, asks: Helper | undefined;
+    const away = new Promise<"away">((r) => { this.move.set(h, (by, who) => { if (isOver(h) || h.state === "stopping") return; late = by; asks = who; this.move.delete(h); h.background = true; r("away"); }); });
     const show = () => { try { update?.(this.say(h, "")); } catch { /* only the terminal */ } };
     const stop = () => { void helpers.stop(h, "user"); }, tick = setInterval(show, EVERY);
     tick.unref?.();
@@ -350,7 +365,10 @@ export class AgentTool {
     try {
       if (signal?.aborted) stop();
       show();
-      if ((await Promise.race([over, away])) === "away") { this.o.changed(h, true); return this.say(h, tell.letGo(h, late), look.helperMoved(h, late)); }
+      // One has asked something at the same step, which would only be read after this one.
+      const { unread } = this.letters;
+      if (unread) this.move.get(h)?.(undefined, unread);
+      if ((await Promise.race([over, away])) === "away") { this.o.changed(h, true); return this.say(h, tell.letGo(h, late, asks), look.helperMoved(h, late, asks)); }
       return { ...this.say(h, tell.result(h)), ...(h.state === "done" ? {} : { isError: true }) };
     } finally {
       clearInterval(tick);
@@ -372,7 +390,7 @@ export class AgentTool {
   // ---- a helper's session ----
 
   /** What it's made of. All that can be wrong with the call is found here, before it's in the list. */
-  private async recipe(a: Asked, before: Helper | undefined, c: Caller, extra: readonly Json[] = [], fork?: readonly Json[], branch = tell.BRANCH): Promise<{ kind?: Kind; mind: Mind; session: (h: Helper) => Promise<Session> }> {
+  private async recipe(a: Asked, before: Helper | undefined, c: Caller, extra: readonly Json[] = [], fork?: readonly Json[], branch = tell.branchPrompt(this.letters.on)): Promise<{ kind?: Kind; mind: Mind; session: (h: Helper) => Promise<Session> }> {
     const system = typeof a.system === "string" && a.system.trim() ? a.system.trim() : undefined;
     if (fork && (system || a.agent?.trim())) throw new Error(tell.FORK_ALONE);
     const place = this.place(c), name = a.agent?.trim() || before?.name;
@@ -405,7 +423,8 @@ export class AgentTool {
     return all.find((m) => `${m.provider}/${m.id}`.toLowerCase() === n) ?? all.find((m) => m.id.toLowerCase() === n && m.provider === c.model?.provider) ?? all.find((m) => m.id.toLowerCase() === n) ?? all.find((m) => m.name?.toLowerCase() === n);
   }
 
-  private async build(h: Helper, is: { kind: Kind | undefined; system: string | undefined; fork: readonly Json[] | undefined; branch: string }, model: Model, c: Caller, extra: readonly Json[]): Promise<Session> {
+  private async build(h: Helper, is: { kind: Kind | undefined; system: string | undefined; fork: readonly Json[] | undefined; branch: string }, model: Model, c: Caller, own: readonly Json[]): Promise<Session> {
+    const messages = this.letters.toolOf(h), extra = [...messages, ...own];
     const { agentDir } = this.o, { cwd } = c, { kind, system } = is, branch = is.fork !== undefined || h.shared !== undefined;
     // A branch keeps the prompt that it began with: another one would make the server read everything again.
     const p = (h.base as Prompt | undefined) ?? this.prompt;
@@ -418,7 +437,7 @@ export class AgentTool {
       agentsFilesOverride: () => ({ agentsFiles: p.contextFiles ?? [] }),
       skillsOverride: () => ({ skills: (p.skills ?? []).filter((s) => branch || !OUR_SKILLS.has(s.name)) as never[], diagnostics: [] }),
       systemPromptOverride: () => system || p.customPrompt || undefined,
-      appendSystemPromptOverride: () => [p.appendSystemPrompt, ...(branch ? [] : [h.aside ? tell.ASIDE : tell.HELPER, kind?.text])].filter((s): s is string => !!s),
+      appendSystemPromptOverride: () => [p.appendSystemPrompt, ...(branch ? [] : [h.aside ? tell.ASIDE : tell.helperPrompt(messages.length > 0), kind?.text])].filter((s): s is string => !!s),
     });
     await loader.reload();
     let memory = h.memory as SessionManager | undefined;

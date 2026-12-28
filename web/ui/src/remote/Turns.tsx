@@ -125,7 +125,7 @@ const Cut = ({ className }: { className?: string }) => <p className={cn("text-13
 
 /** `images`: how many pi has. Those that were sent from here are shown as they are; others (`item`) are asked for. `files`: the names of others, with what stands below. */
 /** Above a message to a helper that the user didn't write. */
-export const ByAgent = () => <p className="px-1 text-right text-13 leading-5 text-muted-foreground">Main agent</p>;
+export const ByAgent = ({ m: { who, asks } }: { m: Pick<UserItem, "who" | "asks"> }) => <p className="px-1 text-right text-13 leading-5 text-muted-foreground">{`${who ?? "Main agent"}${asks ? " asks" : ""}`}</p>;
 
 export function Bubble({ item, text, images = 0, pictures = [], files = [], cut, className }: {
   item?: string;
@@ -176,7 +176,7 @@ const UserMessage = memo(function UserMessage({ item }: { item: UserItem }) {
   const files = item.files?.filter((name) => !pictures.some((p) => p.name === name)).map((name) => ({ name, line: `Saved on ${where}` }));
   return (
     <Message from="user" className="pt-2 pb-0">
-      {item.by && <ByAgent />}
+      {item.by && <ByAgent m={item} />}
       <Bubble item={item.id} text={item.text} images={item.images} pictures={pictures} files={files} cut={item.cut} />
       <MessageActions className="min-h-7">{item.text && <CopyMessageButton text={item.text} side="bottom" iconClassName="size-3.5" className={COPY} />}</MessageActions>
     </Message>

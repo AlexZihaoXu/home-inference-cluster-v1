@@ -20,6 +20,7 @@ it: "use three subagents to look through the logs of these services".
 - **Correcting one that is at work:** tell pi, or write to the subagent yourself, with `m` in `/ps` or on the Code page. It reads your message after the
   step it's at and goes on; nothing begins again. pi is told what you wrote, together with the answer. From 1.17.0.
 - **[Staying ready, asking one yourself, and interrupting](#ready),** from 1.25.0.
+- **[They write to each other and to pi](#messages)** while they work, from 1.28.0.
 - **`/reload`** stops subagents that work. pi is told, and can let each go on where it was.
 - **When pi closes,** also with `/new` and `/resume`, all are stopped and what they knew is gone. Open the session again and it says which ones.
 - **What they use** is in pi's totals (`/session`, and the line at the bottom).
@@ -41,7 +42,22 @@ killed with all it started, and half an answer is dropped. The subagent keeps al
 **After one minute** without being read, pi is told of the message, whoever wrote it: which subagent, what it's doing and since when, the last line that its command printed, and what waits there. pi then looks and decides whether to leave it, interrupt it or stop it. It's told once for each message, and nothing is interrupted by itself, as a long build may be just
 what it should do. If pi is waiting for a subagent at that moment, it's let go of it first. The same holds for a subagent of a [workflow](workflows.md), and for one that waits for its turn.
 
-**Who wrote it.** Each message a subagent gets begins with a line of ours that says whether it's from you or from pi's main agent, and it's told that your word counts more. Text that only looks like such a line is marked, so it can't pass for one. The page and `/ps` show who wrote a message, and not the line.
+**Who wrote it.** Each message a subagent gets begins with a line of ours that says whether it's from you, from pi's main agent or from another subagent, and it's told that your word counts most, then the main agent's. Text that only looks like such a line is marked, so it can't pass for one. The page and `/ps` show who wrote a message, and not the line.
+
+<a id="messages"></a>
+## Messages between agents
+
+From 1.28.0. Before that a subagent could only say something with its last answer. Now it can tell pi in the middle of its work that the build is broken, ask which of two ways is meant, or tell another subagent what it found. You don't have to do anything for it. You see it as steps: "Asked a2: Which port?", with "waiting for a reply" until there is one.
+
+- **Nobody has to wait.** Whoever writes a message goes on. The other one reads it after the step it's at, as it reads one of yours.
+- **Some messages need a reply.** Mostly they don't, and then they say nothing of it. The one who was asked replies, or closes the question: "answered already" or "not needed". The one who asked is told which.
+- **Waiting costs nothing.** A subagent that can't go on without a reply ends its turn and stands as "Waiting for a reply from a2". It uses no place among those at work, so others go on. The reply wakes it, and only what it says at its real end is its answer. If pi's main agent waits for a subagent in that moment and is asked something, it's let go, so that it can reply.
+- **Nobody waits for ever.** Who is about to end its turn with a reply still owed is reminded, once for each question. If it ends all the same, fails or is stopped, the one who asked is told that no reply comes. If some wait for each other, all of them are told, and if that doesn't help, their questions are closed.
+- **No endless talks.** At most 6 messages between two of them without any other work in between, 5 open questions for each, 40 messages for one task of a subagent, 4000 characters in one. Whoever reaches a limit is told what to do instead.
+- **Interrupting.** A subagent may cut off another one's step, only if that is wrong or pointless by now. It's told the price first: the running command is killed, half an answer is lost, and work may have to be done again. pi's main agent can't be interrupted by a subagent, only by you.
+- **What such a message may do.** Nothing more than before. No agent can pass for you: the main agent gets what a subagent wrote as a quotation, and it's said that it isn't from you. Another subagent can ask and tell, but not change a task or allow anything. A subagent can't give new work to one that has finished; only you and pi's main agent can.
+
+Subagents of a [workflow](workflows.md) can do the same. Runs of scheduled jobs and looks of monitors can't: nobody writes to those. `/reload` and closing pi end all open questions, and pi is told which of its own got no reply. If another package has a tool named `message`, that one stays and ours isn't there.
 
 <a id="at-once"></a>
 ## How many work at once
@@ -130,8 +146,8 @@ You look for things in code. Answer with file paths and line numbers, and no mor
 
 ## What is kept, and where
 
-- **What a subagent read and wrote** is only in pi's memory: about half a megabyte for each. It's gone when pi closes, or when 20 newer ones are over. No file is written for it.
-- **In pi's session file,** as with any tool: the task, the answer (cut at 16,000 characters), and what was used. For a subagent that pi waited
+- **What a subagent read and wrote,** messages too, is only in pi's memory: about half a megabyte for each. It's gone when pi closes, or when 20 newer ones are over. No file is written for it.
+- **In pi's session file,** as with any tool: the task, the answer (cut at 16,000 characters), the messages that pi's main agent wrote or got, and what was used. For a subagent that pi waited
   for, pi itself also notes which tools it called, and with what. The file goes away with the session.
 - **HIC** passes on what a subagent is doing only while somebody looks, with passwords and keys hidden, and saves nothing of it. The steps in the
   conversation are handled as all others.
