@@ -120,8 +120,8 @@ export type Gone = "lost" | "off" | "closed" | "new" | "removed";
 /** A message from HIC that pi hasn't read yet. `files`: names. */
 export interface Waiting { text: string; cut?: boolean; files?: string[] }
 
-/** An item of the to-do list that pi keeps. `now`: in other words, for while pi is at it. */
-export interface Todo { text: string; now?: string; state: "open" | "now" | "done" }
+/** An item of the to-do list that pi keeps. `now`: in other words, for while pi is at it. `why`: what a blocked one waits for. */
+export interface Todo { text: string; now?: string; state: "open" | "now" | "blocked" | "done"; why?: string }
 
 /** What a session's stream sends. */
 export type SessionEvent =

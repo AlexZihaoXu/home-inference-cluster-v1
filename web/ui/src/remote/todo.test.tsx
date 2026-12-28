@@ -33,6 +33,20 @@ test("unfolded: every item, with how it is also for who can't see it", () => {
   expect(box(LIST, true, true)).toContain("data-still");
 });
 
+test("when pi has stopped, what it was at has a pause sign, and nothing says that it's being done", () => {
+  const html = renderToStaticMarkup(<TodoBox list={LIST} open still paused onOpen={() => {}} />);
+  expect(words(html)).toContain("|Find it|(done)|Fix it|(paused)|Test it|(to do)|");
+  expect([html.includes("animate-spin"), html.includes("lucide-circle-pause")]).toEqual([false, true]);
+});
+
+test("what is blocked has a sign and its reason, also in the line when nothing else is going on", () => {
+  const list: Todo[] = [LIST[0]!, { text: "Fix it", now: "Fixing it", state: "blocked", why: "Waiting for your choice" }, LIST[2]!];
+  expect(words(box(list))).toBe("|1 of 3|Waiting for your choice|");
+  expect(words(box(list, true))).toContain("|Fix it|Waiting for your choice|(blocked)|");
+  expect(box(list)).toContain("lucide-circle-alert");
+  expect(words(box([...list, LIST[1]!]))).toBe("|1 of 4|Fixing it|");
+});
+
 test("only there with something to do", () => {
   const strip = (list: Todo[]) => renderToStaticMarkup(<TodoStrip list={list} still={false} />);
   expect([strip([]), strip([LIST[0]!])]).toEqual(["", ""]);
@@ -42,6 +56,7 @@ test("only there with something to do", () => {
 test("its step in the conversation says what changed", () => {
   const step = (more: Partial<ToolItem>) => words(renderToStaticMarkup(<ToolLine fresh={false} item={{ kind: "tool", id: "a", at: 1, tool: "other", name: "todo_write", state: "ok", ...more }} />));
   expect(step({ what: "Done: Fix it: the form" })).toBe("|Done:|Fix it: the form|");
+  expect(step({ what: "Blocked: Waiting for you" })).toBe("|Blocked:|Waiting for you|");
   expect(step({ what: "Wrote a to-do list" })).toBe("|Wrote a to-do list|");
   expect(step({ state: "running" })).toBe("|Updating the to-do list|");
   expect(step({ state: "error", out: "Item 1 has no content." })).toBe("|Couldn&#x27;t update the to-do list|");

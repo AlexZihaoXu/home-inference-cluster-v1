@@ -22,6 +22,7 @@ import { PicturesContext } from "./SeenPictures";
 import { ProgramsPanel } from "./Programs";
 import { type Answering, AnsweringContext } from "./Question";
 import { ReplyBox } from "./ReplyBox";
+import { rests } from "./running";
 import { SentMessage } from "./SentMessage";
 import { type Attached, type Live, type Turn, turnsOf, withWaits } from "./session";
 import { RemoteOff } from "./SessionMenu";
@@ -201,7 +202,7 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                   </p>
                 ) : live.replies ? (
                   <div>
-                    <TodoStrip list={live.todos} still={broken || live.state === "idle"} />
+                    <TodoStrip list={live.todos} still={broken || rests(live.state, helpers)} paused={rests(live.state, helpers)} />
                     <Strip id={id} list={beside ?? []} tells={tells} off={broken} onOpen={showHelper} />
                     <ReplyBox id={id} where={where} working={live.state === "working"} off={broken} commands={commands} files={live.files} onSend={submit} onStop={stop} />
                   </div>

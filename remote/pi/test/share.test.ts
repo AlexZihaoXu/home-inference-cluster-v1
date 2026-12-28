@@ -73,12 +73,12 @@ test("the to-do list is told when it changes, and to each page that opens, also 
   const { s, todos } = share(), told: any[] = [], say = s.say.bind(s);
   while (!s.up) await sleep(5);
   s.say = (m) => { if (m.t === "todos") told.push(m.list); say(m); };
-  todos.push({ text: `Try ${KEY}\nonce`, now: "Trying it", state: "now" });
+  todos.push({ text: `Try ${KEY}\nonce`, now: "Trying it", state: "now" }, { text: "Then", state: "blocked", why: `Waits for ${KEY}` });
   s.sayTodos();
   expect(told).toEqual([]); // nobody looks
   server.say({ t: "open", viewer: "v" });
   while (told.length < 1) await sleep(5);
-  expect(told[0]).toEqual([{ text: expect.stringMatching(/^Try .* once$/), now: "Trying it", state: "now" }]);
+  expect(told[0]).toEqual([{ text: expect.stringMatching(/^Try .* once$/), now: "Trying it", state: "now" }, { text: "Then", state: "blocked", why: expect.stringMatching(/^Waits for /) }]);
   expect(JSON.stringify(told)).not.toContain(KEY);
   s.sayTodos();
   expect(told).toHaveLength(1);

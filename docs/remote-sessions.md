@@ -41,7 +41,7 @@ A WebSocket that pi opens. JSON texts, each with `t`. Both ignore what they don'
 the address. Without a good `hello` within 5 s the server closes. Both send a ping when 25 s were quiet (Cloudflare cuts at about 100):
 `{"t":"ping"}`, as WebSocket's own can't be sent by every client. Nobody answers that one; after 90 s without a word the other one is gone.
 pi also asks how far HIC is, every 10 s: `{"t":"ping","n":N}`, which the server answers with `{"t":"pong","n":N}`.
-`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [subagents](#helpers), `steer` when those at work can be [written to](#tell), `ready` since 1.25.0 when those that are done can be too, and one can be interrupted, `server` since 1.19.0 where there is a line to show [how the server is doing](#server), `jobs` since 1.23.0 with the extra for [scheduled jobs](scheduled-jobs.md).
+`can` in `hello` says what else the package understands: `name` since 1.2.0, `programs` since 1.4.0, `commands` since 1.5.0 (`/new` since 1.6.0, `/reload` since 1.27.0), `files` since 1.8.0, `browse` since 1.9.0, `interrupt` since 1.13.0 (not in a pi without a screen, which keeps what waits when it's stopped), `tree` (with `find`) since 1.14.0, `agents` for [subagents](#helpers), `steer` when those at work can be [written to](#tell), `ready` since 1.25.0 when those that are done can be too, and one can be interrupted, `server` since 1.19.0 where there is a line to show [how the server is doing](#server), `jobs` since 1.23.0 with the extra for [scheduled jobs](scheduled-jobs.md).
 In `hello`, `state` comes with `since`, `ended` and `running` beside it, `facts` is an object and `replies` true or false. Times are ms since 1970.
 
 pi says:
@@ -59,7 +59,7 @@ pi says:
 | `jobs` | `list [{id, name, when, where, state, next, runs, most, helper, last {ago, end, line}}]` | pi's [scheduled jobs](scheduled-jobs.md), at most 50: when a page opens, and when one of them changes. Its run is a subagent, `helper` is its id. The server keeps none of it. Only if `can` has `jobs` |
 | `commands` | `list [{name, kind, about, takes, needs, now, options}]` | the [slash commands](#slash-commands) that can be given from HIC |
 | `waits` | `list [{text, cut, files}]` | the messages from HIC that pi hasn't begun with, the last 20, `files` as names, since 1.14.0: when a page opens, and when one is added or read. So a page that is loaded anew still shows them |
-| `todos` | `list [{text, now, state}]`, `state: "open" \| "now" \| "done"` | the [to-do list](#to-do-list) that the model keeps, all of it, since 1.20.0: when a page opens (also an empty one), and on each change. `now`: the item in other words, for while it's at it |
+| `todos` | `list [{text, now, state, why}]`, `state: "open" \| "now" \| "blocked" \| "done"` | the [to-do list](#to-do-list) that the model keeps, all of it, since 1.20.0: when a page opens (also an empty one), and on each change. `now`: the item in other words, for while it's at it. `blocked` since 1.27.0, with `why`: what it waits for |
 | `out` | `to`, `text`, `fresh`, `cut`, `gone` | what one of them writes, the answer to `look` |
 | `agent` | `to`, `id`, `items[]`, `cut`, `gone`, `tree[]`, `treeCut` | what a subagent did, the answer to `look`: all of it each time. `tree` only of a [workflow](#workflows) |
 | `file` | `to`, and `folder`, `text`, `picture` or `none` | what is at a path of the session's folder, the answer to `look` with `path` ([below](#browse)) |
@@ -134,12 +134,13 @@ the page then asks for each one when it comes into sight ([pictures](#browse)).
 
 <a id="slash-commands"></a>
 **Slash commands** come as `send`, like any message: the package looks whether it's one, as pi does with what is typed there. If so, the `ack` has `ran: true`,
-and no `user` item comes of it. `/compact [what to keep]`, `/thinking LEVEL`, `/model PROVIDER/MODEL`, `/name NAME` and `/new` are done by the package, as pi keeps its own
+and no `user` item comes of it. `/compact [what to keep]`, `/thinking LEVEL`, `/model PROVIDER/MODEL`, `/name NAME`, `/new` and `/reload` are done by the package, as pi keeps its own
 commands from extensions; commands of other extensions are given to pi. Prompt templates and skills are messages that pi writes out: their `user` item has `typed`,
 which is what was sent. pi's other commands (`/settings`, `/tree`, `/fork` ...) and the package's own are refused with `inpi`: they need pi's screen, or would end remote control. Anything else
 that begins with `/` is a message, as in pi. `/compact` stops what pi is doing, as there; its `ack` comes once pi has begun, or after 10 s, and meanwhile the state is `working` with `room: true`.
 `/new` ends this session, with what pi does and its commands in the background, as it does in pi (`bye` with `why: "new"`). The new one has remote control for the same person, also when `/new` was typed in pi, and says in `hello` which one it was begun
 from (`session.after`, pi's id); its row has `after`, that one's row, and every page that has the old one open goes there.
+`/reload` is refused with `atwork` while pi works or makes room, as pi does it only when it's idle. Its `ack` comes before pi begins; then the connection ends without a `bye` and is there again a moment later, and pages stay open.
 What a command of an extension shows only in pi's window isn't seen in HIC; its questions are.
 
 `commands` has what the page suggests: `name`, `kind: "pi" | "extension" | "prompt" | "skill"`, `about`, `takes` (what can come after it), `needs: true` if something has to, `options [{value, label}]` and
@@ -357,18 +358,19 @@ A folder outside of pi's own isn't deleted, nor files in it that aren't ours; of
 
 ### To-do list
 
-For work with three or more steps the model keeps a to-do list with the tool `todo_write` (`remote/pi/hic-todos/src/todo.ts`). Each call gives the whole list: `todos [{content, activeForm, status}]`, with `pending`, `in_progress` or
-`completed`, at most 50 items. The list is in the `details` of the tool's results, so in pi's session file and nowhere else: after `/reload`, `/tree` and `pi -r` it's the one that the branch ends with, and it stays when the
+For work with three or more steps the model keeps a to-do list with the tool `todo_write` (`remote/pi/hic-todos/src/todo.ts`). Each call gives the whole list: `todos [{content, activeForm, status, reason}]`, with `pending`, `in_progress`,
+`blocked` or `completed`, at most 50 items. A blocked item has to say in `reason` what it waits for, such as an answer from the user; the model sets it and takes it away again. The list is in the `details` of the tool's results, so in pi's session file and nowhere else: after `/reload`, `/tree` and `pi -r` it's the one that the branch ends with, and it stays when the
 conversation is summarized.
 
 **Reminders.** Only the model sees them. They are messages of their own (`custom_message` with `display: false`), added after everything that is there, so what the model server has read already stays valid:
 
 - 10 steps without a change to the list while something in it is open: a reminder with the list as it stands, and again every 10 steps.
 - After the conversation was summarized: the list, with the next step.
-- Before pi hands back to the user with open items (`agent_before_settle`): it's asked once for each state of the list to finish them or to correct the list. Not if it only talked, was stopped, or still has subagents at work.
+- Before pi hands back to the user with open items (`agent_before_settle`): it's asked once for each state of the list to finish them or to correct the list. Not if it only talked, was stopped, or still has subagents at work, and not if an item is blocked and none is in progress: then the list says why it stops.
+- With the first step after the user's next message, if an item is blocked: whether it can go on now.
 
 **What people see.** In the terminal, above the input: how far it is and up to four items around the current one. On the page a line on top of the reply box (`TodoStrip.tsx`), above what runs in the background: how much is done, what
-pi is at, and unfolded all of it. Once everything is done it goes after two seconds, unless it's unfolded; in the terminal it's one line until the user's next message. In the conversation each change is a step: "Wrote a to-do list", "Done: Add a test".
+pi is at, and unfolded all of it. A blocked item has a "!" with its reason, which is also in the line when nothing is in progress; when pi has stopped and no subagent works, the item in progress has a pause sign instead of the one that turns. Once everything is done it goes after two seconds, unless it's unfolded; in the terminal it's one line until the user's next message. In the conversation each change is a step: "Wrote a to-do list", "Done: Add a test", "Blocked: Waiting for your choice".
 
 ## How it looks in a terminal
 

@@ -44,18 +44,18 @@ export const byCall = (list: readonly PlacedHelper[] | null): ReadonlyMap<string
 /** How a helper is: by its own word, or, when pi's list doesn't have it (any more), by its step. */
 export const stateOfAsked = (item: ToolItem, h: Helper | undefined): Helper["state"] => h?.state ?? (item.state === "running" ? "running" : item.state === "error" ? "failed" : "done");
 
-/** In front of what one was asked. */
-export function askedWords(state: Helper["state"], name?: string): string {
+/** In front of what one was asked. `waits`: pi waits for it; else it works in the background, and the asking is over. */
+export function askedWords(state: Helper["state"], name?: string, waits = true): string {
   const who = name || "a subagent";
   switch (state) {
     case "done": return `Asked ${who}`;
     case "failed": return name ? `${name} failed` : "A subagent failed";
     case "stopped": return `Stopped ${who}`;
-    default: return `Asking ${who}`;
+    default: return `${waits ? "Asking" : "Asked"} ${who}`;
   }
 }
 /** For several at once. */
-export const groupWords = (states: ReadonlyArray<Helper["state"]>): string => `${states.some((state) => runs({ state })) ? "Asking" : "Asked"} ${states.length} subagents`;
+export const groupWords = (states: ReadonlyArray<Helper["state"]>, waits = true): string => `${waits && states.some((state) => runs({ state })) ? "Asking" : "Asked"} ${states.length} subagents`;
 
 /** What a helper does right now. Without a step it thinks, or writes its answer. */
 export function nowWords(h: Pick<Helper, "state" | "now">): { verb: string; what: string } {

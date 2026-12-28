@@ -4,14 +4,14 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { FOLD, RowChevron } from "@/components/WebSteps";
 import { cn } from "@/lib/utils";
-import { CircleCheckIcon, CircleIcon, LoaderCircleIcon } from "lucide-react";
+import { CircleAlertIcon, CircleCheckIcon, CircleIcon, CirclePauseIcon, LoaderCircleIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { LINE } from "./strip-line";
 import type { Todo } from "./types";
 import { useLeaving } from "./use-leaving";
 
-/** `still`: pi doesn't work, or can't be seen. */
-export function TodoStrip({ list, still }: { list: readonly Todo[]; still: boolean }) {
+/** `still`: neither pi nor a subagent works, or that can't be seen. `paused`: it's known that they don't. */
+export function TodoStrip({ list, still, paused = false }: { list: readonly Todo[]; still: boolean; paused?: boolean }) {
   const over = !list.some((t) => t.state !== "done");
   // When it's cleared, what goes is what was there.
   const last = useRef(list);
@@ -25,26 +25,27 @@ export function TodoStrip({ list, still }: { list: readonly Todo[]; still: boole
   kept.current = there;
   useEffect(() => { if (!there) setOpen(false); }, [there]);
   if (!there) return null;
-  return <TodoBox list={last.current} still={still} open={open} onOpen={setOpen} leaves={!open && folds(known[0]!)} />;
+  return <TodoBox list={last.current} still={still} paused={paused} open={open} onOpen={setOpen} leaves={!open && folds(known[0]!)} />;
 }
 
-export function TodoBox({ list, still, open, onOpen, leaves }: { list: readonly Todo[]; still: boolean; open: boolean; onOpen: (open: boolean) => void; leaves?: boolean }) {
+export function TodoBox({ list, still, paused = false, open, onOpen, leaves }: { list: readonly Todo[]; still: boolean; paused?: boolean; open: boolean; onOpen: (open: boolean) => void; leaves?: boolean }) {
   const done = list.filter((t) => t.state === "done").length;
-  const at = list.find((t) => t.state === "now") ?? list.find((t) => t.state === "open");
+  const at = list.find((t) => t.state === "now") ?? list.find((t) => t.state === "blocked") ?? list.find((t) => t.state === "open");
+  const stuck = at?.state === "blocked" ? at : null;
   return (
     <div className="remote-fold" data-fresh data-folds={leaves || undefined} data-still={still || undefined}>
       <div>
         <section aria-label="To-do list" className="remote-strip mx-6 overflow-hidden rounded-t-2xl border border-b-0 bg-muted/50 text-13 text-muted-foreground">
           <Collapsible open={open} onOpenChange={onOpen}>
             <CollapsibleTrigger className={LINE}>
-              {at ? <Ring share={done / list.length} /> : <CircleCheckIcon className="remote-turns size-4 shrink-0" aria-hidden />}
+              {stuck ? <CircleAlertIcon className="remote-turns size-4 shrink-0 text-(--wg-warn)" aria-hidden /> : at ? <Ring share={done / list.length} /> : <CircleCheckIcon className="remote-turns size-4 shrink-0" aria-hidden />}
               <span className="shrink-0 text-foreground">{done} of {list.length}</span>
-              <span className={cn("min-w-0 flex-1 truncate transition-opacity", open && "opacity-0")}>{at ? wordsOf(at) : "All done"}</span>
+              <span className={cn("min-w-0 flex-1 truncate transition-opacity", open && "opacity-0")}>{stuck ? (stuck.why ?? stuck.text) : at ? wordsOf(at, paused) : "All done"}</span>
               <RowChevron />
             </CollapsibleTrigger>
             <CollapsibleContent className={FOLD}>
               <ul className="thin-scroll max-h-[45dvh] overflow-y-auto overscroll-contain border-t px-3.5 py-1.5 text-14 leading-5">
-                {list.map((t, i) => <Row key={i} t={t} />)}
+                {list.map((t, i) => <Row key={i} t={t} paused={paused} />)}
               </ul>
             </CollapsibleContent>
           </Collapsible>
@@ -54,15 +55,20 @@ export function TodoBox({ list, still, open, onOpen, leaves }: { list: readonly 
   );
 }
 
-const wordsOf = (t: Todo) => (t.state === "now" ? (t.now ?? t.text) : t.text);
+/** What pi is doing ("Running the tests") is only said while it does it. */
+const wordsOf = (t: Todo, paused: boolean) => (t.state === "now" && !paused ? (t.now ?? t.text) : t.text);
 
-function Row({ t }: { t: Todo }) {
+function Row({ t, paused }: { t: Todo; paused: boolean }) {
   const cls = "mt-0.5 size-4 shrink-0";
+  const now = () => (paused ? <CirclePauseIcon className={cn(cls, "remote-turns text-ring")} aria-hidden /> : <LoaderCircleIcon className={cn(cls, "animate-spin text-ring motion-reduce:animate-none")} aria-hidden />);
   return (
-    <li className={cn("flex gap-2.5 py-1", t.state === "now" && "text-foreground")}>
-      {t.state === "done" ? <CircleCheckIcon className={cn(cls, "remote-turns")} aria-hidden /> : t.state === "now" ? <LoaderCircleIcon className={cn(cls, "animate-spin text-ring motion-reduce:animate-none")} aria-hidden /> : <CircleIcon className={cls} aria-hidden />}
-      <span className={cn("min-w-0 break-words", t.state === "done" && "line-through decoration-muted-foreground/60")}>{wordsOf(t)}</span>
-      <span className="sr-only">{t.state === "done" ? "(done)" : t.state === "now" ? "(in progress)" : "(to do)"}</span>
+    <li className={cn("flex gap-2.5 py-1", (t.state === "now" || t.state === "blocked") && "text-foreground")}>
+      {t.state === "done" ? <CircleCheckIcon className={cn(cls, "remote-turns")} aria-hidden /> : t.state === "now" ? now() : t.state === "blocked" ? <CircleAlertIcon className={cn(cls, "remote-turns text-(--wg-warn)")} aria-hidden /> : <CircleIcon className={cls} aria-hidden />}
+      <span className={cn("min-w-0 break-words", t.state === "done" && "line-through decoration-muted-foreground/60")}>
+        {wordsOf(t, paused)}
+        {t.why && <span className="block text-13 text-(--wg-warn)">{t.why}</span>}
+      </span>
+      <span className="sr-only">{t.state === "done" ? "(done)" : t.state === "now" ? (paused ? "(paused)" : "(in progress)") : t.state === "blocked" ? "(blocked)" : "(to do)"}</span>
     </li>
   );
 }

@@ -165,11 +165,11 @@ export function jobStep({ tool, name, what = "" }: Pick<ToolItem, "tool" | "name
   }
 }
 
-/** The package's to-do list. `what` is what changed: "Wrote a to-do list", or "Done: Fix the form", whose second part may be cut. */
+/** The package's to-do list. `what` is what changed: "Wrote a to-do list", or "Done: Fix the form", "Blocked: Waiting for your choice", whose second part may be cut. */
 export function todoWords({ state, what }: Pick<ToolItem, "state" | "what">): { verb: string; about: string } {
   if (state !== "ok") return { verb: state === "running" ? "Updating the to-do list" : "Couldn't update the to-do list", about: "" };
-  const [, about = ""] = /^Done: ([^]+)$/.exec(what ?? "") ?? [];
-  return about ? { verb: "Done", about } : { verb: what || "Updated the to-do list", about: "" };
+  const [, verb = "", about = ""] = /^(Done|Blocked): ([^]+)$/.exec(what ?? "") ?? [];
+  return about ? { verb, about } : { verb: what || "Updated the to-do list", about: "" };
 }
 
 /** The skill that a file belongs to: `file` is null for the skill itself (SKILL.md), else one that comes with it. null: it's no skill's. */

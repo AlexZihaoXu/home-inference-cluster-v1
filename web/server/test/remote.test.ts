@@ -382,9 +382,9 @@ describe("replies", () => {
     const page = await ada.page(rowOf(p));
     await until(() => page.of("todos").length);
     expect(page.of("todos")).toEqual([{ list: [] }]);
-    p.todo([{ text: "Fix <b>\n it", now: "Fixing it", state: "now", more: 1 }, { text: "Test it", state: "open" }, { text: " ", state: "open" }, { text: "x", state: "later" }, 7 as never, { text: 5, state: "done" }]);
+    p.todo([{ text: "Fix <b>\n it", now: "Fixing it", state: "now", more: 1 }, { text: "Test it", state: "open", why: "no" } as never, { text: "Ship it", state: "blocked", why: "Waiting for\n you" } as never, { text: " ", state: "open" }, { text: "x", state: "later" }, 7 as never, { text: 5, state: "done" }]);
     await until(() => page.of("todos").length === 2);
-    expect(page.of("todos")[1]).toEqual({ list: [{ text: "Fix <b> it", now: "Fixing it", state: "now" }, { text: "Test it", state: "open" }] });
+    expect(page.of("todos")[1]).toEqual({ list: [{ text: "Fix <b> it", now: "Fixing it", state: "now" }, { text: "Test it", state: "open" }, { text: "Ship it", state: "blocked", why: "Waiting for you" }] });
     p.say({ t: "todos", list: Array(80).fill({ text: "y".repeat(500), state: "done" }) });
     await until(() => page.of("todos").length === 3);
     const { list } = page.of("todos")[2]!;

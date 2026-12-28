@@ -17,11 +17,11 @@ It needs HIC's package (`pi/setup.md`). pi must keep running.
 ## What the page shows and does
 
 - **The list:** sessions by computer, with states such as "Working", "Your turn", "Finished 8 min ago", "Stopped", "Failed". Gray ones are offline: they can't be opened, only removed from the list.
-- **Live:** answers, thinking, commands with output, to-do list, how full the context is.
+- **Live:** answers, thinking, commands with output, to-do list ("!": blocked, with the reason), how full the context is.
 - **Write to pi**, also while it works: it reads the message after the current step. **Interrupt**, at the waiting message, stops that step so that pi reads it at once. The Stop button ends pi's work.
 - **Files along with a message:** up to 20, 30 MB together. They are saved in a temporary folder of the computer and cleared after about 3 days.
 - **Answer pi's questions** with buttons or own words.
-- **Commands:** `/compact`, `/thinking`, `/model`, `/name`, `/new`, and those of extensions, prompts and skills. Those that need pi's screen, such as `/resume`, `/reload`, `/ps` and `/hic`, only work in pi itself.
+- **Commands:** `/compact`, `/thinking`, `/model`, `/name`, `/new`, `/reload` (since package 1.27.0, once pi is done working), and those of extensions, prompts and skills. Those that need pi's screen, such as `/resume`, `/ps` and `/hic`, only work in pi itself.
 - **Activities** (top right, once there are some): subagents, commands, monitors and scheduled jobs. Watch them, stop them, write to a subagent.
 - **Files** (top right): look at the session's folder, find files, see what pi changed, copy, download. It is read only. What is in password files such as `.env` isn't shown.
 - **Pictures** that pi looks at, such as a screenshot, appear in the conversation. `localhost:3000` on the computer doesn't open on the phone: ask pi for a screenshot or an artifact.

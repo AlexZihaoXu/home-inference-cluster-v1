@@ -206,7 +206,7 @@ export class Share {
   sayTodos(all = false): void {
     if (!this.o.feed.open) return;
     const hide = (s: string) => oneLine(hideSecrets(s, [this.o.key]), 300);
-    const list = this.o.host.todos().map((t) => ({ text: hide(t.text), ...(t.now ? { now: hide(t.now) } : {}), state: t.state })), now = JSON.stringify(list);
+    const list = this.o.host.todos().map((t) => ({ text: hide(t.text), ...(t.now ? { now: hide(t.now) } : {}), state: t.state, ...(t.why ? { why: hide(t.why) } : {}) })), now = JSON.stringify(list);
     if (now === this.listed && !all) return;
     this.listed = now;
     this.say({ t: "todos", list });

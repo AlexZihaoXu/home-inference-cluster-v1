@@ -30,7 +30,7 @@ export function HelperSteps({ items, fresh }: { items: readonly ToolItem[]; fres
   const all = items.map((item) => ({ item, h: helping?.byCall.get(item.id) }));
   if (all.length > 1) return <Group all={all} helping={helping} />;
   const { item, h } = all[0]!;
-  return h && helping ? <div data-lives={(runs(h) && !helping.still) || undefined}><Single h={h} helping={helping} /></div> : <ToolLine item={item} fresh={fresh} asks="agent" />;
+  return h && helping ? <div data-lives={(runs(h) && !helping.still) || undefined}><Single h={h} waits={item.state === "running"} helping={helping} /></div> : <ToolLine item={item} fresh={fresh} asks="agent" />;
 }
 
 /** How far it is. It counts on by itself between two messages. */
@@ -56,7 +56,7 @@ function Now({ h }: { h: PlacedHelper }) {
   );
 }
 
-function Single({ h, helping: { still, open } }: { h: PlacedHelper; helping: Helping }) {
+function Single({ h, waits, helping: { still, open } }: { h: PlacedHelper; waits: boolean; helping: Helping }) {
   const live = runs(h);
   // The line below takes its room away slowly once it's over; one that was over already never had it.
   const [was, setWas] = useState(live);
@@ -66,7 +66,7 @@ function Single({ h, helping: { still, open } }: { h: PlacedHelper; helping: Hel
       <span className="flex min-w-0 items-center gap-1.5">
         {live ? <HelperIcon on={h.state === "running"} className="size-3.5 shrink-0" /> : <HelperStateIcon h={h} plain className="size-3.5" />}
         <span className="flex min-w-0 items-baseline gap-1.5">
-          <span className={cn("shrink-0", h.state === "running" && "shimmer-text")}>{askedWords(h.state, h.name)}:</span>
+          <span className={cn("shrink-0", h.state === "running" && waits && "shimmer-text")}>{askedWords(h.state, h.name, waits)}:</span>
           <span className="min-w-0 truncate">{h.task}</span>
           <Mind h={h} className="pl-1" />
           {!live && <Count h={h} still={still} className="remote-in pl-1" />}
@@ -89,7 +89,7 @@ function Single({ h, helping: { still, open } }: { h: PlacedHelper; helping: Hel
 type Asked = { item: ToolItem; h: PlacedHelper | undefined };
 function Group({ all, helping }: { all: readonly Asked[]; helping: Helping | null }) {
   const states = all.map(({ item, h }) => stateOfAsked(item, h));
-  const live = states.some((state) => runs({ state }));
+  const live = states.some((state) => runs({ state })), waits = all.some(({ item }) => item.state === "running");
   const [open, setOpen] = useState(live);
   const touched = useRef(false);
   useEffect(() => {
@@ -103,7 +103,7 @@ function Group({ all, helping }: { all: readonly Asked[]; helping: Helping | nul
       <CollapsibleTrigger className={ROW}>
         <HelperIcon on={states.includes("running")} className="size-3.5 shrink-0" />
         <span className="min-w-0 truncate">
-          <span className={live ? "shimmer-text" : undefined}>{groupWords(states)}</span>
+          <span className={live && waits ? "shimmer-text" : undefined}>{groupWords(states, waits)}</span>
           {over.map(({ words, bad }) => <span key={bad ? "bad" : words.replace(/\d+ /, "")} className="tabular-nums">, <span className={bad ? "text-destructive" : undefined}>{words}</span></span>)}
         </span>
         <RowChevron />

@@ -55,6 +55,8 @@ test("words for how one is", () => {
 test("words for what one was asked and does", () => {
   expect((["waiting", "running", "stopping", "done", "failed", "stopped"] as const).map((s) => askedWords(s))).toEqual(["Asking a subagent", "Asking a subagent", "Asking a subagent", "Asked a subagent", "A subagent failed", "Stopped a subagent"]);
   expect([askedWords("done", "reviewer"), askedWords("failed", "reviewer")]).toEqual(["Asked reviewer", "reviewer failed"]);
+  // In the background: pi doesn't wait for it.
+  expect([askedWords("running", undefined, false), askedWords("waiting", "reviewer", false), groupWords(["done", "running"], false)]).toEqual(["Asked a subagent", "Asked reviewer", "Asked 2 subagents"]);
   expect([groupWords(["done", "waiting"]), groupWords(["done", "failed", "stopped"])]).toEqual(["Asking 2 subagents", "Asked 3 subagents"]);
   const now = (tool: NonNullable<Helper["now"]>["tool"]) => nowWords({ state: "running", now: { tool, what: "x" } }).verb;
   expect((["run", "read", "edit", "write", "list", "find", "search", "page", "other"] as const).map(now)).toEqual(["Running", "Reading", "Editing", "Writing", "Listing files", "Looking for", "Searching", "Reading", "Using"]);
@@ -111,6 +113,8 @@ test("in the conversation: what it was asked, what it does now, and nothing of w
   expect(html([asks("1", { state: "ok" })], [h("a", "done", { call: "1", ms: 84_000, steps: 6 })])).toMatch(/Asked a subagent:.*Task of a.*6 steps, <\/span>1 min 24 s/);
   expect(html([asks("1")], [h("a", "waiting", { call: "1" })])).toContain("Waiting for its turn");
   expect(html([asks("1")], [h("a", "waiting", { call: "1" })], false)).toContain("disabled");
+  const away = html([asks("1", { state: "ok" })], [h("a", "running", { call: "1", now: { tool: "read", what: "src/auth.ts" }, began: Date.now() })]);
+  expect([away.includes("Asked a subagent:"), away.includes("shimmer-text"), away.includes("Reading:")]).toEqual([true, false, true]);
   // The list doesn't know it: a plain step, without the tool's name.
   const plain = html([asks("1", { state: "ok", out: "It's done." })], []);
   expect([plain.includes("Asked a subagent:"), plain.includes("Task 1"), /\bagent\b/.test(plain)]).toEqual([true, true, false]);

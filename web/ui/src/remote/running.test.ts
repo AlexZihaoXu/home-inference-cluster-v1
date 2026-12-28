@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { atWork, ended, kindOf, place, written, several } from "./running.ts";
+import { atWork, ended, kindOf, place, rests, written, several } from "./running.ts";
 import { EMPTY, follow } from "./session.ts";
 import type { Placed, Program } from "./types.ts";
 import { programWords } from "./words.ts";
@@ -53,4 +53,9 @@ test("monitors are none of the commands, and those of a package that doesn't say
   expect([atWork(m), atWork(c), atWork({ ...m, state: "stopping" })]).toEqual(["Watching", "Running", "Stopping"]);
   expect([several([m, n]), several([m, c]), several([m, c, old])]).toEqual(["2 monitors watching", "1 command, 1 monitor", "2 commands, 1 monitor"]);
   expect([programWords({ ...n, began: 0 }, 300_000), programWords({ ...n, state: "done", ms: 60_000 })]).toEqual(["Watching for 5 min", "Finished after 1 min"]);
+});
+
+test("pi rests when it has stopped and no subagent works for it", () => {
+  const h = (...states: string[]) => states.map((state) => ({ state })) as never;
+  expect([rests("idle", null), rests("idle", h("done", "failed")), rests("idle", h("done", "running")), rests("idle", h("waiting")), rests("working", null), rests("question", null)]).toEqual([true, true, false, false, false, false]);
 });

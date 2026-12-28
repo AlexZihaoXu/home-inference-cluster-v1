@@ -46,7 +46,7 @@ export interface Job {
 export interface Command { name: string; kind: "pi" | "extension" | "prompt" | "skill"; about: string; takes?: string; needs?: boolean; now?: string; options?: { value: string; label?: string }[] }
 
 /** An item of the to-do list. `now`: the same in other words, for while it's at it. */
-export interface Todo { text: string; now?: string; state: "open" | "now" | "done" }
+export interface Todo { text: string; now?: string; state: "open" | "now" | "blocked" | "done"; /** What a blocked one waits for. */ why?: string }
 
 export type State = "working" | "question" | "idle";
 export type Ended = "done" | "stopped" | "error";

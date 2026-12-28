@@ -7,6 +7,8 @@ type Known = Pick<Entry, "state">;
 export const runs = (p: Known) => p.state === "running" || p.state === "stopping" || p.state === "waiting";
 /** It's done, and stays there for messages: not among those that are over. */
 export const isReady = (p: Known): boolean => p.state === "done" && (p as { ready?: boolean }).ready === true;
+/** Nobody is at work on what pi does: it has stopped, and no subagent goes on for it. (A command can be a server that runs all day.) */
+export const rests = (state: string, helpers: readonly Known[] | null): boolean => state === "idle" && !helpers?.some(runs);
 export const isHelper = (p: Entry): p is PlacedHelper => "task" in p;
 
 export type Kind = "subagent" | "workflow" | "command" | "monitor";

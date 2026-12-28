@@ -30,7 +30,7 @@ function make(o: { waits?: boolean } = {}) {
 test("a list is taken whole, or not at all with the reason", async () => {
   expect(listOf(LIST)).toEqual([{ text: "Find it", state: "done" }, { text: "Fix it", now: "Fixing it", state: "now" }, { text: "Test it", state: "open" }]);
   expect(listOf([item("a\n\u001b[31mb")])).toEqual([{ text: "a b", state: "open" }]);
-  for (const [bad, why] of [["x", "whole list"], [[item(" ")], "Item 1 has no content"], [[item("a"), item("b", "toString")], "Item 2: status"], [Array(51).fill(item("a")), "At most 50"]] as const) expect(listOf(bad)).toContain(why);
+  for (const [bad, why] of [["x", "whole list"], [[item(" ")], "Item 1 has no content"], [[item("a"), item("b", "toString")], "Item 2: status"], [Array(51).fill(item("a")), "At most 50"], [[item("a", "blocked")], "Item 1 is blocked: say in reason"]] as const) expect(listOf(bad)).toContain(why);
   const m = make();
   await m.write(LIST);
   expect(m.write([item("")])).rejects.toThrow("The list stays as it was");
@@ -114,6 +114,35 @@ test("asked once before it finishes with open items", async () => {
   const waits = make({ waits: true });
   await waits.write(LIST);
   expect(waits.end()).toBeUndefined();
+});
+
+test("what is blocked says why, is no reason to ask before it finishes, and is asked about once something new came", async () => {
+  const m = make(), stuck = [item("Find it", "completed"), { ...item("Fix it", "blocked", "Fixing it"), reason: "Waiting for\nyour choice" }, item("Test it")];
+  await m.write(LIST);
+  const r = await m.write(stuck);
+  expect(r.details.said).toBe("Blocked: Waiting for your choice");
+  expect(r.content[0].text).toContain("What is blocked waits");
+  expect(m.t.list[1]).toEqual({ text: "Fix it", now: "Fixing it", state: "blocked", why: "Waiting for your choice" });
+  expect(lastList(m.branch as never)).toEqual(m.t.list as never);
+  // A reason is only for what is blocked.
+  expect(listOf([{ ...item("a"), reason: "x" }])).toEqual([{ text: "a", state: "open" }]);
+  m.step();
+  expect(m.end()).toBeUndefined();
+  // The user has answered: asked with the next step, once.
+  m.t.prompted();
+  const [q] = m.step()!;
+  expect(q!.content).toContain("[blocked] Fix it (Waiting for your choice)");
+  expect(m.step()).toBeUndefined();
+  // Not if it says so by itself, and not without anything blocked.
+  m.t.prompted();
+  await m.write(LIST);
+  expect(m.step()).toBeUndefined();
+  m.t.prompted();
+  expect(m.step()).toBeUndefined();
+  // With another item in progress it's asked as always.
+  await m.write([stuck[1], item("Test it", "in_progress")]);
+  expect(m.end()).toMatchObject({ continue: true });
+  expect(todoLines(m.t.list).map((l) => l.map((p) => p.text).join(""))).toEqual(["0 of 2 done", "! Fix it Waiting for your choice", "■ Test it"]);
 });
 
 test("a list that is done goes with the user's next word", async () => {

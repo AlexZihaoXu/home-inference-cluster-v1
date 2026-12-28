@@ -1045,13 +1045,24 @@ const SESSIONS: Record<string, { name: string; folder: string; play: (p: FakePi)
       ["Find why the first sign-in fails", "Finding why the first sign-in fails"], ["Ask for the token when the page opens", "Asking for the token when the page opens"],
       ["Make the button wait for the token", "Making the button wait for the token"], ["Add a test for a slow connection", "Adding a test for a slow connection"], ["Run all the tests", "Running all the tests"],
     ];
-    const at = (n: number) => p.todo(all.map(([text, now], i) => ({ text, now, state: i < n ? "done" : i === n ? "now" : "open" })));
+    const at = (n: number, why?: string) => p.todo(all.map(([text, now], i) => ({ text, now, state: i < n ? "done" : i === n ? (why ? "blocked" : "now") : "open", ...(why && i === n ? { why } : {}) })));
     history(p, "The sign-in fails the first time, every time. Fix it, and add a test.");
     const dev = p.program({ command: "npm run dev", state: "running", started: Date.now() - 130_000, out: "  VITE v7.3.1  ready in 412 ms\n" });
     for (let n = 0; ; n++) {
       p.is("working");
       for (let i = 0; i <= all.length; i++) {
         at(i);
+        if (i === 3 && n % 2 === 0) {
+          const why = "Waiting for your choice: a real slow connection, or a pretend one";
+          at(i, why);
+          await p.tool("other", "", 300, { what: `Blocked: ${why}`, out: "" }, { name: "todo_write" });
+          p.is("idle", "done");
+          await Bun.sleep(8000);
+          p.is("working");
+          at(i);
+        }
+        // The other times it stops halfway, with an item in progress.
+        if (i === 2 && n % 2 === 1) { p.is("idle", "stopped"); await Bun.sleep(8000); p.is("working"); }
         await p.tool("other", "", 300, { what: i ? `Done: ${all[i - 1]![0]}` : "Wrote a to-do list", out: "" }, { name: "todo_write" });
         if (i < all.length) await p.tool("read", "src/auth/login.ts", 1500, { lines: 84 });
       }

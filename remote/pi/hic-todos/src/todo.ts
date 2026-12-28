@@ -19,7 +19,7 @@ const MOST = 50, LONG = 200;
 
 type Json = Record<string, unknown>;
 const record = (v: unknown): Json => (v !== null && typeof v === "object" ? (v as Json) : {});
-const STATES: Record<string, Todo["state"]> = { pending: "open", in_progress: "now", completed: "done" };
+const STATES: Record<string, Todo["state"]> = { pending: "open", in_progress: "now", blocked: "blocked", completed: "done" };
 
 const VERSION = versionOf(import.meta.url);
 /** (Not for a command that runs: it can be a server that runs all day.) */
@@ -31,15 +31,16 @@ export function listOf(v: unknown): Todo[] | string {
   if (v.length > MOST) return `At most ${MOST} items: put small steps together.`;
   const out: Todo[] = [];
   for (const [i, x] of v.entries()) {
-    const { content, activeForm, status } = record(x), text = oneLine(content, LONG), state = typeof status === "string" && Object.hasOwn(STATES, status) ? STATES[status] : undefined;
+    const { content, activeForm, status, reason } = record(x), text = oneLine(content, LONG), state = typeof status === "string" && Object.hasOwn(STATES, status) ? STATES[status] : undefined;
     if (!text) return `Item ${i + 1} has no content.`;
-    if (!state) return `Item ${i + 1}: status has to be "pending", "in_progress" or "completed".`;
-    const now = oneLine(activeForm, LONG);
-    out.push({ text, ...(now && now !== text ? { now } : {}), state });
+    if (!state) return `Item ${i + 1}: status has to be "pending", "in_progress", "blocked" or "completed".`;
+    const now = oneLine(activeForm, LONG), why = state === "blocked" ? oneLine(reason, LONG) : "";
+    if (state === "blocked" && !why) return `Item ${i + 1} is blocked: say in reason what it waits for.`;
+    out.push({ text, ...(now && now !== text ? { now } : {}), state, ...(why ? { why } : {}) });
   }
   return out;
 }
-const isOpen = (l: readonly Todo[]) => l.some((t) => t.state !== "done");
+const isOpen = (l: readonly Todo[]) => l.some((t) => t.state !== "done"), isBlocked = (l: readonly Todo[]) => l.some((t) => t.state === "blocked");
 
 /** What is different, in a few words for people. */
 export function changeOf(before: readonly Todo[], now: readonly Todo[]): string {
@@ -47,7 +48,9 @@ export function changeOf(before: readonly Todo[], now: readonly Todo[]): string 
   const was = new Set(before.filter((t) => t.state === "done").map((t) => t.text)), fresh = now.filter((t) => t.state === "done" && !was.has(t.text));
   // One that begins anew has nothing in common with the old one.
   if (!before.some((t) => now.some((n) => n.text === t.text))) return "Wrote a to-do list";
-  return fresh.length > 0 ? `Done: ${fresh.map((t) => t.text).join(", ")}` : "Updated the to-do list";
+  if (fresh.length > 0) return `Done: ${fresh.map((t) => t.text).join(", ")}`;
+  const stuck = now.find((t) => t.state === "blocked" && !before.some((b) => b.text === t.text && b.why === t.why));
+  return stuck ? `Blocked: ${stuck.why}` : "Updated the to-do list";
 }
 
 /** The list that a session's branch ends with. */
@@ -76,6 +79,8 @@ export class TodoList {
   private worked = false;
   /** The list that it was asked about at the end. */
   private asked = "";
+  /** The user said something, or something else came, since an item was blocked: it may be what it waited for. */
+  private heard = false;
   private readonly o: TodoOptions;
   private ctx: ExtensionContext | undefined;
   /** Draws the list above the input again. */
@@ -101,7 +106,7 @@ export class TodoList {
     this.ctx = c;
     if (fresh) this.widget = undefined;
     this.list = lastList(c.sessionManager.getBranch() as unknown as Entry[]);
-    [this.steps, this.worked, this.asked] = [0, false, ""];
+    [this.steps, this.worked, this.asked, this.heard] = [0, false, "", false];
     this.changed();
   }
 
@@ -124,19 +129,23 @@ export class TodoList {
     this.steps = 0;
     this.changed();
     // As it was given: so it's read again.
-    return { content: [{ type: "text", text: tell.todoSaved(list) }], details: { todos: list.map((t) => ({ content: t.text, ...(t.now ? { activeForm: t.now } : {}), status: Object.keys(STATES).find((k) => STATES[k] === t.state) })), said } };
+    return { content: [{ type: "text", text: tell.todoSaved(list) }], details: { todos: list.map((t) => ({ content: t.text, ...(t.now ? { activeForm: t.now } : {}), status: Object.keys(STATES).find((k) => STATES[k] === t.state), ...(t.why ? { reason: t.why } : {}) })), said } };
   }
 
   /** The user goes on after all was done: that list is over. */
-  prompted(): void { if (this.list.length > 0 && !this.open) { this.list = []; this.changed(); } }
+  prompted(): void { this.heard = isBlocked(this.list); if (this.list.length > 0 && !this.open) { this.list = []; this.changed(); } }
 
   /** After each answer with its steps. What is given back goes to pi. */
   turn(e: Boundary): { entries: unknown[] } | undefined {
     const did = e.toolResults ?? [];
     if (did.length === 0) return undefined;
     this.worked = true;
-    if (did.some((r) => r.toolName === TODO && !r.isError)) { this.steps = 0; return undefined; }
+    if (did.some((r) => r.toolName === TODO && !r.isError)) { this.steps = 0; this.heard = false; return undefined; }
     this.steps += did.length;
+    if (this.heard && e.outcome === "completed" && Number.isFinite(this.steps)) {
+      this.heard = false;
+      return { entries: [...(e.entries ?? []), this.message(tell.todoBlocked(this.list))] };
+    }
     if (!this.open || e.outcome !== "completed" || this.steps < EVERY) return undefined;
     const n = this.steps;
     this.steps = 0;
@@ -145,11 +154,12 @@ export class TodoList {
   /** Of a summary the model may not know what is still to do: after the next step it's told. */
   shortened(): void { this.steps = Infinity; }
 
-  /** Before it hands back to the user: asked once for each state of the list. */
+  /** Before it hands back to the user: asked once for each state of the list. Not when that says itself why it stops there. */
   settles(e: Boundary): { entries: unknown[]; continue: true } | undefined {
     const { worked } = this, now = JSON.stringify(this.list);
     this.worked = false;
     if (!worked || !this.open || e.outcome !== "completed" || now === this.asked || this.o.waits()) return undefined;
+    if (isBlocked(this.list) && !this.list.some((t) => t.state === "now")) return undefined;
     this.asked = now;
     return { entries: [...(e.entries ?? []), this.message(tell.todoOpen(this.list))], continue: true };
   }
