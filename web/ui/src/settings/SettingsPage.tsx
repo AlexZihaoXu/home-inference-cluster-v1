@@ -39,7 +39,7 @@ interface Section {
 const YOURS: Section[] = [
   { id: "general", title: "General", Icon: SlidersHorizontalIcon, description: "How the app looks and answers.", Body: GeneralSettings },
   { id: "account", title: "Account", Icon: UserRoundIcon, description: "You, on all your devices.", Body: AccountSettings },
-  { id: "notifications", title: "Notifications", Icon: BellIcon, description: "Know when pi needs you, also with the app closed.", Body: NotificationSettings },
+  { id: "notifications", title: "Notifications", Icon: BellIcon, description: "Know when an answer is ready or pi needs you, also with the app closed.", Body: NotificationSettings },
   { id: "usage", title: "Usage", Icon: ChartColumnIcon, Body: OwnUsage },
   { id: "keys", title: "API keys", Icon: KeyRoundIcon, Body: KeySettings },
   { id: "shared", title: "Shared links", Icon: Share2Icon, description: "Files and artifacts that others can open. A link that is turned off never works again.", Body: SharedSettings },
