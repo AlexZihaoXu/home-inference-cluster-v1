@@ -25,7 +25,7 @@
 // the one before they stayed ready for messages and could be interrupted. --no-jobs: like the one before jobs.
 // What you send decides what comes: "slow" (one word a second), "long" (much output), "files" (it writes
 // files), "pause" (nothing comes for a while), "search", "ask" (a question), "fail" (an
-// error), "bye" (leaves), "renew" (/new, as if typed in pi), "skill" (reads one), "start" (one more in the background), "helper" (one), "help" (two), "workflow" (a short one), "jobs" (jobs in all states), anything else a normal answer. Stop works while it writes.
+// error), "away" (HIC restarts meanwhile), "bye" (leaves), "renew" (/new, as if typed in pi), "skill" (reads one), "start" (one more in the background), "helper" (one), "help" (two), "workflow" (a short one), "jobs" (jobs in all states), anything else a normal answer. Stop works while it writes.
 // A helper can be written to, too: at work it reads it after its step, or at once if it's interrupted; one that is over goes on with it.
 
 import { deflateSync } from "node:zlib";
@@ -932,6 +932,12 @@ export function answers(p: FakePi) {
     } else if (/\bfail\b/.test(t)) {
       p.item({ kind: "note", text: "The provider didn't answer: 503 model_unavailable", sort: "error" });
       throw new Error("failed");
+    } else if (/\baway\b/.test(t)) {
+      await p.write("text", "I'll look at the sums first.");
+      const line = p.item({ kind: "note", sort: "other", text: "HIC is restarting, waiting…" });
+      await p.wait(6000);
+      p.item({ ...line, text: "HIC was back after 6 s" });
+      await p.write("text", "They were right all along.");
     } else if (/\bbye\b/.test(t)) p.leave("closed");
     else if (/\brenew\b/.test(t)) void p.renew();
     else if (/\bskill\b/.test(t)) {

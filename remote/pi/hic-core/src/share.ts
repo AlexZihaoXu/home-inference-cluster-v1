@@ -42,6 +42,8 @@ export interface Host {
   show: (b: look.Block | undefined) => void;
   /** The status line may be different. */
   changed: () => void;
+  /** HIC said that it restarts (`true`), or it's connected again. */
+  leaves?: (on: boolean) => void;
   /** It's over, from the other side. */
   ended: (b: look.Block) => void;
 }
@@ -148,6 +150,7 @@ export class Share {
     if (on) {
       clearTimeout(this.away);
       this.gone = false;
+      this.o.host.leaves?.(false);
       // It may have changed since the first message, before the server took anything.
       if (JSON.stringify(this.state()) !== this.stated) this.sayState();
     } else { this.ms = undefined; this.pages = 0; this.loaded(undefined); this.o.feed.close(); this.o.runs.close(); this.unseen(); this.leave(); }
@@ -169,6 +172,9 @@ export class Share {
   private keep(person: string): void { try { this.o.computer.keep({ id: this.o.host.session.id, server: this.o.setup.address, person }); } catch { /* it isn't when it's opened again */ } }
   /** Somebody stopped it: it isn't shared again by itself. */
   forget(): void { try { this.o.computer.forget(this.o.host.session.id); } catch { /* the file can't be written */ } }
+
+  /** HIC is there. */
+  hurry(): void { this.link.hurry(); }
 
   say(m: { t: string } & Record<string, unknown>): void { this.link.send(m); }
   private state() { const n = this.o.host.now(); return { state: n.state, since: n.since, ...(n.ended ? { ended: n.ended } : {}), ...(n.room ? { room: true } : {}), running: this.o.runs.running }; }
@@ -240,6 +246,7 @@ export class Share {
       case "close": if (typeof m.viewer === "string") feed.unview(m.viewer); break;
       case "watching": this.pages = typeof m.n === "number" && m.n > 0 ? Math.min(999, Math.floor(m.n)) : 0; host.changed(); break;
       case "server": this.loaded(loadOf(m)); host.changed(); break;
+      case "restarting": host.leaves?.(true); break;
       case "off": this.forget(); this.ack(m, undefined); host.ended(look.stoppedThere()); break;
       case "send": case "answer": case "stop": case "interrupt": case "name": case "end": case "give": case "tell": this.command(m);
     }

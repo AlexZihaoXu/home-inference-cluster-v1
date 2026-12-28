@@ -132,7 +132,9 @@ interface Run {
 export const isOver = (h: Pick<Helper, "state">): boolean => h.state === "done" || h.state === "failed" || h.state === "stopped";
 export const workedFor = (h: Helper, now = Date.now()): number => h.before + (h.started === undefined ? 0 : (h.ended ?? now) - h.started);
 /** Tokens a second, on average: while it writes, and once it's over. Beside a command that runs, or while it waits, it would say what isn't so. */
-export const paceOf = (h: Helper): number | undefined => (isOver(h) || (h.state === "running" && h.writes) ? h.speed : undefined);
+export const paceOf = (h: Helper): number | undefined => (isOver(h) || (h.state === "running" && h.writes && Date.now() - (wrote.get(h) ?? Infinity) < QUIET) ? h.speed : undefined);
+/** When the last piece of an answer came. None for so long: HIC is away, and nothing is written (outage.ts). */
+const wrote = new WeakMap<Helper, number>(), QUIET = 5000;
 export const tokensOf = (h: Helper): number => h.read.before + h.read.now;
 const why = (e: unknown): string => oneLine(e instanceof Error ? e.message : String(e), 600) || "no reason was given";
 
@@ -150,6 +152,8 @@ export class Pace {
     this.looked = now;
     return this.of(this.tokens + lengthOf(m) / (this.tokens > 0 ? this.chars / this.tokens : 4), this.ms + now - this.since);
   }
+  /** What was written is written anew: the time that HIC was away doesn't count. */
+  anew(): void { this.since = undefined; }
   end(m: Message, tokens: number, now = Date.now()): number | undefined {
     const ms = this.since === undefined ? 0 : now - this.since;
     this.since = undefined;
@@ -353,7 +357,7 @@ export class Helpers {
       case "compaction_end": delete h.room; h.since = this.clock.now(); this.changed(h, false); break;
       case "message_start": if (e.message?.role === "user") { this.reads(h, run, e.message); break; }
       // falls through
-      case "message_update": if (e.message?.role === "assistant") { run.current = e.message; if (e.type === "message_update") { h.writes = true; if (h.mind?.ours) h.speed = run.pace.piece(e.message) ?? h.speed; } this.changed(h, false); } break;
+      case "message_update": if (e.message?.role === "assistant") { run.current = e.message; if (e.type === "message_update") { h.writes = true; wrote.set(h, Date.now()); if (e.assistantMessageEvent?.contentIndex === 0 && e.assistantMessageEvent.type.endsWith("_start")) run.pace.anew(); if (h.mind?.ours) h.speed = run.pace.piece(e.message) ?? h.speed; } this.changed(h, false); } break;
       case "message_end": {
         if (e.message?.role === "assistant") {
           run.current = undefined;
@@ -451,4 +455,4 @@ export class Helpers {
   take(h: HandedHelpers): void { this.count = h.count; for (const x of h.helpers) this.all.set(x, undefined); }
 }
 
-interface Event { type: string; message?: Message; toolCallId?: unknown; toolName?: unknown; args?: unknown; isError?: boolean; partialResult?: { content?: { text?: string }[] } }
+interface Event { type: string; message?: Message; toolCallId?: unknown; toolName?: unknown; args?: unknown; isError?: boolean; assistantMessageEvent?: { type: string; contentIndex?: number }; partialResult?: { content?: { text?: string }[] } }

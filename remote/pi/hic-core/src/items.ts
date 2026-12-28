@@ -4,6 +4,8 @@
 
 import { keepsSecrets } from "./browse.ts";
 import { withoutNote } from "./files.ts";
+import { away } from "./look.ts";
+import { ASKS_AGAIN, type Away } from "./outage.ts";
 import { oneLine, plain, webAddress, type Item, type ItemOf, type Source, type ToolKind } from "./protocol.ts";
 
 // Loose on purpose: pi may add to these, and other extensions bring tools of their own.
@@ -20,7 +22,7 @@ interface Call { id: string; at: number; name: string; args: Record<string, unkn
 
 /** Our own entries in a session: what is done from HIC is marked in it. The model doesn't get them. */
 export const MARK = "hic";
-export interface Mark { from: "hic"; what: "message" | "answer" | "stop" | "command"; answer?: string; /** The message as it was typed, if pi made more of it. */ typed?: string; /** Names of the files that came along, but for images that are in the message; [] if there are only those. */ files?: string[]; command?: string }
+export interface Mark { from: "hic"; what: "message" | "answer" | "stop" | "command" | "away"; answer?: string; /** The message as it was typed, if pi made more of it. */ typed?: string; /** Names of the files that came along, but for images that are in the message; [] if there are only those. */ files?: string[]; command?: string; /** HIC was away: once when it began and once when it was over, both with the same `since`. */ away?: Away }
 
 const TOOLS: Record<string, ToolKind> = {
   bash: "run", powershell: "run", read: "read", edit: "edit", write: "write", ls: "list", grep: "find", find: "find",
@@ -142,6 +144,7 @@ export class Mapping {
       case "custom_message": return e.display ? this.message({ role: "custom", customType: e.customType, content: e.content, details: e.details, display: true, timestamp: at }) : [];
       case "custom": {
         const d = record(e.data);
+        if (e.customType === MARK && d.what === "away") { this.changed = changed; const a = record(d.away) as unknown as Away; return [{ kind: "note", id: `o${a.since}`, at, sort: "other", text: away(a) }]; }
         if (e.customType === MARK && d.what !== "command") this.sent = d.what === "message" ? { typed: string(d.typed), ...(Array.isArray(d.files) ? { files: strings(d.files) } : {}) } : undefined;
         if (e.customType === MARK && d.what === "command") return this.command(string(d.command), changed).map((n) => ({ kind: "note", id, at, ...n }));
         if (e.customType === "web-search-results" && typeof d.id === "string") {
@@ -203,9 +206,10 @@ export class Mapping {
   }
 
   private assistant(m: Message, at: number): Item[] {
-    const out: Item[] = [];
-    blocks(m.content).forEach((b, i) => { const item = this.block(b, i, at); if (item) out.push(item); });
-    if (m.stopReason === "error") out.push({ kind: "note", id: `a${at}.error`, at, sort: "error", text: oneLine(m.errorMessage, 600) || "The model's answer failed" });
+    const out: Item[] = [], again = m.stopReason === "error" && m.errorMessage === ASKS_AGAIN;
+    // A step that wasn't written to its end was never done, and comes again.
+    blocks(m.content).forEach((b, i) => { const item = again && b.type === "toolCall" ? undefined : this.block(b, i, at); if (item) out.push(item); });
+    if (m.stopReason === "error") out.push({ kind: "note", id: `a${at}.error`, at, sort: again ? "other" : "error", text: oneLine(m.errorMessage, 600) || "The model's answer failed" });
     if (m.stopReason === "aborted") out.push({ kind: "note", id: `a${at}.error`, at, sort: "other", text: "Stopped" });
     return out;
   }

@@ -65,6 +65,7 @@ There is no limit on tokens, and no rate limit (requests a minute) for answers.
 | 503 `model_loading` | It's being loaded. Try again in a minute or two |
 | 503 `model_unavailable` | It's offline or paused. Ask an admin |
 | 503 `busy` | Too many large requests. Try again after 10 seconds |
+| 503 `server_restarting` | HIC is being updated. Try again after some seconds; pi does it by itself |
 | 502 `cut_off` | The model's node stopped or was restarted. Send the request again |
 | 502 `engine_error`, 500 `internal_error` | Try again. If it stays, tell an admin the time and the header `X-Request-Id` |
 | 504 `timeout` | It took longer than the node allows. Ask for less |

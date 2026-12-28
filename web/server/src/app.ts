@@ -55,7 +55,7 @@ import { NotificationStore } from "./notifications/store.ts";
 import { pictureRef, type Pictures } from "./nodes/threads.ts";
 import { Outside, REFUSED } from "./outside/api.ts";
 import type { Quiet } from "./outside/answer.ts";
-import { ApiError } from "./outside/errors.ts";
+import { ApiError, restarting } from "./outside/errors.ts";
 import { Photos, type PictureFetch } from "./photos/photos.ts";
 import { type ImageSearch, ParallelImageSearch } from "./photos/search.ts";
 import { StubImageSearch, stubPicture } from "./photos/stub.ts";
@@ -109,6 +109,12 @@ export interface App {
   /** What the server needs for /v1/remote. */
   websocket: WebSocketHandler<any>;
   sweep(): void;
+  /** It stops soon (leave.ts): pi hears of it, and nothing new begins. */
+  goodbye(): void;
+  /** Answers being written: in chats and for other programs. */
+  readonly writing: number;
+  /** Other programs hear that there's no more of theirs. */
+  cutOff(): void;
   shutdown(): Promise<void>;
   store: Store;
   accounts: Accounts;
@@ -241,6 +247,8 @@ export function createApp(
   if (interrupted > 0) console.log(`marked ${interrupted} unfinished repl${interrupted === 1 ? "y" : "ies"} as interrupted`);
   const uploads = new Uploads(store, filesDir, opts.documents ?? noDocuments);
   const ending = new AbortController();
+  /** The server stops in a moment. */
+  let leaving = false;
   const forgotten = new Forgotten(store.db, opts.backups ?? null, () => nodes.all(), opts.clock);
   const accounts = new Accounts(store.db, opts.now);
   const clock = opts.clock ?? (() => performance.now());
@@ -695,6 +703,7 @@ export function createApp(
     if (runs.isBusy(chatId)) throw new HttpError(409, "a reply is still being written");
   }
   function assertRoomForReply(userId: string) {
+    if (leaving) throw new HttpError(503, "The server is restarting. Send it again in a moment.");
     if (runs.activeChats().filter((id) => store.chatOfAnyone(id)?.user_id === userId).length >= REPLIES_AT_ONCE) throw new HttpError(429, `${REPLIES_AT_ONCE} replies are being written for you already. Wait until one is finished, or stop one.`);
   }
 
@@ -1178,6 +1187,7 @@ export function createApp(
   /** pi opens a WebSocket; its key comes in the first message. A response: why it can't. */
   function remoteSocket(req: Request, server: Server<unknown>): Response | null {
     try {
+      if (leaving) throw restarting();
       const address = addressOf(req, config.https);
       if (!address) throw new ApiError(421, "unknown_host", "This server doesn't answer under this name.");
       remote.upgrade(req, server, clientAddress(req, server.requestIP(req)?.address, config.clientAddressHeader), address);
@@ -1335,7 +1345,7 @@ export function createApp(
       const url = URL.parse(req.url); // null: the Host header makes no address
       if (!url) return withSecurityHeaders(fail(400, "bad request"));
       // The container health check calls /healthz on 127.0.0.1, which isn't an allowed host.
-      if (url.pathname === "/healthz") return json({ status: "up" });
+      if (url.pathname === "/healthz") return leaving ? json({ status: "restarting" }, 503) : json({ status: "up" });
       if (config.https && cameOverHttp(req)) return withSecurityHeaders(toHttps(req, url, config));
       // Other programs. Their key says who they are and no cookie does, so a page of another site can't misuse anyone's
       // session here, and it doesn't matter where a request comes from (desktop apps send an Origin of their own).
@@ -1387,6 +1397,15 @@ export function createApp(
       forgotten.sweep();
       if (opts.documents) void uploads.readAgain(ending.signal);
     },
+    goodbye() {
+      leaving = true;
+      remote.goodbye();
+      outside.leave();
+    },
+    get writing() {
+      return outside.writing + runs.activeChats().length;
+    },
+    cutOff: () => outside.cutOff(),
     async shutdown() {
       ending.abort();
       approvals.shutdown();

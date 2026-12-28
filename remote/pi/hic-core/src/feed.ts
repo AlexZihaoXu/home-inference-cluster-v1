@@ -222,6 +222,8 @@ export class Feed {
     this.current = m;
     const i = e.contentIndex;
     if (i === undefined) return;
+    // The answer begins anew, as HIC was away in the middle of it (outage.ts).
+    if (i === 0 && e.type.endsWith("_start") && this.part >= 0) this.anew(m);
     // pi says that a part is over only when the whole answer is. But once the next one is written, it is.
     if (i !== this.part) { this.over(m, i); this.part = i; }
     if (e.type === "thinking_start") this.begun.set(`a${m.timestamp ?? 0}.${i}`, Date.now());
@@ -256,6 +258,12 @@ export class Feed {
         if (item) this.upsert([item]);
       }
     }
+  }
+  private anew(m: Message): void {
+    const mine = `a${m.timestamp ?? 0}.`;
+    for (const all of [this.begun, this.writing, this.drafts, this.ms]) for (const id of [...all.keys()]) if (id.startsWith(mine)) all.delete(id);
+    this.part = -1;
+    this.again();
   }
   /** The part of the answer that is written now. */
   private part = -1;

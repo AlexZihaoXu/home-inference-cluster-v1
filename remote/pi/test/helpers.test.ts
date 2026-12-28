@@ -169,4 +169,11 @@ test("how fast it writes: from the first piece to the last, the wait before it d
   p.piece(m(0), 80_000);
   expect(p.piece(m(400), 82_000)).toBe(Math.round((360 + 808 / (1616 / 360)) / 6));
   expect(new Pace().end(m(400), 100, 1)).toBeUndefined();
+  // HIC was away for 30 s in the middle, and the answer was written anew.
+  const q = new Pace();
+  q.piece(m(10), 0);
+  q.piece(m(100), 1000);
+  q.anew();
+  q.piece(m(1), 31_000);
+  expect(q.end(m(400), 100, 33_000)).toBe(50);
 });

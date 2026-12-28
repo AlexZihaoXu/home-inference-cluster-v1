@@ -113,3 +113,12 @@ test("pi's system prompt says when to use it, and that settings change", () => {
   expect(SETTINGS.description).toContain("change this whenever they like");
   expect(SETTINGS.promptGuidelines[0]).toContain("call it again each time");
 });
+
+test("a notification of pi's own, without a model that asked for it", async () => {
+  const pi: Json = { registerTool: () => {}, getAllTools: () => [] }, ctx: Json = { sessionManager: { getSessionId: () => "s1" } }, computer = new Computer(join(top, "state.json"));
+  const t = new NotifyTools(pi as never, { computer, access: async () => (key ? { setup: { provider: "hic", address: `http://127.0.0.1:${server.port}` }, key } : undefined) });
+  await t.tell(ctx as never, "HIC is back");
+  expect(asked).toEqual([{ method: "POST", path: "/v1/notifications", key: `Bearer ${KEY}`, body: { message: "HIC is back", session: { id: "s1", device: computer.device() } } }]);
+  key = undefined;
+  await expect(t.tell(ctx as never, "x")).rejects.toThrow();
+});

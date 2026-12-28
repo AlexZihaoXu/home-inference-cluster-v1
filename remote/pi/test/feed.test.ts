@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Feed, isWhole, seal } from "../hic-core/src/feed.ts";
 import { countPatch, Mapping, sourcesIn, type Entry, type Message } from "../hic-core/src/items.ts";
+import { ASKS_AGAIN } from "../hic-core/src/outage.ts";
 import { fit, isPlain, plain, SNAP_BYTES, sizeOf, type Item, type Said } from "../hic-core/src/protocol.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -372,4 +373,48 @@ test("a message of an extension is told once, though the file has another time f
   pi.feed.view("after");
   expect(page(pi.said, "live").map((i) => (i as { text: string }).text)).toEqual(["bg-1: done"]);
   expect(page(pi.said, "after")).toEqual(page(pi.said, "live"));
+});
+
+test("HIC was away in the middle of an answer: it's written anew in the same place, for who looks on and for who comes later", async () => {
+  const pi = new Pi();
+  pi.feed.working(true);
+  pi.feed.view("live");
+  const m = { role: "assistant", timestamp: pi.ts++, content: [{ type: "thinking", thinking: "" }] as Record<string, any>[], stopReason: "pending" };
+  const type = (i: number, key: "thinking" | "text", t: string) => { for (const c of t) { m.content[i]![key] += c; pi.feed.update(m, { type: `${key}_delta`, contentIndex: i, delta: c }); } };
+  pi.feed.begin(m);
+  pi.feed.update(m, { type: "thinking_start", contentIndex: 0 });
+  type(0, "thinking", "First thought.");
+  m.content.push(text(""));
+  pi.feed.update(m, { type: "text_start", contentIndex: 1 });
+  type(1, "text", "Half of");
+  await sleep(120);
+  expect(page(pi.said, "live").map((i: any) => i.text)).toEqual(["First thought.", "Half "]);
+  const since = pi.ts++;
+  pi.add({ type: "custom", customType: "hic", data: { from: "hic", what: "away", away: { since, why: "restarting", state: "waiting" } } });
+  pi.feed.sync();
+  expect(page(pi.said, "live").at(-1)).toMatchObject({ kind: "note", id: `o${since}`, sort: "other", text: "HIC is restarting, waiting…" });
+  pi.add({ type: "custom", customType: "hic", data: { from: "hic", what: "away", away: { since, why: "restarting", state: "back", ms: 14_000 } } });
+  pi.feed.sync();
+  m.content = [text("")];
+  pi.feed.update(m, { type: "text_start", contentIndex: 0 });
+  pi.feed.view("middle");
+  type(0, "text", "All of it.");
+  await sleep(120);
+  const now = page(pi.said, "live");
+  expect(now.map((i: any) => i.text)).toEqual(["HIC was back after 14 s", "All of "]);
+  expect(page(pi.said, "middle").map((i: any) => i.text)).toEqual(now.map((i: any) => i.text));
+  pi.feed.update(m, { type: "text_end", contentIndex: 0 });
+  m.stopReason = "stop";
+  pi.feed.end(m);
+  pi.add({ message: m });
+  pi.feed.working(false);
+  pi.feed.view("after");
+  expect(page(pi.said, "after")).toEqual(page(pi.said, "live"));
+  expect(page(pi.said, "after")).toHaveLength(2);
+});
+
+test("HIC was away while a step was written: that one never ran, so it isn't there, and it's no error", () => {
+  const map = new Mapping(new Map()), m = { role: "assistant", timestamp: 7, stopReason: "error", errorMessage: ASKS_AGAIN, content: [text("I'll look."), call("c1", "bash", {})] };
+  expect(map.message(m as never)).toMatchObject([{ kind: "text", text: "I'll look." }, { kind: "note", sort: "other", text: ASKS_AGAIN }]);
+  expect(map.message({ ...m, errorMessage: "terminated" } as never).map((i: any) => i.sort ?? i.kind)).toEqual(["text", "tool", "error"]);
 });

@@ -65,4 +65,7 @@ export function fromNode(e: Json, refused: string | null = null): ApiError {
 /** The program has to send the whole conversation. */
 export const threadUnknown = () => new ApiError(409, UNKNOWN, NOT_KNOWN.message, NOT_KNOWN.param);
 
+/** Programs try again by themselves after these words and this status; pi with our package waits until we're back (docs/remote-sessions.md). */
+export const restarting = () => new ApiError(503, "server_restarting", "The server is restarting. Please retry your request in a few seconds.", null, 5);
+
 export const cutOff = () => new ApiError(502, "cut_off", "The answer broke off: its node stopped or was restarted.");

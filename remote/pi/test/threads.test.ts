@@ -229,3 +229,18 @@ test("a conversation with too many pictures arrives, also when nothing else is c
   expect(got.at(-1)).toMatchObject({ thread: false });
   expect(got.at(-1)!.whole.join("").length).toBeLessThan(24 * MiB);
 });
+
+test("HIC was away: what failed then says nothing about the way there", async () => {
+  const t = new Threads(origin, newMemory());
+  let broken = false;
+  const f = t.over((async (u: string, i: RequestInit) => { if (broken) throw new TypeError("fetch failed"); return fetch(u, i); }) as never);
+  const ask = (n: number) => f(url, { method: "POST", body: JSON.stringify({ messages: talk(n) }) }).then((r) => r.text());
+  await ask(5);
+  for (let i = 0; i < 3; i++) { broken = false; await ask(5); broken = true; await expect(ask(5)).rejects.toThrow(); }
+  expect(t.off).toBe(true);
+  t.sure();
+  broken = false;
+  got.length = 0;
+  await ask(5);
+  expect([t.off, got.map((g) => g.thread)]).toEqual([false, [true]]);
+});

@@ -3,7 +3,9 @@
 
 import type { Plan } from "./remove.ts";
 import { AT_ONCE } from "./computer.ts";
+import type { Away } from "./outage.ts";
 import { oneLine, type Load } from "./protocol.ts";
+import { span } from "./tell.ts";
 
 /** "orange" isn't one of pi's: view.ts knows it. */
 export type Role = "accent" | "text" | "muted" | "dim" | "success" | "warning" | "orange" | "error";
@@ -126,6 +128,12 @@ export const fromHic = (): Block => [muted("From HIC:")];
 export const commandFromHic = (command: string | undefined): Block => [row(part("muted", "From HIC: "), part("text", oneLine(command)))];
 export const answeredThere = (answer: string | undefined): Block => [row(part("muted", `Answered from HIC${answer ? ": " : ""}`), ...(answer ? [part("text", answer)] : []))];
 export const stoppedByHic = (): Block => [muted("Stopped from HIC")];
+/** The one line for each time that HIC was away, here and on the page. */
+export function away({ why, state, ms = 0 }: Pick<Away, "why" | "state" | "ms">): string {
+  if (state === "back") return `HIC was back after ${span(Math.max(1000, ms))}`;
+  const is = why === "restarting" ? "HIC is restarting" : "HIC can't be reached";
+  return state === "waiting" ? `${is}, waiting…` : state === "over" ? is : why === "restarting" ? "HIC was restarting" : "HIC couldn't be reached";
+}
 
 // ---- dialogs ----
 

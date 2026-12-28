@@ -174,6 +174,7 @@ for API keys".
 | 429 | `busy` | the node is full with others' requests, for 10 minutes already |
 | 502 | `engine_error`, `cut_off` | the engine failed, or the answer broke off |
 | 503 | `model_unavailable`, `model_loading`, `busy` | no node can write with this model now, or the server has too many large requests |
+| 503 | `server_restarting` | the server stops in a moment and is back soon, most often after an update. Also as the last event of a stream that it had to end for that |
 | 504 | `timeout` | the answer took longer than the node allows |
 
 - `429` and `503` come with `Retry-After` in seconds. The official clients wait and try again by themselves.

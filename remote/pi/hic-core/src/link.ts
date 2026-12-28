@@ -33,6 +33,8 @@ const NEWEST = new Set(["state", "facts", "replies", "programs"]);
 /** Bytes and messages a second, and how many of them at once: a little less than the server allows. */
 const RATE = 800_000, BURST = 1_500_000, MESSAGES = 80, AT_ONCE = 250;
 const WAITING = 6_000_000, BUFFERED = 1_000_000;
+/** A server that restarts is back by then. */
+const SOON = 60_000;
 
 interface Waiting { t: string; text: string; bytes: number; add?: { id: string; text: string } }
 
@@ -58,6 +60,8 @@ export class Link {
   private watch: ReturnType<typeof setInterval> | undefined;
   /** How long the server asked to wait before the next try. */
   private wait = 0;
+  /** It said that it's back soon: until then it's tried more often. */
+  private soon = 0;
 
   constructor(o: LinkOptions) { this.o = o; }
   get up(): boolean { return this.ready; }
@@ -108,7 +112,7 @@ export class Link {
     }
     if (m.t === "welcome") {
       this.ready = true;
-      this.tries = 0;
+      this.tries = this.soon = 0;
       this.o.hear(m);
       if (this.over) return; // it isn't wanted there
       this.o.up(true);
@@ -122,6 +126,7 @@ export class Link {
       this.drop();
       return;
     }
+    if (m.t === "restarting") this.soon = Date.now() + SOON;
     if (this.ready) this.o.hear(m);
   }
 
@@ -141,9 +146,12 @@ export class Link {
     this.later();
   }
 
+  /** It's there: no use in waiting any longer. */
+  hurry(): void { if (!this.over && !this.socket) { clearTimeout(this.again); this.start(); } }
+
   private later(): void {
     if (this.over) return;
-    const most = this.o.most ?? 30_000, first = this.o.first ?? 1000;
+    const most = Math.min(this.o.most ?? 30_000, Date.now() < this.soon ? 3000 : Infinity), first = this.o.first ?? 1000;
     // Some chance in it, so that not everybody comes back at once.
     const ms = Math.max(this.wait, Math.min(most, first * 2 ** Math.min(this.tries++, 10)) * (0.75 + Math.random() * 0.5));
     this.wait = 0;

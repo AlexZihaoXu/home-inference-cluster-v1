@@ -432,3 +432,24 @@ test("how the server is doing: only what makes sense, and not for longer than it
   while (s.up) await sleep(5);
   expect(s.load).toBeUndefined();
 });
+
+test("the server says that it restarts: pi knows, comes back soon, and hears that it's there", async () => {
+  const { s } = share(), left: boolean[] = [];
+  while (!s.up) await sleep(5);
+  (s as any).o.host.leaves = (on: boolean) => { left.push(on); };
+  server.say({ t: "restarting" });
+  while (!left.length) await sleep(5);
+  server.hold = true;
+  server.drop();
+  await sleep(50);
+  expect(s.up).toBe(false);
+  server.hold = false;
+  // It doesn't wait for its next try.
+  const t = Date.now();
+  s.hurry();
+  while (!s.up) await sleep(5);
+  expect(Date.now() - t).toBeLessThan(500);
+  s.hurry();
+  await sleep(50);
+  expect([left, server.hellos, s.up]).toEqual([[true, false], 2, true]);
+}, 10_000);

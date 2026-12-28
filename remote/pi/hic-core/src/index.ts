@@ -21,6 +21,7 @@ import { gather, versionOf, type Parts } from "./hub.ts";
 import { Mailbox } from "./mailbox.ts";
 import { summarized, whole } from "./merge.ts";
 import { cleanName, firstWords, remoteName } from "./named.ts";
+import { Outage, type Away } from "./outage.ts";
 import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
 import { provide } from "./provider.ts";
 import { openPs } from "./ps.ts";
@@ -29,7 +30,8 @@ import { carryOut, clearFormer, makePlan, readSetup, stateFile, tellServer, type
 import { Runs } from "./runs.ts";
 import { Share, type Now } from "./share.ts";
 import { Waiting, without } from "./waiting.ts";
-import { blockView, dialogView, draw, type Theme } from "./view.ts";
+import { span } from "./tell.ts";
+import { blockView, dialogView, draw, linesView, type Theme } from "./view.ts";
 
 /** What /reload would lose: the module is loaded again, the process stays. */
 interface Handover { session: string; at: number; ms: Map<string, number>; questions: ItemOf<"question">[] }
@@ -249,6 +251,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
         },
         rename: (name) => { pi.setSessionName(name); named(); share?.sayFacts(); status(); },
         line: c.mode === "tui", show, changed: status,
+        leaves: (on) => { if (on) outage?.goodbye(); else outage?.linked(); },
         ended: (b) => { void end("off"); show(b); },
       },
     });
@@ -387,6 +390,8 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   pi.registerEntryRenderer(MARK, (entry, _options, theme) => {
     const m = entry.data as Mark | undefined;
+    // One line, which changes: what comes when it's over is only for that.
+    if (m?.what === "away" && m.away) { const a = m.away; return a.state === "waiting" ? (linesView(() => [[look.part("muted", look.away(aways.get(a.since) ?? a))]], theme as unknown as Theme, 1) as never) : undefined; }
     const block = m?.what === "message" ? look.fromHic() : m?.what === "answer" ? look.answeredThere(m.answer) : m?.what === "command" ? look.commandFromHic(m.command) : m?.what === "stop" ? look.stoppedByHic() : undefined;
     return block ? (blockView(block, theme as unknown as Theme, 1, false) as never) : undefined;
   });
@@ -416,7 +421,26 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
   // ---- requests to HIC's models, shared or not ----
 
-  const here = readSetup(folder), threads = here && (await provide(pi, here, () => computer.threads()));
+  const here = readSetup(folder);
+  /** Each time that HIC was away, for its line in the terminal. */
+  const aways = new Map<number, Away>();
+  const outage = here && new Outage({
+    address: here.address,
+    changed: safe((a) => {
+      const was = aways.get(a.since);
+      aways.set(a.since, a);
+      if (a.state === "back") share?.hurry();
+      // Print and JSON mode have only this.
+      if (!ctx) { if (was?.state !== a.state) process.stderr.write(`${look.away(a)}\n`); return; }
+      if (ctx.mode !== "tui" && was?.state !== a.state) ctx.ui.notify(look.away(a), "info");
+      // Not for the model: pi doesn't give it such entries.
+      if (!was || a.state !== "waiting") { mark({ what: "away", away: a }); feed?.sync(); }
+      // So that pi draws the line again.
+      ctx.ui.setStatus("hic-away", undefined);
+    }),
+    late: safe((a) => { if (ctx && !working) void parts.notify?.tell(ctx, `HIC is back after ${span(a.ms ?? 0)}. pi had stopped waiting for it: write to it to go on`).catch(() => {}); }),
+  });
+  const threads = here && outage && (await provide(pi, here, () => computer.threads(), outage));
 
   // A branch's steps that were put into the conversation. Here and not in the part that does it, so that they stay when that goes.
   pi.on("context_with_system", ((e: { messages: object[] }) => { const all = whole(e.messages); return all && { messages: all }; }) as never);
@@ -441,6 +465,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     try { parts.background?.begin(c, e.reason); } catch { /* pi's own bash stays */ }
     try { parts.cron?.begin(c, e.reason); } catch { /* and without jobs */ }
     try { parts.todos?.begin(c, true); } catch { /* and without a to-do list */ }
+    // pi ended in the middle of a wait.
+    for (const x of c.sessionManager.getBranch() as unknown as Entry[]) { const m = x.type === "custom" && x.customType === MARK ? (x.data as Mark | undefined) : undefined; if (m?.what === "away" && m.away) aways.set(m.away.since, m.away); }
+    for (const a of [...aways.values()]) if (a.state === "waiting" && a.since !== outage?.now?.since) { const left: Away = { ...a, state: "left" }; aways.set(a.since, left); mark({ what: "away", away: left }); }
     const over = box[HANDOVER];
     box[HANDOVER] = undefined;
     const mine = e.reason === "reload" && over && over.session === c.sessionManager.getSessionId() && Date.now() - over.at < 120_000 ? over : undefined;
@@ -474,6 +501,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     try { await parts.cron?.close(e.reason); } catch { /* what it knew is in the session but for the last run */ }
     try { await parts.agents?.close(e.reason); } catch { /* they end with the process */ }
     try { await parts.background?.close(e.reason); } catch { /* what still runs ends with the process */ }
+    try { outage?.close(); } catch { /* nobody waits any more */ }
     mail.close(e.reason);
     runs.ctx = undefined;
     try {

@@ -20,6 +20,8 @@ services:
       target: runtime
       args: { APP_UID: "${WEB_UID:-1000}", APP_GID: "${WEB_GID:-1000}" }
     image: inference-v1-web:prod
+    # At a stop, answers that are being written get up to 6 s to be done (server/src/leave.ts).
+    stop_grace_period: 15s
     environment:
       CONVERT_URL: http://convert:8492
       PYTHON_URL: http://python:8493

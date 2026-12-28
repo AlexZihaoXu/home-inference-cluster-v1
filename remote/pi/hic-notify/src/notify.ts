@@ -73,6 +73,8 @@ export class NotifyTools {
     add(SETTINGS, (_a, ctx, signal) => this.settings(ctx, signal));
   }
 
+  async tell(c: ExtensionContext, message: string): Promise<void> { await this.ask(c, "POST", { message: message.slice(0, LONGEST), session: { id: c.sessionManager.getSessionId(), device: this.o.computer.device() } }); }
+
   private async send(a: Json, c: ExtensionContext, signal?: AbortSignal): Promise<string> {
     const message = hideSecrets(oneLine(a.message, 4000), [(await this.to(c)).key]);
     if (!message) throw new Error("message is needed: what to tell the user.");

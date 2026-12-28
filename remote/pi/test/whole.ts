@@ -27,6 +27,7 @@ export class Whole {
   readonly notes: string[] = []; readonly sent: { m: Json; o: Json }[] = []; readonly entries: Json[] = []; readonly status = new Map<string, string | undefined>(); readonly wrong: unknown[] = [];
   /** How steps are drawn of tools that aren't there yet, and what there was of both when pi drew the conversation again after `reload`. */
   drawers: ((tool: string, next: () => unknown) => Json)[] = []; early: { tools: string[]; drawn: string[] } | undefined;
+  drawEntry: Json | undefined; provider: Json | undefined;
   private on = new Map<string, Handler[]>();
   private bus = new Map<string, ((x: unknown) => void)[]>();
   readonly ctx: Json;
@@ -45,7 +46,7 @@ export class Whole {
   /** As pi does it: one after the other, each waited for. One that throws is an error of that package. */
   async load(files: readonly string[]): Promise<this> {
     const pi = {
-      registerTool: (t: Json) => { this.tools.set(t.name, t); if (!this.active.includes(t.name)) this.active.push(t.name); }, registerCommand: (n: string, c: Json) => this.commands.set(n, c), registerToolRenderer: (f: Json) => this.drawers.push(f), registerMessageRenderer: () => {}, registerEntryRenderer: () => {}, registerProvider: () => {},
+      registerTool: (t: Json) => { this.tools.set(t.name, t); if (!this.active.includes(t.name)) this.active.push(t.name); }, registerCommand: (n: string, c: Json) => this.commands.set(n, c), registerToolRenderer: (f: Json) => this.drawers.push(f), registerMessageRenderer: () => {}, registerEntryRenderer: (_: string, f: Json) => { this.drawEntry = f; }, registerProvider: (p: Json) => { this.provider = p; },
       getActiveTools: () => this.active, getAllTools: () => [{ name: "bash", sourceInfo: { source: "builtin" } }, ...[...this.tools.values()].filter((t) => t.name !== "bash")], getSettings: () => ({}), getCommands: () => [], getThinkingLevel: () => "low", getSessionName: () => undefined,
       sendMessage: (m: Json, o: Json) => this.sent.push({ m, o }), sendUserMessage: () => {}, appendEntry: (customType: string, data: Json) => this.entries.push({ type: "custom", customType, data }), appendUsage: () => {},
       on: (e: string, f: Handler) => this.on.set(e, [...(this.on.get(e) ?? []), f]),

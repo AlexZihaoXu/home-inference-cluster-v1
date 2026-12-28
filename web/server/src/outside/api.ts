@@ -17,10 +17,10 @@ import type { Models } from "../models.ts";
 import type { NodePool, Reply } from "../nodes/pool.ts";
 import { Talk } from "../nodes/threads.ts";
 import type { Server } from "bun";
-import { later, pieces, QUIET, type Quiet, streamed, whole } from "./answer.ts";
+import { later, type Piece, pieces, QUIET, type Quiet, streamed, whole } from "./answer.ts";
 import { ENCODINGS, readBody } from "./body.ts";
 import { evenly } from "./even.ts";
-import { ApiError, bad, fromNode, threadUnknown } from "./errors.ts";
+import { ApiError, bad, fromNode, restarting, threadUnknown } from "./errors.ts";
 import { Limits, MAX_BODY } from "./limits.ts";
 import { type Asked, bodyForNode, parseBody, readAsked } from "./request.ts";
 import { addressOf } from "../connect/scripts.ts";
@@ -53,8 +53,9 @@ export class Outside {
   readonly routes: readonly Route[];
   readonly limits = new Limits();
   private readonly throttle: Throttle;
-  /** What runs, with the key it came with. */
-  private readonly running = new Map<AbortController, string>();
+  /** What runs, with the key it came with, and whether anything of the answer was written yet. */
+  private readonly running = new Map<AbortController, { key: string; begun: boolean }>();
+  private leaving = false;
 
   constructor(private readonly d: OutsideDeps) {
     this.throttle = new Throttle(d.clock);
@@ -117,14 +118,30 @@ export class Outside {
 
   /** A key was deleted or switched off, or an account changed: what runs with a key that no longer works ends. */
   recheck() {
-    for (const [stop, id] of this.running) {
-      const k = this.d.keys.stillWorks(id);
+    for (const [stop, { key }] of this.running) {
+      const k = this.d.keys.stillWorks(key);
       if (typeof k === "string") stop.abort(new ApiError(401, "invalid_api_key", REFUSED[k]));
     }
   }
 
   get busy(): boolean {
     return this.running.size > 0;
+  }
+
+  /** The server stops soon: no new answers, and those that nothing was written of yet end. */
+  leave() {
+    this.leaving = true;
+    for (const [stop, r] of this.running) if (!r.begun) stop.abort(restarting());
+  }
+
+  /** Answers being written. */
+  get writing(): number {
+    return this.running.size;
+  }
+
+  /** It can't wait for them any longer. */
+  cutOff() {
+    for (const stop of this.running.keys()) stop.abort(restarting());
   }
 
   // ---- models ----
@@ -214,6 +231,7 @@ export class Outside {
   }
 
   private async complete(c: Call, key: KeyRow): Promise<Response> {
+    if (this.leaving) throw restarting();
     const since = performance.now();
     const { keys, pool } = this.d;
     const seat = this.limits.enter(key.id, key.user_id);
@@ -245,12 +263,14 @@ export class Outside {
     };
     try {
       const { asked, talk, bodyAt } = await this.read(c, key, seat.take);
-      const still = keys.stillWorks(key.id); // the body can have taken a while
+      if (this.leaving) throw restarting(); // the body can have taken a while
+      const still = keys.stillWorks(key.id);
       if (typeof still === "string") throw new ApiError(401, "invalid_api_key", REFUSED[still]);
       keys.used(still);
       c.req.signal.throwIfAborted();
       c.req.signal.addEventListener("abort", left, { once: true });
-      this.running.set(stop, key.id);
+      const mine = { key: key.id, begun: false };
+      this.running.set(stop, mine);
 
       // All requests of a key are one "chat" for the queue: they take turns with each other, after its owner's own chats.
       reply = pool.open({
@@ -266,7 +286,7 @@ export class Outside {
       const begin = async () => {
         const res = await send(talk, { method: "POST", headers: { "Content-Type": "application/json" }, signal: stop.signal });
         if (!res.ok || !res.body) throw fromNode(((await res.json().catch(() => null)) as { error?: Record<string, unknown> } | null)?.error ?? {}, why());
-        return pieces(res.body);
+        return noted(pieces(res.body), () => (mine.begun = true));
       };
       if (asked.stream) {
         const out = streamed(evenly(await begin(), () => (round && keys.evenFor(key.user_id) ? round : null)), asked, { why, left, over, failed });
@@ -287,6 +307,15 @@ export class Outside {
       if (e) throw e;
       return new Response(null, { status: 499 }); // nobody is there to read it
     }
+  }
+}
+
+/** The same, and `begun` is called at the first word of the answer. */
+async function* noted(from: AsyncGenerator<Piece>, begun: () => void): AsyncGenerator<Piece> {
+  for await (const p of from) {
+    const d = typeof p === "string" ? undefined : p.chunk.choices?.[0]?.delta;
+    if (d?.content || d?.reasoning_content || d?.tool_calls) begun();
+    yield p;
   }
 }
 

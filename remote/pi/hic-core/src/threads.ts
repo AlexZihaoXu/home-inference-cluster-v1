@@ -141,11 +141,15 @@ export class Threads {
   /** Failures of requests that were changed here, one after another. After one the next goes out as pi wrote it. */
   private failed = 0;
   private plain = false;
+  /** Those failures are why it's off. */
+  private doubted = false;
 
   constructor(origin: string, memory: Memory, on: () => boolean = () => true) { this.origin = origin; this.memory = memory; this.on = on; }
 
   /** Another session: it gets a new chance. */
-  begin(): void { this.off = false; this.failed = 0; this.plain = false; }
+  begin(): void { this.off = this.doubted = false; this.failed = 0; this.plain = false; }
+  /** The server was gone: none of the failures was about our requests. */
+  sure(): void { if (this.doubted) this.off = this.doubted = false; this.failed = 0; this.plain = false; }
 
   /** `fetch` for HIC. */
   over(fetch: Fetch): Fetch {
@@ -210,7 +214,7 @@ export class Threads {
     return stream ? new Response(checked(res.body!, all), { status: res.status, statusText: res.statusText, headers: res.headers }) : res;
   }
 
-  private doubt(): void { this.plain = true; if (++this.failed >= 3) this.off = true; }
+  private doubt(): void { this.plain = true; if (++this.failed >= 3 && !this.off) this.off = this.doubted = true; }
 
   /** Whether requests can be packed, said by every answer of the server. */
   private hear(res: Response): void {

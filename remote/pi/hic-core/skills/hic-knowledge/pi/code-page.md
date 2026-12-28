@@ -42,6 +42,10 @@ It needs HIC's package (`pi/setup.md`). pi must keep running.
 | `RC CONNECTING` | yellow | Connecting |
 | `RC OFFLINE` | red | No connection for 30 seconds. pi keeps trying and goes on working |
 
+## When HIC restarts
+
+The page says "Reconnecting…" and comes back by itself. pi waits meanwhile and goes on (from 1.28.0): one line in the conversation says "HIC was back after 14 s". More: `problems/pi.md`.
+
 ## Find such a session again in pi
 
 In pi's list (`pi -r` or `/resume`), a session that had remote control has `(remote 01234567-89ab)` behind its name, from 1.23.1. `pi --session 01234567-89ab` opens it directly. The gold color only means that it has a name. One that had it before 1.23.1 gets the mark when it's on again.

@@ -8,6 +8,7 @@ import { backup } from "./backup.ts";
 import { loadConfig } from "./config.ts";
 import { Converter } from "./convert/client.ts";
 import { cleanBackups, runCleaning } from "./forget/copies.ts";
+import { LEAVE, leave } from "./leave.ts";
 import { MAX_BODY } from "./outside/limits.ts";
 import { Maps } from "./maps/maps.ts";
 import { Python } from "./python/client.ts";
@@ -78,10 +79,13 @@ app.sweep();
 
 let stopping = false;
 async function stop(signal: string) {
-  if (stopping) return;
+  // Whoever presses Ctrl+C twice doesn't want to wait.
+  if (stopping) { if (signal === "SIGINT") process.exit(1); return; }
   stopping = true;
   console.log(`web: ${signal}, stopping`);
   clearInterval(sweeper);
+  const cut = await leave(app).catch(() => 0);
+  if (cut > 0) console.log(`web: answers that were not done in ${LEAVE.writing / 1000} s: ${cut}`);
   void server.stop(true);
   await Promise.race([app.shutdown(), Bun.sleep(1500)]);
   process.exit(0);

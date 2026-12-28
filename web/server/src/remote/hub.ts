@@ -791,6 +791,11 @@ export class Hub {
     return this.waiting.all;
   }
 
+  /** The server stops soon and is back after that: pi waits then (docs/remote-sessions.md). */
+  goodbye() {
+    this.guarded(() => { for (const r of this.rooms.values()) r.conn?.say({ t: "restarting" }); });
+  }
+
   shutdown() {
     if (this.stopped) return;
     this.d.rows.keep([...this.rooms.values()].filter((r) => r.conn));

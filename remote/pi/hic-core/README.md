@@ -17,6 +17,7 @@ enters the folder in pi's `settings.json`. What the package keeps is not there b
 | `src/link.ts` | the connection: comes back, keeps to the limits, never blocks |
 | `src/feed.ts`, `items.ts` | what pages are told, from pi's session file and its events with one mapping |
 | `src/threads.ts`, `provider.ts` | requests to HIC's models: only what's new in a conversation, packed ([the API](../../docs/api.md#10-sending-only-whats-new)) |
+| `src/outage.ts` | HIC restarts or can't be reached: all requests wait together and go on ([docs](../../../docs/remote-sessions.md#when-hic-is-away)) |
 | `src/commands.ts` | slash commands from HIC: which there are, and what each does |
 | `src/files.ts` | images and other files that come with a message from HIC: fetched, saved, and named in the message |
 | `src/waiting.ts` | messages from HIC that pi can't take yet |

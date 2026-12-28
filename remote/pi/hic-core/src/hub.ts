@@ -32,7 +32,7 @@ export interface Base {
 }
 
 /** The parts that are there. The base calls them at pi's events, so that the order is always the same. */
-export interface Parts { background?: Background; agents?: Agents; todos?: Todos; artifacts?: Offer; notify?: Offer; cron?: Cron }
+export interface Parts { background?: Background; agents?: Agents; todos?: Todos; artifacts?: Offer; notify?: Offer & { /** A notification for the user that no model asked for. */ tell(c: ExtensionContext, message: string): Promise<void> }; cron?: Cron }
 
 /** What goes on beside the conversation. */
 export interface Runner {

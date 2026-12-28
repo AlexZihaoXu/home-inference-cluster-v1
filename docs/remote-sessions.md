@@ -89,6 +89,7 @@ The server says:
 | `give` | `id`, `to`, and `path` or `item` and `n` | bring a picture of the folder, or the nth of an item, to `POST /v1/remote/files/TO` |
 | `end` | `id`, `program` | stop that command, subagent, or workflow with all its subagents; or remove that scheduled job (`j1`), with the run that is at work. The `ack` comes when it has ended |
 | `tell` | `id`, `program`, `text`, `interrupt` | a [message for a subagent](#tell), also one of a workflow, by its id. The `ack` comes at once. Only if `can` has `steer`. With `interrupt: true` and no `text` it ends the step that one is at, for what waits there; only if `can` has `ready` |
+| `restarting` | | the server stops in a moment and is back soon ([below](#when-hic-is-away)), since 1.28.0. pi waits with its next request, and tries to connect again every 3 s at most. An older package passes over it |
 | `off` | `id` | end remote control. |
 | `server` | `state: "ready" \| "starting" \| "offline"`, `slots`, `requests`, `waiting`, `watts`, `temp` | [how the server is doing](#server); `null` for what isn't known. Only if `can` has `server` |
 
@@ -356,6 +357,24 @@ if it's HIC's, choices for its models, copies of `auth.json` with a key that the
 computer's id and the package's files; `--plugin` only the packages. A file with comments is left as it is, with what to do.
 A folder outside of pi's own isn't deleted, nor files in it that aren't ours; of a link only the link goes, whatever is behind it.
 
+### When HIC is away
+
+When HIC restarts, for an update most of the time, or can't be reached for a while, pi waits and goes on by itself. Since 1.28.0; `remote/pi/hic-core/src/outage.ts`, and `web/server/src/leave.ts` for the server.
+
+- **When it counts as away:** no connection, one that broke off in the middle of an answer, 502, 503, 504 or 520 to 530 without a `code` of ours (from a proxy or tunnel before HIC), or the code `server_restarting`. All other errors
+  stay as they are and come at once: a wrong key, limits, a conversation that is too long, and what HIC says about a model (`model_unavailable`, `engine_error`, …).
+- **How it waits:** it asks `/healthz` at once, then after 1, 2 and 3 s, then every 5 s, for at most 10 minutes (without the time that the computer slept). Then the request is sent again. An answer that had begun is written anew in the same place, so
+  the model sees nothing of it, and none of pi's own tries are used up. While HIC answers there's no extra request and no delay.
+- **One wait for all:** the requests of subagents, scheduled jobs, monitors and workflows go through the same place, so one asks and all wait for it. Stop, or Esc, ends it at once for whoever is stopped. Only requests to HIC's models are held, never those of other providers.
+- **What is seen:** one line in the conversation, in pi and on the page, that changes: "HIC is restarting, waiting…" if HIC said so, else "HIC can't be reached, waiting…", then "HIC was back after 14 s". It's an entry of type `hic`, which the model doesn't get. While HIC is
+  away the page has no news of pi; once both are connected again it has the line and the rest. In print mode the line goes to standard error. If only the one connection broke and HIC is there, the request is sent again without a word, twice at most.
+- **A step that was being written** when it broke off (a command, a file): pi has shown it already, so that answer ends with "Connection lost while this was written: pi asks HIC for it again" once HIC is back, and pi's own way to try again takes over. The step hasn't run.
+- **After 10 minutes** pi stops with a sentence that says so. It still looks every 30 s, for 12 hours at most and as long as pi is open, and with `hic-notify` a notification comes when HIC is back. Whoever writes to pi before that waits again.
+- **The server** says `restarting` to every connected pi when it gets SIGTERM, answers `/healthz` with 503 `{"status": "restarting"}`, and takes no new requests for answers (503 `server_restarting`, or a sentence in the chat). Requests that nothing was written for yet end at once;
+  answers being written have 6 s to come to their end, then those of other programs end with an error event of the same code. So a stop takes up to about 8 s; `stop_grace_period` in the compose files is 15 s. An answer in a chat that isn't done by then is "Interrupted", as before.
+
+What pi's tools ask HIC for themselves (artifacts, notifications) isn't held: such a step fails with its own words, and the model can do it again.
+
 ### To-do list
 
 For work with three or more steps the model keeps a to-do list with the tool `todo_write` (`remote/pi/hic-todos/src/todo.ts`). Each call gives the whole list: `todos [{content, activeForm, status, reason}]`, with `pending`, `in_progress`,
@@ -397,7 +416,7 @@ For the package and the setup script. The aim is that it feels like a part of pi
 - **Nothing jumps.** What changes stands at the end of its line. Behind pi's folder stands `RC ON: Session name (32ms)`, in place of the name; without one of its own a
   session has its folder's. `RC ON` is green: good. Yellow: 300 ms or more, `(no answer)`, or `RC CONNECTING`. Red: `RC OFFLINE`, after 30 s
   without a connection; it goes on trying. Where it's a status it has a mark: `●`, or `○` when not connected.
-- **In the conversation** there's only what happened: `From HIC:` above a message, `Answered from HIC: …`, `Stopped from HIC`, in `muted`. The
+- **In the conversation** there's only what happened: `From HIC:` above a message, `Answered from HIC: …`, `Stopped from HIC`, `HIC was back after 14 s`, in `muted`. The
   colon ties it to what follows, as pi puts an empty line between.
 - **Dialogs** have pi's line above and below, a bold title in `text`, then what there is to know, then the choices. Names on the left, values
   under each other; where that's too narrow a value goes under its name. The end names the keys, in `dim`, the way pi does it.
