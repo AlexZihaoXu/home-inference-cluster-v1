@@ -21,6 +21,7 @@ import { gather, versionOf, type Parts } from "./hub.ts";
 import { Mailbox } from "./mailbox.ts";
 import { summarized, whole } from "./merge.ts";
 import { cleanName, firstWords, remoteName } from "./named.ts";
+import { Limits } from "./limit.ts";
 import { Outage, type Away } from "./outage.ts";
 import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
 import { provide } from "./provider.ts";
@@ -443,6 +444,19 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     late: safe((a) => { if (ctx) void parts.notify?.tell(ctx, `${a.why === "offline" ? "The model" : "HIC"} is back after ${span(a.ms ?? 0)}, and pi goes on`).catch(() => {}); }),
   });
   const threads = here && outage && (await provide(pi, here, () => computer.threads(), outage));
+
+  // How much fits into a conversation: at the beginning, and now and then while it works.
+  let asks: ExtensionContext | undefined;
+  const limits = here && new Limits({
+    address: here.address, provider: here.provider,
+    key: async () => { const a = asks && (await access(asks)); return a && !Array.isArray(a) && "key" in a ? a.key : undefined; },
+    changed: () => { feed?.sync(); share?.sayFacts(); },
+  });
+  const fit = safe((_e: unknown, c: ExtensionContext) => { asks = c; void limits?.fit(c.model); });
+  pi.on("session_start", fit);
+  pi.on("model_select", fit);
+  pi.on("before_agent_start", fit as never);
+  pi.on("turn_start", fit as never);
 
   // A branch's steps that were put into the conversation. Here and not in the part that does it, so that they stay when that goes.
   pi.on("context_with_system", ((e: { messages: object[] }) => { const all = whole(e.messages); return all && { messages: all }; }) as never);
