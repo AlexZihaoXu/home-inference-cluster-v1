@@ -27,7 +27,7 @@ export class ApiError extends Error {
 export const bad = (param: string, message: string, code = "invalid_value") => new ApiError(400, code, message, param);
 
 /** The request's own fault, as a node says it: its words help whoever sent it. */
-const OWN_FAULT = /^(invalid_|images_|remote_image|unsupported_|image_role|context_length_exceeded$)/;
+const OWN_FAULT = /^(invalid_|images_|remote_image|unsupported_|image_role)/;
 
 /**
  * Why a node, or the pool, wrote no answer or broke off. Only what a node says about the request itself is passed on; what it
@@ -37,6 +37,8 @@ export function fromNode(e: Json, refused: string | null = null): ApiError {
   const code = String(e.code ?? "");
   // The engine's own words about this speak of its command line.
   if (/response_format/.test(String(e.message ?? ""))) return new ApiError(400, "unsupported_parameter", "This model can't be held to a JSON format. Ask for JSON in the prompt, or give it a tool with the fields you need.", "response_format");
+  // In the words of OpenAI's own error: coding agents know a chat that has become too long by them, and then summarize it and go on.
+  if (code === "context_length_exceeded") return new ApiError(400, code, "Your input exceeds the context window of this model. Shorten it, or begin a new conversation.");
   if (OWN_FAULT.test(code)) return new ApiError(400, code, String(e.message ?? "The request is not valid."), typeof e.param === "string" ? e.param : null);
   switch (code) {
     case UNKNOWN:

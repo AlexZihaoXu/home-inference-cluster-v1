@@ -623,7 +623,9 @@ describe("the official client", () => {
     await s.mock({ refuse: "engine_error" });
     expect((await ask({})).message).toBe("502 The model's engine reported an error.");
     await s.mock({ refuse: "context_length_exceeded" });
-    expect(await ask({})).toMatchObject({ status: 400, code: "context_length_exceeded" });
+    const long = await ask({});
+    expect(long).toMatchObject({ status: 400, code: "context_length_exceeded" });
+    expect(long.message).toMatch(/exceeds the context window/); // pi summarizes the chat and goes on when it reads this (its overflow.ts)
   });
 });
 
