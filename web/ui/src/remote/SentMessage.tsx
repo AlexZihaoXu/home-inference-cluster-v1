@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { fileSize } from "@/files/model";
 import { cn } from "@/lib/utils";
 import { RotateCwIcon, SkipForwardIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
+import { useStickToBottomContext } from "use-stick-to-bottom";
 import type { Sent } from "./session";
 import { Bubble, ByAgent } from "./Turns";
 
@@ -32,6 +33,25 @@ function Waits({ on, onInterrupt }: { on: Until; onInterrupt: (() => Promise<voi
       )}
       <span className="remote-in">{WAITS[on]}</span>
     </>
+  );
+}
+
+/** Around the messages that wait, at the very end. What pi writes comes in lines, and the view glides after it: they would be pushed down and
+ * come up again with each line, and the button under the last one with them. So at the end of the conversation they stay where they are, and
+ * the text comes up from behind them. Whoever scrolls up takes them along. `end`: the room that the conversation leaves below them. */
+export function AtTheEnd({ end, children }: { end: string; children: ReactNode }) {
+  // (`isAtBottom` beside it is also true near the end, and `escapedFromLock` stays true after the button that goes there.)
+  const follows = useStickToBottomContext().state.isAtBottom;
+  return (
+    <div
+      style={{ "--end": end } as CSSProperties}
+      className={cn(
+        "flex flex-col bg-[linear-gradient(transparent,var(--background)_0.5rem)] after:absolute after:inset-x-0 after:top-full after:h-(--end) after:bg-background",
+        follows ? "sticky bottom-(--end) z-10" : "relative",
+      )}
+    >
+      {children}
+    </div>
   );
 }
 

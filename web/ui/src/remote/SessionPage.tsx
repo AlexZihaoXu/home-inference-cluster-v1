@@ -23,7 +23,7 @@ import { ProgramsPanel } from "./Programs";
 import { type Answering, AnsweringContext } from "./Question";
 import { ReplyBox } from "./ReplyBox";
 import { rests } from "./running";
-import { SentMessage } from "./SentMessage";
+import { AtTheEnd, SentMessage } from "./SentMessage";
 import { type Attached, type Live, type Turn, turnsOf, withWaits } from "./session";
 import { RemoteOff } from "./SessionMenu";
 import { Strip } from "./Strip";
@@ -172,13 +172,17 @@ export function SessionPage({ id, row, next }: { id: string; row: Row | null; ne
                   </PicturesContext.Provider>
                 </AnsweringContext.Provider>
               </SourcesContext.Provider>
-              {sent.map((m, i) => (
-                <SentMessage
-                  key={m.key} m={m} waits={live.state === "idle" ? null : live.room ? "room" : "step"} onInterrupt={i === sent.length - 1 && open && live.interrupt ? interrupt : null}
-                  again={open ? () => (drop(m.key, true), send(m.text, m.files)) : null} onDrop={() => drop(m.key)}
-                />
-              ))}
               {!offline && !broken && <Works live={live} />}
+              {sent.length > 0 && (
+                <AtTheEnd end="2.5rem">
+                  {sent.map((m, i) => (
+                    <SentMessage
+                      key={m.key} m={m} waits={live.state === "idle" ? null : live.room ? "room" : "step"} onInterrupt={i === sent.length - 1 && open && live.interrupt ? interrupt : null}
+                      again={open ? () => (drop(m.key, true), send(m.text, m.files)) : null} onDrop={() => drop(m.key)}
+                    />
+                  ))}
+                </AtTheEnd>
+              )}
             </ConversationContent>
             <ConversationScrollButton />
           </Conversation>

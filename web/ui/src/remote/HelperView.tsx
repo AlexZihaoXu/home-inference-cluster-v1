@@ -12,7 +12,7 @@ import { HasHelpersContext } from "./HelperSteps";
 import { AnsweringContext } from "./Question";
 import { runs } from "./running";
 import { PicturesContext } from "./SeenPictures";
-import { SentMessage } from "./SentMessage";
+import { AtTheEnd, SentMessage } from "./SentMessage";
 import { type Sent, type Turn, turnsOf } from "./session";
 import { Thinks } from "./Thinks";
 import { PaceContext, Turns } from "./Turns";
@@ -68,10 +68,14 @@ export function HelperView({ id, h, tells, off, small }: { id: string; h: Placed
             </AnsweringContext.Provider>
           </PicturesContext.Provider>
         </HasHelpersContext.Provider>
-        {waits.map((m, i) => (
-          <SentMessage key={m.key} m={m} waits={!runs(h) ? "over" : h.state === "waiting" ? "turn" : "step"} onInterrupt={i === waits.length - 1 ? interrupt : null} />
-        ))}
         {works && !off && <Thinks items={read} />}
+        {waits.length > 0 && (
+          <AtTheEnd end={small ? "0.375rem" : "1.5rem"}>
+            {waits.map((m, i) => (
+              <SentMessage key={m.key} m={m} waits={!runs(h) ? "over" : h.state === "waiting" ? "turn" : "step"} onInterrupt={i === waits.length - 1 ? interrupt : null} />
+            ))}
+          </AtTheEnd>
+        )}
       </ConversationContent>
       <ConversationScrollButton />
     </Conversation>
