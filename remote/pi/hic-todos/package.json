@@ -1,6 +1,6 @@
 {
   "name": "hic-todos",
-  "version": "1.29.1",
+  "version": "1.29.2",
   "description": "A to-do list that pi keeps while it works. Needs the package hic-core",
   "private": true,
   "type": "module",
