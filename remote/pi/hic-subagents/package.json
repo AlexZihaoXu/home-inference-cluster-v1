@@ -1,6 +1,6 @@
 {
   "name": "hic-subagents",
-  "version": "1.29.0",
+  "version": "1.29.1",
   "description": "Subagents and workflows for pi. Needs the package hic-core",
   "private": true,
   "type": "module",
