@@ -23,6 +23,18 @@ test("how fast a reply is written stands before that, and heat is seen", () => {
   expect([85, 86, 90, 91].map(heat)).toEqual([undefined, "warm", "warm", "hot"]);
 });
 
+test("the server's numbers are only there while this session uses it", () => {
+  const live = at(load({ speed: 153 })), idle = follow(live, [{ t: "state", state: "idle" }]);
+  expect(text(idle)).toBe("|Your turn|Example Nano, high|9%|");
+  expect(text(follow(live, [{ t: "state", state: "question" }]))).toBe("|Your turn|Example Nano, high|9%|");
+  // pi waits, but a subagent of its is at work.
+  const helped = (state: "running" | "done") => follow(idle, [{ t: "agents", list: [{ id: "a1", task: "Look", state, ms: 1000, steps: 1, tokens: 1 }] }]);
+  expect(text(helped("running"))).toContain("|153 tok/s|450 W|78°C|");
+  expect(text(helped("done"))).not.toContain("tok/s");
+  // That it can't answer matters before one writes.
+  expect(text(follow(idle, [load({ state: "offline" })]))).toContain("|Model offline|");
+});
+
 test("how full the context is: yellow from 75% on, red from 90% on", () => {
   const full = (used: number) => /data-full="(\w+)"/.exec(html(follow(EMPTY, [{ ...facts, context: { used, size: 200_000 } } as SessionEvent])))?.[1];
   expect([0, 149_999, 150_000, 179_999, 180_000, 250_000].map(full)).toEqual([undefined, undefined, "much", "much", "nearly", "nearly"]);

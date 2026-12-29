@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Mark } from "./Mark";
 import { ServerLoad } from "./ServerLoad";
+import { runs } from "./running";
 import type { Live } from "./session";
 import { useNow } from "./use-now";
 import { ago, size, slotWords, stateOf } from "./words";
@@ -24,6 +25,8 @@ export function StateLine({ live, broken }: { live: Live; broken: boolean }) {
   const full = used !== null && most ? Math.min(1, used / most) : null;
   const model = [live.model, live.level && live.level !== "off" ? live.level : null].filter(Boolean).join(", ");
   const server = broken ? null : live.server;
+  // The numbers are the whole server's: while nothing of this session is at work, they come from someone else's.
+  const uses = live.state === "working" || !!live.helpers?.some(runs);
 
   const fit = useCallback(() => {
     const el = line.current;
@@ -55,7 +58,7 @@ export function StateLine({ live, broken }: { live: Live; broken: boolean }) {
   say("Context", used !== null && (most ? `${int(used)} of ${int(most)} tokens` : `${int(used)} tokens`));
   say("Server", server?.state === "offline" ? "offline" : server?.state === "starting" && "starting");
   say("Slots", slots !== null && requests !== null && slotWords(slots, requests, server?.waiting ?? 0).replace("slots in use", "in use"));
-  say("Speed", speed !== null && `${Math.round(speed)} tok/s`);
+  say("Speed", uses && speed !== null && `${Math.round(speed)} tok/s`);
   say("Power", watts !== null && `${Math.round(watts)} W`);
   say("Temperature", temp !== null && `${Math.round(temp)}°C`);
 
@@ -68,7 +71,7 @@ export function StateLine({ live, broken }: { live: Live; broken: boolean }) {
         </span>
         {model && <span data-model className="min-w-0 truncate max-sm:hidden">{model}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-4 max-sm:gap-3">
-          {server && <ServerLoad server={server} />}
+          {server && (uses || server.state !== "ready") && <ServerLoad server={server} />}
           {used !== null && (
             <span data-full={full === null || full < MUCH ? undefined : full < NEARLY_ALL ? "much" : "nearly"} className="remote-context">
               {full !== null && <Ring part={full} />}
