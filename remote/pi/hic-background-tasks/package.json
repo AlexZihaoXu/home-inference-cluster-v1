@@ -1,6 +1,6 @@
 {
   "name": "hic-background-tasks",
-  "version": "1.31.0",
+  "version": "1.32.0",
   "description": "Commands that go on in the background, and monitors that tell pi of lines they write. Needs the package hic-core",
   "private": true,
   "type": "module",

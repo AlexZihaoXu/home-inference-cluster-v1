@@ -1,6 +1,6 @@
 {
   "name": "hic-core",
-  "version": "1.31.0",
+  "version": "1.32.0",
   "description": "HIC in pi: its models, remote control of a session from its web page, how busy the server is. The other hic packages need this one",
   "private": true,
   "type": "module",

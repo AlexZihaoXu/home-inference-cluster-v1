@@ -21,7 +21,7 @@ import { gather, versionOf, type Parts } from "./hub.ts";
 import { Mailbox } from "./mailbox.ts";
 import { summarized, whole } from "./merge.ts";
 import { cleanName, firstWords, remoteName } from "./named.ts";
-import { Limits } from "./limit.ts";
+import { Models, type Registry } from "./models.ts";
 import { Outage, type Away } from "./outage.ts";
 import { oneLine, type Ended, type ItemOf } from "./protocol.ts";
 import { provide } from "./provider.ts";
@@ -445,14 +445,14 @@ export default async function (pi: ExtensionAPI): Promise<void> {
   });
   const threads = here && outage && (await provide(pi, here, () => computer.threads(), outage));
 
-  // How much fits into a conversation: at the beginning, and now and then while it works.
+  // Which models HIC has and what they can: at the beginning, and now and then while it works.
   let asks: ExtensionContext | undefined;
-  const limits = here && new Limits({
-    address: here.address, provider: here.provider,
+  const models = here && new Models({
+    address: here.address, provider: here.provider, agentDir, registry: () => asks?.modelRegistry as unknown as Registry | undefined,
     key: async () => { const a = asks && (await access(asks)); return a && !Array.isArray(a) && "key" in a ? a.key : undefined; },
-    changed: () => { feed?.sync(); share?.sayFacts(); },
+    changed: () => { footer.again(); feed?.sync(); share?.sayFacts(); share?.sayCommands(); },
   });
-  const fit = safe((_e: unknown, c: ExtensionContext) => { asks = c; void limits?.fit(c.model); });
+  const fit = safe((_e: unknown, c: ExtensionContext) => { asks = c; void models?.fit(c.model); });
   pi.on("session_start", fit);
   pi.on("model_select", fit);
   pi.on("before_agent_start", fit as never);

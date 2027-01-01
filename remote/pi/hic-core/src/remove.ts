@@ -50,7 +50,7 @@ const EXTRAS = ["hic-background-tasks", "hic-subagents", "hic-todos", "hic-artif
 /** What all of them consist of, now or in a version before; anything else in their folders isn't ours to delete. */
 const OURS = [
   "package.json", "hic.json", "remove.mjs", "README.md", "skills/hic/SKILL.md", "skills/subagents/SKILL.md", "skills/helpers/SKILL.md", "skills/hic-knowledge/SKILL.md", "skills/artifacts/SKILL.md", "skills/background-commands/SKILL.md", "skills/background-commands/monitor.md", "skills/scheduled-jobs/SKILL.md", "state.json",
-  ...["agent", "agents", "artifacts", "ask", "background", "beside", "browse", "commands", "computer", "cron", "feed", "files", "find", "flows", "follow", "footer", "from", "glide", "helpers", "hub", "ignore", "index", "items", "jobs", "json", "limit", "link", "load", "look", "looks", "mailbox", "merge", "message", "monitor", "named", "notify", "outage", "part", "pattern", "permission", "programs", "protocol", "provider", "ps", "questions", "remove", "runs", "sandbox", "search", "secrets", "share", "tell", "threads", "times", "todo", "tree", "treeview", "view", "waiting", "wake", "watch", "workflow"].map((n) => `src/${n}.ts`),
+  ...["agent", "agents", "artifacts", "ask", "background", "beside", "browse", "commands", "computer", "cron", "feed", "files", "find", "flows", "follow", "footer", "from", "glide", "helpers", "hub", "ignore", "index", "items", "jobs", "json", "limit", "link", "load", "look", "looks", "mailbox", "merge", "message", "models", "monitor", "named", "notify", "outage", "part", "pattern", "permission", "programs", "protocol", "provider", "ps", "questions", "remove", "runs", "sandbox", "search", "secrets", "share", "tell", "threads", "times", "todo", "tree", "treeview", "view", "waiting", "wake", "watch", "workflow"].map((n) => `src/${n}.ts`),
 ];
 
 /** Folders with pages, any number: all Markdown in them is ours. */
@@ -148,7 +148,7 @@ export function makePlan(agentDir: string, folder: string): Plan {
 }
 
 /** Whole, then in one step into its place, with the rights the old one had. A link stays a link. */
-function replace(path: string, text: string): void {
+export function replace(path: string, text: string): void {
   let at = path;
   for (let i = 0; i < 20 && lstatSync(at).isSymbolicLink(); i++) at = resolve(dirname(at), readlinkSync(at));
   const beside = `${at}.hic-${process.pid}`, mode = statSync(at).mode & 0o777;

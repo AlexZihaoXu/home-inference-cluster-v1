@@ -71,7 +71,14 @@ export class Outside {
       // For the scripts that set up a coding agent (connect/). `?details`: more columns. `?ids`: the models' other ids too.
       // `?default=`: a model's id. `?provider=host`: the provider under the name of this host.
       withKey("GET", "/v1/setup/models", async (c) => new Response(modelLines(offers(await this.setupModels(), this.d.config.maxOutputTokens), c.url.searchParams.has("details"), c.url.searchParams.has("ids")), { headers: { ...NO_STORE, "Content-Type": "text/plain; charset=utf-8" } })),
-      withKey("GET", "/v1/setup/pi", async (c) => settings(forPi(await this.setupModels(), this.setupOf(c)))),
+      // `?also=`: an id from before, for who still has it in their settings; as often as needed. One that isn't known is left out.
+      withKey("GET", "/v1/setup/pi", async (c) => {
+        const list = await this.setupModels(), more = [...new Set(c.url.searchParams.getAll("also"))].slice(0, 20).flatMap((id) => {
+          const m = list.some((x) => x.id === id) ? undefined : list.find((x) => x.id !== DEFAULT && x.info.id === this.d.models.meant(id));
+          return m ? [{ ...m, id }] : [];
+        });
+        return settings(forPi([...list, ...more], this.setupOf(c)));
+      }),
       withKey("GET", "/v1/setup/pi/default", async (c) => settings(piDefault(this.setupOf(c).id, this.chosenOf(c, await this.setupModels()) ?? missingDefault()))),
       withKey("GET", "/v1/setup/opencode", async (c) => { const list = await this.setupModels(); return settings(forOpencode(list, this.setupOf(c), this.chosenOf(c, list))); }),
       ...(d.more ?? []),

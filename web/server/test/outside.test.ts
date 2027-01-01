@@ -284,6 +284,9 @@ describe("setting up a coding agent", () => {
       expect([...new Set(chunks.map((c) => c.model))]).toEqual([id]);
       // An agent's settings only have the one of now.
       expect(await json(`/setup/pi/default?default=${id}`)).toEqual({ defaultProvider: "inference-v1", defaultModel: NEW });
+      // Who still has an earlier one in the settings can have that too.
+      const also = (await json(`/setup/pi?also=${id}&also=${id}&also=nothing&also=default`)).providers["inference-v1"].models as Json[], it = also.find((m) => m.id === NEW)!;
+      expect(also.slice(ids.length)).toEqual(id === NEW ? [] : [{ ...it, id }]);
       expect((await json(`/setup/opencode?default=${id}`)).model).toBe(`inference-v1/${NEW}`);
     }
     // To the node and in the ledger it's the node's.

@@ -51,7 +51,7 @@ Afterwards delete the key in HIC: Settings, API keys. Until then it still works.
 | What | Where |
 |---|---|
 | pi's API keys. Never show this file | `~/.pi/agent/auth.json` |
-| HIC's models in pi | `~/.pi/agent/models.json` |
+| HIC's models in pi, kept up to date by `hic-core` | `~/.pi/agent/models.json` |
 | Default model, packages | `~/.pi/agent/settings.json` |
 | The package `hic-core` | `~/.pi/agent/hic-core/` |
 | Its extras | `~/.pi/agent/hic-background-tasks/`, `hic-subagents/`, `hic-cron/`, `hic-todos/`, `hic-artifacts/`, `hic-notify/` |

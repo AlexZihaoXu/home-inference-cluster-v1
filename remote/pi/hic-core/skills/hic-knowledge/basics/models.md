@@ -11,7 +11,7 @@ Everybody uses the same models. Which ones there are, and their limits, can chan
 | Where | How |
 |---|---|
 | Web chat | Settings > General > "Model" shows the one that writes the replies. Only an admin can change it, for everyone |
-| pi | `/model`, or in `~/.pi/agent/models.json` the provider named after HIC's address: `id`, `name`, `contextWindow`, `maxTokens`, `input`, `cost`. The file is as old as the last run of the setup command |
+| pi | `/model`, or in `~/.pi/agent/models.json` the provider named after HIC's address: `id`, `name`, `contextWindow`, `maxTokens`, `input`, `cost`. `hic-core` keeps it up to date by itself (since 1.32.0): when pi starts, and every few minutes while it works. Before, the file was as old as the last run of the setup command |
 | Programs | `GET /v1/models`: `id`, `name`, `available`, `context_length`, `images`, `tools`, `reasoning_efforts` |
 | Admins | Settings > Models: name, id, context, what it takes, prices. "Model for replies" (with several models) chooses the web chat's model for everyone, and what `default` means |
 
@@ -35,7 +35,7 @@ These are the levels of NemoChonk Nano. Another model may have others.
 | High | `high` | `high` | code, planning, math |
 | Max | `max` | `xhigh` or `max` | the hardest problems, slowest |
 
-- **Minimal** thinks as on Low, but stops at a limit, at first about 1,000 tokens for each step. The model is told on the way how much is used, and these notes are part of its thinking: "My thinking budget is almost used up" is no error. Not every server offers Minimal. If it's missing in the web chat, the model there has none; in pi, run the setup command again first.
+- **Minimal** thinks as on Low, but stops at a limit, at first about 1,000 tokens for each step. The model is told on the way how much is used, and these notes are part of its thinking: "My thinking budget is almost used up" is no error. Not every server offers Minimal. If it's missing in the web chat, the model there has none. pi shows it a few minutes after the server has it.
 - A new chat begins with the model's default, which an admin sets on the node; the picker says "Default" there. The web chat remembers the effort for each chat, in this browser.
 - On the Code page, `/thinking high` changes pi's level.
 - In the API, a level the model doesn't have becomes the nearest one: `medium` becomes `high`, and `minimal` becomes `low` where there is no Minimal. Without the field, the model's default counts (`default_reasoning_effort` in `/v1/models`).

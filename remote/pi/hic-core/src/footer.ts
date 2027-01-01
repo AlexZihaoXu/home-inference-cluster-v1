@@ -128,6 +128,12 @@ export class Footer {
     this.tui?.requestRender();
   }
 
+  /** The model in use can do something else now. pi's footer keeps the size of its context until the next message. */
+  again(): void {
+    if (this.footer && "sessionStats" in this.footer) (this.footer as { sessionStats?: unknown }).sessionStats = undefined;
+    this.tui?.requestRender();
+  }
+
   /** It has been given pi's lines. */
   get on(): boolean { return this.ui !== undefined; }
 

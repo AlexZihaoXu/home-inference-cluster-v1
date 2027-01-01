@@ -8,7 +8,7 @@ import { join } from "node:path";
 /** Before each file's name. The scripts look for it at the beginning of a line. */
 const MARK = "=====> ";
 /** What a version before had in its folder and none of the packages has any more. What moved from one to another isn't here. */
-const GONE = ["src/permission.ts", "skills/helpers/SKILL.md", "skills/hic-knowledge/pi/helpers-and-workflows.md"];
+const GONE = ["src/limit.ts", "src/permission.ts", "skills/helpers/SKILL.md", "skills/hic-knowledge/pi/helpers-and-workflows.md"];
 
 export interface PiPackage {
   version: string; text: string;

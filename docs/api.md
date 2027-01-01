@@ -270,10 +270,14 @@ On Windows `~` is your user folder. `PI_CODING_AGENT_DIR` and `XDG_CONFIG_HOME` 
 - An update brings the package too, and exactly the extras that you have; add or remove some with Change, or remove one with `pi remove ~/.pi/agent/hic-todos`, for example. Before 1.22.0
   everything was one package: then you get all extras. If you had said no to it, or took it out with `pi remove`, it asks again, with no selected.
 - **Default model** comes first among the models, and is the one suggested. It follows the server: when an admin chooses another
-  model for everyone, pi and opencode use it too. pi also takes over its context, pictures and thinking levels while it works;
-  opencode does at the next update.
+  model for everyone, pi and opencode use it too. Its context, pictures and thinking levels follow in pi by themselves, in
+  opencode at the next update.
 - The model an agent begins with stays, unless you choose another with Change. If it was one from here that isn't available any more, the
   script says so and suggests one that is.
+- **pi keeps its models up to date by itself** since 1.32.0: when it starts and every 3 minutes while it works, `hic-core` asks for
+  `/v1/setup/pi` and puts new models, names, contexts, thinking levels and prices into our entry in `models.json`, and into the
+  model in use. Only `models` there is touched: `modelOverrides` stays and counts more. A model that `settings.json` names stays
+  in the list, also when it has another id now. Nothing is written when there is a comment between the models.
 - It says what changed, for example `context 204,800 → 307,200`, and replaces only its own entries. When nothing changed it
   writes nothing. A pi that is open takes the new things over with `/reload`.
 - A key from before is only sent to the server it was for: the same host and port.
@@ -306,7 +310,7 @@ Only for pi, `/hic remove` there does the same, also when this server can't be r
 | Address | Answer |
 |---|---|
 | `GET /v1/setup/models` | a line for each model: its id, a tab, its name. With `?details=1` three more columns: its context and the longest answer an agent is set to, in tokens, and `pictures` if it reads them, else `text`. With `&ids=1` also its other ids, a column each |
-| `GET /v1/setup/pi` | what to put in `models.json` |
+| `GET /v1/setup/pi` | what to put in `models.json`. With `?also=ID`, as often as needed, also the model that had this id before |
 | `GET /v1/setup/pi/default?default=MODEL` | what to put in `settings.json` |
 | `GET /v1/setup/opencode` | what to put in `opencode.json`; with `?default=MODEL` also the default |
 
