@@ -564,7 +564,7 @@ ask_key() {
     answered 'API key' "$(ending "$KEY")"
   fi
 
-  # BEST: the one with the most context, to suggest when one has to be named.
+  # BEST: to suggest when one has to be named. The server's default, else the one with the most context.
   MODEL_IDS=() MODEL_NAMES=() CONTEXTS=() ANSWERS=() TAKES=() BEST=0
   while IFS=$'\t' read -r id name context answer takes others; do
     [ "$context" -le "$most" ] || most=$context BEST=${#MODEL_IDS[@]}
@@ -573,6 +573,7 @@ ask_key() {
     # What an agent begins with may have another id of it.
     for i in 0 1; do case $'\t'$others$'\t' in *$'\t'"${DEFAULTS[i]#"$ID"/}"$'\t'*) [ "${DEFAULTS[i]#"$ID"/}" = "${DEFAULTS[i]}" ] || DEFAULTS[i]=$ID/$id ;; esac; done
   done <"$TMP/models"
+  [ "${MODEL_IDS[0]}" != default ] || BEST=0
   NAMED=("$TMP/models" "$TMP/models")
   [ "${#MODEL_IDS[@]}" -gt 0 ] || give_up 'There is no model to use right now. Try again later.'
   show_models

@@ -49,3 +49,10 @@ test("names from before there were such ids count too", () => {
   const m = new Models(db);
   expect(["a", "b", "c"].map(m.publicId)).toEqual(["same", "b", "c"]);
 });
+
+test("no name makes the id default, which stands for the model replies use", () => {
+  const m = new Models(tables());
+  seen(m, "pub/A");
+  m.change("pub/A", { name: "Default" });
+  expect([m.publicId("pub/A"), m.meant("default"), m.otherIds("pub/A")]).toEqual(["pub/A", null, []]);
+});

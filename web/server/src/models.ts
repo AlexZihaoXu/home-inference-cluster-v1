@@ -32,6 +32,8 @@ const PRICES = ["input", "cached", "output"] as const;
 const CHOSEN = "defaultModel";
 /** The one with the ids made from names: which model each was last given to. */
 const GIVEN = "modelIds";
+/** For programs: the model replies use, whichever that is at that moment (outside/api.ts). No name makes this id. */
+export const DEFAULT = "default";
 
 /** An id for programs, made from a name: "Example Nano 95B" is example-nano-95b. "": none that says the same in plain letters. */
 export function idFrom(name: string): string {
@@ -69,7 +71,7 @@ export class Models {
   /** The model's own id if it has no name, or one whose id is another model's. */
   publicId = (id: string): string => {
     const made = idFrom(this.cards.get(id)?.name ?? "");
-    return made && !this.cards.has(made) && this.given.get(made) === id ? made : id;
+    return made && made !== DEFAULT && !this.cards.has(made) && this.given.get(made) === id ? made : id;
   };
 
   /** The model a program means; null: none that is known. */
@@ -84,7 +86,7 @@ export class Models {
   private give(r: ModelRow) {
     const made = idFrom(r.name ?? "");
     const has = this.given.get(made);
-    if (!made || has === r.id || (has !== undefined && this.publicId(has) === made)) return;
+    if (!made || made === DEFAULT || has === r.id || (has !== undefined && this.publicId(has) === made)) return;
     this.given.set(made, r.id);
     this.db.query("INSERT INTO settings (id, value) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET value = ?2").run(GIVEN, JSON.stringify(Object.fromEntries(this.given)));
   }

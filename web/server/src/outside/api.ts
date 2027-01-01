@@ -13,7 +13,7 @@ import { type Call, matchRoute, type Route, withKey } from "../http.ts";
 import { hashOfKey, type KeyRow, type Keys, type NoUse } from "../keys/store.ts";
 import type { ProgramNames } from "../forget/programs.ts";
 import type { NodeModelInfo } from "../llm.ts";
-import type { Models } from "../models.ts";
+import { DEFAULT, type Models } from "../models.ts";
 import type { NodePool, Reply } from "../nodes/pool.ts";
 import { Talk } from "../nodes/threads.ts";
 import type { Server } from "bun";
@@ -62,7 +62,10 @@ export class Outside {
   constructor(private readonly d: OutsideDeps) {
     this.throttle = new Throttle(d.clock);
     this.routes = [
-      withKey("GET", "/v1/models", async () => Response.json({ object: "list", data: (await this.models()).map((m) => this.card(m, this.d.models.publicId(m.id))) }, { headers: NO_STORE })),
+      withKey("GET", "/v1/models", async () => {
+        const list = (await this.models()).map((m) => this.card(m, this.d.models.publicId(m.id))), now = this.now();
+        return Response.json({ object: "list", data: now ? [this.card(now, DEFAULT), ...list] : list }, { headers: NO_STORE });
+      }),
       withKey("GET", "/v1/models/:model", async (c) => { const id = decoded(c.params.model!); await this.isBack(id); return Response.json(this.card(await this.model(id), id), { headers: NO_STORE }); }),
       withKey("POST", "/v1/chat/completions", (c, key) => this.complete(c, key)),
       // For the scripts that set up a coding agent (connect/). `?details`: more columns. `?ids`: the models' other ids too.
@@ -155,29 +158,35 @@ export class Outside {
     return pool.models();
   }
 
+  /** The model "default" stands for, the same as the chats use; null: none, or a node has a model of its own with that id. */
+  private now = (): NodeModelInfo | null => (this.d.models.has(DEFAULT) ? null : this.d.pool.current());
+  /** The model a program means. */
+  private meant = (asked: string): string | null => (asked === DEFAULT && !this.d.models.has(DEFAULT) ? (this.now()?.id ?? this.d.models.chosen) : this.d.models.meant(asked));
+
   /** Who asks for a model that is offline waits for it (pi does): its node is asked anew, as it's seldom asked while it's down. */
   private async isBack(asked: string): Promise<void> {
-    const { pool } = this.d, id = this.d.models.meant(asked);
+    const { pool } = this.d, id = this.meant(asked);
     if (id !== null && !pool.canUse(id)) await Promise.race([pool.look(LOOK_AGAIN_MS), Bun.sleep(NODE_WAIT_MS)]);
   }
 
   /** By any of its ids. */
   private async model(asked: string): Promise<NodeModelInfo> {
     const list = await this.models();
-    const id = this.d.models.meant(asked);
+    const id = this.meant(asked);
     const m = list.find((m) => m.id === id);
     if (m) return m;
     // Known from before: its node can't be asked, is paused or was removed.
     if (id !== null) throw fromNode({ code: "no_node" }, this.d.pool.why(id));
+    if (asked === DEFAULT) throw noModel();
     throw new ApiError(404, "model_not_found", `There is no model "${asked.slice(0, 100)}". GET /v1/models lists them.`, "model");
   }
 
   /** OpenAI's four fields, and what helps to choose. */
   private card(m: NodeModelInfo, id: string) {
-    const levels = m.thinking?.levels ?? [];
+    const levels = m.thinking?.levels ?? [], stands = id === DEFAULT && m.id !== DEFAULT;
     return {
       id, object: "model", created: typeof (m as { created?: unknown }).created === "number" ? (m as unknown as { created: number }).created : 0, owned_by: "inference",
-      name: this.d.models.nameOf(m.id), available: this.d.pool.canUse(m.id), context_length: m.max_context,
+      name: stands ? DEFAULT_NAME : this.d.models.nameOf(m.id), ...(stands ? { stands_for: this.d.models.publicId(m.id) } : {}), available: this.d.pool.canUse(m.id), context_length: m.max_context,
       images: m.capabilities?.images === true, tools: m.capabilities?.tools === true,
       reasoning_efforts: levels, default_reasoning_effort: levels.length ? (m.thinking?.default ?? null) : null,
     };
@@ -194,16 +203,17 @@ export class Outside {
   offers = () => offers(this.named(this.d.pool.models()), this.d.config.maxOutputTokens).map(({ others: _, ...m }) => m);
 
   private async setupModels(): Promise<SetupModel[]> {
-    const list = this.named(await this.models());
-    if (!list.length) throw new ApiError(503, "model_unavailable", "There is no model to use right now. Try again later.", null, 30);
-    return list;
+    const list = this.named(await this.models()), now = this.now();
+    if (!list.length) throw noModel();
+    // First, as it's the one to suggest. The scripts know its id too.
+    return now ? [{ info: now, id: DEFAULT, name: DEFAULT_NAME, prices: this.d.models.prices(now.id), others: [] }, ...list] : list;
   }
 
   private chosenOf(c: Call, list: readonly SetupModel[]): string | null {
     const asked = c.url.searchParams.get("default");
     if (asked === null) return null;
     const id = this.d.models.meant(asked);
-    const m = list.find((m) => m.info.id === id);
+    const m = list.find((m) => m.id === asked) ?? list.find((m) => m.info.id === id && m.id !== DEFAULT);
     if (!m) throw new ApiError(404, "model_not_found", `There is no model "${asked.slice(0, 100)}". GET /v1/setup/models lists them.`, "default");
     return m.id;
   }
@@ -326,6 +336,9 @@ async function* noted(from: AsyncGenerator<Piece>, begun: () => void): AsyncGene
     yield p;
   }
 }
+
+const DEFAULT_NAME = "Default model";
+const noModel = () => new ApiError(503, "model_unavailable", "There is no model to use right now. Try again later.", null, 30);
 
 const NO_STORE = { "Cache-Control": "no-store" };
 

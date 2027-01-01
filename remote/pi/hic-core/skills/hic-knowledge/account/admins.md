@@ -26,7 +26,7 @@ These pages are in Settings, under "Admin".
 
 - **Name:** shown to everyone, and makes the id for programs. The old id goes on working until another model gets that name.
 - **Prices:** US dollars per million tokens (Input, Cached input, Output). None at first. Only for the estimate "Would have cost" in Usage.
-- **Model for replies:** which model writes in the web chat, for everyone. Only there with several models. At first it's automatic.
+- **Model for replies:** which model writes in the web chat, for everyone, and which one `default` is for pi and programs. Only there with several models. At first it's automatic.
 
 ## Nodes
 

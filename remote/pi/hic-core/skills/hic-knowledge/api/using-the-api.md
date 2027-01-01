@@ -7,12 +7,12 @@ HIC has an API like OpenAI's Chat Completions, so most programs and libraries fo
 
 - **Base URL:** `https://YOUR-SERVER/v1`, always with `https://`. Settings > API keys shows the real one, with an example. In pi the address is `baseUrl` in `~/.pi/agent/models.json`.
 - **Key:** Settings > API keys > "Create key". It's shown only once. Header: `Authorization: Bearer YOUR_KEY`.
-- **Model:** an `id` from `GET /v1/models`, for example `nemochonk-nano`.
+- **Model:** `default`, always the one the web chat uses, also after the server changes to another. For a certain one, an `id` from `GET /v1/models`, for example `nemochonk-nano`.
 
 ```sh
 curl https://YOUR-SERVER/v1/chat/completions \
   -H "Authorization: Bearer $HIC_KEY" -H "Content-Type: application/json" \
-  -d '{"model": "nemochonk-nano", "messages": [{"role": "user", "content": "Hello!"}]}'
+  -d '{"model": "default", "messages": [{"role": "user", "content": "Hello!"}]}'
 ```
 
 - **Python:** `OpenAI(base_url="https://YOUR-SERVER/v1", api_key="YOUR_KEY")` from the package `openai`, then as usual.

@@ -302,6 +302,40 @@ describe("setting up a coding agent", () => {
     expect(await errorOf(await s.chat(secret, { model: NEW }))).toEqual([503, "model_unavailable"]);
   });
 
+  test("default: whichever model replies use at that moment, for programs and for agents", async () => {
+    const s = new Site();
+    const boss = s.person("Boss", "admin"), { secret } = await boss.key();
+    const json = async (path: string, body?: Json) => (await (await s.ask(secret, path, body)).json()) as Json;
+    const all = (await json("/models")).data as Json[], real = all.slice(1).map((m) => m.id as string);
+    expect([all[0]!.id, all[0]!.name]).toEqual(["default", "Default model"]);
+    expect(real).not.toContain("default");
+    const ask = async () => { const r = await json("/chat/completions", { model: "default", messages: [{ role: "user", content: "/table" }] }); return r.model ?? r.error.code; };
+    for (const id of real) {
+      expect((await boss.ask("POST", "/api/admin/models/default", { id })).status).toBe(200);
+      const { id: _, name: __, stands_for, ...now } = await json("/models/default"), { id: ___, name: ____, ...its } = all.find((m) => m.id === id)!;
+      expect([stands_for, now]).toEqual([id, its]);
+      // The answer names it as it was asked for; the node and the ledger have the real one.
+      // One that is offline isn't swapped for another, as in the chats.
+      expect(await ask()).toBe(its.available ? "default" : "model_unavailable");
+      if (its.available) expect(s.sent.at(-1)!.model).toBe(id);
+    }
+    expect(new Set(s.sent.map((b) => b.model)).size).toBe(1);
+    expect(s.app.store.db.query("SELECT count(*) AS n FROM usage_lines WHERE model = 'default'").get()).toEqual({ n: 0 });
+
+    const lines = (await (await s.ask(secret, "/setup/models?details=1&ids=1")).text()).split("\n");
+    expect(lines[0]).toStartWith("default\tDefault model\t");
+    expect((await json("/setup/pi")).providers["inference-v1"].models[0]).toMatchObject({ id: "default", name: "Default model" });
+    expect(await json("/setup/pi/default?default=default")).toEqual({ defaultProvider: "inference-v1", defaultModel: "default" });
+    expect((await json("/setup/opencode?default=default")).model).toBe("inference-v1/default");
+    // A model asked for by its own id stays that one, also while default stands for it.
+    expect(await json(`/setup/pi/default?default=${encodeURIComponent(real.at(-1)!)}`)).toEqual({ defaultProvider: "inference-v1", defaultModel: real.at(-1)! });
+
+    s.app.nodes.all()[0]!.row.paused = true;
+    expect(await errorOf(await s.chat(secret, { model: "default" }))).toEqual([503, "model_unavailable"]);
+    const none = new Site(undefined, { node: undefined });
+    expect(await errorOf(await none.chat((await none.person().key()).secret, { model: "default" }))).toEqual([503, "model_unavailable"]);
+  });
+
   test("without a key, with a model there isn't, without any model", async () => {
     const s = new Site();
     const { secret } = await s.person().key();

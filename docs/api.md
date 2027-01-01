@@ -5,7 +5,7 @@ name of a model.
 
 - **Address:** the web app's own, with `/v1`: `https://YOUR-SERVER/v1`. **Settings > API keys** shows it.
 - **Key:** make one in **Settings > API keys**. It's shown once.
-- **Model:** `GET /v1/models` lists them, and the same settings page shows the one the chats use.
+- **Model:** `default` is always the one the chats use. `GET /v1/models` lists all.
 
 ## Contents
 
@@ -32,7 +32,7 @@ For pi and opencode there is a script that sets them up: see [Coding agents](#9-
 curl https://YOUR-SERVER/v1/chat/completions \
   -H "Authorization: Bearer YOUR_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model": "nemochonk-nano", "messages": [{"role": "user", "content": "Hello!"}]}'
+  -d '{"model": "default", "messages": [{"role": "user", "content": "Hello!"}]}'
 ```
 
 With `"stream": true` in the body and `curl -N` the answer comes as it's written.
@@ -45,7 +45,7 @@ from openai import OpenAI
 client = OpenAI(base_url="https://YOUR-SERVER/v1", api_key="YOUR_KEY")
 
 stream = client.chat.completions.create(
-    model="nemochonk-nano",
+    model="default",
     messages=[{"role": "user", "content": "Hello!"}],
     stream=True,
 )
@@ -61,7 +61,7 @@ import OpenAI from "openai";
 
 const client = new OpenAI({ baseURL: "https://YOUR-SERVER/v1", apiKey: process.env.API_KEY });
 const answer = await client.chat.completions.create({
-  model: "nemochonk-nano",
+  model: "default",
   messages: [{ role: "user", content: "Hello!" }],
   reasoning_effort: "low",
 });
@@ -94,6 +94,11 @@ console.log(answer.choices[0].message.content);
 | `reasoning_efforts`, `default_reasoning_effort` | how much it can think |
 
 A model stays in the list while its node is off or loading.
+
+**`default`** comes first in the list. It stands for the model an admin chose in **Settings > Models**, "Model for replies" (or the
+one that is picked automatically), and each request goes to the one of that moment. So nothing has to be changed in programs when
+the model here changes. `stands_for` says which one it is now, and the other fields are that model's. To stay with one model
+whatever happens, use its own id.
 
 **Its id** is made from the name an admin gave it in **Settings > Models**, as many programs show nothing but the id: "Nemochonk Nano"
 is `nemochonk-nano`. A model without a name, or with one that would give the id of another model, has the id its node gives it.
@@ -264,6 +269,9 @@ On Windows `~` is your user folder. `PI_CODING_AGENT_DIR` and `XDG_CONFIG_HOME` 
   or in PowerShell `$env:NEW_KEY=1; irm https://YOUR-SERVER/connect.ps1 | iex` (it holds until the window is closed).
 - An update brings the package too, and exactly the extras that you have; add or remove some with Change, or remove one with `pi remove ~/.pi/agent/hic-todos`, for example. Before 1.22.0
   everything was one package: then you get all extras. If you had said no to it, or took it out with `pi remove`, it asks again, with no selected.
+- **Default model** comes first among the models, and is the one suggested. It follows the server: when an admin chooses another
+  model for everyone, pi and opencode use it too. pi also takes over its context, pictures and thinking levels while it works;
+  opencode does at the next update.
 - The model an agent begins with stays, unless you choose another with Change. If it was one from here that isn't available any more, the
   script says so and suggests one that is.
 - It says what changed, for example `context 204,800 → 307,200`, and replaces only its own entries. When nothing changed it

@@ -13,7 +13,9 @@ Everybody uses the same models. Which ones there are, and their limits, can chan
 | Web chat | Settings > General > "Model" shows the one that writes the replies. Only an admin can change it, for everyone |
 | pi | `/model`, or in `~/.pi/agent/models.json` the provider named after HIC's address: `id`, `name`, `contextWindow`, `maxTokens`, `input`, `cost`. The file is as old as the last run of the setup command |
 | Programs | `GET /v1/models`: `id`, `name`, `available`, `context_length`, `images`, `tools`, `reasoning_efforts` |
-| Admins | Settings > Models: name, id, context, what it takes, prices. "Model for replies" (with several models) chooses the web chat's model for everyone |
+| Admins | Settings > Models: name, id, context, what it takes, prices. "Model for replies" (with several models) chooses the web chat's model for everyone, and what `default` means |
+
+**Default model** (id `default`, in pi and in the API) is whichever model the server uses for its chats at that moment. With it nothing has to be changed when an admin chooses another model. In pi: `/model`, then "Default model"; if it isn't in the list, run the setup command again (Update), then `/reload`. `stands_for` in `GET /v1/models/default` says which model it is now.
 
 The id for programs is made from the name an admin gave: "NemoChonk Nano" is `nemochonk-nano`. An earlier id goes on working until another model gets that name.
 

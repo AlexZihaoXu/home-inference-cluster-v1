@@ -50,7 +50,7 @@ function DefaultModel({ all, onChange }: { all: ModelList; onChange: (r: ModelLi
       <Row
         id={`${id}-default`}
         title="Model for replies"
-        description={error ? <span className="text-destructive" role="alert">{error}</span> : now && now.state !== "online" ? `${nameOf(all.chosen)} can't be used right now, so nobody gets a reply.` : "For everyone, on the nodes that have it"}
+        description={error ? <span className="text-destructive" role="alert">{error}</span> : now && now.state !== "online" ? `${nameOf(all.chosen)} can't be used right now, so nobody gets a reply.` : "For everyone's chats, and for pi and programs that use the model “default”"}
         below
       >
         <Choice

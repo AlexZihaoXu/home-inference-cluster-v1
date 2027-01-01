@@ -32,7 +32,7 @@ export interface Asked {
 
 /** What can be known without knowing the model. */
 export function readAsked(b: Json): Asked {
-  if (typeof b.model !== "string" || !b.model) throw bad("model", "Name a model. GET /v1/models lists them.", "missing_required_parameter");
+  if (typeof b.model !== "string" || !b.model) throw bad("model", "Name a model, or \"default\". GET /v1/models lists them.", "missing_required_parameter");
   if (!absent(b.stream) && typeof b.stream !== "boolean") throw bad("stream", "stream must be true or false.");
   if (!absent(b.stream_options) && !isObject(b.stream_options)) throw bad("stream_options", "stream_options must be an object.");
   return { model: b.model, stream: b.stream === true, usage: (b.stream_options as Json | null | undefined)?.include_usage === true, thread: threadOf(b.thread) };

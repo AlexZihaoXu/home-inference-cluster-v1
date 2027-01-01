@@ -2,7 +2,7 @@
 // name, address or chat is in it.
 
 import { effortInfo } from "../llm.ts";
-import type { Models } from "../models.ts";
+import { DEFAULT, type Models } from "../models.ts";
 import type { NodePool } from "../nodes/pool.ts";
 import type { Settings } from "../settings.ts";
 
@@ -23,6 +23,7 @@ export function rightNow({ pool, models, settings, person }: { pool: NodePool; m
     ].join("; ") + ".");
   }
   if (!lines.length) lines.push("- No model is known.");
+  else if (!models.has(DEFAULT)) lines.push(`- For programs and pi, the id ${DEFAULT} always means the model that writes the chats.`);
   const node = pool.nodeOf(person);
   if (node) {
     const { running, waiting } = node.busy, speed = node.tokensPerS;

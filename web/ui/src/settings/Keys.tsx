@@ -15,7 +15,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api, type ApiKey, type OfferedModel } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { useApp } from "@/state";
 import { CheckIcon, CopyIcon, EllipsisIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { RadioGroup } from "radix-ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -248,14 +247,13 @@ function Delete({ asked, onClose, onYes }: { asked: ApiKey | null; onClose: () =
 const KINDS: Array<[Example, string]> = [["curl", "curl"], ["python", "Python"]];
 
 function HowTo() {
-  const { boot } = useApp();
   const id = useId();
   const [kind, setKind] = useState<Example>("curl");
-  const [address, model] = [`${location.origin}/v1`, boot?.node.model ?? "MODEL"];
+  const [address, model] = [`${location.origin}/v1`, "default"];
   const text = example(kind, address, model);
   return (
     <div className="mt-[var(--set-part-gap)]">
-      <Part title="How to use them" description="Apps that work with OpenAI's API also work here: give them this address, a key and the model.">
+      <Part title="How to use them" description="Apps that work with OpenAI's API also work here: give them this address, a key and the model. “default” is always the one the chats use.">
         <Row id={`${id}-address`} title="Address" description={<span className="key-address text-foreground">{address}</span>}>
           <CopyButton text={address} what="the address" />
         </Row>

@@ -960,9 +960,9 @@
     # What an agent begins with may have another id of it.
     for ($i = 0; $i -lt 2; $i++) { $Defaults[$i] = DefaultNow $Defaults[$i] }
     if (-not $Models.Count) { GiveUp 'There is no model to use right now. Try again later.' }
-    # The one with the most context, to suggest when one has to be named.
+    # To suggest when one has to be named: the server's default, else the one with the most context.
     $best = 0
-    for ($i = 1; $i -lt $Models.Count; $i++) { if ([decimal]$Models[$i].Context.Replace(',', '') -gt [decimal]$Models[$best].Context.Replace(',', '')) { $best = $i } }
+    if ($Models[0].Id -cne 'default') { for ($i = 1; $i -lt $Models.Count; $i++) { if ([decimal]$Models[$i].Context.Replace(',', '') -gt [decimal]$Models[$best].Context.Replace(',', '')) { $best = $i } } }
     $room = $Wide - $Values
     for ($i = 0; $i -lt $Models.Count; $i++) {
       $m = $Models[$i]; $name = Fit $m.Name $room; $takes = $m.Takes

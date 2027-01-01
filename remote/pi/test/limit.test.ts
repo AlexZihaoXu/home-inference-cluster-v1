@@ -42,3 +42,17 @@ test("nothing changes without a good answer, nor for other providers", async () 
   expect([m.contextWindow, other.contextWindow, s.changed(), s.asked.length]).toEqual([524_288, 524_288, 0, 7]);
   await s.limits.fit(Object.freeze(s.model()));
 });
+
+test("the default model becomes another one: pictures and thinking levels too, and only there", async () => {
+  const s = setup({ every: 0 }), m = { ...s.model("default"), maxTokens: 65_536, input: ["text", "image"], reasoning: true, thinkingLevelMap: {} }, own = { ...s.model("x"), input: ["text", "image"] };
+  s.is.body = { context_length: 32_768, images: false, reasoning_efforts: ["none", "low", "xhigh"] };
+  await s.limits.fit(m);
+  await s.limits.fit(own);
+  expect(m).toMatchObject({ contextWindow: 32_768, maxTokens: 8192, input: ["text"], reasoning: true, thinkingLevelMap: { off: "none", minimal: null, low: "low", medium: null, high: null, xhigh: null, max: "max" } });
+  expect([own.contextWindow, own.input, s.changed()]).toEqual([32_768, ["text", "image"], 2]);
+  await s.limits.fit(m);
+  expect(s.changed()).toBe(2);
+  s.is.body = { context_length: 32_768, images: true, reasoning_efforts: [] };
+  await s.limits.fit(m);
+  expect([m.input, m.reasoning, s.changed()]).toEqual([["text", "image"], false, 3]);
+});
