@@ -7,7 +7,7 @@ This is for a computer with pi or opencode. How to install the HIC server itself
 
 ## Connect
 
-1. Install pi (pi.dev) or opencode (opencode.ai). HIC doesn't install them.
+1. Install pi (pi.dev) or opencode (opencode.ai). HIC doesn't install them. For pi, its own installer: `curl -fsSL https://pi.dev/install.sh | sh` on macOS and Linux, `powershell -c "irm https://pi.dev/install.ps1 | iex"` on Windows. Settings > API keys > "Install pi" has them too.
 2. In HIC: Settings, API keys, **Create key**. Copy it: it is shown only once.
 3. Run the command on the computer:
    - macOS, Linux: `curl -fsSL https://YOUR-SERVER/connect.sh | bash`

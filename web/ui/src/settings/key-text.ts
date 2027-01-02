@@ -45,6 +45,8 @@ print(answer.choices[0].message.content)`;
 export type System = "unix" | "windows";
 /** The scripts that set up a coding agent, as the server has them (server/src/connect/). */
 export const SCRIPTS: Record<System, string> = { unix: "/connect.sh", windows: "/connect.ps1" };
+/** pi's own installers, as https://pi.dev and its README have them. */
+export const INSTALL_PI: Record<System, string> = { unix: "curl -fsSL https://pi.dev/install.sh | sh", windows: 'powershell -c "irm https://pi.dev/install.ps1 | iex"' };
 /** `origin`: the app's address, without a path. */
 export const setupCommand = (on: System, origin: string): string =>
   on === "unix" ? `curl -fsSL ${origin}${SCRIPTS.unix} | bash` : `irm ${origin}${SCRIPTS.windows} | iex`;

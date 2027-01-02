@@ -19,7 +19,7 @@ import { CheckIcon, CopyIcon, EllipsisIcon, KeyRoundIcon, PencilIcon, PlusIcon, 
 import { RadioGroup } from "radix-ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import "@/nodes/nodes.css";
-import { aboutKey, addsNow, type Example, example, ending, SCRIPTS, setupCommand, type System } from "./key-text";
+import { aboutKey, addsNow, type Example, example, ending, INSTALL_PI, SCRIPTS, setupCommand, type System } from "./key-text";
 import "./keys.css";
 import { Item, List, Sign } from "./List";
 import { Head, Tag, useLast } from "./parts";
@@ -271,22 +271,37 @@ function HowTo() {
   );
 }
 
+const LINK = "rounded-sm text-link underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50";
 const SYSTEMS: Array<[System, string]> = [["unix", "macOS and Linux"], ["windows", "Windows"]];
 
 function SetUpAgent({ models }: { models: OfferedModel[] }) {
   const [on, setOn] = useState<System>(() => (/^Win/.test(navigator.platform) ? "windows" : "unix"));
+  const where = on === "unix" ? "a terminal" : "PowerShell", language = on === "unix" ? "bash" : "powershell";
   return (
-    <div className="mt-[var(--set-part-gap)]">
-      <Part title="Set up a coding agent" description="Adds the models here to pi or opencode on your computer, and to pi the command /remote-control, to follow it from the Code page. It asks first, and keeps your other settings.">
-        <div data-setting="Set up a coding agent">
-          <CodeBox label="Command" kinds={SYSTEMS} kind={on} onKind={setOn} text={setupCommand(on, location.origin)} language={on === "unix" ? "bash" : "powershell"} what="the command" />
-          <p className="set-note mt-3">
-            {addsNow(models)} Run it in {on === "unix" ? "a terminal" : "PowerShell"}, and again to update it or to take it out. You can{" "}
-            <a href={SCRIPTS[on]} target="_blank" rel="noreferrer" className="rounded-sm text-link underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">read the script</a> first.
-          </p>
-        </div>
-      </Part>
-    </div>
+    <>
+      <div className="mt-[var(--set-part-gap)]">
+        <Part title="Install pi" description="A coding agent that works in your terminal. Skip this if you have it already, or use opencode.">
+          <div data-setting="Install pi">
+            <CodeBox label="Command that installs pi" kinds={SYSTEMS} kind={on} onKind={setOn} text={INSTALL_PI[on]} language={language} what="the command that installs pi" />
+            <p className="set-note mt-3">
+              Run it in {where}. It also gets {on === "unix" ? "Node.js if that's" : "Node.js and Git if they're"} missing. Then set it up below. More on{" "}
+              <a href="https://pi.dev" target="_blank" rel="noreferrer" className={LINK}>pi.dev</a>.
+            </p>
+          </div>
+        </Part>
+      </div>
+      <div className="mt-[var(--set-part-gap)]">
+        <Part title="Set up a coding agent" description="Adds the models here to pi or opencode on your computer, and to pi the command /remote-control, to follow it from the Code page. It asks first, and keeps your other settings.">
+          <div data-setting="Set up a coding agent">
+            <CodeBox label="Command" kinds={SYSTEMS} kind={on} onKind={setOn} text={setupCommand(on, location.origin)} language={language} what="the command" />
+            <p className="set-note mt-3">
+              {addsNow(models)} Run it in {where}, and again to update it or to take it out. You can{" "}
+              <a href={SCRIPTS[on]} target="_blank" rel="noreferrer" className={LINK}>read the script</a> first.
+            </p>
+          </div>
+        </Part>
+      </div>
+    </>
   );
 }
 
