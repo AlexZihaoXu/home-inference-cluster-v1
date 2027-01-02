@@ -4,16 +4,16 @@
 import { FormError } from "@/components/fields";
 import { Button } from "@/components/ui/button";
 import { api, ApiError, type ElectricitySettings } from "@/lib/api";
+import { dayOf as dayOfDate, longDay } from "@/lib/calendar";
 import { Choice } from "@/nodes/EngineOptions";
 import "@/nodes/nodes.css";
 import { timeZone } from "@/lib/time-zone";
-import { dayOf as dayOfDate, noon } from "@/usage/period";
 import { PlusIcon, XIcon } from "lucide-react";
 import { RadioGroup, Switch } from "radix-ui";
 import { useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DayPrice } from "./DayPrice";
 import { addPiece, addSheet, centsText, dayOf, draftOf, type Extra, fieldOf, flat, newPlace, type PieceDraft, type PlaceDraft, planOf, type PlanDraft, type PriceDraft, setApart, type SheetDraft, sheetOn, sorted, type Step } from "./electricity-plan";
-import { At, Field, SaveBar, Value, type Wrong, WrongContext } from "./Field";
+import { At, DayField, Field, SaveBar, Value, type Wrong, WrongContext } from "./Field";
 import { Part, PILL, Row } from "./Row";
 import { TimeZonePicker } from "./TimeZonePicker";
 import "@/usage/usage.css";
@@ -21,7 +21,7 @@ import "@/usage/usage.css";
 /** How often the power now is asked for. */
 const NOW_MS = 5000;
 const today = () => dayOfDate(new Date());
-const dayText = (day: string) => (day ? noon(day).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "no day");
+const dayText = (day: string) => (day ? longDay(day) : "no day");
 /** Without the keys, which say nothing. */
 const same = (a: PlanDraft, b: PlanDraft) => JSON.stringify(a, (k, v: unknown) => (k === "key" ? undefined : v)) === JSON.stringify(b, (k, v: unknown) => (k === "key" ? undefined : v));
 
@@ -259,7 +259,7 @@ function Sheet({ sheet: s, path, weekend, onWeekend, onChange, onRemove }: { she
         <div>
           <div className="flex items-center gap-3">
             <span id={`${id}-from`} className="text-sm leading-5 font-medium">First day</span>
-            <Field field={`${path}.from`} type="date" value={s.from} onChange={(from) => onChange({ ...s, from })} labelledBy={`${id}-from`} className="w-[150px]" />
+            <DayField field={`${path}.from`} value={s.from} onChange={(from) => onChange({ ...s, from })} labelledBy={`${id}-from`} />
           </div>
           <At field={`${path}.from`} />
         </div>
@@ -339,9 +339,7 @@ function Holidays({ field, days, onChange }: { field: string; days: string[]; on
     <div className="border-t [&>[data-setting]]:border-t-0">
       <Row id={`${id}-days`} title="Holidays" description={<>Days with the prices of a weekend<At field={field} /></>} below>
         <div className="flex shrink-0 items-center gap-2">
-          <label className="set-field w-[150px] max-sm:w-auto max-sm:min-w-0 max-sm:flex-1">
-            <input type="date" value={day} data-field={field} aria-labelledby={`${id}-days`} onChange={(e) => setDay(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())} />
-          </label>
+          <DayField field={field} value={day} onChange={setDay} labelledBy={`${id}-days`} align="end" className="max-sm:w-auto max-sm:min-w-0 max-sm:flex-1" />
           <Button type="button" variant="outline" className={PILL} disabled={!day} onClick={add}>Add</Button>
         </div>
       </Row>

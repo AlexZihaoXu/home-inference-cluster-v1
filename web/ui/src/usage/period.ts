@@ -2,6 +2,7 @@
 // visit. The server works out the days (server/src/usage/calendar.ts), in the time zone sent along.
 
 import type { UsageReport } from "@/lib/api";
+import { noon } from "@/lib/calendar";
 
 export type Period = { kind: "today" | "7d" | "30d" | "month" | "all" } | { kind: "custom"; from: string; to: string };
 export const PRESETS = [
@@ -42,10 +43,6 @@ export function rememberPeriod(p: Period) {
   }
 }
 
-/** A day's date as local time at noon, so that no time zone can move it to another day. */
-export const noon = (day: string) => new Date(`${day}T12:00:00`);
-export const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
 /** "Dec 22", "Dec 16 – 22", "Nov 23 – Dec 22", with years when they aren't this one. */
 export function rangeLabel(from: string, to: string, now = new Date()): string {
   const [a, b] = [noon(from), noon(to)];
@@ -56,6 +53,12 @@ export function rangeLabel(from: string, to: string, now = new Date()): string {
   if (a.getMonth() === b.getMonth()) return `${day(a, false)} – ${b.getDate()}${year ? `, ${b.getFullYear()}` : ""}`;
   return `${day(a, false)} – ${day(b, year)}`;
 }
+
+/** The same for days that end today, without a year: "Dec 27 – Jan 2". */
+export const recentLabel = (from: string, to: string) => {
+  const day = (d: string) => noon(d).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return from.slice(0, 7) === to.slice(0, 7) ? rangeLabel(from, to, noon(to)) : `${day(from)} – ${day(to)}`;
+};
 
 export const periodLabel = (p: Period) => (p.kind === "custom" ? rangeLabel(p.from, p.to) : PRESETS.find((x) => x.kind === p.kind)!.label);
 

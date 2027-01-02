@@ -1,5 +1,6 @@
 // The widgets' inputs (INF-5). Each keeps its value in the message's WidgetState under its name.
 
+import { DayPicker } from "@/components/DayPicker";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronDownIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { RadioGroup, Select, Slider, Switch } from "radix-ui";
@@ -134,7 +135,7 @@ function TextInput({ p, set, value, labelId, saved }: Common & { saved: unknown 
   const unit = p.unit?.trim();
   const before = unit && /^[$€£¥₹]$/.test(unit);
   if (p.type === "date") {
-    return <input id={`${labelId}-in`} type="date" className="wg-input wg-input-date" value={String(value ?? "")} onChange={(e) => set(e.target.value)} />;
+    return <DayPicker id={`${labelId}-in`} labelledBy={labelId} value={String(value ?? "")} onChange={set} clearable align="end" className="h-[38px] w-[158px] text-15" />;
   }
   return (
     <div className={cn("wg-input", numeric && "wg-input-number")}>

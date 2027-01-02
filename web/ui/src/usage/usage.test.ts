@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { dayInText, dayLabel } from "@/lib/time";
 import { colourOf, stacked } from "./categories";
 import { change, money, percent, short } from "./format";
-import { beforeLabel, periodIn, periodQuery, rangeLabel, spanLabels } from "./period";
+import { beforeLabel, periodIn, periodQuery, rangeLabel, recentLabel, spanLabels } from "./period";
 import { orderIn, orderText, ranked } from "./ranking";
 
 test("short numbers", () => {
@@ -37,6 +37,8 @@ test("ranges of days", () => {
   expect(r("2026-11-23", "2026-12-22")).toBe("Nov 23 – Dec 22");
   expect(r("2025-11-23", "2026-12-22")).toBe("Nov 23, 2025 – Dec 22, 2026");
   expect(r("2025-11-01", "2025-11-05")).toBe("Nov 1 – 5, 2025");
+  // In the menu, where they always end today, they stay short in a new year too.
+  expect([recentLabel("2026-12-27", "2027-01-02"), recentLabel("2026-12-04", "2027-01-02"), recentLabel("2027-01-01", "2027-01-02"), recentLabel("2027-01-02", "2027-01-02")]).toEqual(["Dec 27 – Jan 2", "Dec 4 – Jan 2", "Jan 1 – 2", "Jan 2"]);
 });
 
 test("columns are named in the report's time zone", () => {

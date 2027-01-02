@@ -75,7 +75,6 @@
 .wg-input > span[aria-hidden] { color: var(--muted-foreground); white-space: nowrap; }
 .wg-input-number { width: 148px; flex-shrink: 0; }
 .wg-input-number input { text-align: right; font-weight: 500; }
-.wg-input-date { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .wg-select { justify-content: space-between; gap: 8px; max-width: 60%; flex-shrink: 0; cursor: pointer; }
 .wg-select:hover { background: var(--accent); }
 .wg-input:focus-within, .wg-input:focus-visible, .wg-round:focus-visible, .wg-switch:focus-visible, .wg-option:focus-visible, .wg-segment:focus-visible, .wg-ask:focus-visible, .wg-tool:focus-visible {

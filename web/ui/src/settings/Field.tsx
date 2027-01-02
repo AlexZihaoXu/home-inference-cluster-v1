@@ -1,6 +1,7 @@
 // The fields of a form that is saved as a whole, with the error at the one it's about, and the bar that saves it (Electricity.tsx, also of
 // a node).
 
+import { DayPicker } from "@/components/DayPicker";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import "@/nodes/nodes.css";
@@ -19,7 +20,7 @@ export function At({ field }: { field: string }) {
 }
 
 export function Field({ field, value, onChange, unit, type, label, labelledBy, className, disabled }: {
-  field: string; value: string; onChange: (v: string) => void; unit?: string; type?: "time" | "date"; label?: string; labelledBy?: string; className?: string; disabled?: boolean;
+  field: string; value: string; onChange: (v: string) => void; unit?: string; type?: "time"; label?: string; labelledBy?: string; className?: string; disabled?: boolean;
 }) {
   const { wrong, id } = useContext(WrongContext);
   const isWrong = wrong?.field === field;
@@ -44,6 +45,13 @@ export function Field({ field, value, onChange, unit, type, label, labelledBy, c
       {unit && <span>{unit}</span>}
     </label>
   );
+}
+
+/** The same for a day. */
+export function DayField({ field, ...p }: { field: string; value: string; onChange: (v: string) => void; labelledBy: string; align?: "start" | "end"; className?: string }) {
+  const { wrong, id } = useContext(WrongContext);
+  const isWrong = wrong?.field === field;
+  return <DayPicker {...p} field={field} wrong={isWrong} describedBy={isWrong ? id : undefined} />;
 }
 
 /** Below a form with changes. */
